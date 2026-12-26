@@ -123,15 +123,19 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
     return true;
   };
 
-  const rebase = (plan: P) => {
-    // Only a later read says something new. The same read handed over again, in a new object, must
-    // not undo what a Save has stored since.
-    if (plan.loadedAt <= state.plan.loadedAt) return;
+  /** The draft on another reading of the plan. */
+  const standOn = (plan: P) => {
     const before = state.draft;
     const draft = rebaseDraft(plan, before);
     set({ plan, draft });
     // Also when the plan leaves nothing: the kept copy goes then.
     if (draftCount(before) > 0 || draftCount(draft) > 0) persist(draft);
+  };
+
+  const rebase = (plan: P) => {
+    // Only a later read says something new. The same read handed over again, in a new object, must
+    // not undo what a Save has stored since.
+    if (plan.loadedAt > state.plan.loadedAt) standOn(plan);
   };
 
   return {
@@ -196,8 +200,20 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
       return editable() && change(resolveConflict(state.plan, state.draft, conflict, pick));
     },
 
-    /** The one send. Null when nothing was sent. */
-    async save(): Promise<SaveDraftResult | null> {
+    /**
+     * Values stored at once since the plan was read (Undo and Redo in Cards): the plan here holds them too, so
+     * the draft stands on them. The plan's `loadedAt` stays, so the next read of the server still lands.
+     */
+    confirm(activities: P['activities']) {
+      if (state.saving) return;
+      standOn({ ...state.plan, activities });
+    },
+
+    /**
+     * The one send. Null when nothing was sent. `around` runs as an answer that stored something is taken in:
+     * it calls `publish` and does the caller's own update with it, so the two can be drawn together.
+     */
+    async save(around?: (result: Extract<SaveDraftResult, { items: unknown }>, publish: () => void) => void): Promise<SaveDraftResult | null> {
       if (!editable()) return null;
       const before = state.draft;
       if (draftErrors(state.plan, before).length > 0 || draftConflicts(state.plan, before).length > 0) return null;
@@ -223,7 +239,9 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
         const stored = result.items.filter((item) => item.state === 'stored').length;
         const outcome: SaveOutcome =
           result.status === 'partial' ? { status: 'partial', stored, notStored: result.items.length - stored } : { status: result.status };
-        set({ saving: false, outcome, plan: answer.plan, draft: answer.draft });
+        const publish = () => set({ saving: false, outcome, plan: answer.plan, draft: answer.draft });
+        if (around) around(result, publish);
+        else publish();
         persist(answer.draft);
       }
       const arrived = waiting;

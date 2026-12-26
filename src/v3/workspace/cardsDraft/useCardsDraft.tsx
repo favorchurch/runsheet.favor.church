@@ -6,6 +6,7 @@
  * so a change of view can be asked about. With the switch off, or without a `DraftHost`, it changes nothing.
  */
 import { useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import type { DraftConflict, SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import { canonicalFieldKey } from '@/lib/v3/plan/fields';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
@@ -24,9 +25,9 @@ import { useRunsheetDraft, type DraftController } from '@/v3/draft/useRunsheetDr
 import type { EditorDraft } from '@/v3/editor/draftContext';
 import { displayValue, fieldLabel } from '@/v3/offline/draft';
 import type { OfflineIdentity } from '@/v3/offline/types';
-import { sameFor } from '@/v3/sync/fieldCells';
+import { sameFor, type CellSync } from '@/v3/sync/fieldCells';
 import { fieldKey } from '@/v3/sync/fieldSync';
-import { detailColumnKey, storedValue } from '@/v3/sync/overlay';
+import { applyLocalEdits, detailColumnKey, storedValue } from '@/v3/sync/overlay';
 import { SyncChip, type DraftChipState } from '@/v3/sync/SyncChip';
 import { retime } from '../model';
 import type { WorkspaceSong } from '../types';
@@ -69,6 +70,8 @@ export interface CardsDraftOptions {
   songs?: Readonly<Record<number, readonly WorkspaceSong[]>>;
   view: DraftView;
   offline: boolean;
+  /** The field save engine, which Undo and Redo write through. */
+  fieldSync?: CellSync;
   editingId: number | null;
   setEditingId: (next: number | null | ((current: number | null) => number | null)) => void;
   /** The workspace's one-write-at-a-time guard. */
@@ -132,6 +135,34 @@ export function useCardsDraft(options: CardsDraftOptions) {
   const [last, setLast] = useState<StoredResult | null>(null);
   const [known] = useState(() => new Map<number, WorkspaceSong>());
   for (const list of Object.values(songs ?? {})) for (const song of list) known.set(Number(song.id), song);
+  // Undo and Redo in Cards store at once, through the field save: the draft and its editor stand on those values.
+  const { fieldSync } = options;
+  useEffect(() => {
+    if (!on || !fieldSync) return;
+    const confirm = () => {
+      const snapshot = fieldSync.getSnapshot();
+      const held = controller.getSnapshot().plan;
+      const stored = new Map([...snapshot.entries].filter(([, entry]) => entry.state === 'saved'));
+      if (stored.size === 0) return;
+      const shown = applyLocalEdits(held.activities, { ...snapshot, entries: stored }, held);
+      const byId = new Map(shown.map((row) => [row.id, row]));
+      let changed = false;
+      const activities = held.activities.map((row) => {
+        const next = byId.get(row.id)!;
+        const fields = { ...row.fields };
+        for (const entry of stored.values()) {
+          if (entry.itemId !== row.id || storedValue(row, entry.field, detailColumnKey(held.columns)) !== entry.loaded || entry.value === entry.loaded) continue;
+          fields[entry.field] = entry.value;
+          changed = true;
+        }
+        return { ...next, fields };
+      });
+      if (changed) controller.confirm(activities);
+    };
+    confirm();
+    return fieldSync.subscribe(confirm);
+  }, [on, fieldSync, controller]);
+
   // A later read of the plan says its own time.
   useEffect(() => setSavedAt(null), [plan.loadedAt]);
 
@@ -177,7 +208,15 @@ export function useCardsDraft(options: CardsDraftOptions) {
     const before = state.draft;
     let result: SaveDraftResult | null = null;
     try {
-      result = await controller.save();
+      result = await controller.save((answer, publish) => {
+        for (const [ref, id] of Object.entries(answer.newIds)) made.current.set(-Number(ref.slice(1)), id);
+        // Drawn in one go: a new activity is never for a moment in neither the draft nor the rows.
+        flushSync(() => {
+          publish();
+          latest.current.onStored(before, answer);
+          setEditingId((current) => (current === null ? null : resolve(current)));
+        });
+      });
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -189,9 +228,6 @@ export function useCardsDraft(options: CardsDraftOptions) {
       if (needsReview(result.conflicts)) setReviewOpen(true);
       return false;
     }
-    for (const [ref, id] of Object.entries(result.newIds)) made.current.set(-Number(ref.slice(1)), id);
-    latest.current.onStored(before, result);
-    setEditingId((current) => (current === null ? null : resolve(current)));
     if (result.status !== 'saved') return false;
     setSavedAt(Date.now());
     setDiscarded(null);
@@ -298,7 +334,12 @@ export function useCardsDraft(options: CardsDraftOptions) {
   /** The row and what the editor needs of the draft. `shown` are the workspace's rows as they read now. */
   const editor = (id: number, shown: readonly PlanActivity[]): { activity: PlanActivity; draft: EditorDraft } | undefined => {
     if (!on) return undefined;
-    const stored = shown.filter((row) => row.id > 0);
+    // Each stored row as the draft's plan holds it: the one its changes are made over.
+    const held = new Map(base.activities.map((row) => [row.id, row]));
+    const stored = retime(
+      shown.filter((row) => row.id > 0).map((row) => held.get(row.id) ?? row),
+      base.serviceStartMinutes,
+    );
     const composed = draftPlan({ ...base, activities: stored }, draft).activities;
     const deleted = new Set(Object.keys(draft.edits.deleted).map(Number));
     const all = composed.filter((row) => !deleted.has(row.id));
@@ -340,8 +381,8 @@ export function useCardsDraft(options: CardsDraftOptions) {
           const row = stored.find((one) => one.id === id);
           if (row) {
             // A rich text value the editor reads alike is not a change.
-            const held = storedValue(rows.find((one) => one.id === id) ?? row, key, detailColumnKey(base.columns));
-            if (sameFor(base, key)(held, value)) value = held;
+            const was = storedValue(row, key, detailColumnKey(base.columns));
+            if (sameFor(base, key)(was, value)) value = was;
           } else if (key === DURATION_FIELD_KEY && value === '') {
             // An emptied box of a new row is refused, not sent as no length.
             value = ' ';

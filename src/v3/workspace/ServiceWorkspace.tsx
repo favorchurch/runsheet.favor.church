@@ -656,6 +656,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     songs,
     view: bulk ? 'table' : 'cards',
     offline,
+    fieldSync: props.fieldSync,
     editingId,
     setEditingId,
     busyRef,
