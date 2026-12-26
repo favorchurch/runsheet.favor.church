@@ -206,7 +206,7 @@ function DraftedEditor({ activity, plan, services, onSongPicked, onClose, pose, 
                 <span id={`${ids}-detail`}>{detailLabel}</span>
                 {status(detailKey)}
               </div>
-              <RichTextEditor label={detailLabel} value={valueOf(detailKey)} onChange={(value) => edit(detailKey, value)} className="v3-ed-detail v3-ed-type" />
+              <RichTextEditor key={activity.id} label={detailLabel} value={valueOf(detailKey)} onChange={(value) => edit(detailKey, value)} className="v3-ed-detail v3-ed-type" />
               {conflict(detailKey, detailLabel)}
             </div>
           ) : null}
@@ -238,7 +238,7 @@ function DraftedEditor({ activity, plan, services, onSongPicked, onClose, pose, 
                     <span>{note.label}</span>
                     {status(note.key)}
                   </div>
-                  <RichTextEditor label={note.label} className="v3-ed-type" toolbar="focus" value={valueOf(note.key)} onChange={(value) => edit(note.key, value)} />
+                  <RichTextEditor key={activity.id} label={note.label} className="v3-ed-type" toolbar="focus" value={valueOf(note.key)} onChange={(value) => edit(note.key, value)} />
                   {conflict(note.key, note.label)}
                 </div>
               ))}

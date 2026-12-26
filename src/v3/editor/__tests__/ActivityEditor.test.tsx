@@ -3,6 +3,7 @@
  */
 import '@testing-library/jest-dom';
 import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { Editor } from '@tiptap/react';
 import { useMemo, useState } from 'react';
 import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import type { SaveFieldResult, ServicePlan } from '@/lib/v3/plan/types';
@@ -110,6 +111,25 @@ describe('activity editor', () => {
     expect(button('Cancel')).toBeEnabled();
     expect(button('Save')).toBeDisabled();
     expect(screen.queryByRole('button', { name: /^publish/i })).not.toBeInTheDocument();
+  });
+
+  it('starts a text field afresh for the next activity, also where both read the same (runsheet 542)', async () => {
+    const base = fixturePlan({ canEdit: true });
+    const activities = base.activities.map((one) => ({ ...one, teamNotes: one.teamNotes.map((note) => (note.key === 'AUDIO' ? { ...note, value: 'Headset 1' } : note)) }));
+    render(<Harness plan={{ ...base, activities }} />);
+    const audio = async () => (await within(editor()).findByRole('textbox', { name: 'Audio' })) as HTMLElement & { editor: Editor };
+    fireEvent.click(row('Sermon'));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    const first = (await audio()).editor;
+    // A space, which the draft does not count, so nothing asks before the other activity opens.
+    act(() => first.view.dispatch(first.state.tr.insertText(' ', first.state.doc.content.size - 1)));
+    expect(first.getHTML()).toBe('<p>Headset 1 </p>');
+
+    fireEvent.click(row('Ministry Time and Salvation Altar Call'));
+    fireEvent.click(within(flow()).getAllByRole('button', { name: 'Edit' }).at(-1)!);
+    const next = await audio();
+    expect(next.textContent).toBe('Headset 1');
+    expect(next.editor.can().undo()).toBe(false);
   });
 
   it('marks what people type (title, duration, details and every team note) for Inter, and nothing else', () => {
