@@ -20,8 +20,26 @@ export const ok = async (r: FieldSaveRequest): Promise<SaveFieldResult> => ({ st
 export const never = () => new Promise<SaveFieldResult>(() => undefined);
 export const failed = async (): Promise<SaveFieldResult> => ({ status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' });
 
+/** Everything stored, with what changed listed as the server lists it: Undo in Cards steps back from that. */
+export function storedChanges(input: SaveDraftInput): SaveDraftResult {
+  const all = stored(input) as Extract<SaveDraftResult, { items: unknown }>;
+  return {
+    ...all,
+    changes: [
+      ...input.fields.map((f) => ({ kind: 'field' as const, itemId: f.itemId, field: f.field, fieldKind: 'text' as const, before: f.baseValue ?? '', after: f.value, title: '' })),
+      ...input.newRows.map((row) => ({ kind: 'made' as const, itemId: all.newIds[row.clientId] })),
+    ],
+  };
+}
+
 /** The draft's Save, recorded: everything it carries is stored. */
-export const draftSend = () => jest.fn(async (input: SaveDraftInput): Promise<SaveDraftResult> => stored(input));
+export const draftSend = () => jest.fn(async (input: SaveDraftInput): Promise<SaveDraftResult> => storedChanges(input));
+/** A Save that stores nothing: every item comes back as not stored. */
+export const notStored = () =>
+  jest.fn(async (input: SaveDraftInput): Promise<SaveDraftResult> => {
+    const all = stored(input) as Extract<SaveDraftResult, { items: unknown }>;
+    return { ...all, status: 'partial', items: all.items.map((item) => ({ ...item, state: 'not-stored' as const })), newIds: {} };
+  });
 /** The bar under the table, and the press of its Save with the wait for the answer. */
 export const saveBar = () => document.querySelector<HTMLElement>('.v3-dbar')!;
 export const barText = () => document.querySelector('.v3-dbar-msg')?.textContent ?? '';
@@ -66,7 +84,7 @@ const FIXTURE = fixturePlan({ canEdit: true });
 
 export function Harness({ save = ok, initial = { layout: 'bulk' }, offline = false, schedule, editing, view, plan = FIXTURE, clock = DURING, services, actions: given, songs, send }: HarnessProps) {
   // No device copy and no other tabs: the draft lives in the page.
-  const draft = useMemo<DraftHost>(() => ({ identity: null, tabs: null, send: send ?? (async (input) => stored(input)) }), [send]);
+  const draft = useMemo<DraftHost>(() => ({ identity: null, tabs: null, send: send ?? (async (input) => storedChanges(input)) }), [send]);
   const fixture = useMemo(() => fixtureActions(plan), [plan]);
   const actions = given ?? fixture;
   const engine = useActivityEditing({ plan, save, initial, offline, debounceMs: 10, services, songs });

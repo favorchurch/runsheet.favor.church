@@ -509,12 +509,12 @@ describe('Delete in the Table', () => {
     expect(w.requests()).toBe(0);
   });
 
-  it('still asks with the switch off, and its menu row keeps the dots', () => {
+  it('asks nothing, and its menu row has no dots', () => {
     const w = world();
-    render(<Screen world={w} on={false} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
-    menu('Just A Minute', 'Delete activity…');
-    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    show(w);
+    menu('Just A Minute', 'Delete activity');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(struck()).toBe(true);
     expect(w.requests()).toBe(0);
   });
 });
@@ -741,25 +741,28 @@ describe('beside the draft', () => {
   });
 });
 
-describe('the switch off', () => {
-  it('a press on a People cell with nobody to edit leaves the open cell open, as before', () => {
+describe('what the Table did by saving at once', () => {
+  it('a press on a People cell with nobody to edit leaves the open cell open', () => {
     const w = world();
     const at = w.plan.activities.findIndex((row) => row.id === ACT.mc2);
     w.plan.activities[at] = { ...w.plan.activities[at], people: [] };
-    render(<Screen world={w} on={false} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+    show(w);
     openCell(minutes('All-In Huddle'));
     fireEvent.click(rowNamed('MC2').querySelector<HTMLElement>('td.v3-bk-ppl')!);
     expect(cellOf(minutes('All-In Huddle'))).toHaveAttribute('data-editing');
   });
 
-  it('has no bar, and typing saves as before', async () => {
+  it('now waits for Save: typing shows the bar and sends nothing', async () => {
     const w = world();
-    render(<Screen world={w} on={false} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+    show(w);
     typeMinutes('All-In Huddle', '20');
-    expect(document.querySelector('.v3-dbar')).toBeNull();
-    expect(screen.getByText('Same plan as Cards. Cells save as you type.')).toBeInTheDocument();
-    await waitFor(() => expect(w.fieldSave).toHaveBeenCalled());
+    expect(barText()).toBe('1 change not saved');
+    expect(screen.getByText('Same plan as Cards. Nothing is stored until you save.')).toBeInTheDocument();
+    await act(() => new Promise((r) => setTimeout(r, 400)));
+    expect(w.requests()).toBe(0);
+    await save();
+    const huddle = w.plan.activities.find((row) => row.titleText === 'All-In Huddle')!;
+    expect(sent(w).fields).toEqual([expect.objectContaining({ itemId: huddle.id, value: '20' })]);
+    expect(w.fieldSave).not.toHaveBeenCalled();
   });
 });

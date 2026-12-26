@@ -1,5 +1,5 @@
 import { campusName, phaseWord, serviceSchedule, servicePhase, serviceWindow } from '../lifecycle';
-import { finishEditingMessage } from '../finishMessage';
+import { EDITING_OFF } from '../finishMessage';
 
 const DAY = '2026-12-13';
 const at = (minutes: number, dateKey = DAY) => ({ dateKey, minutes });
@@ -74,18 +74,8 @@ describe('serviceSchedule', () => {
   });
 });
 
-describe('finishEditingMessage (SPEC 13.4)', () => {
-  it('says the changes are saved when nothing is pending', () => {
-    expect(finishEditingMessage(undefined)).toBe('Editing is off. Your changes are saved.');
-    expect(finishEditingMessage({ kind: 'saved' })).toBe('Editing is off. Your changes are saved.');
-  });
-
-  it('says how many changes are still saving, on this device or waiting for a decision', () => {
-    expect(finishEditingMessage({ kind: 'saving', count: 1 })).toBe('Editing is off. 1 change is still saving.');
-    expect(finishEditingMessage({ kind: 'offline', count: 3 })).toBe(
-      'Editing is off. 3 changes are saved on this device and will sync when you reconnect.',
-    );
-    expect(finishEditingMessage({ kind: 'conflict', count: 2 })).toBe('Editing is off. 2 changes are waiting for your decision.');
-    expect(finishEditingMessage({ kind: 'failed', count: 1 })).toBe('Editing is off. 1 change is not saved yet. Retry from the save status.');
+describe('what Finish editing says (SPEC 13.4)', () => {
+  it('claims nothing is saved: unsaved changes were asked about before (runsheet 542)', () => {
+    expect(EDITING_OFF).toBe('Editing is off.');
   });
 });

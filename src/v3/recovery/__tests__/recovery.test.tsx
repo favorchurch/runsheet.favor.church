@@ -31,7 +31,7 @@ describe('reload prompt after a deploy', () => {
     // Next's own error class: an upgrade that renames it must fail here.
     rejectUnhandled(new UnrecognizedActionError('Server Action "abc" was not found on the server.'));
     expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('Copy any unsaved text, then reload.');
+    expect(screen.getByRole('status')).toHaveTextContent('Your unsaved changes are kept. Reload.');
   });
 
   it('shows when a caller that caught the error reports it', () => {

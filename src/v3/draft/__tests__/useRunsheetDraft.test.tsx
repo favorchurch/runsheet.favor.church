@@ -2,12 +2,10 @@
  * @jest-environment jsdom
  */
 import { act, renderHook, waitFor } from '@testing-library/react';
-import type { ReactNode } from 'react';
 import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import { createFakeIndexedDb } from '@/v3/offline/__fixtures__/fakeIndexedDb';
 import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
 import { DRAFT_DB_NAME, openDraftDevice, type DraftDevice } from '../device/store';
-import { SAVE_CANCEL_ON, SaveCancelProvider } from '../switch';
 import { createDraftController, useRunsheetDraft, type DraftControllerOptions } from '../useRunsheetDraft';
 import type { DraftOp } from '../model';
 
@@ -192,24 +190,22 @@ describe('the draft controller', () => {
 describe('useRunsheetDraft', () => {
   const options = (device: DraftDevice) => ({ plan, identity: MARA, view: 'cards' as const, send: jest.fn(), device });
 
-  it('is off by default: the device is not touched', async () => {
-    expect(SAVE_CANCEL_ON).toBe(false);
-    const factory = createFakeIndexedDb();
-    const device = await openDraftDevice(factory);
+  it('leaves the device alone for a person whose draft is not kept', async () => {
+    const device = await openDraftDevice(createFakeIndexedDb());
     const load = jest.spyOn(device, 'load');
     const save = jest.spyOn(device, 'save');
     const remove = jest.spyOn(device, 'remove');
-    const hook = renderHook(() => useRunsheetDraft(options(device)));
+    const opts = { ...options(device), identity: null };
+    const hook = renderHook(() => useRunsheetDraft(opts));
     act(() => void hook.result.current.controller.apply(EDIT));
     await hook.result.current.controller.written();
     for (const call of [load, save, remove]) expect(call).not.toHaveBeenCalled();
   });
 
-  it('shows the draft, its count and its marks, and keeps it on the device when on', async () => {
+  it('shows the draft, its count and its marks, and keeps it on the device', async () => {
     const device = await openDraftDevice(createFakeIndexedDb());
     const opts = options(device);
-    const wrapper = ({ children }: { children: ReactNode }) => <SaveCancelProvider value>{children}</SaveCancelProvider>;
-    const hook = renderHook(() => useRunsheetDraft(opts), { wrapper });
+    const hook = renderHook(() => useRunsheetDraft(opts));
     await waitFor(() => expect(hook.result.current.ready).toBe(true));
     act(() => void hook.result.current.controller.apply(EDIT));
     expect(hook.result.current.count).toBe(1);

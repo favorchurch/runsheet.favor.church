@@ -4,11 +4,12 @@
 import '@testing-library/jest-dom';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
-import { setupHistoryTests, row, rowItem, expand, openEditor, barButton, press, timeline, menuDelete, toastUndo, titles, retype, key, spyActions, menu } from '../__fixtures__/sharedHistory';
+import { setupHistoryTests, row, rowItem, expand, openEditor, barButton, press, timeline, menuDelete, toastUndo, titles, retype, key, spyActions, menu, commit, saveEditor } from '../__fixtures__/sharedHistory';
 
 /* Issue 307, through the rendered workspace: the Timeline row changes and the delete toast. */
 
 jest.mock('@/v3/editor/styles', () => ({}));
+jest.mock('@/v3/draft/ui/styles', () => ({}));
 setupHistoryTests();
 
 describe('Timeline row changes', () => {
@@ -24,11 +25,16 @@ describe('Timeline row changes', () => {
     ['Delete', () => menuDelete('Sermon')],
     ['Move up', () => menu('Sermon', 'Move up')],
     ['Move down', () => menu('Sermon', 'Move down')],
-  ])('takes back and puts back %s', async (_name, change) => {
-    timeline();
+  ])('takes back and puts back %s once it is stored', async (name, change) => {
+    const actions = spyActions();
+    timeline({ actions });
     const before = titles();
     change();
     await waitFor(() => expect(titles()).not.toEqual(before));
+    await commit();
+    // The fixture Rock takes no Save: a stored move is made on it as well.
+    const sermon = fixturePlan({ canEdit: true }).activities.find((a) => a.titleText === 'Sermon')!.id;
+    if (name.startsWith('Move')) await actions.moveActivity({ itemId: sermon, direction: name === 'Move up' ? 'up' : 'down' });
     const after = titles();
     await press('Undo');
     await waitFor(() => expect(titles()).toEqual(before));
@@ -39,9 +45,8 @@ describe('Timeline row changes', () => {
   it('takes back the first activity of an empty runsheet', async () => {
     const plan = { ...fixturePlan({ canEdit: true }), activities: [] };
     timeline({ plan });
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Add activity' }));
-    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add activity' }));
+    await saveEditor();
     expect(titles()).toHaveLength(1);
     await press('Undo');
     await waitFor(() => expect(screen.getByText('No activities yet')).toBeInTheDocument());
@@ -71,7 +76,7 @@ describe('the delete toast and the bar share one history', () => {
     await screen.findByText('"MC2" deleted.');
     openEditor('Sermon');
     retype('Title', 'Message');
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await saveEditor();
     await toastUndo('MC2');
     await waitFor(() => expect(titles()).toContain('MC2'));
     expect(row('Message')).toBeInTheDocument();
@@ -87,11 +92,11 @@ describe('steps behind a delete that was undone', () => {
   it('still takes out an added activity after its delete and its rename have been undone', async () => {
     timeline();
     const before = titles();
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Add activity' }));
-    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add activity' }));
+    await saveEditor();
+    openEditor('New activity');
     retype('Title', 'Prayer');
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await saveEditor();
     menuDelete('Prayer');
     await screen.findByText('"Prayer" deleted.');
 

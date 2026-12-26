@@ -569,21 +569,23 @@ describe('what is stored at once, and who sees a draft', () => {
     expect(document.querySelector('[class*="v3-dm-"]')).toBeNull();
   });
 
-  it('changes nothing while the switch is off: typing, adding and moving are stored as before', async () => {
+  it('stores nothing of what was stored at once before: typing, adding and moving wait for Save', async () => {
     const w = world();
-    render(<Screen world={w} on={false} />);
+    render(<Screen world={w} />);
     openEditorOn('MC2');
-    expect(within(editor()!).getByText('Changes save as you type.')).toBeInTheDocument();
-    expect(within(editor()!).queryByText('For seconds, type 4:30.')).toBeNull();
     type('Title', 'MC2 and offering');
-    press('Done');
+    press('Save');
     await closed();
-    await waitFor(() => expect(w.fieldSave).toHaveBeenCalled());
+    expect(w.send).toHaveBeenCalledTimes(1);
     rowMenu('Sermon', 'Move up');
-    await waitFor(() => expect(w.actions.moveActivity).toHaveBeenCalled());
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Add activity' })).toBeEnabled());
+    fireEvent.click(within(bar()).getByRole('button', { name: 'Cancel' }));
     fireEvent.click(screen.getByRole('button', { name: 'Add activity' }));
-    await waitFor(() => expect(w.actions.addActivity).toHaveBeenCalled());
-    expect(w.send).not.toHaveBeenCalled();
+    press('Cancel');
+    await closed();
+    await act(() => new Promise((r) => setTimeout(r, 30)));
+    expect(w.send).toHaveBeenCalledTimes(1);
+    expect(w.fieldSave).not.toHaveBeenCalled();
+    expect(w.actions.moveActivity).not.toHaveBeenCalled();
+    expect(w.actions.addActivity).not.toHaveBeenCalled();
   });
 });

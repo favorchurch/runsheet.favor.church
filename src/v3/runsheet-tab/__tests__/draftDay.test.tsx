@@ -5,7 +5,6 @@ import '@testing-library/jest-dom';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import fs from 'fs';
 import path from 'path';
-import { SaveCancelProvider } from '@/v3/draft/switch';
 import { ConnectedWorkspace } from '@/v3/workspace/ConnectedWorkspace';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
 
@@ -49,17 +48,15 @@ afterEach(() => {
 
 const tab = () =>
   render(
-    <SaveCancelProvider value>
-      <ConnectedWorkspace
-        entry="tab"
-        plan={fixturePlan({ canEdit: true })}
-        title="Sunday Service"
-        sub="Manila"
-        songs={{}}
-        schedule={{ dateKey: '2026-12-13', timeZone: 'Asia/Manila', campusName: 'Manila' }}
-        clock={{ dateKey: '2026-12-13', minutes: 23 * 60 + 59 }}
-      />
-    </SaveCancelProvider>,
+    <ConnectedWorkspace
+      entry="tab"
+      plan={fixturePlan({ canEdit: true })}
+      title="Sunday Service"
+      sub="Manila"
+      songs={{}}
+      schedule={{ dateKey: '2026-12-13', timeZone: 'Asia/Manila', campusName: 'Manila' }}
+      clock={{ dateKey: '2026-12-13', minutes: 23 * 60 + 59 }}
+    />,
   );
 
 const toNextDay = () => act(() => jest.advanceTimersByTimeAsync(2 * 60_000));

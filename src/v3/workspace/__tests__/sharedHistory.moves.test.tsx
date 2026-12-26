@@ -2,15 +2,16 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { Harness } from '@/v3/bulk/__fixtures__/harness';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { Harness, barText } from '@/v3/bulk/__fixtures__/harness';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
 import { startDrag } from '@/v3/workspace/reorderDrag';
-import { setupHistoryTests, place, row, barButton, press, timeline, titles, spyActions, menu, toBulk, toTimeline } from '../__fixtures__/sharedHistory';
+import { setupHistoryTests, place, row, barButton, press, timeline, titles, spyActions, menu, toBulk, saveMoves } from '../__fixtures__/sharedHistory';
 
 /* Issue 401, through the rendered workspace: Undo and Redo of a move of several places is all or nothing against Rock's order. */
 
 jest.mock('@/v3/editor/styles', () => ({}));
+jest.mock('@/v3/draft/ui/styles', () => ({}));
 // The drag itself needs layout, which jsdom has none of: a test says where the row is dropped.
 jest.mock('@/v3/workspace/reorderDrag', () => ({ ...jest.requireActual('@/v3/workspace/reorderDrag'), startDrag: jest.fn(() => ({ end: jest.fn() })) }));
 setupHistoryTests();
@@ -19,7 +20,7 @@ const plan = fixturePlan({ canEdit: true });
 const idOf = (title: string) => plan.activities.find((activity) => activity.titleText === title)!.id;
 const pause = () => act(() => new Promise((resolve) => setTimeout(resolve, 60)));
 
-/** Drags MC2 three places up in the reordering state, then Done: one step that passed three activities. */
+/** Drags MC2 three places up in the reordering state, then Save: one step that passed three activities. */
 async function moveThreeUp() {
   const actions = spyActions(plan);
   timeline({ plan, actions });
@@ -34,10 +35,10 @@ async function moveThreeUp() {
   const from = place('MC2');
   await act(async () => onDrop({ id: idOf('MC2'), from, to: from - 3, visualTop: 0, velocity: 0, scale: 1 }));
   await pause();
-  await act(async () => {
-    fireEvent.click(within(document.querySelector('.v3-wsbar[data-state="reorder"]') as HTMLElement).getByRole('button', { name: 'Done' }));
-  });
+  await saveMoves();
   expect(place('MC2')).toBe(from - 3);
+  // The fixture Rock takes no Save: it is given the order the Save stored.
+  for (let i = 0; i < 3; i++) await actions.moveActivity({ itemId: idOf('MC2'), direction: 'up' });
   const move = actions.moveActivity as jest.Mock;
   move.mockClear();
   (actions.refresh as jest.Mock).mockClear();
@@ -47,12 +48,11 @@ async function moveThreeUp() {
 const toasts = () => Array.from(document.querySelectorAll('.v3-toast'), (toast) => toast.textContent);
 
 describe('a co-editor\'s move that is in Rock but not on this screen', () => {
-  it.each(['Cards', 'Table'])('makes Undo from %s move nothing, and says it once', async (view) => {
+  it('makes Undo from Cards move nothing, and says it once', async () => {
     const { actions, move, after } = await moveThreeUp();
     // The farthest of the three changes places with the one before it, in Rock only.
     await actions.moveActivity({ itemId: idOf(after[place('MC2') + 3]!), direction: 'up' });
     move.mockClear();
-    if (view === 'Table') toBulk();
 
     await press('Undo');
     await pause();
@@ -63,8 +63,19 @@ describe('a co-editor\'s move that is in Rock but not on this screen', () => {
     expect(screen.queryByText(/Could not move|The order changed/)).toBeNull();
     expect(actions.refresh).toHaveBeenCalled();
     expect(barButton('Undo')).toBeDisabled();
-    if (view === 'Table') toTimeline();
     expect(titles()).toEqual(after);
+  });
+
+  it('takes a saved move back as a draft change from the Table, writing nothing', async () => {
+    const { move, before } = await moveThreeUp();
+    toBulk();
+    await press('Undo');
+    await pause();
+    expect(move).not.toHaveBeenCalled();
+    expect(barText()).toContain('not saved');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(move).not.toHaveBeenCalled();
+    expect(before).not.toEqual(titles());
   });
 
   it('leaves an older step for after the reload, rather than judging it by these rows', async () => {
@@ -74,6 +85,8 @@ describe('a co-editor\'s move that is in Rock but not on this screen', () => {
     const before = titles();
     for (const times of [1, 2]) {
       menu('MC2', 'Move up');
+      await saveMoves();
+      await actions.moveActivity({ itemId: idOf('MC2'), direction: 'up' });
       await waitFor(() => expect(place('MC2')).toBe(before.indexOf('MC2') - times));
     }
     const after = titles();
@@ -127,9 +140,9 @@ describe('straight after a move of several places, before any reload', () => {
     expect(toasts()).toEqual([]);
   });
 
-  it('takes it back and makes it again from a drag in Bulk edit', async () => {
+  it('takes back a drag in the Table in the draft, and writes nothing before Save', async () => {
     const actions = spyActions(plan);
-    timeline({ plan, actions });
+    const { send } = timeline({ plan, actions });
     const before = titles();
     toBulk();
     const real = Element.prototype.getBoundingClientRect;
@@ -148,15 +161,15 @@ describe('straight after a move of several places, before any reload', () => {
       });
     }
     await pause();
-    expect(actions.moveActivity).toHaveBeenCalledTimes(3);
+    expect(barText()).toBe('1 change not saved');
     await press('Undo');
     await pause();
-    expect(actions.moveActivity).toHaveBeenCalledTimes(6);
+    expect(barText()).toBe('');
     await press('Redo');
     await pause();
-    expect(actions.moveActivity).toHaveBeenCalledTimes(9);
-    toTimeline();
-    expect(place('MC2')).toBe(from - 3);
+    expect(barText()).toBe('1 change not saved');
+    expect(actions.moveActivity).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
     expect(toasts()).toEqual([]);
   });
 });

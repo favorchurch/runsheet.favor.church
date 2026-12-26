@@ -6,14 +6,14 @@ import { act, configure, fireEvent, render, screen, waitFor, within } from '@tes
 import { SONG_FIELD_KEY } from '@/lib/v3/plan/types';
 import { OfflineWorkspace, type OfflineServer } from '@/v3/offline/OfflineWorkspace';
 import { OfflineStore, createMemoryArea } from '@/v3/offline/store';
-import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
 import { fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
 import type { WorkspaceSong } from '@/v3/workspace/types';
-import { Harness, clearMedia, ok } from '../__fixtures__/harness';
+import { Harness, barText, clearMedia, draftSend, pressSave, sentCells } from '../__fixtures__/harness';
 
 configure({ asyncUtilTimeout: 4000 });
 jest.mock('@/v3/editor/styles', () => ({}));
 jest.mock('@/v3/offline/styles', () => ({}));
+jest.mock('@/v3/draft/ui/styles', () => ({}));
 
 const PLAN = fixturePlan({ canEdit: true });
 const LIBRARY: readonly WorkspaceSong[] = [
@@ -63,37 +63,42 @@ describe('Bulk edit songs (issue 351 R2)', () => {
   });
 
   it('wires the cell menu Add song item for editors, opens the song flow, picks a song, and supports undo', async () => {
-    const save = jest.fn(ok);
-    render(<Harness save={save} services={{ searchSongs }} />);
+    const send = draftSend();
+    render(<Harness send={send} services={{ searchSongs }} />);
 
     const cell = activityCell(3); // All Teams Prep, Doors Open
-    fireEvent.contextMenu(cell);
-    const menu = await screen.findByRole('group', { name: /All Teams Prep, Doors Open/ });
-    const addSong = within(menu).getByRole('button', { name: 'Add song' });
-    expect(addSong).toBeEnabled();
+    const pick = async () => {
+      fireEvent.contextMenu(cell);
+      const menu = await screen.findByRole('group', { name: /All Teams Prep, Doors Open/ });
+      const addSong = within(menu).getByRole('button', { name: 'Add song' });
+      expect(addSong).toBeEnabled();
+      fireEvent.click(addSong);
+      const dialog = await screen.findByRole('dialog', { name: 'Song, All Teams Prep, Doors Open' });
+      fireEvent.change(within(dialog).getByPlaceholderText('Search by title'), { target: { value: 'Even' } });
+      fireEvent.click(await within(dialog).findByRole('button', { name: /Even Here/ }));
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: /Song,/ })).not.toBeInTheDocument());
+    };
 
-    fireEvent.click(addSong);
-    const dialog = await screen.findByRole('dialog', { name: 'Song, All Teams Prep, Doors Open' });
-    const search = within(dialog).getByPlaceholderText('Search by title');
-    fireEvent.change(search, { target: { value: 'Even' } });
-
-    const option = await within(dialog).findByRole('button', { name: /Even Here/ });
-    fireEvent.click(option);
-
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: /Song,/ })).not.toBeInTheDocument());
+    await pick();
     expect(within(cell).getByText('Even Here')).toBeInTheDocument();
     expect(within(cell).getByText('Key C')).toBeInTheDocument();
-    await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ itemId: PLAN.activities[2].id, field: SONG_FIELD_KEY, value: '3' })));
+    expect(send).not.toHaveBeenCalled();
 
-    // Undo removes the picked song.
+    // Undo removes the picked song from the draft.
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(within(cell).queryByText('Even Here')).not.toBeInTheDocument());
+    expect(barText()).toBe('');
+
+    await pick();
+    await pressSave();
+    expect(sentCells(send)).toEqual([expect.objectContaining({ itemId: PLAN.activities[2].id, field: SONG_FIELD_KEY, value: '3' })]);
   });
 
   it('removes an attached song on a real mousedown+click from the picker and restores it on undo', async () => {
     const fastSongs = PLAN.activities[5];
-    const save = jest.fn(ok);
-    render(<Harness save={save} songs={{ [fastSongs.id]: [LIBRARY[0]] }} services={{ searchSongs }} />);
+    const send = draftSend();
+    const plan = { ...PLAN, activities: PLAN.activities.map((a) => (a.id === fastSongs.id ? { ...a, songItemId: 1, fields: { ...a.fields, [SONG_FIELD_KEY]: '1' } } : a)) };
+    render(<Harness plan={plan} send={send} songs={{ [fastSongs.id]: [LIBRARY[0]] }} services={{ searchSongs }} />);
 
     const cell = activityCell(6);
     fireEvent.click(within(cell).getByRole('button', { name: /Morning Mercies/ }));
@@ -104,29 +109,33 @@ describe('Bulk edit songs (issue 351 R2)', () => {
     fireEvent.click(removeBtn);
 
     await waitFor(() => expect(within(cell).queryByText('Morning Mercies')).not.toBeInTheDocument());
-    await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ itemId: fastSongs.id, field: SONG_FIELD_KEY, value: '' })));
+    expect(barText()).toBe('1 change not saved');
 
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(within(cell).getByText('Morning Mercies')).toBeInTheDocument());
+    expect(barText()).toBe('');
+    expect(send).not.toHaveBeenCalled();
   });
 
-  it('keeps the second song after picking one song, letting it save, and changing to another', async () => {
-    const save = jest.fn(ok);
-    render(<Harness save={save} services={{ searchSongs }} />);
+  it('keeps the second song after picking one song, saving it, and changing to another', async () => {
+    const send = draftSend();
+    render(<Harness send={send} services={{ searchSongs }} />);
 
     const cell = activityCell(3);
     fireEvent.contextMenu(cell);
     fireEvent.click(within(await screen.findByRole('group', { name: /All Teams Prep, Doors Open/ })).getByRole('button', { name: 'Add song' }));
     const firstDialog = await screen.findByRole('dialog', { name: 'Song, All Teams Prep, Doors Open' });
     fireEvent.click(await within(firstDialog).findByRole('button', { name: /Morning Mercies/ }));
-    await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ itemId: PLAN.activities[2].id, field: SONG_FIELD_KEY, value: '1' })));
+    await pressSave();
+    expect(sentCells(send).at(-1)).toEqual(expect.objectContaining({ itemId: PLAN.activities[2].id, field: SONG_FIELD_KEY, value: '1' }));
     expect(within(cell).getByText('Morning Mercies')).toBeInTheDocument();
 
-    // Reopen and pick a second song; once confirmed it must stay visible rather than reverting to empty.
+    // Reopen and pick a second song; once saved it must stay visible rather than reverting to empty.
     fireEvent.click(within(cell).getByRole('button', { name: /Morning Mercies/ }));
     const secondDialog = await screen.findByRole('dialog', { name: 'Song, All Teams Prep, Doors Open' });
     fireEvent.click(await within(secondDialog).findByRole('button', { name: /Steadfast/ }));
-    await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ itemId: PLAN.activities[2].id, field: SONG_FIELD_KEY, value: '4' })));
+    await pressSave();
+    expect(sentCells(send).at(-1)).toEqual(expect.objectContaining({ itemId: PLAN.activities[2].id, field: SONG_FIELD_KEY, value: '4' }));
     await waitFor(() => expect(within(cell).getByText('Steadfast')).toBeInTheDocument());
     expect(within(cell).getByText('Key D')).toBeInTheDocument();
   });
@@ -178,6 +187,8 @@ describe('Bulk edit songs (issue 351 R2)', () => {
       loadPlan: jest.fn(async () => plan),
     };
     const store = new OfflineStore(createMemoryArea());
+    const send = draftSend();
+    const draft = { identity: null, tabs: null, send };
     const { rerender } = render(
       <OfflineWorkspace
         plan={plan}
@@ -188,14 +199,16 @@ describe('Bulk edit songs (issue 351 R2)', () => {
         store={store}
         debounceMs={5}
         offline={false}
+        draft={draft}
       />,
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Table' }));
     const minutesInput = screen.getByRole('textbox', { name: 'Duration, All Teams Prep, Doors Open' }) as HTMLInputElement;
     fireEvent.change(minutesInput, { target: { value: '12' } });
-    await waitFor(() => expect(server.saveField).toHaveBeenCalledWith(expect.objectContaining({ itemId: plan.activities[2].id, value: '12' })));
-    await waitFor(() => expect(screen.getAllByRole('status')[0]).toHaveTextContent(/Saved/));
+    await pressSave();
+    expect(sentCells(send)).toEqual([expect.objectContaining({ itemId: plan.activities[2].id, value: '12' })]);
+    expect(server.saveField).not.toHaveBeenCalled();
 
     const reloaded = {
       ...plan,
@@ -213,74 +226,90 @@ describe('Bulk edit songs (issue 351 R2)', () => {
         store={store}
         debounceMs={5}
         offline={false}
+        draft={draft}
       />,
     );
     await waitFor(() => expect((screen.getByRole('textbox', { name: 'Duration, All Teams Prep, Doors Open' }) as HTMLInputElement).value).toBe('25'));
   });
 
-  it('keeps a removed baseSongs-backed song gone after save in OfflineWorkspace', async () => {
-    const plan = fixturePlan({ canEdit: true });
-    const fastSongs = plan.activities[5];
+  it('keeps a removed song gone after Save and the reload in OfflineWorkspace', async () => {
+    const base = fixturePlan({ canEdit: true });
+    const fastSongs = base.activities[5];
+    const withSong = (songItemId: number | null) => ({
+      ...base,
+      activities: base.activities.map((a) => (a.id === fastSongs.id ? { ...a, songItemId, fields: { ...a.fields, [SONG_FIELD_KEY]: songItemId === null ? '' : String(songItemId) } } : a)),
+    });
+    const plan = withSong(1);
     const server: OfflineServer = {
       saveField: jest.fn(async (r) => ({ status: 'saved' as const, itemId: r.itemId, field: r.field, value: r.value, history: { recorded: false as const, reason: 'unconfigured' as const } })),
       actions: { ...fixtureActions(plan), refresh: jest.fn() },
       applyBatch: jest.fn(async () => ({ success: true, results: [] })),
       loadPlan: jest.fn(async () => plan),
     };
-    render(
-      <OfflineWorkspace
-        plan={plan}
-        songs={{ [fastSongs.id]: [LIBRARY[0]] }}
-        title="Sunday Service"
-        sub="Sun 13 Dec · Manila"
-        identity={{ personId: 4021, campus: 'MNL' }}
-        server={server}
-        store={new OfflineStore(createMemoryArea())}
-        debounceMs={5}
-        offline={false}
-      />,
-    );
+    const send = draftSend();
+    const props = {
+      title: 'Sunday Service',
+      sub: 'Sun 13 Dec · Manila',
+      identity: { personId: 4021, campus: 'MNL' },
+      server,
+      store: new OfflineStore(createMemoryArea()),
+      debounceMs: 5,
+      offline: false,
+      draft: { identity: null, tabs: null, send },
+    };
+    const view = render(<OfflineWorkspace plan={plan} songs={{ [fastSongs.id]: [LIBRARY[0]] }} {...props} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Table' }));
     const cell = activityCell(6);
     fireEvent.click(within(cell).getByRole('button', { name: /Morning Mercies/ }));
     const dialog = await screen.findByRole('dialog', { name: 'Song, Fast Songs' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Remove Morning Mercies' }));
-
-    await waitFor(() => expect(server.saveField).toHaveBeenCalledWith(expect.objectContaining({ itemId: fastSongs.id, field: SONG_FIELD_KEY, value: '' })));
     await waitFor(() => expect(within(cell).queryByText('Morning Mercies')).not.toBeInTheDocument());
+
+    await pressSave();
+    expect(sentCells(send)).toEqual([expect.objectContaining({ itemId: fastSongs.id, field: SONG_FIELD_KEY, value: '' })]);
+    view.rerender(<OfflineWorkspace plan={withSong(null)} songs={{}} {...props} />);
+    await waitFor(() => expect(within(activityCell(6)).queryByText('Morning Mercies')).not.toBeInTheDocument());
+    expect(server.saveField).not.toHaveBeenCalled();
   });
 
-  it('shows song conflict and failed marks on the Activity cell and lets the user resolve a song conflict', async () => {
+  it('marks a song someone else changed too on the Activity cell, and Review settles it', async () => {
     const plan = fixturePlan({ canEdit: true });
     const fastSongs = plan.activities[5];
-    let firstConflict = true;
-    const save = jest.fn(async (req: FieldSaveRequest) => {
-      if (req.field === SONG_FIELD_KEY && req.value === '4' && firstConflict) {
-        firstConflict = false;
-        return {
-          status: 'conflict' as const,
-          itemId: req.itemId,
-          field: req.field,
+    const send = draftSend();
+    send.mockImplementationOnce(async () => ({
+      status: 'review',
+      items: [],
+      conflicts: [
+        {
+          target: { kind: 'field', itemId: fastSongs.id, field: SONG_FIELD_KEY },
+          itemId: fastSongs.id,
+          kind: 'value',
+          field: SONG_FIELD_KEY,
+          yours: '4',
           theirs: '3',
           by: { personId: 5001, displayName: 'Paolo', changedAt: '2026-12-20T09:00:00Z' },
-        };
-      }
-      return ok(req);
-    });
-    render(<Harness plan={plan} songs={{ [fastSongs.id]: [LIBRARY[0]] }} save={save} services={{ searchSongs }} />);
+        },
+      ],
+      newIds: {},
+      changes: [],
+      history: { recorded: false, reason: 'unchanged' },
+    }));
+    render(<Harness plan={plan} songs={{ [fastSongs.id]: [LIBRARY[0]] }} send={send} services={{ searchSongs }} />);
 
     const cell = activityCell(6);
     fireEvent.click(within(cell).getByRole('button', { name: /Morning Mercies/ }));
     const dialog = await screen.findByRole('dialog', { name: 'Song, Fast Songs' });
     fireEvent.click(await within(dialog).findByRole('button', { name: /Steadfast/ }));
+    await pressSave();
 
-    await waitFor(() => expect(cell).toHaveClass('v3-bk-bad'));
-    expect(within(cell).getByText('Needs your decision')).toBeInTheDocument();
-    const keepMine = within(cell).getByRole('button', { name: /Keep mine/i });
-    expect(keepMine).toBeInTheDocument();
-
-    fireEvent.click(keepMine);
-    await waitFor(() => expect(cell).not.toHaveClass('v3-bk-bad'));
+    const review = screen.getByRole('dialog', { name: '1 change to review' });
+    expect(cell).toHaveClass('v3-dm-review');
+    fireEvent.click(within(review).getAllByRole('radio')[0]);
+    await act(async () => {
+      fireEvent.click(within(review).getByRole('button', { name: 'Save 1 change' }));
+    });
+    expect(sentCells(send).at(-1)).toEqual(expect.objectContaining({ itemId: fastSongs.id, field: SONG_FIELD_KEY, value: '4' }));
+    expect(cell).not.toHaveClass('v3-dm-review');
   });
 });

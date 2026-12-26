@@ -5,19 +5,19 @@ import '@testing-library/jest-dom';
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import fs from 'fs';
 import path from 'path';
-import type { ActivityActionResult } from '@/lib/v3/plan/types';
 import { fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
 import type { WorkspaceActions } from '@/v3/workspace/types';
-import { Harness, clearMedia } from '../__fixtures__/harness';
+import { Harness, barText, clearMedia, draftSend, notStored, pressSave, saveBar } from '../__fixtures__/harness';
 import { LONG_PRESS_MS } from '../menu/useLongPress';
 
 /*
  * Issue 351, the cell menu, the clipboard and the row actions (HANDOFF 4: M1 to M7, R1), on the real workspace, grid
- * and editing engine with the in-memory plan actions.
+ * and draft (runsheet 542): no row action reaches the plan actions before Save.
  */
 
 configure({ asyncUtilTimeout: 4000 });
 jest.mock('@/v3/editor/styles', () => ({}));
+jest.mock('@/v3/draft/ui/styles', () => ({}));
 
 const PLAN = fixturePlan({ canEdit: true });
 const grid = () => screen.getByRole('table', { name: 'Table grid' });
@@ -158,7 +158,7 @@ describe('M2 a 228px floating menu: a row of icons, then the row actions', () =>
     await openMenu(detail('MC1'));
     expect(strip()).toEqual(['Cut', 'Copy', 'Paste', 'Bold', 'Italic', 'Underline', 'Strikethrough', 'Text colour', 'Highlight', 'Bulleted list', 'Numbered list', 'Align left', 'Align centre', 'Align right', 'Clear formatting']);
     expect(within(menu()!).getByRole('toolbar', { name: 'Detail cell' })).toBeInTheDocument();
-    expect(items()).toEqual(['Insert above', 'Insert below', 'Move up', 'Move down', 'Add song', 'Delete activity…']);
+    expect(items()).toEqual(['Insert above', 'Insert below', 'Move up', 'Move down', 'Add song', 'Delete activity']);
     // A floating panel, not a dialog or a sheet.
     expect(menu()).toHaveClass('v3-bk-menu');
     expect(menu()).not.toHaveAttribute('aria-modal');
@@ -522,37 +522,36 @@ describe('M5 cut, copy and paste act on the selected cell', () => {
   });
 });
 
-describe('M6 Delete activity asks first and can be undone', () => {
-  it('asks, keeps the activity on Keep, deletes on Delete, and Undo brings it back where it was', async () => {
-    render(<Harness />);
+describe('M6 Delete activity asks nothing and stays in place until Save', () => {
+  const struck = (row: number) => activityCell(row).closest('tr')!.classList.contains('v3-dm-deleted');
+
+  it('strikes the row through with Restore, selects the next one, sends nothing, and Undo takes it back', async () => {
+    const actions = spied();
+    const send = draftSend();
+    render(<Harness actions={actions} send={send} />);
     const before = titles();
     await openMenu(activityCell(7));
-    fireEvent.click(inMenu('Delete activity…'));
-    const ask = screen.getByRole('alertdialog', { name: 'Delete MC1?' });
-    expect(ask).toHaveTextContent('Notes and people will be removed. You can undo this.');
-    expect(ask).toHaveFocus();
-    fireEvent.click(within(ask).getByRole('button', { name: 'Keep activity' }));
+    fireEvent.click(inMenu('Delete activity'));
     expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(struck(7)).toBe(true);
+    expect(within(activityCell(7)).getByRole('button', { name: 'Restore' })).toBeInTheDocument();
     expect(titles()).toEqual(before);
-    expect(activityCell(7)).toHaveFocus();
-
-    await openMenu(activityCell(7));
-    fireEvent.click(inMenu('Delete activity…'));
-    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete activity' }));
-    await waitFor(() => expect(titles()).toEqual(before.filter((t) => t !== 'MC1')));
-    // The next activity is selected.
-    await waitFor(() => expect(activityCell(7)).toHaveFocus());
+    await waitFor(() => expect(activityCell(8)).toHaveFocus());
+    expect(actions.deleteActivity).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
     undo();
-    await waitFor(() => expect(titles()).toEqual(before));
+    await waitFor(() => expect(struck(7)).toBe(false));
   });
 
-  it('keeps the activity on Escape', async () => {
-    render(<Harness />);
+  it('sends the delete with Save, and only then', async () => {
+    const actions = spied();
+    const send = draftSend();
+    render(<Harness actions={actions} send={send} />);
     await openMenu(activityCell(7));
-    fireEvent.click(inMenu('Delete activity…'));
-    fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' });
-    expect(screen.queryByRole('alertdialog')).toBeNull();
-    expect(titles()).toContain('MC1');
+    fireEvent.click(inMenu('Delete activity'));
+    await pressSave();
+    expect(send.mock.calls[0][0].deletes).toEqual([expect.objectContaining({ itemId: PLAN.activities[6].id })]);
+    expect(actions.deleteActivity).not.toHaveBeenCalled();
   });
 });
 
@@ -572,11 +571,11 @@ describe('M7 keys in the menu', () => {
     key('ArrowDown');
     expect(inMenu('Insert above')).toHaveFocus();
     key('End');
-    expect(inMenu('Delete activity…')).toHaveFocus();
+    expect(inMenu('Delete activity')).toHaveFocus();
     key('ArrowDown');
     expect(inMenu('Cut')).toHaveFocus();
     key('ArrowUp');
-    expect(inMenu('Delete activity…')).toHaveFocus();
+    expect(inMenu('Delete activity')).toHaveFocus();
     key('Escape');
     expect(menu()).toBeNull();
     expect(detail('MC1')).toHaveFocus();
@@ -593,42 +592,36 @@ describe('M7 keys in the menu', () => {
   });
 });
 
-describe('row actions call the typed row operations and are undoable', () => {
-  it('inserts below and above, opening the new title; undo removes it and redo brings it back at the same place under a new id', async () => {
+describe('row actions join the draft and are undoable', () => {
+  it('inserts below and above, opening the new title; Undo removes it and Redo brings it back at the same place', async () => {
     const actions = spied();
-    render(<Harness actions={actions} />);
+    const send = draftSend();
+    render(<Harness actions={actions} send={send} />);
     await openMenu(activityCell(7));
     fireEvent.click(inMenu('Insert below'));
     await waitFor(() => expect(titles()[7]).toBe('New activity'));
-    expect(actions.addActivity).toHaveBeenCalledWith(expect.objectContaining({ afterItemId: PLAN.activities[6].id, title: 'New activity' }));
     await waitFor(() => expect(activityCell(8)).toHaveAttribute('data-editing'));
     expect(titleBox(8)).toHaveFocus();
     fireEvent.keyDown(titleBox(8), { key: 'Escape' });
 
     undo();
     await waitFor(() => expect(titles()).not.toContain('New activity'));
-    expect(actions.deleteActivity).toHaveBeenLastCalledWith({ itemId: 1000 });
     redo();
     await waitFor(() => expect(titles()[7]).toBe('New activity'));
-    expect(actions.restoreActivity).toHaveBeenCalledTimes(1);
-    const back = await actions.restoreActivity.mock.results[0].value;
-    expect(back.itemId).not.toBe(1000);
-    undo();
-    await waitFor(() => expect(actions.deleteActivity).toHaveBeenLastCalledWith({ itemId: back.itemId }));
 
     await openMenu(activityCell(1));
     fireEvent.click(inMenu('Insert above'));
     await waitFor(() => expect(titles()[0]).toBe('New activity'));
-    expect(actions.addActivity).toHaveBeenLastCalledWith(expect.objectContaining({ afterItemId: null }));
+    expect(actions.addActivity).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
   });
 
-  it('moves up and down one place with the move action, keeps the cell selected, and undoes the move', async () => {
+  it('moves up and down one place in the draft, keeps the cell selected, and undoes the move', async () => {
     const actions = spied();
     render(<Harness actions={actions} />);
     await openMenu(detail('MC1'));
     fireEvent.click(inMenu('Move up'));
     await waitFor(() => expect(titles()[5]).toBe('MC1'));
-    expect(actions.moveActivity).toHaveBeenCalledWith({ itemId: PLAN.activities[6].id, direction: 'up' });
     await waitFor(() => expect(detail('MC1')).toHaveFocus());
     expect(detail('MC1')).toHaveAttribute('data-selected');
     await openMenu(detail('MC1'));
@@ -636,6 +629,7 @@ describe('row actions call the typed row operations and are undoable', () => {
     await waitFor(() => expect(titles()[6]).toBe('MC1'));
     undo();
     await waitFor(() => expect(titles()[5]).toBe('MC1'));
+    expect(actions.moveActivity).not.toHaveBeenCalled();
   });
 
   it('adds from the grid\'s Add activity as one undoable step', async () => {
@@ -647,33 +641,28 @@ describe('row actions call the typed row operations and are undoable', () => {
     await waitFor(() => expect(titles()).toHaveLength(13));
   });
 
-  it('shows the failure message and reloads when Rock refuses a row change', async () => {
-    const refused = async (): Promise<ActivityActionResult> => ({ status: 'failed', reason: 'rock-error', error: 'Rock said no.' }) as unknown as ActivityActionResult;
-    const actions = spied({ moveActivity: jest.fn(refused) });
-    render(<Harness actions={actions} />);
+  it('keeps a move that Save could not store, and says so', async () => {
+    render(<Harness send={notStored()} />);
     await openMenu(activityCell(7));
     fireEvent.click(inMenu('Move down'));
-    await waitFor(() => expect(screen.getByText('Could not move "MC1". Rock said no.')).toBeInTheDocument());
-    expect(actions.refresh).toHaveBeenCalled();
-    expect(titles()[6]).toBe('MC1');
+    await waitFor(() => expect(titles()[7]).toBe('MC1'));
+    await pressSave();
+    expect(titles()[7]).toBe('MC1');
+    expect(barText()).toContain('not saved');
   });
 
-  it('shows the failure message and reloads when a row change throws, also when it is an undo', async () => {
-    const actions = spied();
-    render(<Harness actions={actions} />);
+  it('keeps an inserted row when the Save gets no answer, and offers Try again', async () => {
+    const send = draftSend();
+    send.mockImplementationOnce(() => Promise.reject(new Error('network')));
+    render(<Harness send={send} />);
     await openMenu(activityCell(7));
     fireEvent.click(inMenu('Insert below'));
     await waitFor(() => expect(titles()[7]).toBe('New activity'));
     fireEvent.keyDown(titleBox(8), { key: 'Escape' });
-    actions.refresh.mockClear();
-    actions.deleteActivity.mockImplementationOnce(() => Promise.reject(new Error('network')));
-    undo();
-    await waitFor(() => expect(screen.getByText('Could not take out "New activity". It may not have saved. Reloading from Rock.')).toBeInTheDocument());
-    expect(actions.refresh).toHaveBeenCalled();
-    // The refusal is what the person reads, not "try again".
-    expect(screen.queryByText(/Waiting for the last change/)).toBeNull();
-    undo();
-    await waitFor(() => expect(titles()).not.toContain('New activity'));
+    await pressSave();
+    expect(titles()[7]).toBe('New activity');
+    expect(barText()).toContain('Could not save');
+    expect(within(saveBar()).getByRole('button', { name: 'Try again' })).toBeEnabled();
   });
 });
 
@@ -715,8 +704,8 @@ describe('R1 drag a row by its grip', () => {
     expect(grid().querySelector('[data-lifted], [data-drop]')).toBeNull();
     expect(activityHead()).not.toHaveClass('v3-bk-colf');
     await waitFor(() => expect(titles()[4]).toBe('All-In Huddle'));
-    expect(actions.moveActivity).toHaveBeenCalledTimes(3);
-    expect(actions.moveActivity).toHaveBeenCalledWith({ itemId: PLAN.activities[1].id, direction: 'down' });
+    expect(actions.moveActivity).not.toHaveBeenCalled();
+    expect(activityCell(5)).toHaveTextContent('Moved down 3');
     undo();
     await waitFor(() => expect(titles()).toEqual(before));
   });

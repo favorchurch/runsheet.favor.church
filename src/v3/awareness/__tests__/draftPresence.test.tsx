@@ -3,7 +3,6 @@
  */
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { SaveCancelProvider } from '@/v3/draft/switch';
 import { awarenessClient } from '@/v3/awareness/client';
 import { ConnectedWorkspace } from '@/v3/workspace/ConnectedWorkspace';
 import { openEditorOn } from '@/v3/workspace/__fixtures__/cardsDraft';
@@ -51,16 +50,14 @@ const last = () => jest.mocked(awarenessClient.heartbeat).mock.calls.at(-1)![0].
 
 it('tells others about a row they have, and never about a new one that is only in the draft', async () => {
   render(
-    <SaveCancelProvider value>
-      <ConnectedWorkspace
-        plan={fixturePlan({ canEdit: true })}
-        title="Sunday Service"
-        sub="Manila"
-        songs={{}}
-        schedule={{ dateKey: '2026-12-20', timeZone: 'Asia/Manila', campusName: 'Manila' }}
-        clock={{ dateKey: '2026-12-13', minutes: 587 }}
-      />
-    </SaveCancelProvider>,
+    <ConnectedWorkspace
+      plan={fixturePlan({ canEdit: true })}
+      title="Sunday Service"
+      sub="Manila"
+      songs={{}}
+      schedule={{ dateKey: '2026-12-20', timeZone: 'Asia/Manila', campusName: 'Manila' }}
+      clock={{ dateKey: '2026-12-13', minutes: 587 }}
+    />,
   );
   await tick();
   openEditorOn('MC2');

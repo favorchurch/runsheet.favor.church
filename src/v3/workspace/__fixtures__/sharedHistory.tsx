@@ -1,4 +1,4 @@
-import { act, configure, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useMemo, useState } from 'react';
 import { useActivityEditing } from '@/v3/editor/useActivityEditing';
 import { COLUMN_MIN_WIDTH } from '@/v3/editor/morph';
@@ -6,7 +6,7 @@ import type { ServicePlan } from '@/lib/v3/plan/types';
 import { ServiceWorkspace, type ServiceWorkspaceProps } from '@/v3/workspace/ServiceWorkspace';
 import type { WorkspaceActions } from '@/v3/workspace/types';
 import type { Editor } from '@tiptap/react';
-import { clearMedia, DURING, Harness, MANILA, mockMedia, ok, type HarnessProps } from '@/v3/bulk/__fixtures__/harness';
+import { clearMedia, draftSend, DURING, Harness, MANILA, mockMedia, ok, type HarnessProps } from '@/v3/bulk/__fixtures__/harness';
 import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
 import { fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
 import type { WorkspaceSong } from '@/v3/workspace/types';
@@ -63,13 +63,41 @@ export const press = async (name: 'Undo' | 'Redo') => {
 
 export const rich = (name: string) => (field(name) as unknown as { editor: Editor }).editor;
 
-/** The Timeline with the real editing engine; `sent` lists what reached the save, newest last. */
+/**
+ * The Timeline with the real editing engine: `send` is the draft's Save, `save` the field save a step of Undo writes
+ * through, and `sent` lists what reached that, newest last.
+ */
 export function timeline(props: Partial<HarnessProps> = {}) {
   const save = jest.fn(ok);
-  render(<Harness initial={{ layout: 'timeline' }} save={save} {...props} />);
+  const send = draftSend();
+  render(<Harness initial={{ layout: 'timeline' }} save={save} send={send} {...props} />);
   const sent = () => save.mock.calls.map(([request]: [FieldSaveRequest]) => request.value);
-  return { save, sent };
+  return { save, send, sent };
 }
+
+const reorderBarNow = () => document.querySelector<HTMLElement>('.v3-wsbar[data-state="reorder"]');
+
+/** The reorder bar's Save: the moves are stored, and the state ends. */
+export const saveMoves = async () => {
+  await act(async () => {
+    fireEvent.click(within(reorderBarNow()!).getByRole('button', { name: 'Save' }));
+  });
+  await waitFor(() => expect(reorderBarNow()).toBeNull());
+};
+
+/** Saves whatever draft a change opened: the editor's, or the moves'. A change stored at once has neither. */
+export const commit = async () => {
+  if (screen.queryByRole('region', { name: 'Edit activity' })) await saveEditor();
+  if (reorderBarNow()) await saveMoves();
+};
+
+/** The editor's Save: stored, and the editor closes. */
+export const saveEditor = async () => {
+  await act(async () => {
+    fireEvent.click(within(editor()).getByRole('button', { name: 'Save' }));
+  });
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Edit activity' })).toBeNull());
+};
 
 export const OCEANS = { id: 77, title: 'Oceans' } as unknown as WorkspaceSong;
 

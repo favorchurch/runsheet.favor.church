@@ -3,7 +3,9 @@
  */
 import '@testing-library/jest-dom';
 import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import type { ServicePlan } from '@/lib/v3/plan/types';
+import { stored } from '../__fixtures__/cardsDraft';
 import { HINT_TIPS } from '@/v3/motion';
 import { ACT, FIXTURE_SONGS, fixtureActions, fixturePlan } from '../fixtures/data';
 import { retime } from '../model';
@@ -18,6 +20,7 @@ import type { WorkspaceActions } from '../types';
  */
 
 configure({ asyncUtilTimeout: 4000 });
+jest.mock('@/v3/draft/ui/styles', () => ({}));
 jest.setTimeout(20_000);
 
 const HEADING = { title: 'Sunday Service', time: '9:00 AM', sub: 'Sun 13 Dec · Manila · Main Auditorium', campus: 'Manila' };
@@ -54,9 +57,11 @@ function spyActions(plan: ServicePlan): WorkspaceActions {
 function mount(props: Partial<ServiceWorkspaceProps> = {}) {
   const plan = props.plan ?? fixturePlan({ canEdit: true });
   const actions = 'actions' in props ? props.actions : spyActions(plan);
-  const element = (next: ServicePlan) => <ServiceWorkspace {...HEADING} songs={FIXTURE_SONGS} offline={false} {...props} plan={next} actions={actions} />;
+  const send = jest.fn(async (input: SaveDraftInput): Promise<SaveDraftResult> => stored(input));
+  const draft = { identity: null, tabs: null, send };
+  const element = (next: ServicePlan) => <ServiceWorkspace {...HEADING} songs={FIXTURE_SONGS} offline={false} draft={draft} {...props} plan={next} actions={actions} />;
   const utils = render(element(plan));
-  return { ...utils, plan, actions: actions as WorkspaceActions, update: (next: ServicePlan) => utils.rerender(element(next)) };
+  return { ...utils, plan, send, actions: actions as WorkspaceActions, update: (next: ServicePlan) => utils.rerender(element(next)) };
 }
 
 const flow = () => screen.getByRole('list', { name: 'Service flow' });
@@ -66,6 +71,12 @@ const item = (title: string) =>
 const header = (title: string) => item(title).querySelector('.v3-act-h') as HTMLButtonElement;
 const bar = () => document.querySelector('.v3-wsbar[data-state="reorder"]') as HTMLElement | null;
 const barButton = (name: string) => within(bar() as HTMLElement).getByRole('button', { name });
+/** The bar's Save, and the wait for its answer. */
+const save = async () => {
+  await act(async () => {
+    fireEvent.click(barButton('Save'));
+  });
+};
 
 /** The row menu is in an open row: open it, then Reorder activities. */
 function enter(title = 'MC2') {
@@ -89,7 +100,7 @@ describe('entering and leaving', () => {
     expect(screen.getByText('Reordering is on. Select a row, then use Move up and Move down.')).toBeInTheDocument();
   });
 
-  it('starts from the More menu after Export PDF, with nothing selected, and offers Done', () => {
+  it('starts from the More menu after Export PDF, with nothing selected, and offers Cancel and Save', () => {
     mount({ moreItems: [{ id: 'pdf', label: 'Export PDF', onSelect: () => undefined }, { id: 'history', label: 'Version history', onSelect: () => undefined }] });
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
     expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual(['Export PDF', 'Reorder activities', 'Version history']);
@@ -99,7 +110,9 @@ describe('entering and leaving', () => {
     expect(barButton('Move up')).toBeDisabled();
     expect(barButton('Move down')).toBeDisabled();
     expect(barButton('Undo')).toBeDisabled();
-    fireEvent.click(barButton('Done'));
+    expect(barButton('Save')).toBeDisabled();
+    expect(within(bar() as HTMLElement).queryByRole('button', { name: 'Done' })).toBeNull();
+    fireEvent.click(barButton('Cancel'));
     expect(bar()).toBeNull();
     expect(screen.getByText('Reordering is off.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add activity' })).toBeInTheDocument();
@@ -190,8 +203,8 @@ describe('entering and leaving', () => {
 });
 
 describe('moving a row', () => {
-  it('Move down puts the row there at once with its old start time, and saves one step through the move path', async () => {
-    const { actions } = mount();
+  it('Move down puts the row there at once with its old start time, and stores nothing before Save', async () => {
+    const { actions, send } = mount();
     enter('MC2');
     const before = titles();
     fireEvent.click(barButton('Move down'));
@@ -199,33 +212,33 @@ describe('moving a row', () => {
     expect(titles()).toEqual(expected);
     expect(item('MC2')).toHaveTextContent('Was 9:38 AM');
     expect(item('MC2')).toHaveClass('v3-act-changed');
-    await waitFor(() => expect(actions.moveActivity).toHaveBeenCalledTimes(1));
-    expect(actions.moveActivity).toHaveBeenCalledWith({ itemId: ACT.mc2, direction: 'down' });
     expect(screen.getByText(/^MC2 moved to position \d+ of \d+\. Starts \d{1,2}:\d{2} [AP]M\.$/)).toBeInTheDocument();
     expect(within(bar() as HTMLElement).getByText(/1 moved/)).toBeInTheDocument();
-    // Once the save has landed and Rock has been asked again, the row is where it was put and keeps its "Was".
-    await waitFor(() => expect(actions.refresh).toHaveBeenCalledTimes(1));
+    expect(send).not.toHaveBeenCalled();
+    await save();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0][0].moves).toHaveLength(1);
+    expect(actions.moveActivity).not.toHaveBeenCalled();
+    expect(bar()).toBeNull();
     expect(titles()).toEqual(expected);
-    expect(item('MC2')).toHaveTextContent('Was 9:38 AM');
   });
 
-  it('Undo reverts the last move, again and again, each one saved', async () => {
-    const { actions } = mount();
+  it('Undo reverts the last move, again and again, and leaves nothing to save', () => {
+    const { actions, send } = mount();
     enter('MC2');
     const original = titles();
     fireEvent.click(barButton('Move up'));
     fireEvent.click(barButton('Move up'));
     expect(titles()).not.toEqual(original);
-    await waitFor(() => expect(actions.moveActivity).toHaveBeenCalledTimes(2));
     fireEvent.click(barButton('Undo'));
     expect(titles().indexOf('MC2')).toBe(original.indexOf('MC2') - 1);
-    await waitFor(() => expect(actions.moveActivity).toHaveBeenCalledTimes(3));
     fireEvent.click(barButton('Undo'));
     expect(titles()).toEqual(original);
     expect(barButton('Undo')).toBeDisabled();
-    await waitFor(() => expect(actions.moveActivity).toHaveBeenCalledTimes(4));
-    expect(actions.moveActivity).toHaveBeenLastCalledWith({ itemId: ACT.mc2, direction: 'down' });
+    expect(barButton('Save')).toBeDisabled();
     expect(screen.getByText(/^Undid the move of MC2\./)).toBeInTheDocument();
+    expect(send).not.toHaveBeenCalled();
+    expect(actions.moveActivity).not.toHaveBeenCalled();
   });
 
   it('cannot move the first row up or the last row down', () => {
@@ -250,226 +263,138 @@ describe('moving a row', () => {
     expect(barButton('Move up')).toBeDisabled();
   });
 
-  it('moves with the arrow keys on the selected row only, keeps focus on it, and Escape twice finishes', async () => {
-    const { actions } = mount();
+  it('moves with the arrow keys on the selected row only, keeps focus on it, and Escape twice asks about the move', async () => {
+    const { send } = mount();
     enter('MC2');
     header('MC2').focus();
     // An unselected row ignores the arrows.
+    const original = titles();
     fireEvent.keyDown(header('MC1'), { key: 'ArrowDown' });
-    expect(actions.moveActivity).not.toHaveBeenCalled();
+    expect(titles()).toEqual(original);
     const at = titles().indexOf('MC2');
     fireEvent.keyDown(header('MC2'), { key: 'ArrowUp' });
     expect(titles().indexOf('MC2')).toBe(at - 1);
     await waitFor(() => expect(header('MC2')).toHaveFocus());
-    await waitFor(() => expect(actions.moveActivity).toHaveBeenCalledTimes(1));
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(header('MC2')).toHaveAttribute('aria-pressed', 'false');
     expect(bar()).not.toBeNull();
     fireEvent.keyDown(document, { key: 'Escape' });
-    expect(bar()).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'Save 1 change?' })).toBeInTheDocument();
+    expect(bar()).not.toBeNull();
+    expect(send).not.toHaveBeenCalled();
   });
 
-  it('works in a team view: rows that are not that team\'s are still there and still move', async () => {
-    const { actions } = mount({ initial: { view: 'audio' } });
+  it('works in a team view: rows that are not that team\'s are still there and still move', () => {
+    mount({ initial: { view: 'audio' } });
     enter('MC2');
     const quiet = flow().querySelectorAll('.v3-act-quiet').length;
     expect(quiet).toBeGreaterThan(0);
+    const at = titles().indexOf('MC2');
     fireEvent.click(barButton('Move down'));
-    await waitFor(() => expect(actions.moveActivity).toHaveBeenCalledTimes(1));
+    expect(titles().indexOf('MC2')).toBe(at + 1);
     expect(flow().querySelectorAll('.v3-act-quiet').length).toBe(quiet);
   });
 
-  it('puts the row back and says so when a save fails', async () => {
-    const plan = fixturePlan({ canEdit: true });
-    const actions = spyActions(plan);
-    (actions.moveActivity as jest.Mock).mockResolvedValue({ status: 'error', error: 'Rock said no.' });
-    mount({ plan, actions });
+  it('keeps the move and offers Try again when Save fails, and Cancel puts the row back', async () => {
+    const { send } = mount();
+    send.mockImplementationOnce(async () => ({ status: 'failed', reason: 'rock-error', error: 'Rock said no.' }));
     enter('MC2');
     const original = titles();
     fireEvent.click(barButton('Move down'));
-    await waitFor(() => expect(screen.getByText(/Could not move "MC2"\. Rock said no\./)).toBeInTheDocument());
-    await waitFor(() => expect(titles()).toEqual(original));
-    expect(barButton('Undo')).toBeDisabled();
+    await save();
+    expect(barButton('Try again')).toBeEnabled();
+    expect(titles().indexOf('MC2')).toBe(original.indexOf('MC2') + 1);
+    fireEvent.click(barButton('Cancel'));
+    expect(titles()).toEqual(original);
   });
 });
 
-/** A save that waits until the test lets it through, so saves can be seen overlapping. */
-function gated(plan: ServicePlan) {
-  const base = fixtureActions(plan);
-  const open: Array<() => void> = [];
-  const actions = spyActions(plan);
-  (actions.moveActivity as jest.Mock).mockImplementation(
-    (input: Parameters<WorkspaceActions['moveActivity']>[0]) => new Promise((resolve) => open.push(() => resolve(base.moveActivity(input)))),
-  );
-  return { actions, release: () => act(async () => open.shift()?.()) };
-}
-
-describe('saves', () => {
-  it('sends one step at a time, in order', async () => {
-    const plan = fixturePlan({ canEdit: true });
-    const { actions, release } = gated(plan);
-    mount({ plan, actions });
+describe('the one Save of the moves', () => {
+  it('sends nothing while moving, then every move in one request', async () => {
+    const { actions, send } = mount();
     enter('MC2');
     fireEvent.click(barButton('Move up'));
     fireEvent.click(barButton('Move up'));
-    await waitFor(() => expect(actions.moveActivity).toHaveBeenCalledTimes(1));
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 80));
-    });
-    expect(actions.moveActivity).toHaveBeenCalledTimes(1);
-    await release();
-    await waitFor(() => expect(actions.moveActivity).toHaveBeenCalledTimes(2));
-    await release();
-    await waitFor(() => expect(actions.refresh).toHaveBeenCalledTimes(1));
-  });
-
-  it('puts back and reloads when a save throws, saying it may not have saved', async () => {
-    const plan = fixturePlan({ canEdit: true });
-    const actions = spyActions(plan);
-    (actions.moveActivity as jest.Mock).mockRejectedValue(new Error('network'));
-    mount({ plan, actions });
-    enter('MC2');
-    const original = titles();
+    fireEvent.click(header('MC1'));
     fireEvent.click(barButton('Move down'));
-    await waitFor(() => expect(screen.getByText(/Could not move "MC2"\. It may not have saved\. Reloading from Rock\./)).toBeInTheDocument());
-    await waitFor(() => expect(titles()).toEqual(original));
-    expect(actions.refresh).toHaveBeenCalled();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 80)));
+    expect(send).not.toHaveBeenCalled();
+    expect(actions.moveActivity).not.toHaveBeenCalled();
+    await save();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(actions.moveActivity).not.toHaveBeenCalled();
   });
 
-  describe('a row moved several places', () => {
+  it('keeps the moves when Save gets no answer, and Try again sends them under the same key', async () => {
+    const { send } = mount();
+    send.mockImplementationOnce(async () => {
+      throw new Error('network');
+    });
+    enter('MC2');
+    const at = titles().indexOf('MC2');
+    fireEvent.click(barButton('Move down'));
+    await save();
+    expect(titles().indexOf('MC2')).toBe(at + 1);
+    await act(async () => {
+      fireEvent.click(barButton('Try again'));
+    });
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[1][0].saveKey).toBe(send.mock.calls[0][0].saveKey);
+    expect(bar()).toBeNull();
+  });
+
+  it('Undo takes a row moved several places back the same distance, in the draft', async () => {
     const base = fixturePlan({ canEdit: true });
     // Teams Prep was dragged from position 3 to position 6: the plan is shown after that move.
     const after: ServicePlan = { ...base, activities: retime(moveTo(base.activities, 2, 5), base.serviceStartMinutes) };
-    const start = { reorder: { selected: ACT.teamsPrep, moved: [{ id: ACT.teamsPrep, from: 2, to: 5 }] } };
-
-    it('Undo takes it back the same distance, one saved step each', async () => {
-      const actions = spyActions(after);
-      mount({ plan: after, actions, initial: start });
-      fireEvent.click(barButton('Undo'));
-      expect(titles()).toEqual(base.activities.map((row) => row.titleText));
-      await waitFor(() => expect(actions.moveActivity).toHaveBeenCalledTimes(3));
-      expect((actions.moveActivity as jest.Mock).mock.calls.map(([input]) => input)).toEqual(Array(3).fill({ itemId: ACT.teamsPrep, direction: 'up' }));
-    });
-
-    it('stops sending the rest when one step fails, and shows what Rock has', async () => {
-      const actions = spyActions(after);
-      (actions.moveActivity as jest.Mock).mockResolvedValueOnce({ status: 'error', error: 'Locked.' });
-      mount({ plan: after, actions, initial: start });
-      fireEvent.click(barButton('Undo'));
-      await waitFor(() => expect(screen.getByText(/Could not move "All Teams Prep, Doors Open"\. Locked\./)).toBeInTheDocument());
-      await waitFor(() => expect(titles()).toEqual(after.activities.map((row) => row.titleText)));
-      expect(actions.moveActivity).toHaveBeenCalledTimes(1);
-      expect(actions.refresh).toHaveBeenCalled();
-      // The two steps that never went out are gone: the next move sends only itself.
-      fireEvent.click(barButton('Move up'));
-      await waitFor(() => expect(actions.moveActivity).toHaveBeenCalledTimes(2));
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      });
-      expect(actions.moveActivity).toHaveBeenCalledTimes(2);
-    });
+    const actions = spyActions(after);
+    const { send } = mount({ plan: after, actions, initial: { reorder: { selected: ACT.teamsPrep, moved: [{ id: ACT.teamsPrep, from: 2, to: 5 }] } } });
+    fireEvent.click(barButton('Undo'));
+    expect(titles()).toEqual(base.activities.map((row) => row.titleText));
+    expect(send).not.toHaveBeenCalled();
+    await save();
+    expect(send.mock.calls[0][0].moves).toEqual([expect.objectContaining({ itemId: ACT.teamsPrep })]);
+    expect(actions.moveActivity).not.toHaveBeenCalled();
   });
 
-  it('keeps the state until the saves in flight are done when Done is pressed', async () => {
-    const plan = fixturePlan({ canEdit: true });
-    const { actions, release } = gated(plan);
-    mount({ plan, actions });
+  it('keeps the state while Save is on its way, and ends it once answered', async () => {
+    const { send, plan } = mount();
+    let answer: () => void = () => undefined;
+    send.mockImplementationOnce((input) => new Promise((resolve) => (answer = () => resolve(stored(input)))));
     enter('MC2');
     fireEvent.click(barButton('Move down'));
-    await waitFor(() => expect(actions.moveActivity).toHaveBeenCalledTimes(1));
-    fireEvent.click(barButton('Done'));
+    await save();
     expect(bar()).not.toBeNull();
-    await release();
+    expect(barButton('Cancel')).toBeDisabled();
+    await act(async () => answer());
     await waitFor(() => expect(bar()).toBeNull());
     expect(screen.getByText('Reordering is off.')).toBeInTheDocument();
     expect(titles().indexOf('MC2')).toBe(plan.activities.findIndex((row) => row.id === ACT.mc2) + 1);
   });
 });
 
-describe('more updates from Rock (14.9)', () => {
-  const swapped = (plan: ServicePlan): ServicePlan => ({ ...plan, activities: retime(moveTo(plan.activities, 9, 8), plan.serviceStartMinutes) });
+describe('updates from Rock while reordering (14.9, runsheet 542: the moves lie over what arrives)', () => {
+  const moved = (plan: ServicePlan): ServicePlan => ({ ...plan, activities: retime(moveTo(plan.activities, 9, 8), plan.serviceStartMinutes) });
 
-  it('does not land a plan while saves are in flight, and does not count it as waiting', async () => {
-    const plan = fixturePlan({ canEdit: true });
-    const { actions, release } = gated(plan);
-    const { update } = mount({ plan, actions });
-    enter('MC2');
-    fireEvent.click(barButton('Move down'));
-    await waitFor(() => expect(actions.moveActivity).toHaveBeenCalledTimes(1));
-    const shown = titles();
-    update({ ...plan, activities: retime(moveTo(plan.activities, 1, 0), plan.serviceStartMinutes) });
-    expect(titles()).toEqual(shown);
-    expect(within(bar() as HTMLElement).queryByText(/update/)).toBeNull();
-    await release();
-    await waitFor(() => expect(actions.refresh).toHaveBeenCalled());
-    // The reload the saves asked for brings that change, and it lands: it is not held as an update.
-    const theirs: ServicePlan = { ...plan, activities: retime(moveTo(plan.activities, 1, 0), plan.serviceStartMinutes) };
-    update(theirs);
-    expect(titles()).toEqual(theirs.activities.map((row) => row.titleText));
+  it('shows a change of order at once, and says no update is waiting', () => {
+    const { plan, update } = mount();
+    enter('MC1');
+    update(moved(plan));
+    expect(titles()).toEqual(moved(plan).activities.map((row) => row.titleText));
     expect(within(bar() as HTMLElement).queryByText(/update/)).toBeNull();
   });
 
-  it('does not take an earlier order of this device, coming back from a slow reload, for someone else\'s change', async () => {
-    const plan = fixturePlan({ canEdit: true });
-    const { update, actions } = mount({ plan });
+  it('keeps its own moves when a reload brings the stored order again', () => {
+    const { plan, update } = mount();
     enter('MC2');
     const at = plan.activities.findIndex((row) => row.id === ACT.mc2);
     fireEvent.click(barButton('Move down'));
     fireEvent.click(barButton('Move down'));
-    await waitFor(() => expect(actions.moveActivity).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(actions.refresh).toHaveBeenCalledTimes(1));
-    // Rock answers with the order after the first move only.
-    update({ ...plan, activities: retime(moveTo(plan.activities, at, at + 1), plan.serviceStartMinutes) });
-    expect(within(bar() as HTMLElement).queryByText(/update/)).toBeNull();
+    update({ ...plan, activities: [...plan.activities] });
     expect(titles().indexOf('MC2')).toBe(at + 2);
   });
 
-  it('forgets what was waiting once Rock\'s order is the one on screen again', () => {
-    const { plan, update } = mount();
-    enter('MC1');
-    update(swapped(plan));
-    expect(within(bar() as HTMLElement).getByText(/1 update waiting/)).toBeInTheDocument();
-    update({ ...plan, activities: [...plan.activities] });
-    expect(within(bar() as HTMLElement).queryByText(/update/)).toBeNull();
-    fireEvent.click(barButton('Done'));
-    expect(titles()).toEqual(plan.activities.map((row) => row.titleText));
-  });
-
-  it('counts one update for each different order that is waiting, not for each time it was seen', () => {
-    const { plan, update } = mount();
-    enter('MC1');
-    update(swapped(plan));
-    update({ ...swapped(plan), activities: [...swapped(plan).activities] });
-    expect(within(bar() as HTMLElement).getByText(/1 update waiting/)).toBeInTheDocument();
-  });
-
-  it('ends the state, applying what waited, when editing is turned off', () => {
-    const { plan, update } = mount();
-    enter('MC1');
-    update(swapped(plan));
-    update({ ...swapped(plan), canEdit: false });
-    expect(bar()).toBeNull();
-    expect(titles()).toEqual(swapped(plan).activities.map((row) => row.titleText));
-    expect(screen.queryByText('Reordering is off.')).not.toBeInTheDocument();
-  });
-});
-
-describe('updates from Rock while reordering (14.9)', () => {
-  const moved = (plan: ServicePlan): ServicePlan => ({ ...plan, activities: retime(moveTo(plan.activities, 9, 8), plan.serviceStartMinutes) });
-
-  it('holds a change to the order with "1 update waiting" and applies it on Done', () => {
-    const { plan, update } = mount();
-    enter('MC1');
-    const shown = titles();
-    update(moved(plan));
-    expect(titles()).toEqual(shown);
-    expect(within(bar() as HTMLElement).getByText(/1 update waiting/)).toBeInTheDocument();
-    fireEvent.click(barButton('Done'));
-    expect(titles()).toEqual(moved(plan).activities.map((row) => row.titleText));
-    expect(bar()).toBeNull();
-  });
-
-  it('lands a change to text at once, because it does not touch the order', () => {
+  it('lands a change to text at once', () => {
     const { plan, update } = mount();
     enter('MC1');
     update({ ...plan, activities: plan.activities.map((row) => (row.id === ACT.mc1 ? { ...row, titleText: 'MC1 renamed' } : row)) });
@@ -477,17 +402,22 @@ describe('updates from Rock while reordering (14.9)', () => {
     expect(within(bar() as HTMLElement).queryByText(/update/)).toBeNull();
   });
 
-  it('holds an inserted activity too, and says "2 updates waiting" for a second one', () => {
+  it('shows activities someone else added at once', () => {
     const { plan, update } = mount();
     enter('MC1');
     const extra = { ...plan.activities[0], id: 9001, titleText: 'Brand new' };
-    update({ ...plan, activities: [...plan.activities, extra] });
-    expect(titles()).not.toContain('Brand new');
-    expect(within(bar() as HTMLElement).getByText(/1 update waiting/)).toBeInTheDocument();
     update({ ...plan, activities: [...plan.activities, extra, { ...extra, id: 9002, titleText: 'Another' }] });
-    expect(within(bar() as HTMLElement).getByText(/2 updates waiting/)).toBeInTheDocument();
-    fireEvent.click(barButton('Done'));
     expect(titles()).toEqual(expect.arrayContaining(['Brand new', 'Another']));
+  });
+
+  it('ends the state when editing is turned off', () => {
+    const { plan, update } = mount();
+    enter('MC1');
+    update(moved(plan));
+    update({ ...moved(plan), canEdit: false });
+    expect(bar()).toBeNull();
+    expect(titles()).toEqual(moved(plan).activities.map((row) => row.titleText));
+    expect(screen.queryByText('Reordering is off.')).not.toBeInTheDocument();
   });
 });
 
