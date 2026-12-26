@@ -1,0 +1,113 @@
+import type { DraftChipState } from '@/v3/sync/SyncChip';
+import { formatSavedTime } from '@/v3/sync/SyncChip';
+
+/** The words of Save and Cancel (issue 542): one place, so one change and many changes read alike everywhere. */
+
+/** "1 change", "6 changes". */
+export function changes(count: number): string {
+  return `${count} ${count === 1 ? 'change' : 'changes'}`;
+}
+
+/** What the Table's one bar is saying. */
+export type DraftBarState =
+  | { kind: 'changed'; count: number }
+  | { kind: 'saving'; count: number }
+  | { kind: 'saved' }
+  | { kind: 'failed'; count: number }
+  | { kind: 'partly'; notSaved: number; saved: number }
+  | { kind: 'review'; review: number; count: number }
+  | { kind: 'offline'; count: number };
+
+/** The bar's text. `rest` is the second half, which a narrow bar hides from sight (a screen reader still hears it). */
+export function barText(state: DraftBarState): { lead: string; rest?: string } {
+  switch (state.kind) {
+    case 'changed':
+      return { lead: changes(state.count), rest: ' not saved' };
+    case 'saving':
+      return { lead: `Saving ${changes(state.count)}` };
+    case 'saved':
+      return { lead: 'Saved' };
+    case 'failed':
+      return { lead: 'Could not save', rest: ` · ${changes(state.count)} ${state.count === 1 ? 'is' : 'are'} still here` };
+    case 'partly':
+      return { lead: `${state.notSaved} not saved`, rest: ` · ${state.saved} saved` };
+    case 'review':
+      return { lead: `${state.review} to review`, rest: ` · ${changes(state.count)} not saved` };
+    case 'offline':
+      return { lead: changes(state.count), rest: ' · offline, kept on this device' };
+  }
+}
+
+/**
+ * The header chip that goes with a bar state. None for saved and offline: the chip's own "Saved · 9:47 AM"
+ * and "Offline" say those.
+ */
+export function chipState(state: DraftBarState | null): DraftChipState | undefined {
+  switch (state?.kind) {
+    case 'changed':
+    case 'failed':
+      return { kind: 'changed', count: state.count };
+    case 'saving':
+      return { kind: 'saving' };
+    case 'partly':
+      return { kind: 'partly', count: state.notSaved };
+    case 'review':
+      return { kind: 'review', count: state.review };
+    default:
+      return undefined;
+  }
+}
+
+/** "Save 6 changes?" for the Table; with an activity named, the editor's "Save changes to MC2?". */
+export function leaveCopy(count: number, activity?: string): { title: string; body: string } {
+  const one = count === 1;
+  if (activity === undefined) {
+    return {
+      title: `Save ${changes(count)}?`,
+      body: one ? 'It is not stored yet, and nobody else sees it.' : 'They are not stored yet, and nobody else sees them.',
+    };
+  }
+  return {
+    title: `Save changes to ${activity}?`,
+    body: `${changes(count)} ${one ? 'is' : 'are'} not stored yet, and nobody else sees ${one ? 'it' : 'them'}.`,
+  };
+}
+
+/** "9:41AM", in the device's clock. */
+export function compactTime(ms: number): string {
+  return formatSavedTime(ms).replace(/\s/g, '');
+}
+
+/** "today", or "on 24 Dec" for a draft kept from an earlier day. */
+function dayOf(ms: number, now: Date): string {
+  const date = new Date(ms);
+  if (date.toDateString() === now.toDateString()) return 'today';
+  return `on ${date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`;
+}
+
+/** The draft found again. `savedAt` is when the draft last changed (ISO). */
+export function foundCopy(count: number, savedAt: string, activity?: string, now: Date = new Date()): { what: string; kept: string } {
+  const one = count === 1;
+  const ms = Date.parse(savedAt);
+  const when = Number.isNaN(ms) ? '' : ` from ${compactTime(ms)} ${dayOf(ms, now)}`;
+  return {
+    what: `${changes(count)} to ${activity ?? 'this runsheet'}${when} ${one ? 'was' : 'were'} not saved.`,
+    kept: one
+      ? 'It is kept on this device only. Nobody else sees it until you save.'
+      : 'They are kept on this device only. Nobody else sees them until you save.',
+  };
+}
+
+/** "Changes to MC2 discarded", or "6 changes discarded" for the Table. */
+export function discardedText(count: number, activity?: string): string {
+  return activity === undefined ? `${changes(count)} discarded` : `Changes to ${activity} discarded`;
+}
+
+export const EDITOR_WORDS = {
+  newTitle: 'New activity',
+  newSub: 'Draft. Others see it after you save.',
+  changedSub: 'Not saved yet.',
+  offlineSub: 'Offline. Kept on this device.',
+} as const;
+
+export const TABLE_FOOT_NOTE = 'Same plan as Cards. Nothing is stored until you save.';
