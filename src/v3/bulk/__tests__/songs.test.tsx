@@ -212,6 +212,8 @@ describe('Bulk edit songs (issue 351 R2)', () => {
 
     const reloaded = {
       ...plan,
+      // A later read says its own time: the same read handed over again changes nothing of what was saved.
+      loadedAt: '2026-12-13T03:00:00.000Z',
       activities: plan.activities.map((a, i) =>
         i === 2 ? { ...a, durationMinutes: 25, fields: { ...a.fields, DURATION: '25' } } : a,
       ),

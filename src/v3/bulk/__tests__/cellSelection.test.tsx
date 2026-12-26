@@ -134,11 +134,13 @@ describe('A1 one click selects, a second opens', () => {
     expect(title(7)).toHaveFocus();
     expect(title(7)).not.toHaveAttribute('readonly');
     key(title(7), 'Escape');
+    // Escape drops what was typed in the open cell (runsheet 542).
+    expect(title(7)).toHaveValue('MC1');
 
-    select(minutes('MC1Z'));
-    key(cellOf(minutes('MC1Z')), '5');
-    expect(minutes('MC1Z')).toHaveValue('35');
-    expect(minutes('MC1Z')).toHaveFocus();
+    select(minutes('MC1'));
+    key(cellOf(minutes('MC1')), '5');
+    expect(minutes('MC1')).toHaveValue('35');
+    expect(minutes('MC1')).toHaveFocus();
   });
 
   it('ignores a shortcut, a modifier key and a key with no character', () => {

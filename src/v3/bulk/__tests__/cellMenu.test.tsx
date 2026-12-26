@@ -429,7 +429,8 @@ describe('M5 cut, copy and paste act on the selected cell', () => {
     expect(detail('MC1')).toHaveFocus();
     await openMenu(detail('MC2'));
     fireEvent.click(inMenu('Paste'));
-    await waitFor(() => expect(detail('MC2')).toHaveTextContent(/^Welcome and invite for prayer\.$/));
+    // The words, then the mark of a change that is not saved.
+    await waitFor(() => expect(detail('MC2')).toHaveTextContent(/^Welcome and invite for prayer\.Changed$/));
     expect(grid().querySelector('[data-copied]')).toBeNull();
     undo();
     await waitFor(() => expect(detail('MC2')).toHaveTextContent('Tithes and offerings'));
@@ -449,7 +450,8 @@ describe('M5 cut, copy and paste act on the selected cell', () => {
     render(<Harness />);
     select(detail('MC1'));
     fireEvent.keyDown(detail('MC1'), { key: 'x', ctrlKey: true });
-    await waitFor(() => expect(detail('MC1')).toHaveTextContent(/^$/));
+    // Nothing left but the mark of a change that is not saved.
+    await waitFor(() => expect(detail('MC1')).toHaveTextContent(/^Changed$/));
     expect(detail('MC1')).not.toHaveAttribute('data-copied');
     select(detail('Doors Open'));
     fireEvent.keyDown(detail('Doors Open'), { key: 'v', ctrlKey: true });
@@ -502,7 +504,7 @@ describe('M5 cut, copy and paste act on the selected cell', () => {
       held = 'From the notes app';
       select(detail('Doors Open'));
       fireEvent.keyDown(detail('Doors Open'), { key: 'v', ctrlKey: true });
-      await waitFor(() => expect(detail('Doors Open')).toHaveTextContent(/^From the notes app$/));
+      await waitFor(() => expect(detail('Doors Open')).toHaveTextContent(/^From the notes appChanged$/));
       // Unchanged since the copy here: the copy keeps its formatting.
       select(detail('MC2'));
       fireEvent.keyDown(detail('MC2'), { key: 'c', ctrlKey: true });

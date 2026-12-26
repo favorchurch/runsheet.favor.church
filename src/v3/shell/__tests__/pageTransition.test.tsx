@@ -785,7 +785,8 @@ describe('the saved offline copy keeps its header and bars still (#449)', () => 
     await arrive('/services/12');
     await load();
     const still = [one('.v3-off-page'), one('.v3-off-ws'), one('.v3-off-ws > [data-motion]'), one('.v3-ws > header')];
-    expect(one('.v3-off-strip').closest('header')).not.toBeNull();
+    // An editor has no offline strip (runsheet 542, D3). The list of kept runsheets below still has one.
+    expect(all('.v3-off-strip')).toEqual([]);
     still.forEach((el) => expect(el).not.toHaveAttribute('data-fade'));
     expect(matched(fadingIn())).toEqual([]);
     leaveFadesOnly(() => Array.from(one('.v3-ws').children).filter((el) => !el.matches('header, .v3-wsbar, .v3-ws-reading, .v3-scrim, .v3-sheet, .v3-toast')));
