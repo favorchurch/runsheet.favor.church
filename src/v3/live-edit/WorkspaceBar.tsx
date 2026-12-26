@@ -34,19 +34,16 @@ export const READ_FIRST_MESSAGE = 'Editing is off during the service';
 export interface ReorderBarProps {
   /** Moves made in this state ("1 moved"). The count is left out under 420 px wide, where Undo shows there is one. */
   moved: number;
-  /** Remote changes to the order, an insert or a delete, held until Done ("1 update waiting"). */
-  waiting: number;
   canMoveUp: boolean;
   canMoveDown: boolean;
   canUndo: boolean;
   onMoveUp: () => void;
   onMoveDown: () => void;
   onUndo: () => void;
-  onDone: () => void;
-  /** Runsheet 542: the moves are a draft, ended by Cancel or Save in place of Done. */
-  draft?: { onCancel: () => void; onSave: () => void; saving: boolean; canSave: boolean; failed: boolean };
-  /** Done takes focus when reordering begins from a menu: the menu's button is gone. */
-  doneRef?: Ref<HTMLButtonElement>;
+  /** The moves are a draft, ended by Cancel or Save. */
+  draft: { onCancel: () => void; onSave: () => void; saving: boolean; canSave: boolean; failed: boolean };
+  /** Save takes focus when reordering begins from a menu: the menu's button is gone. */
+  saveRef?: Ref<HTMLButtonElement>;
 }
 
 export interface WorkspaceBarProps {
@@ -191,46 +188,27 @@ function DetailsSlot({ children }: { children: ReactNode }) {
   );
 }
 
-const updatesWaiting = (count: number) => (count === 1 ? '1 update waiting' : `${count} updates waiting`);
-
 /**
- * The reordering bar (SPEC 14.5): "Reordering", the count moved, Move up, Move down, Undo and Done, in
+ * The reordering bar (SPEC 14.5): "Reordering", the count moved, Move up, Move down, Undo, Cancel and Save, in
  * the same fixed height as every other state of the bar. Move up and Move down act on the selected row.
  */
-function ReorderBar({ moved, waiting, canMoveUp, canMoveDown, canUndo, onMoveUp, onMoveDown, onUndo, onDone, draft, doneRef }: ReorderBarProps) {
+function ReorderBar({ moved, canMoveUp, canMoveDown, canUndo, onMoveUp, onMoveDown, onUndo, draft, saveRef }: ReorderBarProps) {
   return (
-    <div className="v3-wsbar" data-state="reorder" data-draft={draft ? '' : undefined}>
+    <div className="v3-wsbar" data-state="reorder" data-draft="">
       <span className="v3-wsbar-title">
         <b>Reordering</b>
         {moved > 0 ? <span className="v3-wsbar-count"> · {moved} moved</span> : null}
-        {waiting > 0 ? (
-          <span className="v3-wsbar-wait">
-            <span className="v3-wsbar-dot" aria-hidden="true">
-              {' '}
-              ·{' '}
-            </span>
-            {updatesWaiting(waiting)}
-          </span>
-        ) : null}
       </span>
       <span className="v3-wsbar-gap" />
       <IconButton className="v3-wsbar-ic" label="Move up" icon={<ArrowUpIcon aria-hidden="true" className="v3-ic" />} disabled={!canMoveUp} onClick={onMoveUp} />
       <IconButton className="v3-wsbar-ic" label="Move down" icon={<ArrowDownIcon aria-hidden="true" className="v3-ic" />} disabled={!canMoveDown} onClick={onMoveDown} />
       <IconButton className="v3-wsbar-ic" label="Undo" icon={<ArrowUturnLeftIcon aria-hidden="true" className="v3-ic" />} disabled={!canUndo} onClick={onUndo} />
-      {draft ? (
-        <>
-          <Button className="v3-wsbar-done v3-wsbar-cancel" disabled={draft.saving} onClick={draft.onCancel}>
-            Cancel
-          </Button>
-          <Button ref={doneRef} variant="primary" className="v3-wsbar-done" busy={draft.saving} busyLabel="Saving" disabled={!draft.canSave} onClick={draft.onSave}>
-            {draft.failed ? 'Try again' : 'Save'}
-          </Button>
-        </>
-      ) : (
-        <Button ref={doneRef} variant="primary" className="v3-wsbar-done" onClick={onDone}>
-          Done
-        </Button>
-      )}
+      <Button className="v3-wsbar-done v3-wsbar-cancel" disabled={draft.saving} onClick={draft.onCancel}>
+        Cancel
+      </Button>
+      <Button ref={saveRef} variant="primary" className="v3-wsbar-done" busy={draft.saving} busyLabel="Saving" disabled={!draft.canSave} onClick={draft.onSave}>
+        {draft.failed ? 'Try again' : 'Save'}
+      </Button>
     </div>
   );
 }

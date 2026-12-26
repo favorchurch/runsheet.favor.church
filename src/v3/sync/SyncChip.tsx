@@ -2,7 +2,7 @@
 
 import { CheckIcon, ExclamationTriangleIcon, SignalSlashIcon } from '@heroicons/react/24/outline';
 import { Dot, Spinner } from '@/v3/ui';
-import type { FieldMark, SyncSummary } from './fieldSync';
+import type { SyncSummary } from './fieldSync';
 
 /** "9:46 AM" in the viewer's clock. */
 export function formatSavedTime(ms: number): string {
@@ -112,31 +112,12 @@ export function SyncChip({
   }
 }
 
-/** The note beside a field label: "Saving", "On this device only" or "Not saved". */
-export function FieldStatus({ mark }: { mark: FieldMark }) {
-  if (mark === 'saving') {
-    return (
-      <span className="v3-fstate">
-        <Spinner />
-        Saving
-      </span>
-    );
-  }
-  if (mark === 'local') {
-    return (
-      <span className="v3-fstate v3-fstate-local">
-        <Dot hollow />
-        On this device only
-      </span>
-    );
-  }
-  if (mark === 'notSaved') {
-    return (
-      <span className="v3-fstate v3-fstate-bad">
-        <ExclamationTriangleIcon aria-hidden="true" className="v3-ic-s" />
-        Not saved
-      </span>
-    );
-  }
-  return null;
+/** The note beside a field label whose last Save did not store it. */
+export function FieldStatus() {
+  return (
+    <span className="v3-fstate v3-fstate-bad">
+      <ExclamationTriangleIcon aria-hidden="true" className="v3-ic-s" />
+      Not saved
+    </span>
+  );
 }

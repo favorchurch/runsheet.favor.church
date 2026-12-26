@@ -8,7 +8,7 @@ export function UpdateToast({ onReload }: { onReload: () => void }) {
   return (
     <div className="v3-update">
       <Toast action={<Button onClick={onReload}>Reload</Button>}>
-        Runsheet Studio was updated. Copy any unsaved text, then reload.
+        Runsheet Studio was updated. Your unsaved changes are kept. Reload.
       </Toast>
     </div>
   );
@@ -16,7 +16,7 @@ export function UpdateToast({ onReload }: { onReload: () => void }) {
 
 /**
  * Asks for a reload once a server action fails because this tab predates the current deployment.
- * It never reloads by itself: someone may have text open that has not been saved.
+ * It never reloads by itself: someone may have work on screen that has not been saved.
  */
 export function UpdatePrompt() {
   const outdated = useSyncExternalStore(subscribeAppUpdate, isAppOutdated, () => false);

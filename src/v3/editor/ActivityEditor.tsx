@@ -13,9 +13,7 @@ import {
 } from '@/lib/v3/plan/types';
 import { HistoryContext } from '@/v3/bulk/history/historyContext';
 import type { TableHistory } from '@/v3/bulk/history/tableHistory';
-import { recordCellChange } from '@/v3/sync/fieldCells';
-import { fieldKey, fieldMark, type FieldEntry, type FieldSync, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
-import { detailColumnKey, shownValue, storedValue } from '@/v3/sync/overlay';
+import { detailColumnKey, shownValue } from '@/v3/sync/overlay';
 import { FieldStatus } from '@/v3/sync/SyncChip';
 import { useMinutesInput, useTitleDraft } from '@/v3/sync/useDrafts';
 import { DURATION_INVALID, joinPeople, splitPeople, titleToStored, TITLE_REQUIRED } from '@/v3/sync/values';
@@ -24,8 +22,7 @@ import { EditorFoot, FieldChanged } from '@/v3/draft/ui/editorParts';
 import { EDITOR_WORDS } from '@/v3/draft/ui/words';
 import { Button, IconButton } from '@/v3/ui';
 import type { WorkspaceSong } from '@/v3/workspace/types';
-import { ConflictNote } from './ConflictNote';
-import { EditorDraftContext } from './draftContext';
+import { EditorDraftContext, type EditorDraft } from './draftContext';
 import type { MorphPose } from './morph';
 import { rippleText } from './ripple';
 import { RichTextEditor } from './RichTextEditor';
@@ -34,15 +31,9 @@ import type { EditorServices } from './types';
 import { useEditorMorph } from './useEditorMorph';
 
 export interface ActivityEditorProps {
-  /** The activity as shown, local values included. */
+  /** The activity with the draft's changes on it. */
   activity: PlanActivity;
-  /** Every activity as shown, for the duration ripple. */
-  rows: readonly PlanActivity[];
   plan: Pick<ServicePlan, 'columns' | 'serviceStartMinutes'>;
-  snapshot: FieldSyncSnapshot;
-  sync: Pick<FieldSync, 'edit' | 'keepMine' | 'useTheirs' | 'flush'>;
-  online: boolean;
-  songs: readonly WorkspaceSong[];
   services?: EditorServices;
   /** A song chosen in the picker, so the timeline can name it before the plan reloads. */
   onSongPicked?: (song: WorkspaceSong) => void;
@@ -79,16 +70,19 @@ function useFieldVisits(history: TableHistory | null, sectionRef: RefObject<HTML
 /**
  * The activity editor (SPEC "Editing", M21, T02, T04, D06): title, duration stepper with direct
  * entry and the ripple in place, people from Rock, detail with the formatting bar, the song and the
- * team notes. Every change saves as it is typed; there is no Save or Publish button. Each field says
- * when it is saving, kept on this device or not saved, and a concurrent change shows both versions.
- * With a draft (runsheet 542, EditorDraftContext) nothing is sent as it is typed: Cancel and Save replace Done.
+ * team notes. It works on the runsheet's draft (runsheet 542, EditorDraftContext): nothing is sent until Save,
+ * each changed field says so, and a concurrent change shows both versions.
  * It opens and closes as the same object as its row (SPEC 14.6, useEditorMorph): onClose runs once the way out has played.
  */
-export function ActivityEditor({ activity, rows: hostRows, plan, snapshot, sync, online: hostOnline, songs: hostSongs, services, onSongPicked, onClose, pose }: ActivityEditorProps) {
+export function ActivityEditor(props: ActivityEditorProps) {
   const draft = useContext(EditorDraftContext);
-  const rows = draft ? draft.rows : hostRows;
-  const songs = draft ? draft.songs : hostSongs;
-  const online = draft ? !draft.offline : hostOnline;
+  // The workspace opens an editor only over a draft.
+  return draft ? <DraftedEditor {...props} draft={draft} /> : null;
+}
+
+function DraftedEditor({ activity, plan, services, onSongPicked, onClose, pose, draft }: ActivityEditorProps & { draft: EditorDraft }) {
+  const { rows, songs } = draft;
+  const online = !draft.offline;
   const headingRef = useRef<HTMLHeadingElement>(null);
   const sectionRef = useRef<HTMLElement>(null);
   const scrimRef = useRef<HTMLDivElement>(null);
@@ -100,44 +94,20 @@ export function ActivityEditor({ activity, rows: hostRows, plan, snapshot, sync,
   const history = useContext(HistoryContext);
   useFieldVisits(history, sectionRef, activity.id);
 
-  // A draft is laid over `activity` already, and nothing of it is in the save engine.
-  const entryOf = (key: string): FieldEntry | undefined => (draft ? undefined : snapshot.entries.get(fieldKey(activity.id, key)));
-  /** The stored value now on screen: the local one while it applies, else the plan's. */
-  const valueOf = (key: string): string => shownValue(entryOf(key), activity, key, detailKey);
-  const edit = (key: string, value: string) => {
-    if (draft) return draft.set(key, value);
-    if (history) recordCellChange(history, activity, key, value, { snapshot, columns: plan.columns, songs: { [activity.id]: songs } });
-    sync.edit(activity.id, key, value, storedValue(activity, key, detailKey));
-  };
+  /** The value on screen: the draft is laid over `activity` already. */
+  const valueOf = (key: string): string => shownValue(undefined, activity, key, detailKey);
+  const edit = (key: string, value: string) => draft.set(key, value);
   const status = (key: string) => {
-    if (!draft) return <FieldStatus mark={fieldMark(entryOf(key))} />;
-    if (draft.notSaved(key)) return <FieldStatus mark="notSaved" />;
+    if (draft.notSaved(key)) return <FieldStatus />;
     return draft.changed(key) ? <FieldChanged /> : null;
   };
-  const conflict = (key: string, label: string) => {
-    if (draft) return draft.conflict(key, label);
-    const entry = entryOf(key);
-    if (entry?.state !== 'conflict' || entry.theirs === undefined) return null;
-    return (
-      <ConflictNote
-        fieldLabel={label}
-        theirs={entry.theirs}
-        by={entry.by}
-        onKeepMine={() => sync.keepMine(entry.key)}
-        onUseTheirs={() => sync.useTheirs(entry.key)}
-      />
-    );
-  };
+  const conflict = draft.conflict;
 
   const close = () => morph.leave(onClose);
-  const done = () => {
-    if (draft) return draft.ask(close);
-    sync.flush();
-    close();
-  };
+  const done = () => draft.ask(close);
 
   const save = async () => {
-    if (!draft || draft.saving || !draft.ready) return;
+    if (draft.saving || !draft.ready) return;
     if (draft.review) return draft.review();
     // A field that would be refused: Save goes to the first, and sends nothing.
     const bad = sectionRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
@@ -147,7 +117,6 @@ export function ActivityEditor({ activity, rows: hostRows, plan, snapshot, sync,
     if (draft.dirty && !draft.offline && (await draft.save())) close();
   };
   const cancel = () => {
-    if (!draft) return;
     // Dropped once the editor has left, so a new activity's row does not vanish under it.
     morph.leave(() => {
       if (draft.dirty) draft.cancel();
@@ -158,9 +127,7 @@ export function ActivityEditor({ activity, rows: hostRows, plan, snapshot, sync,
   // Ctrl or Cmd+S saves, wherever the focus is while the editor is open.
   const saveRef = useRef(save);
   saveRef.current = save;
-  const drafting = draft !== null;
   useEffect(() => {
-    if (!drafting) return;
     const onKey = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 's') return;
       event.preventDefault();
@@ -169,9 +136,9 @@ export function ActivityEditor({ activity, rows: hostRows, plan, snapshot, sync,
     };
     document.addEventListener('keydown', onKey, true);
     return () => document.removeEventListener('keydown', onKey, true);
-  }, [drafting]);
+  }, []);
 
-  const rawDuration = draft?.invalid(DURATION_FIELD_KEY);
+  const rawDuration = draft.invalid(DURATION_FIELD_KEY);
 
   const onKeyDown = (event: ReactKeyboardEvent) => {
     if (event.key === 'Escape' && !event.defaultPrevented) {
@@ -190,29 +157,19 @@ export function ActivityEditor({ activity, rows: hostRows, plan, snapshot, sync,
       <section ref={sectionRef} className="v3-ed" aria-labelledby={`${ids}-h`} onKeyDown={onKeyDown}>
         <div className="v3-sheet-h v3-ed-h">
           <h2 id={`${ids}-h`} ref={headingRef} tabIndex={-1}>
-            {draft?.isNew ? EDITOR_WORDS.newTitle : 'Edit activity'}
+            {draft.isNew ? EDITOR_WORDS.newTitle : 'Edit activity'}
           </h2>
           <span className="v3-small v3-muted">
-            {draft
-              ? draft.offline
-                ? EDITOR_WORDS.offlineSub
-                : draft.isNew
-                  ? EDITOR_WORDS.newSub
-                  : draft.dirty
-                    ? EDITOR_WORDS.changedSub
-                    : ''
-              : online
-                ? 'Changes save as you type.'
-                : 'Offline. Saved on this device.'}
+            {draft.offline ? EDITOR_WORDS.offlineSub : draft.isNew ? EDITOR_WORDS.newSub : draft.dirty ? EDITOR_WORDS.changedSub : ''}
           </span>
           <IconButton label="Close editor" icon={<XMarkIcon aria-hidden="true" className="v3-ic" />} className="v3-btn-quiet" onClick={done} />
         </div>
-        <div className="v3-sheet-b v3-ed-b" inert={draft && (draft.saving || !draft.ready) ? true : undefined}>
+        <div className="v3-sheet-b v3-ed-b" inert={draft.saving || !draft.ready ? true : undefined}>
           <TitleField
             key={`title-${activity.id}`}
             id={`${ids}-title`}
             titleText={activity.titleText}
-            invalid={draft ? draft.invalid(TITLE_FIELD_KEY) !== undefined : entryOf(TITLE_FIELD_KEY)?.state === 'invalid'}
+            invalid={draft.invalid(TITLE_FIELD_KEY) !== undefined}
             status={status(TITLE_FIELD_KEY)}
             onChange={(text) => edit(TITLE_FIELD_KEY, titleToStored(text))}
           />
@@ -222,7 +179,7 @@ export function ActivityEditor({ activity, rows: hostRows, plan, snapshot, sync,
             key={`dur-${activity.id}`}
             id={`${ids}-dur`}
             minutes={activity.durationMinutes}
-            draft={draft ? { raw: rawDuration } : undefined}
+            raw={rawDuration}
             status={status(DURATION_FIELD_KEY)}
             ripple={(baseline) => rippleText(rows, plan.serviceStartMinutes, activity.id, baseline, activity.durationMinutes)}
             onChange={(value) => edit(DURATION_FIELD_KEY, value)}
@@ -262,6 +219,8 @@ export function ActivityEditor({ activity, rows: hostRows, plan, snapshot, sync,
               online={online}
               search={services?.searchSongs}
               onPick={(song) => {
+                // Named at once in the draft, and by the host after the Save.
+                draft.onSongPicked(song);
                 onSongPicked?.(song);
                 edit(SONG_FIELD_KEY, String(song.id));
               }}
@@ -286,22 +245,14 @@ export function ActivityEditor({ activity, rows: hostRows, plan, snapshot, sync,
             </>
           ) : null}
         </div>
-        {draft ? (
-          <EditorFoot
-            dirty={draft.review !== null || (draft.dirty && !draft.offline)}
-            phase={draft.saving ? 'saving' : draft.failure ? 'failed' : 'idle'}
-            note={draft.failure}
-            saveLabel={draft.review ? 'Review' : undefined}
-            onCancel={cancel}
-            onSave={() => void save()}
-          />
-        ) : (
-          <div className="v3-sheet-f v3-ed-f">
-            <Button variant="primary" onClick={done}>
-              Done
-            </Button>
-          </div>
-        )}
+        <EditorFoot
+          dirty={draft.review !== null || (draft.dirty && !draft.offline)}
+          phase={draft.saving ? 'saving' : draft.failure ? 'failed' : 'idle'}
+          note={draft.failure}
+          saveLabel={draft.review ? 'Review' : undefined}
+          onCancel={cancel}
+          onSave={() => void save()}
+        />
       </section>
     </>
   );
@@ -349,21 +300,21 @@ function TitleField({
   );
 }
 
-/** Under the box of a draft editor (runsheet 542, B5). */
+/** Under the box (runsheet 542, B5). */
 export const SECONDS_HINT = 'For seconds, type 4:30.';
 
 function DurationField({
   id,
   minutes,
-  draft,
+  raw,
   status,
   ripple,
   onChange,
 }: {
   id: string;
   minutes: number;
-  /** A draft: the box keeps what is typed, shows its unit and says how to give seconds. */
-  draft?: { raw?: string };
+  /** What the draft holds that is not a duration: it stays in the box until it is fixed. */
+  raw?: string;
   status: ReactNode;
   ripple: (baselineMinutes: number) => ReturnType<typeof rippleText>;
   /** The stored value: minutes ("3", or 197/60 for 3:17), or the text as typed while it is not valid (kept, not sent). */
@@ -371,16 +322,16 @@ function DurationField({
 }) {
   // The ripple counts from the duration the editor opened with.
   const [baseline] = useState(minutes);
-  const box = useMinutesInput(minutes, onChange, draft);
+  const box = useMinutesInput(minutes, onChange, raw);
   /** "min" beside whole minutes, as the Table reads; "4:30" says it by itself. */
-  const unit = draft !== undefined && !box.invalid && !box.draft.includes(':');
+  const unit = !box.invalid && !box.draft.includes(':');
   const effect = ripple(baseline);
   // The buttons step whole minutes and keep the seconds (3:17 + is 4:17).
   const set = (next: number) => box.type(durationInputText(Math.min(MAX_DURATION_MINUTES, Math.max(0, next))));
   const rippleId = `${id}-ripple`;
   const errorId = `${id}-err`;
   const hintId = `${id}-hint`;
-  const describedBy = [box.invalid ? errorId : null, draft ? hintId : null, rippleId].filter(Boolean).join(' ');
+  const describedBy = [box.invalid ? errorId : null, hintId, rippleId].filter(Boolean).join(' ');
   const input = (
     <input
       id={id}
@@ -389,7 +340,7 @@ function DurationField({
       inputMode="text"
       autoComplete="off"
       value={box.draft}
-      size={draft ? Math.max(1, box.draft.length) : undefined}
+      size={Math.max(1, box.draft.length)}
       aria-invalid={box.invalid || undefined}
       aria-describedby={describedBy}
       onChange={(event) => box.type(event.target.value)}
@@ -406,15 +357,11 @@ function DurationField({
         <button type="button" aria-label="One minute shorter" disabled={minutes <= 0} onClick={() => set(minutes - 1)}>
           <MinusIcon aria-hidden="true" className="v3-ic" />
         </button>
-        {draft ? (
-          // The number and its unit share the middle cell. The unit is drawn only: the hint below says it in words.
-          <span className="v3-ed-num">
-            {input}
-            {unit ? <span aria-hidden="true">min</span> : null}
-          </span>
-        ) : (
-          input
-        )}
+        {/* The number and its unit share the middle cell. The unit is drawn only: the hint below says it in words. */}
+        <span className="v3-ed-num">
+          {input}
+          {unit ? <span aria-hidden="true">min</span> : null}
+        </span>
         <button type="button" aria-label="One minute longer" disabled={minutes >= MAX_DURATION_MINUTES} onClick={() => set(minutes + 1)}>
           <PlusIcon aria-hidden="true" className="v3-ic" />
         </button>
@@ -424,11 +371,9 @@ function DurationField({
           {DURATION_INVALID}
         </p>
       ) : null}
-      {draft ? (
-        <p className="v3-small v3-muted v3-ripple" id={hintId}>
-          {SECONDS_HINT}
-        </p>
-      ) : null}
+      <p className="v3-small v3-muted v3-ripple" id={hintId}>
+        {SECONDS_HINT}
+      </p>
       {effect ? (
         <p className="v3-small v3-muted v3-ripple" id={rippleId} aria-live="polite">
           {effect.lead}

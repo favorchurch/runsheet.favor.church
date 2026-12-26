@@ -6,7 +6,7 @@ import type { WorkspaceSong } from '@/v3/workspace/types';
 
 /**
  * The activity editor over a draft (runsheet 542, D2): what it shows and where its changes go. The workspace
- * provides it around the editor whichever host drew it. Without it the editor saves as it is typed.
+ * provides it around the editor whichever host drew it, and the editor shows only over one.
  */
 export interface EditorDraft {
   /** A new activity: not on the server until Save, and no "Changed" tags. */

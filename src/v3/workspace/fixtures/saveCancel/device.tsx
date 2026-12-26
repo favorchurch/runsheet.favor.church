@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * Save and Cancel on a real device copy (issue 542): the offline workspace with the switch on, the browser's own
+ * Save and Cancel on a real device copy (issue 542): the offline workspace, the browser's own
  * IndexedDB and tabs, and the shell's Sign out. `?person=` picks who is signed in. Saves are recorded, not sent.
  */
 import { useEffect, useState } from 'react';
@@ -12,7 +12,6 @@ import '@/v3/sync/sync.css';
 import '@/v3/draft/ui/draft.css';
 import '@/v3/offline/offline.css';
 import '../../workspace.css';
-import { SaveCancelProvider } from '@/v3/draft/switch';
 import { OfflineWorkspace, type OfflineServer } from '@/v3/offline/OfflineWorkspace';
 import { AppShell } from '@/v3/shell/AppShell';
 import { FIXTURE_SONGS, fixtureActions, fixturePlan } from '../data';
@@ -71,8 +70,6 @@ export function DeviceFixture() {
   const [personId, setPersonId] = useState<number | null>(null);
   useEffect(() => setPersonId(Number(new URLSearchParams(window.location.search).get('person') ?? 7)), []);
   return personId === null ? null : (
-    <SaveCancelProvider value>
-      <Screen personId={personId} />
-    </SaveCancelProvider>
+    <Screen personId={personId} />
   );
 }

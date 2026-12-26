@@ -59,9 +59,10 @@ const TEXT_FIELD = 'input, textarea, select, [contenteditable]:not([contentedita
 /** The finger's speed is read over this window. */
 const VELOCITY_WINDOW_MS = 100;
 
+/** A step of Undo in Cards that is not stored yet, or was not (runsheet 542). */
 const ROW_SYNC: Record<RowSyncState, { label: string; tone: 'quiet' | 'warn' | 'bad' }> = {
-  saving: { label: 'Saving', tone: 'quiet' },
-  local: { label: 'Saved on this device, not synced', tone: 'warn' },
+  saving: { label: 'Changed', tone: 'quiet' },
+  local: { label: 'Changed', tone: 'warn' },
   notSaved: { label: 'Not saved', tone: 'bad' },
 };
 

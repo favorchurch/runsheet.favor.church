@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * The Table scenes of Save and Cancel (issue 542) over the R6 fixture workspace, with the switch on. A scene is
+ * The Table scenes of Save and Cancel (issue 542) over the R6 fixture workspace. A scene is
  * put on screen by the draft itself: the stamped pictures' six changes, then a press. Nothing here calls a server.
  */
 import { useMemo } from 'react';
@@ -12,7 +12,6 @@ import type { DraftItemState, DraftTarget, SaveDraftInput, SaveDraftResult } fro
 import { DURATION_FIELD_KEY, TITLE_FIELD_KEY } from '@/lib/v3/plan/types';
 import type { DraftDevice, DraftRecord } from '@/v3/draft/device/store';
 import { applyDraft, createDraft, type DraftOp } from '@/v3/draft/model';
-import { SaveCancelProvider } from '@/v3/draft/switch';
 import { EditingFixtureContext } from '@/v3/editor/useActivityEditing';
 import { R6Screen } from '@/v3/live-edit/fixtures/screens';
 import { detailColumnKey } from '@/v3/sync/overlay';
@@ -178,19 +177,17 @@ export function TableSceneScreen({ scene }: { scene: TableScene }) {
     [scene],
   );
   return (
-    <SaveCancelProvider value>
-      <EditingFixtureContext.Provider value={TABLE_SERVICES}>
-        <R6Screen
-          service={scene === 'live' ? 'sun9' : 'sun9b'}
-          role={scene === 'readonly' ? 'volunteer' : 'planner'}
-          editing={scene !== 'readonly'}
-          bulk
-          offline={scene === 'offline'}
-          disclosures={scene === 'roles' ? ['roles'] : undefined}
-          draft={draft}
-          onWrite={record}
-        />
-      </EditingFixtureContext.Provider>
-    </SaveCancelProvider>
+    <EditingFixtureContext.Provider value={TABLE_SERVICES}>
+      <R6Screen
+        service={scene === 'live' ? 'sun9' : 'sun9b'}
+        role={scene === 'readonly' ? 'volunteer' : 'planner'}
+        editing={scene !== 'readonly'}
+        bulk
+        offline={scene === 'offline'}
+        disclosures={scene === 'roles' ? ['roles'] : undefined}
+        draft={draft}
+        onWrite={record}
+      />
+    </EditingFixtureContext.Provider>
   );
 }

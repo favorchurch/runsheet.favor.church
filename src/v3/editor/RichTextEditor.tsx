@@ -34,7 +34,7 @@ export interface RichTextEditorProps {
 
 /**
  * A rich text field on the shared runsheet schema (see extensions.ts) with the V3 formatting bar.
- * Every edit is reported in the stored form, so it can be saved as typed. A value that changes from
+ * Every edit is reported in the stored form, so it is what gets saved. A value that changes from
  * outside (Use theirs, a reload, Undo) replaces the content without reporting it back as an edit.
  */
 export function RichTextEditor({

@@ -28,7 +28,7 @@ const isPage = (node: Node): node is Element => node instanceof Element && !SKIP
 const MOTION_WRAPPER = '[data-motion]';
 /** The wrapper of the saved offline copy (see OfflinePage), around its workspace or its list of kept runsheets. */
 const OFFLINE_PAGE = '.v3-off-page';
-/** The offline workspace's wrapper (see OfflineWorkspace): strips, sheets and toasts sit beside the workspace in it. */
+/** The offline workspace's wrapper (see OfflineWorkspace): its strip sits beside the workspace in it. */
 const OFFLINE_WRAPPER = '.v3-off-ws';
 
 /** What fades under a workspace root: everything but its bars. */

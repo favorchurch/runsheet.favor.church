@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * The Cards scenes of Save and Cancel (issue 542) over the R6 fixture workspace, with the switch on. A scene
+ * The Cards scenes of Save and Cancel (issue 542) over the R6 fixture workspace. A scene
  * is put on screen by the draft itself: its changes, then a press. Nothing here calls a server.
  */
 import { useMemo } from 'react';
@@ -12,7 +12,6 @@ import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types'
 import { DURATION_FIELD_KEY, TITLE_FIELD_KEY } from '@/lib/v3/plan/types';
 import type { DraftDevice, DraftRecord } from '@/v3/draft/device/store';
 import { applyDraft, createDraft } from '@/v3/draft/model';
-import { SaveCancelProvider } from '@/v3/draft/switch';
 import { EditingFixtureContext } from '@/v3/editor/useActivityEditing';
 import { R6Screen } from '@/v3/live-edit/fixtures/screens';
 import type { DraftHost, DraftScreen } from '../../cardsDraft/useCardsDraft';
@@ -182,16 +181,14 @@ export function CardsSceneScreen({ scene }: { scene: CardsScene }) {
     [scene],
   );
   return (
-    <SaveCancelProvider value>
-      <EditingFixtureContext.Provider value={SERVICES}>
-        <R6Screen
-          service={scene === 'live' ? 'sun9' : 'sun9b'}
-          role={scene === 'readonly' ? 'volunteer' : 'planner'}
-          editing={scene !== 'readonly'}
-          draft={draft}
-          onWrite={record}
-        />
-      </EditingFixtureContext.Provider>
-    </SaveCancelProvider>
+    <EditingFixtureContext.Provider value={SERVICES}>
+      <R6Screen
+        service={scene === 'live' ? 'sun9' : 'sun9b'}
+        role={scene === 'readonly' ? 'volunteer' : 'planner'}
+        editing={scene !== 'readonly'}
+        draft={draft}
+        onWrite={record}
+      />
+    </EditingFixtureContext.Provider>
   );
 }

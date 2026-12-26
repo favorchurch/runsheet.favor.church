@@ -102,8 +102,8 @@ export interface ConnectedWorkspaceProps {
   services?: readonly TodayChoice[];
   /**
    * T22 (A16): the signed-in person and the runsheet's campus. With it the workspace keeps a device
-   * copy for reading offline, offline editing and reconnect reconciliation (T15), composed with the
-   * same edit visit, awareness and service actions.
+   * copy for reading offline and offers what an earlier version kept there, composed with the same edit
+   * visit, awareness and service actions.
    */
   identity?: OfflineIdentity;
   /**
@@ -115,7 +115,7 @@ export interface ConnectedWorkspaceProps {
   openActivityId?: number;
 }
 
-/** The live editing engine (one per visit) under the workspace. */
+/** The editor, the grid and the Undo writes (one set per visit) under the workspace. */
 function LiveEditingWorkspace({
   workspace,
   options,
@@ -244,7 +244,7 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, globalTime, s
     window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
   }, [openActivityId]);
 
-  // T11: field saves go through saveField with rich text sanitised in the browser first.
+  // T11: a step of Undo writes a cell through saveField, rich text sanitised in the browser first.
   const { columns } = plan;
   const save = useMemo<FieldSaveTransport>(
     () =>

@@ -1,11 +1,15 @@
+import { act, fireEvent, within } from '@testing-library/react';
 import { useMemo } from 'react';
 import type { CampusClock } from '@/lib/runsheetLiveProgress';
+import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import type { SaveFieldResult, ServicePlan } from '@/lib/v3/plan/types';
 import type { EditorServices } from '@/v3/editor/types';
 import { useActivityEditing, type UseActivityEditingOptions } from '@/v3/editor/useActivityEditing';
 import { serviceWindow, type ServiceSchedule } from '@/v3/live-edit/lifecycle';
 import { useLiveService } from '@/v3/live-edit/useLiveService';
 import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
+import { stored } from '@/v3/workspace/__fixtures__/cardsDraft';
+import type { DraftHost } from '@/v3/workspace/cardsDraft/useCardsDraft';
 import { fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
 import type { TeamViewId } from '@/v3/workspace/model';
 import type { WorkspaceActions } from '@/v3/workspace/types';
@@ -15,6 +19,19 @@ const HISTORY = { recorded: false, reason: 'unconfigured' as const };
 export const ok = async (r: FieldSaveRequest): Promise<SaveFieldResult> => ({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: HISTORY });
 export const never = () => new Promise<SaveFieldResult>(() => undefined);
 export const failed = async (): Promise<SaveFieldResult> => ({ status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' });
+
+/** The draft's Save, recorded: everything it carries is stored. */
+export const draftSend = () => jest.fn(async (input: SaveDraftInput): Promise<SaveDraftResult> => stored(input));
+/** The bar under the table, and the press of its Save with the wait for the answer. */
+export const saveBar = () => document.querySelector<HTMLElement>('.v3-dbar')!;
+export const barText = () => document.querySelector('.v3-dbar-msg')?.textContent ?? '';
+export async function pressSave() {
+  await act(async () => {
+    fireEvent.click(within(saveBar()).getByRole('button', { name: 'Save' }));
+  });
+}
+/** Every cell the Saves carried, as { itemId, field, value, baseValue }. */
+export const sentCells = (send: jest.Mock) => send.mock.calls.flatMap(([input]) => (input as SaveDraftInput).fields);
 
 const TODAY = '2026-12-13';
 export const MANILA: ServiceSchedule = { dateKey: TODAY, timeZone: 'Asia/Manila', campusName: 'Manila' };
@@ -40,12 +57,16 @@ export interface HarnessProps {
   actions?: WorkspaceActions;
   /** Songs per activity, as the route loads them. */
   songs?: UseActivityEditingOptions['songs'];
+  /** The one Save of the draft. Defaults to a server that stores everything. */
+  send?: DraftHost['send'];
 }
 
 /** The workspace with the real editing engine and grid, optionally on a running service. */
 const FIXTURE = fixturePlan({ canEdit: true });
 
-export function Harness({ save = ok, initial = { layout: 'bulk' }, offline = false, schedule, editing, view, plan = FIXTURE, clock = DURING, services, actions: given, songs }: HarnessProps) {
+export function Harness({ save = ok, initial = { layout: 'bulk' }, offline = false, schedule, editing, view, plan = FIXTURE, clock = DURING, services, actions: given, songs, send }: HarnessProps) {
+  // No device copy and no other tabs: the draft lives in the page.
+  const draft = useMemo<DraftHost>(() => ({ identity: null, tabs: null, send: send ?? (async (input) => stored(input)) }), [send]);
   const fixture = useMemo(() => fixtureActions(plan), [plan]);
   const actions = given ?? fixture;
   const engine = useActivityEditing({ plan, save, initial, offline, debounceMs: 10, services, songs });
@@ -68,6 +89,7 @@ export function Harness({ save = ok, initial = { layout: 'bulk' }, offline = fal
       initial={{ view }}
       {...engine}
       live={schedule ? live : undefined}
+      draft={draft}
     />
   );
 }

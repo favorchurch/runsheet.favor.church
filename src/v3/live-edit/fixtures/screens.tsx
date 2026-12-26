@@ -210,7 +210,7 @@ export interface R6Options {
   motion?: 'reduced';
   /** Open this activity's More menu on open (MG-D1). */
   rowMenu?: number;
-  /** Runsheet 542: the draft the workspace keeps, under a SaveCancelProvider. */
+  /** Runsheet 542: whose draft the workspace keeps and how it is saved. */
   draft?: DraftHost;
   /** Told of every write the scene asks for at once: a field save or a row action. */
   onWrite?: (what: string) => void;

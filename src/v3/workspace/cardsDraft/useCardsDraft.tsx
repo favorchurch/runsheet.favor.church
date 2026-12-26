@@ -3,8 +3,8 @@
 /**
  * Save and Cancel in Cards and the Table (runsheet 542): the draft of the open runsheet, the rows with it laid
  * in, the activity editor over it, reordering, what the grid needs of it, and every way out asking first. It is
- * called above the view switch, so a change of view can be asked about. With the switch off, or without a
- * `DraftHost`, it changes nothing.
+ * called above the view switch, so a change of view can be asked about. It changes nothing for someone who
+ * may not edit.
  */
 import { useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
@@ -20,7 +20,6 @@ import { useLeaveGuard } from '@/v3/draft/leave/useLeaveGuard';
 import type { ReadLegacy } from '@/v3/draft/legacy';
 import { conflictKey, draftCellMarks, draftConflicts, draftCount, draftErrors, draftPlan, type RunsheetDraft } from '@/v3/draft/model';
 import { reviewCards } from '@/v3/draft/review';
-import { useSaveCancel } from '@/v3/draft/switch';
 import type { DraftTabs } from '@/v3/draft/tabs';
 import { DiscardedToast } from '@/v3/draft/ui/DiscardedToast';
 import { DraftConflictNote, SaveFailedNote } from '@/v3/draft/ui/editorParts';
@@ -75,6 +74,9 @@ export interface ReorderHandle {
 
 export type StoredResult = Extract<SaveDraftResult, { items: unknown }>;
 
+/** Without a route's host (a fixture, a test) the draft is kept nowhere, and a Save cannot store it. */
+const NO_HOST: DraftHost = { identity: null, tabs: null, send: () => Promise.reject(new Error('No server to save to.')) };
+
 export interface CardsDraftOptions {
   host: DraftHost | undefined;
   /** The plan as the server read it. */
@@ -122,17 +124,18 @@ function onlyRow(draft: RunsheetDraft): number | undefined {
 }
 
 export function useCardsDraft(options: CardsDraftOptions) {
-  const { host, plan, rows, songs, view, offline, editingId, setEditingId } = options;
-  const switched = useSaveCancel();
-  const on = switched && plan.canEdit && host !== undefined;
+  const { plan, rows, songs, view, offline, editingId, setEditingId } = options;
+  const host = options.host ?? NO_HOST;
+  /** Every editor works on a draft (runsheet 542). */
+  const on = plan.canEdit;
   const draftState = useRunsheetDraft<ServicePlan>({
     plan,
     identity: on ? host.identity : null,
     view,
-    send: (input) => host!.send(input),
-    device: host?.device,
-    tabs: host?.tabs,
-    legacy: host?.legacy,
+    send: (input) => host.send(input),
+    device: host.device,
+    tabs: host.tabs,
+    legacy: host.legacy,
   });
   const { controller, draft, plan: base, found, saving, outcome, ready } = draftState;
   const moved = on && draftState.moved;
@@ -553,7 +556,7 @@ export function useCardsDraft(options: CardsDraftOptions) {
         onSave: () => void save(),
         onReview: () => setReviewOpen(true),
         onLeft: () => setBarSaved(false),
-        savedMs: host?.savedMs,
+        savedMs: host.savedMs,
       },
     };
   };

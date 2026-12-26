@@ -1,7 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { durationInputText, durationToStored } from '@/lib/v3/plan/duration';
+import { useEffect, useState } from 'react';
+import { durationInputText } from '@/lib/v3/plan/duration';
 import { draftMatches, durationStoredFor, parseDuration } from './cells';
 
 export interface DurationDraft {
@@ -9,36 +9,22 @@ export interface DurationDraft {
   draft: string;
   /** The draft is not 2, 2:30 or 1:02:30. */
   invalid: boolean;
-  /** The person typed this text: shown as is, and saved as minutes or kept as invalid. */
+  /** The person typed this text: shown as is, and put in the draft as minutes or as typed. */
   type: (text: string) => void;
-  /** Leaving the box puts back the last good duration, on screen and in the save. */
   blur: () => void;
 }
 
 /**
  * The grid's Duration box (A5). Like the editor's, but it also takes "1:02:30". `onChange` receives the stored
- * value: minutes, or the text as typed while it is invalid, which the save engine keeps and does not send.
- *
- * With `keep` (a draft, runsheet 542) an invalid box stays as typed until it is fixed, so that Save can go to it.
- * `keep.raw` is the invalid text the draft already holds.
+ * value: minutes, or the text as typed while it is invalid. An invalid box stays as typed until it is fixed, so
+ * that Save can go to it. `raw` is the invalid text the runsheet's draft already holds.
  */
-export function useDurationDraft(minutes: number, onChange: (value: string) => void, keep?: { raw?: string }): DurationDraft {
-  const [draft, setDraft] = useState(keep?.raw ?? durationInputText(minutes));
-  const raw = keep?.raw;
+export function useDurationDraft(minutes: number, onChange: (value: string) => void, raw?: string): DurationDraft {
+  const [draft, setDraft] = useState(raw ?? durationInputText(minutes));
   useEffect(() => {
     setDraft((current) => raw ?? (draftMatches(current, minutes) ? current : durationInputText(minutes)));
   }, [minutes, raw]);
   const invalid = parseDuration(draft) === null;
-  const keeping = keep !== undefined;
-
-  const latest = useRef({ invalid, minutes, onChange, keeping });
-  latest.current = { invalid, minutes, onChange, keeping };
-  const revert = useCallback(() => {
-    const now = latest.current;
-    if (now.invalid && !now.keeping) now.onChange(durationToStored(now.minutes));
-  }, []);
-  // The box going away (Timeline, a removed row) puts the last good duration back too.
-  useEffect(() => revert, [revert]);
 
   return {
     draft,
@@ -48,9 +34,7 @@ export function useDurationDraft(minutes: number, onChange: (value: string) => v
       onChange(durationStoredFor(text));
     },
     blur: () => {
-      if (keeping && invalid) return;
-      revert();
-      setDraft(durationInputText(minutes));
+      if (!invalid) setDraft(durationInputText(minutes));
     },
   };
 }

@@ -9,7 +9,7 @@ export type CellBarMove = 'prev' | 'next' | 'down' | 'done';
 export interface CellBarProps {
   /** Column name, e.g. "Lighting". */
   column: string;
-  /** "Saving", "On this device only", "Not saved", or empty when saved. */
+  /** "Changed", "Not saved", or empty for a stored value. */
   state: string;
   stateTone?: 'pending' | 'bad' | null;
   /** Activity name, e.g. "Fast Songs". */

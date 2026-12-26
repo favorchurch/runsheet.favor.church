@@ -33,7 +33,6 @@ import {
   type DraftOp,
   type RunsheetDraft,
 } from './model';
-import { useSaveCancel } from './switch';
 import { getDraftTabs, type DraftNotice, type DraftTabs } from './tabs';
 
 /** How the last Save ended, until the next change. */
@@ -452,7 +451,6 @@ export interface UseRunsheetDraftOptions<P extends CachedServicePlan> {
 }
 
 export function useRunsheetDraft<P extends CachedServicePlan>({ plan, identity, view, send, device, tabs, legacy }: UseRunsheetDraftOptions<P>) {
-  const on = useSaveCancel();
   const sendRef = useRef(send);
   sendRef.current = send;
   const legacyRef = useRef(legacy);
@@ -468,12 +466,12 @@ export function useRunsheetDraft<P extends CachedServicePlan>({ plan, identity, 
         identity: personId === undefined || campus === undefined ? null : { personId, campus },
         view,
         send: (input) => sendRef.current(input),
-        device: on ? () => (device ? Promise.resolve(device) : getDraftDevice()) : null,
-        tabs: on ? (tabs === undefined ? getDraftTabs() : tabs) : null,
+        device: () => (device ? Promise.resolve(device) : getDraftDevice()),
+        tabs: tabs === undefined ? getDraftTabs() : tabs,
         legacy: async (who, channelId) => (legacyRef.current ? legacyRef.current(who, channelId) : null),
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [plan.channelId, personId, campus, on, device, tabs],
+    [plan.channelId, personId, campus, device, tabs],
   );
   useEffect(() => controller.listen(), [controller]);
   useEffect(() => void controller.load(), [controller]);

@@ -1,6 +1,6 @@
 /**
- * What the grid needs of Save and Cancel (runsheet 542). With it, the grid sends nothing: every change joins
- * the one draft, and the bar under the table saves or cancels it. Without it the grid is as before.
+ * What the grid needs of Save and Cancel (runsheet 542). The grid sends nothing: every change joins the one
+ * draft, and the bar under the table saves or cancels it. A grid without it is read-only.
  */
 import type { PlanActivity } from '@/lib/v3/plan/types';
 import type { DraftCellMark, DraftRowMark } from '@/v3/draft/model';

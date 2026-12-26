@@ -3,7 +3,6 @@
 import { ArrowPathIcon } from '@heroicons/react/24/outline';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { prepareDraftInput } from '@/v3/draft/prepare';
-import { useSaveCancel } from '@/v3/draft/switch';
 import { UNDO_TOAST_MS } from '@/v3/draft/ui/DiscardedToast';
 import { PageHeader } from '@/v3/shell/PageHeader';
 import { Button } from '@/v3/ui';
@@ -25,8 +24,8 @@ function reload() {
 }
 
 /**
- * The cached runsheet on its own page, editable offline; changes reconcile after the reload. `back`: the
- * connection has returned while a draft is open, so the page stays and its Save works (runsheet 542).
+ * The cached runsheet on its own page, editable offline as a draft. `back`: the connection has returned while
+ * that draft is open, so the page stays and its Save works (runsheet 542).
  */
 function CachedWorkspace({ cached, back, onDraftChange }: { cached: CachedPlan; back: boolean; onDraftChange: (open: boolean) => void }) {
   const server = useMemo(
@@ -74,16 +73,15 @@ function CachedWorkspace({ cached, back, onDraftChange }: { cached: CachedPlan; 
  */
 export function OfflinePage() {
   const [state, setState] = useState<PageState>({ kind: 'loading' });
-  const saveCancel = useSaveCancel();
   // Runsheet 542: nothing reloads under an open draft. It waits for Save or Discard.
   const draftOpen = useRef(false);
   const backRef = useRef(false);
   const [back, setBack] = useState(false);
   const comeBack = useCallback(() => {
-    if (!saveCancel || !draftOpen.current) return reload();
+    if (!draftOpen.current) return reload();
     backRef.current = true;
     setBack(true);
-  }, [saveCancel]);
+  }, []);
   const reloading = useRef<number>(undefined);
   const onDraftChange = useCallback((open: boolean) => {
     draftOpen.current = open;
@@ -110,8 +108,8 @@ export function OfflinePage() {
     };
   }, []);
 
-  // The connection coming back (or the server answering again) loads the real page, where offline
-  // changes are reconciled. Only a change reloads, so a page that cannot load never loops.
+  // The connection coming back (or the server answering again) loads the real page. Only a change reloads,
+  // so a page that cannot load never loops.
   useEffect(() => {
     if (window.location.pathname === '/offline') return;
     window.addEventListener('online', comeBack);

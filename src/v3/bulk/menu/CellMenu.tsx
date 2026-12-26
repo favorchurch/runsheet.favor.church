@@ -24,8 +24,6 @@ export interface CellMenuProps {
   format?: { value: string; onChange: (value: string) => void };
   /** "Add song" or "Change song". */
   songLabel: string;
-  /** Delete asks before it goes, and its row ends in dots. With a draft it goes at once (runsheet 542). */
-  deleteAsks?: boolean;
   /** The row actions that can run now. */
   can: Record<RowAction, boolean>;
   onClip: (action: 'cut' | 'copy' | 'paste') => void;
@@ -75,7 +73,7 @@ function scrollCell(cell: HTMLElement, by: number, partial = false): boolean {
  * tools), then the row actions. Formatting applies to the whole cell without opening it, and the menu stays open
  * for more. Arrow keys move through it; it opens with focus on Cut.
  */
-export function CellMenu({ column, activity, cell, host, format, songLabel, deleteAsks = true, can, onClip, onRow, onClose }: CellMenuProps) {
+export function CellMenu({ column, activity, cell, host, format, songLabel, can, onClip, onRow, onClose }: CellMenuProps) {
   const panel = useRef<HTMLElement>(null);
   const strip = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<{ top: number; left: number; maxHeight?: number; end?: number } | null>(null);
@@ -229,7 +227,8 @@ export function CellMenu({ column, activity, cell, host, format, songLabel, dele
       {row('move-up', 'Move up')}
       {row('move-down', 'Move down')}
       {row('song', songLabel)}
-      {row('delete', deleteAsks ? 'Delete activity…' : 'Delete activity')}
+      {/* A draft delete asks nothing: nothing is stored until Save (runsheet 542), so there are no dots. */}
+      {row('delete', 'Delete activity')}
     </section>,
     host,
   );

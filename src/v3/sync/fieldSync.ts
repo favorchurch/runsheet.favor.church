@@ -2,9 +2,10 @@ import type { LastEditor, SaveFieldResult } from '@/lib/v3/plan/types';
 import type { RowSyncState } from '@/v3/ui';
 
 /**
- * Field save engine for the editor and the bulk grid (SPEC "Editing", "Sync states").
+ * Field save engine (SPEC "Sync states"): the save a step of Undo or Redo writes a cell through in Cards. The
+ * editor and the grid work on the runsheet's draft (runsheet 542) and never write here.
  *
- * Every edit is kept per activity field. After a short pause it is sent to saveField with the
+ * Every value written is kept per activity field. After a short pause it is sent to saveField with the
  * value the client loaded as `baseValue`, one request per field at a time. A field reads as saved
  * only once the server confirmed the value now on screen: an edit made while a save is in flight is
  * sent again after it, a conflict waits for the person's decision, and a failure keeps the text and

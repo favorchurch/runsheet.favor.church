@@ -11,8 +11,8 @@ export interface UseFieldSyncOptions {
 }
 
 /**
- * One field save engine for the life of the workspace, so switching between Timeline and Bulk edit
- * (or closing the editor) keeps every unsaved value. Leaving the page with unsaved values asks first.
+ * One field save engine for the life of the workspace, so switching views keeps every value not confirmed yet.
+ * Leaving the page with such values asks first.
  */
 export function useFieldSync({ save, online, debounceMs }: UseFieldSyncOptions): { sync: FieldSync; snapshot: FieldSyncSnapshot } {
   const saveRef = useRef(save);

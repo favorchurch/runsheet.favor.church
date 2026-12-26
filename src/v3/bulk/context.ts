@@ -28,7 +28,7 @@ export interface BulkGridContextValue {
    * scroll away with it: the service header, then Key roles and the change bar.
    */
   lead?: { header: ReactNode; below: ReactNode };
-  /** Runsheet 542: Save and Cancel. Set only with the switch on, for someone who may edit. */
+  /** Runsheet 542: Save and Cancel. Set for someone who may edit. */
   draft?: TableDraft;
 }
 

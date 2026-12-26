@@ -3,7 +3,6 @@ import { useState } from 'react';
 import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import type { SaveFieldResult, ServicePlan } from '@/lib/v3/plan/types';
 import type { DraftDevice } from '@/v3/draft/device/store';
-import { SaveCancelProvider } from '@/v3/draft/switch';
 import { useActivityEditing } from '@/v3/editor/useActivityEditing';
 import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
 import type { DraftHost } from '../cardsDraft/useCardsDraft';
@@ -11,7 +10,7 @@ import { FIXTURE_SONGS, fixtureActions, fixturePlan } from '../fixtures/data';
 import { ServiceWorkspace, type ServiceWorkspaceProps } from '../ServiceWorkspace';
 import type { WorkspaceActions } from '../types';
 
-/* Runsheet 542: the workspace with the switch on, over made-up rows, with every write recorded. */
+/* Runsheet 542: the workspace over made-up rows, with every write recorded. */
 
 export const PERSON = { personId: 7, campus: 'Manila' };
 const HISTORY = { recorded: false, reason: 'unchanged' } as const;
@@ -59,9 +58,9 @@ export function world({ canEdit = true, identity = false, device }: { canEdit?: 
 }
 
 export type World = ReturnType<typeof world>;
-export type ScreenProps = Partial<ServiceWorkspaceProps> & { offline?: boolean; on?: boolean };
+export type ScreenProps = Partial<ServiceWorkspaceProps> & { offline?: boolean };
 
-function Workspace({ world: w, offline = false, ...props }: ScreenProps & { world: World }) {
+export function Screen({ world: w, offline = false, ...props }: ScreenProps & { world: World }) {
   const [save] = useState(() => w.fieldSave);
   const editing = useActivityEditing({ plan: w.plan, save, songs: FIXTURE_SONGS, offline, services: SERVICES });
   return (
@@ -76,14 +75,6 @@ function Workspace({ world: w, offline = false, ...props }: ScreenProps & { worl
       draft={w.host}
       {...props}
     />
-  );
-}
-
-export function Screen({ world: w, on = true, ...props }: ScreenProps & { world: World }) {
-  return (
-    <SaveCancelProvider value={on}>
-      <Workspace world={w} {...props} />
-    </SaveCancelProvider>
   );
 }
 

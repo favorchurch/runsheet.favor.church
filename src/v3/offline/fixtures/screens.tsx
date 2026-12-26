@@ -10,14 +10,14 @@ import '@/v3/sync/sync.css';
 import type { MenuItem } from '@/v3/ui';
 import { ACT, FIXTURE_SONGS, ROLE_OPTIONS, fixtureChanges, fixturePlan } from '@/v3/workspace/fixtures/data';
 import { saveUnsaved, siteStorage, unsavedKey } from '@/v3/sync/unsavedStore';
+import type { DraftHost } from '@/v3/workspace/cardsDraft/useCardsDraft';
 import '@/v3/workspace/workspace.css';
 import '../offline.css';
 import { OfflineWorkspace } from '../OfflineWorkspace';
 import { OfflineStore, createMemoryArea } from '../store';
-import type { OfflineDraft } from '../types';
-import { FIXTURE_IDENTITY, accessDraft, failedDraft, fixtureServer, offlineDraft, reviewDraft, type FixtureServerMode } from './data';
+import { FIXTURE_IDENTITY, fixtureServer } from './data';
 
-/** Offline and reconciliation renders (SPEC section 9: M24 to M28). Fixture data only. */
+/** Offline renders (SPEC section 9). Fixture data only. */
 
 const MARA = {
   name: 'Mara Santos',
@@ -46,21 +46,11 @@ const MORE: MenuItem[] = [
   },
 ];
 
-function OfflineFixture({
-  offline,
-  mode = 'ok',
-  draft,
-  sheet = false,
-}: {
-  offline: boolean;
-  mode?: FixtureServerMode;
-  draft: (plan: ReturnType<typeof fixturePlan>) => OfflineDraft;
-  sheet?: boolean;
-}) {
-  const plan = useMemo(() => fixturePlan({ canEdit: true }), []);
-  const server = useMemo(() => fixtureServer(plan, mode), [plan, mode]);
+/** Reading a runsheet with no connection: the kept copy, its strip and the change bar. `offline` unset follows the browser. */
+function ReadingFixture({ offline }: { offline?: boolean }) {
+  const plan = useMemo(() => fixturePlan({ canEdit: false }), []);
+  const server = useMemo(() => fixtureServer(plan), [plan]);
   const store = useMemo(() => new OfflineStore(createMemoryArea()), []);
-  const initialDraft = useMemo(() => draft(plan), [draft, plan]);
   const [seen, setSeen] = useState(false);
   return (
     <AppShell user={MARA} rosterCount={1} current="services">
@@ -76,53 +66,38 @@ function OfflineFixture({
         changes={seen ? undefined : fixtureChanges(() => setSeen(true))}
         moreItems={MORE}
         roleOptions={ROLE_OPTIONS}
-        initialDraft={initialDraft}
-        initialSheet={sheet}
       />
     </AppShell>
   );
 }
 
-/** M24 "Offline, pending": three changes saved on this device, not synced. */
-export function M24OfflinePending() {
-  return <OfflineFixture offline mode="offline" draft={offlineDraft} />;
+/** M24 "Offline": reading what was last confirmed. */
+export function M24OfflineReading() {
+  return <ReadingFixture offline />;
 }
 
-/** M25 "Reconnect strip": back online, three synced, three need a decision. */
-export function M25ReconnectStrip() {
-  return <OfflineFixture offline={false} draft={(plan) => reviewDraft(plan)} />;
+/** M24 with the browser's own connection state: the strip comes and goes with it. */
+export function M24ConnectionReading() {
+  return <ReadingFixture />;
 }
 
-/** M26 "Reconcile": Review offline changes, one of three decided. */
-export function M26Reconcile() {
-  return <OfflineFixture offline={false} draft={(plan) => reviewDraft(plan, { c1: 'mine' })} sheet />;
-}
+const PERSON = { personId: 318318, campus: 'MNL' };
 
-/** M27 "Reconcile failed": the decisions could not be synced; nothing was lost. */
-export function M27ReconcileFailed() {
-  return <OfflineFixture offline={false} mode="offline" draft={failedDraft} sheet />;
-}
-
-/** M28 "Access changed": edit access changed while offline; nothing was sent. */
-export function M28AccessChanged() {
-  return <OfflineFixture offline={false} mode="access" draft={accessDraft} sheet />;
-}
-
-export function U318UnsavedStrip() {
+/** U318: a text an earlier version kept on this device is offered once, with the runsheet's draft. */
+export function U318UnsavedKept() {
   const plan = useMemo(() => fixturePlan({ canEdit: true }), []);
   const server = useMemo(() => fixtureServer(plan), [plan]);
   const store = useMemo(() => new OfflineStore(createMemoryArea()), []);
+  const draft = useMemo<DraftHost>(() => ({ identity: PERSON, send: () => Promise.reject(new Error('Fixture: nothing is saved.')) }), []);
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    saveUnsaved(siteStorage(), unsavedKey(318318, plan.channelId), [
-      { itemId: ACT.sermon, field: 'ACTIVITYTITLE', value: 'Sermon part 3', base: 'Sermon' },
-    ]);
+    saveUnsaved(siteStorage(), unsavedKey(PERSON.personId, plan.channelId), [{ itemId: ACT.sermon, field: 'ACTIVITYTITLE', value: 'Sermon part 3', base: 'Sermon' }]);
     setReady(true);
   }, [plan.channelId]);
   if (!ready) return null;
   return (
     <AppShell user={MARA} rosterCount={1} current="services">
-      <OfflineWorkspace plan={plan} {...SUNDAY_9} songs={FIXTURE_SONGS} identity={{ personId: 318318, campus: 'MNL' }} server={server} store={store} offline={false} cachePlan={false} moreItems={MORE} roleOptions={ROLE_OPTIONS} />
+      <OfflineWorkspace plan={plan} {...SUNDAY_9} songs={FIXTURE_SONGS} identity={PERSON} server={server} store={store} offline={false} cachePlan={false} moreItems={MORE} roleOptions={ROLE_OPTIONS} draft={draft} />
     </AppShell>
   );
 }

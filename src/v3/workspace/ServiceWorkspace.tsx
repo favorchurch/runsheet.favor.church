@@ -32,7 +32,7 @@ import { HistoryContext, useBulkUndo, type BulkTools, type HistoryStep, type His
 import { gridTimeLine } from '@/v3/bulk/layout';
 import { createRowCommands } from '@/v3/bulk/rows/rowCommands';
 import { ZoomPills, createZoomStore } from '@/v3/bulk/zoom';
-import { EDITING_OFF, EDITING_ON, finishEditingMessage, type PendingWork } from '@/v3/live-edit/finishMessage';
+import { EDITING_OFF, EDITING_ON } from '@/v3/live-edit/finishMessage';
 import { phaseWord, servicePhase, type ServiceWindow } from '@/v3/live-edit/lifecycle';
 import { ServicePicker } from '@/v3/live-edit/ServicePicker';
 import { campusTimeLine, earlierSummary, elapsedCount } from '@/v3/live-edit/timeline';
@@ -185,9 +185,7 @@ export interface ServiceWorkspaceProps {
    * shows the compare table in place of the timeline or the grid, under the same header.
    */
   compare?: CompareSet;
-  /** Work still on its way to Rock, for the Finish editing toast. */
-  pending?: PendingWork;
-  /** Sends values still waiting out their typing pause (before another service replaces this one). */
+  /** Sends a step of Undo that has not left yet (before another service replaces this one). */
   flushSaves?: () => void;
   // end T21
   /** Time of the last confirmed save, e.g. "9:46 AM". */
@@ -195,7 +193,7 @@ export interface ServiceWorkspaceProps {
   /** Songs per activity id, with key and BPM when Rock has them. */
   songs?: Readonly<Record<number, readonly WorkspaceSong[]>>;
   changes?: WorkspaceChanges;
-  /** Structural plan writes. Editors only; without them the timeline is read-only. */
+  /** Structural plan writes: a confirmed delete in Cards, and Undo and Redo. Editors only; without them the timeline is read-only. */
   actions?: WorkspaceActions;
   /** The activity editor. Edit is offered only when one is given. */
   renderEditor?: (activity: PlanActivity, close: () => void) => ReactNode;
@@ -248,8 +246,8 @@ export interface ServiceWorkspaceProps {
   /** Lays unsaved local values over the activities before they are shown (timeline, editor, grid). */
   overlay?: (rows: PlanActivity[]) => PlanActivity[];
   /**
-   * Issue 307: the field save engine of the editor and the grid. A step of Undo writes a cell through it, in
-   * Timeline or Bulk edit. Without it only row changes can be taken back.
+   * Issue 307: the field save a step of Undo writes a cell through, in Cards. Without it only row changes can be
+   * taken back there.
    */
   fieldSync?: CellSync;
   /** Told which activities the plan holds after every structural change or reload. */
@@ -265,7 +263,10 @@ export interface ServiceWorkspaceProps {
   navigate?: (href: string) => void;
   /** The signed-in person: the first-use hint is shown once for each person (SPEC 14.8). */
   personId?: number;
-  /** Save and Cancel (runsheet 542): whose draft is kept and how it is saved. Unused while the switch is off. */
+  /**
+   * Save and Cancel (runsheet 542): whose draft is kept and how it is saved. Every editor works on a draft; without
+   * this (a fixture, a test) it is kept nowhere and Save cannot store it.
+   */
   draft?: DraftHost;
   /** Told while a draft is open, found or being saved. */
   onDraftChange?: (open: boolean) => void;
@@ -390,32 +391,6 @@ function changeLine(change: WorkspaceChange): string {
   return change.shift ? change.text : `Changed ${change.when}: ${change.text}`;
 }
 
-function blankActivity(plan: ServicePlan, id: number, title = NEW_ACTIVITY_TITLE, minutes = NEW_ACTIVITY_MINUTES): PlanActivity {
-  const fields: Record<string, string> = {
-    [TITLE_FIELD_KEY]: title,
-    [DURATION_FIELD_KEY]: String(minutes),
-    [SONG_FIELD_KEY]: '',
-  };
-  for (const col of plan.columns) fields[col.key] = '';
-  const detailKey = detailColumnKey(plan.columns);
-  return {
-    id,
-    order: 0,
-    title,
-    titleText: title,
-    durationMinutes: minutes,
-    plannedStartMinutes: 0,
-    plannedEndMinutes: 0,
-    songItemId: null,
-    detail: '',
-    people: plan.columns.filter((c) => c.kind === 'person').map((c) => ({ key: c.key, label: c.name, names: [] })),
-    teamNotes: plan.columns
-      .filter((c) => c.kind === 'richText' && c.key !== detailKey)
-      .map((c) => ({ key: c.key, label: c.name, value: '' })),
-    fields,
-  };
-}
-
 /**
  * The service workspace (SPEC "Service workspace", "Views", revision 6 section 13): sticky service
  * header, the timeline with collapsed and expanded activities, the floating team view selector, key
@@ -454,8 +429,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const readFirst = planner && Boolean(live?.readFirst);
   const canEdit = planner && !readFirst;
   // T21: no bulk edit and no editor until a planner reading a running service taps Edit, whatever
-  // layout or open activity was asked for. Field edits save through their own transport, so the
-  // editor and grid need the edit right, not the structural actions.
+  // layout or open activity was asked for. The editor and grid work on the draft, so they
+  // need the edit right, not the structural actions.
   const editorAllowed = plan.canEdit && !readFirst;
   // #305: view-only people may switch to the table too; theirs renders read-only.
   const viewer = !plan.canEdit;
@@ -464,9 +439,6 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const compare = props.compare;
   const comparing = Boolean(compare?.active) && !readFirst;
   const bulk = (editorAllowed || viewer) && props.layout === 'bulk' && props.renderBulk !== undefined;
-  // An add resolves later: the layout shown then decides whether its side editor opens.
-  const bulkRef = useRef(bulk);
-  bulkRef.current = bulk;
   // Issue 336: the view on screen is in the address, so Back and Forward move between Timeline, Bulk
   // edit and Compare.
   const { onLayoutChange } = props;
@@ -702,10 +674,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     onMoved: (moves) => movedRef.current(moves),
     enabled: canEdit && !bulk && Boolean(actions),
     rows: draftRows,
-    setRows,
-    draft: draft.on ? { move: draft.move, leave: () => draft.ask(() => reorderHandle.current?.finish()) } : undefined,
+    draft: { move: draft.move, leave: () => draft.ask(() => reorderHandle.current?.finish()) },
     serviceStartMinutes: plan.serviceStartMinutes,
-    actions,
     listRef,
     headerRef,
     rowRefs,
@@ -713,33 +683,28 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     motion,
     wide: viewport.narrow === false,
     widthKnown: viewport.narrow !== undefined,
-    busyRef,
-    onFail: (message) => setToast((current) => ({ message, undo: current?.undo })),
     announce: setAnnouncement,
     closeSwipe: swipe.close,
-    applyPlan: (activities) => applyIncomingRef.current(activities),
     initial: initial?.reorder,
     label: activityLabel,
   });
   reorderHandle.current = reorder;
   // A draft of moves and an open editor are never there together.
   useEffect(() => {
-    if (draft.on && reorder.active) setEditingId(null);
-  }, [draft.on, reorder.active]);
+    if (reorder.active) setEditingId(null);
+  }, [reorder.active]);
   // While a row is carried the start times are a preview, and the roll waits for the drop.
   freezeTimes.current = reorder.dragging;
   // 14.9: nothing re-renders under a finger, in a swiped row or while the order is being rearranged.
   const holding = swipe.holding || reorder.holding;
   const changes = useHeld(props.changes, holding);
   const editingBy = useHeld(props.editing, holding);
-  const { order: orderRows } = reorder;
-  const ordered = useMemo(() => orderRows(draftRows), [orderRows, draftRows]);
   // The route's awareness holds its "who changed what" toast while the order is being rearranged.
   useReportReordering(reorder.active);
 
   // T11: what is shown includes local values; structural writes keep working on `rows`.
   const { overlay, onRowsChange } = props;
-  const shownRows = useMemo(() => (overlay ? overlay(ordered) : ordered), [overlay, ordered]);
+  const shownRows = useMemo(() => (overlay ? overlay(draftRows) : draftRows), [overlay, draftRows]);
   useEffect(() => onRowsChange?.(rows), [onRowsChange, rows]);
   // Titles seen this visit, so a skipped step can name an activity that is gone.
   for (const row of tableLive ? [...shownRows, ...tableLive] : shownRows) visit.titles.set(row.id, activityLabel(row));
@@ -782,12 +747,10 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const { admit } = reorder;
   useEffect(() => {
     if (swipe.holding || appliedPlan.current === plan.activities) return;
-    // 14.5, 14.9: under a drag it waits; mid-save an older plan is dropped (the save's own reload follows); while
-    // reordering only a change to the order, an insert or a delete waits, for Done.
-    const verdict = admit(plan.activities);
-    if (verdict === 'hold') return;
+    // 14.5, 14.9: under a drag it waits.
+    if (admit() === 'hold') return;
     appliedPlan.current = plan.activities;
-    if (verdict === 'apply') applyIncomingRef.current(plan.activities);
+    applyIncomingRef.current(plan.activities);
   }, [plan.activities, swipe.holding, admit, reorder.dragging]);
 
   useEffect(() => {
@@ -964,12 +927,12 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const editorIsSheet = () =>
     announcedId !== null && !(typeof window.matchMedia === 'function' && window.matchMedia(`(min-width: ${COLUMN_MIN_WIDTH}px)`).matches);
   // Runsheet 542: in Cards a step is stored at once. Offline it would wait and then go without a press.
-  const stepsWait = draft.on && offline && !tableDraft;
+  const stepsWait = offline && !tableDraft;
   const steps = useBulkUndo(history, bulk ? tools : null, historyShown, report, {
     page: !bulk,
     draft: tableDraft ? draft.steps : null,
     // Inside a draft editor the keys undo typing only (D2).
-    blocked: () => stepsWait || editorIsSheet() || Boolean(applyDay?.isOpen()) || (draft.on && Boolean(document.activeElement?.closest('.v3-ed'))),
+    blocked: () => stepsWait || editorIsSheet() || Boolean(applyDay?.isOpen()) || Boolean(document.activeElement?.closest('.v3-ed')),
   });
   const tableUndo = stepsWait ? { ...steps, canUndo: false, canRedo: false } : steps;
   const changeByItem = useMemo(() => {
@@ -1006,7 +969,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   openTableRef.current = () => showDraftView('bulk');
   openCardsRef.current = () => showDraftView('timeline');
   const changeLayout = (next: WorkspaceLayout) => {
-    if (!draft.on) return showLayout(next);
+    if (!plan.canEdit) return showLayout(next);
     draft.ask(() => {
       if (comparing) compare?.clear();
       showLayout(next);
@@ -1014,7 +977,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   };
   // With a draft, a compare toggle asks first. While it is unsaved the view buttons leave compare through changeLayout.
   const barCompare: CompareSet | undefined =
-    compare && draft.on
+    compare && plan.canEdit
       ? { ...compare, toggle: (id) => draft.ask(() => compare.toggle(id)), clear: () => (draft.dirty ? undefined : compare.clear()) }
       : compare;
 
@@ -1046,8 +1009,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     setAnnouncement(EDITING_ON);
   };
 
-  // Finish editing returns to reading and discards nothing: unsaved work keeps saving and the toast
-  // says where it is. Bulk edit returns to the timeline.
+  // Finish editing returns to reading, after asking about unsaved changes. Bulk edit returns to the timeline.
   const finishEditing = () => draft.ask(finishNow);
   const finishNow = () => {
     if (!bulk) pendingAnchor.current = captureAnchor();
@@ -1058,11 +1020,11 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     cancelRestore();
     compare?.clear();
     if (props.layout === 'bulk') props.onLayoutChange?.('timeline');
-    setToast({ message: finishEditingMessage(props.pending) });
+    setToast({ message: EDITING_OFF });
     setAnnouncement(EDITING_OFF);
   };
 
-  // Flush pending edits before changing services. Choosing the open service can still turn an
+  // A step of Undo still on its way is sent before changing services. Choosing the open service can still turn an
   // automatic fallback into an explicit selection, without resetting its edit visit.
   const pickService = (id: number) => {
     const pick = () => {
@@ -1171,26 +1133,9 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     return row ? valuesOf(row, cells.current.fieldSync?.getSnapshot() ?? NO_EDITS) : {};
   };
 
-  const addAfter = async (afterItemId: number | null) => {
+  const addAfter = (afterItemId: number | null) => {
     if (tableDraft) return void tableDraft.add(afterItemId);
-    if (draft.on && !bulkRef.current) {
-      return addDraft(afterItemId, () => ({ [TITLE_FIELD_KEY]: titleToStored(NEW_ACTIVITY_TITLE), [DURATION_FIELD_KEY]: String(NEW_ACTIVITY_MINUTES) }));
-    }
-    const result = await write(
-      () => actions!.addActivity({ afterItemId, title: NEW_ACTIVITY_TITLE, durationMinutes: NEW_ACTIVITY_MINUTES }),
-      'Could not add an activity.',
-    );
-    if (!result || !('itemId' in result)) return;
-    const id = result.itemId as number;
-    const made = blankActivity(plan, id);
-    noteAdded(id, made);
-    apply((prev) => (has(prev, id) ? prev : insertAfter(prev, afterItemId, made)));
-    commands?.added(id);
-    setExpanded((prev) => new Set(prev).add(id));
-    pendingFocus.current = id;
-    // Bulk edit has no side editor, so opening one there would surprise the planner on switching back.
-    if (renderEditor && !bulkRef.current) setEditingId(id);
-    actions?.refresh?.();
+    addDraft(afterItemId, () => ({ [TITLE_FIELD_KEY]: titleToStored(NEW_ACTIVITY_TITLE), [DURATION_FIELD_KEY]: String(NEW_ACTIVITY_MINUTES) }));
   };
 
   /**
@@ -1255,7 +1200,6 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       },
       `Could not bring back "${name}".`,
       {
-        row: bulkRef.current,
         unconfirmed: () => {
           attempt.unanswered = true;
           hold();
@@ -1282,21 +1226,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     actions?.refresh?.();
     return id;
   };
-  /** Adds an activity for Bulk edit: shown at once, with no side editor (B4, M2). Its id. */
-  const insertRow = async ({ afterItemId, title = NEW_ACTIVITY_TITLE, durationMinutes = NEW_ACTIVITY_MINUTES }: Parameters<BulkRowOperations['insertRow']>[0]) => {
-    const result = await write(() => actions!.addActivity({ afterItemId, title, durationMinutes }), 'Could not add an activity.', { row: true });
-    if (!result || !('itemId' in result)) return null;
-    const id = result.itemId as number;
-    const made = blankActivity(plan, id, title, durationMinutes);
-    noteAdded(id, made);
-    apply((prev) => (has(prev, id) ? prev : insertAfter(prev, afterItemId, made)));
-    // Open on the Timeline, as an activity added there is.
-    setExpanded((prev) => new Set(prev).add(id));
-    actions?.refresh?.();
-    return id;
-  };
-
-  /** Moves an activity one place for Bulk edit (the menu's Move up and Move down, and each place of a drag). */
+  /** Moves an activity one place for a step of Undo or Redo. */
   const moveRow = async ({ itemId, direction, passing }: Parameters<BulkRowOperations['moveRow']>[0]) => {
     const activity = rowsRef.current.find((row) => row.id === itemId);
     const expectedNeighbour = neighbourId(rowsRef.current, itemId, direction);
@@ -1420,8 +1350,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   draftRowOps.current = draftOps;
 
   // Row changes are applied long after the render that asked for them (a step of Undo): they use the latest render's functions.
-  const rowWork = useRef({ insertRow, moveRow, dropRow, bringBack, untouched });
-  rowWork.current = { insertRow, moveRow, dropRow, bringBack, untouched };
+  const rowWork = useRef({ moveRow, dropRow, bringBack, untouched });
+  rowWork.current = { moveRow, dropRow, bringBack, untouched };
   /** The typed row operations (issue 351): each wraps one structural action, on this visit's service only. */
   const bulkRows = useMemo<BulkRowOperations | undefined>(() => {
     if (!actions) return undefined;
@@ -1429,7 +1359,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     /** The Table's draft, when it is what is on screen. */
     const drafted = () => (inTableDraft.current ? draftRowOps.current : null);
     return {
-      insertRow: async (input) => (here() ? (drafted()?.insertRow(input) ?? rowWork.current.insertRow(input)) : null),
+      // A new activity is only ever a row of a draft.
+      insertRow: async (input) => (here() ? (drafted()?.insertRow(input) ?? null) : null),
       moveRow: async (input) => (here() ? (drafted()?.moveRow(input) ?? rowWork.current.moveRow(input)) : false),
       deleteRow: async (input) => (here() ? (drafted()?.deleteRow(input) ?? rowWork.current.dropRow(input.itemId)) : null),
       restoreRow: async (input) => (here() ? (drafted()?.restoreRow(input) ?? rowWork.current.bringBack(input.snapshot)) : null),
@@ -1449,49 +1380,17 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   };
 
   /** Every "Add activity" entry point (empty runsheet, end of the timeline) adds at the end. */
-  const addAtEnd = () => void addAfter(lastActivityId(draftRows));
+  const addAtEnd = () => addAfter(lastActivityId(draftRows));
 
-  const move = async (activity: PlanActivity, direction: 'up' | 'down') => {
-    // With a draft the move is one of the reordering state's, stored at its Save.
-    if (draft.on) {
-      return draft.ask(() => {
-        const state = reorderHandle.current;
-        state?.start(draft.resolve(activity.id));
-        state?.moveBy(draft.resolve(activity.id), direction === 'up' ? -1 : 1);
-      });
-    }
-    const expectedNeighbour = neighbourId(rows, activity.id, direction);
-    const result = await write(
-      () => actions!.moveActivity({ itemId: activity.id, direction }),
-      `Could not move "${label(activity)}".`,
-    );
-    if (!result) return;
-    apply((prev) =>
-      expectedNeighbour !== undefined && neighbourId(prev, activity.id, direction) === expectedNeighbour
-        ? moveLocal(prev, activity.id, direction)
-        : prev,
-    );
-    if (expectedNeighbour !== undefined) commands?.moved(activity.id, direction, [expectedNeighbour]);
-    pendingFocus.current = activity.id;
-    actions?.refresh?.();
-  };
+  /** A move from a row's menu is one of the reordering state's, stored at its Save. */
+  const move = (activity: PlanActivity, direction: 'up' | 'down') =>
+    draft.ask(() => {
+      const state = reorderHandle.current;
+      state?.start(draft.resolve(activity.id));
+      state?.moveBy(draft.resolve(activity.id), direction === 'up' ? -1 : 1);
+    });
 
-  const duplicate = async (activity: PlanActivity) => {
-    if (draft.on && !bulkRef.current) return addDraft(activity.id, () => copyValues(activity.id));
-    const result = await write(
-      () => actions!.duplicateActivity({ itemId: activity.id }),
-      `Could not duplicate "${label(activity)}".`,
-    );
-    if (!result || !('itemId' in result)) return;
-    const id = result.itemId as number;
-    const copy = { ...activity, id };
-    noteAdded(id, copy);
-    apply((prev) => (has(prev, id) ? prev : insertAfter(prev, activity.id, copy)), { copy: { id, of: activity.id } });
-    commands?.added(id);
-    pendingFocus.current = id;
-    setToast({ message: `"${label(activity)}" duplicated.` });
-    actions?.refresh?.();
-  };
+  const duplicate = (activity: PlanActivity) => addDraft(activity.id, () => copyValues(activity.id));
 
   const remove = async (activity: PlanActivity) => {
     setConfirmDelete(null);
@@ -1527,20 +1426,19 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   };
 
   const editingShown = editorAllowed && editingId !== null && renderEditor ? shownRows.find((row) => row.id === editingId) : undefined;
-  // With a draft the editor reads the row with its changes; the list behind keeps what is stored.
+  // The editor reads the row with the draft's changes; the list behind keeps what is stored.
   const draftEditor = editingShown ? draft.editor(editingShown.id, shownRows) : undefined;
-  const editing = draftEditor?.activity ?? editingShown;
-  /** The open editor, over the draft when there is one. */
+  const editing = draftEditor?.activity;
+  /** The open editor, over the draft. */
   const editorNode = (activity: PlanActivity, close: () => void): ReactNode => (
     <HistoryContext.Provider value={history}>
       <EditorDraftContext.Provider value={draftEditor?.draft ?? null}>{renderEditor?.(activity, close)}</EditorDraftContext.Provider>
     </HistoryContext.Provider>
   );
   // Issue 342 F3: the open editor is one history entry, so the phone's Back closes it over the view
-  // that opened it instead of leaving the page. Values in their typing pause are sent first.
+  // that opened it instead of leaving the page.
   const editingRowId = editing?.id;
   const closeOnBack = () => {
-    props.flushSaves?.();
     setEditingId(null);
     const opener = editorOpener.current;
     editorOpener.current = null;
@@ -1549,7 +1447,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   };
   // With unsaved changes Back asks first, and the editor keeps its history entry meanwhile.
   useOverlayHistory(editing !== undefined, closeOnBack, { canClose: () => draft.canClose(closeOnBack) });
-  const openEditor = (id: number) => (draft.on ? draft.openEditor(id) : setEditingId(id));
+  const openEditor = (id: number) => draft.openEditor(id);
   // From the walk, not the last row: the last section's set end is the runsheet's end (#255).
   const plannedEnd = walkRows(shownRows, plan.serviceStartMinutes).plannedEndMinutes;
   const entitledNotes = notes;
@@ -1657,24 +1555,20 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const barState: WorkspaceBarState | null = !planner ? (viewerSwitch || compareToggles || details ? 'view' : null) : readFirst ? 'read' : reorder.active ? 'reorder' : 'edit';
   const reorderBar: ReorderBarProps | undefined = reorder.active
     ? {
-        moved: draft.on ? draft.movedCount : reorder.moves,
-        waiting: reorder.waiting,
+        moved: draft.movedCount,
         canMoveUp: reorder.canMoveUp && !draft.saving,
         canMoveDown: reorder.canMoveDown && !draft.saving,
         canUndo: reorder.canUndo && !draft.saving,
         onMoveUp: () => reorder.moveSelected('up'),
         onMoveDown: () => reorder.moveSelected('down'),
         onUndo: reorder.undo,
-        onDone: () => reorder.finish(),
-        draft: draft.on
-          ? {
-              onCancel: draft.cancelReorder,
-              onSave: () => void draft.save(),
-              saving: draft.saving,
-              canSave: !offline && draft.dirty && !draft.saving,
-              failed: draft.failed,
-            }
-          : undefined,
+        draft: {
+          onCancel: draft.cancelReorder,
+          onSave: () => void draft.save(),
+          saving: draft.saving,
+          canSave: !offline && draft.dirty && !draft.saving,
+          failed: draft.failed,
+        },
       }
     : undefined;
   // 14.21 T4: under 900 reading a running service puts Edit under the header, not in it. Until the
@@ -1771,7 +1665,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   // service toggled on, in place of the timeline or the grid. Only the header stays fixed.
   if (comparing && compare) {
     // Rico (compare R5): a compared service opens in the app, at the activity whose time was tapped,
-    // after values still in their typing pause are sent. Issue 342: a time in this service's own column
+    // after unsaved changes are asked about. Issue 342: a time in this service's own column
     // opens that activity's editor over compare where editing is on, so Close and Done come back to the
     // same table at the same scroll. Otherwise leaving compare is a history step (issue 330) that
     // remembers this compare, so Back (the arrow or the browser's) returns to it.
@@ -1929,7 +1823,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
 
   const renderRow = (activity: PlanActivity, index: number, past: boolean) => {
     // A new activity of the draft: its row opens the editor, and has nothing else to offer until it is saved.
-    const isDraft = draft.on && activity.id < 0;
+    const isDraft = activity.id < 0;
     const activitySongs = isDraft ? draft.songsFor(activity) : (songs?.[activity.id] ?? []);
     // Editors see how far a section's rows are off its set time; viewers see the set time alone.
     const times = activity.section ? headingTimes(shownRows, index, plan.serviceStartMinutes + shift) : null;
