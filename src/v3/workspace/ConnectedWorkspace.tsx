@@ -283,8 +283,7 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, globalTime, s
     activities: plan.activities,
     client: awarenessClient,
     onRemoteChange: reload,
-    // A row that is only in a draft (a negative id) is nobody else's business.
-    editingItemId: editingItemId !== null && editingItemId > 0 ? editingItemId : null,
+    editingItemId,
     loadedAt: plan.loadedAt,
     hold: reordering,
   });

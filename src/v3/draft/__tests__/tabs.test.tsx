@@ -197,9 +197,11 @@ describe('two tabs of one runsheet', () => {
   it('a draft taken by the second tab keeps the time it was changed', async () => {
     const { page, device } = await world();
     const first = await page('a');
+    // Open already: it hears of the draft, and has not read its time at load.
+    const second = await page('b');
     await write(first, EDIT);
     const changed = (await device.load(MARA, plan.channelId))!.updatedAt;
-    const second = await page('b');
+    await waitFor(() => expect(second.getSnapshot().found).not.toBeNull());
     await tick();
     await second.continueFound();
     await second.written();
