@@ -365,7 +365,11 @@ function contentOf({ title, durationMinutes, songItemId, attributeValues = {} }:
  */
 function differences(found: RockItem, row: DraftNewRow, groups: readonly DraftSectionGroup[], columns: readonly DynamicAttributeColumn[], whole: boolean) {
   const content = contentOf(row);
+  // Sent empty because the person emptied it: a row made earlier may still hold what was there. A
+  // cell the request does not name is left alone, so what Rock fills in by itself is not asked about.
+  const emptied = Object.entries(row.attributeValues ?? {}).filter(([, value]) => value === '');
   const wanted: Record<string, string> = {
+    ...Object.fromEntries(emptied),
     ...content.attributeValues,
     [TITLE_FIELD_KEY]: content.title,
     [DURATION_FIELD_KEY]: String(content.durationMinutes),
@@ -528,14 +532,16 @@ async function check(save: Save): Promise<void> {
     const made = byId.get(id);
     if (group.done || !made) continue;
     // Made by a send whose answer was lost: running the group again does not write the heading, so a
-    // change to it would be dropped without a word.
+    // change to it is asked about as cells of that row, which a pick can then write.
     const { title, section } = group.group.insert;
-    const differs =
-      (itemTitle(made) !== '' && !holds(made, 'title', TITLE_FIELD_KEY, title)) ||
-      (storedRaw(made, SECTION_FIELD_KEY) !== '' && !holds(made, 'section', SECTION_FIELD_KEY, sectionToStored(section)));
-    if (differs) {
-      throw new Refused('rejected', 'This section was already made. Reload the runsheet and change it there.', group.target);
-    }
+    const ask = (field: string, yours: string, theirs: string) => {
+      const entry = changeLog.find((e) => e.itemId === id && e.fieldKey === field);
+      conflict({ kind: 'value', target: { kind: 'row', clientId: group.group.groupId }, itemId: id, field, yours, theirs, by: editor(entry) });
+    };
+    if (itemTitle(made) !== '' && !holds(made, 'title', TITLE_FIELD_KEY, title)) ask(TITLE_FIELD_KEY, title, itemTitle(made));
+    const timing = sectionToStored(section);
+    const held = storedRaw(made, SECTION_FIELD_KEY);
+    if (held !== '' && !holds(made, 'section', SECTION_FIELD_KEY, timing)) ask(SECTION_FIELD_KEY, timing, held);
   }
 
   for (const field of save.fields) {

@@ -215,6 +215,43 @@ describe('found by the self-review', () => {
     expect(m.draftCount(m.resolveConflict(theirs, draft, asked, 'theirs'))).toBe(0);
   });
 
+  it('goes on with a heading an earlier send made once a review asks about it, keeping the rest', () => {
+    const heading: Op = { ...newHeading, insert: { beforeId: ACT.sermon, title: 'Worship', section: { kind: 'none' } } };
+    const draft = make([heading, set(ACT.mc2, 'AUDIO', 'x')], sections);
+    // Read again after the lost answer: the plan shows the heading that was made.
+    const madeRow = { ...sections.activities[0], id: 900, title: 'Response', titleText: 'Response' };
+    const read: ServicePlan = { ...sections, loadedAt: '2026-12-13T02:00:00.000Z', activities: [...sections.activities, madeRow] };
+    const conflict = {
+      kind: 'value',
+      target: { kind: 'row', clientId: 'g1' },
+      itemId: 900,
+      field: 'ACTIVITYTITLE',
+      yours: 'Worship',
+      theirs: 'Response',
+      by: null,
+    };
+    const taken = m.takeAnswer(read, m.rebaseDraft(read, draft), reply({ newIds: { g1: 900 }, conflicts: [conflict] }));
+    const [asked] = m.draftConflicts(taken.plan, taken.draft);
+    expect(asked).toMatchObject({ itemId: 900, yours: 'Worship', theirs: 'Response' });
+
+    const input = m.toSaveInput(taken.plan, m.resolveConflict(taken.plan, taken.draft, asked, 'mine'))!;
+    expect(input.groups).toEqual([]);
+    expect(input.newRows).toEqual([]);
+    expect(input.fields).toEqual(
+      expect.arrayContaining([
+        { itemId: 900, field: 'ACTIVITYTITLE', baseValue: 'Response', value: 'Worship' },
+        expect.objectContaining({ itemId: ACT.mc2, field: 'AUDIO', value: 'x' }),
+      ]),
+    );
+    expect(SaveDraftInputSchema.safeParse(input).success).toBe(true);
+  });
+
+  it('sends a cell emptied on a new row as emptied, and nothing for one never filled', () => {
+    const fresh: Op = { kind: 'add', after: ACT.mc1, values: { ACTIVITYTITLE: 'Baby dedication', DURATION: '4', LIGHTING: '' } };
+    const draft = make([fresh, set(-1, 'AUDIO', 'Mic 3'), set(-1, 'AUDIO', '')]);
+    expect(m.toSaveInput(plan, draft)!.newRows[0].attributeValues).toEqual({ AUDIO: '' });
+  });
+
   it('marks a new heading that is made but not yet in its place', () => {
     const error = 'Saved, but not yet in its place.';
     const taken = m.takeAnswer(

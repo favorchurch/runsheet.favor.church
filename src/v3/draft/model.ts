@@ -344,6 +344,17 @@ function cleanValues(values: Record<string, string>): Record<string, string> {
   );
 }
 
+/**
+ * A new row's values after one change. A cell the person emptied stays as '', so that a Save can say
+ * so for a row an earlier send already made. Duration and song are always sent, so they are dropped.
+ */
+function newRowValues(held: Record<string, string>, field: string, value: string): Record<string, string> {
+  const next = { ...held, [field]: value };
+  const neverFilled = value === '' && held[field] === undefined;
+  if (field !== TITLE_FIELD_KEY && (neverFilled || (value === '' && (field === DURATION_FIELD_KEY || field === SONG_FIELD_KEY)))) delete next[field];
+  return next;
+}
+
 /** Puts `id` into the draft order directly under `after` (null: the top; a row not there: the end). */
 function orderWith(order: readonly number[], id: number, after: number | null): number[] {
   const rest = order.filter((one) => one !== id);
@@ -379,7 +390,7 @@ function setValue(plan: Plan, edits: DraftEdits, op: Extract<DraftOp, { kind: 's
   }
   if (id < 0) {
     if (!Object.hasOwn(edits.added, id)) return edits;
-    return { ...edits, added: { ...edits.added, [id]: cleanValues({ ...edits.added[id], [field]: value }) } };
+    return { ...edits, added: { ...edits.added, [id]: newRowValues(edits.added[id], field, value) } };
   }
   const key = fieldKey(id, field);
   const cell = nextCell(plan, edits.cells[key], plan.activities.find((a) => a.id === id), id, field, value, op.restoring);
@@ -1015,6 +1026,26 @@ export function markSent(draft: RunsheetDraft): RunsheetDraft {
 }
 
 /**
+ * A heading an earlier send made and the review asks about is a made row from here on. The rest its
+ * group was to do goes on as ordinary changes, so a pick settles it and nothing is stuck.
+ */
+function headingsAsRows(edits: DraftEdits, conflicts: readonly DraftConflict[]): DraftEdits {
+  let next = edits;
+  for (const { id, insert, fields, remove } of edits.groups) {
+    if (!insert || !conflicts.some((c) => c.target.kind === 'row' && c.target.clientId === `g${-id}`)) continue;
+    const added = { ...next.added, [id]: { [TITLE_FIELD_KEY]: insert.title, [SECTION_FIELD_KEY]: sectionToStored(insert.section) } };
+    const cells = { ...next.cells };
+    for (const cell of fields) {
+      if (cell.itemId < 0) added[cell.itemId] = { ...added[cell.itemId], [cell.field]: cell.value };
+      else cells[fieldKey(cell.itemId, cell.field)] = cell;
+    }
+    const deleted = remove ? { ...next.deleted, [remove.itemId]: remove.baseFields } : next.deleted;
+    next = { ...next, added, cells, deleted, groups: next.groups.filter((g) => g.id !== id) };
+  }
+  return next;
+}
+
+/**
  * Takes the server's answer: what is stored leaves the draft and joins the plan, rows that were made
  * go on under their real ids, and the rest stays. `draft` is the one the request was built from.
  */
@@ -1023,7 +1054,7 @@ export function takeAnswer<P extends Plan>(plan: P, draft: RunsheetDraft, result
     const errors = result.target ? { [targetKey(result.target)]: result.error } : {};
     return { plan, draft: { ...draft, errors } };
   }
-  const { edits } = draft;
+  const edits = headingsAsRows(draft.edits, result.conflicts);
   const states = new Map(result.items.map((item) => [targetKey(item.target), item]));
   const stored = (target: DraftTarget) => states.get(targetKey(target))?.state === 'stored';
   // A review names every row an earlier send made, also one that send may not have filled.

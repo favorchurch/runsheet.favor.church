@@ -162,12 +162,30 @@ describe('the same key, another send', () => {
     expect(again.conflicts).toEqual([expect.objectContaining({ kind: 'value', field: 'AUDIO', yours: 'Bring chairs', theirs: '' })]);
   });
 
-  it('refuses to pass over a change to a heading an earlier send already made', async () => {
+  it('asks about a change to a heading an earlier send already made, and takes the pick', async () => {
     const group = heading('g1', null, EXTRAS);
     const first = await save(draft({ groups: [group] }));
-    const again = await saveDraft(draft({ groups: [{ ...group, insert: { ...group.insert, title: 'Worship' } }] }));
-    expect(again).toMatchObject({ status: 'failed', reason: 'rejected', target: { kind: 'group', groupId: 'g1' } });
-    expect(rock.items.get(first.newIds.g1)!.Title).toBe('Response');
+    const made = first.newIds.g1;
+
+    const again = await save(draft({ groups: [{ ...group, insert: { ...group.insert, title: 'Worship' } }] }));
+    expect(again.status).toBe('review');
+    expect(again.newIds.g1).toBe(made);
+    expect(again.conflicts).toEqual([
+      expect.objectContaining({ kind: 'value', target: { kind: 'row', clientId: 'g1' }, itemId: made, field: 'ACTIVITYTITLE', yours: 'Worship', theirs: 'Response' }),
+    ]);
+
+    const picked = await save(draft({ fields: [{ itemId: made, field: 'ACTIVITYTITLE', baseValue: 'Response', value: 'Worship' }] }));
+    expect(picked.status).toBe('saved');
+    expect(rock.value(made, 'ACTIVITYTITLE')).toBe('Worship');
+  });
+
+  it('asks about a value emptied on a new row an earlier send already made', async () => {
+    const filled = newRow('n1', COUNTDOWN, 'Prayer', { attributeValues: { AUDIO: 'Mics on', PLATFORM: 'Jo Leader' } });
+    await save(draft({ newRows: [filled] }));
+    const again = await save(draft({ newRows: [newRow('n1', COUNTDOWN, 'Prayer', { attributeValues: { AUDIO: '' } })] }));
+    expect(again.status).toBe('review');
+    // PLATFORM is stored and not named by this request: it is left alone.
+    expect(again.conflicts).toEqual([expect.objectContaining({ kind: 'value', field: 'AUDIO', yours: '', theirs: 'Mics on' })]);
   });
 
   it('keeps one draft apart from another on the same cell and the same client id', async () => {
