@@ -99,7 +99,7 @@ export function askToLeave(action: () => void): void {
  * Holds the scroll position for a moment, until the person does something. Putting it back once is not enough:
  * handing focus back to a field moves the page, and WebKit restores a history entry's own scroll after popstate.
  */
-function holdScroll() {
+export function holdScroll() {
   releaseScroll?.();
   const y = lastY;
   const until = performance.now() + HOLD_MS;

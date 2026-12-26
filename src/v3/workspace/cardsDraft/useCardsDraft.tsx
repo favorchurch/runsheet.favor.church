@@ -11,7 +11,7 @@ import type { DraftConflict, SaveDraftInput, SaveDraftResult } from '@/lib/v3/pl
 import { canonicalFieldKey } from '@/lib/v3/plan/fields';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
 import type { DraftDevice, DraftView } from '@/v3/draft/device/store';
-import { getPending, keepEditing } from '@/v3/draft/leave/guard';
+import { getPending, holdScroll, keepEditing } from '@/v3/draft/leave/guard';
 import { useLeaveGuard } from '@/v3/draft/leave/useLeaveGuard';
 import { conflictKey, draftCellMarks, draftConflicts, draftCount, draftErrors, draftPlan, type RunsheetDraft } from '@/v3/draft/model';
 import { reviewCards } from '@/v3/draft/review';
@@ -591,7 +591,11 @@ export function useCardsDraft(options: CardsDraftOptions) {
     canClose(close: () => void): boolean {
       if (!dirty) return true;
       if (getPending()) keepEditing();
-      else if (!controller.getSnapshot().saving) window.setTimeout(() => guard.ask(close), 0);
+      else {
+        // WebKit moves the page to the popped entry's own scroll after this: the place is held meanwhile.
+        holdScroll();
+        if (!controller.getSnapshot().saving) window.setTimeout(() => guard.ask(close), 0);
+      }
       return false;
     },
     editor,
