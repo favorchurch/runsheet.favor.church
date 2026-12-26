@@ -237,7 +237,7 @@ export interface ServiceWorkspaceProps {
   // T11: editor, save states and bulk edit. All optional: without them the workspace is as above.
   /** Replaces the planner's header save chip (SPEC sync table). Viewers keep "Updated". */
   sync?: ReactNode;
-  /** Save marks per activity row: Saving, Saved on this device, Not saved. */
+  /** Marks per activity row of a step of Undo that is not stored: Changed, Not saved. */
   rowSync?: Readonly<Record<number, RowSyncState>>;
   /** `bulk` renders renderBulk in place of the timeline and context column. */
   layout?: WorkspaceLayout;
