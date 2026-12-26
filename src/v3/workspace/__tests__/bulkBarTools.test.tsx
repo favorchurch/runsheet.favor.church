@@ -432,6 +432,56 @@ describe('B4 undo and redo cover text, durations and row changes', () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
+  it('says so when a saved step cannot be taken back, instead of doing nothing', async () => {
+    const plan = fixturePlan({ canEdit: true });
+    const send = draftSend();
+    const view = render(<Harness plan={plan} send={send} />);
+    const rows = bodyRows().length;
+    fireEvent.click(screen.getByRole('button', { name: 'Add activity' }));
+    await waitFor(() => expect(bodyRows()).toHaveLength(rows + 1));
+    await pressSave();
+    // Someone else takes the row away (a later read without it): the step that would take it out has nothing to act on.
+    view.rerender(<Harness plan={{ ...plan, loadedAt: '2026-12-13T03:00:00.000Z', activities: [...plan.activities] }} send={send} />);
+    await waitFor(() => expect(bodyRows()).toHaveLength(rows));
+    await waitFor(() => expect(undoButton()).toBeEnabled());
+    fireEvent.click(undoButton());
+    expect(await screen.findByText('Skipped "New activity": the activity is gone.')).toBeInTheDocument();
+    expect(undoButton()).toBeDisabled();
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('finds an edited row again after it is brought back from the Timeline under a new id', async () => {
+    const send = draftSend();
+    render(<Harness send={send} />);
+    const original = (title(1) as HTMLTextAreaElement).value;
+    open(title(1));
+    fireEvent.change(title(1), { target: { value: 'Prayer' } });
+    fireEvent.keyDown(title(1), { key: 'Enter' });
+    await settle();
+    await pressSave();
+
+    const layout = () => within(screen.getByRole('group', { name: 'View' }));
+    fireEvent.click(layout().getByRole('button', { name: 'Cards' }));
+    await waitFor(() => expect(screen.queryByRole('table', { name: 'Table grid' })).toBeNull());
+    fireEvent.click(within(screen.getByRole('list', { name: 'Service flow' })).getByRole('button', { name: /Prayer/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Prayer' }));
+    fireEvent.click(within(screen.getByRole('menu', { name: 'More actions for Prayer' })).getByRole('menuitem', { name: 'Delete' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
+    await waitFor(() => expect(screen.queryByText('"Prayer" deleted.')).toBeInTheDocument());
+    fireEvent.click(within(screen.getByText('"Prayer" deleted.').closest('.v3-toast') as HTMLElement).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(screen.queryByText('"Prayer" deleted.')).toBeNull());
+    fireEvent.click(layout().getByRole('button', { name: 'Table' }));
+    await waitFor(() => expect(title(1)).toHaveValue('Prayer'));
+
+    // The edit is taken back on the row as it is now called, not on the id it had when it was made: a step that
+    // found no row would be dropped, and the press would say so.
+    fireEvent.click(undoButton());
+    await waitFor(() => expect(title(1)).toHaveValue(original));
+    expect(screen.queryByText(/^Skipped /)).toBeNull();
+    expect(barText()).toBe('1 change not saved');
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it('leaves the shortcut to a field outside the table', async () => {
     render(
       <>
