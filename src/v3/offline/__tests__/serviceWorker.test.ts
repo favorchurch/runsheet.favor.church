@@ -1,3 +1,5 @@
+import { CLEAR_ALL_COOKIES_QUERY_PARAM } from '@/lib/logoutCookies';
+import { DRAFT_DB_NAME } from '@/v3/draft/device/store';
 import { OFFLINE_DB_NAME } from '../store';
 import { renderServiceWorker, serviceWorkerRelease } from '../serviceWorkerSource';
 
@@ -574,6 +576,17 @@ describe('v3 service worker', () => {
     expect(intercepted).toBe(false);
     expect(sw.caches.urls()).toEqual([]);
     expect(sw.deleted).toEqual([OFFLINE_DB_NAME]);
+  });
+
+  it('keeps the drafts database when the app signs out by itself after a version change', async () => {
+    const sw = boot(async () => new FakeResponse(SHELL_HTML));
+    await sw.dispatch('install');
+    await sw.dispatchFetch(request(`/api/auth/logout?${CLEAR_ALL_COOKIES_QUERY_PARAM}=1&returnTo=%2F`, { mode: 'navigate' }));
+    await sw.dispatch('message', { type: 'clear' });
+
+    expect(DRAFT_DB_NAME).not.toBe(OFFLINE_DB_NAME);
+    expect(sw.deleted).toEqual([OFFLINE_DB_NAME, OFFLINE_DB_NAME]);
+    expect(sw.caches.urls()).toEqual([]);
   });
 
   it('clears on a clear message too', async () => {

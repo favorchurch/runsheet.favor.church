@@ -20,6 +20,7 @@ import { useShell } from '@/v3/shell/ShellContext';
 import type { FieldSaveTransport } from '@/v3/sync/fieldSync';
 import '@/v3/sync/sync.css';
 import type { MenuItem } from '@/v3/ui';
+import type { DraftHost } from '@/v3/workspace/cardsDraft/useCardsDraft';
 import { ACT, FIXTURE_SONGS, ROLE_OPTIONS, fixtureActions, fixtureChanges, fixturePlan } from '@/v3/workspace/fixtures/data';
 import { sceneActivities, type SectionScene } from '@/v3/sections/fixtures/rows';
 import { retime, type TeamViewId } from '@/v3/workspace/model';
@@ -209,6 +210,10 @@ export interface R6Options {
   motion?: 'reduced';
   /** Open this activity's More menu on open (MG-D1). */
   rowMenu?: number;
+  /** Runsheet 542: the draft the workspace keeps, under a SaveCancelProvider. */
+  draft?: DraftHost;
+  /** Told of every write the scene asks for at once: a field save or a row action. */
+  onWrite?: (what: string) => void;
 }
 
 /** Grid steps a render starts from, as in the prototype's shot list. */
@@ -342,7 +347,15 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
     return { ...base, activities: base.activities.map((a) => ({ ...a, detail: '', people: a.people.map((p) => ({ ...p, names: [] })), teamNotes: a.teamNotes.map((n) => ({ ...n, value: '' })) })) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canEdit, service, options.empty]);
-  const actions = useMemo(() => (canEdit ? fixtureActions(plan) : undefined), [canEdit, plan]);
+  const { onWrite } = options;
+  const actions = useMemo(() => {
+    if (!canEdit) return undefined;
+    const rows = fixtureActions(plan);
+    if (!onWrite) return rows;
+    return Object.fromEntries(
+      Object.entries(rows).map(([name, run]) => [name, (input: never) => (onWrite(name), (run as (value: never) => unknown)(input))]),
+    ) as unknown as typeof rows;
+  }, [canEdit, plan, onWrite]);
   // The "Was" marks the last move left, read from the plan before and after it.
   const reorderStart = useMemo(() => {
     const moves = options.reorder?.moves;
@@ -358,7 +371,10 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
   const [roles, setRoles] = useState(plan.keyRoles);
   const [seen, setSeen] = useState(false);
   const offline = Boolean(options.offline);
-  const save = useMemo(() => fixtureSave(options.saveFail ? 'fail' : options.conflict ? 'conflict' : 'ok'), [options.conflict, options.saveFail]);
+  const save = useMemo<FieldSaveTransport>(() => {
+    const transport = fixtureSave(options.saveFail ? 'fail' : options.conflict ? 'conflict' : 'ok');
+    return onWrite ? (request) => (onWrite('saveField'), transport(request)) : transport;
+  }, [options.conflict, options.saveFail, onWrite]);
   const editing = useActivityEditing({
     plan,
     save,
@@ -446,6 +462,7 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
               tip: options.tip,
             }}
             motionPreference={options.motion}
+            draft={options.draft}
           />
         )}
       </ServiceActionsHost>

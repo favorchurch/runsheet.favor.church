@@ -1,0 +1,135 @@
+/**
+ * Drafts on the device (runsheet 542), one per person, campus and runsheet, readable by their owner
+ * only. They have a database of their own: signing out, another person signing in and the service
+ * worker all clear the offline database and leave this one, so a sign-out the app starts by itself
+ * loses nothing. A draft goes away 14 days after its last change. Restricted preacher notes are
+ * never written.
+ */
+import { isRestrictedPreacherNoteField, sanitizeSnapshotForStorage } from '@/lib/v3/store/redaction';
+import { offlineKey, openArea, type KeyValueArea } from '@/v3/offline/store';
+import type { OfflineIdentity } from '@/v3/offline/types';
+import type { DraftCell, DraftEdits, RunsheetDraft } from '../model';
+
+export const DRAFT_DB_NAME = 'runsheet-v3-drafts';
+const DB_VERSION = 1;
+export const DRAFT_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
+
+/** The view a draft was made in, which Continue opens. */
+export type DraftView = 'table' | 'cards';
+
+/** The parts of a draft that are kept: Undo history and the server's answers are not. */
+type KeptDraft = Pick<RunsheetDraft, 'channelId' | 'saveKey' | 'nextId' | 'edits' | 'seen' | 'errors' | 'editNumbers' | 'unanswered' | 'planAt'>;
+
+export interface DraftRecord {
+  version: 1;
+  personId: number;
+  campus: string;
+  channelId: number;
+  view: DraftView;
+  /** When the last change was written. */
+  updatedAt: string;
+  draft: KeptDraft;
+}
+
+/** `blocked`: the browser gives this page no storage. `failed`: a read or write did not work. */
+export type DeviceResult = { ok: true } | { ok: false; reason: 'blocked' | 'failed' };
+
+type Area = KeyValueArea<'drafts'>;
+
+const unrestricted = (values: Record<string, string>) => Object.fromEntries(Object.entries(values).filter(([field]) => !isRestrictedPreacherNoteField(field)));
+const unrestrictedRows = (rows: Record<string, Record<string, string>>) => Object.fromEntries(Object.entries(rows).map(([id, values]) => [id, unrestricted(values)]));
+const mayKeep = (cell: DraftCell) => !isRestrictedPreacherNoteField(cell.field);
+
+/** A draft as it may be written: no restricted field, whatever put it there. */
+function toKept({ channelId, saveKey, nextId, edits, seen, errors, editNumbers, unanswered, planAt }: RunsheetDraft): KeptDraft {
+  const safe: DraftEdits = {
+    ...edits,
+    cells: Object.fromEntries(Object.entries(edits.cells).filter(([, cell]) => mayKeep(cell))),
+    added: unrestrictedRows(edits.added),
+    deleted: unrestrictedRows(edits.deleted),
+    groups: edits.groups.map((group) => ({
+      ...group,
+      fields: group.fields.filter(mayKeep),
+      ...(group.remove ? { remove: { ...group.remove, baseFields: unrestricted(group.remove.baseFields) } } : {}),
+    })),
+  };
+  return sanitizeSnapshotForStorage({ channelId, saveKey, nextId, edits: safe, seen: unrestrictedRows(seen), errors, editNumbers, unanswered, planAt });
+}
+
+const expired = (record: DraftRecord, now: number) => !(now - Date.parse(record.updatedAt) <= DRAFT_MAX_AGE_MS);
+
+export class DraftDevice {
+  /** `area` null: the browser gives no storage, and every write says so. */
+  constructor(
+    private readonly area: Area | null,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  /** `changedAt`: when the person last changed it, when this write is not such a change. */
+  async save(identity: OfflineIdentity, draft: RunsheetDraft, view: DraftView, changedAt?: string): Promise<DeviceResult> {
+    if (!this.area) return { ok: false, reason: 'blocked' };
+    const record: DraftRecord = {
+      version: 1,
+      personId: identity.personId,
+      campus: identity.campus,
+      channelId: draft.channelId,
+      view,
+      updatedAt: changedAt ?? new Date(this.now()).toISOString(),
+      draft: toKept(draft),
+    };
+    try {
+      await this.area.put('drafts', offlineKey(identity, draft.channelId), record);
+      return { ok: true };
+    } catch {
+      return { ok: false, reason: 'failed' };
+    }
+  }
+
+  /** This person's draft of this runsheet, or null. Rejects when the device cannot be read. */
+  async load(identity: OfflineIdentity, channelId: number): Promise<DraftRecord | null> {
+    if (!this.area) return null;
+    const key = offlineKey(identity, channelId);
+    const record = await this.area.get<DraftRecord>('drafts', key);
+    if (!record || record.version !== 1 || record.personId !== identity.personId) return null;
+    if (!expired(record, this.now())) return record;
+    await this.area.delete('drafts', key);
+    return null;
+  }
+
+  async remove(identity: OfflineIdentity, channelId: number): Promise<DeviceResult> {
+    if (!this.area) return { ok: true };
+    try {
+      await this.area.delete('drafts', offlineKey(identity, channelId));
+      return { ok: true };
+    } catch {
+      return { ok: false, reason: 'failed' };
+    }
+  }
+
+  /** Removes every person's drafts that are too old. */
+  async sweep(): Promise<void> {
+    if (!this.area) return;
+    for (const key of await this.area.keys('drafts')) {
+      const record = await this.area.get<DraftRecord>('drafts', key);
+      if (record && expired(record, this.now())) await this.area.delete('drafts', key);
+    }
+  }
+}
+
+/** Opens the drafts on this device and removes the old ones. */
+export async function openDraftDevice(factory: IDBFactory | undefined = globalThis.indexedDB, now: () => number = Date.now): Promise<DraftDevice> {
+  const area = await openArea(factory, DRAFT_DB_NAME, DB_VERSION, ['drafts'] as const);
+  const device = new DraftDevice(area, now);
+  // A draft that cannot be cleared now is refused by load, and tried again at the next open.
+  await device.sweep().catch(() => undefined);
+  return device;
+}
+
+let shared: Promise<DraftDevice> | null = null;
+
+/** The drafts of this page. */
+export function getDraftDevice(): Promise<DraftDevice> {
+  // Where even asking for storage throws, every write reports it.
+  shared ??= openDraftDevice().catch(() => new DraftDevice(null));
+  return shared;
+}

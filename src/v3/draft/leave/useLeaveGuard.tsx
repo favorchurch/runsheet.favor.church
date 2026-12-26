@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { NoOverlayEntry } from '@/v3/ui/overlayHistory';
-import { askToLeave, discardAndLeave, getPending, keepEditing, register, saveAndLeave, screenChanged, subscribe, type LeaveScreen } from './guard';
+import { askToLeave, discardAndLeave, getPending, keepEditing, nothingLeft, register, saveAndLeave, screenChanged, subscribe, type LeaveScreen } from './guard';
 
 /** The open question, for the screen's dialog. */
 export interface LeaveQuestion {
@@ -51,6 +51,7 @@ export function useLeaveGuard(options: LeaveGuardOptions): LeaveGuard {
   useEffect(() => {
     if (dirty) screen.released = false;
     screenChanged();
+    if (!dirty) nothingLeft(screen);
   }, [dirty, screen]);
 
   const pending = useSyncExternalStore(subscribe, getPending, () => null);

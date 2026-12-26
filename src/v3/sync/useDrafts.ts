@@ -33,22 +33,27 @@ export interface MinutesInput {
  * the text as typed while it is invalid, which the save engine keeps and does not send. Leaving an
  * invalid box (blur, or the box going away: Escape, Done, Timeline / Bulk edit) puts back the last
  * good duration, on screen and in the save.
+ *
+ * With `keep` (a draft, runsheet 542) an invalid box stays as typed until it is fixed, so that Save can go to it.
+ * `keep.raw` is the invalid text the draft already holds.
  */
-export function useMinutesInput(minutes: number, onChange: (value: string) => void): MinutesInput {
-  const [draft, setDraft] = useState(durationInputText(minutes));
+export function useMinutesInput(minutes: number, onChange: (value: string) => void, keep?: { raw?: string }): MinutesInput {
+  const [draft, setDraft] = useState(keep?.raw ?? durationInputText(minutes));
+  const keeping = keep !== undefined;
   useEffect(() => {
     setDraft((current) => {
       const typed = parseMinutes(current);
+      if (typed === null && keeping) return current;
       return typed !== null && sameDuration(typed, minutes) ? current : durationInputText(minutes);
     });
-  }, [minutes]);
+  }, [minutes, keeping]);
   const invalid = parseMinutes(draft) === null;
 
-  const latest = useRef({ invalid, minutes, onChange });
-  latest.current = { invalid, minutes, onChange };
+  const latest = useRef({ invalid, minutes, onChange, keeping });
+  latest.current = { invalid, minutes, onChange, keeping };
   const revert = useCallback(() => {
     const now = latest.current;
-    if (now.invalid) now.onChange(durationToStored(now.minutes));
+    if (now.invalid && !now.keeping) now.onChange(durationToStored(now.minutes));
   }, []);
   useEffect(() => revert, [revert]);
 
@@ -60,6 +65,7 @@ export function useMinutesInput(minutes: number, onChange: (value: string) => vo
       onChange(minutesToStored(text));
     },
     blur: () => {
+      if (keeping && invalid) return;
       revert();
       setDraft(durationInputText(minutes));
     },

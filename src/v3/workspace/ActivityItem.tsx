@@ -141,6 +141,8 @@ export interface ActivityItemProps {
   headerRef?: (el: HTMLButtonElement | null) => void;
   children?: ReactNode;
   heading?: ItemHeading;
+  /** A draft mark on the whole row (runsheet 542). */
+  markClass?: string;
 }
 
 interface Drag {
@@ -191,6 +193,7 @@ export function ActivityItem(props: ActivityItemProps) {
     headerRef,
     children,
     heading,
+    markClass,
   } = props;
   const motion = useMotion();
   const bodyId = useId();
@@ -532,7 +535,7 @@ export function ActivityItem(props: ActivityItemProps) {
   return (
     <li
       ref={liRef}
-      className={cx('v3-act', 'v3-ws-item', quiet && 'v3-act-quiet', past && 'v3-act-past', reorder && 'v3-act-condensed', was && 'v3-act-changed', heading && 'v3-sec')}
+      className={cx('v3-act', 'v3-ws-item', quiet && 'v3-act-quiet', past && 'v3-act-past', reorder && 'v3-act-condensed', was && 'v3-act-changed', heading && 'v3-sec', markClass)}
       data-open={expanded && !reorder}
       data-flip={flipKey}
       data-swipe={open ?? undefined}

@@ -51,7 +51,7 @@ function sameRichValue(a: string, b: string): boolean {
   return pa.url === pb.url && sameContent(pa.contentHtml, pb.contentHtml);
 }
 
-function sameFor(source: CellSource, key: string): (a: string, b: string) => boolean {
+export function sameFor(source: Pick<CellSource, 'columns'>, key: string): (a: string, b: string) => boolean {
   return key !== TITLE_FIELD_KEY && source.columns.some((column) => column.key === key && column.kind === 'richText') ? sameRichValue : Object.is;
 }
 

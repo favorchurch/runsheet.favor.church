@@ -113,7 +113,7 @@ function orderOf(plan: Pick<CachedServicePlan, 'activities'>): number[] {
 }
 
 /** Up to four titles around an activity: two before, itself, one after. */
-function around(order: readonly number[], itemId: number, title: (id: number) => string): string[] {
+export function around(order: readonly number[], itemId: number, title: (id: number) => string): string[] {
   const index = order.indexOf(itemId);
   if (index < 0) return [title(itemId)];
   return order.slice(Math.max(0, index - 2), index + 2).map(title);

@@ -99,7 +99,7 @@ export function askToLeave(action: () => void): void {
  * Holds the scroll position for a moment, until the person does something. Putting it back once is not enough:
  * handing focus back to a field moves the page, and WebKit restores a history entry's own scroll after popstate.
  */
-function holdScroll() {
+export function holdScroll() {
   releaseScroll?.();
   const y = lastY;
   const until = performance.now() + HOLD_MS;
@@ -124,6 +124,17 @@ function holdScroll() {
 function stay() {
   holdScroll();
   setPending(null);
+}
+
+/**
+ * The screen has nothing unsaved any more while its question is open: a Save that was on its way when the
+ * person asked to leave has answered. There is nothing left to ask, so they go on.
+ */
+export function nothingLeft(screen: LeaveScreen): void {
+  if (pending?.screen !== screen || pending.running || screen.dirty()) return;
+  const { action } = pending;
+  setPending(null);
+  askToLeave(action);
 }
 
 export function keepEditing(): void {
@@ -298,7 +309,8 @@ function install() {
     },
     { passive: true },
   );
-  // Capture: at the window this runs before every other popstate listener, whenever they were added.
+  // Capture, so this runs before later listeners. Not before all of them: Chromium has been seen to run a
+  // window listener added earlier (the overlay's) first.
   window.addEventListener('popstate', onPop, true);
   document.addEventListener('click', onClick, true);
 }

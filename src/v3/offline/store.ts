@@ -16,12 +16,12 @@ export const OFFLINE_STORES = ['meta', 'plans', 'drafts'] as const;
 export type OfflineStoreName = (typeof OFFLINE_STORES)[number];
 
 /** A minimal key-value area: IndexedDB in the browser, memory in tests and fixtures. */
-export interface KeyValueArea {
-  get<T>(store: OfflineStoreName, key: string): Promise<T | undefined>;
-  put(store: OfflineStoreName, key: string, value: unknown): Promise<void>;
-  delete(store: OfflineStoreName, key: string): Promise<void>;
-  clear(store: OfflineStoreName): Promise<void>;
-  keys(store: OfflineStoreName): Promise<string[]>;
+export interface KeyValueArea<S extends string = OfflineStoreName> {
+  get<T>(store: S, key: string): Promise<T | undefined>;
+  put(store: S, key: string, value: unknown): Promise<void>;
+  delete(store: S, key: string): Promise<void>;
+  clear(store: S): Promise<void>;
+  keys(store: S): Promise<string[]>;
 }
 
 export function createMemoryArea(): KeyValueArea {
@@ -50,16 +50,37 @@ function request<T>(req: IDBRequest<T>): Promise<T> {
   });
 }
 
+/**
+ * A write is kept only once its transaction has committed: a full disk or quota can refuse it after
+ * the request itself succeeded.
+ */
+function committed(transaction: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = () => reject(transaction.error);
+  });
+}
+
 /** Opens the offline database, or resolves null where IndexedDB is missing or refused (private mode). */
 export async function openIndexedDbArea(factory: IDBFactory | undefined = globalThis.indexedDB): Promise<KeyValueArea | null> {
+  return openArea(factory, OFFLINE_DB_NAME, DB_VERSION, OFFLINE_STORES);
+}
+
+/** Opens one database of out-of-line keyed stores, or resolves null as openIndexedDbArea does. */
+export async function openArea<S extends string>(
+  factory: IDBFactory | undefined,
+  database: string,
+  version: number,
+  stores: readonly S[],
+): Promise<KeyValueArea<S> | null> {
   if (!factory) return null;
   let connection: Promise<IDBDatabase> | null = null;
   const connect = () => {
     if (connection) return connection;
     const opening = (async () => {
-      const open = factory.open(OFFLINE_DB_NAME, DB_VERSION);
+      const open = factory.open(database, version);
       open.onupgradeneeded = () => {
-        for (const name of OFFLINE_STORES) if (!open.result.objectStoreNames.contains(name)) open.result.createObjectStore(name);
+        for (const name of stores) if (!open.result.objectStoreNames.contains(name)) open.result.createObjectStore(name);
       };
       const db = await request(open);
       // Another tab deleting the database (sign-out) must not be blocked by this connection. The
@@ -82,10 +103,14 @@ export async function openIndexedDbArea(factory: IDBFactory | undefined = global
     return null;
   }
 
-  const run = async <T>(store: OfflineStoreName, mode: IDBTransactionMode, work: (os: IDBObjectStore) => IDBRequest<T>) =>
-    request(work((await connect()).transaction(store, mode).objectStore(store)));
+  const run = async <T>(store: S, mode: IDBTransactionMode, work: (os: IDBObjectStore) => IDBRequest<T>) => {
+    const transaction = (await connect()).transaction(store, mode);
+    const done = mode === 'readwrite' ? committed(transaction) : null;
+    const [result] = await Promise.all([request(work(transaction.objectStore(store))), done]);
+    return result;
+  };
   return {
-    get: <T>(store: OfflineStoreName, key: string) => run(store, 'readonly', (os) => os.get(key) as IDBRequest<T | undefined>),
+    get: <T>(store: S, key: string) => run(store, 'readonly', (os) => os.get(key) as IDBRequest<T | undefined>),
     put: async (store, key, value) => {
       await run(store, 'readwrite', (os) => os.put(value, key));
     },

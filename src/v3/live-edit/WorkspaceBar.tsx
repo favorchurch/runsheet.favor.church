@@ -43,6 +43,8 @@ export interface ReorderBarProps {
   onMoveDown: () => void;
   onUndo: () => void;
   onDone: () => void;
+  /** Runsheet 542: the moves are a draft, ended by Cancel or Save in place of Done. */
+  draft?: { onCancel: () => void; onSave: () => void; saving: boolean; canSave: boolean; failed: boolean };
   /** Done takes focus when reordering begins from a menu: the menu's button is gone. */
   doneRef?: Ref<HTMLButtonElement>;
 }
@@ -195,9 +197,9 @@ const updatesWaiting = (count: number) => (count === 1 ? '1 update waiting' : `$
  * The reordering bar (SPEC 14.5): "Reordering", the count moved, Move up, Move down, Undo and Done, in
  * the same fixed height as every other state of the bar. Move up and Move down act on the selected row.
  */
-function ReorderBar({ moved, waiting, canMoveUp, canMoveDown, canUndo, onMoveUp, onMoveDown, onUndo, onDone, doneRef }: ReorderBarProps) {
+function ReorderBar({ moved, waiting, canMoveUp, canMoveDown, canUndo, onMoveUp, onMoveDown, onUndo, onDone, draft, doneRef }: ReorderBarProps) {
   return (
-    <div className="v3-wsbar" data-state="reorder">
+    <div className="v3-wsbar" data-state="reorder" data-draft={draft ? '' : undefined}>
       <span className="v3-wsbar-title">
         <b>Reordering</b>
         {moved > 0 ? <span className="v3-wsbar-count"> · {moved} moved</span> : null}
@@ -215,9 +217,20 @@ function ReorderBar({ moved, waiting, canMoveUp, canMoveDown, canUndo, onMoveUp,
       <IconButton className="v3-wsbar-ic" label="Move up" icon={<ArrowUpIcon aria-hidden="true" className="v3-ic" />} disabled={!canMoveUp} onClick={onMoveUp} />
       <IconButton className="v3-wsbar-ic" label="Move down" icon={<ArrowDownIcon aria-hidden="true" className="v3-ic" />} disabled={!canMoveDown} onClick={onMoveDown} />
       <IconButton className="v3-wsbar-ic" label="Undo" icon={<ArrowUturnLeftIcon aria-hidden="true" className="v3-ic" />} disabled={!canUndo} onClick={onUndo} />
-      <Button ref={doneRef} variant="primary" className="v3-wsbar-done" onClick={onDone}>
-        Done
-      </Button>
+      {draft ? (
+        <>
+          <Button className="v3-wsbar-done v3-wsbar-cancel" disabled={draft.saving} onClick={draft.onCancel}>
+            Cancel
+          </Button>
+          <Button ref={doneRef} variant="primary" className="v3-wsbar-done" busy={draft.saving} busyLabel="Saving" disabled={!draft.canSave} onClick={draft.onSave}>
+            {draft.failed ? 'Try again' : 'Save'}
+          </Button>
+        </>
+      ) : (
+        <Button ref={doneRef} variant="primary" className="v3-wsbar-done" onClick={onDone}>
+          Done
+        </Button>
+      )}
     </div>
   );
 }

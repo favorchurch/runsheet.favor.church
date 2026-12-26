@@ -1,0 +1,611 @@
+'use client';
+
+/**
+ * Save and Cancel in Cards (runsheet 542): the draft of the open runsheet, the rows with it laid in, the
+ * activity editor over it, reordering, and every way out asking first. It is called above the view switch,
+ * so a change of view can be asked about. With the switch off, or without a `DraftHost`, it changes nothing.
+ */
+import { useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
+import type { DraftConflict, SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
+import { canonicalFieldKey } from '@/lib/v3/plan/fields';
+import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
+import type { DraftDevice, DraftView } from '@/v3/draft/device/store';
+import { getPending, holdScroll, keepEditing } from '@/v3/draft/leave/guard';
+import { useLeaveGuard } from '@/v3/draft/leave/useLeaveGuard';
+import { conflictKey, draftCellMarks, draftConflicts, draftCount, draftErrors, draftPlan, type RunsheetDraft } from '@/v3/draft/model';
+import { reviewCards } from '@/v3/draft/review';
+import { useSaveCancel } from '@/v3/draft/switch';
+import { DiscardedToast } from '@/v3/draft/ui/DiscardedToast';
+import { DraftConflictNote, SaveFailedNote } from '@/v3/draft/ui/editorParts';
+import { FoundDialog } from '@/v3/draft/ui/FoundDialog';
+import { LeaveDialog } from '@/v3/draft/ui/LeaveDialog';
+import { pickOf, ReviewList, type ReviewPicks } from '@/v3/draft/ui/ReviewList';
+import { useRunsheetDraft, type DraftController } from '@/v3/draft/useRunsheetDraft';
+import type { EditorDraft } from '@/v3/editor/draftContext';
+import { displayValue, fieldLabel } from '@/v3/offline/draft';
+import type { OfflineIdentity } from '@/v3/offline/types';
+import { sameFor, type CellSync } from '@/v3/sync/fieldCells';
+import { fieldKey, type FieldEntry } from '@/v3/sync/fieldSync';
+import { applyLocalEdits, detailColumnKey, storedValue } from '@/v3/sync/overlay';
+import { SyncChip, type DraftChipState } from '@/v3/sync/SyncChip';
+import { retime } from '../model';
+import type { WorkspaceSong } from '../types';
+
+/** What the route (or a fixture) gives the workspace so that it can keep and save a draft. */
+export interface DraftHost {
+  /** Whose draft the device keeps; null keeps none. */
+  identity: OfflineIdentity | null;
+  /** The one Save. */
+  send: (input: SaveDraftInput) => Promise<SaveDraftResult>;
+  device?: DraftDevice;
+  /** Fixtures: runs once when the draft is ready, to put a scene on screen. */
+  onReady?: (screen: DraftScreen) => void;
+}
+
+export interface DraftScreen {
+  controller: DraftController<ServicePlan>;
+  openEditor: (id: number) => void;
+  startReorder: (id?: number) => void;
+  moveBy: (id: number, delta: -1 | 1) => void;
+  save: () => Promise<boolean>;
+}
+
+/** The parts of the reorder state the draft ends or starts. */
+export interface ReorderHandle {
+  active: boolean;
+  start: (select?: number) => void;
+  moveBy: (id: number, delta: -1 | 1) => void;
+  finish: (announce?: boolean, saved?: boolean) => void;
+}
+
+export type StoredResult = Extract<SaveDraftResult, { items: unknown }>;
+
+export interface CardsDraftOptions {
+  host: DraftHost | undefined;
+  /** The plan as the server read it. */
+  plan: ServicePlan;
+  /** The rows the workspace holds: what is stored. */
+  rows: PlanActivity[];
+  songs?: Readonly<Record<number, readonly WorkspaceSong[]>>;
+  view: DraftView;
+  offline: boolean;
+  /** The field save engine, which Undo and Redo write through. */
+  fieldSync?: CellSync;
+  editingId: number | null;
+  setEditingId: (next: number | null | ((current: number | null) => number | null)) => void;
+  /** The workspace's one-write-at-a-time guard. */
+  busyRef: MutableRefObject<boolean>;
+  setBusy: (busy: boolean) => void;
+  /** A Save stored something: `before` is the draft it was made from. */
+  onStored: (before: RunsheetDraft, result: StoredResult) => void;
+  reorder: MutableRefObject<ReorderHandle | null>;
+  openTable: () => void;
+  openCards: () => void;
+}
+
+interface Discarded {
+  key: number;
+  count: number;
+  title?: string;
+  /** The offer holds while the draft's history is still the one the discard left. */
+  past: RunsheetDraft['past'];
+  undo: () => void;
+}
+
+const nothing = () => undefined;
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const LIBRARY_SONG = 'Song from the library';
+
+/** The one stored or new row a draft is about, when it is about one row only. */
+function onlyRow(draft: RunsheetDraft): number | undefined {
+  const { cells, added, placed, deleted, groups } = draft.edits;
+  if (Object.keys(deleted).length > 0 || groups.length > 0 || placed.some((place) => place.id > 0)) return undefined;
+  const ids = new Set([...Object.values(cells).map((cell) => cell.itemId), ...Object.keys(added).map(Number)]);
+  return ids.size === 1 ? [...ids][0] : undefined;
+}
+
+export function useCardsDraft(options: CardsDraftOptions) {
+  const { host, plan, rows, songs, view, offline, editingId, setEditingId } = options;
+  const switched = useSaveCancel();
+  const on = switched && plan.canEdit && host !== undefined;
+  const draftState = useRunsheetDraft<ServicePlan>({
+    plan,
+    identity: on ? host.identity : null,
+    view,
+    send: (input) => host!.send(input),
+    device: host?.device,
+  });
+  const { controller, draft, plan: base, found, saving, outcome, ready } = draftState;
+  const count = on ? draftState.count : 0;
+  const dirty = on && count > 0 && found === null;
+  const conflicts = on ? draftState.conflicts : [];
+
+  const latest = useRef(options);
+  latest.current = options;
+  const editingRef = useRef(editingId);
+  editingRef.current = editingId;
+  /** Rows a Save made: their draft ids still name them in what was asked before it. */
+  const made = useRef(new Map<number, number>());
+  const resolve = (id: number) => made.current.get(id) ?? id;
+
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [picks, setPicks] = useState<ReviewPicks>({});
+  const [discarded, setDiscarded] = useState<Discarded | null>(null);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [last, setLast] = useState<StoredResult | null>(null);
+  const [known] = useState(() => new Map<number, WorkspaceSong>());
+  for (const list of Object.values(songs ?? {})) for (const song of list) known.set(Number(song.id), song);
+  // Undo and Redo in Cards store at once, through the field save: the draft and its editor stand on those values.
+  const { fieldSync } = options;
+  useEffect(() => {
+    if (!on || !fieldSync) return;
+    const confirm = () => {
+      const held = controller.getSnapshot().plan;
+      const byId = new Map(held.activities.map((row) => [row.id, row]));
+      confirmValues(
+        [...fieldSync.getSnapshot().entries.values()].filter((entry) => {
+          const row = byId.get(entry.itemId);
+          // Only while the plan still holds what the value was typed over: a later read of the plan wins.
+          return entry.state === 'saved' && row !== undefined && storedValue(row, entry.field, detailColumnKey(held.columns)) === entry.loaded;
+        }),
+      );
+    };
+    confirm();
+    return fieldSync.subscribe(confirm);
+    // confirmValues reads only the controller, which is listed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [on, fieldSync, controller]);
+
+  // A later read of the plan says its own time.
+  useEffect(() => setSavedAt(null), [plan.loadedAt]);
+
+  useEffect(() => {
+    if (on) import('@/v3/draft/ui/styles').catch(nothing);
+  }, [on]);
+
+  /** The stored rows in the draft's order, with its new rows at their places. Stored rows keep what is stored. */
+  const listRows = useMemo(() => {
+    if (!on || draftCount(draft) === 0) return rows;
+    const stored = new Map(rows.map((row) => [row.id, row]));
+    const shown = draftPlan({ ...base, activities: rows }, draft).activities;
+    return retime(
+      shown.flatMap((row) => (row.id < 0 ? [row] : stored.has(row.id) ? [stored.get(row.id)!] : [])),
+      base.serviceStartMinutes,
+    );
+  }, [on, rows, base, draft]);
+
+  const titleOf = (id: number): string => {
+    const row = latest.current.rows.find((one) => one.id === id) ?? draftPlan(controller.getSnapshot().plan, controller.getSnapshot().draft).activities.find((one) => one.id === id);
+    return row?.titleText ?? '';
+  };
+
+  const needsReview = (list: readonly DraftConflict[]) => list.some((conflict) => conflict.kind !== 'value' || conflict.itemId !== editingRef.current);
+
+  const save = async (): Promise<boolean> => {
+    if (!on) return true;
+    let state = controller.getSnapshot();
+    if (state.saving) return false;
+    if (draftCount(state.draft) === 0) return true;
+    if (latest.current.offline || !state.ready || state.found) return false;
+    if (draftErrors(state.plan, state.draft).length > 0) return false;
+    const clashes = draftConflicts(state.plan, state.draft);
+    if (clashes.length > 0) {
+      if (needsReview(clashes)) setReviewOpen(true);
+      return false;
+    }
+    const { busyRef, setBusy } = latest.current;
+    while (busyRef.current) await sleep(30);
+    busyRef.current = true;
+    setBusy(true);
+    state = controller.getSnapshot();
+    const before = state.draft;
+    let result: SaveDraftResult | null = null;
+    try {
+      result = await controller.save((answer, publish) => {
+        for (const [ref, id] of Object.entries(answer.newIds)) made.current.set(-Number(ref.slice(1)), id);
+        // Drawn in one go: a new activity is never for a moment in neither the draft nor the rows.
+        flushSync(() => {
+          publish();
+          latest.current.onStored(before, answer);
+          setEditingId((current) => (current === null ? null : resolve(current)));
+        });
+      });
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+    // Nothing was sent, or no answer came: the draft stands.
+    if (!result || result.status === 'failed') return false;
+    setLast(result);
+    if (result.status === 'review') {
+      // What the answer says they saved is what the plan holds now, so a pick settles it without a reload.
+      takeTheirs(result.conflicts);
+      if (needsReview(result.conflicts)) setReviewOpen(true);
+      return false;
+    }
+    if (result.status !== 'saved') return false;
+    setSavedAt(Date.now());
+    setDiscarded(null);
+    setReviewOpen(false);
+    const reorder = latest.current.reorder.current;
+    if (reorder?.active) reorder.finish(true, true);
+    return true;
+  };
+
+  /** Lays values the server is known to hold onto the draft's plan. */
+  function confirmValues(values: ReadonlyArray<{ itemId: number; field: string; value: string }>) {
+    if (values.length === 0) return;
+    const held = controller.getSnapshot().plan;
+    const byId = new Map(held.activities.map((row) => [row.id, row]));
+    const entries = new Map<string, FieldEntry>();
+    for (const { itemId, field, value } of values) {
+      const row = byId.get(itemId);
+      if (!row || storedValue(row, field, detailColumnKey(held.columns)) === value) continue;
+      const key = fieldKey(itemId, field);
+      entries.set(key, { key, itemId, field, value, base: value, loaded: '', state: 'local' });
+    }
+    if (entries.size === 0) return;
+    const shown = applyLocalEdits(held.activities, { entries, lastSavedAt: null, online: true }, held);
+    controller.confirm(
+      shown.map((row) => {
+        const fields = { ...row.fields };
+        for (const entry of entries.values()) if (entry.itemId === row.id) fields[entry.field] = entry.value;
+        return { ...row, fields };
+      }),
+    );
+  }
+
+  /** What a review says others saved, laid onto the draft's plan: values, places and deleted rows. */
+  function takeTheirs(conflicts: readonly DraftConflict[]) {
+    confirmValues(
+      conflicts.flatMap(({ itemId, ...conflict }) =>
+        conflict.kind === 'value'
+          ? [{ itemId, field: conflict.field, value: conflict.theirs }]
+          : conflict.kind === 'changed'
+            ? conflict.changes.map((change) => ({ itemId, field: change.field, value: change.theirs }))
+            : [],
+      ),
+    );
+    const held = controller.getSnapshot().plan;
+    let activities = held.activities;
+    for (const conflict of conflicts) {
+      const row = activities.find((one) => one.id === conflict.itemId);
+      if (!row || (conflict.kind !== 'moved' && conflict.kind !== 'deleted')) continue;
+      activities = activities.filter((one) => one !== row);
+      if (conflict.kind === 'deleted') continue;
+      const at = conflict.theirsAfterItemId === null ? 0 : activities.findIndex((one) => one.id === conflict.theirsAfterItemId) + 1;
+      activities = [...activities.slice(0, at), row, ...activities.slice(at)];
+    }
+    if (activities !== held.activities) controller.confirm(retime(activities, held.serviceStartMinutes));
+  }
+
+  const offerUndo = (dropped: number, title: string | undefined, undo: () => void) => {
+    const { past } = controller.getSnapshot().draft;
+    setDiscarded((was) => ({ key: (was?.key ?? 0) + 1, count: dropped, title, past, undo }));
+  };
+
+  /** Cancel in the editor: the activity's changes go, and Undo brings them back into the editor. */
+  const cancelRow = (id: number) => {
+    const title = titleOf(id);
+    const before = draftCount(controller.getSnapshot().draft);
+    if (!controller.drop(id)) return;
+    offerUndo(before - draftCount(controller.getSnapshot().draft), title, () => {
+      if (controller.undo()) setEditingId(id);
+    });
+  };
+
+  /** Cancel while reordering: the moves go, and Undo brings them back into the state. */
+  const cancelReorder = () => {
+    const dropped = draftCount(controller.getSnapshot().draft);
+    if (dropped > 0 && !controller.drop()) return;
+    latest.current.reorder.current?.finish(true, false);
+    if (dropped === 0) return;
+    offerUndo(dropped, undefined, () => {
+      if (controller.undo()) latest.current.reorder.current?.start();
+    });
+  };
+
+  /** Discard in the leave question. */
+  const discard = () => {
+    const dropped = draftCount(controller.getSnapshot().draft);
+    const id = editingRef.current;
+    const title = id === null ? undefined : titleOf(id);
+    if (dropped === 0 || !controller.drop()) return;
+    const reorder = latest.current.reorder.current;
+    const reordering = Boolean(reorder?.active);
+    if (reorder?.active) reorder.finish(false, false);
+    offerUndo(dropped, title, () => {
+      if (!controller.undo()) return;
+      if (!reordering && id === null) return;
+      // The editor and the reorder bar are the Cards view's: the changes are never left without Save and Cancel.
+      afterCards.current = () => (reordering ? latest.current.reorder.current?.start() : setEditingId(id));
+      if (latest.current.view === 'table') latest.current.openCards();
+      else runAfterCards();
+    });
+  };
+  const afterCards = useRef<(() => void) | null>(null);
+  function runAfterCards() {
+    const action = afterCards.current;
+    afterCards.current = null;
+    action?.();
+  }
+  useEffect(() => {
+    if (view === 'cards') runAfterCards();
+  });
+
+  const guard = useLeaveGuard({
+    dirty,
+    save,
+    discard,
+    dialog: (question) => (
+      <LeaveDialog
+        open
+        count={count}
+        activity={editingId === null ? undefined : titleOf(editingId)}
+        saving={question.saving || saving}
+        onKeep={question.keepEditing}
+        onDiscard={question.discard}
+        onSave={question.save}
+      />
+    ),
+  });
+  /** Runs `action` at once when nothing is unsaved, else asks first. */
+  const ask = (action: () => void) => (on ? guard.ask(action) : action());
+
+  // The row under the editor was deleted by someone else while it had changes: Review asks.
+  const goneUnderEditor = editingId !== null && conflicts.some((conflict) => conflict.kind === 'deleted' && conflict.itemId === editingId);
+  useEffect(() => {
+    if (!goneUnderEditor) return;
+    setReviewOpen(true);
+    setEditingId(null);
+  }, [goneUnderEditor, setEditingId]);
+
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  useEffect(() => {
+    if (!on) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 's') return;
+      if (!latest.current.reorder.current?.active) return;
+      event.preventDefault();
+      if (!getPending()) void saveRef.current();
+    };
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
+  }, [on]);
+
+  const openEditor = (id: number) => {
+    if (id === editingRef.current) return;
+    ask(() => setEditingId(resolve(id)));
+  };
+
+  const ran = useRef(false);
+  useEffect(() => {
+    if (!on || !ready || !host.onReady || ran.current) return;
+    ran.current = true;
+    host.onReady({ controller, openEditor: (id) => setEditingId(id), startReorder: (id) => latest.current.reorder.current?.start(id), moveBy: (id, delta) => latest.current.reorder.current?.moveBy(id, delta), save });
+  });
+
+  // ---- the editor ---------------------------------------------------------------------------
+
+  /** The row and what the editor needs of the draft. `shown` are the workspace's rows as they read now. */
+  const editor = (id: number, shown: readonly PlanActivity[]): { activity: PlanActivity; draft: EditorDraft } | undefined => {
+    if (!on) return undefined;
+    // Each stored row as the draft's plan holds it: the one its changes are made over.
+    const held = new Map(base.activities.map((row) => [row.id, row]));
+    const stored = retime(
+      shown.filter((row) => row.id > 0).map((row) => held.get(row.id) ?? row),
+      base.serviceStartMinutes,
+    );
+    const composed = draftPlan({ ...base, activities: stored }, draft).activities;
+    const deleted = new Set(Object.keys(draft.edits.deleted).map(Number));
+    const all = composed.filter((row) => !deleted.has(row.id));
+    const activity = all.find((row) => row.id === id);
+    if (!activity) return undefined;
+    const isNew = id < 0;
+    const keyOf = (field: string) => fieldKey(id, canonicalFieldKey(field));
+    const marks = draftCellMarks(base, draft);
+    const bad = new Set(draftErrors(base, draft).filter((error) => error.id === id).map((error) => error.field));
+    const rawOf = (field: string) => (isNew ? draft.edits.added[id]?.[field] : draft.edits.cells[keyOf(field)]?.value);
+    const songChanged = isNew || draft.edits.cells[keyOf(SONG_FIELD_KEY)] !== undefined;
+    const songItemId = activity.songItemId;
+    const songList: readonly WorkspaceSong[] =
+      !songChanged && songs?.[id] ? songs[id] : songItemId === null ? [] : [known.get(songItemId) ?? { id: String(songItemId), title: LIBRARY_SONG }];
+    const show = (field: string, value: string) => (field === SONG_FIELD_KEY && known.get(Number(value))?.title) || displayValue(field, value);
+    const mine = conflicts.filter((conflict) => conflict.itemId === id);
+
+    let failure: ReactNode = null;
+    if (outcome?.status === 'failed') failure = <SaveFailedNote />;
+    else if (outcome?.status === 'partial') {
+      const items = (last?.items ?? []).flatMap((item) => (item.target.kind === 'field' && item.target.itemId === id ? [{ state: item.state, label: fieldLabel(base, item.target.field) }] : []));
+      failure = (
+        <SaveFailedNote
+          partly={{ notSaved: items.filter((item) => item.state !== 'stored').map((item) => item.label), saved: items.filter((item) => item.state === 'stored').map((item) => item.label) }}
+        />
+      );
+    }
+
+    return {
+      activity,
+      draft: {
+        isNew,
+        rows: all,
+        songs: songList,
+        onSongPicked: (song) => known.set(Number(song.id), song),
+        set: (field, typed) => {
+          const key = canonicalFieldKey(field);
+          let value = typed;
+          const row = stored.find((one) => one.id === id);
+          if (row) {
+            // A rich text value the editor reads alike is not a change.
+            const was = storedValue(row, key, detailColumnKey(base.columns));
+            if (sameFor(base, key)(was, value)) value = was;
+          } else if (key === DURATION_FIELD_KEY && value === '') {
+            // An emptied box of a new row is refused, not sent as no length.
+            value = ' ';
+          }
+          controller.apply({ kind: 'set', id: resolve(id), field: key, value }, { step: `${id}:${key}` });
+        },
+        changed: (field) => !isNew && (marks.get(keyOf(field)) === 'changed' || marks.get(keyOf(field)) === 'review'),
+        notSaved: (field) => marks.get(keyOf(field)) === 'notSaved',
+        invalid: (field) => (bad.has(field) ? (rawOf(field) ?? '').trim() : undefined),
+        conflict: (field, label) => {
+          const clash = mine.find((conflict) => conflict.kind === 'value' && conflict.field === canonicalFieldKey(field));
+          if (!clash || clash.kind !== 'value') return null;
+          return (
+            <DraftConflictNote
+              fieldLabel={label}
+              name={clash.by?.displayName ?? ''}
+              theirs={show(clash.field, clash.theirs)}
+              mine={show(clash.field, clash.yours)}
+              onKeepMine={() => controller.resolve(clash, 'mine')}
+              onUseTheirs={() => controller.resolve(clash, 'theirs')}
+            />
+          );
+        },
+        dirty,
+        saving,
+        ready,
+        offline,
+        failure,
+        blocked: mine.some((conflict) => conflict.kind === 'value'),
+        review: conflicts.some((conflict) => conflict.kind !== 'value' || conflict.itemId !== id) ? () => setReviewOpen(true) : null,
+        save,
+        cancel: () => cancelRow(resolve(id)),
+        ask,
+      },
+    };
+  };
+
+  // ---- the header chip ----------------------------------------------------------------------
+
+  const newRows = Object.keys(draft.edits.added).length;
+  let chipDraft: DraftChipState | null = null;
+  if (saving) chipDraft = { kind: 'saving' };
+  else if (conflicts.length > 0) chipDraft = { kind: 'review', count: conflicts.length };
+  else if (outcome?.status === 'partial') chipDraft = { kind: 'partly', count: outcome.notStored };
+  else if (count > 0) chipDraft = count === 1 && newRows === 1 ? { kind: 'new' } : { kind: 'changed', count };
+  let chip: ReactNode = null;
+  // Offline, the workspace's own chip says why nothing is saved.
+  if (on && !offline && found === null) {
+    if (chipDraft) chip = <SyncChip summary={{ kind: 'saved', at: null }} draft={chipDraft} onRetry={nothing} onReview={() => setReviewOpen(true)} />;
+    else if (savedAt !== null) chip = <SyncChip summary={{ kind: 'saved', at: savedAt }} onRetry={nothing} />;
+  }
+
+  // ---- dialogs and the Undo offer -----------------------------------------------------------
+
+  const cards = reviewOpen ? reviewCards(base, draft, conflicts) : [];
+  const saveReview = () => {
+    for (const card of cards) {
+      const conflict = conflicts.find((one) => conflictKey(one) === card.id);
+      const pick = pickOf(card, picks);
+      if (conflict && pick) controller.resolve(conflict, pick);
+    }
+    setReviewOpen(false);
+    setPicks({});
+    void save();
+  };
+
+  const foundRow = found ? onlyRow(found.draft) : undefined;
+  const continueFound = () => {
+    if (!found) return;
+    controller.continueFound();
+    if (found.view === 'table') return latest.current.openTable();
+    const next = controller.getSnapshot().draft;
+    const only = onlyRow(next);
+    if (only !== undefined) setEditingId(only);
+    else if (next.edits.placed.some((place) => place.id > 0)) latest.current.reorder.current?.start();
+  };
+
+  const elements: ReactNode = on ? (
+    <>
+      {guard.dialog}
+      {found ? (
+        <FoundDialog
+          open
+          count={draftCount(found.draft)}
+          savedAt={found.updatedAt}
+          activity={foundRow === undefined ? undefined : foundRow < 0 ? (found.draft.edits.added[foundRow]?.[TITLE_FIELD_KEY] ?? '') : titleOf(foundRow)}
+          onDiscard={() => controller.discardFound()}
+          onContinue={continueFound}
+        />
+      ) : null}
+      <ReviewList
+        open={reviewOpen}
+        cards={cards}
+        picks={picks}
+        count={count}
+        onPick={(key, choice) => setPicks((was) => ({ ...was, [key]: choice }))}
+        onBack={() => setReviewOpen(false)}
+        onSave={saveReview}
+      />
+      {discarded && draft.past === discarded.past ? (
+        <DiscardedToast
+          key={discarded.key}
+          count={discarded.count}
+          activity={discarded.title}
+          onUndo={() => {
+            setDiscarded(null);
+            discarded.undo();
+          }}
+          onExpire={() => setDiscarded(null)}
+        />
+      ) : null}
+    </>
+  ) : null;
+
+  return {
+    on,
+    rows: listRows,
+    dirty,
+    saving: on && saving,
+    /** A draft is open, found or on its way: the Runsheet tab stays on its day. */
+    open: on && (count > 0 || found !== null || saving),
+    ask,
+    resolve,
+    openEditor,
+    /**
+     * A new row directly under the first of `above` that is still there, nearest first (none: the top): the rows
+     * above its place when it was asked for. Its draft id, or null when it was not added.
+     */
+    addRow(above: readonly number[], values: Record<string, string>): number | null {
+      const { draft: now } = controller.getSnapshot();
+      const after = above.map(resolve).find((id) => (id < 0 ? Object.hasOwn(now.edits.added, id) : latest.current.rows.some((row) => row.id === id)));
+      return controller.apply({ kind: 'add', after: after ?? null, values }) ? now.nextId : null;
+    },
+    move: (id: number, after: number | null) => controller.apply({ kind: 'move', id, after }),
+    /** A row deleted at once takes its changes with it. */
+    dropRow(id: number) {
+      if (on) controller.drop(id);
+    },
+    /** Something else was stored since the last Save: the chip is the workspace's own again. */
+    clearSaved: () => setSavedAt(null),
+    songsFor: (row: PlanActivity): readonly WorkspaceSong[] => (row.songItemId === null ? [] : [known.get(row.songItemId) ?? { id: String(row.songItemId), title: LIBRARY_SONG }]),
+    /**
+     * True when the editor may close on Back; else it asks first and `close` runs after the answer. This Back can
+     * reach the editor's overlay before the leave guard hears it, so the guard must not find a question this step
+     * opened: it would take the step for its answer. Asking waits for the step to end, and a question already
+     * open is answered here with Keep editing.
+     */
+    canClose(close: () => void): boolean {
+      if (!dirty) return true;
+      if (getPending()) keepEditing();
+      else {
+        // WebKit moves the page to the popped entry's own scroll after this: the place is held meanwhile.
+        holdScroll();
+        if (!controller.getSnapshot().saving) window.setTimeout(() => guard.ask(close), 0);
+      }
+      return false;
+    },
+    editor,
+    save,
+    cancelReorder,
+    movedCount: draft.edits.placed.filter((place) => place.id > 0).length,
+    failed: outcome?.status === 'failed' || outcome?.status === 'partial',
+    chip,
+    elements,
+  };
+}
+
+export type CardsDraft = ReturnType<typeof useCardsDraft>;
