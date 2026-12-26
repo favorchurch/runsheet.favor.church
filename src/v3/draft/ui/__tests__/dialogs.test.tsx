@@ -97,6 +97,7 @@ describe('FoundDialog (issue 542, D5)', () => {
     expect(onContinue).not.toHaveBeenCalled();
     expect(onDiscard).not.toHaveBeenCalled();
     const dialog = screen.getByRole('dialog', { name: 'Pick up your unsaved changes?' });
+    expect(screen.getByRole('button', { name: 'Continue' })).toHaveFocus();
     expect(dialog).toHaveTextContent('6 changes to this runsheet from');
     expect(dialog).toHaveTextContent('They are kept on this device only. Nobody else sees them until you save.');
     fireEvent.keyDown(document, { key: 'Escape' });

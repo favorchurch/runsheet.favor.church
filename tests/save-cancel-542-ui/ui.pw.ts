@@ -220,6 +220,14 @@ test.describe('the dialogs', () => {
     await expect(opener).toBeFocused();
   });
 
+  test('a kept draft opens with focus on Continue', async ({ page }) => {
+    await open(page, 'S542-ui-dialogs', 390);
+    await reach(page, 'Open with a kept draft');
+    await expect(page.getByRole('button', { name: 'Continue' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
   test('Review keeps Save off until each card has a pick', async ({ page }) => {
     await open(page, 'S542-ui-review', 390);
     const save = page.getByRole('button', { name: 'Save 6 changes' });

@@ -1,9 +1,13 @@
 'use client';
 
+import { useRef } from 'react';
 import { Button, Dialog } from '@/v3/ui';
 import { foundCopy } from './words';
 
-/** A draft kept on this device, offered again (issue 542, D5). Closing it keeps the draft, as Continue does. */
+/**
+ * A draft kept on this device, offered again (issue 542, D5). Focus starts on Continue, so Enter keeps the draft,
+ * and closing the dialog keeps it too.
+ */
 export function FoundDialog({
   open,
   count,
@@ -21,16 +25,18 @@ export function FoundDialog({
   onContinue: () => void;
 }) {
   const copy = foundCopy(count, savedAt, activity);
+  const continueRef = useRef<HTMLButtonElement>(null);
   return (
     <Dialog
       open={open}
       onClose={onContinue}
       closeOnScrim={false}
+      initialFocusRef={continueRef}
       title="Pick up your unsaved changes?"
       footer={
         <>
           <Button onClick={onDiscard}>Discard</Button>
-          <Button variant="primary" onClick={onContinue}>
+          <Button ref={continueRef} variant="primary" onClick={onContinue}>
             Continue
           </Button>
         </>
