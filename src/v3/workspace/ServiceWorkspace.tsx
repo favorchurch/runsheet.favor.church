@@ -16,7 +16,9 @@ import {
   TrashIcon,
 } from '@heroicons/react/24/outline';
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { isRichTextEmpty } from '@/lib/richText';
 import { formatShift } from '@/lib/v3/plan/duration';
+import { walkRows } from '@/lib/v3/plan/sections';
 import {
   DURATION_FIELD_KEY,
   SONG_FIELD_KEY,
@@ -35,6 +37,7 @@ import { phaseWord, servicePhase, type ServiceWindow } from '@/v3/live-edit/life
 import { ServicePicker } from '@/v3/live-edit/ServicePicker';
 import { campusTimeLine, earlierSummary, elapsedCount } from '@/v3/live-edit/timeline';
 import type { LiveService } from '@/v3/live-edit/useLiveService';
+import { foldedHeadingIndex, headingTimes } from '@/v3/sections/timeline/heading';
 import { cellWriter, fieldName, readsAsOneOf, type CellSync, type RefusedStep } from '@/v3/sync/fieldCells';
 import { detailColumnKey } from '@/v3/sync/overlay';
 import { newOpId } from '@/v3/offline/draft';
@@ -257,6 +260,21 @@ export interface ServiceWorkspaceProps {
 }
 
 const activityLabel = (activity: PlanActivity) => activity.titleText || 'Untitled activity';
+
+/** A row on a Global viewer's clock: every planned time moves, and all else is kept. */
+const onViewerClock = (row: PlanActivity, shift: number): PlanActivity => ({
+  ...row,
+  plannedStartMinutes: row.plannedStartMinutes + shift,
+  plannedEndMinutes: row.plannedEndMinutes + shift,
+  ...(row.liveEndMinutes === undefined ? {} : { liveEndMinutes: row.liveEndMinutes + shift }),
+});
+
+/** A section heading with nothing to open: no people, detail, team notes or songs. */
+const hasNothingToOpen = (heading: PlanActivity, songCount: number) =>
+  songCount === 0 &&
+  peopleNames(heading).length === 0 &&
+  isRichTextEmpty(heading.detail || '') &&
+  heading.teamNotes.every((note) => isRichTextEmpty(note.value));
 
 function has(rows: readonly PlanActivity[], id: number): boolean {
   return rows.some((row) => row.id === id);
@@ -670,6 +688,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const clock = live?.clock ?? null;
   const elapsed = running ? elapsedCount(shownRows, live?.schedule.dateKey ?? null, clock) : 0;
   const earlier = shownRows.slice(0, elapsed);
+  // With Earlier hidden, the heading of the running section stays above the first activity shown (#255).
+  const pinned = hideEarlier ? foldedHeadingIndex(shownRows, elapsed) : -1;
 
   // SPEC 14.3: rows keep their identity across a change and move, appear and leave with springs. This
   // layout effect must come after the reading-position ones above: it measures where rows ended up.
@@ -678,8 +698,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   // An open row that is no longer on the page must not keep holding updates.
   const { prune } = swipe;
   useEffect(() => {
-    prune(new Set(bulk ? [] : (hideEarlier ? shownRows.slice(elapsed) : shownRows).map((row) => row.id)));
-  }, [prune, bulk, hideEarlier, shownRows, elapsed]);
+    prune(new Set(bulk ? [] : shownRows.filter((_, index) => !hideEarlier || index >= elapsed || index === pinned).map((row) => row.id)));
+  }, [prune, bulk, hideEarlier, shownRows, elapsed, pinned]);
   /** Rock's order is not the one on screen, as it said to a step of Undo or Redo: the next plan clears it. */
   const outdatedRows = useRef(false);
   const applyIncoming = (activities: PlanActivity[]) => {
@@ -1275,7 +1295,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     if (opener?.isConnected) opener.focus({ preventScroll: true });
     else if (editingRowId !== undefined) rowRefs.current.get(editingRowId)?.focus({ preventScroll: true });
   });
-  const plannedEnd = shownRows.length > 0 ? shownRows[shownRows.length - 1].plannedEndMinutes : plan.serviceStartMinutes;
+  // From the walk, not the last row: the last section's set end is the runsheet's end (#255).
+  const plannedEnd = walkRows(shownRows, plan.serviceStartMinutes).plannedEndMinutes;
   const entitledNotes = notes;
   const noteProps = { channelId: plan.channelId, canEdit, offline, onNotesChange: setNotes };
   const roleProps = {
@@ -1630,7 +1651,25 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
 
   const renderRow = (activity: PlanActivity, index: number, past: boolean) => {
     const activitySongs = songs?.[activity.id] ?? [];
-    const open = expanded.has(activity.id);
+    // Editors see how far a section's rows are off its set time; viewers see the set time alone.
+    const times = activity.section ? headingTimes(shownRows, index, plan.serviceStartMinutes + shift) : null;
+    const heading = times
+      ? {
+          setTime: times.setTime,
+          off: plan.canEdit ? times.off : '',
+          plain: !plan.canEdit && hasNothingToOpen(activity, activitySongs.length),
+        }
+      : undefined;
+    const open = expanded.has(activity.id) && !heading?.plain;
+    // The pinned heading's neighbours are folded away: anything that could move or add rows from it shows
+    // them first, so its effect is on screen.
+    const held = !past && index === pinned;
+    const unfold = () => {
+      if (!held) return;
+      setHideEarlier(false);
+      setReveal({ id: activity.id });
+    };
+    const reordering = reorder.rowReorder(activity);
     // An open activity shows its detail, songs and team notes in full below, so the preview lines go.
     // The wide row's notes cell stays, empty: it keeps the columns in place.
     let line = open ? null : collapsedLine(activity, view, activitySongs.map((song) => song.title));
@@ -1651,10 +1690,28 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     ) : (
       plainTitle
     );
+    const sub =
+      line?.kind === 'team' ? (
+        <span className="v3-ws-lens">
+          <b>{line.label}:</b> {line.text}
+        </span>
+      ) : (
+        line?.text
+      );
+    let wideSub: ReactNode = activitySongs.map((song) => song.title).join(' · ');
+    // A heading has no notes column: its wide row names the teams with a note in All, and reads the line
+    // under it in a team's view.
+    if (heading) {
+      const teams = view.id === 'all' ? teamsWithNotes(activity) : [];
+      wideSub = view.id !== 'all' ? sub : teams.length > 0 ? `Notes for ${teams.join(', ')}` : null;
+    }
     const swipeable: ItemSwipe | undefined = canEdit
       ? {
           onEdit: renderEditor ? () => setEditingId(activity.id) : undefined,
-          onDuplicate: () => void duplicate(activity),
+          onDuplicate: () => {
+            unfold();
+            void duplicate(activity);
+          },
           onDelete: () => setConfirmDelete(activity),
           busy,
         }
@@ -1681,26 +1738,41 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
           )
         }
         people={names.length > 0 ? names.join(', ') : undefined}
-        wideSub={!open && activitySongs.length > 0 ? activitySongs.map((song) => song.title).join(' · ') : undefined}
-        notes={open ? null : <NotesCell activity={activity} view={view} />}
-        sub={
-          line?.kind === 'team' ? (
-            <span className="v3-ws-lens">
-              <b>{line.label}:</b> {line.text}
-            </span>
-          ) : (
-            line?.text
-          )
-        }
+        heading={heading}
+        wideSub={open ? undefined : wideSub}
+        notes={heading || open ? null : <NotesCell activity={activity} view={view} />}
+        sub={sub}
         change={!open && change ? changeLine(change) : undefined}
         expanded={open}
         onToggle={() => toggle(activity.id)}
         past={past}
-        quiet={past || !isRelevant(activity, view)}
+        quiet={past || (!heading && !isRelevant(activity, view))}
         sync={props.rowSync?.[activity.id]}
         swipe={reorder.active ? undefined : swipeable}
-        reorder={reorder.rowReorder(activity)}
-        onLongPress={canEdit && !bulk && rows.length > 1 ? reorder.onLongPress : undefined}
+        // A drag cannot start while rows are about to appear above the finger: from the pinned heading the first
+        // touch only shows them.
+        reorder={
+          held && reordering
+            ? {
+                ...reordering,
+                onSelect: () => {
+                  unfold();
+                  reordering.onSelect();
+                },
+                onGripDown: unfold,
+              }
+            : reordering
+        }
+        onLongPress={
+          canEdit && !bulk && rows.length > 1
+            ? held
+              ? () => {
+                  unfold();
+                  reorder.start(activity.id);
+                }
+              : reorder.onLongPress
+            : undefined
+        }
         open={swipe.open?.id === activity.id ? swipe.open.side : null}
         onOpenChange={(side) => swipe.set(activity.id, side)}
         onSwipeStart={() => swipe.start(activity.id)}
@@ -1715,11 +1787,29 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
             canEdit
               ? {
                   onEdit: renderEditor ? () => setEditingId(activity.id) : undefined,
-                  onAddBelow: () => void addAfter(activity.id),
-                  onAddAbove: () => void addAfter(previousActivityId(rows, activity.id)),
-                  onMove: (direction) => void move(activity, direction),
-                  onReorder: rows.length > 1 ? () => reorder.start(activity.id) : undefined,
-                  onDuplicate: () => void duplicate(activity),
+                  onAddBelow: () => {
+                    unfold();
+                    void addAfter(activity.id);
+                  },
+                  onAddAbove: () => {
+                    unfold();
+                    void addAfter(previousActivityId(rows, activity.id));
+                  },
+                  onMove: (direction) => {
+                    unfold();
+                    void move(activity, direction);
+                  },
+                  onReorder:
+                    rows.length > 1
+                      ? () => {
+                          unfold();
+                          reorder.start(activity.id);
+                        }
+                      : undefined,
+                  onDuplicate: () => {
+                    unfold();
+                    void duplicate(activity);
+                  },
                   onDelete: () => setConfirmDelete(activity),
                   isFirst: index === 0,
                   isLast: index === rows.length - 1,
@@ -1746,9 +1836,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
           {hideEarlier ? <ChevronRightIcon aria-hidden="true" className="v3-ic-s" /> : <ChevronDownIcon aria-hidden="true" className="v3-ic-s" />}
           <span>
             <b>Earlier</b> ·{' '}
-            {earlierSummary(
-              shift ? earlier.map((a) => ({ plannedStartMinutes: a.plannedStartMinutes + shift, plannedEndMinutes: a.plannedEndMinutes + shift })) : earlier,
-            )}
+            {earlierSummary(shift ? earlier.map((row) => onViewerClock(row, shift)) : earlier)}
           </span>
           <span className="v3-ws-tog">{hideEarlier ? 'Show' : 'Hide'}</span>
         </button>
@@ -1817,7 +1905,11 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
           </div>
           <ul className="v3-ws-list" aria-label="Service flow" ref={listRef} data-reordering={reorder.active || undefined} data-dragging={reorder.dragging || undefined}>
             {earlierHeader}
-            {hideEarlier ? null : earlier.map((activity, index) => renderRow(activity, index, true))}
+            {hideEarlier
+              ? pinned >= 0
+                ? [renderRow(shownRows[pinned], pinned, false)]
+                : null
+              : earlier.map((activity, index) => renderRow(activity, index, true))}
             {nowLine}
             {shownRows.slice(elapsed).map((activity, index) => renderRow(activity, elapsed + index, false))}
           </ul>

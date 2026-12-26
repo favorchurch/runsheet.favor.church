@@ -48,6 +48,7 @@ function Screen({
   scrollTo,
   campuses,
   groups,
+  templates,
 }: {
   canAddSchedules?: boolean;
   sheet?: 'newService' | 'newTemplate' | null;
@@ -56,6 +57,7 @@ function Screen({
   scrollTo?: 'templates' | 'bottom';
   campuses?: ServicesPageData['campuses'];
   groups?: ServicesPageData['groups'];
+  templates?: ServicesPageData['templates'];
 }) {
   useEffect(() => {
     if (scrollTo === 'bottom') window.scrollTo(0, document.body.scrollHeight);
@@ -65,7 +67,7 @@ function Screen({
   return (
     <AppShell user={PLANNER} rosterCount={1} current="services">
       <ServicesScreen
-        data={{ ...fixtureData(canAddSchedules), ...(campuses ? { campuses } : null), ...(groups ? { groups } : null) }}
+        data={{ ...fixtureData(canAddSchedules), ...(campuses ? { campuses } : null), ...(groups ? { groups } : null), ...(templates ? { templates } : null) }}
         serviceActions={fixtureServiceActions(canAddSchedules)}
         templateActions={fixtureTemplateActions}
         initialSheet={sheet}
@@ -108,6 +110,17 @@ export const ServicesLoadingState = () => (
 export const TemplatesList = () => <Screen scrollTo="templates" />;
 /** D19: Services scrolled to Templates, desktop. */
 export const ServicesTemplates = () => <Screen scrollTo="bottom" />;
+/** Runsheet 255: "Sunday with sections" beside the current Sunday Service template, which stays the default. */
+export const SectionTemplates = () => (
+  <Screen
+    scrollTo="templates"
+    templates={[
+      FIXTURE_TEMPLATES[0],
+      { ...FIXTURE_TEMPLATES[0], id: 904, name: 'Sunday with sections', isDefault: false, activityCount: 15, updated: '2026-12-13' },
+      ...FIXTURE_TEMPLATES.slice(1),
+    ]}
+  />
+);
 
 /** M46: New service with Rock schedules for the date. */
 export const NewServiceSchedules = () => <Screen sheet="newService" />;

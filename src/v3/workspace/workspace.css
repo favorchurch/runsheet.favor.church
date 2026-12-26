@@ -7,6 +7,7 @@
  */
 
 @import '../ui/person-face.css';
+@import '../sections/sections.css';
 
 /* ---------- service header ---------- */
 /* The light-ground colours, captured above the header. Under 900 shell.css swaps --ink, --muted,

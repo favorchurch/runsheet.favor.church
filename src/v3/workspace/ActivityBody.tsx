@@ -110,7 +110,7 @@ export function ActivityBody({
           </dl>
         </div>
       ) : null}
-      {!hasDetail && songs.length === 0 && notes.length === 0 ? (
+      {!hasDetail && songs.length === 0 && notes.length === 0 && !(activity.section && edit) ? (
         <p className="v3-muted">No details for this activity yet.</p>
       ) : null}
       {edit ? (
