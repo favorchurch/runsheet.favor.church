@@ -374,7 +374,7 @@ describe('a duration of 4:30 stays to the second', () => {
     const w = open();
     press('Save');
     await closed();
-    expect(w.send.mock.calls[0][0].fields).toEqual([expect.objectContaining({ field: 'DURATION', value: '4.5' })]);
+    expect(w.send.mock.calls[0][0].fields).toEqual([expect.objectContaining({ field: 'DURATION', value: '4.500000' })]);
     openEditorOn('MC2');
     expect(field('Duration')).toHaveValue('4:30');
   });

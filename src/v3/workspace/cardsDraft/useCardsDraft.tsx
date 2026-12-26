@@ -153,6 +153,8 @@ export function useCardsDraft(options: CardsDraftOptions) {
     };
     confirm();
     return fieldSync.subscribe(confirm);
+    // confirmValues reads only the controller, which is listed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [on, fieldSync, controller]);
 
   // A later read of the plan says its own time.
