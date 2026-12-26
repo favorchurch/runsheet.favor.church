@@ -63,6 +63,9 @@ function ui(p = plan, extra: Partial<ServiceWorkspaceProps> = {}) {
 const flow = () => screen.getByRole('list', { name: 'Service flow' });
 const item = (title: string) =>
   Array.from(flow().querySelectorAll<HTMLElement>(':scope > li')).find((li) => li.querySelector('.v3-act-title')?.textContent === title) as HTMLElement;
+/** A draft row's title is followed by its "Draft not saved" tag. */
+const draftRow = (title: string) =>
+  Array.from(flow().querySelectorAll<HTMLElement>(':scope > li')).find((li) => li.querySelector('.v3-act-title')?.textContent === `${title}Draft not saved`) as HTMLElement;
 const starts = () => Array.from(flow().querySelectorAll('.v3-act-start')).map((el) => el.textContent);
 const has = (frame: Record<string, unknown>, key: string) => key in frame;
 const playedOn = (el: Element) => played.filter((p) => p.target === el);
@@ -118,7 +121,7 @@ describe('your own actions (C12)', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Add below' }));
     });
-    const fresh = item('New activity');
+    const fresh = draftRow('New activity');
     const on = playedOn(fresh);
     expect(on.some((p) => p.frames[0].scale === 0.96 && p.options.delay === 40)).toBe(true);
     expect(on.some((p) => p.frames[0].opacity === 0)).toBe(true);
@@ -134,8 +137,8 @@ describe('your own actions (C12)', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('menuitem', { name: 'Duplicate' }));
     });
-    const copies = Array.from(flow().querySelectorAll<HTMLElement>(':scope > li')).filter((li) => li.querySelector('.v3-act-title')?.textContent === 'Fast Songs');
-    expect(copies).toHaveLength(2);
+    const copies = [item('Fast Songs'), draftRow('Fast Songs')];
+    expect(Array.from(flow().querySelectorAll(':scope > li')).filter((li) => copies.includes(li as HTMLElement))).toEqual(copies);
     const slideOut = playedOn(copies[1]).find((p) => p.frames[0].translate === '0 -100px');
     expect(slideOut).toBeDefined();
     // The source is above its copy while the copy comes out, and back to normal after.
