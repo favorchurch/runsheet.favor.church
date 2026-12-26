@@ -968,10 +968,13 @@ test.describe('back up to the header with a cell open and words selected', () =>
     return { editor, full, selected };
   }
 
-  /** Closes the open cell: Done on the cell bar with a touch keyboard, Escape with a hardware one. */
+  /**
+   * Closes the open cell and keeps what was typed: Done on the cell bar with a touch keyboard, Enter with a
+   * hardware one. Escape would drop it (runsheet 542).
+   */
   async function closeCell(page: Page, touch: boolean) {
     if (touch) await page.locator('.v3-cb >> text=Done').tap();
-    else await page.keyboard.press('Escape');
+    else await page.keyboard.press('Enter');
     await expect(page.locator(CELL + ' .ProseMirror')).toHaveCount(0);
   }
 
