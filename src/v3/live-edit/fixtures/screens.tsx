@@ -20,6 +20,7 @@ import { useShell } from '@/v3/shell/ShellContext';
 import type { FieldSaveTransport } from '@/v3/sync/fieldSync';
 import '@/v3/sync/sync.css';
 import type { MenuItem } from '@/v3/ui';
+import type { DraftHost } from '@/v3/workspace/cardsDraft/useCardsDraft';
 import { ACT, FIXTURE_SONGS, ROLE_OPTIONS, fixtureActions, fixtureChanges, fixturePlan } from '@/v3/workspace/fixtures/data';
 import { sceneActivities, type SectionScene } from '@/v3/sections/fixtures/rows';
 import { retime, type TeamViewId } from '@/v3/workspace/model';
@@ -209,6 +210,8 @@ export interface R6Options {
   motion?: 'reduced';
   /** Open this activity's More menu on open (MG-D1). */
   rowMenu?: number;
+  /** Runsheet 542: the draft the workspace keeps, under a SaveCancelProvider. */
+  draft?: DraftHost;
 }
 
 /** Grid steps a render starts from, as in the prototype's shot list. */
@@ -446,6 +449,7 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
               tip: options.tip,
             }}
             motionPreference={options.motion}
+            draft={options.draft}
           />
         )}
       </ServiceActionsHost>

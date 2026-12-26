@@ -46,6 +46,7 @@ export interface DraftScreen {
   controller: DraftController<ServicePlan>;
   openEditor: (id: number) => void;
   startReorder: (id?: number) => void;
+  moveBy: (id: number, delta: -1 | 1) => void;
   save: () => Promise<boolean>;
 }
 
@@ -289,7 +290,7 @@ export function useCardsDraft(options: CardsDraftOptions) {
   useEffect(() => {
     if (!on || !ready || !host.onReady || ran.current) return;
     ran.current = true;
-    host.onReady({ controller, openEditor: (id) => setEditingId(id), startReorder: (id) => latest.current.reorder.current?.start(id), save });
+    host.onReady({ controller, openEditor: (id) => setEditingId(id), startReorder: (id) => latest.current.reorder.current?.start(id), moveBy: (id, delta) => latest.current.reorder.current?.moveBy(id, delta), save });
   });
 
   // ---- the editor ---------------------------------------------------------------------------
