@@ -2,9 +2,10 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { R6Screen, type R6Options } from '@/v3/live-edit/fixtures/screens';
 import { SECTION_ROW } from '../../fixtures/rows';
+import { ACT } from '@/v3/workspace/fixtures/data';
 
 /* The section scenes of /dev/v3/S255-* draw the headings their pictures are named for. */
 
@@ -24,6 +25,23 @@ beforeEach(() => {
 });
 afterEach(() => {
   jest.restoreAllMocks();
+  jest.useRealTimers();
+});
+
+it.each([
+  ['a section scene clears the column names under the header', { sections: 'sections', reveal: SECTION_ROW.fastSongs }, -127],
+  ['a render without sections keeps its scroll', { sections: undefined, reveal: ACT.fastSongs }, -100],
+] as const)('%s', (_what, options, top) => {
+  jest.useFakeTimers();
+  // jsdom lays nothing out: the header is 100 high and the column names 27.
+  jest.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+    return this.classList.contains('v3-ws-top') ? 100 : this.classList.contains('v3-ws-cols') ? 27 : 0;
+  });
+  render(<R6Screen {...BEFORE_IT_STARTS} {...options} />);
+  act(() => {
+    jest.advanceTimersByTime(100);
+  });
+  expect(window.scrollTo).toHaveBeenLastCalledWith(0, top);
 });
 
 it('draws the five headings of a runsheet with sections, and the compare toggles', async () => {

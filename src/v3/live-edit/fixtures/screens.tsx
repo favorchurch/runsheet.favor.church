@@ -267,7 +267,7 @@ function typeInto(text: string) {
 const ACTIVITY_ORDER = fixturePlan({ canEdit: true }).activities.map((a) => a.id);
 
 /** Plays the steps a render starts from (open a menu, Edit then Finish editing, focus Edit). */
-function useOpeningSteps({ open, finish, focusEdit, top, act, reveal, swiped, pressing, rowMenu }: Pick<R6Options, 'open' | 'finish' | 'focusEdit' | 'top' | 'act' | 'reveal' | 'swiped' | 'pressing' | 'rowMenu'>) {
+function useOpeningSteps({ open, finish, focusEdit, top, act, reveal, swiped, pressing, rowMenu, sections }: Pick<R6Options, 'open' | 'finish' | 'focusEdit' | 'top' | 'act' | 'reveal' | 'swiped' | 'pressing' | 'rowMenu' | 'sections'>) {
   const actOn = swiped?.id;
   useEffect(() => {
     const click = (selector: string) => document.querySelector<HTMLElement>(selector)?.click();
@@ -277,7 +277,10 @@ function useOpeningSteps({ open, finish, focusEdit, top, act, reveal, swiped, pr
       if (reveal !== undefined) {
         const row = document.querySelector<HTMLElement>(`[data-flip="a${reveal}"]`);
         const header = document.querySelector<HTMLElement>('.v3-ws-top')?.offsetHeight ?? 0;
-        if (row) window.scrollTo(0, row.getBoundingClientRect().top + window.scrollY - header);
+        // The wide row's column names stick under the header too. Only the section scenes (runsheet 255) clear
+        // them, so a heading stands in full; the other renders keep their scroll.
+        const columns = sections ? (document.querySelector<HTMLElement>('.v3-ws-cols')?.offsetHeight ?? 0) : 0;
+        if (row) window.scrollTo(0, row.getBoundingClientRect().top + window.scrollY - header - columns);
       }
       if (act) {
         click(`[data-flip="a${actOn}"] [data-action="${act}"]`);
@@ -305,7 +308,7 @@ function useOpeningSteps({ open, finish, focusEdit, top, act, reveal, swiped, pr
       window.clearTimeout(timer);
       window.clearTimeout(confirm);
     };
-  }, [open, finish, focusEdit, top, act, reveal, actOn, pressing, rowMenu]);
+  }, [open, finish, focusEdit, top, act, reveal, actOn, pressing, rowMenu, sections]);
 }
 
 function Workspace({ options, serviceId, picked, onPick }: { options: R6Options; serviceId: ServiceId; picked: boolean; onPick?: (id: number) => void }) {
