@@ -2,7 +2,8 @@ import { expect, test, type Page } from 'playwright/test';
 
 /**
  * Issue 542, what the stamped pictures ask of the built screens: the row lines of the pinned Activity column after
- * rows are reordered, the bar at 390, and the space in the Review, Leaving and Found dialogs.
+ * rows are reordered or a row grows for a refused cell's words, the bar at 390, and the space in the Review, Leaving
+ * and Found dialogs.
  */
 
 const HEIGHTS = { 360: 800, 375: 812, 389: 844, 390: 844, 820: 1180, 1440: 900 } as const;
@@ -36,6 +37,8 @@ const REORDERED: ReadonlyArray<[string, Width, (page: Page) => Promise<void>]> =
   ['t-cancelled', 820, (page) => expect(page.locator('.v3-toast')).toContainText('6 changes discarded')],
   ['t-saved', 390, (page) => expect(page.locator('.v3-dbar-msg')).toHaveText('Saved')],
   ['t-partly', 390, (page) => expect(page.locator('.v3-dbar-msg')).toContainText('1 not saved')],
+  // The row of the empty title grows for its words.
+  ['t-invalid', 1440, (page) => expect(page.locator('.v3-bk-problem')).toBeVisible()],
 ];
 
 for (const [scene, width, ready] of REORDERED) {

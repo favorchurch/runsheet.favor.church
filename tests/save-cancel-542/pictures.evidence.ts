@@ -118,6 +118,25 @@ for (const width of [390, 1440] as const) {
       });
     }
 
+    test('the update message where the draft is not on the device', async ({ page }) => {
+      await openFixture(page, 'recovery-update-prompt-unkept', (shown) => expect(shown.getByText('Save your changes before you reload.')).toBeVisible());
+      await extra(page, width, 'update-unkept');
+    });
+
+    test('a bad duration as the first refusal in the Table', async ({ page }) => {
+      await openScene(page, 't-rest');
+      const cell = page.locator('.v3-bk-grid [data-cell="1:1"]');
+      await cell.dblclick();
+      await page.keyboard.press('ControlOrMeta+a');
+      await page.keyboard.type('abc');
+      await page.keyboard.press('Enter');
+      await page.locator('.v3-dbar').getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(cell.getByRole('alert')).toBeVisible();
+      // The table draws its pinned column again two frames later.
+      await page.waitForTimeout(500);
+      await extra(page, width, 'table-duration-invalid');
+    });
+
     test('a section heading row changed in the draft', async ({ page }) => {
       await openFixture(page, 'S255-timeline', (shown) => expect(shown.getByRole('list', { name: 'Service flow' })).toBeVisible());
       await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Table', exact: true }).click();

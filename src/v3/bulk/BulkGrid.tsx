@@ -1452,9 +1452,10 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     return row?.moved ? ROW_MARK_CLASS.moved : undefined;
   };
 
-  // Chromium can leave a row line of the pinned Activity column unpainted after a draft reorders rows or takes their
-  // marks off (runsheet 542). Once the change is painted, the column is unpinned for one layout and draws again.
-  const drawn = draft ? rows.map((activity) => activity.id + ':' + (draftRowClass(activity) ?? '')).join() : '';
+  // Chromium can leave a row line of the pinned Activity column unpainted after a draft reorders rows, takes their marks
+  // off, or shows the words of a refused cell in a row that grows for them (runsheet 542). Once the change is painted,
+  // the column is unpinned for one layout and draws again.
+  const drawn = draft ? rows.map((activity) => activity.id + ':' + (draftRowClass(activity) ?? '')).join() + (problem ?? '') : '';
   useEffect(() => {
     if (!drawn) return;
     let frame = window.requestAnimationFrame?.(() => {

@@ -128,6 +128,8 @@ which is running, so its header says Live.
 | section-heading-draft (390, 1440) | The changed heading is marked and the bar says 1 change. Headings draw as plain rows (P5). |
 | smallest-text, largest-text (t-changed, c-changed, c-new) | The list and the table change size. The editor (P6) and the Save bar (F-A) do not. |
 | classic (t-changed, t-leaving, c-changed, c-new) | The same layout in the Classic colours. |
+| update-unkept (390, 1440) | The update message where the draft is not on the device: "Save your changes before you reload." |
+| table-duration-invalid (390, 1440) | A bad duration as the first refusal: its words fit the narrow column. |
 
 ## Sideways scroll
 
