@@ -9,6 +9,8 @@ import { leavingWithOverlay, openOverlayCount, silentStepPending } from '@/v3/ui
 
 /** A history entry's place in this tab, so a Back or Forward can be undone and then repeated. */
 export const STEP_KEY = '__v3Step';
+const HOLD_MS = 400;
+const USER_INPUT = ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const;
 
 export interface LeaveScreen {
   dirty: () => boolean;
@@ -36,6 +38,8 @@ let seq = 0;
 let position = 0;
 let address = '';
 let lastY = 0;
+/** Ends the hold on the scroll position; null when there is none. */
+let releaseScroll: (() => void) | null = null;
 /** Set while a Back or Forward that would leave is being undone, with what to do once it is. */
 let returning = false;
 let afterReturn: (() => void) | null = null;
@@ -92,17 +96,33 @@ export function askToLeave(action: () => void): void {
 }
 
 /**
- * Puts the scroll position back after the next frame. It is read now: what moves the page next (focus handed
- * back to a field, the browser's own restore) is heard by the scroll listener too.
+ * Holds the scroll position for a moment, until the person does something. Putting it back once is not enough:
+ * handing focus back to a field moves the page, and WebKit restores a history entry's own scroll after popstate.
  */
-function restoreScroll() {
+function holdScroll() {
+  releaseScroll?.();
   const y = lastY;
-  window.requestAnimationFrame(() => window.scrollTo(0, y));
+  const until = performance.now() + HOLD_MS;
+  let frame = 0;
+  const stop = () => {
+    window.cancelAnimationFrame(frame);
+    USER_INPUT.forEach((type) => window.removeEventListener(type, stop, true));
+    releaseScroll = null;
+  };
+  const step = () => {
+    if (window.scrollY !== y) window.scrollTo(0, y);
+    if (performance.now() < until) frame = window.requestAnimationFrame(step);
+    else stop();
+  };
+  // Capture: added while a key press is being handled, this does not hear that same press.
+  USER_INPUT.forEach((type) => window.addEventListener(type, stop, { capture: true, passive: true }));
+  releaseScroll = stop;
+  frame = window.requestAnimationFrame(step);
 }
 
 /** Closes the question and leaves the person where they were. */
 function stay() {
-  restoreScroll();
+  holdScroll();
   setPending(null);
 }
 
@@ -124,6 +144,7 @@ async function answer(id: number, running: 'save' | 'discard', settle: (screen: 
   }
   const { action } = pending;
   setPending(null);
+  releaseScroll?.();
   asked.screen.released = true;
   askToLeave(action);
 }
@@ -224,9 +245,8 @@ function onPop(event: PopStateEvent) {
       next();
       return;
     }
-    // The browser may put a scroll position back after this event.
     window.scrollTo(0, lastY);
-    restoreScroll();
+    holdScroll();
     return;
   }
   const leaves = placeOf(window.location.href) !== placeOf(address);
@@ -273,8 +293,8 @@ function install() {
   window.addEventListener(
     'scroll',
     () => {
-      // Kept while a step is undone: the browser scrolls the page it passes through.
-      if (!returning && window.location.href === address) lastY = window.scrollY;
+      // Not the person's scrolls: while a step is undone, the question is open or the position is held.
+      if (!returning && !pending && !releaseScroll && window.location.href === address) lastY = window.scrollY;
     },
     { passive: true },
   );

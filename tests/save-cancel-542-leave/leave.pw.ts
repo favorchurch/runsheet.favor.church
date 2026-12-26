@@ -232,18 +232,27 @@ test('sign out asks, and Discard drops the draft before leaving', async ({ page 
   expect(await done(page)).toBe('discard');
 });
 
-test('Ctrl, Cmd and middle click open a new tab without asking', async ({ page }) => {
+test('Ctrl, Cmd and middle click open a new tab without asking', async ({ page, browserName }) => {
   await arrive(page);
   await type(page);
   const link = page.locator('.v3-rail').getByRole('link', { name: 'Roster' });
-  for (const options of [{ modifiers: [process.platform === 'darwin' ? 'Meta' : 'Control'] as Array<'Meta' | 'Control'> }, { button: 'middle' as const }]) {
+  const newTab = async (options: Parameters<typeof link.click>[0]) => {
     const opened = page.context().waitForEvent('page');
     await link.click(options);
     await (await opened).close();
     await expect(question(page)).toHaveCount(0);
+    expect(path(page)).toBe(HERE);
+    await expect(title(page)).toHaveValue(TYPED);
+  };
+  await newTab({ modifiers: [process.platform === 'darwin' ? 'Meta' : 'Control'] });
+  if (browserName !== 'webkit') {
+    await newTab({ button: 'middle' });
+    return;
   }
-  expect(path(page)).toBe(HERE);
-  await expect(title(page)).toHaveValue(TYPED);
+  // Playwright's WebKit follows a middle click in the same tab, with or without a guard: it is only not asked about.
+  await link.click({ button: 'middle' });
+  await expect(heading(page, 'Arrived')).toBeVisible();
+  expect(await done(page)).toBeNull();
 });
 
 test('Back closes an open sheet or cell first', async ({ page }) => {

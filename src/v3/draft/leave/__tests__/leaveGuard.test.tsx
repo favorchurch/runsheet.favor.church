@@ -359,6 +359,8 @@ describe('staying, and more than one screen', () => {
     show();
     scrollTo(300);
     link('Roster');
+    // A scroll with the question open is the browser's, not the person's.
+    scrollTo(120);
     press('Keep editing');
     // What focus() on a field off screen does, before the next frame.
     scrollTo(40);
