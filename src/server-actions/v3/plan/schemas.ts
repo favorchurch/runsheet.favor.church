@@ -141,6 +141,9 @@ const DraftSectionGroupSchema = z
   })
   .refine(({ fields, insert, remove }) => fields.length > 0 || insert || remove, 'Nothing to change.');
 
+/** How often the person has set a cell or place again since it was stored: part of its fingerprint. */
+const EditNumberSchema = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional();
+
 /** The one Save (runsheet 542). Every limit is checked before any Rock call. */
 export const SaveDraftInputSchema = z
   .object({
@@ -149,7 +152,14 @@ export const SaveDraftInputSchema = z
     baseOrder: z.array(ItemIdSchema).max(MAX_DRAFT_ORDER).refine(unique, 'Row ids must be unique.'),
     fields: z
       .array(
-        z.object({ itemId: ItemIdSchema, field: FieldSchema, baseValue: BaseValueSchema, value: ValueSchema, restoring: z.boolean().optional() }),
+        z.object({
+          itemId: ItemIdSchema,
+          field: FieldSchema,
+          baseValue: BaseValueSchema,
+          value: ValueSchema,
+          restoring: z.boolean().optional(),
+          edit: EditNumberSchema,
+        }),
       )
       .max(MAX_DRAFT_FIELDS),
     newRows: z
@@ -165,7 +175,7 @@ export const SaveDraftInputSchema = z
       )
       .max(MAX_DRAFT_NEW_ROWS),
     groups: z.array(DraftSectionGroupSchema).max(MAX_DRAFT_GROUPS),
-    moves: z.array(z.object({ itemId: ItemIdSchema, afterItemId: DraftRefSchema.nullable() })).max(MAX_DRAFT_MOVES),
+    moves: z.array(z.object({ itemId: ItemIdSchema, afterItemId: DraftRefSchema.nullable(), edit: EditNumberSchema })).max(MAX_DRAFT_MOVES),
     deletes: z.array(DraftRowBaseSchema).max(MAX_DRAFT_DELETES),
   })
   .superRefine((draft, ctx) => {

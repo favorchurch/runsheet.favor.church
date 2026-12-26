@@ -253,7 +253,7 @@ function buildItems(input: SaveDraftInput, columns: DynamicAttributeColumn[], re
       (kind === 'section' && /^(end|length):/.test(change.value) && !isStoredSection(change.value) ? 'Invalid section time.' : null);
     if (invalid) throw new Refused('rejected', invalid, target);
     return {
-      ...item(target, `field:${change.itemId}:${key}`, [change.baseValue, change.value], recorded),
+      ...item(target, `field:${change.itemId}:${key}`, [change.baseValue, change.value, change.edit ?? 0], recorded),
       itemId: change.itemId,
       key,
       kind,
@@ -309,10 +309,10 @@ function buildItems(input: SaveDraftInput, columns: DynamicAttributeColumn[], re
     };
   });
 
-  const moves = input.moves.map(({ itemId, afterItemId }): MoveItem => {
+  const moves = input.moves.map(({ itemId, afterItemId, edit = 0 }): MoveItem => {
     // With the row it was under: the same place asked for again after a later draft is a new move.
     const from = input.baseOrder[input.baseOrder.indexOf(itemId) - 1] ?? null;
-    return { ...item({ kind: 'move', itemId }, `move:${itemId}`, [afterItemId, from], recorded), itemId, after: afterItemId };
+    return { ...item({ kind: 'move', itemId }, `move:${itemId}`, [afterItemId, from, edit], recorded), itemId, after: afterItemId };
   });
   const deletes = input.deletes.map(
     ({ itemId, baseFields }): DeleteItem => ({ ...item({ kind: 'delete', itemId }, `delete:${itemId}`, itemId, recorded), itemId, baseFields }),
@@ -359,10 +359,17 @@ function contentOf({ title, durationMinutes, songItemId, attributeValues = {} }:
   };
 }
 
-/** Cells of an already made new row that hold something other than what this request leaves in it. */
-function differences(found: RockItem, row: DraftNewRow, groups: readonly DraftSectionGroup[], columns: readonly DynamicAttributeColumn[]) {
+/**
+ * Cells of an already made new row that hold something other than what this request leaves in it.
+ * `whole`: the earlier send finished the row.
+ */
+function differences(found: RockItem, row: DraftNewRow, groups: readonly DraftSectionGroup[], columns: readonly DynamicAttributeColumn[], whole: boolean) {
   const content = contentOf(row);
+  // Sent empty because the person emptied it: a row made earlier may still hold what was there. A
+  // cell the request does not name is left alone, so what Rock fills in by itself is not asked about.
+  const emptied = Object.entries(row.attributeValues ?? {}).filter(([, value]) => value === '');
   const wanted: Record<string, string> = {
+    ...Object.fromEntries(emptied),
     ...content.attributeValues,
     [TITLE_FIELD_KEY]: content.title,
     [DURATION_FIELD_KEY]: String(content.durationMinutes),
@@ -373,8 +380,9 @@ function differences(found: RockItem, row: DraftNewRow, groups: readonly DraftSe
   return Object.entries(wanted).flatMap(([field, yours]) => {
     const kind = resolveFieldKind(field, columns);
     const theirs = storedRaw(found, field);
-    // What is not stored yet is still to be written, and is no one's change.
-    if (!kind || !theirs || field === SIBLINGKEY_ATTRIBUTE_KEY) return [];
+    // What an unfinished row does not hold yet is still to be written, and is no one's change. A
+    // finished row is not written again, so an empty cell there is asked about, not passed over.
+    if (!kind || (!theirs && !whole) || field === SIBLINGKEY_ATTRIBUTE_KEY) return [];
     const same = [yours, written.get(field)].some((value) => value !== undefined && holds(found, kind, field, value));
     return same ? [] : [{ field, yours, theirs: storedValue(found, kind, field).display }];
   });
@@ -508,7 +516,7 @@ async function check(save: Save): Promise<void> {
     const found = byId.get(made.id);
     // Recorded as made and no longer there: someone deleted it, so it is not made again unasked.
     if (!found) await gone(made.target, made.id);
-    for (const difference of found ? differences(found, made.row, input.groups, columns) : []) {
+    for (const difference of found ? differences(found, made.row, input.groups, columns, found.ForeignKey === made.marker) : []) {
       const entry = changeLog.find((e) => e.itemId === made.id && e.fieldKey === difference.field);
       conflict({ kind: 'value', target: made.target, itemId: made.id, ...difference, by: editor(entry) });
     }
@@ -521,6 +529,19 @@ async function check(save: Save): Promise<void> {
     if (id === undefined) continue;
     save.ids.set(group.group.groupId, id);
     if (!group.done && !byId.has(id)) await gone(group.target, id);
+    const made = byId.get(id);
+    if (group.done || !made) continue;
+    // Made by a send whose answer was lost: running the group again does not write the heading, so a
+    // change to it is asked about as cells of that row, which a pick can then write.
+    const { title, section } = group.group.insert;
+    const ask = (field: string, yours: string, theirs: string) => {
+      const entry = changeLog.find((e) => e.itemId === id && e.fieldKey === field);
+      conflict({ kind: 'value', target: { kind: 'row', clientId: group.group.groupId }, itemId: id, field, yours, theirs, by: editor(entry) });
+    };
+    if (itemTitle(made) !== '' && !holds(made, 'title', TITLE_FIELD_KEY, title)) ask(TITLE_FIELD_KEY, title, itemTitle(made));
+    const timing = sectionToStored(section);
+    const held = storedRaw(made, SECTION_FIELD_KEY);
+    if (held !== '' && !holds(made, 'section', SECTION_FIELD_KEY, timing)) ask(SECTION_FIELD_KEY, timing, held);
   }
 
   for (const field of save.fields) {

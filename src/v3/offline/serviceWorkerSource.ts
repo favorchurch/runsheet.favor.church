@@ -14,6 +14,8 @@ const SERVICE_WORKER_TEMPLATE = String.raw`/*
  * React Server Component payloads and page HTML from the server are never cached: navigations go
  * to the network, and only when the network fails is the cached shell shown, which reads the last
  * confirmed plans from IndexedDB on the device. Signing out deletes the caches and that database.
+ * Unsaved drafts are in another database (src/v3/draft/device) and are kept, so a sign-out the app
+ * starts by itself after a version change loses nothing. Only their owner can read them.
  */
 const VERSION = '__RELEASE__';
 const PREFIX = 'runsheet-v3-';
