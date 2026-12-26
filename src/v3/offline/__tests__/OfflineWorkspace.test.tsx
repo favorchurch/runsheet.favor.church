@@ -11,7 +11,7 @@ import type { MenuItem } from '@/v3/ui';
 import { bar, editor, field, openEditorOn, press, rowMenu, stored, titles, type } from '@/v3/workspace/__fixtures__/cardsDraft';
 import { ACT, fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
 import { createFakeIndexedDb } from '../__fixtures__/fakeIndexedDb';
-import { createDraft, recordField } from '../draft';
+import { createDraft } from '../draft';
 import { OfflineWorkspace, offlineMenuItems, type OfflineServer } from '../OfflineWorkspace';
 import { OfflineStore, createMemoryArea, toCachedServicePlan } from '../store';
 

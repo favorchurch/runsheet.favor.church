@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
 import { setupHistoryTests, row, rowItem, expand, openEditor, barButton, press, timeline, menuDelete, toastUndo, titles, retype, key, spyActions, menu, commit, saveEditor } from '../__fixtures__/sharedHistory';
 

@@ -14,7 +14,6 @@ import { fixtureHistoryClient } from '@/v3/history/fixtures/data';
 import type { MenuItem } from '@/v3/ui';
 import { ACT, FIXTURE_SONGS, fixtureActions, fixtureChanges, fixturePlan } from '@/v3/workspace/fixtures/data';
 import { ServiceWorkspace, type ServiceWorkspaceProps, type TodayChoice, type WorkspaceLayout } from '@/v3/workspace/ServiceWorkspace';
-import type { WorkspaceActions } from '@/v3/workspace/types';
 import { serviceWindow, type ServiceSchedule } from '../lifecycle';
 import { useLiveService } from '../useLiveService';
 import { StubGrid } from '@/v3/workspace/__fixtures__/stubGrid';

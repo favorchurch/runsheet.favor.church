@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, waitFor } from '@testing-library/react';
 import { setupHistoryTests, openEditor, barButton, press, timeline, toBulk, toTimeline, gridBox, setCell, retype, saveEditor } from '../__fixtures__/sharedHistory';
 import { barText, pressSave } from '@/v3/bulk/__fixtures__/harness';
 
