@@ -13,7 +13,8 @@ const STAMPED = process.env.STAMPED;
 test.skip(({ browserName }) => browserName !== 'chromium', 'The stamped pictures are Chromium.');
 
 async function sheet(browser: Browser, width: keyof typeof HEIGHTS, stamped: Buffer, built: Buffer, file: string) {
-  const page = await browser.newPage({ viewport: { width: width * 2 + 16, height: HEIGHTS[width] + 28 } });
+  // A plain desktop page: the capture's phone settings would lay the two pictures out on a 980px page.
+  const page = await browser.newPage({ viewport: { width: width * 2 + 16, height: HEIGHTS[width] + 28 }, isMobile: false, hasTouch: false, deviceScaleFactor: 1 });
   const figure = (data: Buffer, label: string) =>
     `<figure style="margin:0"><figcaption style="font:700 14px/28px sans-serif;height:28px;padding:0 4px;background:#fff">${label}</figcaption><img width="${width}" src="data:image/png;base64,${data.toString('base64')}"></figure>`;
   await page.setContent(`<body style="margin:0;display:flex;gap:16px;align-items:flex-start;background:#888">${figure(stamped, 'Stamped')}${figure(built, 'Built')}</body>`);
