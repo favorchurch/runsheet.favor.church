@@ -49,8 +49,8 @@ function seed(route: Route): Services {
 }
 
 export interface Screens {
-  /** Seeds the services and opens `here` on `route`. */
-  open: (route: Route) => Promise<Services>;
+  /** Seeds the services, lets `prepare` add to them, and opens `here` on `route`. */
+  open: (route: Route, prepare?: (services: Services) => void) => Promise<Services>;
   /** The Saves the browser sent: each request that carried a draft. */
   saves: () => number;
   /** Every request the browser sent that was not a read, for a failure to show. */
@@ -101,8 +101,9 @@ export const test = base.extend<{ screens: Screens }, { fake: void }>({
     page.on('pageerror', (error) => errors.push(error.message));
 
     await use({
-      open: async (route) => {
+      open: async (route, prepare) => {
         const services = seed(route);
+        prepare?.(services);
         const now = new Date();
         const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(now);
         await page.clock.setFixedTime(new Date(`${day}T06:00:00+08:00`));

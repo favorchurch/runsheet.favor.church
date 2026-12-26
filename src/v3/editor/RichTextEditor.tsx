@@ -3,6 +3,7 @@
 import { EditorContent, useEditor, type Editor } from '@tiptap/react';
 import { useEffect, useRef, useState, type FocusEvent } from 'react';
 import { embedCellUrl, extractCellUrl, legacyValueToHtml, normalizeRichTextValue } from '@/lib/richText';
+import { sameContent } from '@/v3/bulk/history/sameContent';
 import { cx } from '@/v3/ui';
 import { RICH_TEXT_EXTENSIONS } from './extensions';
 import { FormatBar } from './FormatBar';
@@ -34,8 +35,8 @@ export interface RichTextEditorProps {
 
 /**
  * A rich text field on the shared runsheet schema (see extensions.ts) with the V3 formatting bar.
- * Every edit is reported in the stored form, so it is what gets saved. A value that changes from
- * outside (Use theirs, a reload, Undo) replaces the content without reporting it back as an edit.
+ * Every edit is reported in the stored form, so it is what gets saved. A value from outside that reads
+ * differently (Use theirs, a reload, Undo) replaces the content without reporting it back as an edit.
  */
 export function RichTextEditor({
   value,
@@ -102,9 +103,11 @@ export function RichTextEditor({
     const parsed = extractCellUrl(value);
     urlRef.current = parsed.url;
     shownRef.current = value;
-    // Updating only the attached cell link keeps the editor's selection and typing history intact.
-    if (parsed.contentHtml !== prev.contentHtml) {
-      editor.commands.setContent(legacyValueToHtml(parsed.contentHtml), { emitUpdate: false });
+    const content = legacyValueToHtml(parsed.contentHtml);
+    // A new cell link alone, or a value that reads as what is shown, leaves a typed space, the selection and the typing
+    // history: a draft gives the stored value back for a change it does not count (runsheet 542).
+    if (parsed.contentHtml !== prev.contentHtml && !sameContent(content, editor.getHTML())) {
+      editor.commands.setContent(content, { emitUpdate: false });
       // The typing history starts again: Cmd+Z must not bring the replaced text back as new typing.
       const { doc, plugins, selection } = editor.state;
       // @tiptap/pm is not a dependency of this app: the state's own class is EditorState.
