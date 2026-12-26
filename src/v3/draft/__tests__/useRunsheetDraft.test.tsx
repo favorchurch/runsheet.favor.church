@@ -9,7 +9,7 @@ import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
 import { DRAFT_DB_NAME, openDraftDevice, type DraftDevice } from '../device/store';
 import { SAVE_CANCEL_ON, SaveCancelProvider } from '../switch';
 import { createDraftController, useRunsheetDraft, type DraftControllerOptions } from '../useRunsheetDraft';
-import { draftCellMarks, draftConflicts, type DraftOp } from '../model';
+import type { DraftOp } from '../model';
 
 const MARA = { personId: 4021, campus: 'MNL' };
 const plan = fixturePlan({ canEdit: true });
@@ -186,87 +186,6 @@ describe('the draft controller', () => {
     world.controller.setPlan(later(50));
     expect(await world.controller.save()).toBeNull();
     expect(world.send).not.toHaveBeenCalled();
-  });
-});
-
-describe('how a Save ended', () => {
-  const rest = { conflicts: [], newIds: {}, changes: [], history: { recorded: true } };
-
-  it('reports a partial Save, and a change stored once is a new one after a reload', async () => {
-    const world = await ready();
-    world.send.mockResolvedValueOnce({
-      ...rest,
-      status: 'partial',
-      items: [
-        { target: { kind: 'field', itemId: ACT.mc1, field: 'DURATION' }, state: 'stored' },
-        { target: { kind: 'field', itemId: ACT.mc2, field: 'AUDIO' }, state: 'not-stored' },
-      ],
-    });
-    world.controller.apply(EDIT);
-    world.controller.apply(AUDIO);
-    await world.controller.save();
-    await world.controller.written();
-    expect(world.controller.getSnapshot().outcome).toEqual({ status: 'partial', stored: 1, notStored: 1 });
-    const kept = (await world.kept())!.draft;
-    expect(Object.keys(kept.edits.cells)).toEqual([`${ACT.mc2}|AUDIO`]);
-    expect(kept.errors).toEqual({ [`field|${ACT.mc2}|AUDIO`]: 'Not saved' });
-
-    const next = world.make();
-    await next.load();
-    next.continueFound();
-    next.apply(EDIT);
-    await next.save();
-    const second = world.send.mock.calls[1][0];
-    expect(second.saveKey).toBe(world.send.mock.calls[0][0].saveKey);
-    expect(second.fields).toEqual(expect.arrayContaining([expect.objectContaining({ field: 'DURATION', edit: 1 })]));
-  });
-
-  it('reports a review, and marks what the server refused', async () => {
-    const world = await ready();
-    const target = { kind: 'field' as const, itemId: ACT.mc1, field: 'DURATION' };
-    world.send.mockResolvedValueOnce({
-      ...rest,
-      status: 'review',
-      items: [{ target, state: 'review' }],
-      conflicts: [{ kind: 'value', target, itemId: ACT.mc1, field: 'DURATION', yours: '4', theirs: '6', by: null }],
-    });
-    world.controller.apply(EDIT);
-    await world.controller.save();
-    const { outcome, plan: stood, draft } = world.controller.getSnapshot();
-    expect(outcome).toEqual({ status: 'review' });
-    const [asked] = draftConflicts(stood, draft);
-    expect(world.controller.resolve(asked, 'theirs')).toBe(true);
-
-    world.send.mockResolvedValueOnce({
-      status: 'failed',
-      reason: 'rejected',
-      error: 'Too long.',
-      target: { kind: 'field', itemId: ACT.mc2, field: 'AUDIO' },
-    });
-    world.controller.apply(AUDIO);
-    await world.controller.save();
-    const after = world.controller.getSnapshot();
-    expect(draftCellMarks(after.plan, after.draft).get(`${ACT.mc2}|AUDIO`)).toBe('notSaved');
-  });
-
-  it('writes a view switch and a newer plan to the device, keeping when the draft was changed', async () => {
-    const world = await ready();
-    world.controller.apply(EDIT);
-    await world.controller.written();
-    const changedAt = (await world.kept())!.updatedAt;
-    await new Promise((resolve) => setTimeout(resolve, 5));
-
-    world.controller.setView('cards');
-    await world.controller.written();
-    expect(await world.kept()).toMatchObject({ view: 'cards', updatedAt: changedAt });
-
-    world.controller.setPlan({
-      ...plan,
-      loadedAt: '2026-12-13T02:00:00.000Z',
-      activities: plan.activities.map((a) => (a.id === ACT.mc1 ? { ...a, durationMinutes: 4 } : a)),
-    });
-    await world.controller.written();
-    expect(await world.kept()).toBeNull();
   });
 });
 

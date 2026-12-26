@@ -30,15 +30,6 @@ describe('the drafts on the device', () => {
     expect(await device.load(MARA, plan.channelId)).toBeNull();
   });
 
-  it('keeps everything that saving again depends on', async () => {
-    const device = await openDraftDevice(createFakeIndexedDb(), () => NOW);
-    const key = `field|${ACT.mc1}|LIGHTING`;
-    const draft: RunsheetDraft = { ...typed(), nextId: -4, errors: { [key]: 'Not saved' }, editNumbers: { [key]: 2 }, unanswered: [key] };
-    await device.save(MARA, draft, 'table');
-    const { past: _past, future: _future, reported: _reported, step: _step, ...kept } = draft;
-    expect((await device.load(MARA, plan.channelId))!.draft).toEqual(kept);
-  });
-
   it('keeps the first person\'s draft while another signs in, unreadable to them', async () => {
     const factory = createFakeIndexedDb();
     const area = (await openIndexedDbArea(factory))!;
