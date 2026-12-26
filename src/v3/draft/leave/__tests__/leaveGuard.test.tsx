@@ -438,11 +438,11 @@ describe('staying, and more than one screen', () => {
 
   it('goes where Back led even when Discard is pressed before the step is undone', async () => {
     show();
-    const go = window.history.go.bind(window.history);
+    const realGo = window.history.go.bind(window.history);
     // Holds the step that undoes the Back until after the answer.
     let undo: (() => void) | undefined;
     const spy = jest.spyOn(window.history, 'go').mockImplementationOnce((delta) => {
-      undo = () => go(delta);
+      undo = () => realGo(delta);
     });
     window.history.back();
     await tick();
