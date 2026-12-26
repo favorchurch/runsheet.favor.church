@@ -8,7 +8,7 @@
 import '@testing-library/jest-dom';
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { getServicePlan } from '@/server-actions/v3/plan/getServicePlan';
-import { listApplyTargets } from '@/server-actions/v3/apply';
+import { listApplyTargets } from '@/server-actions/v3/apply/listApplyTargets';
 import { editor, field, press, type } from '@/v3/workspace/__fixtures__/cardsDraft';
 import { ConnectedWorkspace } from '@/v3/workspace/ConnectedWorkspace';
 import { ada, rock, seed, signIn, titles, versions, SERVICE } from '../save-cancel-542/server/world';
@@ -21,10 +21,9 @@ jest.mock('@/server-actions/internal/rockGrowSchedules', () => ({ fetchGrowSched
 jest.mock('@/server-actions/v3/internal/runsheetChannelList', () => ({
   fetchAllRunsheetChannels: jest.fn(async () => [...jest.requireActual<any>('../save-cancel-542/server/world').rock.channels.values()]),
 }));
-jest.mock('@/server-actions/v3/apply', () => {
-  const actual = jest.requireActual<any>('@/server-actions/v3/apply');
-  return { ...actual, listApplyTargets: jest.fn(actual.listApplyTargets) };
-});
+jest.mock('@/server-actions/v3/apply/listApplyTargets', () => ({
+  listApplyTargets: jest.fn(jest.requireActual<any>('@/server-actions/v3/apply/listApplyTargets').listApplyTargets),
+}));
 jest.mock('@/v3/editor/styles', () => ({}));
 jest.mock('@/v3/draft/ui/styles', () => ({}));
 jest.mock('@/v3/apply/styles', () => ({}));
