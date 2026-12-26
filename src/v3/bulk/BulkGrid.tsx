@@ -837,7 +837,11 @@ export function BulkGrid({ rows: stored, plan, snapshot: live, sync, onAddActivi
     if (!menuAt || !activity) return;
     if (action === 'delete') {
       closeMenu(false);
-      setConfirming(activity.id);
+      if (!draft) return setConfirming(activity.id);
+      // Nothing is stored yet, and Restore, Undo and Cancel bring it back: there is nothing to ask.
+      draft.remove(activity.id);
+      const next = rows[menuAt.row + 1] ?? rows[menuAt.row - 1] ?? activity;
+      setLanding({ id: next.id, col: menuAt.col });
       return;
     }
     if (action === 'song') {
@@ -873,15 +877,9 @@ export function BulkGrid({ rows: stored, plan, snapshot: live, sync, onAddActivi
     const index = rows.findIndex((activity) => activity.id === confirming);
     const activity = rows[index];
     setConfirming(null);
-    if (!activity) return;
+    if (!activity || !commands) return;
     const col = sel?.col ?? titleCol;
     const next = rows[index + 1] ?? rows[index - 1];
-    if (draft) {
-      draft.remove(activity.id);
-      setLanding({ id: (next ?? activity).id, col });
-      return;
-    }
-    if (!commands) return;
     void commands.remove(activity.id).then((gone) => {
       const to = gone ? next : activity;
       if (to) setLanding({ id: to.id, col });
@@ -964,7 +962,8 @@ export function BulkGrid({ rows: stored, plan, snapshot: live, sync, onAddActivi
     if (event.nativeEvent.isComposing || event.keyCode === COMPOSING_KEY_CODE) return;
     if (event.key === 'Escape') {
       event.preventDefault();
-      dropTyped.current?.();
+      // A closed box can still hold the focus: its cell's mark is no longer about anything.
+      if (editing) dropTyped.current?.();
       close(true);
       return;
     }

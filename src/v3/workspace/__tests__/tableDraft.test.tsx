@@ -64,10 +64,8 @@ function menu(name: string, action: string) {
   fireEvent.contextMenu(titleCell(name));
   fireEvent.click(screen.getByRole('button', { name: action }));
 }
-function deleteRow(name: string) {
-  menu(name, 'Delete activity…');
-  fireEvent.click(screen.getByRole('button', { name: 'Delete activity' }));
-}
+/** With a draft, Delete asks nothing. */
+const deleteRow = (name: string) => menu(name, 'Delete activity…');
 
 const keys = (key: string, more: { shiftKey?: boolean } = {}) =>
   fireEvent.keyDown(document.querySelector('.v3-bk-grid [data-selected]') ?? document.body, { key, ctrlKey: true, ...more });
@@ -460,6 +458,64 @@ describe('after a Save', () => {
     await act(async () => void fireEvent.click(within(screen.getByRole('group', { name: 'Table tools' })).getByRole('button', { name: 'Undo' })));
     await waitFor(() => expect(rowNamed('MC2')).toHaveClass('v3-dm-moved'));
     expect(w.requests()).toBe(1);
+  });
+});
+
+describe('Delete in the Table', () => {
+  const struck = () => rowNamed('Just A Minute').classList.contains('v3-dm-deleted');
+
+  it.each([
+    ['the pointer menu', () => deleteRow('Just A Minute')],
+    [
+      'the keys',
+      () => {
+        act(() => titleCell('Just A Minute').focus());
+        fireEvent.keyDown(titleCell('Just A Minute'), { key: 'F10', shiftKey: true });
+        fireEvent.click(screen.getByRole('button', { name: 'Delete activity…' }));
+      },
+    ],
+    [
+      'a touch screen',
+      () => {
+        mockMedia({ touch: true });
+        deleteRow('Just A Minute');
+      },
+    ],
+  ])('from %s asks nothing and strikes the row through at once', (_name, remove) => {
+    const w = world();
+    show(w);
+    remove();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(struck()).toBe(true);
+    expect(barText()).toBe('1 change not saved');
+    expect(w.requests()).toBe(0);
+  });
+
+  it('is taken back by Restore, by Undo and by Cancel', async () => {
+    const w = world();
+    show(w);
+    deleteRow('Just A Minute');
+    fireEvent.click(within(rowNamed('Just A Minute')).getByRole('button', { name: 'Restore' }));
+    expect(struck()).toBe(false);
+
+    deleteRow('Just A Minute');
+    await act(async () => void keys('z'));
+    expect(struck()).toBe(false);
+
+    deleteRow('Just A Minute');
+    fireEvent.click(barButton('Cancel'));
+    expect(struck()).toBe(false);
+    expect(barText()).toBe('');
+    expect(w.requests()).toBe(0);
+  });
+
+  it('still asks with the switch off', () => {
+    const w = world();
+    render(<Screen world={w} on={false} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+    menu('Just A Minute', 'Delete activity…');
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    expect(w.requests()).toBe(0);
   });
 });
 
