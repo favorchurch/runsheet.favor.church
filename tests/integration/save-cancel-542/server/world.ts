@@ -15,7 +15,7 @@ export { rock, editor };
  */
 export type Draft = Record<string, any>;
 export type Answer = any;
-export const saveDraft = (input: Draft): Promise<Answer> => require('@/server-actions/v3/plan/saveDraft').saveDraft(input);
+export const saveDraft = (input: Draft): Promise<Answer> => jest.requireActual<any>('@/server-actions/v3/plan/saveDraft').saveDraft(input);
 
 export const ada = editor();
 export const ben = { ...editor(), personId: 707, personIds: [707], contact: { id: 707, fullName: 'Ben Other' } };
@@ -34,7 +34,7 @@ export const summaries = () => entries().map((entry) => entry.summary as string)
 /** Another person saves one cell, through the app, so the change log names them. */
 export async function benSaves(itemId: number, field: string, value: string) {
   signIn(ben);
-  const { saveField } = require('@/server-actions/v3/plan/saveField');
+  const { saveField } = jest.requireActual<any>('@/server-actions/v3/plan/saveField');
   const result = await saveField({ channelId: SERVICE, itemId, field, baseValue: fields(itemId)[field] ?? '', value });
   expect(result.status).toBe('saved');
   signIn(ada);
