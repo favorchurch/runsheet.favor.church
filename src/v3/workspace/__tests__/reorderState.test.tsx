@@ -322,6 +322,11 @@ describe('the one Save of the moves', () => {
     expect(actions.moveActivity).not.toHaveBeenCalled();
     await save();
     expect(send).toHaveBeenCalledTimes(1);
+    // Three presses leave two rows out of place: MC2 now stands below Fast Songs, MC1 below Slow Songs.
+    expect(send.mock.calls[0][0].moves).toEqual([
+      { itemId: ACT.mc2, afterItemId: ACT.fastSongs },
+      { itemId: ACT.mc1, afterItemId: ACT.slowSongs },
+    ]);
     expect(actions.moveActivity).not.toHaveBeenCalled();
   });
 

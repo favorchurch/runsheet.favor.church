@@ -76,6 +76,11 @@ export class DraftDevice {
     private readonly now: () => number = Date.now,
   ) {}
 
+  /** The browser gives this page no storage, so no draft is kept. */
+  get blocked(): boolean {
+    return this.area === null;
+  }
+
   /** Whether a tab other than `holder` holds the draft at `key`. */
   private async heldElsewhere(key: string, holder: string): Promise<boolean> {
     const record = await this.area!.get<DraftRecord>('drafts', key);

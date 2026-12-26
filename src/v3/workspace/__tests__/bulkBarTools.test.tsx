@@ -347,12 +347,18 @@ describe('B4 undo and redo cover text, durations and row changes', () => {
   it('drops a step on a row someone else deleted, instead of bringing it back', async () => {
     const plan = fixturePlan({ canEdit: true });
     const view = render(<Harness plan={plan} />);
+    const rows = bodyRows().length;
     fireEvent.change(minutes('MC1'), { target: { value: '9' } });
     await settle();
     // Someone else takes the row away: the draft's change to it now waits for a pick in Review.
     const gone = plan.activities.find((a) => a.titleText === 'MC1')!;
     view.rerender(<Harness plan={{ ...plan, loadedAt: '2026-12-13T03:00:00.000Z', activities: plan.activities.filter((a) => a !== gone) }} />);
     await waitFor(() => expect(barText()).toContain('1 to review'));
+    // Undo takes back the change to that row. It does not bring the row back.
+    fireEvent.click(undoButton());
+    await waitFor(() => expect(barText()).not.toContain('to review'));
+    expect(within(grid()).queryByRole('textbox', { name: 'Duration, MC1' })).toBeNull();
+    expect(bodyRows()).toHaveLength(rows - 1);
   });
 
   it('keeps an added row and its title when a switch to Cards is turned down', async () => {
