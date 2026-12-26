@@ -40,6 +40,22 @@ describe('SyncChip with a draft (issue 542)', () => {
     expect(node.textContent).toBe('Offline');
   });
 
+  it('leaves a conflict, and a send that can be retried, in reach over a draft', () => {
+    const draft: DraftChipState = { kind: 'changed', count: 6 };
+    expect(chip(draft, { kind: 'failed', count: 1, retryable: 1 }).textContent).toBe('1 not saved · Retry');
+    expect(chip(draft, { kind: 'conflict', count: 2 }).textContent).toBe('2 to review');
+    // Nothing to retry: the draft is what needs saying.
+    expect(chip(draft, { kind: 'failed', count: 1, retryable: 0 }).textContent).toBe('6 not saved');
+  });
+
+  it('turns from Saving to Saved in the same live region', () => {
+    const view = render(<SyncChip summary={SAVED} savedAt="9:47 AM" onRetry={() => undefined} draft={{ kind: 'saving' }} />);
+    const region = screen.getByRole('status');
+    view.rerender(<SyncChip summary={SAVED} savedAt="9:47 AM" onRetry={() => undefined} />);
+    expect(screen.getByRole('status')).toBe(region);
+    expect(region.textContent).toBe('Saved · 9:47 AM');
+  });
+
   it('keeps one live region, and changes its words only when the state does', () => {
     const props = { summary: SAVED, onRetry: () => undefined };
     const view = render(<SyncChip {...props} draft={{ kind: 'changed', count: 1 }} />);

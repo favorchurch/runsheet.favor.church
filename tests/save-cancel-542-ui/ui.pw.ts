@@ -16,6 +16,38 @@ const SCREENS: Record<string, string> = {
   'S542-ui-chip': '[data-testid="chip-saved"]',
 };
 
+/** Each screen as it opens, and the states only a press draws. */
+const STATES: ReadonlyArray<{ name: string; id: string; press?: string }> = [
+  ...Object.keys(SCREENS).map((id) => ({ name: id, id })),
+  { name: 'the leave dialog from the editor', id: 'S542-ui-dialogs', press: 'Leave the editor' },
+  { name: 'a kept draft', id: 'S542-ui-dialogs', press: 'Open with a kept draft' },
+  { name: 'a kept activity', id: 'S542-ui-dialogs', press: 'Open with a kept activity' },
+  { name: 'the discarded toast', id: 'S542-ui-dialogs', press: 'Cancel the draft' },
+  { name: 'the review of one cell', id: 'S542-ui-review', press: 'Review one cell' },
+];
+
+/** Waits for anything still coming in: a dialog or toast on its way is measured smaller than it is. */
+function settled(page: Page) {
+  return page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
+        .map((animation) => animation.finished.catch(() => undefined)),
+    ),
+  );
+}
+
+/** Closes the dialog the screen opens with, then presses the button that draws the state. */
+async function reach(page: Page, press: string | undefined) {
+  if (!press) return;
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.getByRole('button', { name: press }).click();
+  await expect(page.locator('[role="dialog"], .v3-toast').first()).toBeVisible();
+  await settled(page);
+}
+
 async function open(page: Page, id: string, width: Width, prefs: { size?: number; look?: 'classic' } = {}) {
   await page.setViewportSize({ width, height: SIZES[width] });
   await page.addInitScript(
@@ -27,19 +59,13 @@ async function open(page: Page, id: string, width: Width, prefs: { size?: number
   );
   await page.goto(`/dev/v3/${id}`);
   await expect(page.locator(SCREENS[id]).first()).toBeVisible();
+  // The fixtures are drawn by the server first: a press before React has taken over would be lost.
+  await page.waitForFunction(() => Array.from(document.querySelectorAll('.v3 button, .v3 h1')).some((node) => Object.keys(node).some((key) => key.startsWith('__reactProps'))));
   // The dev server's own badge floats over the page and would cover a control.
   await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
   await page.evaluate(() => document.fonts.ready);
   if (prefs.look) await expect(page.locator('html')).toHaveAttribute('data-look', prefs.look);
-  // A dialog or toast still coming in is measured smaller than it is.
-  await page.evaluate(() =>
-    Promise.all(
-      document
-        .getAnimations()
-        .filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
-        .map((animation) => animation.finished.catch(() => undefined)),
-    ),
-  );
+  await settled(page);
 }
 
 /** A colour token as this browser computes it. */
@@ -62,9 +88,13 @@ test.describe('the bar', () => {
       const found = await page.locator('.v3-dbar:not([data-tone="none"])').evaluateAll((bars) =>
         bars.map((bar) => {
           const box = bar.getBoundingClientRect();
+          const text = bar.querySelector('.v3-dbar-text')!;
           return {
             tone: bar.getAttribute('data-tone'),
             height: box.height,
+            // Past the bar's own width, or words cut to an ellipsis.
+            spills: bar.scrollWidth > bar.clientWidth + 1,
+            clipped: text.scrollWidth > text.clientWidth + 1 ? text.textContent : null,
             buttons: Array.from(bar.querySelectorAll('button')).map((button) => {
               const b = button.getBoundingClientRect();
               return {
@@ -80,13 +110,13 @@ test.describe('the bar', () => {
       expect(found.length).toBe(14);
       for (const bar of found) {
         expect(bar.height, `${bar.tone} bar`).toBeLessThanOrEqual(62);
+        expect(bar, `${bar.tone} bar`).toMatchObject({ spills: false, clipped: null });
         for (const button of bar.buttons) {
           expect(button, `${bar.tone} ${button.words}`).toMatchObject({ inside: true, cut: false });
           expect(button.height, `${bar.tone} ${button.words}`).toBeGreaterThanOrEqual(44);
           expect(button.height, `${bar.tone} ${button.words} is on one line`).toBeLessThanOrEqual(46);
         }
       }
-      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
     });
   }
 
@@ -143,14 +173,30 @@ test.describe('the bar', () => {
     expect(Date.now() - from).toBeGreaterThanOrEqual(1500);
   });
 
-  test('lifts the text and eye buttons by its height under 900 only', async ({ page }) => {
-    await open(page, 'S542-ui-bar', 390);
-    await page.evaluate(() => {
+  const addFloat = (page: Page) =>
+    page.evaluate(() => {
       const float = document.createElement('div');
       float.className = 'tc-float';
       float.id = 'probe-float';
       document.querySelector('.v3')!.appendChild(float);
     });
+
+  test('lifts nothing on a screen with no bar', async ({ page }) => {
+    await open(page, 'S542-ui-chip', 390);
+    await addFloat(page);
+    await expect(page.locator('#probe-float')).toHaveCSS('margin-bottom', '0px');
+  });
+
+  test('lifts nothing for a mounted bar with nothing to save', async ({ page }) => {
+    await open(page, 'S542-ui-bar', 390);
+    await page.evaluate(() => document.querySelectorAll('[data-testid^="bar-"]:not([data-testid="bar-live"])').forEach((bar) => bar.remove()));
+    await addFloat(page);
+    await expect(page.locator('#probe-float')).toHaveCSS('margin-bottom', '0px');
+  });
+
+  test('lifts the text and eye buttons by its height under 900 only', async ({ page }) => {
+    await open(page, 'S542-ui-bar', 390);
+    await addFloat(page);
     const float = page.locator('#probe-float');
     await expect(float).toHaveCSS('margin-bottom', '56px');
     await page.setViewportSize({ width: 1440, height: SIZES[1440] });
@@ -186,9 +232,10 @@ test.describe('the dialogs', () => {
 });
 
 test.describe('on a phone', () => {
-  for (const id of Object.keys(SCREENS)) {
-    test(`${id}: every control is at least 44 by 44`, async ({ page }) => {
+  for (const { name, id, press } of STATES) {
+    test(`${name}: every control is at least 44 by 44`, async ({ page }) => {
       await open(page, id, 390);
+      await reach(page, press);
       const small = await page.locator('button:visible').evaluateAll((buttons) =>
         buttons
           // The small "Restore" carries its target around it: measured on its own below.
@@ -221,9 +268,10 @@ test.describe('on a phone', () => {
 
 test.describe('contrast is at least 4.5 to 1', () => {
   for (const look of [undefined, 'classic'] as const) {
-    for (const id of Object.keys(SCREENS)) {
-      test(`${id} in ${look ?? 'Rosemary'}`, async ({ page }) => {
+    for (const { name, id, press } of STATES) {
+      test(`${name} in ${look ?? 'Rosemary'}`, async ({ page }) => {
         await open(page, id, 820, { look });
+        await reach(page, press);
         // Disabled and busy controls are dimmed on purpose and are exempt.
         const found = await page.evaluate(() => {
           const rgb = (value: string) => (value.match(/[\d.]+/g) ?? []).map(Number);
@@ -259,5 +307,47 @@ test.describe('contrast is at least 4.5 to 1', () => {
         expect(found.low).toEqual([]);
       });
     }
+  }
+});
+
+test.describe('the marks and the editor foot', () => {
+  const style = (page: Page, testId: string, property: string, pseudo?: string, child?: string) =>
+    page
+      .getByTestId(testId)
+      .evaluate(
+        (element, [property, pseudo, child]) =>
+          getComputedStyle(child ? element.querySelector(child)! : element, pseudo || null).getPropertyValue(property),
+        [property, pseudo ?? '', child ?? ''] as const,
+      );
+
+  test('draws each mark on the grid', async ({ page }) => {
+    await open(page, 'S542-ui-marks', 390);
+    for (const cell of ['cell-changed', 'cell-review', 'cell-bad']) {
+      expect(await style(page, cell, 'clip-path', '::after'), cell).toContain('polygon');
+      expect(await style(page, cell, 'width', '::after'), cell).toBe('10px');
+    }
+    expect(await style(page, 'cell-review', 'box-shadow', '::before')).toContain('inset');
+    expect(await style(page, 'cell-bad', 'box-shadow', '::before')).toContain('inset');
+    // The title column stays sticky, with the row's edge on it.
+    for (const row of ['row-new', 'row-moved', 'row-deleted']) {
+      expect(await style(page, row, 'width', '::before', 'th'), row).toBe('3px');
+      expect(await style(page, row, 'position', undefined, 'th'), row).toBe('sticky');
+    }
+    expect(await style(page, 'row-deleted', 'text-decoration-line', undefined, 'th')).toContain('line-through');
+    expect(await style(page, 'card-draft', 'outline-style')).toBe('dashed');
+  });
+
+  for (const width of [390, 820] as const) {
+    test(`Cancel and Save are ${width < 600 ? 'equal halves' : 'at the right'} at ${width}`, async ({ page }) => {
+      await open(page, 'S542-ui-editor', width);
+      const panel = page.getByTestId('editor-changed');
+      const cancel = (await panel.getByRole('button', { name: 'Cancel' }).boundingBox())!;
+      const save = (await panel.getByRole('button', { name: 'Save' }).boundingBox())!;
+      const whole = (await panel.boundingBox())!;
+      expect(cancel.x).toBeLessThan(save.x);
+      expect(whole.x + whole.width - (save.x + save.width)).toBeLessThanOrEqual(20);
+      if (width < 600) expect(Math.abs(cancel.width - save.width)).toBeLessThanOrEqual(1);
+      else expect(cancel.x - whole.x).toBeGreaterThan(whole.width / 2);
+    });
   }
 });

@@ -137,7 +137,7 @@ export function ReviewScreen() {
         cards={only ? CARDS.slice(0, 1) : CARDS}
         picks={picks}
         count={6}
-        onPick={(id, choice) => setPicks((now) => ({ ...now, [id]: choice }))}
+        onPick={(key, choice) => setPicks((now) => ({ ...now, [key]: choice }))}
         onBack={() => setOpen(false)}
         onSave={() => setOpen(false)}
       />
@@ -164,7 +164,7 @@ export function MarksScreen() {
         </thead>
         <tbody>
           <tr>
-            <th scope="row">
+            <th scope="row" className="v3-bk-sticky v3-bk-title">
               <Cell>MC1</Cell>
             </th>
             <td className={CELL_MARK_CLASS.changed} data-testid="cell-changed">
@@ -177,7 +177,7 @@ export function MarksScreen() {
             </td>
           </tr>
           <tr>
-            <th scope="row">
+            <th scope="row" className="v3-bk-sticky v3-bk-title">
               <Cell>MC2</Cell>
             </th>
             <td className={CELL_MARK_CLASS.bad} data-testid="cell-bad">
@@ -189,7 +189,7 @@ export function MarksScreen() {
             </td>
           </tr>
           <tr className={ROW_MARK_CLASS.new} data-testid="row-new">
-            <th scope="row">
+            <th scope="row" className="v3-bk-sticky v3-bk-title">
               <Cell>
                 Baby dedication
                 <RowTag kind="new" />
@@ -203,7 +203,7 @@ export function MarksScreen() {
             </td>
           </tr>
           <tr className={ROW_MARK_CLASS.moved} data-testid="row-moved">
-            <th scope="row">
+            <th scope="row" className="v3-bk-sticky v3-bk-title">
               <Cell>
                 Doors Open
                 <RowTag kind="moved" direction="up" places={1} />
@@ -217,7 +217,7 @@ export function MarksScreen() {
             </td>
           </tr>
           <tr className={restored ? undefined : ROW_MARK_CLASS.deleted} data-testid="row-deleted">
-            <th scope="row">
+            <th scope="row" className="v3-bk-sticky v3-bk-title">
               <Cell>
                 Just A Minute
                 {restored ? null : <RowTag kind="deleted" onRestore={() => setRestored(true)} />}
@@ -232,7 +232,7 @@ export function MarksScreen() {
           </tr>
           {/* A row after the deleted one: Restore keeps its target over it. */}
           <tr>
-            <th scope="row">
+            <th scope="row" className="v3-bk-sticky v3-bk-title">
               <Cell>Sermon</Cell>
             </th>
             <td>

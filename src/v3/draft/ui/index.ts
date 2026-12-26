@@ -4,6 +4,6 @@ export { DraftConflictNote, EditorFoot, FieldChanged, SaveFailedNote, type FootP
 export { FoundDialog } from './FoundDialog';
 export { LeaveDialog } from './LeaveDialog';
 export { CELL_MARK_CLASS, CellNote, ROW_MARK_CLASS, RowTag, type CellMark, type RowMark, type RowTagProps } from './marks';
-export { allPicked, ReviewList, type DeletedHereCard, type ReviewCard, type ReviewPicks } from './ReviewList';
+export { allPicked, pickKey, pickOf, ReviewList, type DeletedHereCard, type ReviewCard, type ReviewPicks } from './ReviewList';
 export { SaveBar, SAVED_BAR_MS, type SaveBarProps } from './SaveBar';
 export { barText, changes, chipState, compactTime, discardedText, EDITOR_WORDS, foundCopy, leaveCopy, TABLE_FOOT_NOTE, type DraftBarState } from './words';

@@ -58,9 +58,15 @@ export function chipState(state: DraftBarState | null): DraftChipState | undefin
   }
 }
 
+/** A new activity has no title until one is typed. Undefined stays undefined: that is the Table. */
+function named(activity: string | undefined): string | undefined {
+  return activity === undefined ? undefined : activity.trim() || 'this activity';
+}
+
 /** "Save 6 changes?" for the Table; with an activity named, the editor's "Save changes to MC2?". */
-export function leaveCopy(count: number, activity?: string): { title: string; body: string } {
+export function leaveCopy(count: number, title?: string): { title: string; body: string } {
   const one = count === 1;
+  const activity = named(title);
   if (activity === undefined) {
     return {
       title: `Save ${changes(count)}?`,
@@ -91,7 +97,7 @@ export function foundCopy(count: number, savedAt: string, activity?: string, now
   const ms = Date.parse(savedAt);
   const when = Number.isNaN(ms) ? '' : ` from ${compactTime(ms)} ${dayOf(ms, now)}`;
   return {
-    what: `${changes(count)} to ${activity ?? 'this runsheet'}${when} ${one ? 'was' : 'were'} not saved.`,
+    what: `${changes(count)} to ${named(activity) ?? 'this runsheet'}${when} ${one ? 'was' : 'were'} not saved.`,
     kept: one
       ? 'It is kept on this device only. Nobody else sees it until you save.'
       : 'They are kept on this device only. Nobody else sees them until you save.',
@@ -100,7 +106,8 @@ export function foundCopy(count: number, savedAt: string, activity?: string, now
 
 /** "Changes to MC2 discarded", or "6 changes discarded" for the Table. */
 export function discardedText(count: number, activity?: string): string {
-  return activity === undefined ? `${changes(count)} discarded` : `Changes to ${activity} discarded`;
+  const name = named(activity);
+  return name === undefined ? `${changes(count)} discarded` : `Changes to ${name} discarded`;
 }
 
 export const EDITOR_WORDS = {

@@ -96,6 +96,17 @@ describe('SaveBar (issue 542)', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Saved');
   });
 
+  it('tells the host once when Saved has had its time', () => {
+    jest.useFakeTimers();
+    const onLeft = jest.fn();
+    const { again } = bar({ kind: 'saved' }, { onLeft });
+    act(() => void jest.advanceTimersByTime(1999));
+    again({ kind: 'saved' });
+    expect(onLeft).not.toHaveBeenCalled();
+    act(() => void jest.advanceTimersByTime(5000));
+    expect(onLeft).toHaveBeenCalledTimes(1);
+  });
+
   it('gives a change made within the 2 seconds its own bar, which stays', () => {
     jest.useFakeTimers();
     const { again } = bar({ kind: 'saved' });

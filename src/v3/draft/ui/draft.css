@@ -74,10 +74,23 @@
     clip-path: inset(50%);
   }
 }
-/* The narrowest phones: "Could not save", Cancel and Try again still fit on one line. */
+/* The narrowest phones: the words, Cancel and Try again still fit on one line. */
 @container v3-dbar (max-width: 379px) {
+  .v3 .v3-dbar {
+    gap: var(--s1);
+    padding-inline: var(--s2);
+  }
   .v3 .v3-dbar .v3-btn {
-    padding: 0 var(--s3);
+    padding: 0 var(--s2);
+  }
+}
+/* "Saving 128 changes" beside a busy button needs the same room on any phone. */
+@container v3-dbar (max-width: 419px) {
+  .v3 .v3-dbar[data-tone='saving'] :is(.v3-dbar-msg, .v3-btn) {
+    gap: var(--s1);
+  }
+  .v3 .v3-dbar[data-tone='saving'] .v3-btn {
+    padding: 0 var(--s2);
   }
 }
 /* Under 900 the text and eye buttons, and any message, move up by the bar's height. */
@@ -107,14 +120,12 @@
 }
 .v3 .v3-dm-review {
   background: var(--warn-soft) !important;
-  box-shadow: inset 0 0 0 2px var(--warn);
 }
 .v3 .v3-dm-review::after {
   background: var(--warn);
 }
 .v3 .v3-dm-bad {
   background: var(--bad-soft) !important;
-  box-shadow: inset 0 0 0 2px var(--bad);
 }
 .v3 .v3-dm-bad::after {
   background: var(--bad);
@@ -136,8 +147,34 @@
 .v3 :is(.v3-dm-new, .v3-dm-moved) > * {
   background: var(--accent-soft) !important;
 }
-.v3 :is(.v3-dm-new, .v3-dm-moved, .v3-dm-deleted) > :first-child {
-  box-shadow: inset var(--mark) 0 0 var(--accent);
+/* Edges and frames are drawn as ::before: the grid's own box-shadows (the scrolled Activity column, a search
+   hit) are more specific and would replace a box-shadow on the cell. */
+.v3 :is(.v3-dm-new, .v3-dm-moved, .v3-dm-deleted) > :first-child::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: var(--mark);
+  background: var(--accent);
+  pointer-events: none;
+}
+.v3 :where(.v3-dm-new, .v3-dm-moved, .v3-dm-deleted) > :where(:first-child) {
+  position: relative;
+}
+/* the frame of a cell to review or not saved, over a row's edge on the same cell */
+.v3 .v3-dm-review.v3-dm-review::before,
+.v3 .v3-dm-bad.v3-dm-bad::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: auto;
+  background: none;
+  box-shadow: inset 0 0 0 2px var(--warn);
+  pointer-events: none;
+}
+.v3 .v3-dm-bad.v3-dm-bad::before {
+  box-shadow: inset 0 0 0 2px var(--bad);
 }
 .v3 .v3-dm-deleted > * {
   background: var(--sunk) !important;
@@ -175,9 +212,15 @@
   border-color: var(--muted);
   color: var(--muted);
 }
+/* On a phone the row keeps room under the tag, so Restore's target stays inside its own cell: the next row's
+   sticky cell would cover what reached past it. */
+@media (max-width: 899px) {
+  .v3 .v3-dm-deleted .v3-dm-tag {
+    margin-bottom: var(--s4);
+  }
+}
 .v3 .v3-dm-restore {
   position: relative;
-  /* over the cells that follow, which are positioned too */
   z-index: 1;
   color: var(--link);
   text-decoration: underline;

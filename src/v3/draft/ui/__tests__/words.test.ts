@@ -47,6 +47,12 @@ describe('draft words (issue 542)', () => {
     expect(leaveCopy(1, 'MC2').body).toBe('1 change is not stored yet, and nobody else sees it.');
   });
 
+  it('never leaves a gap where a new activity has no title yet', () => {
+    expect(leaveCopy(2, ' ').title).toBe('Save changes to this activity?');
+    expect(foundCopy(2, at(26, 9, 41), '', NOW).what).toBe('2 changes to this activity from 9:41AM today were not saved.');
+    expect(discardedText(2, '')).toBe('Changes to this activity discarded');
+  });
+
   it('writes a time without the space', () => {
     expect(compactTime(Date.parse(at(26, 9, 41)))).toBe('9:41AM');
   });

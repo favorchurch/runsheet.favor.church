@@ -1,7 +1,7 @@
 'use client';
 
 import { CheckIcon, ExclamationTriangleIcon, SignalSlashIcon } from '@heroicons/react/24/outline';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button, Dot, Spinner } from '@/v3/ui';
 import { barText, type DraftBarState } from './words';
 
@@ -23,6 +23,8 @@ export interface SaveBarProps {
   onSave: () => void;
   onReview: () => void;
   savedMs?: number;
+  /** "Saved" has had its time. Drop `saved` from the state here, or a bar mounted again shows it again. */
+  onLeft?: () => void;
 }
 
 /**
@@ -30,12 +32,17 @@ export interface SaveBarProps {
  * host places at the end of the table, so no row can hide under it. The message is the live region, and it
  * changes only when the state or a count does, so typing in a changed cell says nothing.
  */
-export function SaveBar({ state, onCancel, onSave, onReview, savedMs = SAVED_BAR_MS }: SaveBarProps) {
+export function SaveBar({ state, onCancel, onSave, onReview, savedMs = SAVED_BAR_MS, onLeft }: SaveBarProps) {
   const saved = state?.kind === 'saved';
   const [left, setLeft] = useState(false);
+  const leftRef = useRef(onLeft);
+  leftRef.current = onLeft;
   useEffect(() => {
     if (!saved) return;
-    const timer = setTimeout(() => setLeft(true), savedMs);
+    const timer = setTimeout(() => {
+      setLeft(true);
+      leftRef.current?.();
+    }, savedMs);
     return () => {
       clearTimeout(timer);
       setLeft(false);

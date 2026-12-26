@@ -64,20 +64,20 @@ export function DraftConflictNote({
   onKeepMine: () => void;
   onUseTheirs: () => void;
 }) {
-  const first = name.trim().split(/\s+/)[0] || 'Their';
+  const first = name.trim().split(/\s+/)[0];
   return (
     <div className="v3-note v3-note-warn v3-conflict" role="alert">
       <ExclamationTriangleIcon aria-hidden="true" className="v3-ic" />
       <div>
         <p className="v3-conflict-t">
-          {name} saved {fieldLabel} while you were editing. Yours is not saved.
+          {name.trim() || 'Someone else'} saved {fieldLabel} while you were editing. Yours is not saved.
         </p>
         <p className="v3-small v3-conflict-v">
-          <span className="v3-muted">{first}’s:</span> {theirs} <span className="v3-muted">· Yours:</span> {mine}
+          <span className="v3-muted">{first ? `${first}’s:` : 'Theirs:'}</span> {theirs} <span className="v3-muted">· Yours:</span> {mine}
         </p>
         <div className="v3-btns">
           <Button onClick={onKeepMine}>Keep mine</Button>
-          <Button onClick={onUseTheirs}>Use {first}’s</Button>
+          <Button onClick={onUseTheirs}>{first ? `Use ${first}’s` : 'Use theirs'}</Button>
         </div>
       </div>
     </div>

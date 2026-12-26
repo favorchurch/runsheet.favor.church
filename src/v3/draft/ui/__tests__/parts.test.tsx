@@ -79,6 +79,13 @@ describe('editor parts (issue 542)', () => {
     expect(container.querySelector('.v3-dot')).not.toBeNull();
   });
 
+  it('reads as a sentence when the other person has no name', () => {
+    render(<DraftConflictNote fieldLabel="Duration" name=" " theirs="6 min" mine="4 min" onKeepMine={jest.fn()} onUseTheirs={jest.fn()} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Someone else saved Duration while you were editing.');
+    expect(screen.getByRole('alert')).toHaveTextContent('Theirs: 6 min');
+    expect(screen.getByRole('button', { name: 'Use theirs' })).toBeInTheDocument();
+  });
+
   it('shows both values of a field someone else saved, and takes a pick', () => {
     const onKeepMine = jest.fn();
     const onUseTheirs = jest.fn();

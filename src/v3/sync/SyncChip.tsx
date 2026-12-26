@@ -42,8 +42,10 @@ export function SyncChip({
   onRetry: () => void;
   draft?: DraftChipState;
 }) {
-  // Offline comes first: with or without a draft, that is why nothing can be saved.
-  if (draft && summary.kind !== 'offline') {
+  // These come before a draft: offline is why nothing can be saved, and a conflict or a send that can be
+  // retried must stay in reach.
+  const first = summary.kind === 'offline' || summary.kind === 'conflict' || (summary.kind === 'failed' && summary.retryable > 0);
+  if (draft && !first) {
     return (
       <span className={draft.kind === 'saving' ? 'v3-sync' : 'v3-sync v3-sync-warn'} role="status">
         <Dot />

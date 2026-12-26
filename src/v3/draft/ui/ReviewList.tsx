@@ -1,6 +1,6 @@
 'use client';
 
-import { useId } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { formatShift } from '@/lib/v3/plan/duration';
 import { displayValue } from '@/v3/offline/draft';
 import { formatClockTime } from '@/v3/offline/time';
@@ -21,11 +21,25 @@ export interface DeletedHereCard {
 
 export type ReviewCard = ConflictCard | DeletedHereCard;
 
+/** Picks by pickKey(card), not by card.id. */
 export type ReviewPicks = Readonly<Record<string, Choice>>;
+
+/**
+ * A pick answers what the card showed. A card keeps its id when the other person saves again, so the key
+ * takes in everything on it: a newer value asks for a new pick.
+ */
+export function pickKey(card: ReviewCard): string {
+  return JSON.stringify(card);
+}
+
+export function pickOf(card: ReviewCard, picks: ReviewPicks): Choice | undefined {
+  const key = pickKey(card);
+  return Object.hasOwn(picks, key) ? picks[key] : undefined;
+}
 
 /** Save stays off until this is true: nothing of anyone's is overwritten without a pick. */
 export function allPicked(cards: readonly ReviewCard[], picks: ReviewPicks): boolean {
-  return cards.length > 0 && cards.every((card) => Object.hasOwn(picks, card.id));
+  return cards.length > 0 && cards.every((card) => pickOf(card, picks) !== undefined);
 }
 
 const WORDS = new Intl.ListFormat('en-GB', { type: 'conjunction' });
@@ -150,10 +164,18 @@ export function ReviewList({
   picks: ReviewPicks;
   /** All the changes Save would send, for "Save 6 changes". */
   count: number;
-  onPick: (cardId: string, choice: Choice) => void;
+  /** `key` is pickKey(card): store the pick under it. */
+  onPick: (key: string, choice: Choice) => void;
+  /** Back, and also when the last card goes while the list is open, so it does not reopen by itself. */
   onBack: () => void;
   onSave: () => void;
 }) {
+  const back = useRef(onBack);
+  back.current = onBack;
+  const emptied = open && cards.length === 0;
+  useEffect(() => {
+    if (emptied) back.current();
+  }, [emptied]);
   return (
     <Dialog
       open={open && cards.length > 0}
@@ -163,14 +185,14 @@ export function ReviewList({
         <>
           <Button onClick={onBack}>Back</Button>
           <Button variant="primary" disabled={!allPicked(cards, picks)} onClick={onSave}>
-            Save {changes(count)}
+            {count > 0 ? `Save ${changes(count)}` : 'Done'}
           </Button>
         </>
       }
     >
       {cards.length > 0 ? <p>{lead(cards)}</p> : null}
       {cards.map((card) => (
-        <Card key={card.id} card={card} pick={Object.hasOwn(picks, card.id) ? picks[card.id] : undefined} onPick={(choice) => onPick(card.id, choice)} />
+        <Card key={card.id} card={card} pick={pickOf(card, picks)} onPick={(choice) => onPick(pickKey(card), choice)} />
       ))}
     </Dialog>
   );

@@ -28,13 +28,15 @@ export function LeaveDialog({
   onSave: () => void;
 }) {
   const keepRef = useRef<HTMLButtonElement>(null);
+  const saveRef = useRef<HTMLButtonElement>(null);
   const copy = leaveCopy(count, activity);
   return (
     <Dialog
       open={open}
       onClose={onKeep}
       title={copy.title}
-      initialFocusRef={keepRef}
+      // Opened while a save is on its way, only the busy Save can take focus.
+      initialFocusRef={saving ? saveRef : keepRef}
       canClose={!saving}
       footer={
         <>
@@ -44,7 +46,7 @@ export function LeaveDialog({
           <Button disabled={saving} onClick={onDiscard}>
             Discard
           </Button>
-          <Button variant="primary" busy={saving} busyLabel="Saving" onClick={onSave}>
+          <Button ref={saveRef} variant="primary" busy={saving} busyLabel="Saving" onClick={onSave}>
             Save
           </Button>
         </>
