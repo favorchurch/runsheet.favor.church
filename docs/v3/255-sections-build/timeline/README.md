@@ -19,3 +19,14 @@ Following main rather than the renders:
 - The green is main's (Rosemary).
 - Key role names carry initials.
 - The add button reads "Add activity" where R1 shows "Add row". T8 changes it.
+
+## Browser test note
+
+In both of Office's checks of `e6716dcc`, one WebKit page load hung in the same test, "at 1440 > S255-lighting
+does not scroll sideways": `page.goto` timed out after 240 s. It hangs in the long list in one browser and never
+alone: run by itself, that test passed at all four widths.
+
+The cause is NOT proven. `tests/sections-255-timeline/playwright.config.ts` now runs WebKit in two projects, so
+the end of the list gets a fresh browser: `webkit` (the 360, 390 and 820 groups, 45 tests) and `webkit-second`
+(the 1440 group, the tests without a width and the picture tests, 55 tests, of which the 37 picture tests are
+skipped in WebKit). The split avoids the hang. It does not solve it.

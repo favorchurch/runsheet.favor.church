@@ -5,7 +5,7 @@ import { devServerCommand } from '../../scripts/v3-visual/r7Server';
 
 /**
  * Runsheet 255: section headings in the Timeline and the Template over their fixtures (/dev/v3/S255-*), in
- * Chromium and WebKit.
+ * Chromium and WebKit. WebKit runs as two projects, `webkit` and `webkit-second`: all of WebKit needs both.
  *
  *   pnpm exec playwright test -c tests/sections-255-timeline/playwright.config.ts
  *
@@ -26,6 +26,12 @@ const PORT = choosePort();
 // Decided once and handed to the workers by env.
 process.env.SECTIONS_PORT = String(PORT);
 const ROOT = path.resolve(__dirname, '../..');
+/**
+ * The titles of WebKit's first part: the "at 360", "at 390" and "at 820" groups. The second part is every other
+ * test ("at 1440", the tests without a width and the picture tests). Both select by this one expression, so each
+ * test is in exactly one part.
+ */
+const WEBKIT_FIRST = / at (360|390|820) /;
 
 export default defineConfig({
   testDir: __dirname,
@@ -42,7 +48,11 @@ export default defineConfig({
   use: { baseURL: `http://127.0.0.1:${PORT}` },
   projects: [
     { name: 'chromium', use: { browserName: 'chromium' } },
-    { name: 'webkit', use: { browserName: 'webkit' } },
+    // A page load in WebKit hangs in the long list in one browser and never alone (seen at "at 1440 >
+    // S255-lighting does not scroll sideways"). A project of its own gets a fresh worker and browser. The cause is
+    // NOT proven: this split avoids the hang, it does not fix it.
+    { name: 'webkit', use: { browserName: 'webkit' }, grep: WEBKIT_FIRST },
+    { name: 'webkit-second', use: { browserName: 'webkit' }, grepInvert: WEBKIT_FIRST },
   ],
   webServer: {
     command: devServerCommand(PORT),
