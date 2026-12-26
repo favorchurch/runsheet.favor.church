@@ -924,9 +924,42 @@ test.describe('back up to the header with a cell open and words selected', () =>
     }
   }
 
+  /**
+   * prosemirror-view sets a 20 ms timer as an editor gets focus, and that timer puts the editor's own selection back.
+   * A selection made with keys before it has run can be overwritten (issue 552). This counts that timer: the 20 ms
+   * ones set while the focus event is at an editor.
+   */
+  async function watchFocusTimer(page: Page) {
+    await page.addInitScript(() => {
+      const timer = { set: 0, ran: 0 };
+      (window as unknown as { focusTimer: typeof timer }).focusTimer = timer;
+      const real = window.setTimeout.bind(window);
+      let focusing = false;
+      // The editor's own focus listener runs between these two.
+      document.addEventListener('focus', (event) => (focusing = Boolean((event.target as Element).classList?.contains('ProseMirror'))), true);
+      document.addEventListener('focusin', () => (focusing = false), true);
+      window.setTimeout = ((run: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) => {
+        if (!focusing || ms !== 20) return real(run, ms, ...args);
+        timer.set++;
+        return real(() => {
+          timer.ran++;
+          run(...args);
+        }, ms);
+      }) as unknown as typeof window.setTimeout;
+    });
+  }
+
+  /** The focus timer of the open editor was set, and has run. */
+  const focusTimerRan = (page: Page) =>
+    page.waitForFunction(() => {
+      const { set, ran } = (window as unknown as { focusTimer: { set: number; ran: number } }).focusTimer;
+      return set > 0 && ran === set;
+    });
+
   /** Opens the cell, types a word, selects the last two words and goes back up to the header. */
   async function selectAndGoUp(page: Page, size: Size, touch: boolean) {
     if (touch) await fakeKeyboard(page);
+    await watchFocusTimer(page);
     await open(page, OPEN, size);
     await page.locator(CELL).evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'center' }));
     await settle(page);
@@ -934,6 +967,7 @@ test.describe('back up to the header with a cell open and words selected', () =>
     else await page.locator(CELL).dblclick();
     const editor = page.locator(CELL + ' .ProseMirror');
     await expect(editor).toBeFocused({ timeout: 20_000 });
+    await focusTimerRan(page);
     if (touch) await keyboard(page, 336);
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End');
     await page.keyboard.type(' ' + WORD);
