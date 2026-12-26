@@ -182,8 +182,16 @@ test.describe('on a phone', () => {
     await expect(page.locator('.v3-cb')).toBeVisible();
     await box.fill('7');
     // Done stands over the tab bar: its press must not reach the tab under it.
+    await page.evaluate(() => {
+      const record = window as unknown as { linkPresses: number };
+      record.linkPresses = 0;
+      document.addEventListener('click', (event) => {
+        if ((event.target as Element).closest('a')) record.linkPresses += 1;
+      });
+    });
     await page.locator('.v3-cb-done').tap();
     await expect(page.locator('.v3-cb')).toHaveCount(0);
+    expect(await page.evaluate(() => (window as unknown as { linkPresses: number }).linkPresses)).toBe(0);
     await expect(tableBar(page).getByRole('status')).toHaveText('1 change not saved');
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await tableAsks(page, screens, () => page.goBack());
