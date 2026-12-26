@@ -166,6 +166,30 @@ test("another activity's Edit asks", async ({ page, screens }) => {
   });
 });
 
+test.describe('on a phone', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test('Done closes a typed cell with no question, and browser Back then asks', async ({ page, screens }) => {
+    await screens.open('/services');
+    // A step of the app to go Back over: the Table is a view of its own.
+    await view(page, 'Table').tap();
+    await expect(table(page)).toBeVisible();
+    const box = table(page).getByRole('textbox', { name: 'Duration, Welcome' });
+    const cell = box.locator('xpath=ancestor::td[1]');
+    await cell.tap();
+    await expect(cell).toHaveAttribute('data-selected', '');
+    await cell.tap();
+    await expect(page.locator('.v3-cb')).toBeVisible();
+    await box.fill('7');
+    // Done stands over the tab bar: its press must not reach the tab under it.
+    await page.locator('.v3-cb-done').tap();
+    await expect(page.locator('.v3-cb')).toHaveCount(0);
+    await expect(tableBar(page).getByRole('status')).toHaveText('1 change not saved');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await tableAsks(page, screens, () => page.goBack());
+  });
+});
+
 test('closing the tab warns only while something is unsaved', async ({ page, screens }) => {
   await screens.open('/services');
   const warns = () => page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));

@@ -85,6 +85,33 @@ describe('CellBar', () => {
   });
 });
 
+describe('a touch press on the bar', () => {
+  it('keeps its click off what is under the bar once Done takes it away, and lets the next press through', () => {
+    // As the leave guard listens: on the document, before the page.
+    const reached = jest.fn();
+    const under = document.body.appendChild(document.createElement('button'));
+    document.addEventListener('click', reached, true);
+    render(<CellBar column="Lighting" state="" activity="Fast Songs" bottom={0} onMove={() => undefined} />);
+    const done = within(bar()!).getByRole('button', { name: 'Hide keyboard' });
+
+    pointer(done, 'pointerup', 'touch');
+    expect(fireEvent.click(under)).toBe(false);
+    expect(reached).not.toHaveBeenCalled();
+    // Only that one click.
+    expect(fireEvent.click(under)).toBe(true);
+    expect(reached).toHaveBeenCalledTimes(1);
+
+    // WebKit sends no click for the press: the next press is its own.
+    pointer(done, 'pointerup', 'touch');
+    pointer(under, 'pointerdown', 'touch');
+    expect(fireEvent.click(under)).toBe(true);
+    expect(reached).toHaveBeenCalledTimes(2);
+
+    document.removeEventListener('click', reached, true);
+    under.remove();
+  });
+});
+
 describe('C9 the cell bar in the grid', () => {
   it('comes up on a touch keyboard with the cell, sits on the visual viewport and goes with Done', async () => {
     mockMedia({ touch: true });
