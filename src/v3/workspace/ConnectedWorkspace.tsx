@@ -18,6 +18,7 @@ import { connectServiceActions } from '@/v3/actions/connected';
 import type { EditorServices } from '@/v3/editor/types';
 import { useActivityEditing, type UseActivityEditingOptions } from '@/v3/editor/useActivityEditing';
 import { askToLeave } from '@/v3/draft/leave/guard';
+import { legacyChanges } from '@/v3/draft/legacy';
 import { prepareDraftInput } from '@/v3/draft/prepare';
 import type { DraftHost } from './cardsDraft/useCardsDraft';
 import { serviceWindow, type ServiceSchedule } from '@/v3/live-edit/lifecycle';
@@ -264,6 +265,7 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, globalTime, s
   const draftHost = useMemo<DraftHost>(
     () => ({
       identity: personId === undefined || campus === undefined ? null : { personId, campus },
+      legacy: legacyChanges(),
       send: apply.wrapDraft(async (input) => {
         const { saveDraft } = await import('@/server-actions/v3/plan/saveDraft');
         return saveDraft(prepareDraftInput({ columns }, input));
@@ -281,7 +283,8 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, globalTime, s
     activities: plan.activities,
     client: awarenessClient,
     onRemoteChange: reload,
-    editingItemId,
+    // A row that is only in a draft (a negative id) is nobody else's business.
+    editingItemId: editingItemId !== null && editingItemId > 0 ? editingItemId : null,
     loadedAt: plan.loadedAt,
     hold: reordering,
   });

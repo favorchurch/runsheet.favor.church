@@ -6,6 +6,7 @@ import type { PendingWork } from '@/v3/live-edit/finishMessage';
 import { createPortal } from 'react-dom';
 import { type PlanActionFailure, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
 import { BulkGrid } from '@/v3/bulk/BulkGrid';
+import { legacyChanges } from '@/v3/draft/legacy';
 import { useSaveCancel } from '@/v3/draft/switch';
 import { ActivityEditor } from '@/v3/editor/ActivityEditor';
 import type { EditorServices } from '@/v3/editor/types';
@@ -179,6 +180,11 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
   const channelId = plan.channelId;
   const browserOnline = useOnline();
   const online = props.offline === undefined ? browserOnline : !props.offline;
+  /**
+   * Runsheet 542: the draft holds what is not saved. The older offline changes, their sync and their strips give
+   * way to it; the draft takes over what they had kept.
+   */
+  const drafting = saveCancel && props.draft !== undefined && plan.canEdit;
 
   // ---- device store -------------------------------------------------------------------------
   const storeSource = props.store;
@@ -261,7 +267,7 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
   );
 
   useEffect(() => {
-    if (props.initialDraft !== undefined) return;
+    if (props.initialDraft !== undefined || drafting) return;
     let live = true;
     storePromise
       .then((store) => store.loadDraft(identityRef.current, channelId))
@@ -285,11 +291,15 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
     return () => {
       live = false;
     };
-  }, [storePromise, channelId, draftSync, replaceDraft, persist, props.initialDraft, copyRead]);
+  }, [storePromise, channelId, draftSync, replaceDraft, persist, props.initialDraft, copyRead, drafting]);
+
+  const { draft: host } = props;
+  const legacy = useMemo(() => legacyChanges(() => storePromise), [storePromise]);
+  const draftHost = useMemo(() => (drafting && host ? { ...host, legacy: host.legacy ?? legacy } : host), [drafting, host, legacy]);
 
   // Changes made offline go through reconciliation first; a pending review lets new edits go live.
   const holding = draft !== null && draft.status !== 'review';
-  const mode: 'live' | 'draft' = !online || holding || syncing ? 'draft' : 'live';
+  const mode: 'live' | 'draft' = !drafting && (!online || holding || syncing) ? 'draft' : 'live';
   const readOnly = draft?.status === 'access';
 
   const { slow: slowSaves, timedSave } = useSlowSaves(server.saveField);
@@ -562,6 +572,8 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
   const [restore, setRestore] = useState<{ key: string; edits: UnsavedEdit[] } | null>(null);
   const restorable = restore && restore.key === restoreKey ? restore.edits : null;
   useEffect(() => {
+    // Offered with the draft instead (runsheet 542).
+    if (drafting) return;
     const found = loadUnsaved(siteStorage(), restoreKey);
     const detailKey = detailColumnKey(plan.columns);
     // What the service already holds as typed was saved after all: nothing to offer.
@@ -643,15 +655,15 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
   const slow = stripHost?.matches('.v3-bk-strip') ? slowSaves + (slowSync ? pending : 0) : 0;
 
   let strip: ReactNode = null;
-  if (!online) {
+  // With a draft the bar and the draft dialog say all of this (issue 542, H5).
+  if (drafting) strip = null;
+  else if (!online) {
     strip = (
       <OfflineStrip
         confirmedAt={confirmedAt}
         extra={
           plan.canEdit && !readOnly
-            ? saveCancel && props.draft
-              ? 'Changes stay on this device until you save.'
-              : 'Edits stay on this device until you reconnect.'
+            ? 'Edits stay on this device until you reconnect.'
             : 'Team views still work.'
         }
       />
@@ -728,7 +740,7 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
             plan={shownPlan}
             snapshot={snapshot}
             sync={engine}
-            online={mode === 'live'}
+            online={drafting ? online : mode === 'live'}
             songs={songs[activity.id] ?? []}
             services={props.services}
             onSongPicked={onSongPicked}
@@ -751,7 +763,8 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
             songs={songs}
           />
         ),
-        actions: mode === 'draft' ? offlineActions : server.actions,
+        // Offline with a draft, what is stored at once says it needs a connection.
+        actions: mode === 'draft' || (drafting && !online) ? offlineActions : server.actions,
       }
     : plan.canEdit
       ? { sync: chip }
@@ -794,7 +807,7 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
         flash={props.flash}
         editing={props.editing}
         onEditingChange={props.onEditingChange}
-        draft={props.draft}
+        draft={draftHost}
         onDraftChange={props.onDraftChange}
         {...editingProps}
       />

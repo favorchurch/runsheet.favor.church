@@ -963,12 +963,15 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   };
   const editorIsSheet = () =>
     announcedId !== null && !(typeof window.matchMedia === 'function' && window.matchMedia(`(min-width: ${COLUMN_MIN_WIDTH}px)`).matches);
-  const tableUndo = useBulkUndo(history, bulk ? tools : null, historyShown, report, {
+  // Runsheet 542: in Cards a step is stored at once. Offline it would wait and then go without a press.
+  const stepsWait = draft.on && offline && !tableDraft;
+  const steps = useBulkUndo(history, bulk ? tools : null, historyShown, report, {
     page: !bulk,
     draft: tableDraft ? draft.steps : null,
     // Inside a draft editor the keys undo typing only (D2).
-    blocked: () => editorIsSheet() || Boolean(applyDay?.isOpen()) || (draft.on && Boolean(document.activeElement?.closest('.v3-ed'))),
+    blocked: () => stepsWait || editorIsSheet() || Boolean(applyDay?.isOpen()) || (draft.on && Boolean(document.activeElement?.closest('.v3-ed'))),
   });
+  const tableUndo = stepsWait ? { ...steps, canUndo: false, canRedo: false } : steps;
   const changeByItem = useMemo(() => {
     const map = new Map<number, WorkspaceChange>();
     for (const change of changes?.items ?? []) if (change.itemId !== undefined && !map.has(change.itemId)) map.set(change.itemId, change);

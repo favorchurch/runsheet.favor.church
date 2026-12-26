@@ -3,7 +3,7 @@
  * only. They have a database of their own: signing out, another person signing in and the service
  * worker all clear the offline database and leave this one, so a sign-out the app starts by itself
  * loses nothing. A draft goes away 14 days after its last change. Restricted preacher notes are
- * never written.
+ * never written. A draft a tab has taken names it as `holder`: no other tab writes over it.
  */
 import { isRestrictedPreacherNoteField, sanitizeSnapshotForStorage } from '@/lib/v3/store/redaction';
 import { offlineKey, openArea, type KeyValueArea } from '@/v3/offline/store';
@@ -29,10 +29,12 @@ export interface DraftRecord {
   /** When the last change was written. */
   updatedAt: string;
   draft: KeptDraft;
+  /** The tab that writes and sends this draft, where the browser can tell tabs apart. */
+  holder?: string;
 }
 
-/** `blocked`: the browser gives this page no storage. `failed`: a read or write did not work. */
-export type DeviceResult = { ok: true } | { ok: false; reason: 'blocked' | 'failed' };
+/** `blocked`: the browser gives this page no storage. `failed`: a read or write did not work. `taken`: another tab holds it. */
+export type DeviceResult = { ok: true } | { ok: false; reason: 'blocked' | 'failed' | 'taken' };
 
 type Area = KeyValueArea<'drafts'>;
 
@@ -65,8 +67,14 @@ export class DraftDevice {
     private readonly now: () => number = Date.now,
   ) {}
 
-  /** `changedAt`: when the person last changed it, when this write is not such a change. */
-  async save(identity: OfflineIdentity, draft: RunsheetDraft, view: DraftView, changedAt?: string): Promise<DeviceResult> {
+  /** Whether a tab other than `holder` holds the draft at `key`. */
+  private async heldElsewhere(key: string, holder: string): Promise<boolean> {
+    const record = await this.area!.get<DraftRecord>('drafts', key);
+    return record?.holder !== undefined && record.holder !== holder && !expired(record, this.now());
+  }
+
+  /** `changedAt`: when the person last changed it, when this write is not such a change. `holder`: the tab writing. */
+  async save(identity: OfflineIdentity, draft: RunsheetDraft, view: DraftView, changedAt?: string, holder?: string): Promise<DeviceResult> {
     if (!this.area) return { ok: false, reason: 'blocked' };
     const record: DraftRecord = {
       version: 1,
@@ -76,9 +84,12 @@ export class DraftDevice {
       view,
       updatedAt: changedAt ?? new Date(this.now()).toISOString(),
       draft: toKept(draft),
+      ...(holder === undefined ? {} : { holder }),
     };
     try {
-      await this.area.put('drafts', offlineKey(identity, draft.channelId), record);
+      const key = offlineKey(identity, draft.channelId);
+      if (holder !== undefined && (await this.heldElsewhere(key, holder))) return { ok: false, reason: 'taken' };
+      await this.area.put('drafts', key, record);
       return { ok: true };
     } catch {
       return { ok: false, reason: 'failed' };
@@ -96,10 +107,21 @@ export class DraftDevice {
     return null;
   }
 
-  async remove(identity: OfflineIdentity, channelId: number): Promise<DeviceResult> {
+  /** Makes `holder` the tab of this draft and reads it as it is now. Null when there is none. Rejects when the device fails. */
+  async take(identity: OfflineIdentity, channelId: number, holder: string): Promise<DraftRecord | null> {
+    const record = await this.load(identity, channelId);
+    if (!record) return null;
+    const taken: DraftRecord = { ...record, holder };
+    await this.area!.put('drafts', offlineKey(identity, channelId), taken);
+    return taken;
+  }
+
+  async remove(identity: OfflineIdentity, channelId: number, holder?: string): Promise<DeviceResult> {
     if (!this.area) return { ok: true };
     try {
-      await this.area.delete('drafts', offlineKey(identity, channelId));
+      const key = offlineKey(identity, channelId);
+      if (holder !== undefined && (await this.heldElsewhere(key, holder))) return { ok: false, reason: 'taken' };
+      await this.area.delete('drafts', key);
       return { ok: true };
     } catch {
       return { ok: false, reason: 'failed' };

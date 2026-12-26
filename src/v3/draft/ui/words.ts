@@ -117,4 +117,11 @@ export const EDITOR_WORDS = {
   offlineSub: 'Offline. Kept on this device.',
 } as const;
 
+/** What the first tab says once a second one has taken its draft. */
+export const MOVED_WORDS = {
+  title: 'Your unsaved changes moved to another tab',
+  body: 'Editing is off here until they are saved or discarded there.',
+  chip: 'Open in another tab',
+} as const;
+
 export const TABLE_FOOT_NOTE = 'Same plan as Cards. Nothing is stored until you save.';

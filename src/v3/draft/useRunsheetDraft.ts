@@ -2,12 +2,15 @@
 
 /**
  * The draft of the open runsheet (runsheet 542): changes join it, the device keeps a copy at every
- * change, and only `save` sends anything. With Save and Cancel off it never touches the device.
+ * change, and only `save` sends anything. With several tabs, one holds the draft. With Save and Cancel
+ * off it never touches the device.
  */
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import type { DraftConflict, SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import type { CachedServicePlan, OfflineIdentity } from '@/v3/offline/types';
-import { getDraftDevice, type DeviceResult, type DraftDevice, type DraftRecord, type DraftView } from './device/store';
+import { offlineKey } from '@/v3/offline/store';
+import { DRAFT_MAX_AGE_MS, getDraftDevice, type DeviceResult, type DraftDevice, type DraftRecord, type DraftView } from './device/store';
+import type { ReadLegacy } from './legacy';
 import {
   applyDraft,
   createDraft,
@@ -31,6 +34,7 @@ import {
   type RunsheetDraft,
 } from './model';
 import { useSaveCancel } from './switch';
+import { getDraftTabs, type DraftNotice, type DraftTabs } from './tabs';
 
 /** How the last Save ended, until the next change. */
 export type SaveOutcome =
@@ -46,8 +50,10 @@ export interface DraftSnapshot<P extends CachedServicePlan> {
   draft: RunsheetDraft;
   /** False until the device copy has been read: nothing can be changed before that. */
   ready: boolean;
-  /** A draft kept from an earlier visit, waiting for Continue or Discard. */
+  /** A draft kept from an earlier visit, or held by another tab, waiting for Continue or Discard. */
   found: { draft: RunsheetDraft; view: DraftView; updatedAt: string } | null;
+  /** Another tab has taken this draft: nothing is changed or sent here until it is saved or discarded there. */
+  moved: boolean;
   saving: boolean;
   outcome: SaveOutcome | null;
   /** The last device read or write that did not work. */
@@ -62,12 +68,25 @@ export interface DraftControllerOptions<P extends CachedServicePlan> {
   send: (input: SaveDraftInput) => Promise<SaveDraftResult>;
   /** Opens the device copy, or null to keep none. */
   device: (() => Promise<DraftDevice>) | null;
+  /** The other tabs, where the browser has a way to them. */
+  tabs?: DraftTabs | null;
+  /** What the version before Save and Cancel left on the device. */
+  legacy?: ReadLegacy;
 }
+
+/** A device record as a draft again: Undo history and server answers are not kept. */
+const revived = (record: DraftRecord): RunsheetDraft => ({ ...record.draft, past: [], future: [], reported: [] });
 
 export function createDraftController<P extends CachedServicePlan>(options: DraftControllerOptions<P>) {
   const { identity, send } = options;
   const channelId = options.plan.channelId;
   const open = identity ? options.device : null;
+  const tabs = open ? (options.tabs ?? null) : null;
+  /** Names this draft among the tabs. */
+  const key = identity ? offlineKey(identity, channelId) : '';
+  /** This tab wrote or took the kept draft. */
+  let held = false;
+  let taking = false;
   let view = options.view;
   let received: P = options.plan;
   /** A plan that arrived during a Save, taken once it has answered. */
@@ -83,6 +102,7 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
     draft: createDraft(options.plan),
     ready: !open,
     found: null,
+    moved: false,
     saving: false,
     outcome: null,
     deviceError: null,
@@ -94,26 +114,64 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
   };
 
   const deviceFailed = (result: DeviceResult) => {
-    const deviceError = result.ok ? null : result.reason;
+    // Held by another tab is not a fault of the device.
+    const deviceError = result.ok || result.reason === 'taken' ? null : result.reason;
     if (deviceError !== state.deviceError) set({ deviceError });
+  };
+
+  const openCopy = () => (device ??= open!());
+  const alone = <T>(name: string, work: () => Promise<T>) => (tabs ? tabs.alone(`${name}|${key}`, work) : work());
+
+  /** The draft is another tab's now. */
+  const give = () => {
+    held = false;
+    set({ moved: true, found: null, outcome: null, draft: createDraft(state.plan) });
+  };
+
+  /** Shows the draft another tab has written, instead of a second one here. */
+  const offer = async () => {
+    const record = await (await openCopy()).load(identity!, channelId);
+    const draft = record ? rebaseDraft(state.plan, revived(record)) : null;
+    if (!record || !draft || draftCount(draft) === 0) return set({ found: null });
+    set({ found: { draft, view: record.view, updatedAt: record.updatedAt }, draft: createDraft(state.plan) });
   };
 
   /** Writes run one after another, so an older draft never lands on a newer one. */
   const persist = (draft: RunsheetDraft) => {
-    if (!open || !identity) return;
+    if (!open || !identity || state.moved) return;
     const written = view;
     const at = changedAt;
     writes = writes.then(async () => {
       try {
-        const copy = await (device ??= open());
-        deviceFailed(draftCount(draft) === 0 ? await copy.remove(identity, channelId) : await copy.save(identity, draft, written, at));
+        const copy = await openCopy();
+        const empty = draftCount(draft) === 0;
+        const result = await alone('write', () => (empty ? copy.remove(identity, channelId, tabs?.id) : copy.save(identity, draft, written, at, tabs?.id)));
+        if (!result.ok && result.reason === 'taken') {
+          if (held) give();
+          else await offer();
+          return;
+        }
+        deviceFailed(result);
+        if (!result.ok) return;
+        held = !empty;
+        tabs?.post(key, empty ? 'removed' : 'written');
       } catch {
         deviceFailed({ ok: false, reason: 'failed' });
       }
     });
   };
 
-  const editable = () => state.ready && !state.found && !state.saving;
+  const hear = (what: DraftNotice) => {
+    if (what === 'removed') {
+      if (state.moved || state.found) set({ moved: false, found: null });
+    } else if (what === 'taken') {
+      if (held || state.found || draftCount(state.draft) > 0) give();
+    } else if (state.ready && !state.moved && !state.saving && draftCount(state.draft) === 0) {
+      void offer().catch(() => deviceFailed({ ok: false, reason: 'failed' }));
+    }
+  };
+
+  const editable = () => state.ready && !state.found && !state.moved && !state.saving;
 
   /** Takes a changed draft, and writes it. */
   const change = (draft: RunsheetDraft) => {
@@ -139,6 +197,57 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
     if (plan.loadedAt > state.plan.loadedAt) standOn(plan);
   };
 
+  /**
+   * Puts what the older version kept into the kept draft, once, and returns the draft to offer. The old copies
+   * go only after the device holds the new one.
+   */
+  const takeLegacy = async (copy: DraftDevice, record: DraftRecord | null): Promise<DraftRecord | null> => {
+    const old = options.legacy ? await options.legacy(identity!, channelId).catch(() => null) : null;
+    if (!old) return record;
+    const merged = rebaseDraft(state.plan, old.merge(state.plan, record ? revived(record) : createDraft(state.plan)));
+    const recorded = [record?.updatedAt, old.updatedAt].filter((at): at is string => Boolean(at)).sort().pop();
+    // Kept longer than a draft lives, or with no time of its own: its fourteen days start now.
+    const updatedAt = recorded && Date.now() - Date.parse(recorded) < DRAFT_MAX_AGE_MS ? recorded : new Date().toISOString();
+    const offered = record?.view ?? 'table';
+    if (draftCount(merged) > 0) {
+      const written = await copy.save(identity!, merged, offered, updatedAt);
+      deviceFailed(written);
+      if (written.ok) await old.clear().catch(() => undefined);
+    } else {
+      await old.clear().catch(() => undefined);
+    }
+    if (draftCount(merged) === 0) return record;
+    return { version: 1, personId: identity!.personId, campus: identity!.campus, channelId, view: offered, updatedAt, draft: merged };
+  };
+
+  /** Continue, or what follows a Discard, on the draft as it is now. */
+  const resume = (kept: RunsheetDraft, keptView: DraftView) => {
+    view = keptView;
+    const draft = rebaseDraft(state.plan, kept);
+    set({ found: null, moved: false, draft });
+    persist(draft);
+  };
+
+  /**
+   * Takes the found draft from whichever tab holds it, once that tab is not sending it, and runs `then` on it
+   * as the device has it. Gone from the device: it was saved or discarded there.
+   */
+  const takeFound = (then: (record: DraftRecord | null) => void): Promise<void> => {
+    taking = true;
+    return alone('send', async () => {
+      const copy = await openCopy();
+      const record = await alone('write', () => copy.take(identity!, channelId, tabs!.id));
+      if (!record) return set({ found: null });
+      held = true;
+      tabs!.post(key, 'taken');
+      then(record);
+    })
+      .catch(() => then(null))
+      .finally(() => {
+        taking = false;
+      });
+  };
+
   return {
     subscribe(listener: () => void) {
       listeners.add(listener);
@@ -148,16 +257,18 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
     /** Settles once every write asked for so far has been tried. */
     written: () => writes,
 
+    /** Hears the other tabs. Returns the way to stop. */
+    listen: (): (() => void) => (tabs ? tabs.listen(key, hear) : () => undefined),
+
     /** Reads the device copy, once. */
     load(): Promise<void> {
       if (!open || !identity) return Promise.resolve();
       loading ??= (async () => {
         try {
-          const copy = await (device ??= open());
-          const record: DraftRecord | null = await copy.load(identity, channelId);
+          const copy = await openCopy();
+          const record = await takeLegacy(copy, await copy.load(identity, channelId));
           if (record) {
-            const kept: RunsheetDraft = { ...record.draft, past: [], future: [], reported: [] };
-            const draft = rebaseDraft(state.plan, kept);
+            const draft = rebaseDraft(state.plan, revived(record));
             changedAt = record.updatedAt;
             if (draftCount(draft) > 0) return set({ ready: true, found: { draft, view: record.view, updatedAt: record.updatedAt } });
             deviceFailed(await copy.remove(identity, channelId));
@@ -228,47 +339,64 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
       const sending = markSent(before);
       set({ outcome: null, saving: true, draft: sending });
       persist(sending);
-      let result: SaveDraftResult | null = null;
-      try {
-        result = await send(input);
-      } catch {
-        set({ saving: false, outcome: { status: 'failed' } });
-      }
-      if (result?.status === 'failed') {
-        // Nothing was written.
-        const { draft } = takeAnswer(state.plan, before, result);
-        set({ saving: false, outcome: { status: 'failed', error: result.error }, draft });
-        persist(draft);
-      } else if (result) {
-        const answer = takeAnswer(state.plan, before, result);
-        const stored = result.items.filter((item) => item.state === 'stored').length;
-        const outcome: SaveOutcome =
-          result.status === 'partial' ? { status: 'partial', stored, notStored: result.items.length - stored } : { status: result.status };
-        // Draft row ids run on: the screen still knows the stored rows by the ids they had.
-        const left = { ...answer.draft, nextId: Math.min(answer.draft.nextId, before.nextId) };
-        const publish = () => set({ saving: false, outcome, plan: answer.plan, draft: left });
-        if (around) around(result, publish);
-        else publish();
-        persist(left);
-      }
-      const arrived = waiting;
-      waiting = null;
-      if (arrived) rebase(arrived);
-      return result;
+      const exchange = async (): Promise<SaveDraftResult | null> => {
+        if (tabs) {
+          // Sent only while this tab still holds it.
+          await writes;
+          if (state.moved || state.found) {
+            set({ saving: false });
+            return null;
+          }
+        }
+        let result: SaveDraftResult | null = null;
+        try {
+          result = await send(input);
+        } catch {
+          set({ saving: false, outcome: { status: 'failed' } });
+        }
+        if (state.moved) {
+          set({ saving: false });
+        } else if (result?.status === 'failed') {
+          // Nothing was written.
+          const { draft } = takeAnswer(state.plan, before, result);
+          set({ saving: false, outcome: { status: 'failed', error: result.error }, draft });
+          persist(draft);
+        } else if (result) {
+          const answer = takeAnswer(state.plan, before, result);
+          const stored = result.items.filter((item) => item.state === 'stored').length;
+          const outcome: SaveOutcome =
+            result.status === 'partial' ? { status: 'partial', stored, notStored: result.items.length - stored } : { status: result.status };
+          // Draft row ids run on: the screen still knows the stored rows by the ids they had.
+          const left = { ...answer.draft, nextId: Math.min(answer.draft.nextId, before.nextId) };
+          const publish = () => set({ saving: false, outcome, plan: answer.plan, draft: left });
+          if (around) around(result, publish);
+          else publish();
+          persist(left);
+        }
+        // Another tab waits to take the draft until the device has the answer.
+        if (tabs) await writes;
+        const arrived = waiting;
+        waiting = null;
+        if (arrived) rebase(arrived);
+        return result;
+      };
+      return tabs ? alone('send', exchange) : exchange();
     },
 
-    continueFound() {
+    /** A promise while the draft is taken from another tab; at once otherwise. */
+    continueFound(): Promise<void> | void {
       const { found } = state;
-      if (!found) return;
-      view = found.view;
-      const draft = rebaseDraft(state.plan, found.draft);
-      set({ found: null, draft });
-      persist(draft);
+      if (!found || taking) return;
+      if (!tabs) return resume(found.draft, found.view);
+      return takeFound((record) => (record ? resume(revived(record), record.view) : resume(found.draft, found.view)));
     },
-    discardFound() {
-      if (!state.found) return;
-      set({ found: null });
-      persist(state.draft);
+    discardFound(): Promise<void> | void {
+      if (!state.found || taking) return;
+      const drop = () => {
+        set({ found: null });
+        persist(state.draft);
+      };
+      return tabs ? takeFound(drop) : drop();
     },
   };
 }
@@ -282,12 +410,18 @@ export interface UseRunsheetDraftOptions<P extends CachedServicePlan> {
   send: (input: SaveDraftInput) => Promise<SaveDraftResult>;
   /** The device copy; this page's own when unset. */
   device?: DraftDevice;
+  /** The other tabs; the browser's when unset. */
+  tabs?: DraftTabs | null;
+  /** What the version before Save and Cancel left on the device. */
+  legacy?: ReadLegacy;
 }
 
-export function useRunsheetDraft<P extends CachedServicePlan>({ plan, identity, view, send, device }: UseRunsheetDraftOptions<P>) {
+export function useRunsheetDraft<P extends CachedServicePlan>({ plan, identity, view, send, device, tabs, legacy }: UseRunsheetDraftOptions<P>) {
   const on = useSaveCancel();
   const sendRef = useRef(send);
   sendRef.current = send;
+  const legacyRef = useRef(legacy);
+  legacyRef.current = legacy;
   const personId = identity?.personId;
   const campus = identity?.campus;
 
@@ -300,10 +434,13 @@ export function useRunsheetDraft<P extends CachedServicePlan>({ plan, identity, 
         view,
         send: (input) => sendRef.current(input),
         device: on ? () => (device ? Promise.resolve(device) : getDraftDevice()) : null,
+        tabs: on ? (tabs === undefined ? getDraftTabs() : tabs) : null,
+        legacy: async (who, channelId) => (legacyRef.current ? legacyRef.current(who, channelId) : null),
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [plan.channelId, personId, campus, on, device],
+    [plan.channelId, personId, campus, on, device, tabs],
   );
+  useEffect(() => controller.listen(), [controller]);
   useEffect(() => void controller.load(), [controller]);
   useEffect(() => controller.setPlan(plan), [controller, plan]);
   useEffect(() => controller.setView(view), [controller, view]);

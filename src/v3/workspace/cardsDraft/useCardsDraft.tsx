@@ -17,15 +17,18 @@ import type { TableDraft } from '@/v3/bulk/tableDraft';
 import type { DraftDevice, DraftView } from '@/v3/draft/device/store';
 import { getPending, holdScroll, keepEditing } from '@/v3/draft/leave/guard';
 import { useLeaveGuard } from '@/v3/draft/leave/useLeaveGuard';
+import type { ReadLegacy } from '@/v3/draft/legacy';
 import { conflictKey, draftCellMarks, draftConflicts, draftCount, draftErrors, draftPlan, type RunsheetDraft } from '@/v3/draft/model';
 import { reviewCards } from '@/v3/draft/review';
 import { useSaveCancel } from '@/v3/draft/switch';
+import type { DraftTabs } from '@/v3/draft/tabs';
 import { DiscardedToast } from '@/v3/draft/ui/DiscardedToast';
 import { DraftConflictNote, SaveFailedNote } from '@/v3/draft/ui/editorParts';
 import { FoundDialog } from '@/v3/draft/ui/FoundDialog';
 import { LeaveDialog } from '@/v3/draft/ui/LeaveDialog';
+import { MovedDialog } from '@/v3/draft/ui/MovedDialog';
 import { pickOf, ReviewList, type ReviewPicks } from '@/v3/draft/ui/ReviewList';
-import type { DraftBarState } from '@/v3/draft/ui/words';
+import { MOVED_WORDS, type DraftBarState } from '@/v3/draft/ui/words';
 import { useRunsheetDraft, type DraftController } from '@/v3/draft/useRunsheetDraft';
 import type { EditorDraft } from '@/v3/editor/draftContext';
 import { displayValue, fieldLabel } from '@/v3/offline/draft';
@@ -44,6 +47,10 @@ export interface DraftHost {
   /** The one Save. */
   send: (input: SaveDraftInput) => Promise<SaveDraftResult>;
   device?: DraftDevice;
+  /** The other tabs; the browser's when unset. */
+  tabs?: DraftTabs | null;
+  /** What the version before Save and Cancel left on the device, offered once with the draft. */
+  legacy?: ReadLegacy;
   /** Fixtures: how long the Table's bar says "Saved". */
   savedMs?: number;
   /** Fixtures: runs once when the draft is ready, to put a scene on screen. */
@@ -124,8 +131,11 @@ export function useCardsDraft(options: CardsDraftOptions) {
     view,
     send: (input) => host!.send(input),
     device: host?.device,
+    tabs: host?.tabs,
+    legacy: host?.legacy,
   });
   const { controller, draft, plan: base, found, saving, outcome, ready } = draftState;
+  const moved = on && draftState.moved;
   const count = on ? draftState.count : 0;
   const dirty = on && count > 0 && found === null;
   const conflicts = on ? draftState.conflicts : [];
@@ -138,6 +148,7 @@ export function useCardsDraft(options: CardsDraftOptions) {
   const made = useRef(new Map<number, number>());
   const resolve = (id: number) => made.current.get(id) ?? id;
 
+  const [movedNotice, setMovedNotice] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [picks, setPicks] = useState<ReviewPicks>({});
   const [discarded, setDiscarded] = useState<Discarded | null>(null);
@@ -353,6 +364,8 @@ export function useCardsDraft(options: CardsDraftOptions) {
       if (latest.current.view === 'table') latest.current.openCards();
       else runAfterCards();
     });
+    // The way out waits for the device: a sign out must not leave before the draft is gone from it.
+    return controller.written();
   };
   const afterCards = useRef<(() => void) | null>(null);
   function runAfterCards() {
@@ -383,6 +396,22 @@ export function useCardsDraft(options: CardsDraftOptions) {
   /** Runs `action` at once when nothing is unsaved, else asks first. */
   const ask = (action: () => void) => (on ? guard.ask(action) : action());
 
+  // Another tab took the draft: what edits it closes, and the person is told.
+  useEffect(() => {
+    setMovedNotice(moved);
+    if (!moved) return;
+    setEditingId(null);
+    const reorder = latest.current.reorder.current;
+    if (reorder?.active) reorder.finish(false, false);
+    setReviewOpen(false);
+    setDiscarded(null);
+  }, [moved, setEditingId]);
+  /** True when another tab holds the draft, which is then said again in place of the edit. */
+  const elsewhere = () => {
+    if (moved) setMovedNotice(true);
+    return moved;
+  };
+
   // The row under the editor was deleted by someone else while it had changes: Review asks.
   const goneUnderEditor = editingId !== null && conflicts.some((conflict) => conflict.kind === 'deleted' && conflict.itemId === editingId);
   useEffect(() => {
@@ -407,7 +436,7 @@ export function useCardsDraft(options: CardsDraftOptions) {
   }, [on]);
 
   const openEditor = (id: number) => {
-    if (id === editingRef.current) return;
+    if (elsewhere() || id === editingRef.current) return;
     ask(() => setEditingId(resolve(id)));
   };
 
@@ -464,7 +493,7 @@ export function useCardsDraft(options: CardsDraftOptions) {
     [on, view, rows, base, draft],
   );
 
-  const apply = (op: Parameters<DraftController<ServicePlan>['apply']>[0]) => controller.apply(op);
+  const apply = (op: Parameters<DraftController<ServicePlan>['apply']>[0]) => !elsewhere() && controller.apply(op);
 
   const table = (): TableDraft => {
     const { rowMarks, cellMarks } = draftState;
@@ -481,7 +510,7 @@ export function useCardsDraft(options: CardsDraftOptions) {
     return {
       rows: shownInTable,
       plannedEndMinutes: walkRows(live, base.serviceStartMinutes).plannedEndMinutes,
-      locked: saving || !ready || found !== null,
+      locked: saving || !ready || found !== null || moved,
       rowMarks,
       cellMarks,
       theirs: (itemId, field) => {
@@ -611,7 +640,13 @@ export function useCardsDraft(options: CardsDraftOptions) {
   else if (count > 0) chipDraft = view === 'cards' && count === 1 && newRows === 1 ? { kind: 'new' } : { kind: 'changed', count };
   let chip: ReactNode = null;
   // Offline, the workspace's own chip says why nothing is saved.
-  if (on && !offline && found === null) {
+  if (moved) {
+    chip = (
+      <button type="button" className="v3-sync v3-sync-btn v3-ws-sync-warn" onClick={() => setMovedNotice(true)} aria-haspopup="dialog">
+        {MOVED_WORDS.chip}
+      </button>
+    );
+  } else if (on && !offline && found === null) {
     if (chipDraft) chip = <SyncChip summary={{ kind: 'saved', at: null }} draft={chipDraft} onRetry={nothing} onReview={() => setReviewOpen(true)} />;
     else if (savedAt !== null) chip = <SyncChip summary={{ kind: 'saved', at: savedAt }} onRetry={nothing} />;
   }
@@ -632,14 +667,21 @@ export function useCardsDraft(options: CardsDraftOptions) {
 
   // A Table draft is about the runsheet, also when it changed one row only.
   const foundRow = found && found.view !== 'table' ? onlyRow(found.draft) : undefined;
+  /** Opens what the continued draft is about. */
+  const showContinued = (keptView: DraftView) => {
+    const state = controller.getSnapshot();
+    // Saved or discarded in the other tab meanwhile.
+    if (state.found || draftCount(state.draft) === 0) return;
+    if (keptView === 'table') return latest.current.openTable();
+    const only = onlyRow(state.draft);
+    if (only !== undefined) setEditingId(only);
+    else if (state.draft.edits.placed.some((place) => place.id > 0)) latest.current.reorder.current?.start();
+  };
   const continueFound = () => {
     if (!found) return;
-    controller.continueFound();
-    if (found.view === 'table') return latest.current.openTable();
-    const next = controller.getSnapshot().draft;
-    const only = onlyRow(next);
-    if (only !== undefined) setEditingId(only);
-    else if (next.edits.placed.some((place) => place.id > 0)) latest.current.reorder.current?.start();
+    const taking = controller.continueFound();
+    if (taking) void taking.then(() => showContinued(found.view));
+    else showContinued(found.view);
   };
 
   const elements: ReactNode = on ? (
@@ -651,10 +693,11 @@ export function useCardsDraft(options: CardsDraftOptions) {
           count={draftCount(found.draft)}
           savedAt={found.updatedAt}
           activity={foundRow === undefined ? undefined : foundRow < 0 ? (found.draft.edits.added[foundRow]?.[TITLE_FIELD_KEY] ?? '') : titleOf(foundRow)}
-          onDiscard={() => controller.discardFound()}
+          onDiscard={() => void controller.discardFound()}
           onContinue={continueFound}
         />
       ) : null}
+      <MovedDialog open={movedNotice && moved} onClose={() => setMovedNotice(false)} />
       <ReviewList
         open={reviewOpen}
         cards={cards}
@@ -694,6 +737,7 @@ export function useCardsDraft(options: CardsDraftOptions) {
      * above its place when it was asked for. Its draft id, or null when it was not added.
      */
     addRow(above: readonly number[], values: Record<string, string>): number | null {
+      if (elsewhere()) return null;
       const { draft: now } = controller.getSnapshot();
       const after = above.map(resolve).find((id) => (id < 0 ? Object.hasOwn(now.edits.added, id) : latest.current.rows.some((row) => row.id === id)));
       return controller.apply({ kind: 'add', after: after ?? null, values }) ? now.nextId : null;

@@ -1,5 +1,7 @@
+export * from './legacy';
 export * from './model';
 export * from './switch';
+export * from './tabs';
 export * from './useRunsheetDraft';
 export {
   DRAFT_DB_NAME,
