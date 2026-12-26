@@ -253,7 +253,7 @@ export function createApplyController({ channelId, client }: { channelId: number
       return result;
     };
 
-  /** Offline changes are confirmed by the batch that sends them on reconnect. */
+  /** The older offline batch, which no screen sends now, lists what it confirms. */
   const wrapServer = (server: OfflineServer): OfflineServer => ({
     ...server,
     saveField: wrapSave(server.saveField),

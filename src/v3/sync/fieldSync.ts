@@ -9,11 +9,11 @@ import type { RowSyncState } from '@/v3/ui';
  * value the client loaded as `baseValue`, one request per field at a time. A field reads as saved
  * only once the server confirmed the value now on screen: an edit made while a save is in flight is
  * sent again after it, a conflict waits for the person's decision, and a failure keeps the text and
- * waits for Retry (or the next keystroke). Nothing here touches React; see useFieldSync.
+ * waits for Retry (or the next write). Nothing here touches React; see useFieldSync.
  */
 
 export type FieldSaveState =
-  /** Waiting for the pause after typing. */
+  /** Waiting for its short pause before it is sent. */
   | 'pending'
   /** Sent, waiting for the server. */
   | 'saving'
@@ -369,7 +369,7 @@ export function createFieldSync(options: FieldSyncOptions): FieldSync {
     },
 
     dispose() {
-      // Leaving the service inside the typing pause (Home, Roster, Back) must not lose the edit:
+      // Leaving the service before a step of Undo has left (Home, Roster, Back) must not lose it:
       // what still waits is sent now, before the engine shuts down.
       for (const [key, entry] of [...entries]) if (entry.state === 'pending') void send(key);
       disposed = true;
