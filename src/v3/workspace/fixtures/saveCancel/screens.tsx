@@ -48,7 +48,7 @@ export function record(what: string) {
 }
 
 /** What a Save of the scene answers. */
-function answer(scene: CardsScene, input: SaveDraftInput): Promise<SaveDraftResult> {
+export function answer(scene: CardsScene, input: SaveDraftInput): Promise<SaveDraftResult> {
   const fields = input.fields.map((change) => ({ kind: 'field' as const, itemId: change.itemId, field: change.field }));
   const stored = (status: 'saved' | 'partial', notStored?: string): SaveDraftResult => ({
     status,
