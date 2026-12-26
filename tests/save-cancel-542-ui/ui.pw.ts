@@ -130,16 +130,14 @@ test.describe('the bar', () => {
     await expect.poll(async () => (await rest.boundingBox())!.width).toBeGreaterThan(20);
   });
 
-  for (const [width, height] of [
-    [390, '56px'],
-    [820, '56px'],
-    [1440, '48px'],
-  ] as const) {
-    test(`is at least ${height} high at ${width}`, async ({ page }) => {
+  for (const width of [390, 820, 1440] as const) {
+    test(`is 61 high at ${width}, in every tone`, async ({ page }) => {
       await open(page, 'S542-ui-bar', width);
-      const bar = page.getByTestId('bar-changed').locator('.v3-dbar');
-      await expect(bar).toHaveCSS('min-height', height);
-      await expect(bar).toHaveCSS('padding', '8px 12px');
+      const heights = await page
+        .locator('.v3-dbar:not([data-tone="none"])')
+        .evaluateAll((bars) => bars.map((bar) => bar.getBoundingClientRect().height));
+      expect(heights).toEqual(Array(14).fill(61));
+      await expect(page.getByTestId('bar-changed').locator('.v3-dbar')).toHaveCSS('padding', '8px 12px');
     });
   }
 
@@ -173,34 +171,38 @@ test.describe('the bar', () => {
     expect(Date.now() - from).toBeGreaterThanOrEqual(1500);
   });
 
+  /** Stand-ins for what the bar lifts: the text button, the eye button and a message. */
+  const LIFTED = ['tc-float', 'v3-ws-fab', 'v3-toast'];
   const addFloat = (page: Page) =>
-    page.evaluate(() => {
-      const float = document.createElement('div');
-      float.className = 'tc-float';
-      float.id = 'probe-float';
-      document.querySelector('.v3')!.appendChild(float);
-    });
+    page.evaluate((names) => {
+      for (const name of names) {
+        const probe = document.createElement('div');
+        probe.className = name;
+        probe.id = `probe-${name}`;
+        document.querySelector('.v3')!.appendChild(probe);
+      }
+    }, LIFTED);
 
   test('lifts nothing on a screen with no bar', async ({ page }) => {
     await open(page, 'S542-ui-chip', 390);
     await addFloat(page);
-    await expect(page.locator('#probe-float')).toHaveCSS('margin-bottom', '0px');
+    for (const name of LIFTED) await expect(page.locator(`#probe-${name}`)).toHaveCSS('margin-bottom', '0px');
   });
 
   test('lifts nothing for a mounted bar with nothing to save', async ({ page }) => {
     await open(page, 'S542-ui-bar', 390);
     await page.evaluate(() => document.querySelectorAll('[data-testid^="bar-"]:not([data-testid="bar-live"])').forEach((bar) => bar.remove()));
     await addFloat(page);
-    await expect(page.locator('#probe-float')).toHaveCSS('margin-bottom', '0px');
+    for (const name of LIFTED) await expect(page.locator(`#probe-${name}`)).toHaveCSS('margin-bottom', '0px');
   });
 
-  test('lifts the text and eye buttons by its height under 900 only', async ({ page }) => {
+  test('lifts the text and eye buttons and a message by its own height, under 900 only', async ({ page }) => {
     await open(page, 'S542-ui-bar', 390);
     await addFloat(page);
-    const float = page.locator('#probe-float');
-    await expect(float).toHaveCSS('margin-bottom', '56px');
+    const height = (await page.getByTestId('bar-changed').locator('.v3-dbar').boundingBox())!.height;
+    for (const name of LIFTED) await expect(page.locator(`#probe-${name}`)).toHaveCSS('margin-bottom', `${height}px`);
     await page.setViewportSize({ width: 1440, height: SIZES[1440] });
-    await expect(float).toHaveCSS('margin-bottom', '0px');
+    for (const name of LIFTED) await expect(page.locator(`#probe-${name}`)).toHaveCSS('margin-bottom', '0px');
   });
 });
 

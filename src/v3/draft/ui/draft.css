@@ -4,6 +4,11 @@
  */
 
 /* ---------- the bar ---------- */
+/* The bar's drawn height: its 44px buttons, 8px above and below, and the top rule (61px). The handoff's 56 and
+   48 cannot hold that, and the stamped pictures show 61. The bar and everything it lifts read this one value. */
+.v3 {
+  --v3-dbar-h: calc(var(--touch) + var(--s2) * 2 + var(--hair));
+}
 .v3 .v3-dbar {
   container: v3-dbar / inline-size;
   position: relative;
@@ -12,7 +17,7 @@
   display: flex;
   align-items: center;
   gap: var(--s2);
-  min-height: calc(var(--s7) + var(--s2));
+  min-height: var(--v3-dbar-h);
   padding: var(--s2) var(--s3);
   background: var(--surface);
   border-top: 1px solid var(--rule-2);
@@ -59,11 +64,6 @@
 .v3 .v3-dbar .v3-btn {
   flex: none;
 }
-@media (min-width: 900px) {
-  .v3 .v3-dbar:not([data-tone='none']) {
-    min-height: var(--s7);
-  }
-}
 /* A bar under 480 wide: the second half is not drawn, and is still read out. */
 @container v3-dbar (max-width: 479px) {
   .v3 .v3-dbar-rest {
@@ -96,7 +96,7 @@
 /* Under 900 the text and eye buttons, and any message, move up by the bar's height. */
 @media (max-width: 899px) {
   .v3:has(.v3-dbar:not([data-tone='none'])) :is(.v3-ws-fab, .tc-float, .v3-toast) {
-    margin-bottom: calc(var(--s7) + var(--s2));
+    margin-bottom: var(--v3-dbar-h);
   }
 }
 
