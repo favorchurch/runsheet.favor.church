@@ -65,7 +65,7 @@ function menu(name: string, action: string) {
   fireEvent.click(screen.getByRole('button', { name: action }));
 }
 /** With a draft, Delete asks nothing. */
-const deleteRow = (name: string) => menu(name, 'Delete activity…');
+const deleteRow = (name: string) => menu(name, 'Delete activity');
 
 const keys = (key: string, more: { shiftKey?: boolean } = {}) =>
   fireEvent.keyDown(document.querySelector('.v3-bk-grid [data-selected]') ?? document.body, { key, ctrlKey: true, ...more });
@@ -471,7 +471,7 @@ describe('Delete in the Table', () => {
       () => {
         act(() => titleCell('Just A Minute').focus());
         fireEvent.keyDown(titleCell('Just A Minute'), { key: 'F10', shiftKey: true });
-        fireEvent.click(screen.getByRole('button', { name: 'Delete activity…' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Delete activity' }));
       },
     ],
     [
@@ -509,7 +509,7 @@ describe('Delete in the Table', () => {
     expect(w.requests()).toBe(0);
   });
 
-  it('still asks with the switch off', () => {
+  it('still asks with the switch off, and its menu row keeps the dots', () => {
     const w = world();
     render(<Screen world={w} on={false} />);
     fireEvent.click(screen.getByRole('button', { name: 'Table' }));
@@ -716,6 +716,17 @@ describe('beside the draft', () => {
 });
 
 describe('the switch off', () => {
+  it('a press on a People cell with nobody to edit leaves the open cell open, as before', () => {
+    const w = world();
+    const at = w.plan.activities.findIndex((row) => row.id === ACT.mc2);
+    w.plan.activities[at] = { ...w.plan.activities[at], people: [] };
+    render(<Screen world={w} on={false} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+    openCell(minutes('All-In Huddle'));
+    fireEvent.click(rowNamed('MC2').querySelector<HTMLElement>('td.v3-bk-ppl')!);
+    expect(cellOf(minutes('All-In Huddle'))).toHaveAttribute('data-editing');
+  });
+
   it('has no bar, and typing saves as before', async () => {
     const w = world();
     render(<Screen world={w} on={false} />);

@@ -1669,6 +1669,7 @@ export function BulkGrid({ rows: stored, plan, snapshot: live, sync, onAddActivi
             closeMenu(true);
             runClip(action, menuAt);
           }}
+          deleteAsks={!draft}
           onRow={onRowAction}
           onClose={closeMenu}
         />
