@@ -473,11 +473,19 @@ export function useCardsDraft(options: CardsDraftOptions) {
     controller.apply({ kind: 'set', id: resolve(id), field: key, value }, { step });
   };
 
-  /** The songs of a row as the draft has them: the plan's, until this draft changed them. */
+  /** The song a row holds, by the name this visit knows it by. */
+  const named = (row: PlanActivity): readonly WorkspaceSong[] =>
+    row.songItemId === null ? [] : [known.get(row.songItemId) ?? { id: String(row.songItemId), title: LIBRARY_SONG }];
+  /** True when the row holds another song than the plan was read with, as after a Save: the list read then is out. */
+  const otherSong = (row: PlanActivity) => {
+    const read = plan.activities.find((one) => one.id === row.id);
+    return read !== undefined && read.songItemId !== row.songItemId;
+  };
+  /** The songs of a row as the draft has them: the plan's, until this draft or a Save of it changed them. */
   const songList = (row: PlanActivity): readonly WorkspaceSong[] => {
     const changed = row.id < 0 || draft.edits.cells[fieldKey(row.id, SONG_FIELD_KEY)] !== undefined;
-    if (!changed && songs?.[row.id]) return songs[row.id];
-    return row.songItemId === null ? [] : [known.get(row.songItemId) ?? { id: String(row.songItemId), title: LIBRARY_SONG }];
+    if (!changed && !otherSong(row) && songs?.[row.id]) return songs[row.id];
+    return named(row);
   };
   const show = (field: string, value: string) => (field === SONG_FIELD_KEY && known.get(Number(value))?.title) || displayValue(field, value);
 
@@ -774,7 +782,8 @@ export function useCardsDraft(options: CardsDraftOptions) {
     count,
     deleted: (id: number) => controller.getSnapshot().draft.edits.deleted[id] !== undefined,
     restore: (id: number) => controller.apply({ kind: 'restore', id }),
-    songsFor: (row: PlanActivity): readonly WorkspaceSong[] => (row.songItemId === null ? [] : [known.get(row.songItemId) ?? { id: String(row.songItemId), title: LIBRARY_SONG }]),
+    /** The songs a row of the list shows. */
+    songsFor: (row: PlanActivity): readonly WorkspaceSong[] => (row.id < 0 || otherSong(row) ? named(row) : (songs?.[row.id] ?? [])),
     /**
      * True when the editor may close on Back; else it asks first and `close` runs after the answer. This Back can
      * reach the editor's overlay before the leave guard hears it, so the guard must not find a question this step

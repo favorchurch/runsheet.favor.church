@@ -1824,7 +1824,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const renderRow = (activity: PlanActivity, index: number, past: boolean) => {
     // A new activity of the draft: its row opens the editor, and has nothing else to offer until it is saved.
     const isDraft = activity.id < 0;
-    const activitySongs = isDraft ? draft.songsFor(activity) : (songs?.[activity.id] ?? []);
+    const activitySongs = draft.songsFor(activity);
     // Editors see how far a section's rows are off its set time; viewers see the set time alone.
     const times = activity.section ? headingTimes(shownRows, index, plan.serviceStartMinutes + shift) : null;
     const heading = times
