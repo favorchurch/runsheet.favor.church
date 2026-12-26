@@ -74,23 +74,14 @@
     clip-path: inset(50%);
   }
 }
-/* The narrowest phones: the words, Cancel and Try again still fit on one line. */
-@container v3-dbar (max-width: 379px) {
-  .v3 .v3-dbar {
-    gap: var(--s1);
-    padding-inline: var(--s2);
-  }
+/* Screens under 390: the words, Cancel and Try again still fit on one line, as does "Saving 128 changes" beside
+   its busy button. The width asked about is the bar's content box, 24 narrower than the screen. */
+@container v3-dbar (max-width: 365px) {
   .v3 .v3-dbar .v3-btn {
     padding: 0 var(--s2);
   }
-}
-/* "Saving 128 changes" beside a busy button needs the same room on any phone. */
-@container v3-dbar (max-width: 419px) {
   .v3 .v3-dbar[data-tone='saving'] :is(.v3-dbar-msg, .v3-btn) {
     gap: var(--s1);
-  }
-  .v3 .v3-dbar[data-tone='saving'] .v3-btn {
-    padding: 0 var(--s2);
   }
 }
 /* Under 900 the text and eye buttons, and any message, move up by the bar's height. */
@@ -114,6 +105,11 @@
 /* Key roles beside a draft: that they are stored at once stands out, as stamped. */
 .v3 .v3-kr-foot b {
   color: var(--ink);
+}
+
+/* The pinned column is drawn again after its rows change: BulkGrid sets this for one layout. */
+.v3 .v3-bk-grid[data-redraw] tbody .v3-bk-sticky {
+  position: static;
 }
 
 /* ---------- cells ---------- */
@@ -265,6 +261,19 @@
 .v3 .v3-dr-head {
   padding: var(--s2) var(--s4);
   border-bottom: 1px solid var(--rule);
+}
+/* A cell with two values stands on the dialog's own ground, as stamped. The other cards keep the card. */
+.v3 .v3-dr-card.v3-dr-plain {
+  border: 0;
+  background: none;
+}
+.v3 .v3-dr-plain .v3-dr-head {
+  padding: 0 0 var(--s2);
+  border: 0;
+}
+/* The words of the Leave and Found dialogs, spaced as stamped. */
+.v3 .v3-dr-p {
+  margin: 0 0 var(--s2);
 }
 .v3 .v3-dt-undo {
   padding: 0 var(--s2);

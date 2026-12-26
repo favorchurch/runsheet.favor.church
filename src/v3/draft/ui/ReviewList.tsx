@@ -5,7 +5,7 @@ import { formatShift } from '@/lib/v3/plan/duration';
 import { displayValue } from '@/v3/offline/draft';
 import { formatClockTime } from '@/v3/offline/time';
 import type { ConflictBy, ConflictCard, ConflictChoice as Choice } from '@/v3/offline/types';
-import { Button, ConflictChoice, Dialog } from '@/v3/ui';
+import { Button, ConflictChoice, cx, Dialog } from '@/v3/ui';
 import { changes } from './words';
 
 /** This person deleted a row that someone else has since changed and saved. */
@@ -117,7 +117,7 @@ function Card({ card, pick, onPick }: { card: ReviewCard; pick: Choice | undefin
   const headId = useId();
   const { field, why, options } = content(card);
   return (
-    <div className="v3-dr-card" role="radiogroup" aria-labelledby={headId}>
+    <div className={cx('v3-dr-card', card.kind === 'field' && 'v3-dr-plain')} role="radiogroup" aria-labelledby={headId}>
       <div className="v3-dr-head">
         <p id={headId}>
           <b>{card.title}</b>

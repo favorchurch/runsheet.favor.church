@@ -1528,6 +1528,23 @@ export function BulkGrid({ rows: stored, plan, snapshot: live, sync, onAddActivi
     return row?.moved ? ROW_MARK_CLASS.moved : undefined;
   };
 
+  // Chromium can leave a row line of the pinned Activity column unpainted after a draft reorders rows or takes their
+  // marks off (runsheet 542). Once the change is painted, the column is unpinned for one layout and draws again.
+  const drawn = draft ? rows.map((activity) => activity.id + ':' + (draftRowClass(activity) ?? '')).join() : '';
+  useEffect(() => {
+    if (!drawn) return;
+    let frame = window.requestAnimationFrame?.(() => {
+      frame = window.requestAnimationFrame(() => {
+        const grid = tableRef.current;
+        if (!grid) return;
+        grid.setAttribute('data-redraw', '');
+        void grid.offsetHeight;
+        grid.removeAttribute('data-redraw');
+      });
+    });
+    return () => window.cancelAnimationFrame?.(frame);
+  }, [drawn]);
+
   const foot = (
     <div className="v3-bk-foot">
       {onAddActivity ? (
