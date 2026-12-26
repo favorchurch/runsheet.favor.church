@@ -18,6 +18,8 @@ const answer = (page: Page, name: 'Keep editing' | 'Discard' | 'Save') => questi
 const scrollY = (page: Page) => page.evaluate(() => Math.round(window.scrollY));
 const done = (page: Page) => page.evaluate(() => window.sessionStorage.getItem('s542-leave-log'));
 const historyLength = (page: Page) => page.evaluate(() => window.history.length);
+/** The entry on screen, as the guard numbers them. */
+const entry = (page: Page) => page.evaluate(() => (window.history.state as { __v3Step?: number } | null)?.__v3Step);
 const heading = (page: Page, name: string) => page.getByRole('heading', { level: 1, name });
 
 let errors: string[] = [];
@@ -91,13 +93,17 @@ test('browser Back asks, three times over, and leaves everything where it was', 
   await page.evaluate(() => window.scrollTo(0, 500));
   await expect.poll(() => scrollY(page)).toBe(500);
   const length = await historyLength(page);
+  const here = await entry(page);
+  // The guard undoes the step after the question shows: the next Back waits for that.
+  const undone = () => expect.poll(() => entry(page)).toBe(here);
 
   await page.goBack();
   await expect(question(page)).toBeVisible();
-  await expect.poll(() => path(page)).toBe(HERE);
+  await undone();
   // Back with the question open answers Keep editing, and the next one asks again.
   await page.goBack();
   await expect(question(page)).toHaveCount(0);
+  await undone();
   await page.goBack();
   await expect(question(page)).toBeVisible();
   await answer(page, 'Keep editing');

@@ -9,7 +9,8 @@ import { useLeaveGuard } from '@/v3/draft/leave';
 import { AppShell } from '../AppShell';
 
 jest.mock('@/connect-ai/connect-ai.js', () => ({}));
-jest.mock('next/navigation', () => ({ ...jest.requireActual('next/navigation'), usePathname: () => '/services/1' }));
+let mockPath = '/services/1';
+jest.mock('next/navigation', () => ({ ...jest.requireActual('next/navigation'), usePathname: () => mockPath }));
 
 const USER = { name: 'Bea Villanueva', initials: 'BV', campus: 'Manila', email: 'bea@example.test' };
 const push = jest.fn();
@@ -37,7 +38,22 @@ const show = (dirty: boolean) =>
     </AppRouterContext.Provider>,
   );
 
-beforeEach(() => push.mockClear());
+beforeEach(() => {
+  push.mockClear();
+  mockPath = '/services/1';
+  window.scrollTo = jest.fn();
+});
+
+describe('the Runsheet link of the page on screen (issue 542)', () => {
+  it('only scrolls to the top, so it is not asked about even when the address has a query', () => {
+    mockPath = '/runsheet';
+    window.history.replaceState({}, '', '/runsheet?service=2');
+    show(true);
+    for (const link of screen.getAllByRole('link', { name: 'Runsheet' })) fireEvent.click(link);
+    expect(screen.queryByText('Asked')).toBeNull();
+    expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
+  });
+});
 
 describe('the router under the shell (issue 542)', () => {
   it('asks before a page loses unsaved changes', () => {

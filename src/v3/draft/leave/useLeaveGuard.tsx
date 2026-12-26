@@ -32,6 +32,10 @@ export interface LeaveGuard {
   dialog: ReactNode;
 }
 
+/**
+ * Call it where the unsaved changes live, above anything a change of view unmounts: a screen that is gone
+ * cannot be asked for.
+ */
 export function useLeaveGuard(options: LeaveGuardOptions): LeaveGuard {
   const latest = useRef(options);
   latest.current = options;
@@ -52,9 +56,9 @@ export function useLeaveGuard(options: LeaveGuardOptions): LeaveGuard {
   const pending = useSyncExternalStore(subscribe, getPending, () => null);
   let dialog: ReactNode = null;
   if (pending?.screen === screen) {
-    const { id, saving } = pending;
+    const { id, running } = pending;
     const question: LeaveQuestion = {
-      saving,
+      saving: running !== null,
       keepEditing,
       discard: () => void discardAndLeave(id),
       save: () => void saveAndLeave(id),

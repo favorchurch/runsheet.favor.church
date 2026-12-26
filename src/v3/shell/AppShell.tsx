@@ -88,6 +88,7 @@ function stayOnCurrentPage(event: MouseEvent<HTMLAnchorElement>) {
 }
 
 function NavLinks({ current, rosterCount, runsheet }: { current: ActiveNavigation | null; rosterCount: number; runsheet: RunsheetNav | null }) {
+  const pathname = usePathname();
   return (
     <>
       {DESTINATIONS.map(({ id, label, href, Icon }) => (
@@ -112,6 +113,8 @@ function NavLinks({ current, rosterCount, runsheet }: { current: ActiveNavigatio
           href={runsheet.href}
           prefetch={false}
           onClick={stayOnCurrentPage}
+          // Nothing is left behind by it, so unsaved changes are not asked about (issue 542).
+          data-keeps-page={runsheet.href === pathname ? '' : undefined}
           className={cx('v3-tab', runsheet.live && 'v3-tab-live')}
           title={runsheet.live ? LIVE_NAME : 'Runsheet'}
           aria-label={runsheet.live ? LIVE_NAME : undefined}

@@ -23,7 +23,8 @@ export interface Pending {
   id: number;
   screen: LeaveScreen;
   action: () => void;
-  saving: boolean;
+  /** The answer being carried out. */
+  running: 'save' | 'discard' | null;
 }
 
 const screens: LeaveScreen[] = [];
@@ -35,8 +36,9 @@ let seq = 0;
 let position = 0;
 let address = '';
 let lastY = 0;
-/** Set while a Back or Forward that would leave is being undone. */
+/** Set while a Back or Forward that would leave is being undone, with what to do once it is. */
 let returning = false;
+let afterReturn: (() => void) | null = null;
 
 /** The screen to ask: the one opened last that has unsaved changes. */
 function dirtyScreen(): LeaveScreen | undefined {
@@ -86,25 +88,35 @@ export function askToLeave(action: () => void): void {
     return;
   }
   // Asked again while the question is open: the latest destination wins.
-  setPending(pending?.screen === screen ? { ...pending, action } : { id: (seq += 1), screen, action, saving: false });
+  setPending(pending?.screen === screen ? { ...pending, action } : { id: (seq += 1), screen, action, running: null });
 }
 
-/** Closes the question and leaves the person where they were: handing focus back can scroll to the field. */
+/**
+ * Puts the scroll position back after the next frame. It is read now: what moves the page next (focus handed
+ * back to a field, the browser's own restore) is heard by the scroll listener too.
+ */
+function restoreScroll() {
+  const y = lastY;
+  window.requestAnimationFrame(() => window.scrollTo(0, y));
+}
+
+/** Closes the question and leaves the person where they were. */
 function stay() {
+  restoreScroll();
   setPending(null);
-  window.requestAnimationFrame(() => window.scrollTo(0, lastY));
 }
 
 export function keepEditing(): void {
-  if (pending) stay();
+  // A discard on its way cannot be taken back, so there is nothing left to keep editing.
+  if (pending && pending.running !== 'discard') stay();
 }
 
-async function answer(id: number, settle: (screen: LeaveScreen) => Promise<boolean>): Promise<void> {
+async function answer(id: number, running: 'save' | 'discard', settle: (screen: LeaveScreen) => Promise<boolean>): Promise<void> {
   const asked = pending;
-  if (asked?.id !== id || asked.saving) return;
-  setPending({ ...asked, saving: true });
+  if (asked?.id !== id || asked.running) return;
+  setPending({ ...asked, running });
   const done = await settle(asked.screen).catch(() => false);
-  // Keep editing, or the screen going away, while it ran: nothing more happens.
+  // Keep editing while it ran: nothing more happens.
   if (pending?.id !== id) return;
   if (!done) {
     stay();
@@ -118,11 +130,11 @@ async function answer(id: number, settle: (screen: LeaveScreen) => Promise<boole
 
 export function saveAndLeave(id: number): Promise<void> {
   // Async, so a save that throws at once is a failed save too.
-  return answer(id, async (screen) => screen.save());
+  return answer(id, 'save', async (screen) => screen.save());
 }
 
 export function discardAndLeave(id: number): Promise<void> {
-  return answer(id, async (screen) => {
+  return answer(id, 'discard', async (screen) => {
     await screen.discard();
     return true;
   });
@@ -145,7 +157,8 @@ export function register(screen: LeaveScreen): () => void {
   screenChanged();
   return () => {
     screens.splice(screens.indexOf(screen), 1);
-    if (pending?.screen === screen) setPending(null);
+    // A screen that closes itself by saving or discarding (an editor) has still been answered.
+    if (pending?.screen === screen && !pending.running) setPending(null);
     screenChanged();
   };
 }
@@ -155,11 +168,19 @@ export function leaveOverlays(): void {
   if (openOverlayCount() > 0) leavingWithOverlay();
 }
 
+/** Goes on once a step being undone has landed, so the next one is counted from the right entry. */
+function whenBack(action: () => void) {
+  if (returning) afterReturn = action;
+  else action();
+}
+
 function onClick(event: MouseEvent) {
   if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   const target = event.target instanceof Element ? event.target : null;
   const anchor = target?.closest<HTMLAnchorElement>('a[href]');
   if (!anchor || anchor.hasAttribute('download') || (anchor.target && anchor.target !== '_self')) return;
+  // A link to the page on screen that only scrolls it (the shell's Runsheet tab).
+  if (anchor.hasAttribute('data-keeps-page')) return;
   // A link in text being typed does not navigate.
   if (anchor.closest('[contenteditable]:not([contenteditable="false"])')) return;
   if (!/^https?:$/.test(anchor.protocol) || !wouldLose(anchor.href)) return;
@@ -197,9 +218,15 @@ function onPop(event: PopStateEvent) {
       return;
     }
     returning = false;
+    const next = afterReturn;
+    afterReturn = null;
+    if (next) {
+      next();
+      return;
+    }
     // The browser may put a scroll position back after this event.
     window.scrollTo(0, lastY);
-    window.requestAnimationFrame(() => window.scrollTo(0, lastY));
+    restoreScroll();
     return;
   }
   const leaves = placeOf(window.location.href) !== placeOf(address);
@@ -213,9 +240,10 @@ function onPop(event: PopStateEvent) {
   event.stopImmediatePropagation();
   const to = step ?? position - 1;
   returning = true;
+  afterReturn = null;
   window.history.go(position - to);
   if (dismisses) keepEditing();
-  else askToLeave(() => window.history.go(to - position));
+  else askToLeave(() => whenBack(() => window.history.go(to - position)));
 }
 
 /** Numbers every history entry this app writes, without adding any. */

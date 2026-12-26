@@ -66,6 +66,7 @@ function Screen({ startDirty = true }: { startDirty?: boolean }) {
       <a href="/file.pdf" download onClick={follow}>Download</a>
       <a href="#main" onClick={follow}>Skip</a>
       <a href="mailto:a@example.org" onClick={follow}>Mail</a>
+      <a href="/services/1?back=k" onClick={follow}>Own column</a>
       <div contentEditable suppressContentEditableWarning>
         <a href="/roster" onClick={follow}>In text</a>
       </div>
@@ -249,12 +250,12 @@ describe('Back and Forward', () => {
   it('undoes a Back before anything else hears it, three times over', async () => {
     show();
     const length = window.history.length;
-    for (let press = 0; press < 3; press += 1) {
+    // Back asks, Back again answers Keep editing, Back asks again.
+    for (const asked of [true, false, true]) {
       await go(-1);
       expect(address()).toBe('/services/1');
+      expect(question() !== null).toBe(asked);
     }
-    // Back asks, Back again answers Keep editing, Back asks again.
-    expect(question()).not.toBeNull();
     await answer('Keep editing');
     expect(question()).toBeNull();
     expect(early).not.toHaveBeenCalled();
@@ -304,6 +305,28 @@ describe('Back and Forward', () => {
     expect(question()).not.toBeNull();
   });
 
+  it('closes the question, not the sheet under it, at a Back', async () => {
+    show();
+    press('Sheet');
+    await tick();
+    link('Roster');
+    await go(-1);
+    expect(question()).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'A sheet' })).toBeInTheDocument();
+    expect(address()).toBe('/services/1');
+  });
+
+  it('counts compare marks as the same place, for a step and for a link', async () => {
+    show();
+    link('Own column');
+    expect(question()).toBeNull();
+    window.history.pushState({}, '', '/services/1?compare=k');
+    await go(-1);
+    expect(question()).toBeNull();
+    expect(early).toHaveBeenCalledTimes(1);
+    expect(address()).toBe('/services/1');
+  });
+
   it('gives the question itself no history entry, so Forward steps survive it', async () => {
     show();
     const length = window.history.length;
@@ -320,18 +343,117 @@ describe('Back and Forward', () => {
     const first = (window.history.state as Record<string, number>)[STEP_KEY];
     window.history.pushState({ other: true }, '', '/services/2');
     expect(window.history.state).toEqual({ other: true, [STEP_KEY]: first + 1 });
+    window.history.pushState(null, '', '/services/3');
+    expect(window.history.state).toBeNull();
+    window.history.replaceState(null, '', '/services/4');
+    expect(window.history.state).toBeNull();
   });
 });
 
 describe('staying, and more than one screen', () => {
-  it('puts the scroll place back after Keep editing', async () => {
-    Object.defineProperty(window, 'scrollY', { configurable: true, value: 300 });
-    window.dispatchEvent(new Event('scroll'));
+  it('puts the scroll place back after Keep editing, though handing focus back moved it', async () => {
+    const scrollTo = (y: number) => {
+      Object.defineProperty(window, 'scrollY', { configurable: true, value: y });
+      window.dispatchEvent(new Event('scroll'));
+    };
+    show();
+    scrollTo(300);
+    link('Roster');
+    press('Keep editing');
+    // What focus() on a field off screen does, before the next frame.
+    scrollTo(40);
+    await tick();
+    expect(window.scrollTo).toHaveBeenLastCalledWith(0, 300);
+    scrollTo(0);
+  });
+
+  it('counts Keep editing during a save as staying', async () => {
+    let finish: (ok: boolean) => void = () => {};
+    saved.mockReturnValue(new Promise((resolve) => (finish = resolve)));
     show();
     link('Roster');
+    await answer('Save');
+    press('Saving');
+    expect(saved).toHaveBeenCalledTimes(1);
     await answer('Keep editing');
-    expect(window.scrollTo).toHaveBeenLastCalledWith(0, 300);
-    Object.defineProperty(window, 'scrollY', { configurable: true, value: 0 });
+    await act(async () => finish(true));
+    await tick();
+    expect(followed).not.toHaveBeenCalled();
+    expect(question()).toBeNull();
+  });
+
+  it.each(['Discard', 'Save'])('still goes when %s closes the guarded screen', async (name) => {
+    function Editor({ close }: { close: () => void }) {
+      const guard = useLeaveGuard({
+        dirty: true,
+        save: async () => {
+          close();
+          return true;
+        },
+        discard: close,
+        dialog: (asked) => (
+          <>
+            <button type="button" onClick={asked.discard}>Discard</button>
+            <button type="button" onClick={asked.save}>Save</button>
+          </>
+        ),
+      });
+      return <>{guard.dialog}</>;
+    }
+    function Host() {
+      const [open, setOpen] = useState(true);
+      return open ? <Editor close={() => setOpen(false)} /> : null;
+    }
+    render(<Host />);
+    act(() => askToLeave(ran));
+    await answer(name);
+    expect(ran).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not offer to keep editing once a discard is on its way', async () => {
+    let finish: () => void = () => {};
+    discarded.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));
+    function Slow() {
+      const guard = useLeaveGuard({
+        dirty: true,
+        save: async () => true,
+        discard: () => discarded(),
+        dialog: (asked) => (
+          <>
+            <button type="button" onClick={asked.discard}>Discard</button>
+            <button type="button" onClick={asked.keepEditing}>Keep editing</button>
+          </>
+        ),
+      });
+      return <>{guard.dialog}</>;
+    }
+    render(<Slow />);
+    act(() => askToLeave(ran));
+    await answer('Discard');
+    await answer('Keep editing');
+    expect(getPending()).not.toBeNull();
+    await act(async () => finish());
+    expect(ran).toHaveBeenCalledTimes(1);
+  });
+
+  it('goes where Back led even when Discard is pressed before the step is undone', async () => {
+    show();
+    const go = window.history.go.bind(window.history);
+    // Holds the step that undoes the Back until after the answer.
+    let undo: (() => void) | undefined;
+    const spy = jest.spyOn(window.history, 'go').mockImplementationOnce((delta) => {
+      undo = () => go(delta);
+    });
+    window.history.back();
+    await tick();
+    await answer('Discard');
+    expect(address()).toBe('/services');
+    undo?.();
+    await tick();
+    await tick();
+    await tick();
+    expect(address()).toBe('/services');
+    spy.mockRestore();
   });
 
   it('lets a closing sheet step back over its own entry, even when the address under it differs', async () => {
