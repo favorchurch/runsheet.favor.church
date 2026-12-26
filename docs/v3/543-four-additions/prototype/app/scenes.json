@@ -1,0 +1,238 @@
+{
+ "A. Copy rows from another service": [
+  [
+   "Try it: open the ••• menu",
+   "a"
+  ],
+  [
+   "Menu",
+   "a-menu"
+  ],
+  [
+   "Menu, changes not saved yet",
+   "a-menu-unsaved"
+  ],
+  [
+   "Menu, offline",
+   "a-menu-offline"
+  ],
+  [
+   "Menu, view only",
+   "a-menu-viewer"
+  ],
+  [
+   "1. Choose the service",
+   "a-service"
+  ],
+  [
+   "Loading services",
+   "a-service-loading"
+  ],
+  [
+   "Services not loaded",
+   "a-service-error"
+  ],
+  [
+   "No other service",
+   "a-service-none"
+  ],
+  [
+   "2. Choose the rows",
+   "a-rows"
+  ],
+  [
+   "Loading rows",
+   "a-rows-loading"
+  ],
+  [
+   "Rows not loaded",
+   "a-rows-error"
+  ],
+  [
+   "3. Where they land",
+   "a-review"
+  ],
+  [
+   "Where they land, live service",
+   "a-review-live"
+  ],
+  [
+   "Copying",
+   "a-busy"
+  ],
+  [
+   "Partly copied",
+   "a-part"
+  ]
+ ],
+ "B. Filter services": [
+  [
+   "Planner",
+   "b"
+  ],
+  [
+   "Presence chosen",
+   "b&show=presence"
+  ],
+  [
+   "Typed: youth",
+   "b&q=youth"
+  ],
+  [
+   "Nothing found",
+   "b&q=retreat"
+  ],
+  [
+   "Archived",
+   "b&show=archived"
+  ],
+  [
+   "View only",
+   "b-viewer"
+  ],
+  [
+   "One name only: no words to press",
+   "b-few"
+  ],
+  [
+   "No services",
+   "b-empty"
+  ],
+  [
+   "Not loaded",
+   "b-error"
+  ],
+  [
+   "Loading",
+   "b-loading"
+  ],
+  [
+   "Offline",
+   "b-offline"
+  ]
+ ],
+ "C. Global on every campus": [
+  [
+   "Services, Manila planner",
+   "c"
+  ],
+  [
+   "Services, Manila, view only",
+   "c-viewer"
+  ],
+  [
+   "Services, Brisbane, view only",
+   "c-brisbane"
+  ],
+  [
+   "Services, Seoul, only Global coming up",
+   "c-seoul"
+  ],
+  [
+   "Home, Manila",
+   "c-home"
+  ],
+  [
+   "Home, Brisbane",
+   "c-home-brisbane"
+  ],
+  [
+   "Home, Global is live",
+   "c-home-live"
+  ],
+  [
+   "Home, offline",
+   "c-home-offline"
+  ],
+  [
+   "Runsheet, view only, Manila",
+   "c-sheet-viewer"
+  ],
+  [
+   "Runsheet, view only, Brisbane",
+   "c-sheet-brisbane"
+  ],
+  [
+   "Runsheet, editor",
+   "c-sheet-editor"
+  ]
+ ],
+ "D. Prep start time": [
+  [
+   "Try it: press the prep time",
+   "d"
+  ],
+  [
+   "Sheet as it opens",
+   "d-sheet"
+  ],
+  [
+   "30 min earlier",
+   "d-earlier"
+  ],
+  [
+   "After the event: refused",
+   "d-after"
+  ],
+  [
+   "No prep time",
+   "d-zero"
+  ],
+  [
+   "Saving",
+   "d-saving"
+  ],
+  [
+   "Not saved",
+   "d-fail"
+  ],
+  [
+   "Someone else changed it",
+   "d-theirs"
+  ],
+  [
+   "Leaving with a changed time",
+   "d-leaving"
+  ],
+  [
+   "Table",
+   "d-table"
+  ],
+  [
+   "View only",
+   "d-viewer"
+  ],
+  [
+   "Offline",
+   "d-offline"
+  ],
+  [
+   "Event just after midnight",
+   "d-midnight"
+  ],
+  [
+   "Event just after midnight, sheet",
+   "d-midnight-sheet"
+  ],
+  [
+   "Live, reading",
+   "d-live-read"
+  ],
+  [
+   "Live, editing",
+   "d-live"
+  ],
+  [
+   "Template",
+   "d-template"
+  ],
+  [
+   "Global, read in Brisbane",
+   "d-global"
+  ],
+  [
+   "Global, changed in Brisbane",
+   "d-global-sheet"
+  ]
+ ]
+}

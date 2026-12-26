@@ -1,0 +1,12 @@
+import { filterChips, filterRows } from '@/v3/proto543/filterWords';
+import { leadOf, isAfterEvent, isNightBefore, leadWords, atEvent } from '@/v3/proto543/prepModel';
+import { formatClock } from '@/v3/workspace/model';
+const r = (id: number, name: string, group: any = 'later') => ({ id, name, title: name, campus: 'MNL', kind: 'other', date: '2026-12-20', time: '7PM', group, canEdit: true, flags: {} }) as any;
+const rows = ['MNL Crowne','MNL Crowne Kids','MNL Podium','MNL Presence','MNL Favor Youth Night','MNL Grow Class, Session 4','MNL Crowne','MNL Podium','MNL Christmas Eve Candlelight Service','Global Prayer Hour','Global Prayer Night','MNL Metrotent (2026-12-06)','MNL Thanksgiving Night'].map((n, i) => r(i, n));
+console.log(filterChips(rows).map((c) => c.label));
+console.log(filterChips(rows.slice(0, 1)), filterChips([r(1, 'MNL Crowne'), r(2, 'MNL Crowne')]));
+const g = [{ key: 'later', label: 'Later', services: rows }] as any;
+const crowne = filterChips(rows).find((c) => c.key === 'crowne')!;
+console.log(filterRows(g, crowne, false, 'kids')[0].services.map((s: any) => s.name), filterRows(g, null, false, 'zzz').length);
+for (const [e, p] of [[540, 480], [540, 540], [540, 570], [30, 1410], [30, 0], [0, 1380], [1260, 1200], [540, 1300], [540, 1255]]) console.log(formatClock(e), formatClock(p), leadOf(e, p), isAfterEvent(e, p) ? 'REFUSED' : leadWords(e, p, formatClock), isNightBefore(e, p));
+console.log(atEvent([{ titleText: 'A', durationMinutes: 30 }, { titleText: 'B', durationMinutes: 30 }, { titleText: 'C', durationMinutes: 5 }] as any, 540, 480));

@@ -1,0 +1,600 @@
+diff --git a/src/app/(v3)/services/loading.tsx b/src/app/(v3)/services/loading.tsx
+index 7716e1d..857cb95 100644
+--- a/src/app/(v3)/services/loading.tsx
++++ b/src/app/(v3)/services/loading.tsx
+@@ -2,5 +2,5 @@ import { PageSkeleton } from '@/v3/shell/PageSkeleton';
+ 
+ /** Services keeps its campus line while the list loads (SPEC 14.21 T3). */
+ export default function ServicesLoading() {
+-  return <PageSkeleton title="Services" campusLine />;
++  return <PageSkeleton title="Services" campusLine filterLine />;
+ }
+diff --git a/src/lib/v3/home/nextServiceDay.ts b/src/lib/v3/home/nextServiceDay.ts
+index b63488e..492d834 100644
+--- a/src/lib/v3/home/nextServiceDay.ts
++++ b/src/lib/v3/home/nextServiceDay.ts
+@@ -30,6 +30,8 @@ export interface HomeServiceCard {
+   meta: string;
+   /** Null: not serving. A string: rostered on this exact service, with the role(s) when known. */
+   serving: { role: string } | null;
++  /** Issue 543 C: a Global runsheet on this campus's clock, with the Manila start for a campus elsewhere. */
++  global?: { manila?: string };
+   rundown: HomeRundown;
+   /** The existing full runsheet route. */
+   href: string;
+diff --git a/src/v3/actions/ServiceActions.tsx b/src/v3/actions/ServiceActions.tsx
+index 62ba0ad..7c66ca3 100644
+--- a/src/v3/actions/ServiceActions.tsx
++++ b/src/v3/actions/ServiceActions.tsx
+@@ -18,6 +18,8 @@ import type { TeamViewId } from '@/v3/workspace/model';
+ import { useOnline } from '@/v3/workspace/useOnline';
+ import { useCompareSet, type CompareSet } from './useCompareSet';
+ import { CopyRowsSheet } from './CopyRowsSheet';
++import { ArrowDownOnSquareIcon } from '@heroicons/react/24/outline';
++import { COPY_FROM_LABEL, CopyFromSheet, type CopyFromApi, type CopyFromStart } from '@/v3/proto543/CopyFromSheet';
+ import { DeleteServiceSheet } from './DeleteServiceSheet';
+ import { DuplicateSheet } from './DuplicateSheet';
+ import { ExportSheet } from './ExportSheet';
+@@ -27,7 +29,7 @@ import { serviceShareUrl } from './shareLink';
+ import { SongSheet } from './SongSheet';
+ import type { ServiceActionsApi } from './types';
+ 
+-export type ActionSheet = 'share' | 'export' | 'duplicate' | 'copy' | 'delete';
++export type ActionSheet = 'share' | 'export' | 'duplicate' | 'copy' | 'copyFrom' | 'delete';
+ 
+ export interface SongRef {
+   id: number | string;
+@@ -78,6 +80,8 @@ export interface ServiceActionsHostProps {
+   /** Open a sheet on first render (fixtures and deep links). */
+   initialSheet?: ActionSheet;
+   initialSong?: SongRef;
++  /** Issue 543 A, design mock. `unsaved`: changes are waiting for Save (issue 542), so copying in waits too. */
++  copyFrom?: { api: CopyFromApi; start?: CopyFromStart; live?: boolean; unsaved?: boolean };
+ }
+ 
+ const TOAST_MS = 6000;
+@@ -171,6 +175,7 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
+   } else if (canEdit) {
+     items.push(
+       { id: 'propagate', label: needsConnection('Copy rows to another service', offline), icon: icon(ArrowTopRightOnSquareIcon), disabled: offline, onSelect: open('copy') },
++      ...(props.copyFrom ? [{ id: 'copy-from', label: props.copyFrom.unsaved && !offline ? <>{COPY_FROM_LABEL} <span className="v3-act-small v3-muted">Save first</span></> : needsConnection(COPY_FROM_LABEL, offline), icon: icon(ArrowDownOnSquareIcon), disabled: offline || props.copyFrom.unsaved, onSelect: open('copyFrom') }] : []),
+       { id: 'delete', label: needsConnection('Delete service', offline), icon: icon(TrashIcon), danger: true, disabled: offline, separatorBefore: true, onSelect: open('delete') },
+     );
+   }
+@@ -214,6 +219,7 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
+         />
+       ) : null}
+       {canEdit && !readFirst && sheet === 'copy' ? <CopyRowsSheet plan={plan} api={api} now={now} thisTime={props.time} onClose={close} onDone={done('copy')} /> : null}
++      {props.copyFrom && canEdit && !readFirst && sheet === 'copyFrom' ? <CopyFromSheet plan={plan} api={props.copyFrom.api} start={props.copyFrom.start} live={props.copyFrom.live} now={now} onClose={close} onDone={done('copyFrom')} /> : null}
+       {canEdit && !readFirst && sheet === 'delete' ? (
+         <DeleteServiceSheet
+           channelId={plan.channelId}
+diff --git a/src/v3/bulk/BulkGrid.tsx b/src/v3/bulk/BulkGrid.tsx
+index 4ac1c9f..3027222 100644
+--- a/src/v3/bulk/BulkGrid.tsx
++++ b/src/v3/bulk/BulkGrid.tsx
+@@ -34,6 +34,7 @@ import { formatClock, peopleNames } from '@/v3/workspace/model';
+ import type { BulkRowOperations, WorkspaceSong } from '@/v3/workspace/types';
+ import { caretPlace, caretScroll } from './caretInView';
+ import { useBulkGridContext } from './context';
++import { PrepLine } from '@/v3/proto543/Prep';
+ import { markEditorOpened } from './history';
+ import type { StepResult } from './history/tableHistory';
+ import { DURATION_HINT, moveCell, parseDuration, pendingText, selectionMove, typedCharacter, type CellAt, type CellMove } from './cells';
+@@ -1413,6 +1414,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
+                 Add activity
+               </Button>
+             ) : null}
++            <PrepLine bar />
+             <span className="v3-bk-end">
+               {rows.length} {rows.length === 1 ? 'activity' : 'activities'} · Planned end {formatClock(plannedEnd)}
+             </span>
+diff --git a/src/v3/home/HomeDayScreen.tsx b/src/v3/home/HomeDayScreen.tsx
+index 002c80e..4ad3d5a 100644
+--- a/src/v3/home/HomeDayScreen.tsx
++++ b/src/v3/home/HomeDayScreen.tsx
+@@ -11,6 +11,7 @@ import { useOnline } from '@/v3/roster/useOnline';
+ import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
+ import { PageHeader } from '@/v3/shell/PageHeader';
+ import { useLiveServiceIds, useShellLiveNavScope } from '@/v3/shell/ShellContext';
++import { GlobalMark } from '@/v3/proto543/GlobalMark';
+ import { takeHistoryStep } from './homeReturn';
+ 
+ export { markHistoryStep } from './homeReturn';
+@@ -80,8 +81,8 @@ function ServiceCard({ card, live }: { card: HomeServiceCard; live: boolean }) {
+   const openId = `v3-hd-open-${card.id}`;
+   const count = card.rundown.state === 'ready' ? card.rundown.cues.length : 0;
+   return (
+-    <article className="v3-hd-card" aria-labelledby={live ? `${titleId} ${metaId} ${liveId}` : `${titleId} ${metaId}`}>
+-      <div className="v3-hd-top">
++    <article className={card.global ? 'v3-hd-card p5-hd-card' : 'v3-hd-card'} aria-labelledby={live ? `${titleId} ${metaId} ${liveId}` : `${titleId} ${metaId}`}>
++      <div className={card.global ? 'v3-hd-top p5-hd-top p5-dark' : 'v3-hd-top'}>
+         <div className="v3-hd-whenrow">
+           <h3 id={titleId} className="v3-hd-when v3-date-num">
+             {card.heading}
+@@ -92,9 +93,11 @@ function ServiceCard({ card, live }: { card: HomeServiceCard; live: boolean }) {
+               Live
+             </p>
+           ) : null}
++          {card.global ? <GlobalMark /> : null}
+         </div>
+         <p id={metaId} className="v3-hd-meta">
+           {card.meta}
++          {card.global?.manila ? <span className="p5-hd-mnl"> · {card.global.manila}</span> : null}
+         </p>
+       </div>
+       {card.serving ? (
+diff --git a/src/v3/live-edit/fixtures/screens.tsx b/src/v3/live-edit/fixtures/screens.tsx
+index 59be9ba..6519e5b 100644
+--- a/src/v3/live-edit/fixtures/screens.tsx
++++ b/src/v3/live-edit/fixtures/screens.tsx
+@@ -29,6 +29,12 @@ import { WorkspaceSkeleton } from '@/v3/workspace/states';
+ import '@/v3/workspace/workspace.css';
+ import { serviceWindow, type ServiceSchedule } from '../lifecycle';
+ import { useLiveService } from '../useLiveService';
++import { PrepProvider, type PrepState } from '@/v3/proto543/Prep';
++import type { CopyFromApi, CopyFromStart } from '@/v3/proto543/CopyFromSheet';
++import type { ActionSheet } from '@/v3/actions/ServiceActions';
++import type { ServiceOption } from '@/v3/actions/types';
++import { parseTimeToMinutes } from '@/lib/runsheetTime';
++import { laterPlan } from '@/v3/actions/fixtures/data';
+ 
+ /**
+  * Revision 6 renders (SPEC 13.10, renders/R6-*) for /dev/v3/[render]: one workspace per service,
+@@ -64,6 +70,8 @@ interface FixtureService {
+   /** The live Sunday 9:00 AM service carries the change awareness and presence fixtures. */
+   busy?: boolean;
+   roles?: 'linked' | 'not-linked';
++  /** Issue 543 D: the evening before, for an event just after midnight. */
++  dayBefore?: string;
+   /** Created from a template a moment ago: titles and lengths only. */
+   bare?: boolean;
+ }
+@@ -100,6 +108,7 @@ const SERVICES = {
+     schedule: { ...MANILA, dateKey: '2026-12-06' },
+     start: 8 * 60,
+   },
++  nye: { id: 2330, title: 'New Year Prayer', time: '12:30 AM', date: 'Fri 1 Jan', sub: 'Manila · Main Auditorium', schedule: { ...MANILA, dateKey: '2027-01-01' }, start: 23 * 60 + 30, dayBefore: 'Thu 31 Dec' },
+   t1: { id: 900, title: 'Sunday Service', sub: '', schedule: { ...MANILA, dateKey: null, template: true }, start: 8 * 60 },
+   bne13: {
+     id: 5000,
+@@ -202,6 +211,36 @@ export interface R6Options {
+   motion?: 'reduced';
+   /** Open this activity's More menu on open (MG-D1). */
+   rowMenu?: number;
++  /** Issue 543, design mock. */
++  prep?: { start?: number; open?: boolean; typed?: string; busy?: boolean; error?: string; theirs?: { by: string; start: number }; leaving?: boolean; fail?: boolean; template?: boolean };
++  sheet?: ActionSheet;
++  copyFrom?: CopyFromStart & { none?: boolean; fail?: boolean; unsaved?: boolean };
++}
++
++/* Issue 543, design mock: made-up services to copy from. */
++const SONG_NAMES: Record<string, string> = { 7: 'Morning Mercies', 4: 'Steadfast', 12: 'Anchor of My Soul' };
++const SOURCES: ServiceOption[] = [
++  [2292, 'Sunday Service // December 13, 2026 // 11AM'], [2293, 'Sunday Service // December 13, 2026 // 4PM'],
++  [2320, 'Presence // December 16, 2026 // 7PM'], [2300, 'Sunday Service // December 20, 2026 // 9AM'], [2321, 'Christmas Eve Candlelight Service // December 24, 2026 // 6PM'],
++  [2322, 'Presence // December 9, 2026 // 7PM'], [2280, 'Sunday Service // December 6, 2026 // 9AM'], [2281, 'Sunday Service // December 6, 2026 // 11AM'],
++  [2323, 'Presence // December 2, 2026 // 7PM'], [2282, 'Sunday Service // November 29, 2026 // 9AM'], [2283, 'Sunday Service // November 29, 2026 // 11AM'],
++  [2324, 'Presence // November 25, 2026 // 7PM'], [2284, 'Sunday Service // November 22, 2026 // 9AM'],
++].map(([channelId, name]) => ({ channelId: channelId as number, name: 'MNL ' + name, time: String(name).split('// ')[2] }));
++const EXTRA_ROWS: Array<[string, number]> = [['Baptism Video', 4], ['Prayer for Families', 6]];
++function copyFromApi(none: boolean, fail: boolean): CopyFromApi {
++  return {
++    sources: async () => (none ? [] : SOURCES),
++    songs: SONG_NAMES,
++    copy: async () => { await new Promise((r) => setTimeout(r, 900)); return fail ? { failed: 'Rock stopped answering.' } : {}; },
++    load: async (channelId) => {
++      const plan = laterPlan(channelId, SOURCES.find((s) => s.channelId === channelId)?.name ?? '');
++      const songs: Record<number, number> = { [ACT.fastSongs]: 7, [ACT.slowSongs]: 12 };
++      const rows = plan.activities.map((a) => (songs[a.id] ? { ...a, songItemId: songs[a.id], fields: { ...a.fields, SONGITEMID: String(songs[a.id]) } } : a));
++      const last = rows[rows.length - 1];
++      const more = EXTRA_ROWS.map(([title, minutes], i) => ({ ...last, id: 900 + i, title, titleText: title, durationMinutes: minutes, detail: '', songItemId: null, fields: { ...last.fields, TITLE: title, DURATION: String(minutes), DESCRIPTION: '', SONGITEMID: '' } }));
++      return { ...plan, activities: retime([...rows.slice(0, 9), ...more, ...rows.slice(9)], plan.serviceStartMinutes) };
++    },
++  };
+ }
+ 
+ /** Grid steps a render starts from, as in the prototype's shot list. */
+@@ -308,7 +347,9 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
+   const clock = CLOCKS[options.clock ?? 'during'];
+   const shell = useShell();
+ 
+-  const plan = useMemo(() => {
++  const [prepStart, setPrepStart] = useState(options.prep?.start ?? service.start);
++  const prepWas = useMemo(() => ({ at: options.prep?.start ?? service.start }), [options.prep, service]);
++  const plan0 = useMemo(() => {
+     const base = fixturePlan({ canEdit, startMinutes: service.start, channelId: service.id, roles: service.roles, entitled: canEdit && Boolean(service.busy) });
+     if (options.empty) return { ...base, activities: [] };
+     // Reordering renders start after the moves: the same activities in their new order, retimed.
+@@ -320,6 +361,12 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
+     return { ...base, activities: base.activities.map((a) => ({ ...a, detail: '', people: a.people.map((p) => ({ ...p, names: [] })), teamNotes: a.teamNotes.map((n) => ({ ...n, value: '' })) })) };
+     // eslint-disable-next-line react-hooks/exhaustive-deps
+   }, [canEdit, service, options.empty]);
++  const plan = useMemo(() => {
++    const named = options.copyFrom ? { ...plan0, name: 'MNL Sunday Service // December 13, 2026 // 9AM', activities: plan0.activities.map((a) => ({ ...a, songItemId: a.id === ACT.slowSongs ? 4 : a.songItemId, fields: { ...a.fields, TITLE: a.title, DURATION: String(a.durationMinutes), SONGITEMID: a.id === ACT.slowSongs ? '4' : '', PLATFORM: a.people[0]?.names.join(', ') ?? '', DESCRIPTION: a.detail, ...Object.fromEntries(a.teamNotes.map((n) => [n.key, n.value])) } })) } : plan0;
++    return prepStart === service.start ? named : { ...named, serviceStartMinutes: prepStart, activities: retime(named.activities, prepStart) };
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [plan0, prepStart, service]);
++  const copyApi = useMemo(() => copyFromApi(Boolean(options.copyFrom?.none), Boolean(options.copyFrom?.fail)), [options.copyFrom]);
+   const actions = useMemo(() => (canEdit ? fixtureActions(plan) : undefined), [canEdit, plan]);
+   // The "Was" marks the last move left, read from the plan before and after it.
+   const reorderStart = useMemo(() => {
+@@ -371,9 +418,21 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
+   );
+   const busy = Boolean(service.busy) && canEdit && !offline;
+   const tab = options.entry === 'tab';
++  const prep: PrepState | null = options.prep ? {
++    ...options.prep,
++    start: prepStart,
++    event: service.time ? parseTimeToMinutes(service.time) : null,
++    rows: plan.activities,
++    canEdit: canEdit && !live.readFirst,
++    offline,
++    live: Boolean(options.editing) && (options.clock ?? 'during') === 'during' && service.busy,
++    dayBefore: service.dayBefore,
++    save: async (minutes) => { await new Promise((r) => setTimeout(r, 600)); if (options.prep?.fail) return 'Nothing was changed. Try again.'; prepWas.at = prepStart; setPrepStart(minutes); return null; },
++    undo: () => setPrepStart(prepWas.at),
++  } : null;
+ 
+   return (
+-    <>
++    <PrepProvider prep={prep}>
+       <ServiceActionsHost
+         plan={plan}
+         api={api}
+@@ -383,6 +442,8 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
+         origin="https://runsheet.favor.church"
+         offline={offline}
+         navigate={() => undefined}
++        initialSheet={options.sheet}
++        copyFrom={options.copyFrom ? { api: copyApi, start: options.copyFrom, live: Boolean(service.busy) && (options.clock ?? 'during') === 'during', unsaved: options.copyFrom.unsaved } : undefined}
+         extraItems={canEdit ? historyItems : undefined}
+         readFirst={live.readFirst}
+         onAccount={tab ? shell?.openAccount : undefined}
+@@ -435,7 +496,7 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
+         now={HISTORY_NOW}
+         timeZone={HISTORY_TIME_ZONE}
+       />
+-    </>
++    </PrepProvider>
+   );
+ }
+ 
+diff --git a/src/v3/services/ServicesScreen.tsx b/src/v3/services/ServicesScreen.tsx
+index 059863d..1624ff2 100644
+--- a/src/v3/services/ServicesScreen.tsx
++++ b/src/v3/services/ServicesScreen.tsx
+@@ -4,6 +4,7 @@ import { leavingWithOverlay } from '@/v3/ui/overlayHistory';
+ import {
+   ChevronRightIcon,
+   BuildingOffice2Icon,
++  ClockIcon,
+   ExclamationCircleIcon,
+   LockClosedIcon,
+   PlusIcon,
+@@ -13,7 +14,6 @@ import Link from 'next/link';
+ import { useRouter } from 'next/navigation';
+ import { useId, useMemo, useState } from 'react';
+ import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
+-import type { RunsheetKind } from '@/lib/runsheetKind';
+ import { OfflineStrip } from '@/v3/roster/OfflineStrip';
+ import { PageHeader } from '@/v3/shell/PageHeader';
+ import { useShell, useShellLiveNavScope } from '@/v3/shell/ShellContext';
+@@ -25,7 +25,6 @@ import { templateHref } from '@/v3/templates/model';
+ import type { TemplateActions, TemplateCampusOptions } from '@/v3/templates/types';
+ import {
+   CAMPUS_NAMES,
+-  KIND_FILTERS,
+   dateTileParts,
+   filterGroups,
+   formatClock,
+@@ -40,6 +39,11 @@ import { knownRunsheets } from '@/v3/batch/model';
+ import { groupEventCards, type EventCard } from '@/lib/v3/services/eventCards';
+ import type { ServiceActions, ServicesListData, ServicesTemplates } from './types';
+ import { useOnline } from './useOnline';
++import { FilterLine, useFilterAddress } from '@/v3/proto543/FilterLine';
++import { ARCHIVED_CHIP, filterChips, filterRows } from '@/v3/proto543/filterWords';
++import { GlobalMark } from '@/v3/proto543/GlobalMark';
++import { withGlobalRows } from '@/v3/proto543/globalRows';
++import type { GlobalEventView } from './global/model';
+ import { GlobalList, type GlobalListProps } from './global/GlobalList';
+ import { GLOBAL_SUB_LINE, type GlobalListData } from './global/model';
+ import type { GlobalActions } from './global/types';
+@@ -69,6 +73,8 @@ export interface ServicesScreenProps {
+    * Global entry and the list below it. Absent, the screen is the campus Services screen unchanged.
+    */
+   global?: GlobalServices | null;
++  /** Issue 543 C, design mock: the Global runsheets this person may open, in every campus's list. */
++  globalRunsheets?: readonly GlobalEventView[];
+ }
+ 
+ export interface GlobalServices {
+@@ -103,6 +109,7 @@ function ServicesPending({ online }: { online: boolean }) {
+       {online ? null : <OfflineStrip />}
+       <PageHeader title="Services" sub={campus ? `${campus} campus` : undefined} />
+       <div className="v3-page v3-svcs">
++        <div className="v3-svcs-tools"><FilterLine value={{ chip: '', query: '' }} onChange={() => undefined} chips={[]} waiting /></div>
+         <MiniLoading label="Loading services" rows={6} />
+       </div>
+     </>
+@@ -120,6 +127,7 @@ function ServicesLoaded({
+   events = null,
+   online,
+   global = null,
++  globalRunsheets,
+ }: Omit<ServicesScreenProps, 'data' | 'online'> & { data: ServicesListData; online: boolean }) {
+   const router = useRouter();
+   const inline = useMemo(() => ({ templates: data.templates ?? [], templatesError: data.templatesError }), [data.templates, data.templatesError]);
+@@ -127,20 +135,23 @@ function ServicesLoaded({
+   const templatesReady = useSettled(templates);
+   const searchId = useId();
+   const [campus, setCampus] = useState<RunsheetCampusCode | null>(data.initialCampus ?? data.campuses[0] ?? null);
+-  const [query, setQuery] = useState('');
+-  const [type, setType] = useState<RunsheetKind | ''>('');
+-  const [showArchived, setShowArchived] = useState(false);
++  const [filter, setFilter] = useFilterAddress();
+   const [sheet, setSheet] = useState(initialSheet);
+   // A person with Global access and no campus list has nothing else to open on.
+   const [inGlobal, setInGlobal] = useState(Boolean(global && (global.initialGlobal || !campus)));
+ 
+   useShellLiveNavScope('/services', campus);
+   const multiCampus = data.campuses.length > 1;
+-  const filtering = Boolean(query.trim() || type);
+-  const groups = useMemo(
+-    () => filterGroups(data.groups, { campus, type: type || null, query, showArchived: data.canPlan && showArchived }),
+-    [data.groups, campus, type, query, showArchived, data.canPlan],
+-  );
++  const mine = useMemo(() => {
++    const own = filterGroups(data.groups, { campus, type: null, query: '', showArchived: data.canPlan });
++    return globalRunsheets && campus ? withGlobalRows(own, globalRunsheets, campus, now ?? new Date()) : own;
++  }, [data.groups, campus, data.canPlan, globalRunsheets, now]);
++  const chips = useMemo(() => filterChips(mine.filter((g) => g.key !== 'archived').flatMap((g) => g.services)), [mine]);
++  const archived = data.canPlan && filter.chip === ARCHIVED_CHIP;
++  const chip = chips.find((c) => c.key === filter.chip) ?? null;
++  const filtering = Boolean(filter.query.trim() || chip || archived);
++  const groups = useMemo(() => filterRows(mine, chip, archived, filter.query), [mine, chip, archived, filter.query]);
++  const found = groups.reduce((n, g) => n + g.services.length, 0);
+   const templateCampuses: TemplateCampusOptions[] = data.planning.map((p) => ({ campus: p.campus, types: p.types }));
+   const canCreate = data.canPlan && data.planning.length > 0;
+   const known = useMemo(() => knownRunsheets(data.groups), [data.groups]);
+@@ -151,8 +162,8 @@ function ServicesLoaded({
+   // The second line (SPEC 14.21 T3). With several campuses it counts what the chosen one lists, as
+   // the list does (archived are not counted). Loading, empty and error keep the campus line.
+   const openable = useMemo(
+-    () => filterGroups(data.groups, { campus, type: null, query: '', showArchived: false }).reduce((n, g) => n + g.services.length, 0),
+-    [data.groups, campus],
++    () => mine.filter((g) => g.key !== 'archived').reduce((n, g) => n + g.services.length, 0),
++    [mine],
+   );
+   const sub = inGlobal ? GLOBAL_SUB_LINE : servicesSubLine({ campus, multiCampus, openable, error: Boolean(data.error) });
+ 
+@@ -217,30 +228,7 @@ function ServicesLoaded({
+       {header}
+       <div className="v3-page v3-svcs">
+         <div className="v3-svcs-tools">
+-          <label className="v3-vh" htmlFor={searchId}>
+-            Search services
+-          </label>
+-          <input
+-            id={searchId}
+-            className="v3-inp v3-svcs-search"
+-            type="search"
+-            placeholder="Search services"
+-            value={query}
+-            onChange={(e) => setQuery(e.target.value)}
+-          />
+-          <select
+-            aria-label="Type"
+-            className="v3-inp v3-svcs-type"
+-            value={type}
+-            onChange={(e) => setType(e.target.value as RunsheetKind | '')}
+-          >
+-            <option value="">All types</option>
+-            {KIND_FILTERS.map((k) => (
+-              <option key={k.value} value={k.value}>
+-                {k.label}
+-              </option>
+-            ))}
+-          </select>
++          <FilterLine value={filter} onChange={setFilter} chips={chips} archived={data.canPlan} />
+           {hasActions ? (
+             <div className="v3-svcs-acts">
+               {canCreate ? (
+@@ -270,28 +258,15 @@ function ServicesLoaded({
+             </Note>
+           </div>
+         ) : null}
+-        {data.canPlan ? (
+-          <label className="v3-pick v3-svcs-arch">
+-            <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />
+-            <span>Show archived services</span>
+-          </label>
+-        ) : null}
+         {eventUi && perms ? <eventUi.PendingSuggestionsPanel permissions={perms} campus={campus} /> : null}
+ 
++        <p className="v3-vh" role="status">{filtering ? `${found} ${found === 1 ? 'service' : 'services'}` : ''}</p>
+         {groups.length === 0 ? (
+           <div className="v3-svcs-empty">
+             {filtering ? (
+               <>
+-                <p className="v3-b">No services match.</p>
+-                <Button
+-                  variant="quiet"
+-                  onClick={() => {
+-                    setQuery('');
+-                    setType('');
+-                  }}
+-                >
+-                  Clear search and type
+-                </Button>
++                <p className="v3-b">{archived && !filter.query.trim() ? 'No archived services.' : `No ${archived ? 'archived ' : ''}${chip ? chip.label + ' ' : ''}services match${filter.query.trim() ? ` “${filter.query.trim()}”` : ''}.`}</p>
++                <Button variant="quiet" className="p5-clear" onClick={() => setFilter({ chip: '', query: '' })}>Clear filter</Button>
+               </>
+             ) : (
+               <>
+@@ -389,9 +364,16 @@ function TemplatesLoading() {
+ /** The flags of one runsheet: you serve, changed, key roles unfilled, team only. */
+ function RowFlags({ row }: { row: ServiceRowView }) {
+   const { youServe, changed, keyRolesUnfilled, teamOnly } = row.flags;
+-  if (!(youServe || changed || keyRolesUnfilled || teamOnly)) return null;
++  if (!(youServe || changed || keyRolesUnfilled || teamOnly || row.global)) return null;
+   return (
+     <span className="v3-flags">
++      {row.global ? <GlobalMark /> : null}
++      {row.global?.manila ? (
++        <span className="v3-flag v3-gl-mnl">
++          <ClockIcon aria-hidden="true" className="v3-ic-s" />
++          {row.global.manila}
++        </span>
++      ) : null}
+       {youServe ? (
+         <span className="v3-flag">
+           <UserIcon aria-hidden="true" className="v3-ic-s" />
+@@ -425,7 +407,7 @@ export function ServiceListRow({ row, today }: { row: ServiceRowView; today: boo
+   const tile = dateTileParts(row.date, today);
+   return (
+     <li>
+-      <Link href={`/services/${row.id}`} className="v3-lrow">
++      <Link href={`/services/${row.id}`} className={cx('v3-lrow', row.global && 'p5-dark')}>
+         <span className={cx('v3-svc-dt', today && 'v3-svc-dt-today')}>
+           {tile ? <DateTile weekday={tile.weekday} day={tile.day} month={tile.month} label={tile.label} /> : null}
+         </span>
+diff --git a/src/v3/services/model.ts b/src/v3/services/model.ts
+index 6ecf2ee..9229530 100644
+--- a/src/v3/services/model.ts
++++ b/src/v3/services/model.ts
+@@ -38,6 +38,8 @@ export interface ServiceRowView extends ServiceRow {
+   youServeRole?: string;
+   /** e.g. "Changed 12 min ago". Defaults to "Changed". */
+   changedLabel?: string;
++  /** Issue 543 C: a Global runsheet, on this campus's clock; the Manila start for a campus elsewhere. */
++  global?: { manila?: string };
+   /** e.g. "2 key roles unfilled". Defaults to "Key roles unfilled". */
+   keyRolesLabel?: string;
+ }
+diff --git a/src/v3/shell/PageSkeleton.tsx b/src/v3/shell/PageSkeleton.tsx
+index 19888bf..5c5adc9 100644
+--- a/src/v3/shell/PageSkeleton.tsx
++++ b/src/v3/shell/PageSkeleton.tsx
+@@ -1,6 +1,7 @@
+ 'use client';
+ 
+ import type { ReactNode } from 'react';
++import { FilterLine } from '@/v3/proto543/FilterLine';
+ import { PageHeader } from './PageHeader';
+ import { useShell } from './ShellContext';
+ 
+@@ -12,16 +13,17 @@ const ROWS = 5;
+  * placeholders are replaced and the content fades in. Placeholders are plain blocks: nothing in
+  * them animates or changes colour (14.20 S2).
+  */
+-export function PageSkeleton({ title, sub, campusLine = false }: { title: ReactNode; sub?: ReactNode; campusLine?: boolean }) {
++export function PageSkeleton({ title, sub, campusLine = false, filterLine = false }: { filterLine?: boolean; title: ReactNode; sub?: ReactNode; campusLine?: boolean }) {
+   const campus = useShell()?.user.campus;
+   const second = sub ?? (campusLine && campus ? `${campus} campus` : undefined);
+   return (
+     <>
+       <PageHeader title={title} sub={second} />
+-      <div className="v3-page" aria-busy="true">
++      <div className={filterLine ? 'v3-page v3-svcs' : 'v3-page'} aria-busy="true">
+         <span className="v3-vh" role="status">
+           Loading {typeof title === 'string' ? title.toLowerCase() : 'the page'}
+         </span>
++        {filterLine ? <div className="v3-svcs-tools"><FilterLine value={{ chip: '', query: '' }} onChange={() => undefined} chips={[]} waiting /></div> : null}
+         <ul className="v3-pg-sk" aria-hidden="true">
+           {Array.from({ length: ROWS }, (_, index) => (
+             <li key={index}>
+diff --git a/src/v3/workspace/ServiceWorkspace.tsx b/src/v3/workspace/ServiceWorkspace.tsx
+index 23d0638..697651e 100644
+--- a/src/v3/workspace/ServiceWorkspace.tsx
++++ b/src/v3/workspace/ServiceWorkspace.tsx
+@@ -52,6 +52,8 @@ import { BulkBarTools } from './BulkBarTools';
+ import { ActivityItem, type ItemSwipe, type SwipeSide } from './ActivityItem';
+ import { ChangeBar, RecentChangesSection } from './Changes';
+ import { formatFavorMinutes, type GlobalViewerTime } from './globalTime';
++import { GlobalMark } from '@/v3/proto543/GlobalMark';
++import { PrepLine } from '@/v3/proto543/Prep';
+ import { KeyRolesDisclosure, KeyRolesSection } from './KeyRoles';
+ import { KeyRolesStrip } from './KeyRolesStrip';
+ import { runsheetRsvpHref } from '@/lib/v3/bridge/rsvpLink';
+@@ -1332,6 +1334,9 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
+   const word = phaseWord(phase);
+   const template = phase === 'template' && Boolean(live?.schedule.template);
+   const trail = (more: boolean) => (more ? ' · ' : '');
++  // Issue 543 C: the mark comes first, so a narrow header never cuts it off.
++  const isGlobal = Boolean(globalTime) && /^Global/.test(props.sub ?? '');
++  const subLine = isGlobal ? (props.sub ?? '').replace(/^Global[\s·,]*/, '') : props.sub;
+   const sub = template ? (
+     <>Template · {campusName}. New services start from this.</>
+   ) : (
+@@ -1345,9 +1350,10 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
+         <span className="v3-ws-ended">Ended</span>
+       ) : null}
+       {word ? trail(Boolean(props.time || props.date || props.sub)) : null}
+-      {props.time ? <span className="v3-ws-narrow">{props.time}{trail(Boolean(props.date || props.sub))}</span> : null}
+-      {props.date ? <span className={running ? 'v3-ws-date-live' : undefined}>{props.date}{trail(Boolean(props.sub))}</span> : null}
+-      {props.sub}
++      {isGlobal ? <><GlobalMark />{props.time || props.date ? ' ' : ''}</> : null}
++      {props.time ? <span className="v3-ws-narrow">{props.time}{trail(Boolean(props.date || subLine))}</span> : null}
++      {props.date ? <span className={running ? 'v3-ws-date-live' : undefined}>{props.date}{trail(Boolean(subLine))}</span> : null}
++      {subLine}
+     </>
+   );
+ 
+@@ -1809,6 +1815,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
+               <span>{globalTime.strip}</span>
+             </p>
+           ) : null}
++          <PrepLine />
+           {/* Issue 330: the wide rows' column names, sticky under the header; hidden from assistive tech. */}
+           <div className="v3-ws-cols" aria-hidden="true">
+             <span>Time</span>
+diff --git a/src/v3/workspace/fixtures/global.tsx b/src/v3/workspace/fixtures/global.tsx
+index fd61a58..28a034d 100644
+--- a/src/v3/workspace/fixtures/global.tsx
++++ b/src/v3/workspace/fixtures/global.tsx
+@@ -10,6 +10,7 @@ import { AppShell } from '@/v3/shell/AppShell';
+ import '@/v3/shell/shell.css';
+ import type { MenuItem } from '@/v3/ui';
+ import '../workspace.css';
++import { PrepProvider, type PrepState } from '@/v3/proto543/Prep';
+ import { globalViewerTime } from '../globalTime';
+ import { titleStartMinutes, workspaceHeading } from '../heading';
+ import { retime } from '../model';
+@@ -81,7 +82,7 @@ function activities(empty: boolean): PlanActivity[] {
+ }
+ 
+ function globalPlan(canEdit: boolean, empty: boolean, keyRoles: PlanKeyRole[]): ServicePlan {
+-  const base = fixturePlan({ canEdit, entitled: true, empty, channelId: 2400 });
++  const base = fixturePlan({ canEdit, entitled: canEdit, empty, channelId: 2400 });
+   const rows = activities(empty);
+   return {
+     ...base,
+@@ -109,7 +110,7 @@ const save = async (request: { itemId: number; field: string; value: string }):
+   history: { recorded: false, reason: 'unconfigured' },
+ });
+ 
+-function GlobalRundown({ who, empty = false, unlinked = false }: { who: Who; empty?: boolean; unlinked?: boolean }) {
++export function GlobalRundown({ who, empty = false, unlinked = false, prep }: { who: Who; empty?: boolean; unlinked?: boolean; prep?: { open?: boolean; canEdit?: boolean } }) {
+   const { user, rosterCount, viewer, canEdit } = PEOPLE[who];
+   const plan = useMemo(() => globalPlan(canEdit, empty, unlinked ? UNLINKED_ROLES : ROLES), [canEdit, empty, unlinked]);
+   const [roles, setRoles] = useState(plan.keyRoles);
+@@ -118,8 +119,10 @@ function GlobalRundown({ who, empty = false, unlinked = false }: { who: Who; emp
+   const schedule = serviceSchedule(plan.name);
+   const globalTime = globalViewerTime(schedule.dateKey ?? '', titleStartMinutes(plan.name) ?? START, viewer);
+   const heading = workspaceHeading(plan.name, plan.subtitle, schedule, globalTime);
++  const state: PrepState | null = prep ? { start: START, event: 18 * 60, rows: plan.activities, canEdit: prep.canEdit ?? canEdit, open: prep.open, shift: viewer === 'MNL' ? undefined : { minutes: globalTime.shiftMinutes, code: viewer }, save: async () => null, undo: () => undefined } : null;
+   return (
+     <AppShell user={user} rosterCount={empty ? 0 : rosterCount} current="services">
++      <PrepProvider prep={state}>
+       <ServiceWorkspace
+         plan={{ ...plan, keyRoles: roles }}
+         {...heading}
+@@ -134,6 +137,7 @@ function GlobalRundown({ who, empty = false, unlinked = false }: { who: Who; emp
+         // An editor's rundown here is the plain timeline (no edit bar), as the stamped renders show it.
+         {...(canEdit ? {} : editing)}
+       />
++      </PrepProvider>
+     </AppShell>
+   );
+ }

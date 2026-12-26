@@ -1,0 +1,419 @@
+[
+ {
+  "name": "B line is 44 high at 320",
+  "pass": true,
+  "got": {
+   "x": 16,
+   "y": 120,
+   "width": 288,
+   "height": 44
+  }
+ },
+ {
+  "name": "B words sit on one line at 320",
+  "pass": true,
+  "got": [
+   126
+  ]
+ },
+ {
+  "name": "B line stays 44 while typing at 320",
+  "pass": true,
+  "got": {
+   "x": 16,
+   "y": 120,
+   "width": 288,
+   "height": 44
+  }
+ },
+ {
+  "name": "B page not wider at 320",
+  "pass": true
+ },
+ {
+  "name": "B line is 44 high at 390",
+  "pass": true,
+  "got": {
+   "x": 16,
+   "y": 120,
+   "width": 358,
+   "height": 44
+  }
+ },
+ {
+  "name": "B words sit on one line at 390",
+  "pass": true,
+  "got": [
+   126
+  ]
+ },
+ {
+  "name": "B line stays 44 while typing at 390",
+  "pass": true,
+  "got": {
+   "x": 16,
+   "y": 120,
+   "width": 358,
+   "height": 44
+  }
+ },
+ {
+  "name": "B page not wider at 390",
+  "pass": true
+ },
+ {
+  "name": "B line is 44 high at 820",
+  "pass": true,
+  "got": {
+   "x": 66,
+   "y": 120,
+   "width": 688,
+   "height": 44
+  }
+ },
+ {
+  "name": "B words sit on one line at 820",
+  "pass": true,
+  "got": [
+   126
+  ]
+ },
+ {
+  "name": "B line stays 44 while typing at 820",
+  "pass": true,
+  "got": {
+   "x": 66,
+   "y": 120,
+   "width": 688,
+   "height": 44
+  }
+ },
+ {
+  "name": "B page not wider at 820",
+  "pass": true
+ },
+ {
+  "name": "B line is 44 high at 1440",
+  "pass": true,
+  "got": {
+   "x": 312,
+   "y": 131,
+   "width": 903.046875,
+   "height": 44
+  }
+ },
+ {
+  "name": "B words sit on one line at 1440",
+  "pass": true,
+  "got": [
+   137
+  ]
+ },
+ {
+  "name": "B line stays 44 while typing at 1440",
+  "pass": true,
+  "got": {
+   "x": 312,
+   "y": 131,
+   "width": 903.046875,
+   "height": 44
+  }
+ },
+ {
+  "name": "B page not wider at 1440",
+  "pass": true
+ },
+ {
+  "name": "B Presence shows only Presence",
+  "pass": true,
+  "got": [
+   "MNL Presence · 7PM",
+   "MNL Presence · 7PM",
+   "MNL Presence · 7:30PM"
+  ]
+ },
+ {
+  "name": "B address holds the word",
+  "pass": true,
+  "got": "http://127.0.0.1:8543/?s=b&show=presence"
+ },
+ {
+  "name": "B typing narrows the word and is in the address",
+  "pass": true,
+  "got": [
+   [
+    "MNL Presence · 7:30PM"
+   ],
+   "http://127.0.0.1:8543/?s=b&show=presence&q=30"
+  ]
+ },
+ {
+  "name": "B reload keeps the filter",
+  "pass": true
+ },
+ {
+  "name": "B Back takes the word off",
+  "pass": true,
+  "got": [
+   [
+    "MNL Crowne · 10AM",
+    "MNL Crowne Kids · 10AM",
+    "MNL Podium · 5:30PM",
+    "MNL Presence · 7PM",
+    "MNL Favor Youth Night · 7PM",
+    "MNL Grow Class, Session 4 · 2PM",
+    "MNL Crowne · 10AM",
+    "MNL Podium · 5:30PM",
+    "MNL Presence · 7PM",
+    "MNL Christmas Eve Candlelight Service · 6PM",
+    "MNL Thanksgiving Night · 9PM",
+    "MNL Presence · 7:30PM"
+   ],
+   "http://127.0.0.1:8543/?s=b"
+  ]
+ },
+ {
+  "name": "B Forward puts it back",
+  "pass": true
+ },
+ {
+  "name": "B Escape empties the box, the word stays",
+  "pass": true,
+  "got": "http://127.0.0.1:8543/?s=b&show=presence"
+ },
+ {
+  "name": "B nothing found says so",
+  "pass": true
+ },
+ {
+  "name": "B Clear filter brings all back",
+  "pass": true
+ },
+ {
+  "name": "B Archived shows the past services",
+  "pass": true,
+  "got": [
+   "MNL Presence · 7PM",
+   "MNL Crowne · 10AM",
+   "MNL Podium · 5:30PM"
+  ]
+ },
+ {
+  "name": "B a word takes a tap 5 px above its edge",
+  "pass": true
+ },
+ {
+  "name": "C Brisbane reads its own clock and the Manila one",
+  "pass": true,
+  "got": "WED\n20\nJan\nGlobal Prayer Night · 8PM\n6 activities, ends 8:30PM\nGlobal\n6PM MNL"
+ },
+ {
+  "name": "C text contrast 4.5 or more",
+  "pass": true,
+  "got": {
+   "title": 13.6,
+   "meta": 7.4,
+   "manila": 7.3,
+   "mark": 13.6
+  }
+ },
+ {
+  "name": "C Live badge contrast 4.5, green",
+  "pass": true,
+  "got": 5.519515578725339
+ },
+ {
+  "name": "C mark is whole in the phone header, c-sheet-viewer green",
+  "pass": true
+ },
+ {
+  "name": "C mark contrast, c-sheet-viewer green",
+  "pass": true
+ },
+ {
+  "name": "C a viewer sees no preacher notes, c-sheet-viewer green",
+  "pass": true
+ },
+ {
+  "name": "C mark is whole in the phone header, c-sheet-brisbane green",
+  "pass": true
+ },
+ {
+  "name": "C mark contrast, c-sheet-brisbane green",
+  "pass": true
+ },
+ {
+  "name": "C a viewer sees no preacher notes, c-sheet-brisbane green",
+  "pass": true
+ },
+ {
+  "name": "C Live badge contrast 4.5, classic",
+  "pass": true,
+  "got": 5.519515578725339
+ },
+ {
+  "name": "C mark is whole in the phone header, c-sheet-viewer classic",
+  "pass": true
+ },
+ {
+  "name": "C mark contrast, c-sheet-viewer classic",
+  "pass": true
+ },
+ {
+  "name": "C a viewer sees no preacher notes, c-sheet-viewer classic",
+  "pass": true
+ },
+ {
+  "name": "C mark is whole in the phone header, c-sheet-brisbane classic",
+  "pass": true
+ },
+ {
+  "name": "C mark contrast, c-sheet-brisbane classic",
+  "pass": true
+ },
+ {
+  "name": "C a viewer sees no preacher notes, c-sheet-brisbane classic",
+  "pass": true
+ },
+ {
+  "name": "A menu keeps 8 px from both edges, a-menu",
+  "pass": true,
+  "got": {
+   "x": 110.84375,
+   "y": 56,
+   "width": 271.15625,
+   "height": 380
+  }
+ },
+ {
+  "name": "A menu labels stay on one line, a-menu",
+  "pass": true,
+  "got": 0
+ },
+ {
+  "name": "A menu keeps 8 px from both edges, a-menu-unsaved",
+  "pass": true,
+  "got": {
+   "x": 52.6875,
+   "y": 56,
+   "width": 329.3125,
+   "height": 380
+  }
+ },
+ {
+  "name": "A menu labels stay on one line, a-menu-unsaved",
+  "pass": true,
+  "got": 0
+ },
+ {
+  "name": "A menu keeps 8 px from both edges, a-menu-offline",
+  "pass": true,
+  "got": {
+   "x": 24,
+   "y": 56,
+   "width": 358,
+   "height": 414
+  }
+ },
+ {
+  "name": "A menu labels stay on one line, a-menu-offline",
+  "pass": true,
+  "got": 2
+ },
+ {
+  "name": "B line does not move when the list arrives, 390",
+  "pass": true,
+  "got": [
+   120,
+   120
+  ]
+ },
+ {
+  "name": "B line does not move when the list arrives, 820",
+  "pass": true,
+  "got": [
+   120,
+   120
+  ]
+ },
+ {
+  "name": "B line does not move when the list arrives, 1440",
+  "pass": true,
+  "got": [
+   131,
+   131
+  ]
+ },
+ {
+  "name": "D Save is off until the time changes",
+  "pass": true
+ },
+ {
+  "name": "D effect is said before saving",
+  "pass": true
+ },
+ {
+  "name": "D Cancel changes nothing",
+  "pass": true
+ },
+ {
+  "name": "D later than the event is refused",
+  "pass": true
+ },
+ {
+  "name": "D saved: the first activity moved",
+  "pass": true,
+  "got": [
+   "8:00 AM\n10 min\nRunsheet Huddle\nMara Santos\nService Producer walks the full flow with all team heads at the tech booth.",
+   "7:30 AM\n10 min\nRunsheet Huddle\nMara Santos\nService Producer walks the full flow with all team heads at the tech booth.",
+   "Prep starts\n7:30 AM\n1 hr 30 min before 9:00 AM"
+  ]
+ },
+ {
+  "name": "D Undo puts it back",
+  "pass": true,
+  "got": "8:00 AM\n10 min\nRunsheet Huddle\nMara Santos\nService Producer walks the full flow with all team heads at the tech booth."
+ },
+ {
+  "name": "D Escape with a changed time asks first",
+  "pass": true
+ },
+ {
+  "name": "D Escape, Keep editing keeps the time",
+  "pass": true
+ },
+ {
+  "name": "D Escape, Discard changes nothing",
+  "pass": true
+ },
+ {
+  "name": "D Back with a changed time asks first",
+  "pass": true
+ },
+ {
+  "name": "D Back, Keep editing keeps the time",
+  "pass": true
+ },
+ {
+  "name": "D Back, Discard changes nothing",
+  "pass": true
+ },
+ {
+  "name": "D Back closes the sheet",
+  "pass": true
+ },
+ {
+  "name": "A new rows say where they land",
+  "pass": true,
+  "got": "Copy rows from another service\n\nFrom Sunday Service · 9:00 AM · Sun 6 Dec\n\nNew rows go at the end, in their order. Rows with the same title keep their place. Tick a replacement only if you want to change what’s already here.\n\nRunsheet Huddle\nAlready matches\n\nRow 1, 8:00 AM\n\nAll-In Huddle\nAlready matches\n\nRow 2, 8:10 AM\n\nAll Teams Prep, Doors Open\nAlready matches\n\nRow 3, 8:25 AM\n\nDoors Open\nAlready matches\n\nRow 4, 8:30 AM\n\nPre-roll Starts\nAlready matches\n\nRow 5, 8:56 AM\n\nFast Songs\nUpdate\n\nRow 6, 9:00 AM\n\nSong: Blank → Morning Mercies\n\nMC1\nAlready matches\n\nRow 7, 9:15 AM\n\nSlow Songs\nDiffers\n\nRow 8, 9:18 AM\n\nReplace Song\nSteadfast → Anchor of My Soul\nMC2\nDiffers\n\nRow 9, 9:38 AM\n\nReplace Detail\nPray out of worship Tithes and offerings New people welcome Next steps: Grow Class starts 10 January → Pray out of worship Tithes and offerings New people welcome\nBaptism Video\nAdd\n\nRow 14, starts 10"
+ },
+ {
+  "name": "A songs show by title, never by number",
+  "pass": true
+ },
+ {
+  "name": "A done says what happened",
+  "pass": true,
+  "got": "2 added at the end, 1 updated."
+ }
+]

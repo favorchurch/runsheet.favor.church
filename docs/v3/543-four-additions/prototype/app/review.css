@@ -1,0 +1,3 @@
+.review{max-width:860px;margin:0 auto;padding:24px 16px 64px;font:15px/1.5 system-ui,sans-serif}
+.review h1{font-size:24px}.review h2{font-size:17px;margin:28px 0 6px}.review ul{list-style:none;margin:0;padding:0}
+.review li{display:flex;gap:16px;justify-content:space-between;padding:8px 0;border-top:1px solid #0002}.review a{color:#005f79;margin-left:12px}
