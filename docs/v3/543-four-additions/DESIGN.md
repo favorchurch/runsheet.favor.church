@@ -1,6 +1,7 @@
 # Issue 543: four additions to Runsheet
 
-Revision R1, base origin/main 897896f2. Status: AWAITING GOLD STAMP. Four separate parts. Each can be stamped, built and go live alone.
+Revision R1, base origin/main 897896f2. Status: GOLD STAMPED 2026-12-26 10:48 by rico-mode main (marathon mode, not Rico's own stamp), with corrections S1 to S7. Record: STAMP.md. Four separate parts. Each can be built and go live alone.
+The corrections are written into the text below and marked S1 to S7. The pictures were not made again, so **where a picture and this text differ, the text is right.**
 Designer: Opus 5.6. Pictures at 390, 820 and 1440 for every scene are in `evidence/`, named scene-width.
 
 ## Rico's words (issue 543)
@@ -19,6 +20,8 @@ Designer: Opus 5.6. Pictures at 390, 820 and 1440 for every scene are in `eviden
 1. Choose the service: Same day, Coming up, Earlier (newest first, 6 shown, then "Show more"). One press goes on.
 2. Choose the rows: "All 15 rows" or one by one, up to 100. Each row shows its length and song title. "Include people assignments" is off, as in Copy to.
 3. See where they land: every row says its place and time here, "Row 14, starts 10:46 AM". Then Copy rows.
+
+**The count beside Copy rows (S1)** adds up to the chosen rows and says what will really happen: "2 new, 1 updated, 2 kept as they are". New: the row is added. Updated: at least one thing in the row will change. Kept as they are: every other chosen row, also one marked Differs with no Replace box ticked. Ticking a box changes the count at once: "2 new, 2 updated, 1 kept as it is". A part that is zero is left out.
 
 **Rules, the same as Copy to**
 - New rows go at the end, in their order. A row with the same title keeps its place.
@@ -45,11 +48,12 @@ Songs show by title. If a title cannot be loaded, the number shows (issue 508).
 **One line, 44 px high at every width, also at 390.** It replaces the search box, the type list and the "Show archived services" row, so the screen loses up to two rows. New service keeps its place.
 
 - Left: a filter box. Right: words to press. The line never wraps. Words that do not fit scroll sideways and fade at the edge. There is no "more" button.
+- **Clear button (S2):** while the box holds text, a small x stands at its right end, 44 px to press. It empties the box, keeps the chosen word and leaves the cursor in the box. Escape does the same. Only this x shows, not the browser's own.
 - **Which words:** the words in the names of the services that are coming up, in the order they come up. Left out: the campus code, dates, numbers, small words, and words such as service, session, night, hour, class and Favor.
 - Words that always mean the same services become one chip ("Christmas Eve"). No two chips give the same list. A word that every service has is left out.
 - **How many:** 8 at most. With fewer than 2 useful words there are no chips, only the box.
 - One chip at a time. Pressing it again takes it off. Typing narrows the chosen chip.
-- Typing matches name, time, date, type and the second line, so "kids", "7PM" and "24 December" work. This replaces the type list.
+- Typing matches name, time, date, type and the second line, so "kids", "7PM" and "24 December" work. This replaces the type list. "global" finds every Global row, whatever its name (S4).
 - Planners get "Archived" as the last chip. It shows past services only. Before, they were added under the list.
 - **Nothing found:** "No services match “retreat”." and Clear filter.
 - **Address:** `?show=presence&q=7pm`. Pressing a chip is one step for Back. Typing is not. Opening a service and going Back brings the filter back, also after a reload.
@@ -64,18 +68,20 @@ Songs show by title. If a title cannot be loaded, the number shows (issue 508).
 
 **The look.** The row turns dark: the navigation colour of the theme with light text, deep green in Rosemary and near black in Classic. It carries a mark, a globe with the word "Global", so it also reads as Global without colour. The same mark sits on the Home card and first in the second line of the runsheet's header, so a phone never cuts it off.
 
+**The runsheet's header on a phone (S5)** shows the full title, "Global Prayer Night", and its time and date next to the mark. Nothing of these is cut off. The room comes from the "Updated 9:46 AM" label: its tick and "9:46 AM" are enough there. A screen reader still hears "Updated". Words that say something is not saved (issue 542) stay in full.
+
 **Where**
 - Services, in every campus's list, at its own date among the other services.
 - Home, as a card on its date. If a Global service is the next one, that day is the next service day, as for any midweek service.
 - The menu entry Global stays for those who have it today. New Global runsheets are made there. An event with no runsheet yet shows only there.
 
-**Times.** The list and Home show the campus clock, and outside Manila also the Manila time in orange: "8PM" with "6PM MNL". The date is the date at that campus.
+**Times.** The list and Home show the campus clock, and outside Manila also the Manila time in orange: "8PM" with "6PM MNL". The date is the date at that campus. End times in the Services list use the same short form on every row, Global or not: "ends 11:46AM", "ends 1PM" (S3).
 
 **What a viewer may open.** The whole runsheet, read only: activities, times, people, songs, detail, team notes and key roles, as in a service of their own campus. Also Share, Export PDF and Compare. No preacher notes, no version restore, no editing, no creating.
 
 **Who gains access.** Everyone who may see their campus's services today: staff, Events Team and Ministry Team members of all three campuses. People who only see the one service they are rostered on do not gain it. Editing and creating stay exactly as they are.
 
-**Server checks that change. This is an access widening, so it needs its own yes before the build goes live.**
+**Server checks that change. This is an access widening. rico-mode main said yes to it on 2026-12-26, for exactly C1 to C5:** viewing only, for people who may already see their campus's services. No editing, no creating, no preacher notes, no menu entry for new people, and nothing for people who only see the one service they are rostered on. Each limit has a test. Undo: revert the PR, no data changes.
 | # | Where | Today | Change |
 |---|---|---|---|
 | C1 | `canViewGlobalRunsheet` (src/lib/runsheetChannelAccess.ts:182) | Editors, Global Staff, all-campus people, or rostered on that event | Also anyone with the editor or viewer role whose `runsheetViewCampusScope` is not empty |
@@ -84,7 +90,7 @@ Songs show by title. If a title cannot be loaded, the number shows (issue 508).
 | C4 | `fetchAllRunsheetChannels` | Does not read the "still being filled" marker | Read it, so a half-made Global runsheet is never listed |
 | C5 | `readLiveNavigation` and `readLiveWindow` | Need the runsheet to belong to the campus | Accept Global, with the live check on Manila time, so Home shows Live |
 
-C1 also reaches every other place that uses the same check: opening by link, PDF export, Compare, roster names on the runsheet, the classic view's list and the Runsheet connector (src/mcp). That is intended. The build proves each with a test: viewer yes, edit no, rostered-only person no, other events no.
+C1 also reaches every other place that uses the same check: opening by link, PDF export, Compare, roster names on the runsheet, the classic view's list and the Runsheet connector (src/mcp). That is intended. The build proves each with a test: viewer yes, edit no, create no, preacher notes no, menu entry for new people no, rostered-only person no, other events no.
 
 **States:** a campus with only Global coming up, live, offline (Home). There is no extra request, so there is no separate loading or error.
 
@@ -96,7 +102,7 @@ C1 also reaches every other place that uses the same check: opening by link, PDF
 
 **Where it is stored. No new Rock field.** The place exists: `ForeignKey` on the runsheet's content channel, a clock such as "7:30:00 AM". The classic view writes it, and the new view, PDF, Home and the live check already read it. Nothing stored keeps meaning 1 hour before, so no existing runsheet changes. The event's time and its Rock schedule are never written.
 
-**Shown** as the first line above the activities: "Prep starts 8:00 AM, 1 hr before 9:00 AM". In the Table it sits in the bar at the bottom beside "Planned end". Everyone sees it. Those who may edit the runsheet press it.
+**Shown** as the first line above the activities: "Prep starts 8:00 AM, 1 hr before 9:00 AM". In the Table from 900 it sits in the always visible bar at the bottom beside "Planned end". In the Table below 900 the same line stands above the column header, as in Cards, and scrolls away with Key roles. It is not at the foot there (S6). Everyone sees it. Those who may edit the runsheet press it.
 
 **Changed** in a small sheet with one time field, Cancel and Save. Before saving it says: how long prep is, how far everything moves, which activity falls on the event's start, and the new planned end.
 
@@ -113,12 +119,12 @@ C1 also reaches every other place that uses the same check: opening by link, PDF
 | Live | Allowed with Edit on. The sheet says that everyone sees it when you save |
 | Template or a name without a time | "Starts 8:00 AM", no distance |
 | Global | Shown on the campus clock. The sheet adds the Manila time in orange. Stored in Manila time |
-| Someone else changed it meanwhile | Both times show: Keep mine, or Use theirs |
-| Offline | Plain text, cannot be changed |
+| Someone else changed it meanwhile | Both times show: Keep mine, or Use Paolo's (the other person's first name) |
+| Offline | Plain text, cannot be changed. If the connection goes while the sheet is open, the typed time stays and Save is off until it is back |
 
 After saving: a message with Undo, and one entry in the version history.
 
-**This replaces "Change start time" of the stamped 309 design** (A2 there). Its conditions 2, 4, 5, 7, 8 and 9 still hold. Changed: it is a visible line instead of a menu entry, it has Cancel and Save, and a runsheet may end after midnight. "Reset to template" of 309 is untouched.
+**This replaces "Change start time" of the stamped 309 design** (A2 there). rico-mode main said yes to this on 2026-12-26. The conditions of 309 numbered 2, 4, 5, 7, 8 and 9 still hold. Changed: it is a visible line instead of a menu entry, it has Cancel and Save, and a runsheet may end after midnight. "Reset to template" of 309 is untouched.
 
 **Build notes**
 - Live runs from the prep start, as today. For prep on the evening before, `servicePhase` (src/v3/live-edit/lifecycle.ts) must start on that evening. Today it would wait until 11:30 PM of the event's own date.
@@ -126,22 +132,22 @@ After saving: a message with Undo, and one entry in the version history.
 
 ---
 
-**What the pictures do not show:** plain-text prep in the Table while it has unsaved changes (M6), and the version history entry.
+**What the pictures do not show:** plain-text prep while there are unsaved changes (M6), the version history entry, and the corrections S1 to S6.
 
 ---
 
 ## Where this meets Save and Cancel (issue 542)
-Read from 542's prototype source on 2026-12-26, last at 10:10, before its stamp. If its rule changes, these places follow it.
+Compared on 2026-12-26 with the stamped 542 design: R1, commit 829c98f0, with its corrections B1 to B5 (S7). If something here and that design differ, that design is right.
 | Place | What happens here |
 |---|---|
 | M1 Prep sheet | One value with its own Cancel and Save, like 542's activity editor. It is not part of the Table's one Save |
-| M2 Leaving the prep sheet with a changed time (X, Escape, outside, Back) | Asks: Keep editing, Discard, Save |
-| M3 Prep changed by someone else meanwhile | Shows both: Keep mine, Use theirs |
-| M4 Prep not saved | The typed time stays and the button reads Try again |
-| M5 Copy rows from | Its last step is the save. While changes wait for Save, the menu entry is off and says "Save first" |
-| M6 The Table's bottom bar | 542's bar lies over it on a phone and sits above it from 900. While the Table has unsaved changes, prep is plain text there and cannot be pressed |
-| M7 "Cells save as you type." in that bar | 542 changes this text |
-| M8 Undo after a prep change or a copy | One step in the shared undo of 307 |
+| M2 Leaving the prep sheet with a changed time | X, Escape, outside and Back ask: Keep editing, Discard, Save. Focus starts on Keep editing. If that Save fails the person stays. Cancel closes at once, without asking, and shows "Change to the prep start discarded · Undo" for 10 seconds. Undo opens the sheet with the typed time. Closing or reloading the tab shows the browser's warning, and the typed time is kept on the device and offered again, as 542 does for every draft |
+| M3 Prep changed by someone else meanwhile | Shows both: Keep mine, Use Paolo's. Save stays off until one is picked |
+| M4 Prep not saved | "Could not save the prep start." The typed time stays and the button reads Try again |
+| M5 Copy rows from | Its last step is the save, and one copy is one version. While changes wait for Save, the menu entry is off and says "Save first". 542's list of ways out does not name copying, so this stays as pictured |
+| M6 Prep while there are unsaved changes | Plain text, cannot be pressed, in the Table and also in Cards while moved rows wait for Save. From 900 542's bar sits on top of the bar that holds prep, so prep stays visible. Below 900 542's bar sits above the tab bar and does not meet the prep line (S6) |
+| M7 The note in the Table's bottom bar | 542's text: "Same plan as Cards. Nothing is stored until you save." |
+| M8 Undo | The Undo in the message after a prep change or a copy takes it back at once, in both views. Later, a copy is one step in the shared undo and follows 542: at once in Cards, as an unsaved change in the Table. Prep is never part of the Table's unsaved changes, so its step is also taken back at once in the Table, and Undo does not go past it while changes wait for Save |
 
 ## v1 parity
 | Classic view | Here |
@@ -175,5 +181,5 @@ On 2026-12-26, 10:10 to 10:45, on the prototype with made-up data, next dev and 
 | W4 v1 parity | See the table above |
 | W5 Platform conventions | Back, address, Escape and Enter checked |
 | W6 State at a glance | Live shows on the Global card on Home |
-| W7 Favor's conventions | Campus codes and MNL time. The runsheet writes "8:00 AM" and lists write "8PM", as the app does today |
+| W7 Favor's conventions | Campus codes and MNL time. The runsheet writes "8:00 AM" and lists write "8PM" and "ends 1PM" (S3) |
 | W8 Density | Nothing gets larger. B saves up to two rows |
