@@ -229,6 +229,31 @@ describe('the keys', () => {
     expect(barText()).toBe('2 changes not saved');
   });
 
+  it('Escape in a text cell gives back its text, and keeps the cell typed before it', async () => {
+    const w = world();
+    show(w);
+    typeMinutes('All-In Huddle', '20');
+    const box = () => within(grid()).getByRole('textbox', { name: 'Detail, MC2' });
+    openCell(box());
+    await waitFor(() => expect(box()).toHaveAttribute('contenteditable', 'true'));
+    // Tiptap leaves its editor on the element it draws.
+    act(() => void (box() as unknown as { editor: { commands: { insertContent: (text: string) => void } } }).editor.commands.insertContent('Dropped'));
+    expect(barText()).toBe('2 changes not saved');
+    fireEvent.keyDown(box(), { key: 'Escape' });
+    expect(box()).not.toHaveTextContent('Dropped');
+    expect(barText()).toBe('1 change not saved');
+  });
+
+  it('Restore leaves the open cell first, so Escape there does not take it back', () => {
+    const w = world();
+    show(w);
+    deleteRow('Just A Minute');
+    openCell(minutes('MC2'));
+    fireEvent.click(within(rowNamed('Just A Minute')).getByRole('button', { name: 'Restore' }));
+    fireEvent.keyDown(minutes('MC2'), { key: 'Escape' });
+    expect(rowNamed('Just A Minute')).not.toHaveClass('v3-dm-deleted');
+  });
+
   it('Escape in a title gives back the title', () => {
     const w = world();
     show(w);
