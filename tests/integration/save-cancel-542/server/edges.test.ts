@@ -293,10 +293,13 @@ describe('two at once', () => {
     ['a cell of a row it deletes', MESSAGE, 'PLATFORM', { deletes: [{ itemId: MESSAGE, baseFields: {} }] }],
   ])('writes nothing while another save holds %s', async (_name, itemId, field, changes) => {
     const release = await acquireFieldLock(SERVICE, itemId, field);
-    const result = await saveDraft(draft(changes));
-    await release!();
-    expect(result).toMatchObject({ status: 'failed', error: 'This field is being saved. Please try again.' });
-    expect(rock.writes()).toEqual([]);
+    try {
+      const result = await saveDraft(draft(changes));
+      expect(result).toMatchObject({ status: 'failed', error: 'This field is being saved. Please try again.' });
+      expect(rock.writes()).toEqual([]);
+    } finally {
+      await release!();
+    }
   });
 
   it('makes one row and one version from the same request sent twice at once', async () => {
