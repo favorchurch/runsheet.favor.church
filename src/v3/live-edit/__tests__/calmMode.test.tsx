@@ -199,7 +199,7 @@ describe('Calm resolves to the calm springs, not the expressive ones', () => {
     render(<Harness clock={RUNNING} />);
     openEditor();
     played = [];
-    fireEvent.click(within(editor()).getByRole('button', { name: 'Done' }));
+    fireEvent.click(within(editor()).getByRole('button', { name: 'Cancel' }));
     const clip = played.filter((entry) => entry.el === editor() && 'clipPath' in entry.keyframes[0]);
     expect(clip).toHaveLength(1);
     // The way out is the exit curve, which is not a spring in either mode.
