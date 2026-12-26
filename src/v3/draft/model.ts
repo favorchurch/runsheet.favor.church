@@ -84,6 +84,13 @@ export interface RunsheetDraft {
   reported: DraftConflict[];
   /** What the last Save did not store, by target. */
   errors: Record<string, string>;
+  /**
+   * How often each cell and place was stored under this saveKey, by target: what is set after that is
+   * a new change, not the earlier one sent again.
+   */
+  editNumbers: Record<string, number>;
+  /** Cells and places a Save sent that no answer has spoken for. */
+  unanswered: string[];
 }
 
 export type DraftOp =
@@ -126,7 +133,19 @@ function emptyEdits(baseOrder: number[]): DraftEdits {
 }
 
 export function createDraft(plan: Plan, saveKey: string = newOpId()): RunsheetDraft {
-  return { channelId: plan.channelId, saveKey, nextId: -1, edits: emptyEdits(idsOf(plan)), seen: {}, past: [], future: [], reported: [], errors: {} };
+  return {
+    channelId: plan.channelId,
+    saveKey,
+    nextId: -1,
+    edits: emptyEdits(idsOf(plan)),
+    seen: {},
+    past: [],
+    future: [],
+    reported: [],
+    errors: {},
+    editNumbers: {},
+    unanswered: [],
+  };
 }
 
 function sameValue(plan: Plan, field: string, a: string | null | undefined, b: string | null | undefined): boolean {
@@ -454,6 +473,21 @@ function changeAt(edits: DraftEdits, key: string): string | undefined {
   return change === undefined ? undefined : JSON.stringify(change);
 }
 
+function storedOnceMore(numbers: Record<string, number>, targets: readonly string[]): Record<string, number> {
+  const next = { ...numbers };
+  for (const target of targets) next[target] = (next[target] ?? 0) + 1;
+  return next;
+}
+
+/** Whether this plan holds the value an unanswered Save sent for a cell. */
+function planShowsSent(plan: Plan, edits: DraftEdits, target: string): boolean {
+  const [kind, id, field] = target.split('|');
+  if (kind !== 'field') return false;
+  const cell = edits.cells[fieldKey(Number(id), field)];
+  const row = plan.activities.find((a) => a.id === Number(id));
+  return cell?.sent !== undefined && row !== undefined && sameValue(plan, field, currentValue(plan, row, field), cell.sent);
+}
+
 /** "Not saved" stays on what has not been touched since. */
 function keptErrors(draft: RunsheetDraft, edits: DraftEdits): Record<string, string> {
   return Object.fromEntries(Object.entries(draft.errors).filter(([key]) => changeAt(draft.edits, key) === changeAt(edits, key)));
@@ -705,9 +739,13 @@ export function rebaseDraft(plan: Plan, draft: RunsheetDraft): RunsheetDraft {
   const found = planConflicts(plan, edits);
   // The old order is still needed to ask about a row moved two ways, or to put a deleted one back.
   if (![...found.values()].some((c) => c.kind === 'moved' || c.kind === 'deleted')) edits.baseOrder = idsOf(plan);
+  // Sent without an answer, and the plan now shows it, or nothing of it is left: it counts as stored.
+  const arrived = draft.unanswered.filter((target) => changeAt(edits, target) === undefined || planShowsSent(plan, draft.edits, target));
   return {
     ...draft,
     edits,
+    editNumbers: storedOnceMore(draft.editNumbers, arrived),
+    unanswered: draft.unanswered.filter((target) => !arrived.includes(target)),
     seen: seenWith(plan, draft.seen, edits),
     reported: draft.reported.filter((c) => found.has(conflictKey(c))),
     step: undefined,
@@ -904,8 +942,16 @@ export function toSaveInput(plan: Plan, draft: RunsheetDraft): SaveDraftInput | 
 /** The draft as it stands while a Save is on its way: every value in it may reach Rock. */
 export function markSent(draft: RunsheetDraft): RunsheetDraft {
   const sent = (c: DraftCell): DraftCell => ({ ...c, sent: c.value });
+  const gone = removedIds(draft.edits);
+  const targets = [
+    ...Object.values(draft.edits.cells)
+      .filter((c) => !gone.has(c.itemId))
+      .map((c) => targetKey({ kind: 'field', itemId: c.itemId, field: c.field })),
+    ...draft.edits.placed.filter((p) => p.id > 0 && !gone.has(p.id)).map((p) => targetKey({ kind: 'move', itemId: p.id })),
+  ];
   return {
     ...draft,
+    unanswered: [...new Set([...draft.unanswered, ...targets])],
     edits: {
       ...draft.edits,
       cells: Object.fromEntries(Object.entries(draft.edits.cells).map(([key, c]) => [key, sent(c)])),
@@ -1001,8 +1047,16 @@ export function takeAnswer<P extends Plan>(plan: P, draft: RunsheetDraft, result
     }
   }
   const reported = result.conflicts.map((c): DraftConflict => (c.kind === 'value' && c.target.kind === 'row' ? { ...c, target: { kind: 'field', itemId: c.itemId, field: c.field } } : c));
+  const storedNow = result.items
+    .filter((item) => item.state === 'stored' && (item.target.kind === 'field' || item.target.kind === 'move'))
+    .map((item) => targetKey(item.target));
+  // From an earlier send with no answer, not part of this one.
+  const earlier = draft.unanswered.filter((target) => !states.has(target));
+  const settled = earlier.filter((target) => changeAt(remaining, target) === undefined);
   const next: RunsheetDraft = {
     ...draft,
+    editNumbers: storedOnceMore(draft.editNumbers, [...storedNow, ...settled]),
+    unanswered: earlier.filter((target) => !settled.includes(target)),
     edits: remaining,
     seen: seenWith(nextPlan, draft.seen, remaining),
     // A stored change is undone from the version history, not from the draft.

@@ -1,5 +1,5 @@
 import { anchorsFirst, arrange } from '@/lib/v3/plan/draft/place';
-import type { DraftConflict, DraftRowRef, SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
+import type { DraftConflict, DraftRowRef, DraftTarget, SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import { sectionPlan, SECTION_ROW } from '@/v3/sections/fixtures/rows';
 import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
 import type { ServicePlan } from '@/lib/v3/plan/types';
@@ -458,6 +458,49 @@ describe("the server's answer", () => {
     // The newer plan arrives: the name stays.
     const theirs = changed(ACT.mc1, { durationMinutes: 6 });
     expect(draftConflicts(theirs, rebaseDraft(theirs, taken.draft))).toEqual([conflict]);
+  });
+
+  const partly = (stored: DraftTarget[], failed: DraftTarget, newIds: Record<string, number> = {}): SaveDraftResult =>
+    answer({
+      status: 'partial',
+      newIds,
+      items: [
+        ...stored.map((target) => ({ target, state: 'stored' as const })),
+        { target: failed, state: 'not-stored' as const },
+      ],
+    });
+  const duration: DraftTarget = { kind: 'field', itemId: ACT.mc1, field: 'DURATION' };
+  const audio: DraftTarget = { kind: 'field', itemId: ACT.mc2, field: 'AUDIO' };
+
+  it('counts a cell or a place as a new change only after it was stored', () => {
+    const draft = make([set(ACT.mc1, 'DURATION', '4'), set(ACT.mc2, 'AUDIO', 'x'), move(ACT.sermon, ACT.mc1)]);
+    expect(draft.editNumbers).toEqual({});
+    const moved: DraftTarget = { kind: 'move', itemId: ACT.sermon };
+    const taken = takeAnswer(plan, markSent(draft), partly([duration, moved], audio));
+    expect(taken.draft.saveKey).toBe('key1');
+    // What was not stored is the same change when it is sent again.
+    expect(taken.draft.editNumbers).toEqual({ [`field|${ACT.mc1}|DURATION`]: 1, [`move|${ACT.sermon}`]: 1 });
+  });
+
+  it('keeps the number through a send with no answer, until the plan shows it arrived', () => {
+    const sent = markSent(make([set(ACT.mc1, 'DURATION', '4')]));
+    expect(sent.editNumbers).toEqual({});
+    expect(markSent(sent).editNumbers).toEqual({});
+    const arrived = rebaseDraft(changed(ACT.mc1, { durationMinutes: 4 }), sent);
+    expect(arrived.editNumbers).toEqual({ [`field|${ACT.mc1}|DURATION`]: 1 });
+    expect(arrived.unanswered).toEqual([]);
+  });
+
+  it('gives a section change made again, after one was stored, a new groupId', () => {
+    const sections = sectionPlan('free', { canEdit: true });
+    const length = (value: string): DraftOp => ({ kind: 'section', fields: [{ id: SECTION_ROW.steadfast, field: 'DURATION', value }] });
+    const draft = make([length('8'), set(ACT.mc2, 'AUDIO', 'x')], sections);
+    const [first] = toSaveInput(sections, draft)!.groups;
+    const taken = takeAnswer(sections, markSent(draft), partly([{ kind: 'group', groupId: first.groupId }], audio));
+    expect(taken.draft.saveKey).toBe('key1');
+    const again = make([length('7')], taken.plan, taken.draft);
+    const [second] = toSaveInput(taken.plan, again)!.groups;
+    expect(second.groupId).not.toBe(first.groupId);
   });
 
   it('after no answer, does not ask the person about their own write', () => {

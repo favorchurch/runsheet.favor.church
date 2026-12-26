@@ -18,7 +18,7 @@ export const DRAFT_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
 export type DraftView = 'table' | 'cards';
 
 /** The parts of a draft that are kept: Undo history and the server's answers are not. */
-type KeptDraft = Pick<RunsheetDraft, 'channelId' | 'saveKey' | 'nextId' | 'edits' | 'seen' | 'errors'>;
+type KeptDraft = Pick<RunsheetDraft, 'channelId' | 'saveKey' | 'nextId' | 'edits' | 'seen' | 'errors' | 'editNumbers' | 'unanswered'>;
 
 export interface DraftRecord {
   version: 1;
@@ -41,7 +41,7 @@ const openRows = (rows: Record<string, Record<string, string>>) => Object.fromEn
 const openCell = (cell: DraftCell) => !isRestrictedPreacherNoteField(cell.field);
 
 /** A draft as it may be written: no restricted field, whatever put it there. */
-function toKept({ channelId, saveKey, nextId, edits, seen, errors }: RunsheetDraft): KeptDraft {
+function toKept({ channelId, saveKey, nextId, edits, seen, errors, editNumbers, unanswered }: RunsheetDraft): KeptDraft {
   const safe: DraftEdits = {
     ...edits,
     cells: Object.fromEntries(Object.entries(edits.cells).filter(([, cell]) => openCell(cell))),
@@ -53,7 +53,7 @@ function toKept({ channelId, saveKey, nextId, edits, seen, errors }: RunsheetDra
       ...(group.remove ? { remove: { ...group.remove, baseFields: open(group.remove.baseFields) } } : {}),
     })),
   };
-  return sanitizeSnapshotForStorage({ channelId, saveKey, nextId, edits: safe, seen: openRows(seen), errors });
+  return sanitizeSnapshotForStorage({ channelId, saveKey, nextId, edits: safe, seen: openRows(seen), errors, editNumbers, unanswered });
 }
 
 const expired = (record: DraftRecord, now: number) => !(now - Date.parse(record.updatedAt) <= DRAFT_MAX_AGE_MS);
