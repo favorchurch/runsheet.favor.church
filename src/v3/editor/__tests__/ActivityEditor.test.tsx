@@ -337,6 +337,10 @@ describe('activity editor', () => {
     await closed();
     rerender(<Harness send={send} plan={{ ...original }} initial={{ editingId: ACT.sermon }} />);
     expect(row('Message')).toBeInTheDocument();
+    // The draft stands on what was stored too, not on the read it was handed again.
+    fireEvent.click(row('Message'));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(within(editor()).getByLabelText('Title')).toHaveValue('Message');
   });
 
   it('Keep mine sends my text over theirs on purpose, at the next Save', async () => {

@@ -136,6 +136,13 @@ test('Leaving: Discard drops the draft', async ({ page, screens }) => {
   await page.goBack();
   await expect.poll(() => new URL(page.url()).pathname).toBe(`/services/${services.here}`);
   await expect(table(page).or(flow(page))).toBeVisible();
+  if (await flow(page).isVisible()) await view(page, 'Table').click();
+  // A cell takes typing only once the device has answered that it keeps no draft: only then does absence say anything.
+  await welcome(page).locator('xpath=ancestor::td[1]').click();
+  await page.keyboard.press('F2');
+  await expect(welcome(page)).toBeEditable();
+  await page.keyboard.press('Escape');
+  await expect(welcome(page)).toHaveValue('5');
   await expect(question(page, 'Pick up your unsaved changes?')).toHaveCount(0);
   await expect(bar(page)).toHaveCount(0);
   nothingSent(screens);

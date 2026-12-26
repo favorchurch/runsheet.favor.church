@@ -270,6 +270,8 @@ describe('Bulk edit songs (issue 351 R2)', () => {
 
     await pressSave();
     expect(sentCells(send)).toEqual([expect.objectContaining({ itemId: fastSongs.id, field: SONG_FIELD_KEY, value: '' })]);
+    // Before any reload: the list read with the plan still names it.
+    expect(within(activityCell(6)).queryByText('Morning Mercies')).not.toBeInTheDocument();
     view.rerender(<OfflineWorkspace plan={withSong(null)} songs={{}} {...props} />);
     await waitFor(() => expect(within(activityCell(6)).queryByText('Morning Mercies')).not.toBeInTheDocument());
     expect(server.saveField).not.toHaveBeenCalled();

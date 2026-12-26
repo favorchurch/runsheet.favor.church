@@ -207,6 +207,15 @@ export function useCardsDraft(options: CardsDraftOptions) {
     // confirmValues reads only the controller, which is listed. `base`: a read during a write is laid over again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [on, fieldSync, controller, laid, base]);
+  /** A value a Save stored replaces what a step of Undo or Redo wrote there before: that write is forgotten. */
+  const forgetWritten = (items: StoredResult['items']) => {
+    const stored = new Set(items.flatMap(({ target, state }) => (target.kind === 'field' && state === 'stored' ? [fieldKey(target.itemId, canonicalFieldKey(target.field))] : [])));
+    latest.current.fieldSync?.settle((entry) => {
+      if (!stored.has(fieldKey(entry.itemId, canonicalFieldKey(entry.field)))) return false;
+      laid.delete(entry.key);
+      return true;
+    });
+  };
   /** A step of Undo or Redo is still being written: a Save waits for it, and is made over what it leaves. */
   const writing = () =>
     [...(latest.current.fieldSync?.getSnapshot().entries.values() ?? [])].some((entry) => entry.state === 'pending' || entry.state === 'saving');
@@ -266,6 +275,7 @@ export function useCardsDraft(options: CardsDraftOptions) {
     try {
       result = await controller.save((answer, publish) => {
         for (const [ref, id] of Object.entries(answer.newIds)) made.current.set(-Number(ref.slice(1)), id);
+        forgetWritten(answer.items);
         // Drawn in one go: a new activity is never for a moment in neither the draft nor the rows.
         flushSync(() => {
           publish();

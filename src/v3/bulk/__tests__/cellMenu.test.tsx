@@ -644,13 +644,15 @@ describe('row actions join the draft and are undoable', () => {
   });
 
   it('keeps a move that Save could not store, and says so', async () => {
-    render(<Harness send={notStored()} />);
+    const send = notStored();
+    render(<Harness send={send} />);
     await openMenu(activityCell(7));
     fireEvent.click(inMenu('Move down'));
     await waitFor(() => expect(titles()[7]).toBe('MC1'));
     await pressSave();
+    expect(send).toHaveBeenCalledTimes(1);
     expect(titles()[7]).toBe('MC1');
-    expect(barText()).toContain('not saved');
+    expect(barText()).toBe('1 not saved · 0 saved');
   });
 
   it('keeps an inserted row when the Save gets no answer, and offers Try again', async () => {

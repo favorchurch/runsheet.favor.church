@@ -93,6 +93,22 @@ describe('a step Rock refuses', () => {
   });
 });
 
+describe('a Save after a step of Undo', () => {
+  it('shows what it stored, also when that is the value Undo took back', async () => {
+    await saved({ save: jest.fn(ok) });
+    await press('Undo');
+    await waitFor(() => expect(row('Sermon')).toBeInTheDocument());
+
+    openEditor('Sermon');
+    retype('Title', 'Message');
+    await saveEditor();
+
+    expect(row('Message')).toBeInTheDocument();
+    openEditor('Message');
+    expect(field('Title')).toHaveValue('Message');
+  });
+});
+
 describe('the editor opened while a step of Undo is still being written', () => {
   const REFUSED = { status: 'failed' as const, reason: 'rock-error' as const, error: 'Failed to save changes to Rock.' };
   /** Sermon retitled "Message" and saved, then Undo, its write held until the test answers it. */

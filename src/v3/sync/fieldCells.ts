@@ -90,7 +90,7 @@ export function recordCellChange(history: TableHistory, activity: PlanActivity, 
 }
 
 /** The field save engine a step writes through. */
-export type CellSync = Pick<FieldSync, 'edit' | 'getSnapshot' | 'subscribe' | 'resend'>;
+export type CellSync = Pick<FieldSync, 'edit' | 'getSnapshot' | 'subscribe' | 'resend' | 'settle'>;
 
 /** A step's save Rock did not take. */
 export interface RefusedStep {

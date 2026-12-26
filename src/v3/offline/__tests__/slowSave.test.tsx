@@ -164,15 +164,22 @@ describe('a slow Save in the Table view', () => {
     expect(strips()).toHaveLength(0);
   });
 
-  it('keeps the draft over a look at Cards, with no strip there', async () => {
+  it('asks before a look at Cards, keeps the draft on Keep editing, and draws no strip in either view', async () => {
     const { send } = setup();
+    const answer = async (button: string) => {
+      choose('Cards');
+      await wait(100);
+      fireEvent.click(within(screen.getByRole('dialog', { name: 'Save 1 change?' })).getByRole('button', { name: button }));
+      await wait(4000);
+    };
     choose('Table');
     type('MC2', '7');
-    choose('Cards');
-    await wait(4000);
-    expect(strips()).toHaveLength(0);
-    choose('Table');
+    await answer('Keep editing');
     expect(barText()).toBe('1 change not saved');
+    expect(strips()).toHaveLength(0);
+    await answer('Discard');
+    expect(screen.getByRole('list', { name: 'Service flow' })).toBeInTheDocument();
+    expect(strips()).toHaveLength(0);
     expect(send).not.toHaveBeenCalled();
   });
 

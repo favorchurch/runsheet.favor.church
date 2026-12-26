@@ -84,6 +84,10 @@ export default defineConfig({
         BLOB_READ_WRITE_TOKEN: '',
         BLOB_URL_PREFIX: '',
         YOUTUBE_API_KEY: '',
+        // Set as empty, so that an env file cannot turn the fixture gallery off or change a real screen.
+        VERCEL: '',
+        VERCEL_ENV: '',
+        RSVP_LINK_ENABLED: '',
       },
       gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 },
       timeout: 240_000,
