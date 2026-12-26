@@ -111,6 +111,11 @@ describe('offline with Save and Cancel', () => {
 
   it('holds Undo off offline in Cards, where a step would be sent by itself later', async () => {
     const w = await setup({ offline: false });
+    // The answer names what it stored, which is what Undo in Cards steps back.
+    w.send.mockImplementationOnce(async (input) => ({
+      ...stored(input),
+      changes: [{ kind: 'field', itemId: ACT.mc2, field: 'ACTIVITYTITLE', fieldKind: 'text', before: 'MC2', after: 'MC2 and offering', title: 'MC2' }] as never,
+    }));
     openEditorOn('MC2');
     type('Title', 'MC2 and offering');
     press('Save');

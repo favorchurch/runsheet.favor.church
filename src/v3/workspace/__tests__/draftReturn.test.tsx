@@ -3,12 +3,12 @@
  */
 import '@testing-library/jest-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { DraftRecord } from '@/v3/draft/device/store';
-import { openDraftDevice, type DraftDevice } from '@/v3/draft/device/store';
+import { openDraftDevice, type DraftDevice, type DraftRecord } from '@/v3/draft/device/store';
 import { askToLeave } from '@/v3/draft/leave/guard';
+import { applyDraft, createDraft } from '@/v3/draft/model';
 import { createDraftTabs, type TabChannel } from '@/v3/draft/tabs';
 import { createFakeIndexedDb } from '@/v3/offline/__fixtures__/fakeIndexedDb';
-import { bar as workspaceBar, openEditorOn, PERSON, Screen, type, world, type World } from '../__fixtures__/cardsDraft';
+import { editor, openEditorOn, PERSON, Screen, type, world, type World } from '../__fixtures__/cardsDraft';
 import { ACT } from '../fixtures/data';
 
 jest.mock('@/v3/editor/styles', () => ({}));
@@ -37,6 +37,12 @@ it('Discard on the way out waits until the device no longer holds the draft', as
   openEditorOn('MC2');
   type('Title', 'MC2 and offering');
   await waitFor(async () => expect(await device.load(PERSON, w.plan.channelId)).not.toBeNull());
+  // A slow device: the way out must not run ahead of it.
+  const remove = device.remove.bind(device);
+  jest.spyOn(device, 'remove').mockImplementation(async (...args) => {
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    return remove(...args);
+  });
 
   let atExit: Promise<DraftRecord | null> | undefined;
   act(() =>
@@ -80,12 +86,15 @@ it.each(['Cards', 'Table'] as const)('a found draft from %s over a cell someone 
   render(<Screen world={w} plan={plan} />);
   fireEvent.click(within(await found()).getByRole('button', { name: 'Continue' }));
   await tick();
-  expect(document.querySelector('.v3')?.textContent ?? document.body.textContent).toContain('to review');
+  expect(document.body.textContent).toContain('to review');
   if (view === 'Table') {
     const bar = document.querySelector<HTMLElement>('.v3-dbar')!;
     expect(within(bar).queryByRole('button', { name: 'Save' })).toBeNull();
     fireEvent.click(within(bar).getByRole('button', { name: 'Review' }));
     expect(await screen.findByRole('dialog', { name: '1 change to review' })).toHaveTextContent('MC2');
+  } else {
+    // In Cards the one row opens in the editor, with both values under the field.
+    expect(within(editor()!).getByRole('button', { name: 'Keep mine' })).toBeInTheDocument();
   }
   await act(async () => void fireEvent.keyDown(document.body, { key: 's', ctrlKey: true }));
   expect(w.send).not.toHaveBeenCalled();
@@ -96,11 +105,6 @@ describe.each(['Cards', 'Table'] as const)('Review in %s', (view) => {
     const device = await newDevice();
     const w = world({ identity: true, device });
     // Made over the plan as it was: the four kinds of change.
-    const first = render(<Screen world={w} />);
-    await tick();
-    cleanup();
-    void first;
-    const { createDraft, applyDraft } = await import('@/v3/draft/model');
     const draft = [
       { kind: 'set', id: ACT.mc1, field: 'DURATION', value: '4' },
       { kind: 'set', id: ACT.justAMinute, field: 'DURATION', value: '2' },
@@ -120,7 +124,7 @@ describe.each(['Cards', 'Table'] as const)('Review in %s', (view) => {
     fireEvent.click(within(await found()).getByRole('button', { name: 'Continue' }));
     await tick();
     if (view === 'Table') fireEvent.click(within(document.querySelector<HTMLElement>('.v3-dbar')!).getByRole('button', { name: 'Review' }));
-    else fireEvent.click(screen.getByRole('button', { name: /to review/ }));
+    else fireEvent.click(screen.getAllByRole('button', { name: /to review/ })[0]);
     const review = await screen.findByRole('dialog', { name: '4 changes to review' });
     expect(within(review).getAllByRole('radiogroup')).toHaveLength(4);
     expect(within(review).getByRole('button', { name: /^Save/ })).toBeDisabled();
@@ -173,5 +177,4 @@ it('the first tab says its draft moved, closes the editor and adds nothing', asy
   expect(rows()).toBe(before);
   expect(within(first.container).getByRole('dialog', { name: 'Your unsaved changes moved to another tab' })).toBeInTheDocument();
   expect(one.requests()).toBe(0);
-  expect(workspaceBar).toBeDefined();
 });
