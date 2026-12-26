@@ -122,11 +122,22 @@ test('typing, hiding, waiting and leaving send nothing', async ({ page }) => {
 
 test('Back asks first, and Keep editing leaves every letter', async ({ page }) => {
   await open(page, 'c-changed', 390);
-  await page.goBack();
+  // Set on this load only. A reload loses it, and the fixture would replay the scene as if nothing had happened.
+  await page.evaluate(() => ((window as unknown as { __mark?: number }).__mark = 1));
+  const sameLoad = () => page.evaluate(() => (window as unknown as { __mark?: number }).__mark);
   const question = page.getByRole('dialog', { name: 'Save changes to MC2?' });
+  const title = page.locator('.v3-ed').getByRole('textbox', { name: 'Title' });
+  await page.goBack();
   await expect(question).toBeVisible();
   await question.getByRole('button', { name: 'Keep editing' }).click();
-  await expect(page.locator('.v3-ed').getByRole('textbox', { name: 'Title' })).toHaveValue('MC2 and offering');
+  await expect(title).toHaveValue('MC2 and offering');
+  // Back with the question open answers Keep editing.
+  await page.goBack();
+  await expect(question).toBeVisible();
+  await page.goBack();
+  await expect(question).toHaveCount(0);
+  await expect(title).toHaveValue('MC2 and offering');
+  expect(await sameLoad()).toBe(1);
 });
 
 /**

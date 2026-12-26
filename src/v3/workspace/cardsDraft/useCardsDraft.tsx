@@ -11,7 +11,7 @@ import type { DraftConflict, SaveDraftInput, SaveDraftResult } from '@/lib/v3/pl
 import { canonicalFieldKey } from '@/lib/v3/plan/fields';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
 import type { DraftDevice, DraftView } from '@/v3/draft/device/store';
-import { getPending } from '@/v3/draft/leave/guard';
+import { getPending, keepEditing } from '@/v3/draft/leave/guard';
 import { useLeaveGuard } from '@/v3/draft/leave/useLeaveGuard';
 import { conflictKey, draftCellMarks, draftConflicts, draftCount, draftErrors, draftPlan, type RunsheetDraft } from '@/v3/draft/model';
 import { reviewCards } from '@/v3/draft/review';
@@ -582,10 +582,16 @@ export function useCardsDraft(options: CardsDraftOptions) {
     /** Something else was stored since the last Save: the chip is the workspace's own again. */
     clearSaved: () => setSavedAt(null),
     songsFor: (row: PlanActivity): readonly WorkspaceSong[] => (row.songItemId === null ? [] : [known.get(row.songItemId) ?? { id: String(row.songItemId), title: LIBRARY_SONG }]),
-    /** True when the editor may close on Back; else it asks first and `close` runs after the answer. */
+    /**
+     * True when the editor may close on Back; else it asks first and `close` runs after the answer. This Back can
+     * reach the editor's overlay before the leave guard hears it, so the guard must not find a question this step
+     * opened: it would take the step for its answer. Asking waits for the step to end, and a question already
+     * open is answered here with Keep editing.
+     */
     canClose(close: () => void): boolean {
       if (!dirty) return true;
-      if (!controller.getSnapshot().saving) guard.ask(close);
+      if (getPending()) keepEditing();
+      else if (!controller.getSnapshot().saving) window.setTimeout(() => guard.ask(close), 0);
       return false;
     },
     editor,

@@ -309,7 +309,8 @@ function install() {
     },
     { passive: true },
   );
-  // Capture: at the window this runs before every other popstate listener, whenever they were added.
+  // Capture, so this runs before later listeners. Not before all of them: Chromium has been seen to run a
+  // window listener added earlier (the overlay's) first.
   window.addEventListener('popstate', onPop, true);
   document.addEventListener('click', onClick, true);
 }
