@@ -13,12 +13,10 @@ import { expect, test, type Page } from 'playwright/test';
 const OPEN = '/dev/v3/R301-table-key-roles-open';
 const FOLDED = '/dev/v3/R301-table-key-roles-closed-default';
 const VIEWER = '/dev/v3/R301-view-only-person-table';
-/** The offline workspace's Table view with the offer to restore an earlier visit's change in its strip. */
-const RESTORE = '/dev/v3/U318-unsaved-strip?view=bulk';
-/** Offline, with changes waiting. */
+/** A viewer reading offline: the strip, and a change bar above the table. */
 const OFFLINE = '/dev/v3/M24?view=bulk';
-/** Back online with decisions to make, and a change bar above the table. */
-const REVIEW = '/dev/v3/M25?view=bulk';
+/** The same, following the browser's own connection: the strip comes and goes with it. */
+const CONNECTION = '/dev/v3/M24-connection?view=bulk';
 /** Cards, with same-day service toggles beside the view buttons. */
 const TOGGLES = '/dev/v3/R307-timeline-toggles';
 /** The Table view with a Rock song search, so any activity can be given a song. */
@@ -180,13 +178,13 @@ const scrollers = (page: Page) =>
 
 test.describe('one scroll (A1)', () => {
   for (const size of SIZES) {
-    for (const [name, route] of [['Key roles open', OPEN], ['Key roles folded', FOLDED], ['viewer', VIEWER], ['change bar and strip', REVIEW]] as const) {
+    for (const [name, route] of [['Key roles open', OPEN], ['Key roles folded', FOLDED], ['viewer', VIEWER], ['change bar and strip', OFFLINE]] as const) {
       test(name + ' at ' + at(size) + ': the blocks above the table are in its scroller, leave downwards and stay put sideways', async ({ page }) => {
         await open(page, route, size);
         const rest = await measure(page);
         pageStays(rest, 'at rest');
         await expect(page.locator('.v3-bk-wrap .v3-kr')).toHaveCount(1);
-        if (route === REVIEW) {
+        if (route === OFFLINE) {
           await expect(page.locator('.v3-bk-wrap .v3-chg-bar')).toHaveCount(1);
           await expect(page.locator('.v3-bk-wrap .v3-off-strip')).toBeVisible();
         }
@@ -1034,9 +1032,10 @@ async function notice(page: Page, height: number | null) {
 
 test.describe('notices (S1)', () => {
   for (const size of SIZES) {
-    for (const [name, route] of [['restore', RESTORE], ['offline', OFFLINE]] as const) {
+    for (const [name, route] of [['connection', CONNECTION], ['offline', OFFLINE]] as const) {
       test('the ' + name + ' strip sits under the header at rest and sticks over the headings after, at ' + at(size), async ({ page }) => {
         await open(page, route, size);
+        if (route === CONNECTION) await page.context().setOffline(true);
         await page.locator('.v3-off-strip').waitFor();
         await expect(page.locator('.v3-off-strip')).toHaveCount(1);
         const rest = await measure(page);
@@ -1067,12 +1066,15 @@ test.describe('notices (S1)', () => {
 
   for (const size of [PHONE, WIDE]) {
     test('taking the real strip away moves no row on a scrolled table, at ' + at(size), async ({ page }) => {
-      await open(page, RESTORE, size);
+      await open(page, CONNECTION, size);
+      await page.context().setOffline(true);
+      await expect(page.locator('.v3-off-strip')).toHaveCount(1);
+      await settle(page);
       await scrollDown(page);
       const { row } = await firstShowing(page, 1);
       const rowTop = async () => (await boxOf(page, '.v3-bk-grid tbody tr[data-row="' + (row + 1) + '"]')).top;
       const before = await rowTop();
-      await page.getByRole('button', { name: 'Discard' }).click();
+      await page.context().setOffline(false);
       await expect(page.locator('.v3-off-strip')).toHaveCount(0);
       await settle(page);
       near(await rowTop(), before, 'the row');

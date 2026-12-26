@@ -295,7 +295,7 @@ async function drawMessage(page: Page, where: MessagePlace) {
     if (place === 'update prompt') {
       const prompt = document.createElement('div');
       prompt.className = 'v3-update';
-      toast.innerHTML = '<span>Runsheet Studio was updated. Copy any unsaved text, then reload.</span><button type="button" class="v3-btn">Reload</button>';
+      toast.innerHTML = '<span>Runsheet Studio was updated. Your unsaved changes are kept. Reload.</span><button type="button" class="v3-btn">Reload</button>';
       prompt.appendChild(toast);
       document.querySelector('.v3-main')!.appendChild(prompt);
       return;
