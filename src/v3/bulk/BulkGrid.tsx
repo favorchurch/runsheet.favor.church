@@ -58,6 +58,12 @@ import { createZoomStore } from './zoom/zoomStore';
 import { stickyBottom, stickyTop } from './stickyTop';
 import { useRowDrag } from './rows/useRowDrag';
 
+/** Text typed before a text cell's editor was up, put at its end in the order typed. "\n" is a line break. */
+function typeInto(editor: Editor, text: string) {
+  const content = text.split('\n').flatMap((line, i) => [...(i ? [{ type: 'hardBreak' }] : []), ...(line ? [{ type: 'text', text: line }] : [])]);
+  editor.chain().focus('end').insertContent(content).run();
+}
+
 /** Every value the grid reads is the plan's or the draft's: it holds nothing of the field save. */
 const NO_SNAPSHOT: FieldSyncSnapshot = { entries: new Map(), lastSavedAt: null, online: true };
 
@@ -216,12 +222,21 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
   const lastTap = useRef({ key: '', time: 0 });
   /** A character typed on a selected text cell, put in once its editor is up. */
   const typed = useRef<string | null>(null);
+  /** A text cell was opened and no key has come from its editor yet: see onArrivingKey. */
+  const arriving = useRef(false);
   /** The open text cell's editor: the shared formatting bar drives it (issue 322). */
   const [editor, setEditor] = useState<Editor | null>(null);
   const onEditor = useCallback((next: Editor | null) => {
     if (next) markEditorOpened(next);
     setEditor(next);
   }, []);
+  /** Puts what was typed before the editor was ready into it. */
+  const putTyped = useCallback(() => {
+    const text = typed.current;
+    if (text === null || !editor || editor.isDestroyed) return;
+    typed.current = null;
+    typeInto(editor, text);
+  }, [editor]);
   const touch = useTouchKeyboard();
   const selKind = (sel && table[sel.col]?.kind) || undefined;
   const peopleOpen = editing && selKind === 'people';
@@ -326,6 +341,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
       }
       // Keys pressed before the editor is up all go in, in order.
       typed.current = pendingText(typed.current, options.text, again);
+      arriving.current = true;
       return true;
     }
     // An input opens at once, inside the tap or key press: a phone raises its keyboard only then.
@@ -391,12 +407,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
   const stepKey = selAt ? cellId(selAt.row, selAt.col) : null;
   useEffect(() => seal(), [seal, stepKey, editing]);
 
-  useEffect(() => {
-    if (!editor || editor.isDestroyed || typed.current === null) return;
-    const text = typed.current;
-    typed.current = null;
-    editor.chain().focus('end').insertContent({ type: 'text', text }).run();
-  }, [editor]);
+  useEffect(() => putTyped(), [putTyped]);
 
   // Focus leaving the open cell for anywhere but the shared bar closes it. The cell's own blur covers most
   // moves; this covers focus that went to the bar first and then elsewhere.
@@ -918,6 +929,55 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     return false;
   };
 
+  /**
+   * A text cell is open before its editor holds the focus: WebKit focuses it, then loses that focus as the editor
+   * is put in place. Until a key comes from the editor, keys meant for it can reach the page, the cell or the box
+   * just left. Escape, Tab, Shift+Tab and Enter do there what they do in the editor. Typing and new lines wait for
+   * its next focus, so Escape drops them. The keys that clear or move a selected cell do nothing.
+   */
+  const onArrivingKey = (event: KeyboardEvent) => {
+    if (!arriving.current || !editing || !selAt || selColumn?.kind !== 'rich') return;
+    const target = event.target as HTMLElement;
+    // A key from the editor: its focus holds. What was typed on the way goes in first, and the key is its own.
+    if (target.matches?.('.ProseMirror')) {
+      arriving.current = false;
+      putTyped();
+      return;
+    }
+    // Else only where the focus is left on the way: the link field, the bar, a picker or a dialog keep their keys.
+    const left = target === document.body || target === cells.current.get(cellId(selAt.row, selAt.col)) || target.matches?.('[data-bk-field][readonly]');
+    if (!left) return;
+    if (event.isComposing || event.keyCode === COMPOSING_KEY_CODE || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === 'Escape') {
+      dropTyped.current?.();
+      close(true);
+    } else if (event.key === 'Tab' || (event.key === 'Enter' && !event.shiftKey && !touch)) {
+      // What was typed on the way stays in the cell being left.
+      putTyped();
+      const move: CellMove = event.key === 'Enter' ? 'Enter' : event.shiftKey ? 'ShiftTab' : 'Tab';
+      if (!go(selAt, move)) {
+        if (move !== 'Enter') return;
+        close(true);
+      }
+    } else if (event.key === 'Backspace') {
+      typed.current = typed.current?.slice(0, -1) || null;
+    } else if (event.key !== 'Delete' && !event.key.startsWith('Arrow')) {
+      const text = event.key === 'Enter' ? '\n' : typedCharacter(event);
+      if (text === null) return;
+      typed.current = pendingText(typed.current, text, true);
+    }
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  const arrivingKeyRef = useRef(onArrivingKey);
+  arrivingKeyRef.current = onArrivingKey;
+  // Before every other key handler of the page, and there from the start: the keys can come at once.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => arrivingKeyRef.current(event);
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
+  }, []);
+
   const onBarMove = (move: CellBarMove) => {
     if (heldByDuration()) return;
     if (move === 'done') {
@@ -972,6 +1032,14 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
 
   /** Focus reaching a cell some other way (Tab into the grid) selects it. */
   const onCellFocus = (at: At) => (event: ReactFocusEvent) => {
+    const target = event.target as Element;
+    // The open text cell's editor has focus, which may not hold yet: what was typed on the way to it goes in.
+    if (target.matches('.ProseMirror')) putTyped();
+    // Focus put on the open cell around its editor (a press below the text) is the person's own: the grid's keys again.
+    else if (arriving.current && editing && isHere(at.row, at.col) && target === event.currentTarget) {
+      arriving.current = false;
+      putTyped();
+    }
     const row = rows[at.row];
     if (readOnly || editing || !row || event.target !== event.currentTarget) return;
     setSel((prev) => (prev && prev.id === row.id && prev.col === at.col ? prev : { id: row.id, col: at.col }));
