@@ -741,6 +741,20 @@ describe('beside the draft', () => {
   });
 });
 
+describe('moves saved from the Table', () => {
+  // A Save's answer lists no move (the same as before Save and Cancel was turned on), so the history gets no step.
+  it('are not in Undo after the Save', async () => {
+    const w = world();
+    show(w);
+    menu('MC2', 'Move up');
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeEnabled();
+    await save();
+    expect(sent(w).moves).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
+    expect(w.requests()).toBe(1);
+  });
+});
+
 describe('what the Table did by saving at once', () => {
   it('a press on a People cell with nobody to edit leaves the open cell open', () => {
     const w = world();
