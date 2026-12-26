@@ -26,6 +26,11 @@ export interface DraftFieldChange {
   value: string;
   /** An older value put back, as saveField's `restoring`. */
   restoring?: boolean;
+  /**
+   * Raised when the person sets this cell again after an answer said it was stored: that is a new
+   * change, checked and written. A resend keeps the number, and what it stored counts as done.
+   */
+  edit?: number;
 }
 
 /** A new activity, or with `attributeValues.SECTION` a new heading. It is created with all of its content. */
@@ -43,6 +48,8 @@ export interface DraftNewRow {
 export interface DraftMove {
   itemId: number;
   afterItemId: DraftRowRef | null;
+  /** As `DraftFieldChange.edit`, for this row's place. */
+  edit?: number;
 }
 
 /** A row as the draft loaded it, so a row someone else has changed since is not deleted unseen. */

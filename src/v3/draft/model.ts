@@ -904,9 +904,22 @@ export function toSaveInput(plan: Plan, draft: RunsheetDraft): SaveDraftInput | 
   // Typed back after a Save with no answer: Rock may hold what was sent, so that is what is replaced.
   const baseOf = (c: DraftCell) => (c.sent !== undefined && sameValue(plan, c.field, c.value, c.base) ? c.sent : c.base);
 
+  // Set again after being stored: a new change to the server, not the earlier one sent again.
+  const editOf = (target: DraftTarget) => {
+    const number = draft.editNumbers[targetKey(target)];
+    return number ? { edit: number } : {};
+  };
+
   const fields = Object.values(edits.cells)
     .filter((c) => !gone.has(c.itemId))
-    .map((c) => ({ itemId: c.itemId, field: c.field, baseValue: baseOf(c), value: c.value, ...(c.restoring ? { restoring: true } : {}) }));
+    .map((c) => ({
+      itemId: c.itemId,
+      field: c.field,
+      baseValue: baseOf(c),
+      value: c.value,
+      ...(c.restoring ? { restoring: true } : {}),
+      ...editOf({ kind: 'field', itemId: c.itemId, field: c.field }),
+    }));
   const newRows = live
     .filter((id) => Object.hasOwn(edits.added, id))
     .map((id) => {
@@ -930,7 +943,7 @@ export function toSaveInput(plan: Plan, draft: RunsheetDraft): SaveDraftInput | 
   }));
   const moves = edits.placed
     .filter((p) => p.id > 0 && live.includes(p.id))
-    .map((p) => ({ itemId: p.id, afterItemId: above(p.id) }));
+    .map((p) => ({ itemId: p.id, afterItemId: above(p.id), ...editOf({ kind: 'move', itemId: p.id }) }));
   const deletes = Object.entries(edits.deleted)
     .filter(([id]) => !byGroup.has(Number(id)))
     .map(([id, baseFields]) => ({ itemId: Number(id), baseFields }));

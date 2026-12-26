@@ -478,8 +478,18 @@ describe("the server's answer", () => {
     const moved: DraftTarget = { kind: 'move', itemId: ACT.sermon };
     const taken = takeAnswer(plan, markSent(draft), partly([duration, moved], audio));
     expect(taken.draft.saveKey).toBe('key1');
-    // What was not stored is the same change when it is sent again.
     expect(taken.draft.editNumbers).toEqual({ [`field|${ACT.mc1}|DURATION`]: 1, [`move|${ACT.sermon}`]: 1 });
+
+    const again = make([set(ACT.mc1, 'DURATION', '5'), move(ACT.sermon, ACT.mc2)], taken.plan, taken.draft);
+    const input = toSaveInput(taken.plan, again)!;
+    // What was not stored is the same change when it is sent again: it carries no number.
+    expect(input.fields.map((f) => [f.field, f.edit])).toEqual([
+      ['AUDIO', undefined],
+      ['DURATION', 1],
+    ]);
+    expect(input.moves).toEqual([{ itemId: ACT.sermon, afterItemId: ACT.mc2, edit: 1 }]);
+    // The server's schema keeps the number.
+    expect(SaveDraftInputSchema.parse(input)).toEqual(input);
   });
 
   it('keeps the number through a send with no answer, until the plan shows it arrived', () => {

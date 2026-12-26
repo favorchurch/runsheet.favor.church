@@ -253,7 +253,7 @@ function buildItems(input: SaveDraftInput, columns: DynamicAttributeColumn[], re
       (kind === 'section' && /^(end|length):/.test(change.value) && !isStoredSection(change.value) ? 'Invalid section time.' : null);
     if (invalid) throw new Refused('rejected', invalid, target);
     return {
-      ...item(target, `field:${change.itemId}:${key}`, [change.baseValue, change.value], recorded),
+      ...item(target, `field:${change.itemId}:${key}`, [change.baseValue, change.value, change.edit ?? 0], recorded),
       itemId: change.itemId,
       key,
       kind,
@@ -309,10 +309,10 @@ function buildItems(input: SaveDraftInput, columns: DynamicAttributeColumn[], re
     };
   });
 
-  const moves = input.moves.map(({ itemId, afterItemId }): MoveItem => {
+  const moves = input.moves.map(({ itemId, afterItemId, edit = 0 }): MoveItem => {
     // With the row it was under: the same place asked for again after a later draft is a new move.
     const from = input.baseOrder[input.baseOrder.indexOf(itemId) - 1] ?? null;
-    return { ...item({ kind: 'move', itemId }, `move:${itemId}`, [afterItemId, from], recorded), itemId, after: afterItemId };
+    return { ...item({ kind: 'move', itemId }, `move:${itemId}`, [afterItemId, from, edit], recorded), itemId, after: afterItemId };
   });
   const deletes = input.deletes.map(
     ({ itemId, baseFields }): DeleteItem => ({ ...item({ kind: 'delete', itemId }, `delete:${itemId}`, itemId, recorded), itemId, baseFields }),

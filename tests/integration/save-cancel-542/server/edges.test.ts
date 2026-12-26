@@ -111,6 +111,50 @@ describe('the same key, another send', () => {
     }
   });
 
+  it('writes a cell set again after another person put it back', async () => {
+    const first = edit(COUNTDOWN, 'AUDIO', 'a');
+    await save(draft({ fields: [first] }));
+    await benSaves(COUNTDOWN, 'AUDIO', first.baseValue);
+
+    const again = await save(draft({ fields: [{ ...edit(COUNTDOWN, 'AUDIO', 'a'), edit: 1 }] }));
+    expect(again.status).toBe('saved');
+    expect(rock.value(COUNTDOWN, 'AUDIO')).toBe('a');
+  });
+
+  it('moves a row again after another person moved it back', async () => {
+    const above = order()[order().indexOf(MESSAGE) - 1];
+    const move = { itemId: MESSAGE, afterItemId: MEDLEY };
+    const first = draft({ moves: [move] });
+    await save(first);
+    signIn(ben);
+    await save(draft({ saveKey: 'draft-ben', moves: [{ itemId: MESSAGE, afterItemId: above }] }));
+    signIn(ada);
+    expect(order()).toEqual(first.baseOrder);
+
+    const again = await save(draft({ moves: [{ ...move, edit: 1 }] }));
+    expect(again.status).toBe('saved');
+    expect(order()[order().indexOf(MEDLEY) + 1]).toBe(MESSAGE);
+  });
+
+  it('stores nothing twice when a change set again is sent again', async () => {
+    await save(draft({ fields: [edit(COUNTDOWN, 'AUDIO', 'a')] }));
+    const request = draft({
+      fields: [{ ...edit(COUNTDOWN, 'AUDIO', 'b'), edit: 1 }],
+      moves: [{ itemId: MESSAGE, afterItemId: MEDLEY, edit: 1 }],
+    });
+    await save(request);
+    const [writes, recorded] = [rock.writes().length, versions.length];
+
+    expect((await save(request)).status).toBe('saved');
+    expect(rock.writes()).toHaveLength(writes);
+    expect(versions).toHaveLength(recorded);
+
+    // It stays done: what another person sets afterwards is left as theirs.
+    await benSaves(COUNTDOWN, 'AUDIO', 'theirs');
+    expect((await save(request)).status).toBe('saved');
+    expect(rock.value(COUNTDOWN, 'AUDIO')).toBe('theirs');
+  });
+
   it('keeps one draft apart from another on the same cell and the same client id', async () => {
     const first = await save(draft({ fields: [edit(COUNTDOWN, 'AUDIO', 'a')], newRows: [newRow('n1', COUNTDOWN)] }));
     const second = await save(draft({ saveKey: 'draft-2', fields: [edit(COUNTDOWN, 'AUDIO', 'b')], newRows: [newRow('n1', COUNTDOWN, 'Offering')] }));
