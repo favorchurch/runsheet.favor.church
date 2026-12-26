@@ -3,102 +3,114 @@
  */
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { ApplyOfflineBatchResult, OfflineOp, SaveFieldResult } from '@/lib/v3/plan/types';
+import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
+import { openDraftDevice } from '@/v3/draft/device/store';
+import { stored } from '@/v3/workspace/__fixtures__/cardsDraft';
 import { ACT, fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
+import { createFakeIndexedDb } from '../__fixtures__/fakeIndexedDb';
 import { OfflineWorkspace, type OfflineServer } from '../OfflineWorkspace';
 import { OfflineStore, createMemoryArea } from '../store';
 
+/* Since runsheet 542 a dropped network, leaving and backgrounding send nothing: the draft is kept, and Save sends it. */
+
 jest.mock('@/v3/editor/styles', () => ({}));
+jest.mock('@/v3/draft/ui/styles', () => ({}));
 jest.mock('../styles', () => ({}));
 
 const MARA = { personId: 4021, campus: 'MNL' };
-const HISTORY = { recorded: false, reason: 'unconfigured' } as const;
 const editor = () => screen.getByRole('region', { name: 'Edit activity' });
+const title = () => within(editor()).getByLabelText('Title');
+const save = () => within(editor()).getByRole('button', { name: 'Save' });
+const pause = (ms = 40) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
 
-/** What Rock holds, as far as these tests care: the title of the Sermon activity. */
-function setup(saveField: OfflineServer['saveField']) {
+async function setup() {
   const plan = fixturePlan({ canEdit: true });
-  const applied: OfflineOp[] = [];
-  const srv: OfflineServer = {
-    saveField,
-    actions: { ...fixtureActions(plan), refresh: jest.fn() },
-    applyBatch: jest.fn(async (ops: OfflineOp[]): Promise<ApplyOfflineBatchResult> => {
-      applied.push(...ops);
-      const results = ops.map((op) => ({
-        opId: op.opId,
-        result: { status: 'saved' as const, itemId: 1, field: op.kind === 'saveField' ? op.field : '', value: op.kind === 'saveField' ? op.value : '', history: HISTORY },
-      }));
-      return { success: true, results };
-    }),
-    loadPlan: jest.fn(async () => plan),
-  } as OfflineServer;
-  const props = { plan, title: 'Sunday Service', time: '9:00 AM', sub: 'Sun', identity: MARA, server: srv, store: new OfflineStore(createMemoryArea()), debounceMs: 5, initialEditingId: ACT.sermon };
+  const srv = { saveField: jest.fn(), actions: { ...fixtureActions(plan), refresh: jest.fn() }, applyBatch: jest.fn(), loadPlan: jest.fn(async () => plan) };
+  const send = jest.fn(async (input: SaveDraftInput): Promise<SaveDraftResult> => stored(input));
+  const device = await openDraftDevice(createFakeIndexedDb());
+  const props = {
+    plan,
+    title: 'Sunday Service',
+    time: '9:00 AM',
+    sub: 'Sun',
+    identity: MARA,
+    server: srv as unknown as OfflineServer,
+    store: new OfflineStore(createMemoryArea()),
+    draft: { identity: MARA, device, send },
+    debounceMs: 5,
+    initialEditingId: ACT.sermon,
+  };
   const view = render(<OfflineWorkspace {...props} offline={false} />);
-  return { applied, srv, goOffline: () => view.rerender(<OfflineWorkspace {...props} offline={true} />), goOnline: () => view.rerender(<OfflineWorkspace {...props} offline={false} />) };
+  await pause();
+  const nothingSent = () => {
+    expect(send).not.toHaveBeenCalled();
+    expect(srv.saveField).not.toHaveBeenCalled();
+    expect(srv.applyBatch).not.toHaveBeenCalled();
+  };
+  const kept = async () => Object.values((await device.load(MARA, 2291))?.draft.edits.cells ?? {}).map((cell) => cell.value);
+  return {
+    view,
+    send,
+    nothingSent,
+    kept,
+    goOffline: () => view.rerender(<OfflineWorkspace {...props} offline />),
+    goOnline: () => view.rerender(<OfflineWorkspace {...props} offline={false} />),
+  };
 }
 
-const reached = (srv: OfflineServer & { saveField: jest.Mock }, applied: OfflineOp[], value: string) =>
-  srv.saveField.mock.calls.some(([r]: [{ value: string }]) => r.value === value) || applied.some((op) => op.kind === 'saveField' && op.value === value);
+beforeEach(() => window.localStorage.clear());
 
 describe('a phone that loses the network while typing', () => {
-  it('still gets the value to the server after reconnecting (network drops mid-request)', async () => {
-    let call = 0;
-    const saveField = jest.fn(async (r: { itemId: number; field: string; value: string }): Promise<SaveFieldResult> => {
-      call += 1;
-      if (call === 1) throw new Error('Failed to fetch');
-      return { status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: HISTORY };
-    });
-    const { srv, applied, goOffline, goOnline } = setup(saveField);
-    fireEvent.change(within(editor()).getByLabelText('Title'), { target: { value: 'Sermon part 3' } });
-    await waitFor(() => expect(saveField).toHaveBeenCalledTimes(1));
-    act(() => goOffline());
-    act(() => goOnline());
-    await waitFor(() => expect(reached(srv as never, applied, 'Sermon part 3')).toBe(true));
-    await waitFor(() => expect(screen.queryByText(/not saved|waiting|On this device only/i)).toBeNull());
-    expect(saveField.mock.calls.length + applied.length).toBeGreaterThanOrEqual(2);
+  it('keeps the value over a drop and a return, and sends it once at Save', async () => {
+    const w = await setup();
+    fireEvent.change(title(), { target: { value: 'Sermon part 3' } });
+    act(() => w.goOffline());
+    expect(save()).toBeDisabled();
+    act(() => w.goOnline());
+    await pause();
+    w.nothingSent();
+    expect(title()).toHaveValue('Sermon part 3');
+    fireEvent.click(save());
+    await waitFor(() => expect(w.send).toHaveBeenCalledTimes(1));
+    expect(w.send.mock.calls[0][0].fields).toEqual([expect.objectContaining({ value: 'Sermon part 3' })]);
   });
 
-  it('still gets the value to the server when the network drops before the pause ends', async () => {
-    const saveField = jest.fn(async (r: { itemId: number; field: string; value: string }): Promise<SaveFieldResult> => ({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: HISTORY }));
-    const { srv, applied, goOffline, goOnline } = setup(saveField);
-    fireEvent.change(within(editor()).getByLabelText('Title'), { target: { value: 'Sermon part 4' } });
-    act(() => goOffline());
-    act(() => goOnline());
-    await waitFor(() => expect(reached(srv as never, applied, 'Sermon part 4')).toBe(true));
-    await waitFor(() => expect(screen.queryByText(/not saved|waiting|On this device only/i)).toBeNull());
+  it('keeps the value when the network drops right after it was typed, however long it stays away', async () => {
+    const w = await setup();
+    fireEvent.change(title(), { target: { value: 'Sermon part 4' } });
+    act(() => w.goOffline());
+    await waitFor(async () => expect(await w.kept()).toEqual(['Sermon part 4']));
+    act(() => w.goOnline());
+    await pause(100);
+    w.nothingSent();
   });
 });
 
-describe('leaving the service inside the typing pause', () => {
-  it('sends the edit before the workspace goes away (in-app navigation, back button)', async () => {
-    const saveField = jest.fn(async (r: { itemId: number; field: string; value: string }): Promise<SaveFieldResult> => ({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: HISTORY }));
-    const plan = fixturePlan({ canEdit: true });
-    const srv = { saveField, actions: { ...fixtureActions(plan), refresh: jest.fn() }, applyBatch: jest.fn(), loadPlan: jest.fn(async () => plan) } as unknown as OfflineServer;
-    const view = render(
-      <OfflineWorkspace plan={plan} title="Sunday Service" time="9:00 AM" sub="Sun" identity={MARA} server={srv} store={new OfflineStore(createMemoryArea())} debounceMs={600} initialEditingId={ACT.sermon} offline={false} />,
-    );
-    fireEvent.change(within(editor()).getByLabelText('Title'), { target: { value: 'Typed then left' } });
-    view.unmount(); // the person tapped Home or Roster 100 ms after typing
-    await new Promise((r) => setTimeout(r, 900));
-    expect(saveField).toHaveBeenCalledWith(expect.objectContaining({ value: 'Typed then left' }));
+describe('leaving the service right after typing', () => {
+  it('keeps the change on this device and sends nothing (in-app navigation, back button)', async () => {
+    const w = await setup();
+    fireEvent.change(title(), { target: { value: 'Typed then left' } });
+    w.view.unmount();
+    await pause(100);
+    expect(await w.kept()).toEqual(['Typed then left']);
+    w.nothingSent();
   });
 });
 
-describe('the page going to the background inside the typing pause', () => {
+describe('the page going to the background right after typing', () => {
   it.each([
     ['pagehide', () => window.dispatchEvent(new Event('pagehide'))],
     ['the tab becoming hidden', () => {
       Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
       document.dispatchEvent(new Event('visibilitychange'));
     }],
-  ])('sends the edit on %s', async (_label, leave) => {
-    const saveField = jest.fn(async (r: { itemId: number; field: string; value: string }): Promise<SaveFieldResult> => ({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: HISTORY }));
-    const plan = fixturePlan({ canEdit: true });
-    const srv = { saveField, actions: { ...fixtureActions(plan), refresh: jest.fn() }, applyBatch: jest.fn(), loadPlan: jest.fn(async () => plan) } as unknown as OfflineServer;
-    render(<OfflineWorkspace plan={plan} title="Sunday Service" time="9:00 AM" sub="Sun" identity={MARA} server={srv} store={new OfflineStore(createMemoryArea())} debounceMs={5000} initialEditingId={ACT.sermon} offline={false} />);
-    fireEvent.change(within(editor()).getByLabelText('Title'), { target: { value: 'Backgrounded' } });
-    act(() => leave());
-    expect(saveField).toHaveBeenCalledWith(expect.objectContaining({ value: 'Backgrounded' }));
+  ])('keeps the change and sends nothing on %s', async (_label, leave) => {
+    const w = await setup();
+    fireEvent.change(title(), { target: { value: 'Backgrounded' } });
+    act(() => void leave());
+    await pause(100);
+    expect(await w.kept()).toEqual(['Backgrounded']);
+    w.nothingSent();
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
   });
 });
