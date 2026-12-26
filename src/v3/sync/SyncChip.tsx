@@ -9,11 +9,50 @@ export function formatSavedTime(ms: number): string {
   return new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 }
 
+/** A draft that is not stored yet (issue 542). Nothing of it is on the server. */
+export type DraftChipState = { kind: 'changed' | 'partly' | 'review'; count: number } | { kind: 'new' } | { kind: 'saving' };
+
+function draftText(draft: DraftChipState): string {
+  switch (draft.kind) {
+    case 'changed':
+    case 'partly':
+      return `${draft.count} not saved`;
+    case 'review':
+      return `${draft.count} to review`;
+    case 'new':
+      return 'Draft not saved';
+    case 'saving':
+      return 'Saving';
+  }
+}
+
 /**
  * The planner's header chip (SPEC sync table): "Saved · 9:46 AM", "Saving", "1 not saved · Retry",
- * "1 to review" or "Offline · 3 waiting". Always an icon and words, never colour alone.
+ * "1 to review" or "Offline · 3 waiting". With a draft it says what is not stored: "6 not saved" or
+ * "Draft not saved". Always an icon and words, never colour alone.
  */
-export function SyncChip({ summary, savedAt, onRetry }: { summary: SyncSummary; savedAt?: string; onRetry: () => void }) {
+export function SyncChip({
+  summary,
+  savedAt,
+  onRetry,
+  draft,
+}: {
+  summary: SyncSummary;
+  savedAt?: string;
+  onRetry: () => void;
+  draft?: DraftChipState;
+}) {
+  // These come before a draft: offline is why nothing can be saved, and a conflict or a send that can be
+  // retried must stay in reach.
+  const first = summary.kind === 'offline' || summary.kind === 'conflict' || (summary.kind === 'failed' && summary.retryable > 0);
+  if (draft && !first) {
+    return (
+      <span className={draft.kind === 'saving' ? 'v3-sync' : 'v3-sync v3-sync-warn'} role="status">
+        <Dot />
+        {draftText(draft)}
+      </span>
+    );
+  }
   switch (summary.kind) {
     case 'offline':
       return (

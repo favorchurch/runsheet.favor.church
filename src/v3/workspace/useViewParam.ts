@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef } from 'react';
+import { askToLeave, getPending, hasUnsaved } from '@/v3/draft/leave/guard';
 import { withoutOverlay } from '@/v3/ui/overlayHistory';
 import { parseView, sameView, TIMELINE, withView, type ViewState } from './viewParam';
 
@@ -47,6 +48,7 @@ function rewrite(method: 'pushState' | 'replaceState', state: ViewState) {
  * one entry, a step another feature already made (Back to compare, issue 330) makes none, and Back and
  * Forward, which move the address first, put the view back without adding any. An address that names a
  * view opens it. Nothing navigates: the page, its scroll position and unsaved edits stay as they are.
+ * With unsaved changes a change of view asks first (issue 542): the view is put back until it is answered.
  */
 export function useViewParam({ current, bulkAvailable, compareAvailable, apply, settling, onStep }: UseViewParamOptions): UseViewParamResult {
   /** A view the address named is being put in place: where it ends up replaces the address rather than adding to it. */
@@ -104,6 +106,13 @@ export function useViewParam({ current, bulkAvailable, compareAvailable, apply, 
     const target = restoring.current;
     restoring.current = null;
     if (sameView(named, current)) return;
+    if (!target && hasUnsaved()) {
+      // With the question already open, putting the view back is still settling: the first destination stands.
+      if (getPending()) return;
+      applyRef.current(named);
+      askToLeave(() => applyRef.current(current));
+      return;
+    }
     // What the address named could not be shown in full (a service that cannot be read): it says what is on screen.
     rewrite(target ? 'replaceState' : 'pushState', current);
     // `current` is read through its two parts.

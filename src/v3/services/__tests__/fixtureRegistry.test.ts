@@ -34,6 +34,8 @@ import { sectionReadFixtures } from '@/v3/sections/read/fixtures';
 import { sectionCompareFixtures } from '@/v3/sections/compare/fixtures';
 import { welcomeFixtures } from '@/v3/fixtures/look/welcome';
 import { sectionTimelineFixtures } from '@/v3/sections/timeline/fixtures';
+import { leaveFixtures } from '@/v3/draft/leave/fixtures';
+import { draftUiFixtures } from '@/v3/draft/ui/fixtures';
 
 describe('fixture registry', () => {
   const sources: Record<string, Record<string, unknown>> = {
@@ -75,6 +77,8 @@ describe('fixture registry', () => {
     sectionCompareFixtures,
     welcomeFixtures,
     sectionTimelineFixtures,
+    leaveFixtures,
+    draftUiFixtures,
   };
 
   it('gives every render id to exactly one fixture map', () => {
