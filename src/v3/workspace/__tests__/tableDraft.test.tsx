@@ -4,7 +4,7 @@
 import '@testing-library/jest-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
-import { clearMedia, mockMedia } from '@/v3/bulk/__fixtures__/harness';
+import { clearMedia, MANILA, mockMedia } from '@/v3/bulk/__fixtures__/harness';
 import { openDraftDevice } from '@/v3/draft/device/store';
 import { createFakeIndexedDb } from '@/v3/offline/__fixtures__/fakeIndexedDb';
 import { SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
@@ -696,6 +696,32 @@ describe('beside the draft', () => {
     typeMinutes('All-In Huddle', '20');
     expect(screen.getByText('Key roles are stored when picked.')).toBeInTheDocument();
     expect(barText()).toBe('1 change not saved');
+  });
+
+  it('the time row of a running service follows the draft, past a deleted row', () => {
+    const w = world();
+    // 9:16 AM: MC1 (9:15 to 9:18) is on.
+    const live = { schedule: MANILA, clock: { dateKey: MANILA.dateKey!, minutes: 9 * 60 + 16 }, phase: 'running' as const, readFirst: false, editing: true, setEditing: () => undefined };
+    show(w, { live });
+    const under = () => document.querySelector('.v3-bk-now')!.nextElementSibling!.querySelector('textarea')!.value;
+    expect(under()).toBe('MC1');
+    // Everything after it starts 15 minutes sooner, so Slow Songs is on now. The struck row is still a row.
+    deleteRow('All-In Huddle');
+    expect(under()).toBe('Slow Songs');
+  });
+
+  it('the platform roles are read from the rows as the draft has them', () => {
+    window.localStorage.removeItem('runsheet.rosterStrip.v1');
+    const w = world();
+    show(w);
+    fireEvent.click(screen.getByRole('button', { name: /^Key roles/ }));
+    const roles = () => screen.getByRole('list', { name: 'Platform roles, from their rows' });
+    expect(within(roles()).getByRole('button', { name: 'MC 1: Liza Ramos. Show in the table' })).toBeInTheDocument();
+    clipKey(rowNamed('MC1').querySelector<HTMLElement>('td.v3-bk-ppl')!, 'x');
+    deleteRow('MC2');
+    expect(within(roles()).getByRole('button', { name: 'MC 1: nobody. Show in the table' })).toBeInTheDocument();
+    expect(within(roles()).queryByRole('button', { name: /^MC 2:/ })).toBeNull();
+    window.localStorage.removeItem('runsheet.rosterStrip.v1');
   });
 
   it('a section heading keeps its value and place through move, delete, Restore and Save', async () => {
