@@ -42,6 +42,11 @@ function Clock({ time }: { time: string }) {
   );
 }
 
+/** A heading's row reads as a heading to assistive tech; an activity's row is left as it is. */
+function HeadingLevel({ on, children }: { on: boolean; children: ReactNode }) {
+  return on ? <h3 className="v3-sec-h3">{children}</h3> : <>{children}</>;
+}
+
 /** Which side of the row is open: start = swiped right (Edit), end = swiped left (Duplicate, Delete). */
 export type SwipeSide = 'start' | 'end';
 
@@ -88,6 +93,15 @@ export interface ItemReorder {
   was?: TimeChange;
 }
 
+/** A section heading (runsheet 255): no start time or length, its set time at the right. */
+export interface ItemHeading {
+  setTime: string;
+  /** "3 min over" or "3 min free", in the warning colour. */
+  off: string;
+  /** Nothing to open: plain text, not a button. */
+  plain: boolean;
+}
+
 export interface ActivityItemProps {
   /** Identity for the list motion (data-flip). */
   flipKey: string;
@@ -126,6 +140,7 @@ export interface ActivityItemProps {
   onLongPress?: (start: DragStart, row: HTMLElement) => void;
   headerRef?: (el: HTMLButtonElement | null) => void;
   children?: ReactNode;
+  heading?: ItemHeading;
 }
 
 interface Drag {
@@ -175,6 +190,7 @@ export function ActivityItem(props: ActivityItemProps) {
     onLongPress,
     headerRef,
     children,
+    heading,
   } = props;
   const motion = useMotion();
   const bodyId = useId();
@@ -458,10 +474,65 @@ export function ActivityItem(props: ActivityItemProps) {
     </>
   ) : null;
 
+  // A heading shows no start time, so a move has no old one to show either.
+  const was = heading ? undefined : reorder?.was;
+  const content = (
+    <>
+      {heading ? null : <span className="v3-act-time">
+        <span className="v3-act-start">
+          <Clock time={start} />
+        </span>
+        <span className="v3-act-dur">
+          {duration === NO_TIME ? (
+            <>
+              <span aria-hidden="true">–</span>
+              <VisuallyHidden>{duration}</VisuallyHidden>
+            </>
+          ) : (
+            duration
+          )}
+        </span>
+      </span>}
+      <span>
+        <span className="v3-act-title">
+          {change ? <Dot /> : null}
+          {sync === 'saving' ? <Dot hollow /> : null}
+          <span>{title}</span>
+        </span>
+        {was ? (
+          <span className="v3-act-ppl v3-act-was">
+            {was.direction === 'earlier' ? <ArrowUpIcon aria-hidden="true" className="v3-ic-s" /> : <ArrowDownIcon aria-hidden="true" className="v3-ic-s" />}
+            <VisuallyHidden>{was.direction === 'earlier' ? 'Earlier. ' : 'Later. '}</VisuallyHidden>
+            Was {was.was}
+          </span>
+        ) : people ? (
+          <span className="v3-act-ppl">{people}</span>
+        ) : null}
+        {sub ? <span className="v3-act-sub">{sub}</span> : null}
+        {wideSub && !reorder ? <span className="v3-act-wsub">{wideSub}</span> : null}
+        {change ? <span className="v3-act-chg">{change}</span> : null}
+        {syncInfo ? (
+          <span className="v3-act-state">
+            <Tag tone={syncInfo.tone}>{syncInfo.label}</Tag>
+          </span>
+        ) : null}
+      </span>
+      {heading ? (
+        <span className="v3-sec-t">
+          {heading.setTime}
+          {heading.setTime && heading.off ? ' · ' : null}
+          {heading.off ? <span className="v3-sec-off">{heading.off}</span> : null}
+        </span>
+      ) : null}
+      {notes !== undefined && !reorder && !heading ? <span className="v3-act-notes">{notes}</span> : null}
+      {heading?.plain ? null : <ChevronDownIcon aria-hidden="true" className="v3-ic v3-chev" />}
+    </>
+  );
+
   return (
     <li
       ref={liRef}
-      className={cx('v3-act', 'v3-ws-item', quiet && 'v3-act-quiet', past && 'v3-act-past', reorder && 'v3-act-condensed', reorder?.was && 'v3-act-changed')}
+      className={cx('v3-act', 'v3-ws-item', quiet && 'v3-act-quiet', past && 'v3-act-past', reorder && 'v3-act-condensed', was && 'v3-act-changed', heading && 'v3-sec')}
       data-open={expanded && !reorder}
       data-flip={flipKey}
       data-swipe={open ?? undefined}
@@ -478,58 +549,26 @@ export function ActivityItem(props: ActivityItemProps) {
         onPointerCancel={onPointerCancel}
         onClickCapture={onClickCapture}
       >
-        <button
-          ref={headerRef}
-          type="button"
-          className="v3-act-h"
-          aria-expanded={reorder ? undefined : expanded}
-          aria-pressed={reorder ? reorder.selected : undefined}
-          aria-controls={!reorder && expanded && children ? bodyId : undefined}
-          onClick={reorder ? reorder.onSelect : onToggle}
-          onKeyDown={reorder?.onKeyDown}
-        >
-          <span className="v3-act-time">
-            <span className="v3-act-start">
-              <Clock time={start} />
+        <HeadingLevel on={Boolean(heading)}>
+          {heading?.plain ? (
+            <span className="v3-act-h">
+              {content}
             </span>
-            <span className="v3-act-dur">
-              {duration === NO_TIME ? (
-                <>
-                  <span aria-hidden="true">–</span>
-                  <VisuallyHidden>{duration}</VisuallyHidden>
-                </>
-              ) : (
-                duration
-              )}
-            </span>
-          </span>
-          <span>
-            <span className="v3-act-title">
-              {change ? <Dot /> : null}
-              {sync === 'saving' ? <Dot hollow /> : null}
-              <span>{title}</span>
-            </span>
-            {reorder?.was ? (
-              <span className="v3-act-ppl v3-act-was">
-                {reorder.was.direction === 'earlier' ? <ArrowUpIcon aria-hidden="true" className="v3-ic-s" /> : <ArrowDownIcon aria-hidden="true" className="v3-ic-s" />}
-                <VisuallyHidden>{reorder.was.direction === 'earlier' ? 'Earlier. ' : 'Later. '}</VisuallyHidden>
-                Was {reorder.was.was}
-              </span>
-            ) : people ? (
-              <span className="v3-act-ppl">{people}</span>
-            ) : null}
-            {sub ? <span className="v3-act-sub">{sub}</span> : null}
-            {wideSub && !reorder ? <span className="v3-act-wsub">{wideSub}</span> : null}
-            {change ? <span className="v3-act-chg">{change}</span> : null}
-            {syncInfo ? (
-              <span className="v3-act-state">
-                <Tag tone={syncInfo.tone}>{syncInfo.label}</Tag>
-              </span>
-            ) : null}
-          </span>
-          {notes !== undefined && !reorder ? <span className="v3-act-notes">{notes}</span> : null}
-          <ChevronDownIcon aria-hidden="true" className="v3-ic v3-chev" />
-        </button>
+          ) : (
+            <button
+              ref={headerRef}
+              type="button"
+              className="v3-act-h"
+              aria-expanded={reorder ? undefined : expanded}
+              aria-pressed={reorder ? reorder.selected : undefined}
+              aria-controls={!reorder && expanded && children ? bodyId : undefined}
+              onClick={reorder ? reorder.onSelect : onToggle}
+              onKeyDown={reorder?.onKeyDown}
+            >
+              {content}
+            </button>
+          )}
+        </HeadingLevel>
         {reorder ? (
           <span
             className="v3-act-grip"

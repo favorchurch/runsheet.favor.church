@@ -21,6 +21,7 @@ import type { FieldSaveTransport } from '@/v3/sync/fieldSync';
 import '@/v3/sync/sync.css';
 import type { MenuItem } from '@/v3/ui';
 import { ACT, FIXTURE_SONGS, ROLE_OPTIONS, fixtureActions, fixtureChanges, fixturePlan } from '@/v3/workspace/fixtures/data';
+import { sceneActivities, type SectionScene } from '@/v3/sections/fixtures/rows';
 import { retime, type TeamViewId } from '@/v3/workspace/model';
 import { moveTo, timeChanges } from '@/v3/workspace/reorder';
 import type { MoveRecord } from '@/v3/workspace/useReorder';
@@ -36,6 +37,10 @@ import { useLiveService } from '../useLiveService';
  * before, 9:47 AM during, 11:20 AM after, Manila time) and nothing leaves the browser.
  */
 
+/** A heading has no songs of its own, so the section scenes show none. */
+const NO_SONGS = {};
+/** The names the three same-day services need for the workspace bar to offer its compare toggles. */
+const SAME_DAY: Partial<Record<number, string>> = { 2291: '9AM', 2292: '11AM', 2293: '4PM' };
 const TODAY = '2026-12-13';
 const CLOCKS = {
   before: { dateKey: TODAY, minutes: 7 * 60 + 15 },
@@ -198,6 +203,8 @@ export interface R6Options {
   };
   /** The first-use tip line, shown at once (MG-18). */
   tip?: boolean;
+  /** Runsheet 255: the rows with section headings as a scene has them ('before' is a runsheet without any). */
+  sections?: SectionScene;
   /** The Motion setting of the account sheet (MG-43 plays reduced). */
   motion?: 'reduced';
   /** Open this activity's More menu on open (MG-D1). */
@@ -260,7 +267,7 @@ function typeInto(text: string) {
 const ACTIVITY_ORDER = fixturePlan({ canEdit: true }).activities.map((a) => a.id);
 
 /** Plays the steps a render starts from (open a menu, Edit then Finish editing, focus Edit). */
-function useOpeningSteps({ open, finish, focusEdit, top, act, reveal, swiped, pressing, rowMenu }: Pick<R6Options, 'open' | 'finish' | 'focusEdit' | 'top' | 'act' | 'reveal' | 'swiped' | 'pressing' | 'rowMenu'>) {
+function useOpeningSteps({ open, finish, focusEdit, top, act, reveal, swiped, pressing, rowMenu, sections }: Pick<R6Options, 'open' | 'finish' | 'focusEdit' | 'top' | 'act' | 'reveal' | 'swiped' | 'pressing' | 'rowMenu' | 'sections'>) {
   const actOn = swiped?.id;
   useEffect(() => {
     const click = (selector: string) => document.querySelector<HTMLElement>(selector)?.click();
@@ -270,7 +277,10 @@ function useOpeningSteps({ open, finish, focusEdit, top, act, reveal, swiped, pr
       if (reveal !== undefined) {
         const row = document.querySelector<HTMLElement>(`[data-flip="a${reveal}"]`);
         const header = document.querySelector<HTMLElement>('.v3-ws-top')?.offsetHeight ?? 0;
-        if (row) window.scrollTo(0, row.getBoundingClientRect().top + window.scrollY - header);
+        // The wide row's column names stick under the header too. Only the section scenes (runsheet 255) clear
+        // them, so a heading stands in full; the other renders keep their scroll.
+        const columns = sections ? (document.querySelector<HTMLElement>('.v3-ws-cols')?.offsetHeight ?? 0) : 0;
+        if (row) window.scrollTo(0, row.getBoundingClientRect().top + window.scrollY - header - columns);
       }
       if (act) {
         click(`[data-flip="a${actOn}"] [data-action="${act}"]`);
@@ -298,7 +308,7 @@ function useOpeningSteps({ open, finish, focusEdit, top, act, reveal, swiped, pr
       window.clearTimeout(timer);
       window.clearTimeout(confirm);
     };
-  }, [open, finish, focusEdit, top, act, reveal, actOn, pressing, rowMenu]);
+  }, [open, finish, focusEdit, top, act, reveal, actOn, pressing, rowMenu, sections]);
 }
 
 function Workspace({ options, serviceId, picked, onPick }: { options: R6Options; serviceId: ServiceId; picked: boolean; onPick?: (id: number) => void }) {
@@ -311,6 +321,18 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
   const plan = useMemo(() => {
     const base = fixturePlan({ canEdit, startMinutes: service.start, channelId: service.id, roles: service.roles, entitled: canEdit && Boolean(service.busy) });
     if (options.empty) return { ...base, activities: [] };
+    if (options.sections) {
+      const sameDay = SAME_DAY[service.id];
+      return {
+        ...base,
+        name: sameDay ? `MNL Sunday Service // December 13, 2026 // ${sameDay}` : base.name,
+        ...(options.sections === 'before' ? {} : { sectionsEnabled: true as const }),
+        // Each heading its own set time object, as a plan read from Rock has: the offline copy drops a shared one.
+        activities: sceneActivities(base.activities, options.sections, service.start).map((activity) =>
+          activity.section ? { ...activity, section: { ...activity.section } } : activity,
+        ),
+      };
+    }
     // Reordering renders start after the moves: the same activities in their new order, retimed.
     if (options.reorder?.moves?.length) {
       const moved = options.reorder.moves.reduce<PlanActivity[]>((rows, move) => moveTo(rows, move.from, move.to), base.activities);
@@ -340,7 +362,7 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
   const editing = useActivityEditing({
     plan,
     save,
-    songs: FIXTURE_SONGS,
+    songs: options.sections ? NO_SONGS : FIXTURE_SONGS,
     savedAt: '9:46 AM',
     offline,
     initial: {
@@ -390,12 +412,13 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
         {(parts) => (
           <ServiceWorkspace
             plan={{ ...plan, keyRoles: roles }}
-            title={service.title}
+            title={options.sections && service.schedule.dateKey === null ? 'Sunday with sections' : service.title}
             time={service.time}
             date={service.date}
             sub={service.sub}
             savedAt="9:46 AM"
-            songs={FIXTURE_SONGS}
+            songs={options.sections ? NO_SONGS : FIXTURE_SONGS}
+            compare={options.sections && service.schedule.dateKey !== null ? parts.compare : undefined}
             actions={actions}
             offline={offline}
             roleOptions={ROLE_OPTIONS}

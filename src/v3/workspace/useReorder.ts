@@ -452,7 +452,9 @@ export function useReorder(params: UseReorderParams) {
       clearRowStyles(list);
       session.current?.end();
       const domRows = Array.from(list.querySelectorAll<HTMLElement>(ROW_SELECTOR));
-      const base = Math.max(0, idsRef.current.indexOf(rowId(domRows[0])));
+      // A slot among the rows on screen as a position in the whole order, by the row in it: with Earlier hidden,
+      // the running section's heading stands above rows that are folded away (#255).
+      const positionOf = (slot: number) => idsRef.current.indexOf(rowId(domRows[slot]));
       const from = idsRef.current.indexOf(pendingDrag.id);
       if (from < 0) return;
       const tabbar = Number.parseFloat(getComputedStyle(list).getPropertyValue('--tab-h')) || 0;
@@ -472,7 +474,7 @@ export function useReorder(params: UseReorderParams) {
         wide: current.wide,
         bottomInset: current.wide ? 0 : tabbar,
         onSlot: (domTo) => {
-          const to = base + domTo;
+          const to = positionOf(domTo);
           setDrag((now) => (now && now.to === to && !now.over ? now : draft(to, false)));
         },
         onOverCancel: (over) => setDrag((now) => (now && now.over === over ? now : over ? draft(from, true) : { ...now!, over: false })),
@@ -480,7 +482,7 @@ export function useReorder(params: UseReorderParams) {
           session.current = null;
           setDrag(null);
           if (drop.to === drop.from) return;
-          drop_(drop, base);
+          drop_(drop, positionOf(drop.to));
         },
         onCancel: () => {
           session.current = null;
@@ -495,13 +497,12 @@ export function useReorder(params: UseReorderParams) {
 
   /** A drop that moves the row: the rows take their new places, the lifted one settles into its slot with the finger's speed. */
   const drop_ = useCallback(
-    (info: DropInfo, base: number) => {
+    (info: DropInfo, target: number) => {
       const current = p.current;
       const list = current.listRef.current;
       if (!list) return;
-      // The drop's positions are among the rows on screen: `base` shifts them into the whole order.
+      // The drop's positions are among the rows on screen: `target` is the drop's place in the whole order.
       const from = idsRef.current.indexOf(info.id);
-      const target = base + info.to;
       // The snapshot is taken with every transform still on, so each row moves from where it is seen.
       current.markRows({ skip: info.id });
       for (const el of list.querySelectorAll<HTMLElement>(ROW_SELECTOR)) {
