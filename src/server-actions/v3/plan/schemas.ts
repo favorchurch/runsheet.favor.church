@@ -183,6 +183,8 @@ export const SaveDraftInputSchema = z
     refuse(unique(removed), 'A row is removed once.');
     const gone = new Set<number | string>(removed);
     refuse(![...cells, ...moves].some((change) => gone.has(change.itemId)), 'A removed row takes no other change.');
+    const places = [...newRows, ...moves, ...groups.flatMap((g) => g.insert ?? [])].map((placed) => placed.afterItemId);
+    refuse(unique(places), 'Two rows cannot be directly under the same row.');
     const known = new Set(made);
     const refs = [
       ...cells.map((cell) => cell.itemId),

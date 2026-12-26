@@ -129,7 +129,10 @@ export type SaveDraftResult =
       status: 'saved' | 'partial' | 'review';
       items: DraftItemResult[];
       conflicts: DraftConflict[];
-      /** Real ids by clientId (and by groupId for a new heading). A row listed here is stored from now on. */
+      /**
+       * Real ids by clientId (and by groupId for a new heading). A row listed here is on the runsheet:
+       * send further changes to it by that id. Its own item can still be not stored (not yet in place).
+       */
       newIds: Record<string, number>;
       changes: DraftApplyChange[];
       history: PlanHistoryOutcome;

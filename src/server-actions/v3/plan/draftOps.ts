@@ -11,7 +11,7 @@ import { SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
 import { htmlToPlainText } from '@/lib/richText';
 import { serverLog } from '@/lib/serverLog';
 import { acquireFieldLock, type FieldLock } from '@/lib/v3/fieldLock';
-import { durationToStored, sameDuration } from '@/lib/v3/plan/duration';
+import { durationToStored } from '@/lib/v3/plan/duration';
 import { anchorOrAbove, anchorsFirst, arrange, movedByOthers, orderedIds, planPlace, rowAbove } from '@/lib/v3/plan/draft/place';
 import type {
   DraftApplyChange,
@@ -260,7 +260,8 @@ function buildItems(input: SaveDraftInput, columns: DynamicAttributeColumn[], re
     for (const [key, value] of Object.entries(row.attributeValues ?? {})) {
       if (key === SECTION_FIELD_KEY ? !value : key === TITLE_FIELD_KEY || key === DURATION_FIELD_KEY || key === SONG_FIELD_KEY) continue;
       // A key the runsheet has no attribute for would be dropped without a word.
-      if (!columns.some((col) => col.key === key)) {
+      const exists = columns.some((col) => col.key === key);
+      if (!exists || (key !== SIBLINGKEY_ATTRIBUTE_KEY && resolveFieldKind(key, columns) === null)) {
         throw new Refused('rejected', key === SECTION_FIELD_KEY ? SECTIONS_UNAVAILABLE_ERROR : `${key}: this field cannot be edited.`, target);
       }
       const markup = findDisallowedMarkup(value);
@@ -315,7 +316,8 @@ const holds = (row: RockItem, kind: PlanFieldKind, key: string, value: string | 
 
 /** What a row holds now that differs from what the draft loaded. */
 function changedSince(row: RockItem, baseFields: Record<string, string>, columns: readonly DynamicAttributeColumn[]) {
-  const keys = new Set([TITLE_FIELD_KEY, DURATION_FIELD_KEY, SONG_FIELD_KEY, SECTION_FIELD_KEY, ...columns.map((col) => col.key), ...Object.keys(baseFields)]);
+  // A plan's fields name every column it shows: one it does not show is not compared.
+  const keys = new Set([TITLE_FIELD_KEY, DURATION_FIELD_KEY, SONG_FIELD_KEY, SECTION_FIELD_KEY, ...Object.keys(baseFields)]);
   return [...keys].flatMap((key) => {
     const kind = resolveFieldKind(key, columns);
     if (!kind || key === SIBLINGKEY_ATTRIBUTE_KEY) return [];
@@ -342,8 +344,8 @@ function contentOf({ title, durationMinutes, songItemId, attributeValues = {} }:
   };
 }
 
-/** Cells of an already made new row that hold something other than what this request holds. */
-function differences(found: RockItem, row: DraftNewRow, columns: readonly DynamicAttributeColumn[]) {
+/** Cells of an already made new row that hold something other than what this request leaves in it. */
+function differences(found: RockItem, row: DraftNewRow, groups: readonly DraftSectionGroup[], columns: readonly DynamicAttributeColumn[]) {
   const content = contentOf(row);
   const wanted: Record<string, string> = {
     ...content.attributeValues,
@@ -351,12 +353,14 @@ function differences(found: RockItem, row: DraftNewRow, columns: readonly Dynami
     [DURATION_FIELD_KEY]: String(content.durationMinutes),
     [SONG_FIELD_KEY]: String(content.songItemId ?? ''),
   };
+  // A section group of the same draft writes over what the row was made with, then or on a later send.
+  const written = new Map(groups.flatMap((group) => group.fields).flatMap((cell) => (cell.itemId === row.clientId ? [[cell.field, cell.value]] : [])));
   return Object.entries(wanted).flatMap(([field, yours]) => {
     const kind = resolveFieldKind(field, columns);
     const theirs = storedRaw(found, field);
     // What is not stored yet is still to be written, and is no one's change.
     if (!kind || !theirs || field === SIBLINGKEY_ATTRIBUTE_KEY) return [];
-    const same = kind === 'duration' ? sameDuration(Number(theirs), Number(yours)) : holds(found, kind, field, yours);
+    const same = [yours, written.get(field)].some((value) => value !== undefined && holds(found, kind, field, value));
     return same ? [] : [{ field, yours, theirs: storedValue(found, kind, field).display }];
   });
 }
@@ -446,7 +450,7 @@ async function check(save: Save): Promise<void> {
     if (made.id === null) continue;
     save.ids.set(made.ref, made.id);
     const found = byId.get(made.id);
-    for (const difference of found ? differences(found, made.row, columns) : []) {
+    for (const difference of found ? differences(found, made.row, input.groups, columns) : []) {
       const entry = (await changeLog()).find((e) => e.itemId === made.id && e.fieldKey === difference.field);
       conflict({ kind: 'value', target: made.target, itemId: made.id, ...difference, by: editor(entry) });
     }
@@ -743,7 +747,8 @@ async function writeGroup(save: Save, group: GroupItem): Promise<boolean> {
   }
   if (result.status === 'conflict') {
     group.state = 'review';
-    save.conflicts.push({ kind: 'value', target: group.target, itemId: result.itemId, field: result.field, yours: '', theirs: result.theirs, by: result.by });
+    const mine = group.cells.find((cell) => resolve(save, cell.itemId) === result.itemId && cell.field === result.field);
+    save.conflicts.push({ kind: 'value', target: group.target, itemId: result.itemId, field: result.field, yours: mine?.value ?? '', theirs: result.theirs, by: result.by });
     return false;
   }
   group.error = result.error;
@@ -812,7 +817,7 @@ async function writeMoves(save: Save, ordered: readonly Placing[], placed: Set<I
       placed.add(one);
       if (!move) one.error = had.error;
     } else if (!move) {
-      one.error = NOT_PLACED_ERROR;
+      if (one.error !== OUT_OF_TIME_ERROR) one.error = NOT_PLACED_ERROR;
     }
     if (!move) one.wrote = had.wrote;
   }
@@ -872,16 +877,17 @@ async function outcomeOf(save: Save, final: RockItem[] | null, placed: ReadonlyS
     out.items.push({ target: one.target, state, ...(state === 'stored' || !one.error ? {} : { error: one.error }) });
     return state === 'stored';
   };
-  const record = (one: Item, entry: V3ChangeEntryInput) => {
+  /** A row or heading not yet in its place is not marked done, so the next send places it. */
+  const record = (one: Item, entry: V3ChangeEntryInput, complete = true) => {
     if (one.done) return;
     out.entries.push(entry);
-    out.done[one.name] = one.print;
+    if (complete) out.done[one.name] = one.print;
   };
   const wasRecorded = (itemId: number, side: 'beforeValue' | 'afterValue') =>
     changeLog.some((e) => e.itemId === itemId && e.fieldKey === 'activity' && e[side] === null);
 
   /** One cell that holds its new value. `before` is null when this send did not have to write it. */
-  const cell = (one: Item, itemId: number, kind: PlanFieldKind, key: string, base: string | null, value: string, before: string | null) => {
+  const cell = (one: Item, itemId: number, kind: PlanFieldKind, key: string, base: string | null, value: string, before: string | null, complete = true) => {
     const row = byId.get(itemId);
     const after = row ? storedValue(row, kind, key).display : value;
     const was = before ?? base ?? '';
@@ -894,7 +900,7 @@ async function outcomeOf(save: Save, final: RockItem[] | null, placed: ReadonlyS
       last &&
       fieldValuesEqual(kind, last.afterValue, value) &&
       (last.actorPersonId !== ctx.actor.personId || fieldValuesEqual(kind, last.beforeValue, base));
-    if (!theirs) record(one, { itemId, fieldKey: key, beforeValue: was, afterValue: after, itemLabel: title });
+    if (!theirs) record(one, { itemId, fieldKey: key, beforeValue: was, afterValue: after, itemLabel: title }, complete);
   };
 
   for (const field of save.fields) {
@@ -908,41 +914,41 @@ async function outcomeOf(save: Save, final: RockItem[] | null, placed: ReadonlyS
     const found = row.id === null ? undefined : byId.get(row.id);
     const whole = row.done || row.made || found?.ForeignKey === row.marker;
     const stored = report(row, whole && placed.has(row));
-    if (stored) out.done[`place:${row.ref}`] = row.print;
     if (!whole || row.id === null) continue;
     made.push({ kind: 'made', itemId: row.id });
     if (wasRecorded(row.id, 'beforeValue')) continue;
     const content = contentOf(row.row);
     const label = plain(content.title);
     const summary = `Added ${noun(content.attributeValues[SECTION_FIELD_KEY])} "${label}"`;
-    record(row, { itemId: row.id, fieldKey: 'activity', beforeValue: null, afterValue: label, summary });
+    record(row, { itemId: row.id, fieldKey: 'activity', beforeValue: null, afterValue: label, summary }, stored);
   }
 
   for (const group of save.groups) {
     const { groupId, insert, remove } = group.group;
     const written = group.done || group.ok;
-    if (!report(group, written && (!insert || placed.has(group)))) {
-      if (!written) continue;
-    }
+    const complete = written && (!insert || placed.has(group));
+    report(group, complete);
+    if (!written) continue;
     const id = save.ids.get(groupId);
     if (insert && id !== undefined) {
       made.push({ kind: 'made', itemId: id });
       const label = plain(insert.title);
-      if (!wasRecorded(id, 'beforeValue')) record(group, { itemId: id, fieldKey: 'activity', beforeValue: null, afterValue: label, summary: `Added section "${label}"` });
+      const summary = `Added section "${label}"`;
+      if (!wasRecorded(id, 'beforeValue')) record(group, { itemId: id, fieldKey: 'activity', beforeValue: null, afterValue: label, summary }, complete);
     }
     for (const one of group.cells) {
       const itemId = resolve(save, one.itemId);
       // A cell of a row this draft makes was written here, over what the draft made the row with.
       const before = typeof one.itemId === 'string' ? one.baseValue ?? '' : one.before;
       const kind = one.field === SECTION_FIELD_KEY ? 'section' : 'duration';
-      if (itemId !== null) cell(group, itemId, kind, one.field, one.baseValue, one.value, before);
+      if (itemId !== null) cell(group, itemId, kind, one.field, one.baseValue, one.value, before, complete);
     }
     if (remove) {
       const restore = restoreOf(save, remove.itemId, remove.baseFields);
       const label = titleOf(remove.itemId, remove.baseFields[TITLE_FIELD_KEY]);
       deleted.push({ kind: 'deleted', itemId: remove.itemId, title: label, restore });
       if (!wasRecorded(remove.itemId, 'afterValue')) {
-        record(group, { itemId: remove.itemId, fieldKey: 'activity', beforeValue: label, afterValue: null, summary: `Removed section "${label}"` });
+        record(group, { itemId: remove.itemId, fieldKey: 'activity', beforeValue: label, afterValue: null, summary: `Removed section "${label}"` }, complete);
       }
     }
   }
