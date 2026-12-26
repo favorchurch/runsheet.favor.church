@@ -100,6 +100,17 @@
   }
 }
 
+/* From 900 a message keeps above the bar as well as the foot. */
+@media (min-width: 900px) {
+  .v3:has(.v3-ws-bulk .v3-dbar:not([data-tone='none'])) .v3-toast {
+    margin-bottom: var(--v3-dbar-h);
+  }
+}
+/* The Table with the bar on top of its foot: the foot stands under the scroller, which keeps no room for it. */
+.v3 .v3-bk[data-foot-below] .v3-bk-wrap {
+  scroll-padding-bottom: 0;
+}
+
 /* ---------- cells ---------- */
 .v3 :is(.v3-dm-changed, .v3-dm-review, .v3-dm-bad) {
   position: relative;

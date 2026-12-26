@@ -3,6 +3,7 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import type { TeamViewId } from '@/v3/workspace/model';
 import { createTableHistory, type BulkTools, type TableHistory } from './history';
+import type { TableDraft } from './tableDraft';
 import type { ZoomStore } from './zoom/zoomStore';
 
 /**
@@ -27,6 +28,8 @@ export interface BulkGridContextValue {
    * scroll away with it: the service header, then Key roles and the change bar.
    */
   lead?: { header: ReactNode; below: ReactNode };
+  /** Runsheet 542: Save and Cancel. Set only with the switch on, for someone who may edit. */
+  draft?: TableDraft;
 }
 
 export const BulkGridContext = createContext<BulkGridContextValue>({

@@ -31,6 +31,8 @@ export interface KeyRolesStripProps extends KeyRolesProps {
   initialOpen?: boolean;
   /** A link on the strip's heading row. */
   aside?: ReactNode;
+  /** Runsheet 542: the Table has a draft open, so the foot says that key roles are not part of its Save. */
+  draftOpen?: boolean;
 }
 
 /** The platform roles the strip shows, each with the row it was read from (null when no row matches). */
@@ -92,7 +94,7 @@ function fitSeparator(foot: HTMLElement) {
   foot.toggleAttribute(WRAPPED, laidOut && !shared);
 }
 
-function Foot({ link, campus, rosterUrl }: { link: RosterLink; campus?: string; rosterUrl?: string }) {
+function Foot({ link, campus, rosterUrl, draftOpen }: { link: RosterLink; campus?: string; rosterUrl?: string; draftOpen?: boolean }) {
   const footRef = useRef<HTMLParagraphElement>(null);
   useLayoutEffect(() => {
     const foot = footRef.current;
@@ -145,6 +147,12 @@ function Foot({ link, campus, rosterUrl }: { link: RosterLink; campus?: string; 
         </>
       ) : null}
       <span>Huddle, MC and Preacher come from their rows.</span>
+      {draftOpen ? (
+        <span>
+          {' · '}
+          <b>Key roles are stored when picked.</b> They are not part of Save.
+        </span>
+      ) : null}
     </p>
   );
 }
@@ -166,6 +174,7 @@ export function KeyRolesStrip({
   activities,
   initialOpen,
   aside,
+  draftOpen,
 }: KeyRolesStripProps) {
   const [open, setOpen] = useState(initialOpen ?? false);
   useLayoutEffect(() => {
@@ -270,7 +279,7 @@ export function KeyRolesStrip({
         {canEdit && offline ? (
           <p className="v3-kr-foot">Roles cannot be changed offline. Rock has to confirm roster changes.</p>
         ) : null}
-        <Foot link={link} campus={campus} rosterUrl={rosterUrl} />
+        <Foot link={link} campus={campus} rosterUrl={rosterUrl} draftOpen={draftOpen} />
       </Disclosure>
     </div>
   );

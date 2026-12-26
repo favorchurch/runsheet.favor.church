@@ -33,7 +33,7 @@ export type CardsScene =
   | 'reorder'
   | 'readonly';
 
-const PERSON = { personId: 7, campus: 'Manila' };
+export const PERSON = { personId: 7, campus: 'Manila' };
 const CHANGED_TITLE = 'MC2 and offering';
 const NEW_TITLE = 'Baby dedication';
 /** Lookups the fixtures have none of: enough for "Add person" and "Add song" to show. */
@@ -42,7 +42,7 @@ const SERVICES = { services: { searchPeople: async () => [], searchSongs: async 
 const NO_HISTORY = { recorded: false, reason: 'unchanged' } as const;
 
 /** Every write a scene has asked for, for the browser tests to read: no request leaves a fixture. */
-function record(what: string) {
+export function record(what: string) {
   const page = window as unknown as { __writes?: string[] };
   (page.__writes ??= []).push(what);
 }
@@ -99,7 +99,7 @@ function change({ controller }: DraftScreen) {
 }
 
 /** One step after another, each once the screen has drawn the one before. */
-function play(...steps: Array<() => unknown>) {
+export function play(...steps: Array<() => unknown>) {
   const [next, ...rest] = steps;
   if (!next) return;
   window.setTimeout(() => {

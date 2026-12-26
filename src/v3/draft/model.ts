@@ -585,6 +585,17 @@ export function redoDraft(plan: Plan, draft: RunsheetDraft): RunsheetDraft {
   return { ...draft, edits, past: [...draft.past, draft.edits], future: draft.future.slice(0, -1), step: undefined, errors: keptErrors(draft, edits) };
 }
 
+/**
+ * Drops what was changed since `mark`, the draft as it was then (Escape in an open cell, runsheet 542). Undo and
+ * Redo stand as they did, and nothing is left to redo of what was dropped.
+ */
+export function revertDraft(plan: Plan, draft: RunsheetDraft, mark: RunsheetDraft): RunsheetDraft {
+  // Another saveKey: a Save has stored everything since, so there is nothing of this cell left to drop.
+  if (draft.edits === mark.edits || draft.saveKey !== mark.saveKey) return draft;
+  const edits = settled(plan, draft, carrySent(draft.edits, mark.edits));
+  return { ...draft, edits, past: mark.past, future: mark.future, step: undefined, errors: keptErrors(draft, edits) };
+}
+
 /** The number of changes, as the bar says it. */
 export function draftCount(draft: RunsheetDraft): number {
   const { edits } = draft;

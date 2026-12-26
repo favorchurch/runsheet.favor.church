@@ -22,6 +22,7 @@ import {
   rebaseDraft,
   redoDraft,
   resolveConflict,
+  revertDraft,
   takeAnswer,
   toSaveInput,
   undoDraft,
@@ -199,6 +200,10 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
     resolve(conflict: DraftConflict, pick: ConflictPick): boolean {
       return editable() && change(resolveConflict(state.plan, state.draft, conflict, pick));
     },
+    /** Drops what was changed since `mark`, an earlier `getSnapshot().draft`. */
+    revert(mark: RunsheetDraft): boolean {
+      return editable() && change(revertDraft(state.plan, state.draft, mark));
+    },
 
     /**
      * Values stored at once since the plan was read (Undo and Redo in Cards): the plan here holds them too, so
@@ -239,10 +244,12 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
         const stored = result.items.filter((item) => item.state === 'stored').length;
         const outcome: SaveOutcome =
           result.status === 'partial' ? { status: 'partial', stored, notStored: result.items.length - stored } : { status: result.status };
-        const publish = () => set({ saving: false, outcome, plan: answer.plan, draft: answer.draft });
+        // Draft row ids run on: the screen still knows the stored rows by the ids they had.
+        const left = { ...answer.draft, nextId: Math.min(answer.draft.nextId, before.nextId) };
+        const publish = () => set({ saving: false, outcome, plan: answer.plan, draft: left });
         if (around) around(result, publish);
         else publish();
-        persist(answer.draft);
+        persist(left);
       }
       const arrived = waiting;
       waiting = null;

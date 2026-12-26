@@ -18,8 +18,13 @@ import {
 import { RichTextContent } from '@/components/runsheet/RichTextContent';
 import { embedCellUrl, extractCellUrl } from '@/lib/richText';
 import { durationInputText } from '@/lib/v3/plan/duration';
-import { SONG_FIELD_KEY, TITLE_FIELD_KEY, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
-import { CellBar, cellMark, cellSaveLabel, useKeyboardInset, useTouchKeyboard, type CellBarMove } from '@/v3/cell-bar';
+import { SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
+import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
+import { CellBar, cellMark, cellSaveLabel, draftCellLabel, useKeyboardInset, useTouchKeyboard, type CellBarMove } from '@/v3/cell-bar';
+import type { DraftCellMark } from '@/v3/draft/model';
+import { CELL_MARK_CLASS, CellNote, ROW_MARK_CLASS, RowTag } from '@/v3/draft/ui/marks';
+import { SaveBar } from '@/v3/draft/ui/SaveBar';
+import { TABLE_FOOT_NOTE } from '@/v3/draft/ui/words';
 import { ConflictNote } from '@/v3/editor/ConflictNote';
 import { SHARED_BAR_ATTR } from '@/v3/editor/BulkFormatBar';
 import type { EditorServices } from '@/v3/editor/types';
@@ -28,7 +33,8 @@ import { cellValue, fieldName, loadedCellValue, recordCellChange, type CellSourc
 import { fieldKey, type FieldEntry, type FieldSync, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
 import { detailColumnKey, storedValue } from '@/v3/sync/overlay';
 import { useTitleDraft } from '@/v3/sync/useDrafts';
-import { titleToStored } from '@/v3/sync/values';
+import { titleToStored, validateLocalField } from '@/v3/sync/values';
+import { useViewportFlags } from '@/v3/live-edit/useViewport';
 import { Button, cx, EmptyValue, VisuallyHidden } from '@/v3/ui';
 import { formatClock, peopleNames } from '@/v3/workspace/model';
 import type { BulkRowOperations, WorkspaceSong } from '@/v3/workspace/types';
@@ -56,6 +62,9 @@ import { createZoomStore } from './zoom/zoomStore';
 import { createRowCommands } from './rows/rowCommands';
 import { stickyBottom, stickyTop } from './stickyTop';
 import { useRowDrag } from './rows/useRowDrag';
+
+/** With a draft the field save engine holds nothing for the grid. */
+const NO_SNAPSHOT: FieldSyncSnapshot = { entries: new Map(), lastSavedAt: null, online: true };
 
 /** Writes a style only when it changes: a write on an ancestor of the table restyles every cell of it. */
 function setStyle(el: HTMLElement, name: string, value: string) {
@@ -152,8 +161,24 @@ function setFieldValue(el: HTMLInputElement | HTMLTextAreaElement, value: string
  * through the same engine as the editor: a pending cell is warm with a hollow dot, a failed one red with
  * "!". On a touch keyboard the cell bar sits on the keyboard. The frame takes pans only.
  */
-export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, readOnly = false, searchPeople, rowOps, songs, searchSongs, onSongPicked, onSong }: BulkGridProps) {
-  const { view, now, offline, history, setTools, zoom, lead } = useBulkGridContext();
+export function BulkGrid({ rows: stored, plan, snapshot: live, sync, onAddActivity, busy, readOnly = false, searchPeople, rowOps, songs: storedSongs, searchSongs, onSongPicked, onSong }: BulkGridProps) {
+  const { view, now, offline, history, setTools, zoom, lead, draft: given } = useBulkGridContext();
+  // Runsheet 542: with a draft the grid shows it and writes to it, and sends nothing.
+  const draft = readOnly ? undefined : given;
+  const rows = draft ? draft.rows : stored;
+  const snapshot = draft ? NO_SNAPSHOT : live;
+  const songs = draft ? draft.songs : storedSongs;
+  /** Saving, or a kept draft not answered yet: nothing can be typed or changed. */
+  const locked = draft?.locked ?? false;
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  /** Drops what was typed since the open cell was opened (Escape, with a draft). */
+  const dropTyped = useRef<(() => void) | null>(null);
+  /** Ends the step being typed into, in whichever history takes it. */
+  const seal = useCallback(() => {
+    history.seal();
+    draftRef.current?.seal();
+  }, [history]);
   // Without a workspace around it (a test, a fixture) the grid keeps its own zoom.
   const [ownZoom] = useState(createZoomStore);
   const zoomStore = zoom ?? ownZoom;
@@ -224,10 +249,12 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   const selColumn = selAt ? table[selAt.col] : undefined;
   const selActivity = selAt ? rows[selAt.row] : undefined;
   const isHere = (row: number, col: number) => selAt?.row === row && selAt.col === col;
+  /** Struck through until Save: it stays where it was, and takes no change. */
+  const isDeleted = (activity: PlanActivity | undefined) => activity !== undefined && Boolean(draft?.rowMarks.get(activity.id)?.deleted);
   /** A cell that opens: People only when the activity has a person column to edit. */
   const opens = (at: At) => {
     const column = table[at.col];
-    return isEditable(column) && !(column.kind === 'people' && rows[at.row]?.people.length === 0);
+    return isEditable(column) && !isDeleted(rows[at.row]) && !(column.kind === 'people' && rows[at.row]?.people.length === 0);
   };
 
   // A reload can remove the selected row, or take editing away: nothing stays selected or open.
@@ -235,6 +262,9 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     if (sel && !rows.some((row) => row.id === sel.id)) {
       setSel(null);
       setEditing(false);
+      // A Save gave the selected new row its real id: it is selected again, where focus went with it.
+      const made = draft?.resolve(sel.id);
+      if (made !== undefined && made !== sel.id && document.activeElement === document.body) setLanding({ id: made, col: sel.col });
     }
     if (menu && !rows.some((row) => row.id === menu.id)) setMenu(null);
     if (confirming !== null && !rows.some((row) => row.id === confirming)) setConfirming(null);
@@ -251,6 +281,16 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     setSongFor(null);
     setLinkOpen(false);
   }, [readOnly]);
+  // A Save on its way closes whatever could be typed in. The selection stays.
+  useLayoutEffect(() => {
+    if (!locked) return;
+    setEditing(false);
+    setMenu(null);
+    setConfirming(null);
+    setSongFor(null);
+    setLinkOpen(false);
+    typed.current = null;
+  }, [locked]);
 
   const settle = () => {
     moving.current = true;
@@ -280,7 +320,8 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   const open = (at: At, options: { text?: string; clear?: boolean } = {}): boolean => {
     const row = rows[at.row];
     const column = table[at.col];
-    if (!row || !opens(at) || readOnly) return false;
+    if (!row || !opens(at) || readOnly || locked) return false;
+    if (!(editing && isHere(at.row, at.col))) dropTyped.current = draft?.mark() ?? null;
     settle();
     setSel((prev) => (prev && prev.id === row.id && prev.col === at.col ? prev : { id: row.id, col: at.col }));
     setEditing(true);
@@ -364,7 +405,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
 
   // Edits made in one cell, one visit to it, are one step. Moving to another cell or closing this one ends it.
   const stepKey = selAt ? cellId(selAt.row, selAt.col) : null;
-  useEffect(() => history.seal(), [history, stepKey, editing]);
+  useEffect(() => seal(), [seal, stepKey, editing]);
 
   useEffect(() => {
     if (!editor || editor.isDestroyed || typed.current === null) return;
@@ -599,6 +640,10 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   const valueOf = (activity: PlanActivity, key: string) => cellValue(activity, key, source);
   /** An edit is a table step too (B4): the edits of one cell while it is open are one step. */
   const edit = (activity: PlanActivity, key: string, value: string) => {
+    if (draft) {
+      if (!locked) draft.set(activity.id, key, value);
+      return;
+    }
     if (!readOnly) recordCellChange(history, activity, key, value, source);
     sync.edit(activity.id, key, value, loadedCellValue(activity, key, source));
   };
@@ -642,6 +687,12 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   const setValues = (activity: PlanActivity, writes: ReadonlyArray<readonly [string, string]>) => {
     const changed = writes.filter(([key, value]) => valueOf(activity, key) !== value);
     if (changed.length === 0) return;
+    // Read at the time: a paste waits for the clipboard, and a Save may have started meanwhile.
+    const now = draftRef.current;
+    if (now) {
+      if (!now.locked) now.setMany(activity.id, changed);
+      return;
+    }
     const keys = changed.map(([key]) => key);
     const before = keys.map((key) => valueOf(activity, key));
     const after = changed.map(([, value]) => value);
@@ -680,6 +731,22 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   // ---- the cell menu, the clipboard and the row actions (M1 to M7, R1) ------------------------------
   const titleCol = table.findIndex((column) => column.kind === 'title');
   const commands = useMemo(() => (rowOps ? createRowCommands(rowOps, history) : null), [rowOps, history]);
+  /** The row a new or moved one goes under, `at` being its place among the rows (deleted ones included). */
+  const rowBefore = (at: number) => rows[at - 1]?.id ?? null;
+  /** The next row up or down that stays: a move passes over the deleted ones. */
+  const liveBeside = (at: number, by: -1 | 1) => {
+    for (let i = at + by; i >= 0 && i < rows.length; i += by) if (!isDeleted(rows[i])) return i;
+    return -1;
+  };
+  /** A new row of the draft. An inserted one opens its title. */
+  const addRow = (after: number | null, openTitle: boolean) => {
+    const id = draft?.add(after) ?? null;
+    if (id !== null && openTitle) setLanding({ id, col: titleCol, open: true });
+  };
+  const moveDraftRow = (id: number, after: number | null, col: number) => {
+    draft?.move(id, after);
+    setLanding({ id, col });
+  };
 
   // An inserted, moved or remaining row is selected (an inserted one opens its title) once the table shows it.
   useEffect(() => {
@@ -696,17 +763,17 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   /** Right-click, a held finger or Shift+F10 on a closed cell (M1): it is selected and its menu opens. */
   const openMenu = (at: At) => {
     const row = rows[at.row];
-    if (readOnly || !row || heldByDuration()) return;
+    if (readOnly || locked || !row || isDeleted(row) || heldByDuration()) return;
     select(at);
     // What the menu formats is one step for Undo, whatever was done to the cell before.
-    history.seal();
+    seal();
     setMenu({ id: row.id, col: at.col });
   };
   const openMenuRef = useRef(openMenu);
   openMenuRef.current = openMenu;
   const closeMenu = (refocus: boolean) => {
     setMenu(null);
-    history.seal();
+    seal();
     if (refocus && selAt) focusCell(selAt);
   };
   const longPress = useLongPress((target) => {
@@ -758,7 +825,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   const menuAt: At | null = menu && menuRow >= 0 ? { row: menuRow, col: menu.col } : null;
 
   const openSongFor = (activity: PlanActivity, rowIndex: number) => {
-    if (readOnly || heldByDuration()) return;
+    if (readOnly || locked || isDeleted(activity) || heldByDuration()) return;
     select({ row: rowIndex, col: titleCol });
     if (onSong) onSong(activity);
     else setSongFor(activity.id);
@@ -780,12 +847,18 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     }
     closeMenu(true);
     if (action === 'insert-above' || action === 'insert-below') {
-      const after = action === 'insert-above' ? (rows[menuAt.row - 1]?.id ?? null) : activity.id;
+      const after = action === 'insert-above' ? rowBefore(menuAt.row) : activity.id;
+      if (draft) return addRow(after, true);
       void commands?.insert(after).then((id) => {
         if (id !== null) setLanding({ id, col: titleCol, open: true });
       });
     } else {
       const col = menuAt.col;
+      if (draft) {
+        const beside = liveBeside(menuAt.row, action === 'move-up' ? -1 : 1);
+        if (beside >= 0) moveDraftRow(activity.id, action === 'move-up' ? rowBefore(beside) : rows[beside].id, col);
+        return;
+      }
       void commands?.move(activity.id, action === 'move-up' ? 'up' : 'down').then(() => setLanding({ id: activity.id, col }));
     }
   };
@@ -800,9 +873,15 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     const index = rows.findIndex((activity) => activity.id === confirming);
     const activity = rows[index];
     setConfirming(null);
-    if (!activity || !commands) return;
+    if (!activity) return;
     const col = sel?.col ?? titleCol;
     const next = rows[index + 1] ?? rows[index - 1];
+    if (draft) {
+      draft.remove(activity.id);
+      setLanding({ id: (next ?? activity).id, col });
+      return;
+    }
+    if (!commands) return;
     void commands.remove(activity.id).then((gone) => {
       const to = gone ? next : activity;
       if (to) setLanding({ id: to.id, col });
@@ -814,6 +893,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     frame: () => wrapRef.current,
     onStart: (row) => select({ row, col: titleCol }),
     onDrop: (id, from, to) => {
+      if (draft) return moveDraftRow(id, to > from ? rows[to].id : rowBefore(to), titleCol);
       void commands?.move(id, to > from ? 'down' : 'up', Math.abs(to - from)).then(() => setLanding({ id, col: titleCol }));
     },
   });
@@ -884,6 +964,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     if (event.nativeEvent.isComposing || event.keyCode === COMPOSING_KEY_CODE) return;
     if (event.key === 'Escape') {
       event.preventDefault();
+      dropTyped.current?.();
       close(true);
       return;
     }
@@ -899,6 +980,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   const onRichKey = (event: KeyboardEvent, editor: Editor, at: At): boolean => {
     if (event.isComposing || event.keyCode === COMPOSING_KEY_CODE) return false;
     if (event.key === 'Escape') {
+      dropTyped.current?.();
       close(true);
       return true;
     }
@@ -929,7 +1011,8 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     for (;;) {
       const target = moveCell(from, key, { rows: rows.length, cols: table.length });
       if (!target) return;
-      if (takesTyping(table[target.col])) {
+      // A deleted row is passed over too.
+      if (takesTyping(table[target.col]) && opens(target)) {
         open(target);
         return;
       }
@@ -945,7 +1028,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     const time = Date.now();
     const again = lastTap.current.key === key && time - lastTap.current.time < DOUBLE_TAP_MS;
     lastTap.current = again ? { key: '', time: 0 } : { key, time };
-    if (editing || again || event.detail >= 2) open(at);
+    if ((editing || again || event.detail >= 2) && !isDeleted(rows[at.row])) open(at);
     else select(at);
   };
 
@@ -1026,9 +1109,88 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   const peopleHost = peopleOpen ? host : null;
   const songRowIndex = songFor === null ? -1 : rows.findIndex((row) => row.id === songFor);
   const songActivity = songRowIndex >= 0 ? rows[songRowIndex] : undefined;
-  const rowsReady = Boolean(commands) && !busy;
-  const plannedEnd = rows.length > 0 ? rows[rows.length - 1].plannedEndMinutes : plan.serviceStartMinutes;
+  const rowsReady = draft ? Boolean(rowOps) && !locked : Boolean(commands) && !busy;
+  const plannedEnd = draft ? draft.plannedEndMinutes : rows.length > 0 ? rows[rows.length - 1].plannedEndMinutes : plan.serviceStartMinutes;
+  const count = draft ? rows.filter((row) => !isDeleted(row)).length : rows.length;
+
+  // ---- the draft's marks (runsheet 542) -------------------------------------------------------------
+  /** The strongest mark of a cell's fields: to review, then not saved, then changed. */
+  const draftMarkOf = (activity: PlanActivity, keys: readonly string[]): { mark: DraftCellMark; key: string } | null => {
+    for (const mark of ['review', 'notSaved', 'changed'] as const) {
+      const key = keys.find((one) => draft?.cellMarks.get(fieldKey(activity.id, one)) === mark);
+      if (key !== undefined) return { mark, key };
+    }
+    return null;
+  };
+  const draftClass = (marked: { mark: DraftCellMark } | null) => marked && CELL_MARK_CLASS[marked.mark === 'notSaved' ? 'bad' : marked.mark];
+  const draftNote = (activity: PlanActivity, marked: { mark: DraftCellMark; key: string } | null) => {
+    if (!marked) return null;
+    if (marked.mark !== 'review') return <CellNote mark={marked.mark === 'notSaved' ? 'bad' : 'changed'} />;
+    const theirs = draft?.theirs(activity.id, marked.key);
+    return theirs ? <CellNote mark="review" name={theirs.name} value={theirs.value} /> : null;
+  };
+  /** The Activity cell also speaks for the row: not saved, or asked about, where no one cell is. */
+  const titleDraftMark = (activity: PlanActivity): { mark: DraftCellMark; key: string } | null => {
+    const own = draftMarkOf(activity, [TITLE_FIELD_KEY, SONG_FIELD_KEY]);
+    const row = draft?.rowMarks.get(activity.id);
+    if (row?.notSaved) return { mark: 'notSaved', key: TITLE_FIELD_KEY };
+    const everyKey = [TITLE_FIELD_KEY, DURATION_FIELD_KEY, SONG_FIELD_KEY, SECTION_FIELD_KEY, ...plan.columns.map((column) => column.key)];
+    if (row?.review && !draftMarkOf(activity, everyKey.filter((key) => draft?.cellMarks.get(fieldKey(activity.id, key)) === 'review'))) {
+      return { mark: 'review', key: TITLE_FIELD_KEY };
+    }
+    return own;
+  };
+  const rowTag = (activity: PlanActivity) => {
+    const row = draft?.rowMarks.get(activity.id);
+    if (!row || !draft) return null;
+    const tag = row.deleted ? (
+      <RowTag
+        kind="deleted"
+        onRestore={() => {
+          if (locked) return;
+          // The open cell is left first: Escape in it must not take the Restore back.
+          close(false);
+          draft.restore(activity.id);
+        }}
+      />
+    ) : row.isNew ? (
+      <RowTag kind="new" />
+    ) : row.moved ? (
+      <RowTag kind="moved" direction={row.moved < 0 ? 'up' : 'down'} places={Math.abs(row.moved)} />
+    ) : null;
+    // A press on the tag is its own: it neither selects nor opens the cell under it.
+    const own = (event: { stopPropagation: () => void }) => event.stopPropagation();
+    return tag ? (
+      <span onPointerDown={own} onClick={own} onDoubleClick={own}>
+        {tag}
+      </span>
+    ) : null;
+  };
+
+  // Save stopped at a cell that cannot be stored: it opens with its words.
+  const goToInvalid = useRef<() => void>(() => undefined);
+  goToInvalid.current = () => {
+    const target = draft?.invalid;
+    if (!target) return;
+    const row = rows.findIndex((activity) => activity.id === target.id);
+    const col = table.findIndex((column) => (target.field === DURATION_FIELD_KEY ? column.kind === 'minutes' : column.kind === 'title'));
+    if (row >= 0 && col >= 0 && open({ row, col })) setProblem(target.message);
+  };
+  const invalidPress = draft?.invalid?.press;
+  const invalidSeen = useRef(invalidPress);
+  useEffect(() => {
+    if (invalidPress === undefined || invalidPress === invalidSeen.current) return;
+    invalidSeen.current = invalidPress;
+    // After a closing dialog has handed focus back.
+    const timer = window.setTimeout(() => goToInvalid.current(), CARET_SETTLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [invalidPress]);
+
+  // From 900 the bar sits on top of the pinned foot, so with a draft the foot stands below the scroller.
+  const { narrow } = useViewportFlags();
+  const footBelow = Boolean(draft) && narrow === false;
   const selEntry = selColumn && selActivity ? entryOf(selActivity, selColumn.key) : undefined;
+  const selDraft = draftCellLabel(draft && selColumn && selActivity ? draft.cellMarks.get(fieldKey(selActivity.id, selColumn.key)) : undefined);
 
   const header = (column: TableColumn) => {
     const emphasis = teamEmphasis(column, view);
@@ -1092,13 +1254,15 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
       const mark = readOnly ? null : cellMark(entry);
       const markText = mark === 'bad' ? (entry?.state === 'conflict' ? 'Needs your decision' : 'Not saved') : mark === 'pending' ? cellSaveLabel(entry, offline) : '';
       const conflicted = readOnly ? undefined : peopleKeys.map((key) => entryOf(activity, key)).find((candidate) => candidate?.state === 'conflict' && candidate.theirs !== undefined);
+      const drafted = draftMarkOf(activity, peopleKeys);
       return (
         <td
           key={column.key}
           {...(readOnly ? {} : cellProps(at))}
-          className={cx('v3-bk-ro', 'v3-bk-ppl', tone, mark === 'pending' && 'v3-bk-pend', mark === 'bad' && 'v3-bk-bad')}
+          className={cx('v3-bk-ro', 'v3-bk-ppl', tone, mark === 'pending' && 'v3-bk-pend', mark === 'bad' && 'v3-bk-bad', draftClass(drafted))}
         >
           {shown ? shown : <EmptyValue label="None" />}
+          {draftNote(activity, drafted)}
           {markText ? <VisuallyHidden>{markText}</VisuallyHidden> : null}
           {said}
           {conflicted ? (
@@ -1189,30 +1353,41 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
             onUseTheirs={() => sync.useTheirs(songEntry.key)}
           />
         ) : null;
+      const drafted = titleDraftMark(activity);
       return (
-        <th scope="row" key={column.key} {...cellProps(at)} className={cx('v3-bk-sticky v3-bk-title', titleMarkClass)}>
+        <th scope="row" key={column.key} {...cellProps(at)} className={cx('v3-bk-sticky v3-bk-title', titleMarkClass, draftClass(drafted))}>
           {startLine}
           <TitleInput
             inputRef={registerField(rowIndex, colIndex)}
             label={'Activity title, row ' + (rowIndex + 1)}
-            invalid={entry?.state === 'invalid'}
+            invalid={entry?.state === 'invalid' || Boolean(draft && !activity.titleText.trim() && (drafted || activity.id < 0))}
             titleText={activity.titleText}
             readOnly={!open}
             onFocus={onBoxFocus(at)}
-            onChange={(text) => edit(activity, column.key, titleToStored(text))}
+            onChange={(text) => {
+              setProblem(null);
+              edit(activity, column.key, titleToStored(text));
+            }}
             onKeyDown={(event) => onFieldKey(event, at)}
           />
           <SongLine
             songs={songs?.[activity.id] ?? []}
             songItemId={activity.songItemId}
-            readOnly={false}
+            readOnly={isDeleted(activity)}
             onOpen={() => openSongFor(activity, rowIndex)}
           />
+          {rowTag(activity)}
+          {draftNote(activity, drafted)}
+          {open && problem ? (
+            <span className="v3-bk-problem" role="alert">
+              {problem}
+            </span>
+          ) : null}
           {titleMarkText ? <VisuallyHidden>{titleMarkText}</VisuallyHidden> : null}
           {said}
           {conflictNote}
           {songConflictNote}
-          {rowsReady && !open ? (
+          {rowsReady && !open && !isDeleted(activity) ? (
             // The drag grip (R1): on the row under the mouse, or the selected row on a touch screen.
             <button type="button" tabIndex={-1} className="v3-bk-grip" aria-label={'Drag to reorder ' + name} title="Drag to reorder" {...grip(rowIndex, activity.id)}>
               <Bars3Icon aria-hidden="true" />
@@ -1221,13 +1396,21 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
         </th>
       );
     }
+    const drafted = draftMarkOf(activity, [column.key]);
     if (column.kind === 'minutes') {
+      // What the draft holds that is not a duration stays in the box until it is fixed.
+      let keep: { raw?: string } | undefined;
+      if (draft) {
+        const held = drafted || activity.id < 0 ? valueOf(activity, column.key) : undefined;
+        keep = { raw: held !== undefined && validateLocalField(column.key, held) !== null ? held.trim() : undefined };
+      }
       return (
-        <td key={column.key} {...cellProps(at)} className={cx('v3-bk-num', markClass)}>
+        <td key={column.key} {...cellProps(at)} className={cx('v3-bk-num', markClass, draftClass(drafted))}>
           <DurationInput
             inputRef={registerField(rowIndex, colIndex)}
             label={'Duration, ' + name}
             minutes={activity.durationMinutes}
+            keep={keep}
             readOnly={!open}
             onFocus={onBoxFocus(at)}
             onChange={(value) => {
@@ -1243,6 +1426,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
           ) : null}
           {said}
           {srMark}
+          {draftNote(activity, drafted)}
           {conflictNote}
         </td>
       );
@@ -1250,12 +1434,12 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     const value = valueOf(activity, column.key);
     const parsedLink = extractCellUrl(value);
     const setCellLink = (nextUrl: string | null) => {
-      history.seal();
+      seal();
       edit(activity, column.key, embedCellUrl(parsedLink.contentHtml, nextUrl));
-      history.seal();
+      seal();
     };
     return (
-      <td key={column.key} {...cellProps(at)} className={cx('v3-bk-rich', tone, markClass, open && 'v3-bk-on')}>
+      <td key={column.key} {...cellProps(at)} className={cx('v3-bk-rich', tone, markClass, draftClass(drafted), open && 'v3-bk-on')}>
         {open ? (
           <>
             <RichTextEditor
@@ -1317,6 +1501,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
             {parsedLink.url ? <CellLinkChip url={parsedLink.url} /> : null}
           </>
         )}
+        {draftNote(activity, drafted)}
         {said}
       </td>
     );
@@ -1337,15 +1522,47 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
 
   const width = 'calc(' + table.map((column) => 'var(--v3-bk-' + column.width + ')').join(' + ') + ')';
 
+  const draftRowClass = (activity: PlanActivity) => {
+    const row = draft?.rowMarks.get(activity.id);
+    if (row?.deleted) return ROW_MARK_CLASS.deleted;
+    if (row?.isNew) return ROW_MARK_CLASS.new;
+    return row?.moved ? ROW_MARK_CLASS.moved : undefined;
+  };
+
+  const foot = (
+    <div className="v3-bk-foot">
+      {onAddActivity ? (
+        <Button
+          icon={<PlusIcon aria-hidden="true" className="v3-ic" />}
+          disabled={busy || locked}
+          // The end of the table; with the row changes it is one step for Undo (B4).
+          onClick={
+            draft
+              ? () => addRow(rows.at(-1)?.id ?? null, false)
+              : commands
+                ? () => void commands.insert(rows.length > 0 ? rows[rows.length - 1].id : null)
+                : onAddActivity
+          }
+        >
+          Add activity
+        </Button>
+      ) : null}
+      <span className="v3-bk-end">
+        {count} {count === 1 ? 'activity' : 'activities'} · Planned end {formatClock(plannedEnd)}
+      </span>
+      {readOnly ? null : <span className="v3-bk-note">{draft ? TABLE_FOOT_NOTE : 'Same plan as Cards. Cells save as you type.'}</span>}
+    </div>
+  );
+
   return (
-    <div className="v3-bk" ref={frameRef} data-view={view} data-kb={keyboard || undefined}>
+    <div className="v3-bk" ref={frameRef} data-view={view} data-kb={keyboard || undefined} data-foot-below={footBelow || undefined}>
       <div className="v3-bk-box">
         <div
           className="v3-bk-wrap"
           ref={wrapRef}
           role="region"
           tabIndex={-1}
-          aria-label={'Table view. ' + rows.length + ' ' + (rows.length === 1 ? 'activity' : 'activities') + ', ' + table.length + ' columns. Scrolls sideways.'}
+          aria-label={'Table view. ' + count + ' ' + (count === 1 ? 'activity' : 'activities') + ', ' + table.length + ' columns. Scrolls sideways.'}
           onScroll={(event) => {
             // Only a scroll: a size change must not take up a scroll the browser has just cut short.
             scrollAt.current = event.currentTarget.scrollTop;
@@ -1391,6 +1608,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
                 <Fragment key={activity.id}>
                   {nowRow(rowIndex)}
                   <tr
+                    className={draftRowClass(activity)}
                     data-row={rowIndex}
                     data-lifted={drag?.id === activity.id ? '' : undefined}
                     data-drop={(drag && drag.to === rowIndex && dropEdge(drag.from, drag.to)) || undefined}
@@ -1402,33 +1620,30 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
               {nowRow(rows.length)}
             </tbody>
           </table>
-          <div className="v3-bk-foot">
-            {onAddActivity ? (
-              <Button
-                icon={<PlusIcon aria-hidden="true" className="v3-ic" />}
-                disabled={busy}
-                // The end of the table; with the row changes it is one step for Undo (B4).
-                onClick={commands ? () => void commands.insert(rows.length > 0 ? rows[rows.length - 1].id : null) : onAddActivity}
-              >
-                Add activity
-              </Button>
-            ) : null}
-            <span className="v3-bk-end">
-              {rows.length} {rows.length === 1 ? 'activity' : 'activities'} · Planned end {formatClock(plannedEnd)}
-            </span>
-            {readOnly ? null : (
-              <span className="v3-bk-note">Same plan as Cards. Cells save as you type.</span>
-            )}
-          </div>
+          {footBelow ? null : foot}
         </div>
         <i className="v3-bk-shade" ref={shadeRef} aria-hidden="true" />
       </div>
+      {draft ? (
+        <SaveBar
+          state={draft.bar.state}
+          onCancel={() => {
+            close(false);
+            draft.bar.onCancel();
+          }}
+          onSave={draft.bar.onSave}
+          onReview={draft.bar.onReview}
+          onLeft={draft.bar.onLeft}
+          savedMs={draft.bar.savedMs}
+        />
+      ) : null}
+      {footBelow ? foot : null}
       {keyboard && selColumn && selActivity ? (
         <CellBar
           ref={barRef}
           column={selColumn.kind === 'minutes' ? 'Duration' : selColumn.label}
-          state={cellSaveLabel(selEntry, offline)}
-          stateTone={cellMark(selEntry)}
+          state={draft ? selDraft.state : cellSaveLabel(selEntry, offline)}
+          stateTone={draft ? selDraft.tone : cellMark(selEntry)}
           activity={selActivity.titleText || 'Untitled activity'}
           bottom={inset}
           onMove={onBarMove}
@@ -1493,14 +1708,15 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
           inset={peopleInset}
           onPick={(song) => {
             onSongPicked?.(song);
-            history.seal();
+            draft?.onSongPicked(song);
+            seal();
             edit(songActivity, SONG_FIELD_KEY, String(song.id));
-            history.seal();
+            seal();
           }}
           onRemove={() => {
-            history.seal();
+            seal();
             edit(songActivity, SONG_FIELD_KEY, '');
-            history.seal();
+            seal();
           }}
           onClose={(refocus) => {
             setSongFor(null);
@@ -1569,6 +1785,7 @@ function DurationInput({
   inputRef,
   label,
   minutes,
+  keep,
   readOnly,
   onFocus,
   onChange,
@@ -1577,6 +1794,7 @@ function DurationInput({
   inputRef: (el: HTMLInputElement | null) => void;
   label: string;
   minutes: number;
+  keep?: { raw?: string };
   /** Closed: the same box as open, read-only (C11). */
   readOnly: boolean;
   onFocus: () => void;
@@ -1584,7 +1802,7 @@ function DurationInput({
   onChange: (value: string) => void;
   onKeyDown: (event: ReactKeyboardEvent) => void;
 }) {
-  const box = useDurationDraft(minutes, onChange);
+  const box = useDurationDraft(minutes, onChange, keep);
   // Issue 322: the number, then a small muted "min" right after it ("2min"). Only the number is typed.
   // Issue 355: "3:17" takes seconds and shows no unit.
   return (
