@@ -11,6 +11,7 @@ import { ServiceWorkspace } from '@/v3/workspace/ServiceWorkspace';
 import { Harness, draftSend, ok, pressSave } from '@/v3/bulk/__fixtures__/harness';
 import { SONG_FIELD_KEY } from '@/lib/v3/plan/types';
 import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
+import type { SaveFieldResult } from '@/lib/v3/plan/types';
 import { ACT, fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
 import { setupHistoryTests, row, editor, field, openEditor, barButton, press, rich, timeline, OCEANS, menuDelete, toastUndo, retype, key, wide, saveEditor, layoutButton } from '../__fixtures__/sharedHistory';
 
@@ -89,6 +90,66 @@ describe('a step Rock refuses', () => {
     await waitFor(() => expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ value: 'Sermon' })));
     expect(row('Sermon')).toBeInTheDocument();
     expect(barButton('Redo')).toBeEnabled();
+  });
+});
+
+describe('the editor opened while a step of Undo is still being written', () => {
+  const REFUSED = { status: 'failed' as const, reason: 'rock-error' as const, error: 'Failed to save changes to Rock.' };
+  /** Sermon retitled "Message" and saved, then Undo, its write held until the test answers it. */
+  async function undoing() {
+    let resolve!: (result: SaveFieldResult) => void;
+    let held!: FieldSaveRequest;
+    const save = jest.fn((request: FieldSaveRequest) => {
+      held = request;
+      return new Promise<SaveFieldResult>((done) => (resolve = done));
+    });
+    const { send } = await saved({ save });
+    await press('Undo');
+    const answer = async (result?: SaveFieldResult) => {
+      await waitFor(() => expect(save).toHaveBeenCalled());
+      await act(async () => resolve(result ?? (await ok(held))));
+    };
+    return { send, answer };
+  }
+  const typeOver = () => {
+    openEditor('Sermon');
+    retype('Title', 'Word');
+    fireEvent.click(within(editor()).getByRole('button', { name: 'Save' }));
+  };
+  const titleSent = (send: ReturnType<typeof draftSend>) => send.mock.calls[1]![0].fields;
+
+  it('shows the value Undo put back', async () => {
+    await undoing();
+    openEditor('Sermon');
+    expect(field('Title')).toHaveValue('Sermon');
+  });
+
+  it('saves what is typed over it once the write is done, over the value Undo put back', async () => {
+    const { send, answer } = await undoing();
+    typeOver();
+    await act(() => new Promise((done) => setTimeout(done, 60)));
+    expect(send).toHaveBeenCalledTimes(1);
+    await answer();
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    expect(titleSent(send)).toEqual([expect.objectContaining({ baseValue: 'Sermon', value: 'Word' })]);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('shows the stored value again, as the row does, when Rock does not take the write', async () => {
+    const { answer } = await undoing();
+    openEditor('Sermon');
+    await answer(REFUSED);
+    await waitFor(() => expect(field('Title')).toHaveValue('Message'));
+    expect(row('Message')).toBeInTheDocument();
+  });
+
+  it('saves what was typed over a value Rock did not take over the stored one, with nothing to review', async () => {
+    const { send, answer } = await undoing();
+    typeOver();
+    await answer(REFUSED);
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    expect(titleSent(send)).toEqual([expect.objectContaining({ baseValue: 'Message', value: 'Word' })]);
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
 

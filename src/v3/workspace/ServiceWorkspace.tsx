@@ -1359,7 +1359,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       const anchor = after === null || all.some((row) => row.id === after) ? after : (all[Math.min(snapshot.position, all.length) - 1]?.id ?? null);
       const values = { ...valuesOf(removed.activity, NO_EDITS), ...Object.fromEntries(removed.unsaved.map((entry) => [entry.field, entry.value])) };
       const made = draft.addRow(anchor === null ? [] : [anchor], values);
-      if (made !== null) props.draft?.broughtBack?.(made, snapshot);
+      if (made !== null) draft.broughtBack(made, snapshot);
       return made;
     },
     hasRow: (itemId) => rowNow(itemId) !== undefined,

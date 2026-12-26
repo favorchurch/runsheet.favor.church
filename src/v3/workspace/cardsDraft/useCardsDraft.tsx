@@ -18,7 +18,7 @@ import type { DraftDevice, DraftView } from '@/v3/draft/device/store';
 import { getPending, holdScroll, keepEditing } from '@/v3/draft/leave/guard';
 import { useLeaveGuard } from '@/v3/draft/leave/useLeaveGuard';
 import type { ReadLegacy } from '@/v3/draft/legacy';
-import { conflictKey, draftCellMarks, draftConflicts, draftCount, draftErrors, draftPlan, type RunsheetDraft } from '@/v3/draft/model';
+import { conflictKey, draftCellMarks, draftConflicts, draftCount, draftErrors, draftPlan, type RunsheetDraft, type TypedOver } from '@/v3/draft/model';
 import { reviewCards } from '@/v3/draft/review';
 import type { DraftTabs } from '@/v3/draft/tabs';
 import { DiscardedToast } from '@/v3/draft/ui/DiscardedToast';
@@ -46,7 +46,7 @@ export interface DraftHost {
   /** The one Save. */
   send: (input: SaveDraftInput) => Promise<SaveDraftResult>;
   /** The draft's new row `draftId` brings a removed activity back (the Apply list takes its removal off at Save). */
-  broughtBack?: (draftId: number, snapshot: ActivitySnapshot) => void;
+  broughtBack?: (saveKey: string, draftId: number, snapshot: ActivitySnapshot) => void;
   device?: DraftDevice;
   /** The other tabs; the browser's when unset. */
   tabs?: DraftTabs | null;
@@ -169,26 +169,45 @@ export function useCardsDraft(options: CardsDraftOptions) {
   const [last, setLast] = useState<StoredResult | null>(null);
   const [known] = useState(() => new Map<number, WorkspaceSong>());
   for (const list of Object.values(songs ?? {})) for (const song of list) known.set(Number(song.id), song);
-  // Undo and Redo in Cards store at once, through the field save: the draft and its editor stand on those values.
+  // Undo and Redo in Cards store at once, through the field save. The draft and its editor stand on each value
+  // while its write is under way, so what is typed next is typed over it, and go back when Rock did not take it.
   const { fieldSync } = options;
+  /** By field: what Rock is known to hold, and what was laid onto the draft's plan. */
+  const laid = useMemo(() => new Map<string, { stored: string; value: string }>(), [controller]);
   useEffect(() => {
     if (!on || !fieldSync) return;
-    const confirm = () => {
+    const follow = () => {
       const held = controller.getSnapshot().plan;
       const byId = new Map(held.activities.map((row) => [row.id, row]));
-      confirmValues(
-        [...fieldSync.getSnapshot().entries.values()].filter((entry) => {
-          const row = byId.get(entry.itemId);
-          // Only while the plan still holds what the value was typed over: a later read of the plan wins.
-          return entry.state === 'saved' && row !== undefined && storedValue(row, entry.field, detailColumnKey(held.columns)) === entry.loaded;
-        }),
-      );
+      const detailKey = detailColumnKey(held.columns);
+      const values: Array<{ itemId: number; field: string; value: string }> = [];
+      const replaced: TypedOver[] = [];
+      for (const { key, itemId, field, value: written, loaded, state } of fieldSync.getSnapshot().entries.values()) {
+        const row = byId.get(itemId);
+        if (!row) continue;
+        const current = storedValue(row, field, detailKey);
+        const known = laid.get(key);
+        // A later read of the plan that says something else wins.
+        const mine = known && (current === known.value || current === known.stored) ? known : undefined;
+        if (!mine && current !== loaded) continue;
+        const stored = mine?.stored ?? current;
+        const value = state === 'failed' || state === 'conflict' || state === 'invalid' ? stored : written;
+        laid.set(key, { stored: state === 'saved' ? written : stored, value });
+        if (value === current) continue;
+        values.push({ itemId, field, value });
+        // Laid before Rock confirmed it, and replaced now: what was typed over it is over the new one.
+        if (mine && mine.value !== mine.stored) replaced.push({ itemId, field, from: current, to: value });
+      }
+      confirmValues(values, replaced);
     };
-    confirm();
-    return fieldSync.subscribe(confirm);
-    // confirmValues reads only the controller, which is listed.
+    follow();
+    return fieldSync.subscribe(follow);
+    // confirmValues reads only the controller, which is listed. `base`: a read during a write is laid over again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [on, fieldSync, controller]);
+  }, [on, fieldSync, controller, laid, base]);
+  /** A step of Undo or Redo is still being written: a Save waits for it, and is made over what it leaves. */
+  const writing = () =>
+    [...(latest.current.fieldSync?.getSnapshot().entries.values() ?? [])].some((entry) => entry.state === 'pending' || entry.state === 'saving');
 
   // A later read of the plan says its own time.
   useEffect(() => setSavedAt(null), [plan.loadedAt]);
@@ -217,6 +236,7 @@ export function useCardsDraft(options: CardsDraftOptions) {
 
   const save = async (): Promise<boolean> => {
     if (!on) return true;
+    while (writing()) await sleep(30);
     let state = controller.getSnapshot();
     if (state.saving) return false;
     if (draftCount(state.draft) === 0) return true;
@@ -275,7 +295,7 @@ export function useCardsDraft(options: CardsDraftOptions) {
   };
 
   /** Lays values the server is known to hold onto the draft's plan. */
-  function confirmValues(values: ReadonlyArray<{ itemId: number; field: string; value: string }>) {
+  function confirmValues(values: ReadonlyArray<{ itemId: number; field: string; value: string }>, replaced: readonly TypedOver[] = []) {
     if (values.length === 0) return;
     const held = controller.getSnapshot().plan;
     const byId = new Map(held.activities.map((row) => [row.id, row]));
@@ -294,6 +314,7 @@ export function useCardsDraft(options: CardsDraftOptions) {
         for (const entry of entries.values()) if (entry.itemId === row.id) fields[entry.field] = entry.value;
         return { ...row, fields };
       }),
+      replaced,
     );
   }
 
@@ -480,10 +501,13 @@ export function useCardsDraft(options: CardsDraftOptions) {
   /** The song a row holds, by the name this visit knows it by. */
   const named = (row: PlanActivity): readonly WorkspaceSong[] =>
     row.songItemId === null ? [] : [known.get(row.songItemId) ?? { id: String(row.songItemId), title: LIBRARY_SONG }];
-  /** True when the row holds another song than the plan was read with, as after a Save: the list read then is out. */
+  /**
+   * True when the song list read with the plan is out: the row holds another song, as after a Save, or a step of
+   * Undo or Redo has written its song.
+   */
   const otherSong = (row: PlanActivity) => {
     const read = plan.activities.find((one) => one.id === row.id);
-    return read !== undefined && read.songItemId !== row.songItemId;
+    return laid.has(fieldKey(row.id, SONG_FIELD_KEY)) || (read !== undefined && read.songItemId !== row.songItemId);
   };
   /** The songs of a row as the draft has them: the plan's, until this draft or a Save of it changed them. */
   const songList = (row: PlanActivity): readonly WorkspaceSong[] => {
@@ -764,6 +788,8 @@ export function useCardsDraft(options: CardsDraftOptions) {
       return controller.apply({ kind: 'add', after: after ?? null, values }) ? now.nextId : null;
     },
     move: (id: number, after: number | null) => controller.apply({ kind: 'move', id, after }),
+    /** The new row `id` of this draft brings back the activity `snapshot` was taken from. */
+    broughtBack: (id: number, snapshot: ActivitySnapshot) => host?.broughtBack?.(controller.getSnapshot().draft.saveKey, id, snapshot),
     /** A row deleted at once takes its changes with it. */
     dropRow(id: number) {
       if (on) controller.drop(id);

@@ -28,10 +28,12 @@ import {
   revertDraft,
   takeAnswer,
   toSaveInput,
+  typedOver,
   undoDraft,
   type ConflictPick,
   type DraftOp,
   type RunsheetDraft,
+  type TypedOver,
 } from './model';
 import { getDraftTabs, type DraftNotice, type DraftTabs } from './tabs';
 
@@ -350,8 +352,9 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
      * Values stored at once since the plan was read (Undo and Redo in Cards): the plan here holds them too, so
      * the draft stands on them. The plan's `loadedAt` stays, so the next read of the server still lands.
      */
-    confirm(activities: P['activities']) {
+    confirm(activities: P['activities'], replaced: readonly TypedOver[] = []) {
       if (state.saving) return;
+      if (replaced.length > 0) state = { ...state, draft: typedOver(state.draft, replaced) };
       standOn({ ...state.plan, activities });
     },
 

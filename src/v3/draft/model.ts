@@ -793,6 +793,28 @@ export function draftConflicts(plan: Plan, draft: RunsheetDraft): DraftConflict[
   return [...found.values()];
 }
 
+/** A value of one cell that another took the place of on the plan. */
+export interface TypedOver {
+  itemId: number;
+  field: string;
+  from: string;
+  to: string;
+}
+
+/** What was typed over a value that has been replaced counts as typed over its replacement, also in Undo. */
+export function typedOver(draft: RunsheetDraft, replaced: readonly TypedOver[]): RunsheetDraft {
+  const moved = (cell: DraftCell): DraftCell => {
+    const found = replaced.find((one) => one.itemId === cell.itemId && one.field === cell.field && one.from === (cell.base ?? ''));
+    return found ? { ...cell, base: found.to } : cell;
+  };
+  const over = (edits: DraftEdits): DraftEdits => ({
+    ...edits,
+    cells: Object.fromEntries(Object.entries(edits.cells).map(([key, cell]) => [key, moved(cell)])),
+    groups: edits.groups.map((group) => ({ ...group, fields: group.fields.map(moved) })),
+  });
+  return { ...draft, edits: over(draft.edits), past: draft.past.map(over), future: draft.future.map(over) };
+}
+
 /** A newer plan from the server, filled in around the draft. */
 export function rebaseDraft(plan: Plan, draft: RunsheetDraft): RunsheetDraft {
   if (plan.loadedAt < draft.planAt) return draft;

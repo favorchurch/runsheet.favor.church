@@ -158,9 +158,13 @@ export function createApplyController({ channelId, client }: { channelId: number
     if (snapshot.title) renames.set(itemId, { from: new Set(), to: snapshot.title });
   };
 
-  /** New rows of a draft that bring a removed activity back, by the clientId their Save sends. */
+  /**
+   * New rows of a draft that bring a removed activity back, by saveKey and the clientId their Save sends. A row
+   * id never runs back under one saveKey, and another draft of this visit has another, so no later new row
+   * is taken for one of these.
+   */
   const returning = new Map<string, ActivitySnapshot>();
-  const broughtBack = (draftId: number, snapshot: ActivitySnapshot) => void returning.set(`n${-draftId}`, snapshot);
+  const broughtBack = (saveKey: string, draftId: number, snapshot: ActivitySnapshot) => void returning.set(`${saveKey}:n${-draftId}`, snapshot);
 
   const wrapActions = (actions: WorkspaceActions): WorkspaceActions => ({
     ...actions,
@@ -252,7 +256,12 @@ export function createApplyController({ channelId, client }: { channelId: number
     async (input: SaveDraftInput) => {
       const result = await send(input);
       if (result.status === 'failed') return result;
-      const back = new Map(Object.entries(result.newIds).flatMap(([ref, id]) => (returning.has(ref) ? [[id, returning.get(ref)!] as const] : [])));
+      const back = new Map(
+        Object.entries(result.newIds).flatMap(([ref, id]) => {
+          const snapshot = returning.get(`${input.saveKey}:${ref}`);
+          return snapshot ? [[id, snapshot] as const] : [];
+        }),
+      );
       for (const change of result.changes) {
         if (change.kind === 'field') record(change.itemId, change.field, change.before, change.after);
         else if (change.kind === 'deleted') list.deleted(change.itemId, change.restore, change.title);

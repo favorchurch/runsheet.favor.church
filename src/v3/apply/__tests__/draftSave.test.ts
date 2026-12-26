@@ -36,6 +36,29 @@ it('lists every change of the Save at once', async () => {
   expect(client.list).toHaveBeenCalledTimes(1);
 });
 
+it('takes a removal off only for the row that brought it back, not for another draft’s row of the same id', async () => {
+  const restore = { title: 'MC2', durationMinutes: 5, songItemId: null, attributeValues: {}, afterItemId: ACT.slowSongs, position: 6 };
+  const saved = { status: 'saved', items: [], conflicts: [], history: { recorded: true } } as const;
+  const results: SaveDraftResult[] = [
+    { ...saved, items: [], conflicts: [], newIds: {}, changes: [{ kind: 'deleted', itemId: ACT.mc2, title: 'MC2', restore }] },
+    { ...saved, items: [], conflicts: [], newIds: { n1: 700 }, changes: [{ kind: 'made', itemId: 700 }] },
+    { ...saved, items: [], conflicts: [], newIds: { n1: 701 }, changes: [{ kind: 'made', itemId: 701 }] },
+  ];
+  const client = { list: jest.fn(async () => ({ success: true, targets: [TARGET] })) } as unknown as ApplyClient;
+  const apply = createApplyController({ channelId: 2291, client });
+  apply.setSource(fixturePlan({ canEdit: true }));
+  const save = apply.wrapDraft(async () => results.shift()!);
+  const deletes = () => apply.getSnapshot().rows.filter((row) => row.kind === 'delete');
+
+  await save(SENT);
+  apply.broughtBack('first', -1, restore);
+  // The draft was dropped, and the next one's first new row is n1 too.
+  await save({ ...SENT, saveKey: 'second' });
+  expect(deletes()).toHaveLength(1);
+  await save({ ...SENT, saveKey: 'first' });
+  expect(deletes()).toHaveLength(0);
+});
+
 it('offers nothing for a Save that stored nothing', async () => {
   const { apply, client, save } = setup({ status: 'failed', reason: 'rock-error', error: 'x' });
   await save(SENT);

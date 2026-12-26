@@ -9,6 +9,8 @@ import { rockGetAvailableRunsheetChannels } from '@/server-actions/rockGetAvaila
 import { addActivity } from '@/server-actions/v3/plan/activities';
 import { getServicePlan } from '@/server-actions/v3/plan/getServicePlan';
 import { saveDraft } from '@/server-actions/v3/plan/saveDraft';
+import type { ApplyController } from '@/v3/apply/controller';
+import type { DraftHost } from '@/v3/workspace/cardsDraft/useCardsDraft';
 import { requireV3User } from '@/v3/signin/gate';
 import { fixturePlan } from '../fixtures/data';
 import { loadWorkspaceSongs } from '../loadSongs';
@@ -21,6 +23,30 @@ jest.mock('@/v3/editor/styles', () => ({}));
 jest.mock('@/v3/offline/styles', () => ({}));
 jest.mock('@/v3/draft/ui/styles', () => ({}));
 jest.mock('@/v3/apply/styles', () => ({}));
+// What the workspace was given as its draft host, and the Apply list of the route.
+const mockHosts: Array<DraftHost | undefined> = [];
+jest.mock('@/v3/workspace/cardsDraft/useCardsDraft', () => {
+  const real = jest.requireActual('@/v3/workspace/cardsDraft/useCardsDraft');
+  return {
+    ...real,
+    useCardsDraft: (options: { host: DraftHost | undefined }) => {
+      mockHosts.push(options.host);
+      return real.useCardsDraft(options);
+    },
+  };
+});
+const mockApplies: ApplyController[] = [];
+jest.mock('@/v3/apply/useApply', () => {
+  const real = jest.requireActual('@/v3/apply/useApply');
+  return {
+    ...real,
+    useApplyController: (...args: unknown[]) => {
+      const apply = real.useApplyController(...args);
+      mockApplies.push(apply);
+      return apply;
+    },
+  };
+});
 jest.mock('@/v3/actions/connected', () => ({ connectServiceActions: () => ({}) }));
 // The pages check ids with the shared Rock int4 rule; its module also loads the Rock session, which jsdom cannot.
 jest.mock('@/server-actions/v3/internal/channelAccess', () => ({
@@ -89,6 +115,8 @@ it.each([
   jest.mocked(requireV3User).mockResolvedValue(user as never);
   render(await page());
   await settle();
+  // A removed activity brought back in the draft leaves this route's Apply list at Save.
+  expect(mockHosts.at(-1)!.broughtBack).toBe(mockApplies.at(-1)!.broughtBack);
   fireEvent.click(screen.getByRole('button', { name: 'Add activity' }));
   await settle();
   expect(saveDraft).not.toHaveBeenCalled();
