@@ -6,6 +6,7 @@ import type { PendingWork } from '@/v3/live-edit/finishMessage';
 import { createPortal } from 'react-dom';
 import { type PlanActionFailure, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
 import { BulkGrid } from '@/v3/bulk/BulkGrid';
+import { useSaveCancel } from '@/v3/draft/switch';
 import { ActivityEditor } from '@/v3/editor/ActivityEditor';
 import type { EditorServices } from '@/v3/editor/types';
 import { pendingWork, useShownSongs } from '@/v3/editor/useActivityEditing';
@@ -77,6 +78,9 @@ export interface OfflineWorkspaceProps
     | 'compare'
     | 'focusActivityId'
     | 'navigate'
+    // Runsheet 542: Save and Cancel.
+    | 'draft'
+    | 'onDraftChange'
   > {
   plan: ServicePlan | CachedServicePlan;
   songs?: Readonly<Record<number, readonly WorkspaceSong[]>>;
@@ -171,6 +175,7 @@ function needsConnection(what: string): Promise<PlanActionFailure> {
  */
 export function OfflineWorkspace(props: OfflineWorkspaceProps) {
   const { plan, identity, server } = props;
+  const saveCancel = useSaveCancel();
   const channelId = plan.channelId;
   const browserOnline = useOnline();
   const online = props.offline === undefined ? browserOnline : !props.offline;
@@ -642,7 +647,13 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
     strip = (
       <OfflineStrip
         confirmedAt={confirmedAt}
-        extra={plan.canEdit && !readOnly ? 'Edits stay on this device until you reconnect.' : 'Team views still work.'}
+        extra={
+          plan.canEdit && !readOnly
+            ? saveCancel && props.draft
+              ? 'Changes stay on this device until you save.'
+              : 'Edits stay on this device until you reconnect.'
+            : 'Team views still work.'
+        }
       />
     );
   } else if (draft?.status === 'access') {
@@ -783,6 +794,8 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
         flash={props.flash}
         editing={props.editing}
         onEditingChange={props.onEditingChange}
+        draft={props.draft}
+        onDraftChange={props.onDraftChange}
         {...editingProps}
       />
       {strip ? stripHost ? createPortal(strip, stripHost) : <div className="v3-off-strips">{strip}</div> : null}

@@ -36,16 +36,27 @@ export function SyncChip({
   savedAt,
   onRetry,
   draft,
+  onReview,
 }: {
   summary: SyncSummary;
   savedAt?: string;
   onRetry: () => void;
   draft?: DraftChipState;
+  /** With a draft to review, the chip is the way back into Review. */
+  onReview?: () => void;
 }) {
   // These come before a draft: offline is why nothing can be saved, and a conflict or a send that can be
   // retried must stay in reach.
   const first = summary.kind === 'offline' || summary.kind === 'conflict' || (summary.kind === 'failed' && summary.retryable > 0);
   if (draft && !first) {
+    if (draft.kind === 'review' && onReview) {
+      return (
+        <button type="button" className="v3-sync v3-sync-warn v3-sync-btn" onClick={onReview} aria-haspopup="dialog">
+          <Dot />
+          {draftText(draft)}
+        </button>
+      );
+    }
     return (
       <span className={draft.kind === 'saving' ? 'v3-sync' : 'v3-sync v3-sync-warn'} role="status">
         <Dot />

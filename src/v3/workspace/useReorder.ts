@@ -128,6 +128,12 @@ export interface UseReorderParams {
   serviceKey?: number;
   /** The state ended: the moves still standing, in the order they were made. */
   onMoved?: (moves: SavedMove[]) => void;
+  /**
+   * Runsheet 542: moves join the runsheet's draft and nothing is sent; `rows` already stand in the draft's order.
+   * `move` puts a row directly under `after` (null: the top) and says whether it did. `leave` ends the state by
+   * asking first. The moves reach `onMoved` only when the state ends with them saved.
+   */
+  draft?: { move: (id: number, after: number | null) => boolean; leave: () => void };
 }
 
 export type PlanVerdict = 'apply' | 'hold' | 'drop' | 'queue';
@@ -178,7 +184,7 @@ export function useReorder(params: UseReorderParams) {
   const takeNext = useRef(false);
   /** Ends the wait for a finger that lifts between the hold and the drag. */
   const releaseWatch = useRef<(() => void) | null>(null);
-  const finishRef = useRef<(announce?: boolean) => void>(() => undefined);
+  const finishRef = useRef<(announce?: boolean, saved?: boolean) => void>(() => undefined);
 
   // The order on screen: the plan's, or the one a move has just put there while its saves catch up.
   const baseIds = useMemo(() => rows.map((row) => row.id), [rows]);
@@ -292,9 +298,11 @@ export function useReorder(params: UseReorderParams) {
       const before = idsRef.current.map((rowKey) => byIdRef.current.get(rowKey)).filter((row): row is PlanActivity => row !== undefined);
       const preview = previewMove(before, from, to, current.serviceStartMinutes);
       const nextIds = moveTo(idsRef.current, from, to);
+      if (current.draft && !current.draft.move(id, to > 0 ? nextIds[to - 1] : null)) return;
       own.current.add(orderKey(nextIds));
+      const passed = to > from ? idsRef.current.slice(from + 1, to + 1) : idsRef.current.slice(to, from).reverse();
       idsRef.current = nextIds;
-      setPending(nextIds);
+      if (!current.draft) setPending(nextIds);
       setWas(preview.changes);
       setSelectedId(id);
       setMoves((list) => (kind === 'move' ? [...list, { id, from, to }] : list.slice(0, -1)));
@@ -302,6 +310,12 @@ export function useReorder(params: UseReorderParams) {
       const total = preview.order.length;
       const title = moved ? current.label(moved) : 'Activity';
       current.announce(kind === 'move' ? movedMessage(title, to + 1, total, moved?.plannedStartMinutes ?? 0) : undoneMessage(title, to + 1, total, moved?.plannedStartMinutes ?? 0));
+      // A draft move has nothing to send: it is kept for the history of the Save.
+      if (current.draft) {
+        if (kind === 'undo') standing.current.pop();
+        else if (passed.length > 0) standing.current.push({ id, direction: to > from ? 'down' : 'up', passed, service: current.serviceKey });
+        return;
+      }
       const directions = stepsBetween(from, to);
       const move: SavedMove | null = kind === 'move' && directions.length > 0 ? { id, direction: directions[0], passed: [], service: current.serviceKey } : null;
       directions.forEach((direction, i) => queue.current.push({ id, direction, service: current.serviceKey, move, last: i === directions.length - 1 }));
@@ -360,7 +374,8 @@ export function useReorder(params: UseReorderParams) {
   );
 
   const finish = useCallback(
-    (announce = true) => {
+    /** `saved`: a draft's moves are stored now (a draft ended any other way leaves nothing to take back). */
+    (announce = true, saved = false) => {
       if (!active) return;
       if (flight.current) {
         finishAsked.current = true;
@@ -387,7 +402,7 @@ export function useReorder(params: UseReorderParams) {
       // Recorded before a held plan lands, so each step is made against the order its moves left.
       const moved = standing.current;
       standing.current = [];
-      current.onMoved?.(moved.filter((move) => move.service === current.serviceKey));
+      current.onMoved?.(current.draft && !saved ? [] : moved.filter((move) => move.service === current.serviceKey));
       if (held) current.applyPlan(held);
       // The bar's Done goes with the state: focus stays with the row the planner was on.
       if (keep !== null) current.rowRefs.current?.get(keep)?.focus({ preventScroll: true });
@@ -433,6 +448,7 @@ export function useReorder(params: UseReorderParams) {
       if (event.key !== 'Escape' || event.defaultPrevented || session.current) return;
       event.preventDefault();
       if (selectedId !== null) setSelectedId(null);
+      else if (p.current.draft) p.current.draft.leave();
       else finish();
     };
     document.addEventListener('keydown', onKey);
@@ -616,7 +632,8 @@ export function useReorder(params: UseReorderParams) {
         return 'drop';
       }
       if (session.current) return 'hold';
-      if (!active) return 'apply';
+      // A draft lies over whatever arrives: there is no write of ours to wait for, and Save asks about a clash.
+      if (!active || p.current.draft) return 'apply';
       const key = orderKey(incoming.map((row) => row.id));
       if (takeNext.current || key === orderKey(baseIds)) {
         takeNext.current = false;

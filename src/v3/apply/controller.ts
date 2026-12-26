@@ -1,5 +1,6 @@
 import { readableValue } from '@/lib/v3/apply/fit';
 import type { ApplyFit, ApplySelection, ApplyTarget } from '@/lib/v3/apply/types';
+import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import { canonicalFieldKey, resolveFieldKind } from '@/lib/v3/plan/fields';
 import { SECTION_FIELD_KEY, sectionToStored } from '@/lib/v3/plan/sections';
 import type { ApplySectionChangeInput, ApplySectionChangeResult } from '@/lib/v3/sections/change/types';
@@ -236,6 +237,21 @@ export function createApplyController({ channelId, client }: { channelId: number
       return result;
     },
   });
+
+  /** A draft's one Save (runsheet 542): everything it stored is listed at once, so one Save gives one offer. */
+  const wrapDraft =
+    (send: (input: SaveDraftInput) => Promise<SaveDraftResult>) =>
+    async (input: SaveDraftInput) => {
+      const result = await send(input);
+      if (result.status === 'failed') return result;
+      for (const change of result.changes) {
+        if (change.kind === 'field') record(change.itemId, change.field, change.before, change.after);
+        else if (change.kind === 'made') list.made(change.itemId);
+        else list.deleted(change.itemId, change.restore, change.title);
+      }
+      if (result.changes.length > 0) confirmed();
+      return result;
+    };
 
   /** Offline changes are confirmed by the batch that sends them on reconnect. */
   const wrapServer = (server: OfflineServer): OfflineServer => ({
@@ -485,6 +501,7 @@ export function createApplyController({ channelId, client }: { channelId: number
     wrapActions,
     wrapServer,
     wrapHistory,
+    wrapDraft,
     wrapSectionChange,
     wrapServices,
     open: () => open(),

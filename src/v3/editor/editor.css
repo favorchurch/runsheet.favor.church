@@ -53,6 +53,28 @@
   margin-bottom: var(--s2);
 }
 
+/* A draft's duration box (runsheet 542, B5): the number and "min" sit together in the middle cell. */
+.v3 .v3-ed .v3-ed-num {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s1);
+  min-width: 0;
+  border-left: 1px solid var(--rule);
+  border-right: 1px solid var(--rule);
+  font-size: var(--t-b);
+  font-weight: 700;
+}
+.v3 .v3-ed .v3-ed-num input {
+  max-width: 100%;
+  min-height: var(--touch);
+  border: 0;
+  text-align: right;
+}
+.v3 .v3-ed .v3-ed-num input:only-child {
+  text-align: center;
+}
+
 /* people chips */
 .v3 .v3-chips {
   position: relative;

@@ -10,6 +10,8 @@ export const metadata: Metadata = { title: 'Runsheet' };
 
 // Access, the clock and the plan are read per request, never from a build-time snapshot.
 export const dynamic = 'force-dynamic';
+// A draft's Save stops itself after 40 seconds (runsheet 542): the host must not cut it off first.
+export const maxDuration = 60;
 
 /**
  * The Runsheet tab: today's service for the person's campus in the same workspace a service link

@@ -94,6 +94,7 @@ export function EditorFoot({
   dirty,
   phase = 'idle',
   note,
+  saveLabel,
   onCancel,
   onSave,
 }: {
@@ -101,6 +102,8 @@ export function EditorFoot({
   dirty: boolean;
   phase?: FootPhase;
   note?: ReactNode;
+  /** In place of "Save": "Review" when a change needs a pick first. */
+  saveLabel?: string;
   onCancel: () => void;
   onSave: () => void;
 }) {
@@ -112,7 +115,7 @@ export function EditorFoot({
           Cancel
         </Button>
         <Button variant="primary" busy={phase === 'saving'} busyLabel="Saving" disabled={!dirty} onClick={onSave}>
-          {phase === 'failed' ? 'Try again' : 'Save'}
+          {saveLabel ?? (phase === 'failed' ? 'Try again' : 'Save')}
         </Button>
       </div>
     </>
