@@ -3,9 +3,13 @@
  */
 import '@testing-library/jest-dom';
 import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import type { SaveFieldResult, ServicePlan } from '@/lib/v3/plan/types';
+import { notStored } from '@/v3/bulk/__fixtures__/harness';
 import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
+import { stored } from '@/v3/workspace/__fixtures__/cardsDraft';
+import type { DraftHost } from '@/v3/workspace/cardsDraft/useCardsDraft';
 import { ServiceWorkspace } from '@/v3/workspace/ServiceWorkspace';
 import { ACT, FIXTURE_SONGS, fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
 import { useActivityEditing, type UseActivityEditingOptions } from '../useActivityEditing';
@@ -14,37 +18,49 @@ import { useActivityEditing, type UseActivityEditingOptions } from '../useActivi
 configure({ asyncUtilTimeout: 4000 });
 
 jest.mock('../styles', () => ({}));
+jest.mock('@/v3/draft/ui/styles', () => ({}));
 
 const HISTORY = { recorded: false, reason: 'unconfigured' as const };
 const PAOLO = { personId: 2, displayName: 'Paolo Reyes', changedAt: '' };
 const SERVICES = { searchPeople: async () => [], searchSongs: async () => [] };
 
-type Reply = (request: FieldSaveRequest) => SaveFieldResult | Promise<SaveFieldResult>;
+type Send = jest.Mock<Promise<SaveDraftResult>, [SaveDraftInput]>;
 
-function deferredSave(reply: Reply = (r) => ({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: HISTORY })) {
+/** The draft's Save, recorded: everything it carries is stored. */
+const storing = (): Send => jest.fn(async (input: SaveDraftInput) => stored(input));
+/** A Save that is answered when `release` is called. */
+function deferredSend() {
   const pending: Array<() => void> = [];
-  const save = jest.fn(
-    (request: FieldSaveRequest) =>
-      new Promise<SaveFieldResult>((resolve) => {
-        pending.push(() => resolve(reply(request)));
-      }),
-  );
+  const send: Send = jest.fn((input: SaveDraftInput) => new Promise<SaveDraftResult>((resolve) => void pending.push(() => resolve(stored(input)))));
   const release = async () => {
     await act(async () => {
       pending.splice(0).forEach((go) => go());
     });
   };
-  return { save, release };
+  return { send, release };
 }
+/** The write of a step of Undo. Typing and Save never use it. */
+const fieldSave = jest.fn(async (r: FieldSaveRequest): Promise<SaveFieldResult> => ({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: HISTORY }));
+beforeEach(() => fieldSave.mockClear());
+
+/** The answer that someone else saved this field too. */
+const theirsSaved = (field: string, yours: string, theirs: string): SaveDraftResult => ({
+  status: 'review',
+  items: [],
+  conflicts: [{ target: { kind: 'field', itemId: ACT.sermon, field }, itemId: ACT.sermon, kind: 'value', field, yours, theirs, by: PAOLO }],
+  newIds: {},
+  changes: [],
+  history: { recorded: false, reason: 'unchanged' },
+});
 
 function Harness({
-  save,
+  send = storing(),
   initial,
   offline = false,
   services = SERVICES,
   plan: given,
 }: {
-  save: UseActivityEditingOptions['save'];
+  send?: Send;
   initial?: UseActivityEditingOptions['initial'];
   offline?: boolean;
   services?: UseActivityEditingOptions['services'];
@@ -53,9 +69,10 @@ function Harness({
   const fallback = useMemo(() => fixturePlan({ canEdit: true }), []);
   const plan = given ?? fallback;
   const actions = useMemo(() => fixtureActions(plan), [plan]);
-  const editing = useActivityEditing({ plan, save, songs: FIXTURE_SONGS, savedAt: '9:46 AM', offline, initial, services, debounceMs: 10 });
+  const [draft] = useState<DraftHost>(() => ({ identity: null, tabs: null, send }));
+  const editing = useActivityEditing({ plan, save: fieldSave, songs: FIXTURE_SONGS, savedAt: '9:46 AM', offline, initial, services, debounceMs: 10 });
   return (
-    <ServiceWorkspace plan={plan} title="Sunday Service" time="9:00 AM" sub="Sun 13 Dec · Manila" songs={FIXTURE_SONGS} actions={actions} offline={offline} {...editing} />
+    <ServiceWorkspace plan={plan} title="Sunday Service" time="9:00 AM" sub="Sun 13 Dec · Manila" songs={FIXTURE_SONGS} actions={actions} offline={offline} {...editing} draft={draft} />
   );
 }
 
@@ -63,15 +80,21 @@ const editor = () => screen.getByRole('region', { name: 'Edit activity' });
 const flow = () => screen.getByRole('list', { name: 'Service flow' });
 const row = (title: string) => within(flow()).getByRole('button', { name: new RegExp(`^\\d{1,2}:\\d{2} [AP]M (?:\\d+ min|\\d+:\\d{2}) ${title}`) });
 const chip = () => document.querySelector('.v3-svc-tools .v3-sync') as HTMLElement;
+const button = (name: string) => within(editor()).getByRole('button', { name });
+const save = () => fireEvent.click(button('Save'));
+const type = (label: string, value: string) => fireEvent.change(within(editor()).getByLabelText(label), { target: { value } });
+const closed = () => waitFor(() => expect(screen.queryByRole('region', { name: 'Edit activity' })).not.toBeInTheDocument());
+/** Longer than the field save's pause, so a send of its own would have left. */
+const pause = () => act(() => new Promise((resolve) => setTimeout(resolve, 50)));
 
 describe('activity editor', () => {
-  it('opens from Edit with every field and no Save or Publish button', () => {
-    render(<Harness save={deferredSave().save} />);
+  it('opens from Edit with every field, Cancel and a Save that is off until something changed', () => {
+    render(<Harness />);
     fireEvent.click(row('Sermon'));
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
     const panel = editor();
     expect(within(panel).getByRole('heading', { name: 'Edit activity' })).toHaveFocus();
-    expect(within(panel).getByText('Changes save as you type.')).toBeInTheDocument();
+    expect(within(panel).queryByText('Changes save as you type.')).not.toBeInTheDocument();
     expect(within(panel).getByLabelText('Title')).toHaveValue('Sermon');
     expect(within(panel).getByLabelText('Duration')).toHaveValue('45');
     expect(within(panel).getByText('Ptr. Noel Aquino')).toBeInTheDocument();
@@ -81,11 +104,13 @@ describe('activity editor', () => {
     for (const note of ['Main instrument', 'LED / Live screens', 'Overlay / Broadcast', 'Lighting', 'Audio']) {
       expect(within(panel).getByText(note)).toBeInTheDocument();
     }
-    expect(screen.queryByRole('button', { name: /^(save|publish)/i })).not.toBeInTheDocument();
+    expect(button('Cancel')).toBeEnabled();
+    expect(button('Save')).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /^publish/i })).not.toBeInTheDocument();
   });
 
   it('marks what people type (title, duration, details and every team note) for Inter, and nothing else', () => {
-    render(<Harness save={deferredSave().save} />);
+    render(<Harness />);
     fireEvent.click(row('Sermon'));
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
     const panel = editor();
@@ -99,270 +124,285 @@ describe('activity editor', () => {
     expect(panel.querySelectorAll('.v3-ed-type')).toHaveLength(8);
   });
 
-  it('saves the title as typed, updates the timeline at once and reads Saved only after the server confirms', async () => {
-    const { save, release } = deferredSave();
-    render(<Harness save={save} initial={{ editingId: ACT.sermon }} />);
-    fireEvent.change(within(editor()).getByLabelText('Title'), { target: { value: 'Sermon & response ' } });
+  it('keeps the typed title in the draft, and reads Saved only after the server answers the Save', async () => {
+    const { send, release } = deferredSend();
+    render(<Harness send={send} initial={{ editingId: ACT.sermon }} />);
+    type('Title', 'Sermon & response ');
+    // The draft keeps the trailing space while typing; the row behind stays as stored.
+    expect(within(editor()).getByLabelText('Title')).toHaveValue('Sermon & response ');
+    expect(row('Sermon')).toBeInTheDocument();
+    expect(chip()).toHaveTextContent('1 not saved');
+    await pause();
+    expect(send).not.toHaveBeenCalled();
+    expect(fieldSave).not.toHaveBeenCalled();
 
-    expect(row('Sermon & response')).toBeInTheDocument();
-    expect(chip()).toHaveTextContent('Saving');
-    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
-    expect(save).toHaveBeenCalledWith({ itemId: ACT.sermon, field: 'ACTIVITYTITLE', baseValue: 'Sermon', value: 'Sermon &amp; response ' });
+    save();
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(send.mock.calls[0][0].fields).toEqual([{ itemId: ACT.sermon, field: 'ACTIVITYTITLE', baseValue: 'Sermon', value: 'Sermon &amp; response ' }]);
     expect(chip()).toHaveTextContent('Saving');
     expect(chip()).not.toHaveTextContent('Saved');
-    // The draft keeps the trailing space while typing.
-    expect(within(editor()).getByLabelText('Title')).toHaveValue('Sermon & response ');
 
     await release();
+    await closed();
     expect(chip()).toHaveTextContent('Saved');
+    expect(row('Sermon & response')).toBeInTheDocument();
   });
 
-  it('shows the duration ripple in place and moves later activities in the timeline immediately', async () => {
-    const { save } = deferredSave();
-    render(<Harness save={save} initial={{ editingId: ACT.sermon }} />);
+  it('shows the duration ripple in place, and moves later activities in the timeline at Save', async () => {
+    const send = storing();
+    render(<Harness send={send} initial={{ editingId: ACT.sermon }} />);
     const panel = editor();
-    fireEvent.click(within(panel).getByRole('button', { name: 'One minute longer' }));
-    fireEvent.click(within(panel).getByRole('button', { name: 'One minute longer' }));
+    fireEvent.click(button('One minute longer'));
+    fireEvent.click(button('One minute longer'));
     expect(within(panel).getByLabelText('Duration')).toHaveValue('47');
     expect(panel).toHaveTextContent('Starts 9:44 AM, ends 10:31 AM. Start time follows the activities before it.');
     expect(panel).toHaveTextContent('The 2 activities after this move 2 min later. Planned end is now 10:48 AM.');
-    expect(row('Ministry Time and Salvation Altar Call')).toHaveTextContent('10:31 AM');
-    expect(screen.getByText('Planned end 10:48 AM')).toBeInTheDocument();
+    expect(row('Ministry Time and Salvation Altar Call')).toHaveTextContent('10:29 AM');
 
-    fireEvent.change(within(panel).getByLabelText('Duration'), { target: { value: '40' } });
+    type('Duration', '40');
     expect(panel).toHaveTextContent('The 2 activities after this move 5 min earlier. Planned end is now 10:41 AM.');
-    await waitFor(() => expect(save).toHaveBeenCalled());
-    expect(save.mock.calls.at(-1)?.[0]).toEqual({ itemId: ACT.sermon, field: 'DURATION', baseValue: '45', value: '40' });
-
-    // Typing something that is not a number keeps the last good value and says why.
-    fireEvent.change(within(panel).getByLabelText('Duration'), { target: { value: 'ab' } });
+    // Typing something that is not a number says why, and Save goes to it and sends nothing.
+    type('Duration', 'ab');
     expect(within(panel).getByText('Enter minutes, or minutes and seconds like 3:17, up to 1440 minutes.')).toBeInTheDocument();
+    save();
+    expect(within(panel).getByLabelText('Duration')).toHaveFocus();
+    await pause();
+    expect(send).not.toHaveBeenCalled();
+
+    type('Duration', '40');
+    save();
+    await closed();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0][0].fields).toEqual([{ itemId: ACT.sermon, field: 'DURATION', baseValue: '45', value: '40' }]);
     expect(row('Sermon')).toHaveTextContent('40 min');
+    expect(row('Ministry Time and Salvation Altar Call')).toHaveTextContent('10:24 AM');
+    expect(screen.getByText('Planned end 10:41 AM')).toBeInTheDocument();
   });
 
   it('takes seconds as "45:30", shows them, rounds the clock and keeps them when stepping (issue 355)', async () => {
-    const { save } = deferredSave();
-    render(<Harness save={save} initial={{ editingId: ACT.sermon }} />);
+    const send = storing();
+    render(<Harness send={send} initial={{ editingId: ACT.sermon }} />);
     const panel = editor();
     const input = within(panel).getByLabelText('Duration');
-    fireEvent.change(input, { target: { value: '45:30' } });
+    type('Duration', '45:30');
     expect(input).not.toHaveAttribute('aria-invalid');
     // 9:44 AM + 45:30 ends 10:29:30 AM, shown as 10:30 AM; later activities move 30 s.
     expect(panel).toHaveTextContent('Starts 9:44 AM, ends 10:30 AM.');
     expect(panel).toHaveTextContent('The 2 activities after this move 30 s later. Planned end is now 10:47 AM.');
-    expect(row('Sermon')).toHaveAccessibleName(/^9:44 AM 45:30 Sermon/);
-    await waitFor(() => expect(save).toHaveBeenCalled());
-    expect(save.mock.calls.at(-1)?.[0]).toEqual({ itemId: ACT.sermon, field: 'DURATION', baseValue: '45', value: '45.500000' });
 
-    fireEvent.click(within(panel).getByRole('button', { name: 'One minute longer' }));
+    fireEvent.click(button('One minute longer'));
     expect(input).toHaveValue('46:30');
-    fireEvent.click(within(panel).getByRole('button', { name: 'One minute shorter' }));
-    fireEvent.click(within(panel).getByRole('button', { name: 'One minute shorter' }));
+    fireEvent.click(button('One minute shorter'));
+    fireEvent.click(button('One minute shorter'));
     expect(input).toHaveValue('44:30');
 
-    fireEvent.change(input, { target: { value: '45:60' } });
+    type('Duration', '45:60');
     expect(input).toHaveAttribute('aria-invalid', 'true');
-    expect(row('Sermon')).toHaveTextContent('44:30');
+    type('Duration', '45:30');
+    expect(send).not.toHaveBeenCalled();
+    save();
+    await closed();
+    expect(send.mock.calls[0][0].fields).toEqual([{ itemId: ACT.sermon, field: 'DURATION', baseValue: '45', value: '45.500000' }]);
+    expect(row('Sermon')).toHaveAccessibleName(/^9:44 AM 45:30 Sermon/);
   });
 
-  it('clearing the duration before it is sent cancels the save and keeps the last valid duration', async () => {
-    const { save } = deferredSave();
-    render(<Harness save={save} initial={{ editingId: ACT.sermon }} />);
+  it('keeps a cleared duration in its box, and Save goes to it and sends nothing', async () => {
+    const send = storing();
+    render(<Harness send={send} initial={{ editingId: ACT.sermon }} />);
     const input = within(editor()).getByLabelText('Duration');
-    fireEvent.change(input, { target: { value: '47' } });
-    fireEvent.change(input, { target: { value: '' } });
+    type('Duration', '47');
+    type('Duration', '');
     expect(input).toHaveAttribute('aria-invalid', 'true');
     expect(chip()).toHaveTextContent('1 not saved');
-    expect(row('Sermon')).toHaveTextContent('47 min');
-    expect(screen.getByText('Planned end 10:48 AM')).toBeInTheDocument();
-    await new Promise((r) => setTimeout(r, 50));
-    expect(save).not.toHaveBeenCalled();
-
-    // Leaving the box puts the last valid duration back and saves it.
     fireEvent.blur(input);
-    expect(input).toHaveValue('47');
-    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
-    expect(save.mock.calls[0][0]).toEqual({ itemId: ACT.sermon, field: 'DURATION', baseValue: '45', value: '47' });
+    expect(input).toHaveValue('');
+    save();
+    expect(input).toHaveFocus();
+    await pause();
+    expect(send).not.toHaveBeenCalled();
+    expect(fieldSave).not.toHaveBeenCalled();
+    expect(row('Sermon')).toHaveTextContent('45 min');
   });
 
-  it('closing with Escape while the duration is cleared saves the last valid duration', async () => {
-    const { save, release } = deferredSave();
-    render(<Harness save={save} initial={{ editingId: ACT.sermon }} />);
-    const input = within(editor()).getByLabelText('Duration');
-    fireEvent.change(input, { target: { value: '47' } });
-    fireEvent.change(input, { target: { value: '' } });
-    fireEvent.keyDown(input, { key: 'Escape' });
-    expect(screen.queryByRole('region', { name: 'Edit activity' })).not.toBeInTheDocument();
-    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
-    expect(save.mock.calls[0][0]).toEqual({ itemId: ACT.sermon, field: 'DURATION', baseValue: '45', value: '47' });
-    await release();
-    expect(chip()).toHaveTextContent('Saved');
-    expect(row('Sermon')).toHaveTextContent('47 min');
+  it('asks on Escape with the duration cleared, and Discard sends nothing', async () => {
+    const send = storing();
+    render(<Harness send={send} initial={{ editingId: ACT.sermon }} />);
+    type('Duration', '47');
+    type('Duration', '');
+    fireEvent.keyDown(within(editor()).getByLabelText('Duration'), { key: 'Escape' });
+    expect(editor()).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Save changes to Sermon?' })).getByRole('button', { name: 'Discard' }));
+    await closed();
+    await pause();
+    expect(send).not.toHaveBeenCalled();
+    expect(fieldSave).not.toHaveBeenCalled();
+    expect(row('Sermon')).toHaveTextContent('45 min');
   });
 
-  it('a duration cleared while its save is in flight never reads Saved', async () => {
-    const { save, release } = deferredSave();
-    render(<Harness save={save} initial={{ editingId: ACT.sermon }} />);
-    const input = within(editor()).getByLabelText('Duration');
-    fireEvent.change(input, { target: { value: '47' } });
-    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
-    fireEvent.change(input, { target: { value: 'x' } });
-    await release();
-    expect(chip()).toHaveTextContent('1 not saved');
+  it('holds the fields while a Save is on its way, and does not read Saved until it is answered', async () => {
+    const { send, release } = deferredSend();
+    render(<Harness send={send} initial={{ editingId: ACT.sermon }} />);
+    type('Duration', '47');
+    save();
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(editor().querySelector('.v3-ed-b')).toHaveAttribute('inert');
+    expect(chip()).toHaveTextContent('Saving');
     expect(chip()).not.toHaveTextContent('Saved');
-    expect(input).toHaveValue('x');
-    expect(row('Sermon')).toHaveTextContent('47 min');
-
-    fireEvent.change(input, { target: { value: '47' } });
+    await release();
+    await closed();
     expect(chip()).toHaveTextContent('Saved');
-    await new Promise((r) => setTimeout(r, 50));
-    expect(save).toHaveBeenCalledTimes(1);
+    expect(row('Sermon')).toHaveTextContent('47 min');
   });
 
-  it('marks a refused save Not saved, offers Retry in the header and sends it again', async () => {
-    let fail = true;
-    const save = jest.fn(
-      async (r: FieldSaveRequest): Promise<SaveFieldResult> =>
-        fail ? { status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' } : { status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: HISTORY },
-    );
-    render(<Harness save={save} initial={{ editingId: ACT.sermon }} />);
-    fireEvent.change(within(editor()).getByLabelText('Title'), { target: { value: 'Message' } });
-    const retry = await screen.findByRole('button', { name: '1 not saved · Retry' });
+  it('marks a field a Save did not store Not saved, keeps the editor open and sends it again on Try again', async () => {
+    const send = notStored();
+    render(<Harness send={send} initial={{ editingId: ACT.sermon }} />);
+    type('Title', 'Message');
+    save();
+    await waitFor(() => expect(within(editor()).getByRole('alert')).toHaveTextContent('Could not save. Your changes are still here.'));
     expect(within(editor()).getByText('Not saved')).toBeInTheDocument();
-    expect(within(row('Message')).getByText('Not saved')).toBeInTheDocument();
+    expect(chip()).toHaveTextContent('1 not saved');
+    expect(within(editor()).getByLabelText('Title')).toHaveValue('Message');
 
-    fail = false;
-    fireEvent.click(retry);
-    await waitFor(() => expect(chip()).toHaveTextContent('Saved'));
-    expect(save).toHaveBeenCalledTimes(2);
-    expect(within(editor()).queryByText('Not saved')).not.toBeInTheDocument();
+    send.mockImplementation(async (input) => stored(input));
+    fireEvent.click(button('Try again'));
+    await closed();
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(chip()).toHaveTextContent('Saved');
+    expect(row('Message')).toBeInTheDocument();
   });
 
-  it('shows their version under the field; Use theirs takes it without saving, nothing is overwritten silently', async () => {
-    const save = jest.fn(async (r: FieldSaveRequest): Promise<SaveFieldResult> => ({ status: 'conflict', itemId: r.itemId, field: r.field, theirs: 'Message', by: PAOLO }));
-    render(<Harness save={save} initial={{ editingId: ACT.sermon }} />);
-    fireEvent.change(within(editor()).getByLabelText('Title'), { target: { value: 'Sermon part 3' } });
-    const note = await screen.findByRole('alert');
-    expect(note).toHaveTextContent('Paolo Reyes changed Title while you were typing. Your text is not saved yet.');
-    expect(note).toHaveTextContent('Paolo’s version: Message');
+  it('shows their value under the field; Use theirs takes it without sending, nothing is overwritten silently', async () => {
+    const send = storing().mockResolvedValue(theirsSaved('ACTIVITYTITLE', 'Sermon part 3', 'Message'));
+    render(<Harness send={send} initial={{ editingId: ACT.sermon }} />);
+    type('Title', 'Sermon part 3');
+    save();
+    const note = await within(editor()).findByRole('alert');
+    expect(note).toHaveTextContent('Paolo Reyes saved Title while you were editing. Yours is not saved.');
+    expect(note).toHaveTextContent('Paolo’s: Message');
     expect(chip()).toHaveTextContent('1 to review');
     expect(within(editor()).getByLabelText('Title')).toHaveValue('Sermon part 3');
 
     fireEvent.click(within(note).getByRole('button', { name: 'Use Paolo’s' }));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(within(editor()).getByLabelText('Title')).toHaveValue('Message');
-    expect(row('Message')).toBeInTheDocument();
-    expect(save).toHaveBeenCalledTimes(1);
+    await pause();
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
-  it('Use theirs on a song Rock holds as malformed text shows no song, matching the timeline', async () => {
-    const save = jest.fn(async (r: FieldSaveRequest): Promise<SaveFieldResult> => ({ status: 'conflict', itemId: r.itemId, field: r.field, theirs: 'not-a-song', by: PAOLO }));
+  it('Use theirs on a song Rock holds as malformed text shows no song', async () => {
+    const send = storing().mockResolvedValue(theirsSaved('SONGITEMID', '12', 'not-a-song'));
     const services = { ...SERVICES, searchSongs: async () => [{ id: 12, title: 'Way Maker', key: 'C' }] };
-    render(<Harness save={save} services={services} initial={{ editingId: ACT.sermon }} />);
-    fireEvent.click(within(editor()).getByRole('button', { name: 'Add song' }));
+    render(<Harness send={send} services={services} initial={{ editingId: ACT.sermon }} />);
+    fireEvent.click(button('Add song'));
     fireEvent.change(within(editor()).getByRole('searchbox', { name: 'Search the song library' }), { target: { value: 'Way' } });
     fireEvent.click(await within(editor()).findByRole('button', { name: /Way Maker/ }));
-    await waitFor(() => expect(save).toHaveBeenCalledWith({ itemId: ACT.sermon, field: 'SONGITEMID', baseValue: '', value: '12' }));
-    const note = await screen.findByRole('alert');
+    save();
+    const note = await within(editor()).findByRole('alert');
+    expect(send.mock.calls[0][0].fields).toEqual([{ itemId: ACT.sermon, field: 'SONGITEMID', baseValue: '', value: '12' }]);
     fireEvent.click(within(note).getByRole('button', { name: 'Use Paolo’s' }));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(within(editor()).queryByText('Song from the library')).not.toBeInTheDocument();
     expect(within(editor()).queryByRole('button', { name: /^Remove (Song from the library|Way Maker)$/ })).not.toBeInTheDocument();
-    expect(within(editor()).getByRole('button', { name: 'Add song' })).toBeInTheDocument();
+    expect(button('Add song')).toBeInTheDocument();
   });
 
   it('after a reload shows my saved title, a later revert by someone else shows instead of my value', async () => {
-    const save = jest.fn(async (r: FieldSaveRequest): Promise<SaveFieldResult> => ({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: HISTORY }));
+    const send = storing();
     const original = fixturePlan({ canEdit: true });
     const withTitle = (title: string): ServicePlan => ({
       ...original,
       activities: original.activities.map((a) => (a.id === ACT.sermon ? { ...a, title, titleText: title } : a)),
     });
-    const { rerender } = render(<Harness save={save} plan={original} initial={{ editingId: ACT.sermon }} />);
-    fireEvent.change(within(editor()).getByLabelText('Title'), { target: { value: 'Message' } });
-    await waitFor(() => expect(chip()).toHaveTextContent('Saved'));
+    const { rerender } = render(<Harness send={send} plan={original} initial={{ editingId: ACT.sermon }} />);
+    type('Title', 'Message');
+    save();
+    await closed();
 
-    rerender(<Harness save={save} plan={withTitle('Message')} initial={{ editingId: ACT.sermon }} />);
+    rerender(<Harness send={send} plan={withTitle('Message')} initial={{ editingId: ACT.sermon }} />);
     expect(row('Message')).toBeInTheDocument();
     // Paolo sets it back to the title first loaded.
-    rerender(<Harness save={save} plan={withTitle('Sermon')} initial={{ editingId: ACT.sermon }} />);
+    rerender(<Harness send={send} plan={withTitle('Sermon')} initial={{ editingId: ACT.sermon }} />);
     expect(row('Sermon')).toBeInTheDocument();
-    expect(within(editor()).getByLabelText('Title')).toHaveValue('Sermon');
-    expect(save).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(fieldSave).not.toHaveBeenCalled();
   });
 
-  it('a reload from before my save landed keeps my confirmed title', async () => {
-    const save = jest.fn(async (r: FieldSaveRequest): Promise<SaveFieldResult> => ({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: HISTORY }));
+  it('the same read handed over again keeps the title a Save stored', async () => {
+    const send = storing();
     const original = fixturePlan({ canEdit: true });
-    const { rerender } = render(<Harness save={save} plan={original} initial={{ editingId: ACT.sermon }} />);
-    fireEvent.change(within(editor()).getByLabelText('Title'), { target: { value: 'Message' } });
-    await waitFor(() => expect(chip()).toHaveTextContent('Saved'));
-    rerender(<Harness save={save} plan={{ ...original, activities: [...original.activities] }} initial={{ editingId: ACT.sermon }} />);
+    const { rerender } = render(<Harness send={send} plan={original} initial={{ editingId: ACT.sermon }} />);
+    type('Title', 'Message');
+    save();
+    await closed();
+    rerender(<Harness send={send} plan={{ ...original }} initial={{ editingId: ACT.sermon }} />);
     expect(row('Message')).toBeInTheDocument();
   });
 
-  it('Keep mine sends my text over theirs on purpose', async () => {
-    const save = jest
-      .fn<Promise<SaveFieldResult>, [FieldSaveRequest]>()
-      .mockResolvedValueOnce({ status: 'conflict', itemId: ACT.sermon, field: 'ACTIVITYTITLE', theirs: 'Message', by: PAOLO })
-      .mockImplementation(async (r) => ({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: HISTORY }));
-    render(<Harness save={save} initial={{ editingId: ACT.sermon }} />);
-    fireEvent.change(within(editor()).getByLabelText('Title'), { target: { value: 'Sermon part 3' } });
-    fireEvent.click(within(await screen.findByRole('alert')).getByRole('button', { name: 'Keep mine' }));
-    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
-    expect(save.mock.calls[1][0]).toEqual({ itemId: ACT.sermon, field: 'ACTIVITYTITLE', baseValue: 'Message', value: 'Sermon part 3' });
-    await waitFor(() => expect(chip()).toHaveTextContent('Saved'));
+  it('Keep mine sends my text over theirs on purpose, at the next Save', async () => {
+    const send = storing().mockResolvedValueOnce(theirsSaved('ACTIVITYTITLE', 'Sermon part 3', 'Message'));
+    render(<Harness send={send} initial={{ editingId: ACT.sermon }} />);
+    type('Title', 'Sermon part 3');
+    save();
+    fireEvent.click(within(await within(editor()).findByRole('alert')).getByRole('button', { name: 'Keep mine' }));
+    await pause();
+    expect(send).toHaveBeenCalledTimes(1);
+    save();
+    await closed();
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[1][0].fields).toEqual([expect.objectContaining({ itemId: ACT.sermon, field: 'ACTIVITYTITLE', baseValue: 'Message', value: 'Sermon part 3' })]);
+    expect(chip()).toHaveTextContent('Saved');
   });
 
   it('requires a title and does not send an empty one', async () => {
-    const { save } = deferredSave();
-    render(<Harness save={save} initial={{ editingId: ACT.sermon }} />);
-    fireEvent.change(within(editor()).getByLabelText('Title'), { target: { value: '   ' } });
+    const send = storing();
+    render(<Harness send={send} initial={{ editingId: ACT.sermon }} />);
+    type('Title', '   ');
     expect(within(editor()).getByText('Give the activity a title so others can find it.')).toBeInTheDocument();
     expect(within(editor()).getByLabelText('Title')).toHaveAttribute('aria-invalid', 'true');
     expect(chip()).toHaveTextContent('1 not saved');
     expect(screen.queryByRole('button', { name: /Retry/ })).not.toBeInTheDocument();
-    await new Promise((r) => setTimeout(r, 50));
-    expect(save).not.toHaveBeenCalled();
+    save();
+    expect(within(editor()).getByLabelText('Title')).toHaveFocus();
+    await pause();
+    expect(send).not.toHaveBeenCalled();
   });
 
-  it('keeps edits on this device while offline and says so', () => {
-    const { save } = deferredSave();
-    render(<Harness save={save} offline initial={{ editingId: ACT.sermon }} />);
-    fireEvent.click(within(editor()).getByRole('button', { name: 'One minute longer' }));
-    expect(within(editor()).getByText('On this device only')).toBeInTheDocument();
-    expect(within(editor()).getByText('Offline. Saved on this device.')).toBeInTheDocument();
-    expect(chip()).toHaveTextContent('Offline · 1 waiting');
-    expect(within(editor()).getByRole('button', { name: 'Add person' })).toBeDisabled();
-    expect(save).not.toHaveBeenCalled();
+  it('keeps editing offline with Save off, and says the changes are kept on this device', async () => {
+    const send = storing();
+    render(<Harness send={send} offline initial={{ editingId: ACT.sermon }} />);
+    fireEvent.click(button('One minute longer'));
+    expect(within(editor()).getByText('Changed')).toBeInTheDocument();
+    expect(within(editor()).getByText('Offline. Kept on this device.')).toBeInTheDocument();
+    expect(chip()).toHaveTextContent('Offline');
+    expect(button('Add person')).toBeDisabled();
+    expect(button('Save')).toBeDisabled();
+    await pause();
+    expect(send).not.toHaveBeenCalled();
+    expect(fieldSave).not.toHaveBeenCalled();
   });
 
-  it('removes a person and adds one from the Rock search, saving the people column', async () => {
-    const { save, release } = deferredSave();
+  it('removes a person and adds one from the Rock search, and Save sends the people column once', async () => {
+    const send = storing();
     const searchPeople = jest.fn(async (q: string) => [{ id: 7, name: `${q} Lopez` }]);
-    function WithSearch() {
-      const plan = useMemo(() => fixturePlan({ canEdit: true }), []);
-      const editing = useActivityEditing({ plan, save, services: { searchPeople }, initial: { editingId: ACT.sermon }, debounceMs: 10 });
-      return <ServiceWorkspace plan={plan} title="Sunday Service" sub="Sun 13 Dec" actions={fixtureActions(plan)} offline={false} {...editing} />;
-    }
-    render(<WithSearch />);
-    fireEvent.click(within(editor()).getByRole('button', { name: 'Remove Ptr. Noel Aquino' }));
-    fireEvent.click(within(editor()).getByRole('button', { name: 'Add person' }));
+    render(<Harness send={send} services={{ searchPeople }} initial={{ editingId: ACT.sermon }} />);
+    fireEvent.click(button('Remove Ptr. Noel Aquino'));
+    fireEvent.click(button('Add person'));
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search people in Rock' }), { target: { value: 'Ana' } });
     fireEvent.click(await screen.findByRole('button', { name: 'Ana Lopez' }, { timeout: 15_000 }));
     expect(searchPeople).toHaveBeenCalledWith('Ana');
+    expect(within(editor()).getByText('Ana Lopez')).toBeInTheDocument();
+    expect(send).not.toHaveBeenCalled();
+    save();
+    await closed();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0][0].fields).toEqual([{ itemId: ACT.sermon, field: 'PLATFORM', baseValue: 'Ptr. Noel Aquino', value: 'Ana Lopez' }]);
     expect(row('Sermon')).toHaveTextContent('Ana Lopez');
-    // The removal went first; the addition follows it on the confirmed value.
-    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
-    expect(save.mock.calls[0][0]).toEqual({ itemId: ACT.sermon, field: 'PLATFORM', baseValue: 'Ptr. Noel Aquino', value: '' });
-    await release();
-    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
-    expect(save.mock.calls[1][0]).toEqual({ itemId: ACT.sermon, field: 'PLATFORM', baseValue: '', value: 'Ana Lopez' });
   }, 60_000);
 
   it('closes the people search with the button that opened it', () => {
-    render(<Harness save={deferredSave().save} initial={{ editingId: ACT.sermon }} />);
-    const add = within(editor()).getByRole('button', { name: 'Add person' });
+    render(<Harness initial={{ editingId: ACT.sermon }} />);
+    const add = button('Add person');
     fireEvent.mouseDown(add);
     fireEvent.click(add);
     expect(screen.getByRole('dialog', { name: 'Search people in Rock' })).toBeInTheDocument();
@@ -371,8 +411,8 @@ describe('activity editor', () => {
     expect(screen.queryByRole('dialog', { name: 'Search people in Rock' })).not.toBeInTheDocument();
   });
 
-  it('closes with Done or Escape and returns focus to the activity', () => {
-    render(<Harness save={deferredSave().save} />);
+  it('closes with Escape when nothing changed, and returns focus to the activity', () => {
+    render(<Harness />);
     fireEvent.click(row('Sermon'));
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
     fireEvent.keyDown(within(editor()).getByLabelText('Title'), { key: 'Escape' });
