@@ -7,6 +7,7 @@ import { openDraftDevice, type DraftDevice, type DraftRecord } from '@/v3/draft/
 import { askToLeave } from '@/v3/draft/leave/guard';
 import { applyDraft, createDraft, type DraftOp } from '@/v3/draft/model';
 import type { TabChannel } from '@/v3/draft/tabs';
+import { createDraftController } from '@/v3/draft/useRunsheetDraft';
 import { createFakeIndexedDb } from '@/v3/offline/__fixtures__/fakeIndexedDb';
 import { editor, openEditorOn, PERSON, Screen, type, world, type World } from '../__fixtures__/cardsDraft';
 import { ACT } from '../fixtures/data';
@@ -155,22 +156,25 @@ function browser() {
   };
 }
 
+// The other tab is a controller, not a second screen: two screens in one jsdom window would share one history,
+// which two tabs never do, and one's Back steps would close the other's dialog.
 it('the first tab says its draft moved, closes the editor and adds nothing', async () => {
   const device = await newDevice();
   const tab = browser();
   const one = world({ identity: true, device });
   const two = world({ identity: true, device });
   one.host.tabs = tab('a');
-  two.host.tabs = tab('b');
   const first = render(<Screen world={one} />);
   await tick();
   openEditorOn('MC2');
   type('Title', 'MC2 and offering');
   await tick();
 
-  const second = render(<Screen world={two} />);
-  const dialog = await within(second.container).findByRole('dialog', { name: 'Pick up your unsaved changes?' });
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
+  const second = createDraftController({ plan: two.plan, identity: PERSON, view: 'cards', send: two.send, device: async () => device, tabs: tab('b') });
+  second.listen();
+  await second.load();
+  expect(second.getSnapshot().found).not.toBeNull();
+  await act(async () => void (await second.continueFound()));
   await tick();
 
   const notice = within(first.container).getByRole('dialog', { name: 'Your unsaved changes moved to another tab' });
@@ -183,5 +187,12 @@ it('the first tab says its draft moved, closes the editor and adds nothing', asy
   fireEvent.click(within(first.container).getAllByRole('button', { name: 'Add activity' })[0]);
   expect(rows()).toBe(before);
   expect(within(first.container).getByRole('dialog', { name: 'Your unsaved changes moved to another tab' })).toBeInTheDocument();
+  expect(one.requests()).toBe(0);
+
+  // The other tab saves it, once, and this one may edit again.
+  await act(async () => void (await second.save()));
+  await tick();
+  expect(two.send).toHaveBeenCalledTimes(1);
+  expect(within(first.container).queryByRole('button', { name: 'Open in another tab' })).toBeNull();
   expect(one.requests()).toBe(0);
 });
