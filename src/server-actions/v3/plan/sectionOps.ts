@@ -10,7 +10,8 @@ import { htmlToPlainText } from '@/lib/richText';
 import { serverLog } from '@/lib/serverLog';
 import { acquireFieldLock, type FieldLock } from '@/lib/v3/fieldLock';
 import { fieldValuesEqual, validateFieldValue } from '@/lib/v3/plan/fields';
-import { parseSection, SECTION_FIELD_KEY, sectionToStored } from '@/lib/v3/plan/sections';
+import { isStoredSection, parseSection, SECTION_FIELD_KEY, sectionToStored } from '@/lib/v3/plan/sections';
+import { v3GetChangeLog, type V3ChangeLogQueryOptions } from '@/server-actions/v3/store/changeLog';
 import {
   DURATION_FIELD_KEY,
   SONG_FIELD_KEY,
@@ -70,7 +71,33 @@ function kindOf(field: string): PlanFieldKind {
 /** An empty duration is a row that stores none, as an Undo of its first one sends. */
 function invalidValue({ field, value }: SectionFieldChange): string | null {
   if (!value) return null;
+  if (field === SECTION_FIELD_KEY && !isStoredSection(value)) {
+    const timed = /^(?:end|length):(.+)$/i.exec(value.trim());
+    if (timed && timed[1].trim() && (Number(timed[1]) < 0 || Number(timed[1]) > 1440)) return 'Invalid section time.';
+    return validateFieldValue('section', value, { restoring: true });
+  }
   return validateFieldValue(kindOf(field), value);
+}
+
+async function unknownValuesAllowed(channelId: number, fields: readonly SectionFieldChange[]): Promise<boolean> {
+  const remaining = fields.filter(({ field, value }) => field === SECTION_FIELD_KEY && value && !isStoredSection(value));
+  if (!remaining.length) return true;
+  let before: V3ChangeLogQueryOptions['before'];
+  do {
+    const page = await v3GetChangeLog(channelId, { limit: 500, before }).catch(() => null);
+    if (!page || !page.success || !page.available || !page.entries) return false;
+    for (const entry of page.entries) {
+      for (let i = remaining.length - 1; i >= 0; i--) {
+        const field = remaining[i];
+        if (entry.channelId === channelId && entry.itemId === field.itemId && entry.fieldKey === field.field && (entry.beforeValue === field.value || entry.afterValue === field.value)) remaining.splice(i, 1);
+      }
+    }
+    if (!remaining.length) return true;
+    if (page.entries.length < 500) return false;
+    const last = page.entries[page.entries.length - 1];
+    if (before && (last.revision > before.revision || (last.revision === before.revision && last.entryIndex >= before.entryIndex))) return false;
+    before = { revision: last.revision, entryIndex: last.entryIndex };
+  } while (true);
 }
 
 function invalidChange(change: SectionChange): PlanActionFailure | null {
@@ -122,6 +149,7 @@ interface Plan {
   removing: RockItem | null;
   /** Fields Rock already holds the new value of, with no version recording it: an earlier send died. */
   unrecorded: Pending[];
+  replayBefore: Map<SectionFieldChange, string>;
 }
 
 /** Reads Rock once under the locks and checks everything before anything is written. */
@@ -169,14 +197,16 @@ async function check(
 
   const workLeft = pending.length > 0 || Boolean(insert && !inserted) || removing !== null;
   const unrecorded: Pending[] = [];
+  const replayBefore = new Map<SectionFieldChange, string>();
   for (const item of landed) {
     const entry = await latestFieldEntry(ctx.channelId, item.row.Id, item.change.field);
     if (!entry || !fieldValuesEqual(item.kind, entry.afterValue, item.change.value)) unrecorded.push(item);
     // A version already holds it, and this is not that request sent again: another one saved it first.
     else if (workLeft && !inserted && !halfMade) return conflictOn(ctx, item);
+    else if (entry.beforeValue !== null && fieldValuesEqual(item.kind, entry.beforeValue, item.change.baseValue)) replayBefore.set(item.change, entry.beforeValue);
   }
 
-  const plan: Plan = { rows, pending, inserted, halfMade, removing, unrecorded };
+  const plan: Plan = { rows, pending, inserted, halfMade, removing, unrecorded, replayBefore };
   return tooEarly(plan, insert, await putBacks(ctx, pending)) ?? plan;
 }
 
@@ -372,14 +402,17 @@ async function putBack(
 }
 
 /** The change that takes this one back. Null when a removed heading's title and time are not known. */
-function inverseOf(input: ApplySectionChangeInput, plan: Plan, insertedItemId: number | null): SectionChange | null {
+function inverseOf(input: ApplySectionChangeInput, plan: Plan, insertedItemId: number | null, written: readonly Written[]): SectionChange | null {
   if (input.remove && !plan.removing) return null;
-  const fields = input.fields.map(({ itemId, field, baseValue, value }) => ({
-    itemId,
-    field,
-    baseValue: value,
-    value: field === SECTION_FIELD_KEY ? sectionToStored(parseSection(baseValue)) : (baseValue ?? ''),
-  }));
+  const fields = input.fields.map((change) => {
+    const { itemId, field, baseValue, value } = change;
+    return {
+      itemId,
+      field,
+      baseValue: value,
+      value: written.find((w) => w.pending.change.itemId === itemId && w.pending.change.field === field)?.attempt.before.value ?? plan.replayBefore.get(change) ?? (baseValue ?? ''),
+    };
+  });
   let insert: SectionInsert | undefined;
   if (plan.removing) {
     const next = plan.rows[positionOf(plan.rows, plan.removing.Id) + 1];
@@ -447,6 +480,7 @@ async function runLocked(
   const marker = opMarker(`sc-${input.requestKey}`);
   const plan = await check(ctx, input, marker, columns);
   if ('status' in plan) return plan;
+  if (!(await unknownValuesAllowed(ctx.channelId, input.fields))) return failure('rejected', 'This section time could not be found in the version history. Nothing was changed.');
 
   const written: Written[] = [];
   let insertedItemId = plan.inserted?.Id ?? null;
@@ -486,7 +520,7 @@ async function runLocked(
     status: 'saved',
     saved: input.fields.map(({ itemId, field, value }) => ({ itemId, field, value })),
     insertedItemId,
-    inverse: inverseOf(input, plan, insertedItemId),
+    inverse: inverseOf(input, plan, insertedItemId, written),
     history: await record(ctx, input, plan, written, insertedItemId),
   };
 }
