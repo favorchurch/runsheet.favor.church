@@ -148,3 +148,25 @@ it('stores a new activity from Cards as one version; Apply lists no added row, s
   expect(offers()).toEqual([]);
   expect(listApplyTargets).not.toHaveBeenCalled();
 });
+
+// In the Table: Cards cannot hold both, since Add activity and another row's Edit each ask about the open draft first.
+it('stores a new activity and a changed one as one version, with one offer that lists only the change', async () => {
+  await open();
+  fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add activity' }));
+  typeCell(titleCell('Message').querySelector('textarea')!, 'Response');
+  await settle();
+  expect(document.querySelector('.v3-dbar-msg')).toHaveTextContent('2 changes not saved');
+  expect(versions).toEqual([]);
+
+  await act(async () => {
+    fireEvent.click(within(document.querySelector<HTMLElement>('.v3-dbar')!).getByRole('button', { name: 'Save' }));
+  });
+  await waitFor(() => expect(offers()).toHaveLength(1));
+  expect(versions).toHaveLength(1);
+  expect(listApplyTargets).toHaveBeenCalledTimes(1);
+
+  fireEvent.click(within(offers()[0] as HTMLElement).getByRole('button', { name: 'Review' }));
+  await waitFor(() => expect(document.body).toHaveTextContent('Rename Message to Response'));
+  expect(document.body).toHaveTextContent('1 added activity not listed.');
+});
