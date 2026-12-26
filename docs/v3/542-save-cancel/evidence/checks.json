@@ -1,0 +1,128 @@
+[
+ {
+  "name": "Table: Save shows Saving",
+  "want": "t-saving",
+  "got": "t-saving",
+  "pass": true
+ },
+ {
+  "name": "Table: Saving ends in Saved",
+  "want": "t-saved",
+  "got": "t-saved",
+  "pass": true
+ },
+ {
+  "name": "Table: Saved bar leaves by itself",
+  "want": "t-rest",
+  "got": "t-rest",
+  "pass": true
+ },
+ {
+  "name": "Table: Cards button with changes asks first",
+  "want": "t-leaving",
+  "got": "t-leaving",
+  "pass": true
+ },
+ {
+  "name": "Leaving: Keep editing returns",
+  "want": "t-changed",
+  "got": "t-changed",
+  "pass": true
+ },
+ {
+  "name": "Table: side nav link with changes asks first",
+  "want": "t-leaving",
+  "got": "t-leaving",
+  "pass": true
+ },
+ {
+  "name": "Leaving: Discard drops the draft",
+  "want": "t-cancelled",
+  "got": "t-cancelled",
+  "pass": true
+ },
+ {
+  "name": "Cancelled: Undo brings the draft back",
+  "want": "t-changed",
+  "got": "t-changed",
+  "pass": true
+ },
+ {
+  "name": "Table: Cancel",
+  "want": "t-cancelled",
+  "got": "t-cancelled",
+  "pass": true
+ },
+ {
+  "name": "Conflict: Review opens both versions",
+  "want": "t-review",
+  "got": "t-review",
+  "pass": true
+ },
+ {
+  "name": "Review: Save sends",
+  "want": "t-saving",
+  "got": "t-saving",
+  "pass": true
+ },
+ {
+  "name": "Editor: Escape with changes asks first",
+  "want": "c-leaving",
+  "got": "c-leaving",
+  "pass": true
+ },
+ {
+  "name": "Editor: X with changes asks first",
+  "want": "c-leaving",
+  "got": "c-leaving",
+  "pass": true
+ },
+ {
+  "name": "Editor: Cancel",
+  "want": "c-cancelled",
+  "got": "c-cancelled",
+  "pass": true
+ },
+ {
+  "name": "New activity: Save",
+  "want": "c-saving",
+  "got": "c-saving",
+  "pass": true
+ },
+ {
+  "name": "Viewer: no bar, no Save",
+  "want": 0,
+  "got": 0,
+  "pass": true
+ },
+ {
+  "name": "Nothing changed: no bar",
+  "want": 0,
+  "got": 0,
+  "pass": true
+ },
+ {
+  "name": "Bar clear of floating buttons and Add activity at 390",
+  "want": "0,0",
+  "got": "{\"top\":723,\"h\":61,\"overFab\":0,\"overAdd\":0,\"docW\":390}",
+  "pass": true
+ },
+ {
+  "name": "Bar clear of floating buttons and Add activity at 820",
+  "want": "0,0",
+  "got": "{\"top\":1059,\"h\":61,\"overFab\":0,\"overAdd\":0,\"docW\":820}",
+  "pass": true
+ },
+ {
+  "name": "Bar clear of floating buttons and Add activity at 1440",
+  "want": "0,0",
+  "got": "{\"top\":770,\"h\":61,\"overFab\":0,\"overAdd\":0,\"docW\":1440}",
+  "pass": true
+ },
+ {
+  "name": "Page errors",
+  "want": 0,
+  "got": 0,
+  "pass": true
+ }
+]

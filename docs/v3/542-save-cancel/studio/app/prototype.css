@@ -1,0 +1,55 @@
+/* Prototype 542 only. Tokens are the app's own. */
+.review { max-width: 720px; margin: 0 auto; padding: 32px 20px; font: 15px/1.5 var(--font-inter, system-ui); color: var(--ink); }
+.review h1 { font-size: 22px; margin: 0 0 8px; }
+.review h2 { font-size: 15px; margin: 24px 0 8px; }
+.review ul { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule); }
+.review li { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-bottom: 1px solid var(--rule); }
+.review a { color: var(--link); }
+
+/* The one bar of the Table. Shown only while there is something to save. */
+.p542-bar { position: fixed; z-index: 40; display: flex; align-items: center; gap: var(--s2); box-sizing: border-box; min-height: 56px; padding: var(--s2) var(--s3); background: var(--surface); border-top: 1px solid var(--rule-2); box-shadow: 0 -6px 16px rgb(18 20 17 / 0.1); color: var(--ink); font-size: var(--t-body, 15px); }
+.p542-bar[data-state='failed'], .p542-bar[data-state='partly'] { background: var(--bad-soft); border-top-color: var(--bad); }
+.p542-bar[data-state='conflict'], .p542-bar[data-state='offline'] { background: var(--warn-soft); border-top-color: var(--warn); }
+.p542-msg { display: inline-flex; align-items: center; gap: var(--s2); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.p542-msg b { font-weight: 700; }
+.p542-sub { color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.p542-gap { flex: 1; }
+.p542-bar .v3-btn { flex: none; }
+@media (min-width: 900px) { .p542-bar { min-height: 48px; } }
+@media (max-width: 479px) { .p542-bar[data-state='changed'] .p542-sub, .p542-bar[data-state='offline'] .p542-sub { display: none; } .p542-bar[data-state='failed'] .p542-sub { display: none; } }
+
+/* Changed cells and rows in the grid. Never colour alone: a corner mark, and a word on rows. */
+.v3 .v3-bk-grid .p542-chg, .v3 .v3-bk-grid .p542-cf, .v3 .v3-bk-grid .p542-bad { position: relative; background: var(--accent-soft) !important; }
+.v3 .v3-bk-grid .p542-chg::after, .v3 .v3-bk-grid .p542-cf::after, .v3 .v3-bk-grid .p542-bad::after { content: ''; position: absolute; top: 0; right: 0; border: 5px solid transparent; border-top-color: var(--accent); border-right-color: var(--accent); }
+.v3 .v3-bk-grid .p542-cf { background: var(--warn-soft) !important; box-shadow: inset 0 0 0 2px var(--warn); }
+.v3 .v3-bk-grid .p542-cf::after { border-top-color: var(--warn); border-right-color: var(--warn); }
+.v3 .v3-bk-grid .p542-bad { background: var(--bad-soft) !important; box-shadow: inset 0 0 0 2px var(--bad); }
+.v3 .v3-bk-grid .p542-bad::after { border-top-color: var(--bad); border-right-color: var(--bad); }
+.p542-why { display: block; padding: 0 var(--s3) var(--s1); font-size: 11px; font-weight: 700; color: var(--bad); white-space: nowrap; }
+.p542-why-cf { color: var(--warn); }
+.v3 .v3-bk-grid tr.p542-new > *, .v3 .v3-bk-grid tr.p542-mov > * { background: var(--accent-soft) !important; }
+.v3 .v3-bk-grid tr.p542-new > :first-child, .v3 .v3-bk-grid tr.p542-mov > :first-child, .v3 .v3-bk-grid tr.p542-del > :first-child { box-shadow: inset 3px 0 0 var(--accent); }
+.v3 .v3-bk-grid tr.p542-del > * { background: var(--sunk) !important; color: var(--muted); }
+.v3 .v3-bk-grid tr.p542-del .v3-bk-view, .v3 .v3-bk-grid tr.p542-del .tc-dur { text-decoration: line-through; }
+.p542-tag { display: inline-block; margin-left: var(--s2); padding: 0 6px; border: 1px solid var(--accent-text); border-radius: 4px; font-size: 11px; line-height: 16px; color: var(--accent-text); background: var(--surface); text-decoration: none !important; white-space: nowrap; vertical-align: 1px; }
+.p542-tag b { font-weight: 700; }
+.p542-tag u { color: var(--link); }
+tr.p542-del .p542-tag { border-color: var(--muted); color: var(--muted); }
+
+/* Cards: the draft activity. */
+.v3 .p542-draft { outline: 2px dashed var(--accent); outline-offset: -2px; border-radius: 8px; }
+
+/* Editor foot: Cancel and Save. */
+.v3 .p542-ed-f { display: flex; gap: var(--s2); justify-content: flex-end; }
+.v3 .p542-ed-note { padding: 0 var(--s4) var(--s2); }
+.p542-p { margin: 0 0 var(--s2); }
+.p542-cf-card { margin-top: var(--s3); }
+.p542-cf-h { margin: 0 0 var(--s2); }
+.p542-toast { position: fixed; z-index: 60; left: 0; right: 0; bottom: 88px; display: flex; justify-content: center; pointer-events: none; }
+.p542-toast > * { pointer-events: auto; }
+[data-capture] nextjs-portal { display: none; }
+
+/* The floating text and eye buttons ride above the bar under 900. */
+@media (max-width: 899px) { [data-p542-bar] .v3 .v3-ws-fab, [data-p542-bar] .v3 .tc-aa { translate: 0 -56px; } }
+@media (max-width: 479px) { .p542-bar[data-state='conflict'] .p542-sub { display: none; } }
+.p542-kr b { color: var(--ink); }

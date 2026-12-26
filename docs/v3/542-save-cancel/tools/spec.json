@@ -1,0 +1,114 @@
+[
+ {
+  "name": "t-rest",
+  "q": "s=t-rest"
+ },
+ {
+  "name": "t-changed",
+  "q": "s=t-changed"
+ },
+ {
+  "name": "t-saving",
+  "q": "s=t-saving"
+ },
+ {
+  "name": "t-saved",
+  "q": "s=t-saved"
+ },
+ {
+  "name": "t-failed",
+  "q": "s=t-failed"
+ },
+ {
+  "name": "t-partly",
+  "q": "s=t-partly"
+ },
+ {
+  "name": "t-conflict",
+  "q": "s=t-conflict"
+ },
+ {
+  "name": "t-review",
+  "q": "s=t-review"
+ },
+ {
+  "name": "t-leaving",
+  "q": "s=t-leaving"
+ },
+ {
+  "name": "t-found",
+  "q": "s=t-found"
+ },
+ {
+  "name": "t-offline",
+  "q": "s=t-offline"
+ },
+ {
+  "name": "t-live",
+  "q": "s=t-live"
+ },
+ {
+  "name": "t-roles",
+  "q": "s=t-roles"
+ },
+ {
+  "name": "t-cancelled",
+  "q": "s=t-cancelled"
+ },
+ {
+  "name": "t-readonly",
+  "q": "s=t-readonly"
+ },
+ {
+  "name": "c-new",
+  "q": "s=c-new"
+ },
+ {
+  "name": "c-changed",
+  "q": "s=c-changed"
+ },
+ {
+  "name": "c-saving",
+  "q": "s=c-saving"
+ },
+ {
+  "name": "c-saved",
+  "q": "s=c-saved"
+ },
+ {
+  "name": "c-failed",
+  "q": "s=c-failed"
+ },
+ {
+  "name": "c-partly",
+  "q": "s=c-partly"
+ },
+ {
+  "name": "c-conflict",
+  "q": "s=c-conflict"
+ },
+ {
+  "name": "c-leaving",
+  "q": "s=c-leaving"
+ },
+ {
+  "name": "c-found",
+  "q": "s=c-found"
+ },
+ {
+  "name": "c-live",
+  "q": "s=c-live"
+ },
+ {
+  "name": "c-cancelled",
+  "q": "s=c-cancelled"
+ },
+ {
+  "name": "c-reorder",
+  "q": "s=c-reorder"
+ },
+ {
+  "name": "c-readonly",
+  "q": "s=c-readonly"
+ }
+]

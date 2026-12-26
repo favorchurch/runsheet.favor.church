@@ -1,0 +1,120 @@
+--- a/src/v3/editor/ActivityEditor.tsx	2026-12-26 07:21:11
++++ b/src/v3/editor/ActivityEditor.tsx	2026-12-26 09:46:06
+@@ -1,4 +1,6 @@
+ 'use client';
++import { useProto542 } from '@/v3/proto542';
++import { Dot as P542Dot } from '@/v3/ui';
+ 
+ import { MinusIcon, MusicalNoteIcon, PlusIcon, XMarkIcon } from '@heroicons/react/24/outline';
+ import { useContext, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
+@@ -98,7 +100,18 @@
+     if (history) recordCellChange(history, activity, key, value, { snapshot, columns: plan.columns, songs: { [activity.id]: songs } });
+     sync.edit(activity.id, key, value, storedValue(activity, key, detailKey));
+   };
+-  const status = (key: string) => <FieldStatus mark={fieldMark(entryOf(key))} />;
++  const p542 = useProto542();
++  const p542Key = (key: string) => (key === TITLE_FIELD_KEY ? 'title' : key === DURATION_FIELD_KEY ? 'duration' : key === detailKey ? 'detail' : key);
++  // Prototype 542: a field says "Changed" until Save; nothing is sent while typing.
++  const status = (key: string) =>
++    p542.failed?.includes(p542Key(key)) ? (
++      <FieldStatus mark="notSaved" />
++    ) : p542.changed?.includes(p542Key(key)) ? (
++      <span className="v3-fstate v3-fstate-local">
++        <P542Dot />
++        Changed
++      </span>
++    ) : null;
+   const conflict = (key: string, label: string) => {
+     const entry = entryOf(key);
+     if (entry?.state !== 'conflict' || entry.theirs === undefined) return null;
+@@ -113,10 +126,8 @@
+     );
+   };
+ 
+-  const done = () => {
+-    sync.flush();
+-    morph.leave(onClose);
+-  };
++  const close = () => morph.leave(onClose);
++  const done = () => (p542.onOutside ? p542.onOutside() : close());
+ 
+   const onKeyDown = (event: ReactKeyboardEvent) => {
+     if (event.key === 'Escape' && !event.defaultPrevented) {
+@@ -135,9 +146,9 @@
+       <section ref={sectionRef} className="v3-ed" aria-labelledby={`${ids}-h`} onKeyDown={onKeyDown}>
+         <div className="v3-sheet-h v3-ed-h">
+           <h2 id={`${ids}-h`} ref={headingRef} tabIndex={-1}>
+-            Edit activity
++            {p542.isNew ? 'New activity' : 'Edit activity'}
+           </h2>
+-          <span className="v3-small v3-muted">{online ? 'Changes save as you type.' : 'Offline. Saved on this device.'}</span>
++          <span className="v3-small v3-muted">{online ? (p542.sub ?? '') : 'Offline. Kept on this device.'}</span>
+           <IconButton label="Close editor" icon={<XMarkIcon aria-hidden="true" className="v3-ic" />} className="v3-btn-quiet" onClick={done} />
+         </div>
+         <div className="v3-sheet-b v3-ed-b">
+@@ -159,7 +170,7 @@
+             ripple={(baseline) => rippleText(rows, plan.serviceStartMinutes, activity.id, baseline, activity.durationMinutes)}
+             onChange={(value) => edit(DURATION_FIELD_KEY, value)}
+           />
+-          {conflict(DURATION_FIELD_KEY, 'Duration')}
++          {p542.conflict ?? conflict(DURATION_FIELD_KEY, 'Duration')}
+ 
+           {people.map((cell) => (
+             <div key={cell.key} className="v3-field" data-ed-field={cell.key}>
+@@ -218,10 +229,14 @@
+             </>
+           ) : null}
+         </div>
+-        <div className="v3-sheet-f v3-ed-f">
+-          <Button variant="primary" onClick={done}>
+-            Done
++        {p542.note ? <div className="p542-ed-note">{p542.note}</div> : null}
++        <div className="v3-sheet-f v3-ed-f p542-ed-f">
++          <Button disabled={p542.saving} onClick={p542.onCancel ?? close}>
++            Cancel
+           </Button>
++          <Button variant="primary" busy={p542.saving} busyLabel="Saving" disabled={p542.clean} onClick={p542.onSave ?? close}>
++            {p542.saveLabel ?? 'Save'}
++          </Button>
+         </div>
+       </section>
+     </>
+--- a/src/v3/live-edit/WorkspaceBar.tsx	2026-12-26 07:21:11
++++ b/src/v3/live-edit/WorkspaceBar.tsx	2026-12-26 09:46:07
+@@ -215,8 +215,11 @@
+       <IconButton className="v3-wsbar-ic" label="Move up" icon={<ArrowUpIcon aria-hidden="true" className="v3-ic" />} disabled={!canMoveUp} onClick={onMoveUp} />
+       <IconButton className="v3-wsbar-ic" label="Move down" icon={<ArrowDownIcon aria-hidden="true" className="v3-ic" />} disabled={!canMoveDown} onClick={onMoveDown} />
+       <IconButton className="v3-wsbar-ic" label="Undo" icon={<ArrowUturnLeftIcon aria-hidden="true" className="v3-ic" />} disabled={!canUndo} onClick={onUndo} />
++      <Button className="v3-wsbar-done p542-wsbar-cancel" onClick={onDone}>
++        Cancel
++      </Button>
+       <Button ref={doneRef} variant="primary" className="v3-wsbar-done" onClick={onDone}>
+-        Done
++        Save
+       </Button>
+     </div>
+   );
+--- a/src/v3/live-edit/fixtures/screens.tsx	2026-12-26 07:21:11
++++ b/src/v3/live-edit/fixtures/screens.tsx	2026-12-26 09:46:07
+@@ -202,6 +202,8 @@
+   motion?: 'reduced';
+   /** Open this activity's More menu on open (MG-D1). */
+   rowMenu?: number;
++  /** Prototype 542: a draft activity (id 99) after MC2, not stored yet. */
++  draftNew?: boolean;
+ }
+ 
+ /** Grid steps a render starts from, as in the prototype's shot list. */
+@@ -311,6 +313,12 @@
+   const plan = useMemo(() => {
+     const base = fixturePlan({ canEdit, startMinutes: service.start, channelId: service.id, roles: service.roles, entitled: canEdit && Boolean(service.busy) });
+     if (options.empty) return { ...base, activities: [] };
++    if (options.draftNew) {
++      const at = base.activities.findIndex((a) => a.id === ACT.mc2);
++      const src = base.activities[at];
++      const draft = { ...src, id: 99, titleText: 'Baby dedication', durationMinutes: 4, detail: '', songItemId: null, people: src.people.map((p) => ({ ...p, names: [] })), teamNotes: src.teamNotes.map((n) => ({ ...n, value: '' })) } as PlanActivity;
++      return { ...base, activities: retime([...base.activities.slice(0, at + 1), draft, ...base.activities.slice(at + 1)], service.start) };
++    }
+     // Reordering renders start after the moves: the same activities in their new order, retimed.
+     if (options.reorder?.moves?.length) {
+       const moved = options.reorder.moves.reduce<PlanActivity[]>((rows, move) => moveTo(rows, move.from, move.to), base.activities);
