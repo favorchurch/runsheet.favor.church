@@ -25,6 +25,7 @@ export function stored(input: SaveDraftInput): SaveDraftResult {
       ...input.fields.map((f) => ({ target: { kind: 'field' as const, itemId: f.itemId, field: f.field }, state: 'stored' as const })),
       ...input.newRows.map((row) => ({ target: { kind: 'row' as const, clientId: row.clientId }, state: 'stored' as const })),
       ...input.moves.map((move) => ({ target: { kind: 'move' as const, itemId: move.itemId }, state: 'stored' as const })),
+      ...input.deletes.map((gone) => ({ target: { kind: 'delete' as const, itemId: gone.itemId }, state: 'stored' as const })),
     ],
     conflicts: [],
     newIds: Object.fromEntries(input.newRows.map((row, index) => [row.clientId, 500 + index])),

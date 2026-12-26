@@ -25,6 +25,8 @@ export interface HistoryStep {
   undo: () => StepResult | Promise<StepResult>;
   redo: () => StepResult | Promise<StepResult>;
   about?: StepAbout;
+  /** For a step that keeps its own place (a row taken out, places moved): notes it, and the answer puts it back. */
+  memo?: () => () => void;
 }
 
 /** A step that was dropped because it no longer matches. */
@@ -66,6 +68,8 @@ export class TableHistory {
   private tail: Promise<unknown> = Promise.resolve();
   /** The step Undo or Redo is applying right now. */
   private applying: { entry: Entry; way: 'undo' | 'redo' } | null = null;
+  /** Runsheet 542: takes back the saved step last applied into a draft that is not saved. */
+  private lent: (() => void) | null = null;
 
   constructor(private readonly limit: number = HISTORY_LIMIT) {}
 
@@ -135,9 +139,24 @@ export class TableHistory {
     return this.step('redo').then((walk) => walk.outcome);
   }
 
-  /** Undo or Redo, with what was applied and what was skipped. */
-  step(way: 'undo' | 'redo'): Promise<HistoryWalk> {
-    return this.queue(() => this.walk(way));
+  /**
+   * Undo or Redo, with what was applied and what was skipped. With `lend` the step went into a draft, which stores
+   * nothing: `giveBack` returns it, and `keepLent` leaves it applied.
+   */
+  step(way: 'undo' | 'redo', lend = false): Promise<HistoryWalk> {
+    return this.queue(() => this.walk(way, lend));
+  }
+
+  /** The draft a step went into is empty again and nothing was saved: the step stands as before. */
+  giveBack(): void {
+    const back = this.lent;
+    this.lent = null;
+    back?.();
+  }
+
+  /** A Save stored the draft, what was lent with it. */
+  keepLent(): void {
+    this.lent = null;
   }
 
   /** Whether this step can still be undone. */
@@ -280,7 +299,7 @@ export class TableHistory {
   }
 
   /** Applies the next step; one that can no longer be applied is dropped and the one behind it is tried. */
-  private async walk(way: 'undo' | 'redo'): Promise<HistoryWalk> {
+  private async walk(way: 'undo' | 'redo', lend = false): Promise<HistoryWalk> {
     const skipped: SkippedStep[] = [];
     this.open = null;
     for (;;) {
@@ -290,6 +309,8 @@ export class TableHistory {
       // Taken out while it is applied, so a change recorded meanwhile cannot be mistaken for it.
       from.pop();
       const marker = this.recorded;
+      const place = lend ? entry.memo?.() : undefined;
+      const aliases = lend ? new Map(this.aliases) : null;
       // Set only while the step starts: a writer is called before its first pause.
       this.applying = { entry, way };
       const applied = this.apply(entry, way);
@@ -301,6 +322,18 @@ export class TableHistory {
         return { outcome: 'later', skipped };
       }
       if (result === true) {
+        if (aliases) {
+          this.lent = () => {
+            const [applied, stood] = way === 'undo' ? [this.future, this.past] : [this.past, this.future];
+            const at = applied.lastIndexOf(entry);
+            if (at < 0) return;
+            applied.splice(at, 1);
+            stood.push(entry);
+            place?.();
+            this.aliases = aliases;
+            this.changed();
+          };
+        }
         // A change made while the step was being applied ended what could be redone: this step is not one of those.
         if (way === 'redo' || marker === this.recorded) {
           const to = way === 'undo' ? this.future : this.past;

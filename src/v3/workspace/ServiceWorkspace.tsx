@@ -28,7 +28,7 @@ import {
   type ServicePlan,
 } from '@/lib/v3/plan/types';
 import { BulkGridContext, type BulkGridContextValue } from '@/v3/bulk/context';
-import { HistoryContext, useBulkUndo, type BulkTools, type HistoryStep, type HistoryWalk } from '@/v3/bulk/history';
+import { HistoryContext, useBulkUndo, type BulkTools, type HistoryStep, type HistoryWalk, type StepResult } from '@/v3/bulk/history';
 import { gridTimeLine } from '@/v3/bulk/layout';
 import { createRowCommands } from '@/v3/bulk/rows/rowCommands';
 import { ZoomPills, createZoomStore } from '@/v3/bulk/zoom';
@@ -38,9 +38,9 @@ import { ServicePicker } from '@/v3/live-edit/ServicePicker';
 import { campusTimeLine, earlierSummary, elapsedCount } from '@/v3/live-edit/timeline';
 import type { LiveService } from '@/v3/live-edit/useLiveService';
 import { foldedHeadingIndex, headingTimes } from '@/v3/sections/timeline/heading';
-import { cellValue, cellWriter, fieldName, readsAsOneOf, recordCellChange, type CellSync, type RefusedStep } from '@/v3/sync/fieldCells';
+import { cellValue, cellWriter, fieldName, readsAsOneOf, recordCellChange, sameFor, type CellSync, type RefusedStep } from '@/v3/sync/fieldCells';
 import type { FieldSyncSnapshot } from '@/v3/sync/fieldSync';
-import { detailColumnKey } from '@/v3/sync/overlay';
+import { detailColumnKey, storedValue } from '@/v3/sync/overlay';
 import { newOpId } from '@/v3/offline/draft';
 import { takeAnswer, type RunsheetDraft } from '@/v3/draft/model';
 import { ROW_MARK_CLASS, RowTag } from '@/v3/draft/ui/marks';
@@ -494,7 +494,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     if (step && step.from === channelId && compare?.active && parseView(window.location.search).view !== 'compare') compare.clear();
     return false;
   }
-  const { cancelRestore } = useViewParam({
+  const { cancelRestore, keepDraft } = useViewParam({
     onStep: onHistoryStep,
     current: { view: comparing ? 'compare' : bulk ? 'bulk' : 'timeline', with: others },
     bulkAvailable,
@@ -629,6 +629,11 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   // Issue 307: a step writes cells through this for the whole visit, whether the grid is on screen or not.
   const cells = useRef({ fieldSync: props.fieldSync, columns: plan.columns, songs });
   cells.current = { fieldSync: props.fieldSync, columns: plan.columns, songs };
+  /** A step's cell on the Table's draft. Assigned below, once the draft is there. */
+  const draftStep = useRef<{ write: (id: number, key: string, value: string) => boolean; holds: (id: number, key: string, expected: string) => StepResult }>({
+    write: () => false,
+    holds: () => 'later',
+  });
   const writesFields = props.fieldSync !== undefined;
   const refusedRef = useRef<(step: RefusedStep) => void>(() => undefined);
   useEffect(() => {
@@ -641,7 +646,11 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       },
       (step) => refusedRef.current(step),
     );
-    history.setCellWriter(writer.write, writer.holds);
+    // With the Table's draft on screen a step writes into the draft, and sends nothing.
+    history.setCellWriter(
+      (id, key, value) => (inTableDraft.current ? draftStep.current.write(id, key, value) : writer.write(id, key, value)),
+      (id, key, expected) => (inTableDraft.current ? draftStep.current.holds(id, key, expected) : writer.holds(id, key, expected)),
+    );
     return () => history.setCellWriter(null);
   }, [history, writesFields]);
 
@@ -666,8 +675,15 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     reorder: reorderHandle,
     openTable: () => openTableRef.current(),
     openCards: () => openCardsRef.current(),
+    newRow: () => ({ [TITLE_FIELD_KEY]: titleToStored(NEW_ACTIVITY_TITLE), [DURATION_FIELD_KEY]: String(NEW_ACTIVITY_MINUTES) }),
   });
   const draftRows = draft.rows;
+  /** Set while the Table is on screen with a draft: nothing it does is stored until Save. */
+  const tableDraft = bulk ? draft.table : undefined;
+  const inTableDraft = useRef(false);
+  inTableDraft.current = tableDraft !== undefined;
+  /** The Table's rows that stay: a deleted one is struck through until Save. */
+  const tableLive = tableDraft?.rows.filter((row) => !tableDraft.rowMarks.get(row.id)?.deleted);
   const { onDraftChange } = props;
   useEffect(() => onDraftChange?.(draft.open), [onDraftChange, draft.open]);
 
@@ -677,6 +693,10 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const applyIncomingRef = useRef<(activities: PlanActivity[]) => void>(() => undefined);
   const freezeTimes = useRef(false);
   const movedRef = useRef<NonNullable<UseReorderParams['onMoved']>>(() => undefined);
+  // A draft emptied by Undo or Cancel stored nothing: a saved step that went into it can be undone again.
+  useEffect(() => {
+    if (draft.count === 0) history.giveBack();
+  }, [draft.count, history]);
   const reorder = useReorder({
     serviceKey: channelId,
     onMoved: (moves) => movedRef.current(moves),
@@ -722,7 +742,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const shownRows = useMemo(() => (overlay ? overlay(ordered) : ordered), [overlay, ordered]);
   useEffect(() => onRowsChange?.(rows), [onRowsChange, rows]);
   // Titles seen this visit, so a skipped step can name an activity that is gone.
-  for (const row of shownRows) visit.titles.set(row.id, activityLabel(row));
+  for (const row of tableLive ? [...shownRows, ...tableLive] : shownRows) visit.titles.set(row.id, activityLabel(row));
   for (const row of plan.activities) {
     const made = visit.added.get(row.id);
     if (made && !made.reloaded) visit.added.set(row.id, { versions: [...made.versions, row], reloaded: true });
@@ -906,10 +926,13 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   });
   // T22: what the bulk grid needs from this visit.
   // A running service shows the time row from its start, before the first row while none is past (C12).
-  const gridNow = running && clock ? gridTimeLine(clock.minutes + shift, campusName ?? '', elapsed > 0) : null;
+  // With a draft its times are read from the Table's rows, and the deleted ones are counted over.
+  const gridElapsed = tableLive ? (running ? elapsedCount(tableLive, live?.schedule.dateKey ?? null, clock) : 0) : elapsed;
+  const gridBefore = tableDraft && tableLive ? (gridElapsed < tableLive.length ? tableDraft.rows.indexOf(tableLive[gridElapsed]) : tableDraft.rows.length) : elapsed;
+  const gridNow = running && clock ? gridTimeLine(clock.minutes + shift, campusName ?? '', gridElapsed > 0) : null;
   const gridContext = useMemo<BulkGridContextValue>(
-    () => ({ view: viewId, now: gridNow ? { before: elapsed, text: gridNow } : null, offline, history, setTools, zoom }),
-    [viewId, gridNow, elapsed, offline, history, zoom],
+    () => ({ view: viewId, now: gridNow ? { before: gridBefore, text: gridNow } : null, offline, history, setTools, zoom }),
+    [viewId, gridNow, gridBefore, offline, history, zoom],
   );
   // Undo and Redo, in the bar and on the keys, for Timeline and Bulk edit (issue 307). Compare has neither
   // (review of #399), and nor does reordering, which keeps its own Undo.
@@ -942,6 +965,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     announcedId !== null && !(typeof window.matchMedia === 'function' && window.matchMedia(`(min-width: ${COLUMN_MIN_WIDTH}px)`).matches);
   const tableUndo = useBulkUndo(history, bulk ? tools : null, historyShown, report, {
     page: !bulk,
+    draft: tableDraft ? draft.steps : null,
     // Inside a draft editor the keys undo typing only (D2).
     blocked: () => editorIsSheet() || Boolean(applyDay?.isOpen()) || (draft.on && Boolean(document.activeElement?.closest('.v3-ed'))),
   });
@@ -971,8 +995,13 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     if (compare?.settling) compare.clear();
     props.onLayoutChange?.(next);
   };
-  openTableRef.current = () => showLayout('bulk');
-  openCardsRef.current = () => showLayout('timeline');
+  /** The draft opening the view its changes are in (runsheet 542). */
+  const showDraftView = (next: WorkspaceLayout) => {
+    if ((next === 'bulk') !== bulk) keepDraft();
+    showLayout(next);
+  };
+  openTableRef.current = () => showDraftView('bulk');
+  openCardsRef.current = () => showDraftView('timeline');
   const changeLayout = (next: WorkspaceLayout) => {
     if (!draft.on) return showLayout(next);
     draft.ask(() => {
@@ -1126,17 +1155,21 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     });
   };
 
-  /** A row's values as they read now, for its copy. */
-  const copyValues = (itemId: number): Record<string, string> => {
-    const row = rowsRef.current.find((one) => one.id === itemId);
-    if (!row) return {};
-    const source = { snapshot: cells.current.fieldSync?.getSnapshot() ?? NO_EDITS, columns: plan.columns, songs: cells.current.songs };
+  /** Every value of a row, as it reads over `snapshot`. */
+  const valuesOf = (row: PlanActivity, snapshot: FieldSyncSnapshot): Record<string, string> => {
+    const source = { snapshot, columns: plan.columns, songs: cells.current.songs };
     const keys = [TITLE_FIELD_KEY, DURATION_FIELD_KEY, SONG_FIELD_KEY, ...plan.columns.map((column) => column.key), ...(row.section ? [SECTION_FIELD_KEY] : [])];
     return Object.fromEntries(keys.map((key) => [key, cellValue(row, key, source)]));
   };
 
+  /** A row's values as they read now, for its copy. */
+  const copyValues = (itemId: number): Record<string, string> => {
+    const row = rowsRef.current.find((one) => one.id === itemId);
+    return row ? valuesOf(row, cells.current.fieldSync?.getSnapshot() ?? NO_EDITS) : {};
+  };
+
   const addAfter = async (afterItemId: number | null) => {
-    // The Table's own draft is not this one: there the add stays as it was.
+    if (tableDraft) return void tableDraft.add(afterItemId);
     if (draft.on && !bulkRef.current) {
       return addDraft(afterItemId, () => ({ [TITLE_FIELD_KEY]: titleToStored(NEW_ACTIVITY_TITLE), [DURATION_FIELD_KEY]: String(NEW_ACTIVITY_MINUTES) }));
     }
@@ -1291,6 +1324,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     const { fieldSync } = cells.current;
     const snapshot = fieldSync?.getSnapshot() ?? NO_EDITS;
     apply(() => merged);
+    history.keepLent();
     history.seal();
     for (const change of result.changes) {
       if (change.kind === 'field') {
@@ -1308,6 +1342,80 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     actions?.refresh?.();
   };
 
+  // Runsheet 542: with the Table's draft on screen a step of Undo changes the draft, and sends nothing.
+  const liveNow = () => draft.tableRowsNow().filter((row) => !draft.deleted(row.id));
+  const rowNow = (id: number) => liveNow().find((row) => row.id === id);
+  draftStep.current = {
+    write: (id, key, value) => {
+      if (!tableDraft || !rowNow(id)) return false;
+      // A step of its own in the draft, apart from any typing around it.
+      tableDraft.seal();
+      tableDraft.set(id, key, value);
+      tableDraft.seal();
+      return true;
+    },
+    holds: (id, key, expected) => {
+      const row = rowNow(id);
+      if (!row) return 'gone';
+      return sameFor(plan, key)(storedValue(row, key, detailColumnKey(plan.columns)), expected) || 'changed';
+    },
+  };
+  const draftOps: Pick<BulkRowOperations, 'insertRow' | 'moveRow' | 'deleteRow' | 'restoreRow' | 'hasRow' | 'neighbour' | 'untouched'> = {
+    insertRow: async ({ afterItemId }) => tableDraft?.add(afterItemId) ?? null,
+    moveRow: async ({ itemId, direction }) => {
+      const all = draft.tableRowsNow();
+      const live = liveNow();
+      const at = live.findIndex((row) => row.id === itemId);
+      const beside = live[at + (direction === 'up' ? -1 : 1)];
+      if (!tableDraft || at < 0 || !beside) return false;
+      const besideAt = all.findIndex((row) => row.id === beside.id);
+      tableDraft.move(itemId, direction === 'up' ? (all[besideAt - 1]?.id ?? null) : beside.id);
+      return true;
+    },
+    deleteRow: async ({ itemId }) => {
+      const all = draft.tableRowsNow();
+      const position = all.findIndex((row) => row.id === itemId);
+      const row = rowNow(itemId);
+      if (!tableDraft || !row) return null;
+      const snapshot: ActivitySnapshot = {
+        title: row.titleText,
+        durationMinutes: row.durationMinutes,
+        songItemId: row.songItemId,
+        attributeValues: valuesOf(row, NO_EDITS),
+        afterItemId: all[position - 1]?.id ?? null,
+        position,
+      };
+      keepRemoved(snapshot, row);
+      tableDraft.remove(itemId);
+      return snapshot;
+    },
+    restoreRow: async ({ snapshot }) => {
+      const removed = visit.removed.get(snapshot);
+      if (!removed) return null;
+      const { id } = removed.activity;
+      if (draft.deleted(id)) {
+        draft.restore(id);
+        return id;
+      }
+      // Gone from Rock (deleted in Cards): it comes back as a new row of the draft.
+      const all = draft.tableRowsNow();
+      const after = snapshot.afterItemId;
+      const anchor = after === null || all.some((row) => row.id === after) ? after : (all[Math.min(snapshot.position, all.length) - 1]?.id ?? null);
+      const values = { ...valuesOf(removed.activity, NO_EDITS), ...Object.fromEntries(removed.unsaved.map((entry) => [entry.field, entry.value])) };
+      return draft.addRow(anchor === null ? [] : [anchor], values);
+    },
+    hasRow: (itemId) => rowNow(itemId) !== undefined,
+    neighbour: (itemId, direction) => neighbourId(liveNow(), itemId, direction),
+    untouched: (itemId) => {
+      const made = visit.added.get(itemId);
+      const row = rowNow(itemId);
+      if (!made || !row) return true;
+      return readsAsOneOf(row, made.versions, { snapshot: NO_EDITS, columns: plan.columns, songs: cells.current.songs });
+    },
+  };
+  const draftRowOps = useRef(draftOps);
+  draftRowOps.current = draftOps;
+
   // Row changes are applied long after the render that asked for them (a step of Undo): they use the latest render's functions.
   const rowWork = useRef({ insertRow, moveRow, dropRow, bringBack, untouched });
   rowWork.current = { insertRow, moveRow, dropRow, bringBack, untouched };
@@ -1315,16 +1423,21 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const bulkRows = useMemo<BulkRowOperations | undefined>(() => {
     if (!actions) return undefined;
     const here = () => channelRef.current === visit.channelId;
+    /** The Table's draft, when it is what is on screen. */
+    const drafted = () => (inTableDraft.current ? draftRowOps.current : null);
     return {
-      insertRow: async (input) => (here() ? rowWork.current.insertRow(input) : null),
-      moveRow: async (input) => (here() ? rowWork.current.moveRow(input) : false),
-      deleteRow: async ({ itemId }) => (here() ? rowWork.current.dropRow(itemId) : null),
-      restoreRow: async ({ snapshot }) => (here() ? rowWork.current.bringBack(snapshot) : null),
+      insertRow: async (input) => (here() ? (drafted()?.insertRow(input) ?? rowWork.current.insertRow(input)) : null),
+      moveRow: async (input) => (here() ? (drafted()?.moveRow(input) ?? rowWork.current.moveRow(input)) : false),
+      deleteRow: async (input) => (here() ? (drafted()?.deleteRow(input) ?? rowWork.current.dropRow(input.itemId)) : null),
+      restoreRow: async (input) => (here() ? (drafted()?.restoreRow(input) ?? rowWork.current.bringBack(input.snapshot)) : null),
       refresh: () => actions.refresh?.(),
-      hasRow: (itemId) => rowsRef.current.some((row) => row.id === itemId),
-      neighbour: (itemId, direction) => neighbourId(rowsRef.current, itemId, direction),
-      untouched: (itemId) => rowWork.current.untouched(itemId),
-      outdated: () => outdatedRows.current,
+      hasRow: (itemId) => drafted()?.hasRow(itemId) ?? rowsRef.current.some((row) => row.id === itemId),
+      neighbour: (itemId, direction) => {
+        const table = drafted();
+        return table ? table.neighbour(itemId, direction) : neighbourId(rowsRef.current, itemId, direction);
+      },
+      untouched: (itemId) => drafted()?.untouched?.(itemId) ?? rowWork.current.untouched(itemId),
+      outdated: () => !inTableDraft.current && outdatedRows.current,
     };
   }, [actions, visit]);
   const commands = useMemo(() => (bulkRows ? createRowCommands(bulkRows, history) : null), [bulkRows, history]);
@@ -1736,7 +1849,14 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       header,
       below: (
         <>
-          <KeyRolesStrip {...roleProps} service={plan.name} activities={shownRows} initialOpen={initial?.disclosures?.includes('roles')} aside={rsvpRow} />
+          <KeyRolesStrip
+            {...roleProps}
+            service={plan.name}
+            activities={tableLive ?? shownRows}
+            initialOpen={initial?.disclosures?.includes('roles')}
+            aside={rsvpRow}
+            draftOpen={tableDraft !== undefined && draft.count > 0}
+          />
           {changes ? <ChangeBar changes={changes} /> : null}
         </>
       ),
@@ -1745,7 +1865,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       <div className="v3-ws v3-ws-bulk" data-phase={phase} data-tiny={viewport.tiny || undefined} data-landscape={viewport.landscape || undefined}>
         {/* Issue 520: the grid draws the header, Key roles and the unseen-change bar (T12) inside its own scroller,
             above the table, so they scroll away with it. */}
-        <BulkGridContext.Provider value={{ ...gridContext, lead }}>
+        <BulkGridContext.Provider value={{ ...gridContext, lead, draft: tableDraft }}>
           {props.renderBulk(shownRows, { addActivity: addAtEnd, busy, readOnly: viewer, rows: viewer ? undefined : bulkRows })}
         </BulkGridContext.Provider>
         <ViewSelector value={viewId} onChange={changeView} />

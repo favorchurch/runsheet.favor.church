@@ -52,7 +52,7 @@ export function LeaveDialog({
         </>
       }
     >
-      <p>{copy.body}</p>
+      <p className="v3-dr-p">{copy.body}</p>
     </Dialog>
   );
 }

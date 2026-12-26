@@ -42,8 +42,8 @@ export function FoundDialog({
         </>
       }
     >
-      <p>{copy.what}</p>
-      <p className="v3-small v3-muted">{copy.kept}</p>
+      <p className="v3-dr-p">{copy.what}</p>
+      <p className="v3-dr-p v3-small v3-muted">{copy.kept}</p>
     </Dialog>
   );
 }

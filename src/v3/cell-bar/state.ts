@@ -1,3 +1,4 @@
+import type { DraftCellMark } from '@/v3/draft/model';
 import { NARROW_MAX_WIDTH } from '@/v3/live-edit/useViewport';
 import type { FieldEntry } from '@/v3/sync/fieldSync';
 
@@ -23,6 +24,12 @@ export function cellSaveLabel(entry: FieldEntry | undefined, offline: boolean): 
     default:
       return '';
   }
+}
+
+/** The same note for a cell of a draft (runsheet 542), which sends nothing until Save. */
+export function draftCellLabel(mark: DraftCellMark | undefined): { state: string; tone: 'pending' | 'bad' | null } {
+  if (!mark) return { state: '', tone: null };
+  return mark === 'changed' ? { state: 'Changed', tone: 'pending' } : { state: 'Not saved', tone: 'bad' };
 }
 
 /** pending: warm tint and a hollow dot. bad: red tint and "!". Never colour alone. */

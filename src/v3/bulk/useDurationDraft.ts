@@ -18,19 +18,24 @@ export interface DurationDraft {
 /**
  * The grid's Duration box (A5). Like the editor's, but it also takes "1:02:30". `onChange` receives the stored
  * value: minutes, or the text as typed while it is invalid, which the save engine keeps and does not send.
+ *
+ * With `keep` (a draft, runsheet 542) an invalid box stays as typed until it is fixed, so that Save can go to it.
+ * `keep.raw` is the invalid text the draft already holds.
  */
-export function useDurationDraft(minutes: number, onChange: (value: string) => void): DurationDraft {
-  const [draft, setDraft] = useState(durationInputText(minutes));
+export function useDurationDraft(minutes: number, onChange: (value: string) => void, keep?: { raw?: string }): DurationDraft {
+  const [draft, setDraft] = useState(keep?.raw ?? durationInputText(minutes));
+  const raw = keep?.raw;
   useEffect(() => {
-    setDraft((current) => (draftMatches(current, minutes) ? current : durationInputText(minutes)));
-  }, [minutes]);
+    setDraft((current) => raw ?? (draftMatches(current, minutes) ? current : durationInputText(minutes)));
+  }, [minutes, raw]);
   const invalid = parseDuration(draft) === null;
+  const keeping = keep !== undefined;
 
-  const latest = useRef({ invalid, minutes, onChange });
-  latest.current = { invalid, minutes, onChange };
+  const latest = useRef({ invalid, minutes, onChange, keeping });
+  latest.current = { invalid, minutes, onChange, keeping };
   const revert = useCallback(() => {
     const now = latest.current;
-    if (now.invalid) now.onChange(durationToStored(now.minutes));
+    if (now.invalid && !now.keeping) now.onChange(durationToStored(now.minutes));
   }, []);
   // The box going away (Timeline, a removed row) puts the last good duration back too.
   useEffect(() => revert, [revert]);
@@ -43,6 +48,7 @@ export function useDurationDraft(minutes: number, onChange: (value: string) => v
       onChange(durationStoredFor(text));
     },
     blur: () => {
+      if (keeping && invalid) return;
       revert();
       setDraft(durationInputText(minutes));
     },

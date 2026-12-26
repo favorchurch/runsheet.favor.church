@@ -55,7 +55,11 @@ export function createRowCommands(ops: BulkRowOperations, history: TableHistory)
       state.held = taken;
       return true;
     };
-    return { putIn, putOut };
+    const memo = () => {
+      const { id, held } = state;
+      return () => Object.assign(state, { id, held });
+    };
+    return { putIn, putOut, memo };
   };
 
   /** A move applies only while every activity it passed still follows it, in the same order. */
@@ -80,20 +84,24 @@ export function createRowCommands(ops: BulkRowOperations, history: TableHistory)
       }
       return true;
     };
+    const memo = () => {
+      const stood = applied;
+      return () => void (applied = stood);
+    };
     history.seal();
-    history.record({ about: { id: itemId }, undo: () => toward(0), redo: () => toward(passed.length) });
+    history.record({ about: { id: itemId }, undo: () => toward(0), redo: () => toward(passed.length), memo });
   };
 
   const added = (id: number) => {
-    const { putIn, putOut } = inOut({ id, held: null });
+    const { putIn, putOut, memo } = inOut({ id, held: null });
     history.seal();
-    history.record({ about: { id }, undo: putOut, redo: putIn });
+    history.record({ about: { id }, undo: putOut, redo: putIn, memo });
   };
 
   const removed = (id: number, held: ActivitySnapshot) => {
-    const { putIn, putOut } = inOut({ id, held });
+    const { putIn, putOut, memo } = inOut({ id, held });
     history.seal();
-    return history.record({ about: { id }, undo: putIn, redo: putOut });
+    return history.record({ about: { id }, undo: putIn, redo: putOut, memo });
   };
 
   return {

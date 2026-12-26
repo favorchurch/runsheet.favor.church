@@ -12,6 +12,11 @@ export interface UseViewParamResult {
    * settle over it by replacing the entry.
    */
   cancelRestore: () => void;
+  /**
+   * The next change of view is the draft's own, to where its changes are (runsheet 542): nothing is left
+   * behind, so it is not asked about. Call it only when the view is about to change.
+   */
+  keepDraft: () => void;
 }
 
 export interface UseViewParamOptions {
@@ -62,6 +67,10 @@ export function useViewParam({ current, bulkAvailable, compareAvailable, apply, 
   const cancelRestore = useCallback(() => {
     restoring.current = null;
   }, []);
+  const keeping = useRef(false);
+  const keepDraft = useCallback(() => {
+    keeping.current = true;
+  }, []);
 
   const open = useCallback((restored = false) => {
     const wanted = here();
@@ -105,8 +114,10 @@ export function useViewParam({ current, bulkAvailable, compareAvailable, apply, 
     const named = here();
     const target = restoring.current;
     restoring.current = null;
+    const kept = keeping.current;
+    keeping.current = false;
     if (sameView(named, current)) return;
-    if (!target && hasUnsaved()) {
+    if (!target && !kept && hasUnsaved()) {
       // With the question already open, putting the view back is still settling: the first destination stands.
       if (getPending()) return;
       applyRef.current(named);
@@ -119,5 +130,5 @@ export function useViewParam({ current, bulkAvailable, compareAvailable, apply, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, withKey, settling]);
 
-  return { cancelRestore };
+  return { cancelRestore, keepDraft };
 }
