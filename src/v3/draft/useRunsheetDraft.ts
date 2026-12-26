@@ -127,9 +127,11 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
     // Only a later read says something new. The same read handed over again, in a new object, must
     // not undo what a Save has stored since.
     if (plan.loadedAt <= state.plan.loadedAt) return;
-    const draft = rebaseDraft(plan, state.draft);
+    const before = state.draft;
+    const draft = rebaseDraft(plan, before);
     set({ plan, draft });
-    if (draftCount(state.draft) > 0 || draftCount(draft) > 0) persist(draft);
+    // Also when the plan leaves nothing: the kept copy goes then.
+    if (draftCount(before) > 0 || draftCount(draft) > 0) persist(draft);
   };
 
   return {

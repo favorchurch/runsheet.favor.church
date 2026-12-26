@@ -1033,7 +1033,7 @@ function headingsAsRows(edits: DraftEdits, conflicts: readonly DraftConflict[]):
   let next = edits;
   for (const { id, insert, fields, remove } of edits.groups) {
     if (!insert || !conflicts.some((c) => c.target.kind === 'row' && c.target.clientId === `g${-id}`)) continue;
-    const added = { ...next.added, [id]: { [TITLE_FIELD_KEY]: insert.title, [SECTION_FIELD_KEY]: sectionToStored(insert.section) } };
+    const added: DraftEdits['added'] = { ...next.added, [id]: { [TITLE_FIELD_KEY]: insert.title, [SECTION_FIELD_KEY]: sectionToStored(insert.section) } };
     const cells = { ...next.cells };
     for (const cell of fields) {
       if (cell.itemId < 0) added[cell.itemId] = { ...added[cell.itemId], [cell.field]: cell.value };
@@ -1154,11 +1154,11 @@ export function takeAnswer<P extends Plan>(plan: P, draft: RunsheetDraft, result
     .map((item) => targetKey(item.target));
   // From an earlier send with no answer, not part of this one.
   const earlier = draft.unanswered.filter((target) => !states.has(target));
-  const settled = earlier.filter((target) => changeAt(remaining, target) === undefined);
+  const vanished = earlier.filter((target) => changeAt(remaining, target) === undefined);
   const next: RunsheetDraft = {
     ...draft,
-    editNumbers: storedOnceMore(draft.editNumbers, [...storedNow, ...settled]),
-    unanswered: earlier.filter((target) => !settled.includes(target)),
+    editNumbers: storedOnceMore(draft.editNumbers, [...storedNow, ...vanished]),
+    unanswered: earlier.filter((target) => !vanished.includes(target)),
     edits: remaining,
     seen: seenWith(nextPlan, draft.seen, remaining),
     // A stored change is undone from the version history, not from the draft.
