@@ -5,7 +5,7 @@ import '@testing-library/jest-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { openDraftDevice, type DraftDevice, type DraftRecord } from '@/v3/draft/device/store';
 import { askToLeave } from '@/v3/draft/leave/guard';
-import { applyDraft, createDraft } from '@/v3/draft/model';
+import { applyDraft, createDraft, type DraftOp } from '@/v3/draft/model';
 import { createDraftTabs, type TabChannel } from '@/v3/draft/tabs';
 import { createFakeIndexedDb } from '@/v3/offline/__fixtures__/fakeIndexedDb';
 import { editor, openEditorOn, PERSON, Screen, type, world, type World } from '../__fixtures__/cardsDraft';
@@ -105,12 +105,13 @@ describe.each(['Cards', 'Table'] as const)('Review in %s', (view) => {
     const device = await newDevice();
     const w = world({ identity: true, device });
     // Made over the plan as it was: the four kinds of change.
-    const draft = [
+    const ops: DraftOp[] = [
       { kind: 'set', id: ACT.mc1, field: 'DURATION', value: '4' },
       { kind: 'set', id: ACT.justAMinute, field: 'DURATION', value: '2' },
       { kind: 'delete', id: ACT.sermon },
       { kind: 'move', id: ACT.mc2, after: ACT.mc1 },
-    ].reduce((now, op) => applyDraft(w.plan, now, op as Parameters<typeof applyDraft>[2]), createDraft(w.plan));
+    ];
+    const draft = ops.reduce((now, op) => applyDraft(w.plan, now, op), createDraft(w.plan));
     await device.save(PERSON, draft, view === 'Table' ? 'table' : 'cards');
     const plan = later(w, (rows) => {
       const moved = rows.find((row) => row.id === ACT.mc2)!;
