@@ -173,6 +173,8 @@ export function useCardsDraft(options: CardsDraftOptions) {
   // while its write is under way, so what is typed next is typed over it, and go back when Rock did not take it.
   const { fieldSync } = options;
   /** By field: what Rock is known to hold, and what was laid onto the draft's plan. */
+  // Another controller (another service, another person) knows of nothing laid.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   const laid = useMemo(() => new Map<string, { stored: string; value: string }>(), [controller]);
   useEffect(() => {
     if (!on || !fieldSync) return;
