@@ -16,10 +16,13 @@ import { clearUnsaved, loadUnsaved, siteStorage, unsavedKey, type UnsavedEdit, t
 import type { DraftPlace, RunsheetDraft } from './model';
 
 export interface LegacyChanges {
-  /** When they were last changed, where that was recorded. */
+  /** When the offline changes were last changed. Null without them: the unconfirmed texts have no time. */
   updatedAt: string | null;
-  /** `draft` with them in it. What the draft already holds is left as it is. */
-  merge(plan: CachedServicePlan, draft: RunsheetDraft): RunsheetDraft;
+  /**
+   * `draft` with them in it. What the draft already holds is left as it is. `texts`: the cells that came from
+   * the unconfirmed texts.
+   */
+  merge(plan: CachedServicePlan, draft: RunsheetDraft): { draft: RunsheetDraft; texts: string[] };
   /** Removes the old copies. */
   clear(): Promise<void>;
 }
@@ -34,7 +37,7 @@ function under(order: readonly number[], id: number, above: readonly number[]): 
   return [...rest.slice(0, at), id, ...rest.slice(at)];
 }
 
-function mergeLegacy(plan: CachedServicePlan, draft: RunsheetDraft, old: OfflineDraft | null, texts: readonly UnsavedEdit[]): RunsheetDraft {
+function mergeLegacy(plan: CachedServicePlan, draft: RunsheetDraft, old: OfflineDraft | null, texts: readonly UnsavedEdit[]): ReturnType<LegacyChanges['merge']> {
   const rows = new Map(plan.activities.map((row) => [row.id, row]));
   const cells = { ...draft.edits.cells };
   const seen = { ...draft.seen };
@@ -102,6 +105,7 @@ function mergeLegacy(plan: CachedServicePlan, draft: RunsheetDraft, old: Offline
   }
 
   const detailKey = detailColumnKey(plan.columns);
+  const before = new Set(Object.keys(cells));
   for (const text of texts) {
     const row = rows.get(text.itemId);
     // As before the switch: nothing is offered for a row that is gone, or a text the service already holds.
@@ -110,10 +114,12 @@ function mergeLegacy(plan: CachedServicePlan, draft: RunsheetDraft, old: Offline
     if (current !== text.value) add(text.itemId, text.field, text.base ?? current, text.value);
   }
 
+  const fromTexts = Object.keys(cells).filter((key) => !before.has(key));
+
   // A changed row that someone deleted since: what it held, so that Review can bring all of it back.
-  const before = old?.base.activities ?? [];
+  const rowsThen = old?.base.activities ?? [];
   const oldDetail = old ? detailColumnKey(old.base.columns) : undefined;
-  before.forEach((row, index) => {
+  rowsThen.forEach((row, index) => {
     if (rows.has(row.id) || !changed.has(row.id)) return;
     const keys = [TITLE_FIELD_KEY, DURATION_FIELD_KEY, SONG_FIELD_KEY, ...old!.base.columns.map((column) => column.key)];
     seen[row.id] = Object.fromEntries(keys.filter((key) => !isRestrictedPreacherNoteField(key)).map((key) => [key, storedValue(row, key, oldDetail)]));
@@ -121,7 +127,7 @@ function mergeLegacy(plan: CachedServicePlan, draft: RunsheetDraft, old: Offline
       baseOrder = under(
         baseOrder,
         row.id,
-        before
+        rowsThen
           .slice(0, index)
           .map((one) => one.id)
           .reverse(),
@@ -129,7 +135,7 @@ function mergeLegacy(plan: CachedServicePlan, draft: RunsheetDraft, old: Offline
     }
   });
 
-  return { ...draft, edits: { ...draft.edits, cells, placed, baseOrder }, seen };
+  return { draft: { ...draft, edits: { ...draft.edits, cells, placed, baseOrder }, seen }, texts: fromTexts };
 }
 
 /** Reads this person's old copies of one runsheet. */

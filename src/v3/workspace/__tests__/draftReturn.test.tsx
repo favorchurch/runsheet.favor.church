@@ -174,6 +174,7 @@ it('the first tab says its draft moved, closes the editor and adds nothing', asy
   await tick();
 
   const notice = within(first.container).getByRole('dialog', { name: 'Your unsaved changes moved to another tab' });
+  expect(notice).toHaveTextContent('Editing is off here until they are saved or discarded there. If that tab is closed, reload this page to pick them up.');
   expect(first.container.querySelector('.v3-ed')).toBeNull();
   fireEvent.click(within(notice).getByRole('button', { name: 'OK' }));
   expect(within(first.container).getByRole('button', { name: 'Open in another tab' })).toBeInTheDocument();

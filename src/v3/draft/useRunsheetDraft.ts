@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import type { DraftConflict, SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import type { CachedServicePlan, OfflineIdentity } from '@/v3/offline/types';
 import { offlineKey } from '@/v3/offline/store';
-import { DRAFT_MAX_AGE_MS, getDraftDevice, type DeviceResult, type DraftDevice, type DraftRecord, type DraftView } from './device/store';
+import { DRAFT_MAX_AGE_MS, getDraftDevice, type DeviceResult, type DraftDevice, type DraftRecord, type DraftView, type ToldTime } from './device/store';
 import type { ReadLegacy } from './legacy';
 import {
   applyDraft,
@@ -51,7 +51,7 @@ export interface DraftSnapshot<P extends CachedServicePlan> {
   /** False until the device copy has been read: nothing can be changed before that. */
   ready: boolean;
   /** A draft kept from an earlier visit, or held by another tab, waiting for Continue or Discard. */
-  found: { draft: RunsheetDraft; view: DraftView; updatedAt: string } | null;
+  found: { draft: RunsheetDraft; view: DraftView; updatedAt: string; told?: ToldTime } | null;
   /** Another tab has taken this draft: nothing is changed or sent here until it is saved or discarded there. */
   moved: boolean;
   saving: boolean;
@@ -72,6 +72,21 @@ export interface DraftControllerOptions<P extends CachedServicePlan> {
   tabs?: DraftTabs | null;
   /** What the version before Save and Cancel left on the device. */
   legacy?: ReadLegacy;
+}
+
+/**
+ * The times of a draft that older changes just joined. `updatedAt` starts its fourteen days; `said` is what the
+ * found dialog tells where that is not when the person typed.
+ */
+function timesOf(record: DraftRecord | null, offlineAt: string | null, textsJoined: boolean): { updatedAt: string; said?: ToldTime } {
+  const now = new Date().toISOString();
+  // Texts carry no time of their own: they are found now, and typed earlier.
+  if (textsJoined) return { updatedAt: now, said: { at: now, unknown: true } };
+  if (record?.told?.unknown) return { updatedAt: record.updatedAt, said: record.told };
+  const typed = [record ? (record.told?.at ?? record.updatedAt) : null, offlineAt].filter((at): at is string => Boolean(at)).sort().pop();
+  if (!typed) return { updatedAt: now };
+  // Kept longer than a draft lives: its fourteen days start now, and it still says when it was typed.
+  return Date.now() - Date.parse(typed) < DRAFT_MAX_AGE_MS ? { updatedAt: typed } : { updatedAt: now, said: { at: typed } };
 }
 
 /** A device record as a draft again: Undo history and server answers are not kept. */
@@ -96,6 +111,8 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
   let writes: Promise<void> = Promise.resolve();
   /** When the person last changed the draft: a newer plan or a view switch writes it too. */
   let changedAt: string | undefined;
+  /** What the found dialog is to say of the time instead, until the person changes the draft. */
+  let told: ToldTime | undefined;
   const listeners = new Set<() => void>();
   let state: DraftSnapshot<P> = {
     plan: options.plan,
@@ -136,7 +153,7 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
     const record = await (await openCopy()).load(identity!, channelId);
     const draft = record ? rebaseDraft(state.plan, revived(record)) : null;
     if (!record || !draft || draftCount(draft) === 0) return set({ found: null });
-    set({ found: { draft, view: record.view, updatedAt: record.updatedAt }, draft: emptied() });
+    set({ found: { draft, view: record.view, updatedAt: record.updatedAt, told: record.told }, draft: emptied() });
   };
 
   /** Writes run one after another, so an older draft never lands on a newer one. */
@@ -144,11 +161,12 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
     if (!open || !identity || state.moved) return;
     const written = view;
     const at = changedAt;
+    const said = told;
     writes = writes.then(async () => {
       try {
         const copy = await openCopy();
         const empty = draftCount(draft) === 0;
-        const result = await alone('write', () => (empty ? copy.remove(identity, channelId, tabs?.id) : copy.save(identity, draft, written, at, tabs?.id)));
+        const result = await alone('write', () => (empty ? copy.remove(identity, channelId, tabs?.id) : copy.save(identity, draft, written, at, tabs?.id, said)));
         if (!result.ok && result.reason === 'taken') {
           if (held) give();
           else await offer();
@@ -180,6 +198,7 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
   const change = (draft: RunsheetDraft) => {
     if (draft === state.draft) return false;
     changedAt = new Date().toISOString();
+    told = undefined;
     set({ outcome: null, draft });
     persist(draft);
     return true;
@@ -212,24 +231,27 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
       await alone('write', () => copy.take(identity!, channelId, tabs.id));
       tabs.post(key, 'taken');
     }
-    const merged = rebaseDraft(state.plan, old.merge(state.plan, record ? revived(record) : createDraft(state.plan)));
-    const recorded = [record?.updatedAt, old.updatedAt].filter((at): at is string => Boolean(at)).sort().pop();
-    // Kept longer than a draft lives, or with no time of its own: its fourteen days start now.
-    const updatedAt = recorded && Date.now() - Date.parse(recorded) < DRAFT_MAX_AGE_MS ? recorded : new Date().toISOString();
+    const joined = old.merge(state.plan, record ? revived(record) : createDraft(state.plan));
+    const merged = rebaseDraft(state.plan, joined.draft);
+    const { updatedAt, said } = timesOf(record, old.updatedAt, joined.texts.some((cell) => cell in merged.edits.cells));
     const offered = record?.view ?? 'table';
     if (draftCount(merged) > 0) {
-      const written = await alone('write', () => copy.save(identity!, merged, offered, updatedAt, tabs?.id));
+      const written = await alone('write', () => copy.save(identity!, merged, offered, updatedAt, tabs?.id, said));
       deviceFailed(written);
       if (written.ok) await old.clear().catch(() => undefined);
     } else {
       await old.clear().catch(() => undefined);
     }
     if (draftCount(merged) === 0) return record;
-    return { version: 1, personId: identity!.personId, campus: identity!.campus, channelId, view: offered, updatedAt, draft: merged };
+    return { version: 1, personId: identity!.personId, campus: identity!.campus, channelId, view: offered, updatedAt, draft: merged, told: said };
   };
 
-  /** Continue, or what follows a Discard, on the draft as it is now. */
-  const resume = (kept: RunsheetDraft, keptView: DraftView) => {
+  /** Continue, or what follows a Discard, on the draft as it is now. `record`: it as another tab left it. */
+  const resume = (kept: RunsheetDraft, keptView: DraftView, record?: DraftRecord) => {
+    if (record) {
+      changedAt = record.updatedAt;
+      told = record.told;
+    }
     view = keptView;
     const draft = rebaseDraft(state.plan, { ...kept, nextId: Math.min(kept.nextId, state.draft.nextId) });
     set({ found: null, moved: false, draft });
@@ -278,7 +300,8 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
           if (record) {
             const draft = rebaseDraft(state.plan, revived(record));
             changedAt = record.updatedAt;
-            if (draftCount(draft) > 0) return set({ ready: true, found: { draft, view: record.view, updatedAt: record.updatedAt } });
+            told = record.told;
+            if (draftCount(draft) > 0) return set({ ready: true, found: { draft, view: record.view, updatedAt: record.updatedAt, told } });
             deviceFailed(await copy.remove(identity, channelId));
           }
         } catch {
@@ -400,7 +423,7 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
       const { found } = state;
       if (!found || taking) return;
       if (!tabs) return resume(found.draft, found.view);
-      return takeFound((record) => (record ? resume(revived(record), record.view) : resume(found.draft, found.view)));
+      return takeFound((record) => (record ? resume(revived(record), record.view, record) : resume(found.draft, found.view)));
     },
     discardFound(): Promise<void> | void {
       if (!state.found || taking) return;

@@ -13,18 +13,21 @@ export function FoundDialog({
   count,
   savedAt,
   activity,
+  typedEarlier,
   onDiscard,
   onContinue,
 }: {
   open: boolean;
   count: number;
-  /** When the draft last changed (ISO). */
+  /** When the draft last changed (ISO), or when it was found where `typedEarlier`. */
   savedAt: string;
   activity?: string;
+  /** It holds older texts with no time of their own. */
+  typedEarlier?: boolean;
   onDiscard: () => void;
   onContinue: () => void;
 }) {
-  const copy = foundCopy(count, savedAt, activity);
+  const copy = foundCopy(count, savedAt, activity, undefined, typedEarlier);
   const continueRef = useRef<HTMLButtonElement>(null);
   return (
     <Dialog

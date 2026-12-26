@@ -194,6 +194,18 @@ describe('two tabs of one runsheet', () => {
     expect(Object.keys(first.getSnapshot().draft.edits.added)).toEqual(['-2']);
   });
 
+  it('a draft taken by the second tab keeps the time it was changed', async () => {
+    const { page, device } = await world();
+    const first = await page('a');
+    await write(first, EDIT);
+    const changed = (await device.load(MARA, plan.channelId))!.updatedAt;
+    const second = await page('b');
+    await tick();
+    await second.continueFound();
+    await second.written();
+    expect((await device.load(MARA, plan.channelId))!.updatedAt).toBe(changed);
+  });
+
   it('Discard in the second tab removes the draft from both', async () => {
     const { page, cells } = await world();
     const first = await page('a');

@@ -31,6 +31,15 @@ export interface DraftRecord {
   draft: KeptDraft;
   /** The tab that writes and sends this draft, where the browser can tell tabs apart. */
   holder?: string;
+  /** What the found dialog says of the time, where `updatedAt` is not the time of the person's last change. */
+  told?: ToldTime;
+}
+
+export interface ToldTime {
+  /** When the draft was last changed, or when it was found where `unknown`. */
+  at: string;
+  /** It holds texts the version before Save and Cancel kept with no time of their own. */
+  unknown?: true;
 }
 
 /** `blocked`: the browser gives this page no storage. `failed`: a read or write did not work. `taken`: another tab holds it. */
@@ -73,8 +82,11 @@ export class DraftDevice {
     return record?.holder !== undefined && record.holder !== holder && !expired(record, this.now());
   }
 
-  /** `changedAt`: when the person last changed it, when this write is not such a change. `holder`: the tab writing. */
-  async save(identity: OfflineIdentity, draft: RunsheetDraft, view: DraftView, changedAt?: string, holder?: string): Promise<DeviceResult> {
+  /**
+   * `changedAt`: when the person last changed it, when this write is not such a change. `holder`: the tab writing.
+   * `told`: kept until the person changes the draft.
+   */
+  async save(identity: OfflineIdentity, draft: RunsheetDraft, view: DraftView, changedAt?: string, holder?: string, told?: ToldTime): Promise<DeviceResult> {
     if (!this.area) return { ok: false, reason: 'blocked' };
     const record: DraftRecord = {
       version: 1,
@@ -85,6 +97,7 @@ export class DraftDevice {
       updatedAt: changedAt ?? new Date(this.now()).toISOString(),
       draft: toKept(draft),
       ...(holder === undefined ? {} : { holder }),
+      ...(told === undefined ? {} : { told }),
     };
     try {
       const key = offlineKey(identity, draft.channelId);

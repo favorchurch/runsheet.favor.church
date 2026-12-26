@@ -57,6 +57,57 @@ async function world({ offline, texts = [], shown = plan }: { offline?: OfflineD
 const MC1_STORED = durationToStored(3);
 const UNSAVED = { itemId: ACT.mc1, field: 'DURATION', value: '4', base: MC1_STORED };
 
+const daysAgo = (days: number) => new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+const timedOffline = (at: string): OfflineDraft => ({ ...title(offlineDraft(), 'Sermon part 3'), updatedAt: at });
+/** Long enough for a new time to differ from the one before. */
+const later = () => new Promise((resolve) => setTimeout(resolve, 10));
+
+describe('the time the found dialog is to tell', () => {
+  it.each([
+    ['texts alone', {}],
+    ['texts with offline changes that have a time', { offline: timedOffline(daysAgo(2)) }],
+  ])('is when they were found, typed earlier, for %s', async (_name, old) => {
+    const start = new Date().toISOString();
+    const w = await world({ ...old, texts: [UNSAVED] });
+    const found = (await w.open()).getSnapshot().found!;
+    expect(found.told).toEqual({ at: found.updatedAt, unknown: true });
+    expect(found.told!.at >= start).toBe(true);
+  });
+
+  it('is their own for offline changes alone, also past the age of a draft', async () => {
+    const recent = daysAgo(2);
+    const near = (await (await world({ offline: timedOffline(recent) })).open()).getSnapshot().found!;
+    expect(near).toMatchObject({ updatedAt: recent });
+    expect(near.told).toBeUndefined();
+
+    const month = daysAgo(30);
+    const far = (await (await world({ offline: timedOffline(month) })).open()).getSnapshot().found!;
+    expect(far.told).toEqual({ at: month });
+    // Its fourteen days start now.
+    expect(far.updatedAt > daysAgo(1)).toBe(true);
+  });
+
+  it('stays as it was over a reload and a Continue, until the person changes the draft', async () => {
+    const w = await world({ texts: [UNSAVED] });
+    const first = await w.open();
+    const { told } = first.getSnapshot().found!;
+    await later();
+    first.continueFound();
+    await first.written();
+
+    const second = await w.open();
+    expect(second.getSnapshot().found!.told).toEqual(told);
+    second.continueFound();
+    await later();
+    expect(second.apply({ kind: 'set', id: ACT.sermon, field: 'DURATION', value: '40' })).toBe(true);
+    await second.written();
+
+    const third = (await w.open()).getSnapshot().found!;
+    expect(third.told).toBeUndefined();
+    expect(third.updatedAt > told!.at).toBe(true);
+  });
+});
+
 describe('changes the older version kept on the device', () => {
   it('are offered once, as one draft, and the old copies go', async () => {
     const moved = recordMove(title(offlineDraft(), 'Sermon part 3'), ACT.mc2, 'down', ids);
@@ -65,7 +116,6 @@ describe('changes the older version kept on the device', () => {
     const found = first.getSnapshot().found!;
     expect(draftCount(found.draft)).toBe(3);
     expect(found.view).toBe('table');
-    expect(found.updatedAt).toBe(moved.updatedAt);
     expect(await w.old()).toEqual({ offline: null, texts: [] });
 
     // The next visit: the same three, not six.

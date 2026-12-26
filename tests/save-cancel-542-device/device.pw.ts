@@ -175,11 +175,13 @@ test('a text the older version had not saved is offered once', async ({ page }) 
     window.localStorage.setItem('runsheet-unsaved:7:2291', JSON.stringify([{ itemId: 9, field: 'ACTIVITYTITLE', value: 'MC2 and offering', base: 'MC2' }])),
   );
   await page.reload();
-  await expect(found(page)).toContainText('1 change to this runsheet');
+  // It has no time of its own: the dialog says when it was found.
+  const said = /1 change to this runsheet was not saved\. Found on \d{1,2} \w{3,4} at \d{1,2}:\d{2}[AP]M, typed earlier\./;
+  await expect(found(page)).toContainText(said);
   expect(await page.evaluate(() => window.localStorage.getItem('runsheet-unsaved:7:2291'))).toBeNull();
 
   await page.reload();
-  await expect(found(page)).toContainText('1 change to this runsheet');
+  await expect(found(page)).toContainText(said);
   await expect(page.getByRole('button', { name: 'Restore unsaved changes' })).toHaveCount(0);
   expect(await writes(page)).toEqual([]);
 });

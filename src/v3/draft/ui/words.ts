@@ -84,20 +84,28 @@ export function compactTime(ms: number): string {
   return formatSavedTime(ms).replace(/\s/g, '');
 }
 
-/** "today", or "on 24 Dec" for a draft kept from an earlier day. */
-function dayOf(ms: number, now: Date): string {
-  const date = new Date(ms);
-  if (date.toDateString() === now.toDateString()) return 'today';
-  return `on ${date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`;
+/** "24 Dec". */
+function dateOf(ms: number): string {
+  return new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 }
 
-/** The draft found again. `savedAt` is when the draft last changed (ISO). */
-export function foundCopy(count: number, savedAt: string, activity?: string, now: Date = new Date()): { what: string; kept: string } {
+/** "today", or "on 24 Dec" for a draft kept from an earlier day. */
+function dayOf(ms: number, now: Date): string {
+  return new Date(ms).toDateString() === now.toDateString() ? 'today' : `on ${dateOf(ms)}`;
+}
+
+/**
+ * The draft found again. `savedAt` is when the draft last changed (ISO). `typedEarlier`: it holds texts with no
+ * time of their own, and `savedAt` is when they were found.
+ */
+export function foundCopy(count: number, savedAt: string, activity?: string, now: Date = new Date(), typedEarlier = false): { what: string; kept: string } {
   const one = count === 1;
   const ms = Date.parse(savedAt);
-  const when = Number.isNaN(ms) ? '' : ` from ${compactTime(ms)} ${dayOf(ms, now)}`;
+  const timed = !Number.isNaN(ms);
+  const when = timed && !typedEarlier ? ` from ${compactTime(ms)} ${dayOf(ms, now)}` : '';
+  const found = timed && typedEarlier ? ` Found on ${dateOf(ms)} at ${compactTime(ms)}, typed earlier.` : '';
   return {
-    what: `${changes(count)} to ${named(activity) ?? 'this runsheet'}${when} ${one ? 'was' : 'were'} not saved.`,
+    what: `${changes(count)} to ${named(activity) ?? 'this runsheet'}${when} ${one ? 'was' : 'were'} not saved.${found}`,
     kept: one
       ? 'It is kept on this device only. Nobody else sees it until you save.'
       : 'They are kept on this device only. Nobody else sees them until you save.',
@@ -120,7 +128,7 @@ export const EDITOR_WORDS = {
 /** What the first tab says once a second one has taken its draft. */
 export const MOVED_WORDS = {
   title: 'Your unsaved changes moved to another tab',
-  body: 'Editing is off here until they are saved or discarded there.',
+  body: 'Editing is off here until they are saved or discarded there. If that tab is closed, reload this page to pick them up.',
   chip: 'Open in another tab',
 } as const;
 

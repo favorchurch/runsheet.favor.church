@@ -696,7 +696,8 @@ export function useCardsDraft(options: CardsDraftOptions) {
         <FoundDialog
           open
           count={draftCount(found.draft)}
-          savedAt={found.updatedAt}
+          savedAt={found.told?.at ?? found.updatedAt}
+          typedEarlier={found.told?.unknown}
           activity={foundRow === undefined ? undefined : foundRow < 0 ? (found.draft.edits.added[foundRow]?.[TITLE_FIELD_KEY] ?? '') : titleOf(foundRow)}
           onDiscard={() => void controller.discardFound()}
           onContinue={continueFound}
