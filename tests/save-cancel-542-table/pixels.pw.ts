@@ -5,6 +5,8 @@ import { expect, test } from 'playwright/test';
  * that main has too, so the same file runs on both. Main has neither this file nor the config: copy the two into
  * the checkout of main first.
  *
+ * R6-G07 and R6-G13 type into a text cell on a timer, so their pictures differ from run to run on main too.
+ *
  *   on main:    PIXELS_DIR=<dir> pnpm exec playwright test -c tests/save-cancel-542-table/playwright.config.ts pixels --update-snapshots
  *   on a branch: PIXELS_DIR=<dir> pnpm exec playwright test -c tests/save-cancel-542-table/playwright.config.ts pixels
  */

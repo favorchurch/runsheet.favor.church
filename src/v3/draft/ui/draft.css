@@ -111,6 +111,11 @@
   scroll-padding-bottom: 0;
 }
 
+/* Key roles beside a draft: that they are stored at once stands out, as stamped. */
+.v3 .v3-kr-foot b {
+  color: var(--ink);
+}
+
 /* ---------- cells ---------- */
 .v3 :is(.v3-dm-changed, .v3-dm-review, .v3-dm-bad) {
   position: relative;
