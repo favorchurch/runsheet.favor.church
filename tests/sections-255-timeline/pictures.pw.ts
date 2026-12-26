@@ -25,21 +25,21 @@ const TABLET = ['820', 820, 1180] as const;
 /** Every Timeline and Template scene of R1. */
 const SCENES = [
   'S255-timeline',
-  'S255-timeline-open',
-  'S255-timeline-over',
-  'S255-timeline-free',
-  'S255-timeline-viewer',
-  'S255-timeline-lighting',
-  'S255-timeline-reorder',
-  'S255-timeline-live',
-  'S255-timeline-live-hidden',
+  'S255-open',
+  'S255-over',
+  'S255-free',
+  'S255-viewer',
+  'S255-lighting',
+  'S255-reorder',
+  'S255-live',
+  'S255-live-hidden',
   'S255-template',
   'S255-templates',
 ];
 /** The heading rows, read-only and the Lighting view are pictured at 820 too. */
-const AT_820 = ['S255-timeline', 'S255-timeline-viewer', 'S255-timeline-lighting'];
+const AT_820 = ['S255-timeline', 'S255-viewer', 'S255-lighting'];
 /** Runsheets without a heading: today's rows, reading while live, editing, a viewer, a template, Global. */
-const PLAIN = ['S255-timeline-before', 'R6-P01', 'R6-P04', 'R6-P12', 'R6-P17', 'R422-global-timeline'];
+const PLAIN = ['S255-before', 'R6-P01', 'R6-P04', 'R6-P12', 'R6-P17', 'R422-global-timeline'];
 
 for (const id of [...SCENES, ...PLAIN]) {
   for (const [size, width, height] of AT_820.includes(id) ? [DESKTOP, PHONE, TABLET] : [DESKTOP, PHONE]) {

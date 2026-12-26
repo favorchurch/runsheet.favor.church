@@ -7,7 +7,7 @@
 .v3 .v3-ws-list .v3-sec {
   border-top: var(--hair) solid var(--ink);
 }
-.v3 .v3-ws .v3-ws-list .v3-ws-item.v3-sec:not([data-selected], [data-lifted]) .v3-ws-slide {
+.v3 .v3-ws .v3-ws-list .v3-ws-item.v3-sec:not([data-selected], [data-lifted], [data-held]) .v3-ws-slide {
   background: var(--bg);
 }
 .v3 .v3-ws .v3-ws-list .v3-ws-item.v3-sec.v3-act-past:not([data-selected], [data-lifted]) .v3-ws-slide {

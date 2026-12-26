@@ -50,7 +50,14 @@ it('shows headings and the right times, and offers no section action', async () 
   expect(row('MC1').querySelector('.v3-act-start')).toHaveTextContent('9:15 AM');
   fireEvent.click(within(row('Fast Songs')).getByRole('button', { name: /^Fast Songs/ }));
   fireEvent.click(screen.getByRole('button', { name: 'More actions for Fast Songs' }));
-  expect(screen.queryByRole('menuitem', { name: /section/i })).toBeNull();
+  expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+    'Move up',
+    'Move down',
+    'Reorder activities',
+    'Add above',
+    'Duplicate',
+    'Delete',
+  ]);
 });
 
 it('opens a copy kept before sections, with no heading', async () => {

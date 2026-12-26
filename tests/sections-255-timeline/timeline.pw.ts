@@ -7,15 +7,16 @@ import { openScene } from './ready';
  */
 const SCENES = [
   'S255-timeline',
-  'S255-timeline-before',
-  'S255-timeline-open',
-  'S255-timeline-over',
-  'S255-timeline-free',
-  'S255-timeline-viewer',
-  'S255-timeline-lighting',
-  'S255-timeline-reorder',
-  'S255-timeline-live',
-  'S255-timeline-live-hidden',
+  'S255-before',
+  'S255-open',
+  'S255-over',
+  'S255-free',
+  'S255-viewer',
+  'S255-lighting',
+  'S255-reorder',
+  'S255-swiped',
+  'S255-live',
+  'S255-live-hidden',
   'S255-template',
   'S255-templates',
 ];
@@ -79,20 +80,27 @@ for (const width of WIDTHS) {
       expect(drawn.time.right).toBeLessThanOrEqual(drawn.chevron.left);
     });
 
-    test('shows the overrun in the warning colour, and keeps a swiped or condensed heading in the page', async ({ page }) => {
-      await openScene(page, 'S255-timeline-over');
+    test('shows the overrun in the warning colour, and keeps a swiped or condensed heading clear', async ({ page }) => {
+      await openScene(page, 'S255-over');
       const off = heading(page, 'Fast Songs').locator('.v3-sec-off');
       await expect(off).toHaveText('3 min over');
       expect(await off.evaluate((element) => getComputedStyle(element).color)).toBe(await token(page, '--warn'));
-      await openScene(page, 'S255-timeline-reorder');
-      await expect(heading(page, 'Fast Songs').locator('.v3-act-grip')).toBeVisible();
-      expect(await sideways(page)).toBeLessThanOrEqual(0);
+      await openScene(page, 'S255-reorder');
+      const condensed = heading(page, 'Fast Songs');
+      await expect(condensed.locator('.v3-act-grip')).toBeVisible();
+      const time = (await condensed.locator('.v3-sec-t').boundingBox())!;
+      const grip = (await condensed.locator('.v3-act-grip').boundingBox())!;
+      expect(time.x + time.width).toBeLessThanOrEqual(grip.x + 1);
+      await openScene(page, 'S255-swiped');
+      await expect(heading(page, 'Fast Songs')).toHaveAttribute('data-swipe', 'end');
+      await expect(heading(page, 'Fast Songs').locator('.v3-sec-t')).toBeHidden();
+      await expect(heading(page, 'Fast Songs').locator('.v3-act-title')).toBeVisible();
     });
   });
 }
 
 test('gives a viewer the set time alone, and an empty heading as plain text', async ({ page }) => {
-  await openScene(page, 'S255-timeline-viewer');
+  await openScene(page, 'S255-viewer');
   await expect(heading(page, 'Fast Songs').locator('.v3-sec-t')).toHaveText('Ends 9:15 AM');
   await expect(page.locator('.v3-sec-off')).toHaveCount(0);
   await expect(heading(page, 'Welcome').getByRole('button')).toHaveCount(0);
@@ -100,7 +108,7 @@ test('gives a viewer the set time alone, and an empty heading as plain text', as
 });
 
 test('keeps the running heading above the first activity shown while Earlier is hidden', async ({ page }) => {
-  await openScene(page, 'S255-timeline-live-hidden');
+  await openScene(page, 'S255-live-hidden');
   const rows = page.locator('.v3-ws-list > li');
   await expect(rows.nth(0)).toContainText('Earlier');
   await expect(rows.nth(1)).toContainText('Message');
@@ -108,6 +116,6 @@ test('keeps the running heading above the first activity shown while Earlier is 
 });
 
 test('leaves a runsheet of today without headings', async ({ page }) => {
-  await openScene(page, 'S255-timeline-before');
+  await openScene(page, 'S255-before');
   await expect(page.locator('.v3-sec')).toHaveCount(0);
 });

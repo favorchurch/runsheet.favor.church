@@ -1657,10 +1657,19 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       ? {
           setTime: times.setTime,
           off: plan.canEdit ? times.off : '',
-          plain: !canEdit && hasNothingToOpen(activity, activitySongs.length),
+          plain: !plan.canEdit && hasNothingToOpen(activity, activitySongs.length),
         }
       : undefined;
     const open = expanded.has(activity.id) && !heading?.plain;
+    // The pinned heading's neighbours are folded away: anything that could move or add rows from it shows
+    // them first, so its effect is on screen.
+    const held = !past && index === pinned;
+    const unfold = () => {
+      if (!held) return;
+      setHideEarlier(false);
+      setReveal({ id: activity.id });
+    };
+    const reordering = reorder.rowReorder(activity);
     // An open activity shows its detail, songs and team notes in full below, so the preview lines go.
     // The wide row's notes cell stays, empty: it keeps the columns in place.
     let line = open ? null : collapsedLine(activity, view, activitySongs.map((song) => song.title));
@@ -1699,7 +1708,10 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     const swipeable: ItemSwipe | undefined = canEdit
       ? {
           onEdit: renderEditor ? () => setEditingId(activity.id) : undefined,
-          onDuplicate: () => void duplicate(activity),
+          onDuplicate: () => {
+            unfold();
+            void duplicate(activity);
+          },
           onDelete: () => setConfirmDelete(activity),
           busy,
         }
@@ -1737,8 +1749,30 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
         quiet={past || (!heading && !isRelevant(activity, view))}
         sync={props.rowSync?.[activity.id]}
         swipe={reorder.active ? undefined : swipeable}
-        reorder={reorder.rowReorder(activity)}
-        onLongPress={canEdit && !bulk && rows.length > 1 ? reorder.onLongPress : undefined}
+        // A drag cannot start while rows are about to appear above the finger: from the pinned heading the first
+        // touch only shows them.
+        reorder={
+          held && reordering
+            ? {
+                ...reordering,
+                onSelect: () => {
+                  unfold();
+                  reordering.onSelect();
+                },
+                onGripDown: unfold,
+              }
+            : reordering
+        }
+        onLongPress={
+          canEdit && !bulk && rows.length > 1
+            ? held
+              ? () => {
+                  unfold();
+                  reorder.start(activity.id);
+                }
+              : reorder.onLongPress
+            : undefined
+        }
         open={swipe.open?.id === activity.id ? swipe.open.side : null}
         onOpenChange={(side) => swipe.set(activity.id, side)}
         onSwipeStart={() => swipe.start(activity.id)}
@@ -1753,11 +1787,29 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
             canEdit
               ? {
                   onEdit: renderEditor ? () => setEditingId(activity.id) : undefined,
-                  onAddBelow: () => void addAfter(activity.id),
-                  onAddAbove: () => void addAfter(previousActivityId(rows, activity.id)),
-                  onMove: (direction) => void move(activity, direction),
-                  onReorder: rows.length > 1 ? () => reorder.start(activity.id) : undefined,
-                  onDuplicate: () => void duplicate(activity),
+                  onAddBelow: () => {
+                    unfold();
+                    void addAfter(activity.id);
+                  },
+                  onAddAbove: () => {
+                    unfold();
+                    void addAfter(previousActivityId(rows, activity.id));
+                  },
+                  onMove: (direction) => {
+                    unfold();
+                    void move(activity, direction);
+                  },
+                  onReorder:
+                    rows.length > 1
+                      ? () => {
+                          unfold();
+                          reorder.start(activity.id);
+                        }
+                      : undefined,
+                  onDuplicate: () => {
+                    unfold();
+                    void duplicate(activity);
+                  },
                   onDelete: () => setConfirmDelete(activity),
                   isFirst: index === 0,
                   isLast: index === rows.length - 1,

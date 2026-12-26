@@ -109,6 +109,30 @@ describe('the heading row', () => {
     expect(header('Message').tagName).toBe('BUTTON');
   });
 
+  it('keeps a button for a planner who finished editing, with a line instead of an empty panel', () => {
+    mount({ live: { ...running(at(7, 15))!, readFirst: true } });
+    fireEvent.click(header('Message'));
+    expect(header('Message').tagName).toBe('BUTTON');
+    expect(within(row('Message')).getByText('No details for this activity yet.')).toBeInTheDocument();
+  });
+
+  it('opens for a viewer when it has only a song', () => {
+    mount({ plan: plan('sections', false), songs: { [SECTION_ROW.message]: [{ id: 1, title: 'Steadfast' }] } });
+    expect(header('Message').tagName).toBe('BUTTON');
+  });
+
+  it('stays shut for a viewer when it has nothing to open, though it was open before', () => {
+    mount({ plan: plan('sections', false), initial: { expanded: [SECTION_ROW.message] } });
+    expect(row('Message')).toHaveAttribute('data-open', 'false');
+    expect(row('Message').querySelector('.v3-act-b')).toBeNull();
+  });
+
+  it('names the teams with a note on the wide row in All, and nothing when there is none', () => {
+    mount();
+    expect(row('Fast Songs').querySelector('.v3-act-wsub')).toHaveTextContent(/^Notes for .*Band/);
+    expect(row('Message').querySelector('.v3-act-wsub')).toBeNull();
+  });
+
   it.each([
     ['over', '3 min over'],
     ['free', '2 min free'],
@@ -229,6 +253,48 @@ describe('while live', () => {
   });
 });
 
+describe('acting from the pinned heading', () => {
+  const mountPinned = () => mount({ plan: plan('over'), live: running(at(9, 10)), initial: { hideEarlier: true } });
+  const fromMenu = (item: string) => {
+    fireEvent.click(header('Fast Songs'));
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Fast Songs' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: item }));
+  };
+  const shown = () => expect(listed()).toContain('Angels Medley');
+
+  it.each(['Move down', 'Add above', 'Duplicate', 'Reorder activities'])('shows the folded rows for %s from its menu', (item) => {
+    mountPinned();
+    expect(listed()).not.toContain('Angels Medley');
+    fromMenu(item);
+    shown();
+  });
+
+  it('shows the folded rows for Add below', () => {
+    mountPinned();
+    fireEvent.click(header('Fast Songs'));
+    fireEvent.click(within(row('Fast Songs')).getByRole('button', { name: 'Add below' }));
+    shown();
+  });
+
+  it('shows the folded rows when it is selected while reordering', () => {
+    mountPinned();
+    fireEvent.click(header('MC1'));
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for MC1' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Reorder activities' }));
+    expect(listed()).not.toContain('Angels Medley');
+    fireEvent.click(header('Fast Songs'));
+    shown();
+    expect(header('Fast Songs')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('leaves Earlier hidden for an action on any other row', () => {
+    mountPinned();
+    fireEvent.click(header('MC1'));
+    fireEvent.click(within(row('MC1')).getByRole('button', { name: 'Add below' }));
+    expect(listed()).not.toContain('Angels Medley');
+  });
+});
+
 describe('dragging with Earlier hidden', () => {
   const ROW = 60;
   /** jsdom lays nothing out: each activity row is 60 high, in the list's order. */
@@ -257,6 +323,8 @@ describe('dragging with Earlier hidden', () => {
       jest.advanceTimersByTime(460);
     });
     pointer('pointermove', document, grabbed - ROW - 5);
+    // The preview while it is held: above Welcome, and still after The Joy.
+    expect(start('MC1')).toBe('9:18 AM');
     pointer('pointerup', document, grabbed - ROW - 5);
     expect(listed().slice(0, 5)).toEqual(['Earlier', 'Fast Songs', 'now', 'The Joy', 'MC1']);
     jest.useRealTimers();
