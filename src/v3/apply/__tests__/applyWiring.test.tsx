@@ -8,6 +8,7 @@ import { listApplyTargets } from '@/server-actions/v3/apply/listApplyTargets';
 import { addActivity, deleteActivity, restoreActivity } from '@/server-actions/v3/plan/activities';
 import { applyOfflineBatch } from '@/server-actions/v3/plan/applyOfflineBatch';
 import { getServicePlan } from '@/server-actions/v3/plan/getServicePlan';
+import { saveDraft } from '@/server-actions/v3/plan/saveDraft';
 import { saveField } from '@/server-actions/v3/plan/saveField';
 import { ConnectedWorkspace, type ConnectedWorkspaceProps } from '@/v3/workspace/ConnectedWorkspace';
 import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
@@ -21,6 +22,11 @@ jest.mock('@/v3/editor/styles', () => ({}));
 jest.mock('@/v3/apply/styles', () => ({}));
 jest.mock('@/v3/offline/styles', () => ({}));
 jest.mock('@/v3/workspace/workspace.css', () => ({}));
+jest.mock('@/v3/draft/ui/styles', () => ({}));
+// The draft's Save: everything it carries is stored, and listed as the server lists what changed.
+jest.mock('@/server-actions/v3/plan/saveDraft', () => ({
+  saveDraft: jest.fn(async (input) => jest.requireActual('@/v3/bulk/__fixtures__/harness').storedChanges(input)),
+}));
 jest.mock('@/server-actions/v3/plan/saveField', () => ({ saveField: jest.fn() }));
 jest.mock('@/server-actions/v3/plan/applyOfflineBatch', () => ({ applyOfflineBatch: jest.fn() }));
 jest.mock('@/server-actions/v3/plan/getServicePlan', () => ({ getServicePlan: jest.fn() }));
@@ -74,6 +80,8 @@ const PROPS: ConnectedWorkspaceProps = {
 
 beforeEach(() => {
   window.localStorage.clear();
+  jest.mocked(saveDraft).mockClear();
+  jest.mocked(addActivity).mockClear();
   jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
   jest.mocked(listApplyTargets).mockReset().mockResolvedValue({ success: true, targets: [{ channelId: 2292, name: 'S // 11AM', time: '11AM' }] });
   jest.mocked(getServicePlan).mockReset().mockResolvedValue({ success: true, plan: PLAN });
@@ -97,37 +105,57 @@ const button = (name: string, scope: ParentNode = document.body) =>
   [...scope.querySelectorAll('button')].find((one) => (one.getAttribute('aria-label') ?? one.textContent ?? '').trim() === name)!;
 const row = (id: number) => document.querySelector<HTMLElement>(`[data-flip="a${id}"]`)!;
 
-/** Opens the activity in the editor and types a new title, without closing it. */
-function retitle(itemId: number, to: string) {
+/** Opens the activity in the editor and types a new title, without saving. */
+function typeTitle(itemId: number, to: string) {
   fireEvent.click(row(itemId).querySelector('button[aria-expanded]')!);
   fireEvent.click(button('Edit', row(itemId)));
   const title = screen.getByLabelText('Title');
   act(() => title.focus());
   fireEvent.change(title, { target: { value: to } });
-  fireEvent.click(button('Done'));
 }
 
-it('offers a save made on the signed-in route', async () => {
+const editorSave = () => button('Save', document.querySelector('.v3-ed')!);
+/** The editor's Save: stored, and the editor closes. */
+async function pressSave() {
+  await act(async () => {
+    fireEvent.click(editorSave());
+  });
+  await waitFor(() => expect(document.querySelector('.v3-ed')).toBeNull());
+}
+
+async function retitle(itemId: number, to: string) {
+  typeTitle(itemId, to);
+  await pressSave();
+}
+
+it('offers a Save made on the signed-in route', async () => {
   render(<ConnectedWorkspace {...PROPS} />);
   await settle();
-  retitle(ACT.sermon, 'Sermon part 3');
+  await retitle(ACT.sermon, 'Sermon part 3');
   await waitFor(() => expect(line()).toHaveTextContent('Apply this change to the 11AM service'));
-  expect(saveField).toHaveBeenCalled();
+  expect(saveDraft).toHaveBeenCalledTimes(1);
+  expect(saveField).not.toHaveBeenCalled();
 });
 
-it('offers an edit made offline only once the reconnect batch confirms it', async () => {
+it('offers an edit typed offline only once a Save after reconnecting has stored it', async () => {
   const online = jest.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(true);
   render(<ConnectedWorkspace {...PROPS} />);
   await settle();
   online.mockReturnValue(false);
   act(() => void window.dispatchEvent(new Event('offline')));
   await settle();
-  retitle(ACT.sermon, 'Sermon part 3');
+  typeTitle(ACT.sermon, 'Sermon part 3');
   await settle();
+  expect(editorSave()).toBeDisabled();
   expect(listApplyTargets).not.toHaveBeenCalled();
   online.mockReturnValue(true);
   act(() => void window.dispatchEvent(new Event('online')));
-  await waitFor(() => expect(applyOfflineBatch).toHaveBeenCalled());
+  await settle();
+  // The connection coming back sends nothing.
+  expect(applyOfflineBatch).not.toHaveBeenCalled();
+  expect(saveDraft).not.toHaveBeenCalled();
+  expect(line()).toBeNull();
+  await pressSave();
   await waitFor(() => expect(line()).toHaveTextContent('Apply this change to the 11AM service'));
   online.mockRestore();
 });
@@ -160,20 +188,19 @@ it.each(ROUTES)('lists a delete made %s, and takes it off when undone', async (_
 });
 
 it.each(ROUTES)('counts an activity added %s without listing it', async (_route, identity) => {
-  jest.mocked(addActivity).mockResolvedValue({ status: 'saved', itemId: 900, history: HISTORY });
   render(<ConnectedWorkspace {...PROPS} identity={identity} />);
   await settle();
   await act(async () => {
     fireEvent.click(button('Add activity'));
   });
-  await waitFor(() => expect(addActivity).toHaveBeenCalled());
   await settle();
   expect(line()).toBeNull();
 
-  // The new row's editor is open: close it, then make a change that is listed.
-  const done = button('Done');
-  if (done) fireEvent.click(done);
-  retitle(ACT.sermon, 'Sermon part 3');
+  // The new row's editor is open: save it, then make a change that is listed.
+  await pressSave();
+  expect(addActivity).not.toHaveBeenCalled();
+  expect(line()).toBeNull();
+  await retitle(ACT.sermon, 'Sermon part 3');
   await waitFor(() => expect(line()).toHaveTextContent('Apply this change'));
   fireEvent.click(button('Review'));
   await waitFor(() => expect(document.body).toHaveTextContent('1 added activity not listed.'));
