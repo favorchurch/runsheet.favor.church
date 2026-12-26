@@ -575,6 +575,23 @@ describe('a draft kept from an earlier visit', () => {
     expect(w.requests()).toBe(0);
   });
 
+  it('shows a duration that is not one as it was typed, when the draft is continued', async () => {
+    const device = await openDraftDevice(createFakeIndexedDb());
+    const w = world({ identity: true, device });
+    const first = render(<Screen world={w} />);
+    await tick();
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+    typeMinutes('MC2', '1:2x');
+    await tick();
+    first.unmount();
+    window.history.replaceState(null, '', '/');
+    render(<Screen world={w} />);
+    const dialog = await screen.findByRole('dialog', { name: 'Pick up your unsaved changes?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
+    await waitFor(() => expect(barText()).toBe('1 change not saved'));
+    expect(minutes('MC2').value).toBe('1:2x');
+  });
+
   it('takes no typing in the Table until it is answered', async () => {
     await leftBehind();
     fireEvent.click(screen.getByRole('button', { name: 'Table', hidden: true }));
@@ -740,18 +757,6 @@ describe('beside the draft', () => {
     await save();
     expect(sent(w).moves).toHaveLength(1);
     expect([...sent(w).fields, ...sent(w).deletes, ...sent(w).groups]).toEqual([]);
-  });
-});
-
-describe('a duration that is not one', () => {
-  it('keeps an invalid duration when the Table is opened again', async () => {
-    const w = world();
-    show(w);
-    typeMinutes('MC2', '1:2x');
-    fireEvent.click(screen.getByRole('button', { name: 'Cards' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
-    await tick();
-    expect(minutes('MC2').value).toBe('1:2x');
   });
 });
 
