@@ -18,6 +18,7 @@ import {
   fetchRosterOccupants,
   fetchRosterScheduleMap,
 } from '@/server-actions/internal/rockRosterQueries';
+import { WriteLockBusyError, rosterLockKey, withWriteLock } from '@/server-actions/internal/writeLock';
 import { readTeamMembers } from '@/server-actions/v3/keyRoles/roleRock';
 
 export interface RockSyncRosterRoleResult {
@@ -29,6 +30,8 @@ export interface RockSyncRosterRoleResult {
   unchanged?: true;
   /** A `change` that may have reached Rock in part or in full, and Rock could not settle which. */
   unconfirmed?: true;
+  /** Set when `error` is the caller's refusal or the busy-lock message, to pass on unchanged. */
+  ownMessage?: 'refused' | 'busy';
   error?: string;
 }
 
@@ -36,6 +39,11 @@ const REJECTED = 'Rock rejected the roster change. Nothing was saved.';
 
 function fail(error: string): RockSyncRosterRoleResult {
   return { success: false, people: [], error };
+}
+
+/** A failure whose message is the refusal or busy-lock message itself, for the caller to pass on unchanged. */
+function ownMessageFailure(error: string, kind: 'refused' | 'busy'): RockSyncRosterRoleResult {
+  return { ...fail(error), ownMessage: kind };
 }
 
 function isPastChannel(channelName: string): boolean {
@@ -146,109 +154,115 @@ export async function rockSyncRosterRole(input: RockSyncRosterRoleInput): Promis
       return fail('Rock does not schedule this role for this service.');
     }
 
-    // Same shared reader the card uses, so the two can never disagree about who
-    // is currently in the role (or about Rock's RSVP encoding).
-    const readOccupants = async () =>
-      (
-        await fetchRosterOccupants({
-          scheduleId: occurrence.scheduleId,
-          isoDate: occurrence.isoDate,
-          locationIds: usableLocationIds,
-        })
-      ).filter((o) => o.groupId === role.groupId);
-    const occupants = await readOccupants();
+    // Refuse a read-lane caller before asking for any lock.
+    assertCallerMayWrite({ method: 'PUT', path: '/Attendances' });
 
-    const occurrenceIdByLocation = new Map<number, number>(
-      (
-        ((await rockGet(
-          '/AttendanceOccurrences',
-          {
-            $filter: [
-              `ScheduleId eq ${occurrence.scheduleId}`,
-              `OccurrenceDate eq datetime'${occurrence.isoDate}T00:00:00'`,
-              `GroupId eq ${role.groupId}`,
-              `(${usableLocationIds.map((id) => `LocationId eq ${id}`).join(' or ')})`,
-            ].join(' and '),
-            $select: 'Id,LocationId',
-          },
-          true,
-        )) || []) as any[]
-      ).map((o) => [o.LocationId, o.Id]),
-    );
+    return await withWriteLock(rosterLockKey(role.groupId, occurrence.isoDate), async () => {
+      // Same shared reader the card uses, so the two can never disagree about who
+      // is currently in the role (or about Rock's RSVP encoding).
+      const readOccupants = async () =>
+        (
+          await fetchRosterOccupants({
+            scheduleId: occurrence.scheduleId,
+            isoDate: occurrence.isoDate,
+            locationIds: usableLocationIds,
+          })
+        ).filter((o) => o.groupId === role.groupId);
+      const occupants = await readOccupants();
 
-    const personIds = change
-      ? rosterAfterChange(occupants, change)
-      : (input.personIds as number[]);
-    const unchanged = change !== undefined && occupants.some((o) => o.personId === change.personId) === (change.op === 'add');
-    // Already true, so there is nothing to write, and no slot rule to apply to people left as they are.
-    if (unchanged) {
-      return { success: true, people: peopleOf(occupants), unchanged };
-    }
-    const plan = planRosterSlots(occupants, personIds, usableLocationIds);
-    if (plan.error) return fail(plan.error);
-    // This action can be called directly, so the team rule holds here and not only in changeKeyRole.
-    if (change?.op === 'add' && !(await readTeamMembers(role)).some((m) => m.personId === change.personId)) {
-      return fail("Only members of this role's Rock team can be added to it.");
-    }
+      const occurrenceIdByLocation = new Map<number, number>(
+        (
+          ((await rockGet(
+            '/AttendanceOccurrences',
+            {
+              $filter: [
+                `ScheduleId eq ${occurrence.scheduleId}`,
+                `OccurrenceDate eq datetime'${occurrence.isoDate}T00:00:00'`,
+                `GroupId eq ${role.groupId}`,
+                `(${usableLocationIds.map((id) => `LocationId eq ${id}`).join(' or ')})`,
+              ].join(' and '),
+              $select: 'Id,LocationId',
+            },
+            true,
+          )) || []) as any[]
+        ).map((o) => [o.LocationId, o.Id]),
+      );
 
-    // Set before the request, so an occurrence Rock opened without a usable answer counts.
-    let opening = false;
-    /** Applies the plan. Returns why it stopped when Rock gave no slot to put someone in. */
-    const write = async (): Promise<string | null> => {
-      // Removals first, so a swap frees the slot before it is refilled.
-      for (const attendanceId of plan.removes) {
-        await rockPut('/Attendances/ScheduledPersonRemove', { attendanceId });
+      const personIds = change
+        ? rosterAfterChange(occupants, change)
+        : (input.personIds as number[]);
+      const unchanged = change !== undefined && occupants.some((o) => o.personId === change.personId) === (change.op === 'add');
+      // Already true, so there is nothing to write, and no slot rule to apply to people left as they are.
+      if (unchanged) {
+        return { success: true, people: peopleOf(occupants), unchanged };
+      }
+      const plan = planRosterSlots(occupants, personIds, usableLocationIds);
+      if (plan.error) return fail(plan.error);
+      // This action can be called directly, so the team rule holds here and not only in changeKeyRole.
+      if (change?.op === 'add' && !(await readTeamMembers(role)).some((m) => m.personId === change.personId)) {
+        return fail("Only members of this role's Rock team can be added to it.");
       }
 
-      for (const add of plan.adds) {
-        let occurrenceId = occurrenceIdByLocation.get(add.locationId);
-        if (!occurrenceId) {
-          opening = true;
-          const created = await rockPost('/AttendanceOccurrences', {
-            GroupId: role.groupId,
-            LocationId: add.locationId,
-            ScheduleId: occurrence.scheduleId,
-            OccurrenceDate: `${occurrence.isoDate}T00:00:00`,
-          });
-          occurrenceId = typeof created === 'number' ? created : created?.Id;
-          if (!occurrenceId) return 'Rock could not open a schedule slot for this role.';
-          occurrenceIdByLocation.set(add.locationId, occurrenceId);
+      // Set before the request, so an occurrence Rock opened without a usable answer counts.
+      let opening = false;
+      /** Applies the plan. Returns why it stopped when Rock gave no slot to put someone in. */
+      const write = async (): Promise<string | null> => {
+        // Removals first, so a swap frees the slot before it is refilled.
+        for (const attendanceId of plan.removes) {
+          await rockPut('/Attendances/ScheduledPersonRemove', { attendanceId });
         }
-        await rockPut('/Attendances/ScheduledPersonAddConfirmed', {
-          personId: add.personId,
-          attendanceOccurrenceId: occurrenceId,
-        });
+
+        for (const add of plan.adds) {
+          let occurrenceId = occurrenceIdByLocation.get(add.locationId);
+          if (!occurrenceId) {
+            opening = true;
+            const created = await rockPost('/AttendanceOccurrences', {
+              GroupId: role.groupId,
+              LocationId: add.locationId,
+              ScheduleId: occurrence.scheduleId,
+              OccurrenceDate: `${occurrence.isoDate}T00:00:00`,
+            });
+            occurrenceId = typeof created === 'number' ? created : created?.Id;
+            if (!occurrenceId) return 'Rock could not open a schedule slot for this role.';
+            occurrenceIdByLocation.set(add.locationId, occurrenceId);
+          }
+          await rockPut('/Attendances/ScheduledPersonAddConfirmed', {
+            personId: add.personId,
+            attendanceOccurrenceId: occurrenceId,
+          });
+        }
+        return null;
+      };
+
+      // Both before the first removal, so a refused change writes nothing. Rock messages those added as confirmed.
+      assertCallerMayWrite({
+        method: 'PUT',
+        path: plan.removes.length > 0 ? '/Attendances/ScheduledPersonRemove' : '/Attendances/ScheduledPersonAddConfirmed',
+      });
+      if (plan.adds.length > 0) assertCallerMaySend(plan.adds.map((add) => ({ id: String(add.personId) })));
+
+      // Read back rather than trusting the plan: Rock is the source of truth, and
+      // a partially-applied write must surface as what actually happened.
+      if (!change) {
+        const stopped = await write();
+        return stopped ? fail(stopped) : { success: true, people: peopleOf(await readOccupants()) };
       }
-      return null;
-    };
 
-    // Both before the first removal, so a refused change writes nothing. Rock messages those added as confirmed.
-    assertCallerMayWrite({
-      method: 'PUT',
-      path: plan.removes.length > 0 ? '/Attendances/ScheduledPersonRemove' : '/Attendances/ScheduledPersonAddConfirmed',
+      try {
+        const stopped = await write();
+        if (stopped) throw new Error(stopped);
+        return changeOutcome(change, occupants, await readOccupants(), { failed: false, unsettled: opening });
+      } catch (err) {
+        console.error('Rock roster change failed after a write was sent:', err);
+        const now = await readOccupants().catch(() => null);
+        // A timeout, a lost connection or a gateway error can come back while Rock is still making the change.
+        const answered = err instanceof RockHttpError && err.status <= 500;
+        return now ? changeOutcome(change, occupants, now, { failed: true, unsettled: opening || !answered }) : { ...fail(ROLE_UNCONFIRMED), unconfirmed: true };
+      }
     });
-    if (plan.adds.length > 0) assertCallerMaySend(plan.adds.map((add) => ({ id: String(add.personId) })));
-
-    // Read back rather than trusting the plan: Rock is the source of truth, and
-    // a partially-applied write must surface as what actually happened.
-    if (!change) {
-      const stopped = await write();
-      return stopped ? fail(stopped) : { success: true, people: peopleOf(await readOccupants()) };
-    }
-
-    try {
-      const stopped = await write();
-      if (stopped) throw new Error(stopped);
-      return changeOutcome(change, occupants, await readOccupants(), { failed: false, unsettled: opening });
-    } catch (err) {
-      console.error('Rock roster change failed after a write was sent:', err);
-      const now = await readOccupants().catch(() => null);
-      // A timeout, a lost connection or a gateway error can come back while Rock is still making the change.
-      const answered = err instanceof RockHttpError && err.status <= 500;
-      return now ? changeOutcome(change, occupants, now, { failed: true, unsettled: opening || !answered }) : { ...fail(ROLE_UNCONFIRMED), unconfirmed: true };
-    }
   } catch (err) {
-    if (err instanceof CallerRefused) return fail(err.message);
+    if (err instanceof CallerRefused) return ownMessageFailure(err.message, 'refused');
+    if (err instanceof WriteLockBusyError) return ownMessageFailure(err.message, 'busy');
     console.error('Error writing Rock roster assignment:', err);
     return fail(REJECTED);
   }

@@ -1,3 +1,4 @@
+import { runAsCaller, type CallerSession } from '@/auth0-hooks/server/callerSession';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet, rockPatch, rockPost } from '@/server-actions/internal/rockFetch';
 import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheetItems';
@@ -186,3 +187,25 @@ describe('rockCreateServiceRunsheet skipIfExists option', () => {
   });
 });
 
+describe('rockCreateServiceRunsheet for a caller in the read lane', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.mocked(getRockSession).mockResolvedValue({
+      rolesMap: { editor: ['editor-1'] },
+      access: { runsheetCampuses: ['MNL'], runsheetEditCampuses: ['MNL'] },
+    } as any);
+  });
+
+  it('refuses before it looks for an existing runsheet it would skip, and makes nothing', async () => {
+    mockGet.mockResolvedValue([{ Id: 9 }]);
+
+    const res = await runAsCaller({ personId: 1, personIds: [1] } as CallerSession, () =>
+      rockCreateServiceRunsheet(TITLE, 13, undefined, { skipIfExists: true }),
+    );
+
+    expect(res).toEqual({ success: false, error: 'Rock writes are not available on this path.' });
+    expect(mockGet.mock.calls.filter(([url]) => url === '/ContentChannels')).toEqual([]);
+    expect(mockPost).not.toHaveBeenCalled();
+    expect(mockSave).not.toHaveBeenCalled();
+  });
+});

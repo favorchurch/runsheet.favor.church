@@ -10,6 +10,7 @@ import {
   type RunsheetPolicyGroup,
 } from '@/lib/runsheetAccessPolicy';
 import { CAMPUS_MINISTRY_TEAM_ROOT_IDS, CAMPUS_ORG_UNIT_ROOT_IDS } from '@/lib/runsheetAccessRoots';
+import { callerWantsFreshReads } from '@/auth0-hooks/server/callerSession';
 import { readRockObjectCache, writeRockObjectCache } from '@/server-actions/internal/rockObjectCache';
 import { AccessDiagnostics } from '@/lib/accessDiagnostics';
 import { AuthAccess, AuthContact, AuthRolesMap } from '@/types/AuthUser';
@@ -71,7 +72,9 @@ async function rawRockGet(
   params?: Record<string, string | number | boolean>,
   options: { noCache?: boolean } = {},
 ): Promise<any> {
-  if (!options.noCache) {
+  // A fresh caller reads Rock itself, the same as `noCache`: no Redis entry and no Next data cache entry.
+  const noCache = options.noCache === true || callerWantsFreshReads();
+  if (!noCache) {
     const cached = await readRockObjectCache(path, 'GET', params);
     if (cached.hit) {
       return cached.value;
@@ -98,7 +101,7 @@ async function rawRockGet(
       'User-Agent': 'RockRoster/1.0',
     },
     signal: AbortSignal.timeout(ROCK_ACCESS_TIMEOUT_MS),
-    ...(options.noCache
+    ...(noCache
       ? { cache: 'no-store' as const }
       : {
           next: {
@@ -124,7 +127,7 @@ async function rawRockGet(
   } catch {
     value = text;
   }
-  if (!options.noCache) await writeRockObjectCache(path, 'GET', params, value);
+  if (!noCache) await writeRockObjectCache(path, 'GET', params, value);
   return value;
 }
 

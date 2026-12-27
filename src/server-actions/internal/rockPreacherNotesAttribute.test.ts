@@ -18,6 +18,7 @@ import {
   PreacherNotesCountLimitError,
   PreacherNotesLengthLimitError,
 } from '@/lib/preacherNotes';
+import { WRITE_LOCK_WAIT_MS } from '@/server-actions/internal/writeLock';
 import type { PreacherNote } from '@/types/PreacherNotes';
 
 jest.mock('@/server-actions/internal/rockFetch', () => ({
@@ -408,6 +409,27 @@ describe('rockPreacherNotesAttribute', () => {
       expect(res2).toHaveLength(2);
       expect(res2.map((n) => n.name)).toEqual(['Note 1.pdf', 'Note 2.pdf']);
       expectNeverCalledAttributeValues();
+    });
+
+    it('queues a second change on this instance, so the write lock never refuses it', async () => {
+      jest.useFakeTimers();
+      try {
+        let finishFirst = () => {};
+        const firstMayFinish = new Promise<void>((resolve) => (finishFirst = resolve));
+        const first = mutatePreacherNotesAttribute(42, async (current) => {
+          await firstMayFinish;
+          return current;
+        });
+        const both = Promise.all([first, mutatePreacherNotesAttribute(42, (current) => current)]);
+
+        // Longer than a request waits for the lock.
+        await jest.advanceTimersByTimeAsync(WRITE_LOCK_WAIT_MS * 2);
+        finishFirst();
+
+        await expect(both).resolves.toEqual([[], []]);
+      } finally {
+        jest.useRealTimers();
+      }
     });
 
     it('skips rockPost when mutate leaves notes unchanged (e.g. unlinking non-existent note)', async () => {

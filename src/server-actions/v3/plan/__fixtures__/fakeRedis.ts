@@ -1,0 +1,45 @@
+/**
+ * A made-up Redis for lock tests: the SET NX, GET, renew and compare-and-delete commands the real lock code sends.
+ * `log` takes `lock <key>` and `unlock <key>` as they happen, and tests add their Rock requests to it.
+ */
+export const fakeRedis = {
+  enabled: true,
+  down: false,
+  keys: new Map<string, string>(),
+  log: [] as string[],
+  reset() {
+    this.enabled = true;
+    this.down = false;
+    this.keys.clear();
+    this.log.length = 0;
+  },
+  /** Holds `key` as another request would, until the returned function is called. */
+  hold(key: string): () => void {
+    this.keys.set(key, 'another request');
+    return () => void this.keys.delete(key);
+  },
+};
+
+/** Stands in for '@/server-actions/internal/redisClient'. */
+export const fakeRedisClient = {
+  isRedisEnabled: () => fakeRedis.enabled,
+  redisCommand: async (command: Array<string | number>) => {
+    if (fakeRedis.down) return null;
+    const [name, first, ...rest] = command.map(String);
+    if (name === 'SET') {
+      if (fakeRedis.keys.has(first)) return null;
+      fakeRedis.keys.set(first, rest[0]);
+      fakeRedis.log.push(`lock ${first}`);
+      return 'OK';
+    }
+    if (name === 'GET') return fakeRedis.keys.get(first) ?? null;
+    // EVAL <script> 1 <key> <token>: renews or deletes the key only while the token is its own.
+    const [, key, token] = rest;
+    if (fakeRedis.keys.get(key) !== token) return 0;
+    if (/'del'/i.test(first)) {
+      fakeRedis.keys.delete(key);
+      fakeRedis.log.push(`unlock ${key}`);
+    }
+    return 1;
+  },
+};

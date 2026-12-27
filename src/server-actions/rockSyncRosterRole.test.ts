@@ -4,6 +4,8 @@ import { approval } from '@/auth0-hooks/server/callerSession.testkit';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet, rockPost, rockPut } from '@/server-actions/internal/rockFetch';
 import { clearRosterScheduleMapCache } from '@/server-actions/internal/rockRosterQueries';
+import { WRITE_LOCK_BUSY_MESSAGE, WRITE_LOCK_UNAVAILABLE_MESSAGE, WRITE_LOCK_WAIT_MS } from '@/server-actions/internal/writeLock';
+import { claimLease } from '@/server-actions/v3/services/createLease';
 import { rockSyncRosterRole } from './rockSyncRosterRole';
 import { SIGNED_OUT_SAVE_MESSAGE } from '@/lib/signedOut';
 
@@ -13,10 +15,12 @@ jest.mock('@/server-actions/internal/rockFetch', () => ({
   rockPost: jest.fn(),
   rockPut: jest.fn(),
 }));
+jest.mock('@/server-actions/v3/services/createLease', () => ({ claimLease: jest.fn() }));
 
 const mockSession = jest.mocked(getRockSession);
 const mockRockPut = jest.mocked(rockPut);
 const mockRockGet = jest.mocked(rockGet);
+const mockClaimLease = jest.mocked(claimLease);
 
 const EDITOR = { rolesMap: { editor: ['7001'] }, access: { runsheetCampuses: ['MNL'], runsheetEditCampuses: ['MNL'] } } as any;
 const VIEWER = { rolesMap: { viewer: ['7001'] }, access: { runsheetCampuses: ['MNL'] } } as any;
@@ -36,6 +40,10 @@ describe('rockSyncRosterRole', () => {
     // inherits the previous test's Rock fixtures.
     clearRosterScheduleMapCache();
     mockSession.mockResolvedValue(EDITOR);
+    mockClaimLease.mockResolvedValue({
+      status: 'held',
+      lease: { renew: jest.fn(async () => 'ok' as const), release: jest.fn(async () => undefined) },
+    });
   });
 
   it('refuses a signed-out roster save with a plain message instead of a server error', async () => {
@@ -423,8 +431,26 @@ describe('rockSyncRosterRole', () => {
 
       expect(res.success).toBe(false);
       expect(res.error).toMatch(message);
+      expect(res.ownMessage).toBe('refused');
+      if (_case === 'the read lane') expect(mockClaimLease).not.toHaveBeenCalled();
       expect(mockRockPut).not.toHaveBeenCalled();
       expect(rockPost).not.toHaveBeenCalled();
+    });
+
+    it('refuses a send before it opens a slot for the add, so nothing is opened or written', async () => {
+      groupReads();
+      occupantsRead([10, 30]);
+      jest.mocked(rockGet).mockResolvedValueOnce([] as any); // no occurrence open for this role yet
+      teamRead([10, 20, 30]);
+      mockRockPut.mockResolvedValue({} as any);
+
+      const res = await asCaller({ writes: true }, () =>
+        rockSyncRosterRole({ channelName: FUTURE, roleTitle: 'Roster: Service Director', change: { op: 'add', personId: 20 } }),
+      );
+
+      expect(res).toEqual({ success: false, people: [], error: expect.stringMatching(/nothing was sent/), ownMessage: 'refused' });
+      expect(rockPost).not.toHaveBeenCalled();
+      expect(mockRockPut).not.toHaveBeenCalled();
     });
 
     it('adds the approved person for a caller', async () => {
@@ -498,6 +524,126 @@ describe('rockSyncRosterRole', () => {
 
       expect(res.success).toBe(true);
       expect(mockRockPut.mock.calls).toEqual([['/Attendances/ScheduledPersonRemove', { attendanceId: 20 }]]);
+    });
+
+    it('refuses a read-lane caller before asking for the roster lock', async () => {
+      groupReads();
+
+      const res = await asCaller({}, () =>
+        rockSyncRosterRole({ channelName: FUTURE, roleTitle: 'Roster: Service Director', change: { op: 'remove', personId: 20 } }),
+      );
+
+      expect(res).toEqual({ success: false, people: [], error: 'Rock writes are not available on this path.', ownMessage: 'refused' });
+      expect(mockClaimLease).not.toHaveBeenCalled();
+      expect(mockRockPut).not.toHaveBeenCalled();
+
+      groupReads();
+      const fullRes = await asCaller({}, () =>
+        rockSyncRosterRole({ channelName: FUTURE, roleTitle: 'Roster: Service Director', personIds: [20] }),
+      );
+      expect(fullRes).toEqual({ success: false, people: [], error: 'Rock writes are not available on this path.', ownMessage: 'refused' });
+      expect(mockClaimLease).not.toHaveBeenCalled();
+      expect(mockRockPut).not.toHaveBeenCalled();
+    });
+
+    const lockRequests = (release?: jest.Mock) =>
+      [
+        ...(
+          [
+            ['GET', mockRockGet],
+            ['POST', jest.mocked(rockPost)],
+            ['PUT', mockRockPut],
+            ['LOCK', mockClaimLease],
+          ] as const
+        ).flatMap(([verb, mock]) =>
+          mock.mock.calls.map((call, i) => ({
+            at: mock.mock.invocationCallOrder[i],
+            line: `${verb} ${call[0]}`,
+          })),
+        ),
+        ...(release ? release.mock.calls.map((_call, i) => ({ at: release.mock.invocationCallOrder[i], line: 'UNLOCK' })) : []),
+      ]
+        .sort((a, b) => a.at - b.at)
+        .map((entry) => entry.line);
+
+    const EXPECTED_ADD_REQUESTS = [
+      'GET /GroupLocations',
+      'GET /GroupLocations',
+      'GET /GroupLocations',
+      'GET /GroupLocations',
+      'GET /GroupLocations',
+      'LOCK roster:19100:2099-12-27',
+      'GET /AttendanceOccurrences',
+      'GET /Attendances',
+      'GET /PersonAlias',
+      'GET /People',
+      'GET /AttendanceOccurrences',
+      'GET /GroupMembers',
+      'GET /People',
+      'PUT /Attendances/ScheduledPersonAddConfirmed',
+      'GET /AttendanceOccurrences',
+      'GET /Attendances',
+      'GET /PersonAlias',
+      'GET /People',
+    ];
+
+    it('adds with a free lock and releases it with the exact request sequence', async () => {
+      const release = jest.fn(async () => undefined);
+      mockClaimLease.mockResolvedValue({ status: 'held', lease: { renew: jest.fn(async () => 'ok' as const), release } });
+
+      const res = await addPerson20();
+
+      expect(res.success).toBe(true);
+      expect(mockClaimLease).toHaveBeenCalledWith('roster:19100:2099-12-27');
+      expect(release).toHaveBeenCalledTimes(1);
+      expect(lockRequests(release)).toEqual([...EXPECTED_ADD_REQUESTS, 'UNLOCK']);
+    });
+
+    it('writes nothing when the lock stays busy', async () => {
+      jest.useFakeTimers();
+      try {
+        mockClaimLease.mockResolvedValue({ status: 'busy' });
+
+        let settled = false;
+        const pending = addPerson20().finally(() => {
+          settled = true;
+        });
+        await jest.advanceTimersByTimeAsync(WRITE_LOCK_WAIT_MS - 100);
+        expect(settled).toBe(false);
+        expect(mockClaimLease.mock.calls.length).toBeGreaterThan(1);
+        await jest.advanceTimersByTimeAsync(200);
+        const res = await pending;
+
+        expect(res).toEqual({ success: false, people: [], error: WRITE_LOCK_BUSY_MESSAGE, ownMessage: 'busy' });
+        expect(res.error).not.toMatch(/Rock rejected|may have been saved/);
+        expect(mockClaimLease).toHaveBeenCalledWith('roster:19100:2099-12-27');
+        expect(mockRockGet).not.toHaveBeenCalledWith('/AttendanceOccurrences', expect.anything(), expect.anything());
+        expect(mockRockPut).not.toHaveBeenCalled();
+        expect(rockPost).not.toHaveBeenCalled();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('saves on the website with the exact request sequence when Redis is unavailable', async () => {
+      mockClaimLease.mockResolvedValue({ status: 'unavailable' });
+
+      const res = await addPerson20();
+
+      expect(res.success).toBe(true);
+      expect(mockClaimLease).toHaveBeenCalledWith('roster:19100:2099-12-27');
+      expect(lockRequests()).toEqual(EXPECTED_ADD_REQUESTS);
+    });
+
+    it('refuses an assistant and writes nothing when Redis is unavailable', async () => {
+      mockClaimLease.mockResolvedValue({ status: 'unavailable' });
+
+      const res = await asCaller({ writes: true, change: approval(20) }, addPerson20);
+
+      expect(res).toEqual({ success: false, people: [], error: WRITE_LOCK_UNAVAILABLE_MESSAGE, ownMessage: 'busy' });
+      expect(mockClaimLease).toHaveBeenCalledWith('roster:19100:2099-12-27');
+      expect(mockRockPut).not.toHaveBeenCalled();
+      expect(rockPost).not.toHaveBeenCalled();
     });
 
     it('removes only that person', async () => {

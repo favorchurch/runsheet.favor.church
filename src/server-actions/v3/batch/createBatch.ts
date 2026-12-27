@@ -1,5 +1,6 @@
 'use server';
 
+import { callerRefusal } from '@/server-actions/v3/plan/callerRefusal';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { SIGNED_OUT_SAVE_MESSAGE, sessionOrSignedOut } from '@/lib/signedOut';
 import { assertRunsheetEditAccess } from '@/server-actions/runsheetAuthorization';
@@ -124,6 +125,9 @@ export async function createBatch(input: CreateBatchInput): Promise<CreateBatchR
   const session = await sessionOrSignedOut(getRockSession);
   if (!session) return forbidden(SIGNED_OUT_SAVE_MESSAGE);
   if (!canUserEditRunsheet(session)) return forbidden(CREATE_SERVICE_ERRORS.notEditor);
+
+  const refused = callerRefusal({ method: 'POST', path: '/ContentChannels' });
+  if (refused) return forbidden(refused);
 
   const raw = (input ?? {}) as CreateBatchInput;
   const mode = checkBatchMode(raw as BatchRequestShape);

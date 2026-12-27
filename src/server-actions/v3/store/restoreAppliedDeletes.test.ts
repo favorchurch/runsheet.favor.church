@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
+import { runAsCaller } from '@/auth0-hooks/server/callerSession';
+import * as fieldLock from '@/lib/v3/fieldLock';
 import { acquireFieldLock } from '@/lib/v3/fieldLock';
 import { deleteActivity, restoreActivity } from '@/server-actions/v3/plan/activities';
 import { editorSession, fakeRock, viewerSession } from '@/server-actions/v3/plan/__fixtures__/fakeRock';
@@ -535,5 +537,22 @@ describe('restoreAppliedDeletes', () => {
     fakeRock.reads = [];
     expect(await previewAppliedDeletes({ channelId: NINE, revision: 0 })).toEqual({ success: true, comingBack: [], back: {} });
     expect(fakeRock.reads).not.toContain('/ContentChannelItems');
+  });
+});
+
+describe('restoreAppliedDeletes by a caller who may not write', () => {
+  it('is refused before any snapshot is read, asks for no lock and writes nothing; a preview still answers', async () => {
+    await deleteOffering();
+    const lock = jest.spyOn(fieldLock, 'acquireFieldLock');
+    const before = titlesAtFour();
+    const reader = { ...editorSession('MNL'), personId: 1, personIds: [1] } as never;
+    store.reads.length = 0;
+    fakeRock.writes = [];
+    expect(await runAsCaller(reader, () => restore())).toEqual({ success: false, error: 'Rock writes are not available on this path.' });
+    expect(store.reads).toEqual([]);
+    expect(lock).not.toHaveBeenCalled();
+    expect(fakeRock.writes).toEqual([]);
+    expect(titlesAtFour()).toEqual(before);
+    expect(await runAsCaller(reader, () => preview())).toEqual({ success: true, comingBack: [104], back: {} });
   });
 });

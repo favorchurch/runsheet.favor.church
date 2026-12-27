@@ -43,6 +43,7 @@ export class CallerRefused extends Error {
 interface Run {
   session: CallerSession;
   writes: boolean;
+  fresh: boolean;
   change?: ApprovedChange;
 }
 
@@ -51,21 +52,25 @@ const callers = new AsyncLocalStorage<Run>();
 /**
  * Runs `work` as this person. Everything it calls reads the same session `getRockSession()` gives a signed-in browser,
  * so one access policy covers both. Writes are refused inside it unless `opts.writes` is set, and only `opts` can set
- * that or the approved change. A run started inside another can narrow the lane, never widen it: a read lane stays a
- * read lane, and the outer approved change stays.
+ * that, `fresh`, or the approved change. A run started inside another can narrow the lane, never widen it: a read lane
+ * stays a read lane, fresh reads stay on, and the outer approved change stays.
  */
 export const runAsCaller = <T>(
   session: CallerSession,
   work: () => Promise<T>,
-  opts: { writes?: boolean; change?: ApprovedChange } = {},
+  opts: { writes?: boolean; change?: ApprovedChange; fresh?: boolean } = {},
 ): Promise<T> => {
   const outer = callers.getStore();
   const writes = opts.writes === true && (!outer || outer.writes);
-  return callers.run({ session, writes, change: outer ? outer.change : opts.change }, work);
+  const fresh = opts.fresh === true || outer?.fresh === true;
+  return callers.run({ session, writes, fresh, change: outer ? outer.change : opts.change }, work);
 };
 
 /** The person this call runs as, or undefined for an ordinary request, which is known by its cookie. */
 export const callerSession = (): CallerSession | undefined => callers.getStore()?.session;
+
+/** Whether this caller asked to bypass read caches and read straight from Rock. */
+export const callerWantsFreshReads = (): boolean => callers.getStore()?.fresh === true;
 
 /** Goes before every write, and is told which one. The website has no caller and passes. */
 export function assertCallerMayWrite(_write: CallerWrite): void {

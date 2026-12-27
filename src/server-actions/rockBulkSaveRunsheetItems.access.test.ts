@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { runAsCaller, type CallerSession } from '@/auth0-hooks/server/callerSession';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockDelete, rockGet, rockPatch, rockPost } from '@/server-actions/internal/rockFetch';
 import { rockBulkSaveRunsheetItems } from './rockBulkSaveRunsheetItems';
@@ -96,6 +97,35 @@ describe('rockBulkSaveRunsheetItems access ordering', () => {
     const result = await rockBulkSaveRunsheetItems(42, [existingItem, newItem], [7], [], 'subtitle', '10AM');
 
     expect(result.success).toBe(false);
+    expectNoRockWrites();
+  });
+
+  it('refuses a read-lane caller before reading or writing items, also for an empty save', async () => {
+    mockGetRockSession.mockResolvedValue(session('MNL', true));
+    mockRockGet.mockImplementation(channelReads('MNL Service // August 16, 2026 // 10AM'));
+
+    const result = await runAsCaller({ personId: 1, personIds: [1] } as CallerSession, () =>
+      rockBulkSaveRunsheetItems(42, [], []),
+    );
+
+    expect(result).toEqual({ success: false, error: 'Rock writes are not available on this path.' });
+    const urls = mockRockGet.mock.calls.map(([url]) => url);
+    expect(urls).not.toContain('/ContentChannelItems');
+    expect(urls).not.toContain('/Attributes');
+    expectNoRockWrites();
+  });
+
+  it('refuses a read-lane caller before reading or writing a save of one item', async () => {
+    mockGetRockSession.mockResolvedValue(session('MNL', true));
+    mockRockGet.mockImplementation(channelReads('MNL Service // August 16, 2026 // 10AM'));
+
+    const result = await runAsCaller({ personId: 1, personIds: [1] } as CallerSession, () =>
+      rockBulkSaveRunsheetItems(42, [existingItem], []),
+    );
+
+    expect(result).toEqual({ success: false, error: 'Rock writes are not available on this path.' });
+    const urls = mockRockGet.mock.calls.map(([url]) => url);
+    expect(urls).not.toContain('/ContentChannelItems');
     expectNoRockWrites();
   });
 

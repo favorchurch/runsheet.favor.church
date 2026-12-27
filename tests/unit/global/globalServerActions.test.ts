@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { runAsCaller, type CallerSession } from '@/auth0-hooks/server/callerSession';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
 import { globalRunsheetGuid } from '@/lib/v3/global/identity';
@@ -1510,5 +1511,37 @@ describe('Global title fallback with duplicate name, Manila date and start time'
     for (const e of listed.events.filter((ev) => ev.manilaDate === '2026-12-20')) {
       expect(e.runsheetId).toBeNull();
     }
+  });
+});
+
+describe('createGlobalRunsheet for a caller in the read lane', () => {
+  const TITLE = 'Global Prayer Night // December 20, 2026 // 6PM';
+  const GUID = globalRunsheetGuid(801, '2026-12-20');
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockSession.mockResolvedValue(makeSession());
+    mockRockGet.mockImplementation((async (path: string, params?: Record<string, unknown>) => {
+      if (path === '/Categories') return CATEGORIES;
+      if (path === '/Schedules') return GLOBAL_SCHEDULES;
+      if (path === '/ContentChannels' && String(params?.$filter).includes(`guid'${GUID}'`)) {
+        return [{ Id: 900, Name: TITLE, Guid: GUID, Description: 'Created by First Editor', ForeignId: null }];
+      }
+      return [];
+    }) as never);
+  });
+
+  it('refuses before it looks for the existing runsheet, and writes nothing', async () => {
+    const res = await runAsCaller({ personId: 101, personIds: [101] } as CallerSession, () =>
+      createGlobalRunsheet({ scheduleId: 801, date: '2026-12-20', startFrom: { kind: 'empty' } }),
+    );
+
+    expect(res).toEqual({ ok: false, code: 'forbidden', error: 'Rock writes are not available on this path.' });
+    const channelLookups = mockRockGet.mock.calls.filter(([path]) => path === '/ContentChannels');
+    expect(channelLookups).toEqual([]);
+    expect(mockRockPost).not.toHaveBeenCalled();
+    expect(mockRockPatch).not.toHaveBeenCalled();
+    expect(mockRockDelete).not.toHaveBeenCalled();
+    expect(mockBulkSave).not.toHaveBeenCalled();
   });
 });

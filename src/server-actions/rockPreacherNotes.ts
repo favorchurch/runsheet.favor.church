@@ -1,11 +1,13 @@
 'use server';
 
 import { z } from 'zod';
+import { CallerRefused } from '@/auth0-hooks/server/callerSession';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import {
   getPreacherNotesAttributeValue,
   mutatePreacherNotesAttribute,
 } from '@/server-actions/internal/rockPreacherNotesAttribute';
+import { WriteLockBusyError } from '@/server-actions/internal/writeLock';
 import { assertRunsheetEditAccess } from '@/server-actions/runsheetAuthorization';
 import type { PreacherNote } from '@/types/PreacherNotes';
 
@@ -87,6 +89,7 @@ export async function rockUnlinkPreacherNote(
     });
     return { success: true, notes: updated };
   } catch (err) {
+    if (err instanceof CallerRefused || err instanceof WriteLockBusyError) return { success: false, error: err.message };
     console.error('Failed to unlink preacher note:', err);
     return { success: false, error: 'Failed to unlink preacher note.' };
   }

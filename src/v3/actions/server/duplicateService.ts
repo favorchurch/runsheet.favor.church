@@ -1,5 +1,6 @@
 'use server';
 
+import { callerRefusal } from '@/server-actions/v3/plan/callerRefusal';
 import { z } from 'zod';
 import { SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
 import { parseStartTimeFromRunsheetName } from '@/lib/runsheetTime';
@@ -31,6 +32,9 @@ export async function duplicateService(input: DuplicateServiceInput): Promise<Du
 
   const access = await requireV3ChannelViewAccess(channelId);
   if (!access.allowed) return { success: false, error: access.error };
+
+  const refused = callerRefusal({ method: 'POST', path: '/ContentChannels' });
+  if (refused) return { success: false, error: refused };
 
   try {
     const existing = await rockGetAvailableRunsheetChannels(true);

@@ -1,8 +1,11 @@
 import 'server-only';
 
 import { cellStatus } from '@/lib/v3/roster/leader/leaderRules';
+import { WRITE_NOT_FOUND, WRITE_STALE_STATE } from '@/lib/v3/roster/leader/write/writeMessages';
 import type { AttendanceLite } from '@/lib/v3/roster/leader/write/writeRules';
+import type { LeaderWriteFailure } from '@/lib/v3/roster/leader/write/writeTypes';
 import { addIsoDays, isoDatePart } from '@/lib/v3/roster/rosterModel';
+import { rosterLockKey, withWriteLock } from '@/server-actions/internal/writeLock';
 import { readAll, readByIds, rockRead } from '@/server-actions/v3/roster/leader/read/leaderRockReads';
 
 export const ATTENDANCE_SELECT = 'Id,OccurrenceId,PersonAliasId,RSVP,RequestedToAttend,ScheduledToAttend,DeclineReasonValueId';
@@ -95,6 +98,58 @@ export interface LoadedAssignment extends AttendanceLite {
   scheduleId: number;
   date: string;
   personId: number | null;
+}
+
+export interface AssignmentScope {
+  groupId: number;
+  date: string;
+}
+
+/**
+ * Reads an attendance and its occurrence uncached to learn its team and date before taking the roster lock.
+ * Returns null when missing, on another team, or without a schedule/location/date.
+ */
+export async function readAssignmentScope(groupId: number, attendanceId: number): Promise<AssignmentScope | null> {
+  const attendance = await readAttendance(attendanceId);
+  if (!attendance) return null;
+  const [occurrence] = (
+    await readByIds('/AttendanceOccurrences', [attendance.occurrenceId], 'Id,GroupId,LocationId,ScheduleId,OccurrenceDate', { noCache: true })
+  ).filter((o) => Number(o.Id) === attendance.occurrenceId);
+  const date = isoDatePart(occurrence?.OccurrenceDate);
+  if (!occurrence || Number(occurrence.GroupId) !== groupId || occurrence.ScheduleId == null || occurrence.LocationId == null || !date) {
+    return null;
+  }
+  return { groupId, date };
+}
+
+/**
+ * Reads an assignment once to learn team and date, locks `roster:<groupId>:<date>`, then runs `work` with the
+ * initial scope so `work` can re-read the row uncached and refuse if team or date changed in between.
+ */
+export async function withLockedAssignment<T>(
+  groupId: number,
+  attendanceId: number,
+  work: (initial: AssignmentScope) => Promise<T | LeaderWriteFailure>,
+): Promise<T | LeaderWriteFailure> {
+  const initial = await readAssignmentScope(groupId, attendanceId);
+  if (!initial) return { ok: false, kind: 'not-found', error: WRITE_NOT_FOUND };
+  return withWriteLock(rosterLockKey(initial.groupId, initial.date), () => work(initial));
+}
+
+/**
+ * Re-reads an assignment uncached under the roster lock and refuses if it disappeared or changed team or date.
+ */
+export async function rereadLockedAssignment(
+  groupId: number,
+  attendanceId: number,
+  initial: AssignmentScope,
+): Promise<{ ok: true; entry: LoadedAssignment } | { ok: false; failure: LeaderWriteFailure }> {
+  const entry = await loadAssignment(groupId, attendanceId);
+  if (!entry) return { ok: false, failure: { ok: false, kind: 'stale', error: WRITE_STALE_STATE, status: null } };
+  if (entry.groupId !== initial.groupId || entry.date !== initial.date) {
+    return { ok: false, failure: { ok: false, kind: 'stale', error: WRITE_STALE_STATE, status: entry.status } };
+  }
+  return { ok: true, entry };
 }
 
 /**

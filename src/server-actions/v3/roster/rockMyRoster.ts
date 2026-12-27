@@ -1,5 +1,7 @@
 import 'server-only';
 
+import { callerWantsFreshReads } from '@/auth0-hooks/server/callerSession';
+
 import { isMasterTemplateName } from '@/lib/runsheetTemplate';
 import { ROCK_CAMPUS_CODES } from '@/lib/rosterAccess';
 import { canViewRunsheetChannel, type ChannelAccessSession } from '@/lib/runsheetChannelAccess';
@@ -206,11 +208,12 @@ export function clearRefusedLookupsForTests(): void {
  * refuse; any other failure is tried again next time.
  */
 async function readOptional<T>(path: string, label: string, read: () => Promise<T>, fallback: T): Promise<T> {
-  if ((refusedUntil.get(path) ?? 0) > Date.now()) return fallback;
+  const fresh = callerWantsFreshReads();
+  if (!fresh && (refusedUntil.get(path) ?? 0) > Date.now()) return fallback;
   try {
     return await read();
   } catch (error) {
-    if (error instanceof Error && /^Rock API error: 401\b/.test(error.message)) {
+    if (!fresh && error instanceof Error && /^Rock API error: 401\b/.test(error.message)) {
       refusedUntil.set(path, Date.now() + REFUSED_LOOKUP_TTL_MS);
     }
     console.warn(`[v3-roster] optional lookup unavailable: ${label}`, error instanceof Error ? error.message.slice(0, 80) : error);
@@ -221,6 +224,8 @@ async function readOptional<T>(path: string, label: string, read: () => Promise<
 /** An assignment before the runsheet link is resolved, plus what linking needs. */
 export interface HydratedAssignment {
   assignment: MyAssignment;
+  /** The Rock group (team) of the occurrence, the one a roster write lock is taken for. */
+  groupId: number | null;
   scheduleId: number | null;
   /** `HH:MM:SS` start for the roster key. */
   startSignature: string | null;
@@ -311,6 +316,7 @@ export async function hydrateAssignments(
     const parentId = location?.ParentLocationId != null ? Number(location.ParentLocationId) : null;
 
     out.push({
+      groupId: occurrence?.GroupId != null ? Number(occurrence.GroupId) : null,
       scheduleId,
       startSignature,
       assignment: {
