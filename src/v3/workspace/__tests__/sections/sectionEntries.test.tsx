@@ -573,6 +573,11 @@ describe('Convert to section and Section timing (M2)', () => {
     fireEvent.change(inSheet().getByLabelText('Ends at', { selector: 'input' }), { target: { value: '10:30' } });
     await pressSheet('Save');
     expect(sentChange(w).fields).toEqual([expect.objectContaining({ field: 'SECTION', value: 'end:90' })]);
+    // The heading's editor reads the same clock.
+    expand('Fast Songs');
+    fireEvent.click(within(rowOf('Fast Songs')).getByRole('button', { name: 'Edit' }));
+    await settle();
+    expect(within(editor()!).getByRole('button', { name: /^Ends 10:30 AM/ })).toBeInTheDocument();
   });
 });
 

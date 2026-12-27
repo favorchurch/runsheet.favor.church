@@ -15,6 +15,7 @@ import {
 } from '@/lib/v3/plan/types';
 import { HistoryContext } from '@/v3/bulk/history/historyContext';
 import type { TableHistory } from '@/v3/bulk/history/tableHistory';
+import { SectionEditorContext } from '@/v3/sections/sheet/editorContext';
 import { headingTimes } from '@/v3/sections/timeline/heading';
 import { detailColumnKey, shownValue } from '@/v3/sync/overlay';
 import { FieldStatus } from '@/v3/sync/SyncChip';
@@ -166,6 +167,7 @@ function DraftedEditor({ activity, plan, services, onSongPicked, onClose, pose, 
     [activity.id, isSection],
   );
   const holds = (key: string) => !isSection || held.has(key) || draft.changed(key);
+  const heading = useContext(SectionEditorContext);
   const people = activity.people.filter((cell) => holds(cell.key));
   const notes = activity.teamNotes.filter((note) => holds(note.key));
   const detailLabel = plan.columns.find((c) => c.key === detailKey)?.name ?? 'Detail';
@@ -196,7 +198,7 @@ function DraftedEditor({ activity, plan, services, onSongPicked, onClose, pose, 
 
           {isSection ? (
             <div className="v3-field" data-ed-field={SECTION_FIELD_KEY}>
-              <SectionTimingField rows={rows} id={activity.id} serviceStart={plan.serviceStartMinutes + (draft.clockShift ?? 0)} status={status(SECTION_FIELD_KEY)} onOpen={draft.timing} />
+              <SectionTimingField rows={rows} id={activity.id} serviceStart={plan.serviceStartMinutes + heading.clockShift} status={status(SECTION_FIELD_KEY)} onOpen={heading.openTiming} />
               {conflict(SECTION_FIELD_KEY, 'Section time')}
             </div>
           ) : (

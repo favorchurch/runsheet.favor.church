@@ -40,6 +40,7 @@ import { phaseWord, servicePhase, type ServiceWindow } from '@/v3/live-edit/life
 import { ServicePicker } from '@/v3/live-edit/ServicePicker';
 import { campusTimeLine, earlierSummary, elapsedCount } from '@/v3/live-edit/timeline';
 import type { LiveService } from '@/v3/live-edit/useLiveService';
+import { SectionEditorContext } from '@/v3/sections/sheet/editorContext';
 import { removalMoves, rowsUnder } from '@/v3/sections/sheet/model';
 import { useSectionChanges, type SectionSheetAsk } from '@/v3/sections/sheet/useSectionChanges';
 import { foldedHeadingIndex, headingTimes } from '@/v3/sections/timeline/heading';
@@ -1542,12 +1543,15 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const editing = draftEditor?.activity;
   /** Section headings are offered only where the runsheet can hold them, to someone who may edit now. */
   const sectionsOn = canEdit && Boolean(plan.sectionsEnabled);
-  const editorDraft = draftEditor && sectionsOn ? { ...draftEditor.draft, clockShift: shift, timing: () => openSheet(draft.resolve(draftEditor.activity.id), 'timing') } : (draftEditor?.draft ?? null);
   const sectionSheet = sectionsOn ? sections.sheet(draftEditor && { rows: draftEditor.draft.rows, set: draft.set }) : null;
   /** The open editor, over the draft. */
   const editorNode = (activity: PlanActivity, close: () => void): ReactNode => (
     <HistoryContext.Provider value={history}>
-      <EditorDraftContext.Provider value={editorDraft}>{renderEditor?.(activity, close)}</EditorDraftContext.Provider>
+      <EditorDraftContext.Provider value={draftEditor?.draft ?? null}>
+        <SectionEditorContext.Provider value={{ clockShift: shift, openTiming: sectionsOn ? () => openSheet(draft.resolve(activity.id), 'timing') : undefined }}>
+          {renderEditor?.(activity, close)}
+        </SectionEditorContext.Provider>
+      </EditorDraftContext.Provider>
     </HistoryContext.Provider>
   );
   // Issue 342 F3: the open editor is one history entry, so the phone's Back closes it over the view
