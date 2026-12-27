@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { NoOverlayEntry } from '@/v3/ui/overlayHistory';
-import { askToLeave, discardAndLeave, getPending, keepEditing, nothingLeft, register, saveAndLeave, screenChanged, subscribe, type LeaveScreen } from './guard';
+import { askScreen, askToLeave, discardAndLeave, getPending, keepEditing, nothingLeft, register, saveAndLeave, screenChanged, subscribe, type LeaveScreen } from './guard';
 
 /** The open question, for the screen's dialog. */
 export interface LeaveQuestion {
@@ -28,6 +28,8 @@ export interface LeaveGuardOptions {
 export interface LeaveGuard {
   /** Put the screen's own ways out through this: it runs `action` at once when nothing is unsaved. */
   ask: (action: () => void) => void;
+  /** Asks about this screen only: for a way out that closes it and nothing under it. */
+  askOwn: (action: () => void) => void;
   /** Render this: the dialog while a question is open. */
   dialog: ReactNode;
 }
@@ -68,5 +70,5 @@ export function useLeaveGuard(options: LeaveGuardOptions): LeaveGuard {
     dialog = createPortal(<NoOverlayEntry.Provider value>{options.dialog(question)}</NoOverlayEntry.Provider>, document.querySelector('.v3') ?? document.body);
   }
 
-  return { ask: askToLeave, dialog };
+  return { ask: askToLeave, askOwn: (action) => askScreen(screen, action), dialog };
 }

@@ -58,16 +58,21 @@ export function parseClockInput(text: string): number | null {
   return hours < 24 && minutes < 60 ? hours * 60 + minutes : null;
 }
 
+/** A clock time before the start is the next day's when it is at most this far on. */
+const NEXT_DAY_REACH = 6 * 60;
+
 /**
- * The end a person typed as minutes after the runsheet's start. A clock time before the start is the
- * next day's only while the runsheet itself runs past midnight (`reach`: its last minute, after the
- * start), so a morning service still refuses an end before its start.
+ * The end a person typed as minutes after the runsheet's start. A clock time before the start is the next
+ * day's when that is a few hours on, or when the runsheet already runs past midnight (`reach`: its last
+ * minute, after the start), so a morning service still refuses an end before its start.
  */
 export function endAfterStart(text: string, serviceStart: number, reach: number): number | null {
   const clock = parseClockInput(text);
   if (clock === null) return null;
-  const minutes = clock - serviceStart;
-  return minutes < 0 && serviceStart + reach > DAY ? minutes + DAY : minutes;
+  // A Global runsheet's start on the viewer's clock can fall on the day before.
+  const start = ((serviceStart % DAY) + DAY) % DAY;
+  const minutes = clock - start;
+  return minutes < 0 && (minutes + DAY <= NEXT_DAY_REACH || start + reach > DAY) ? minutes + DAY : minutes;
 }
 
 /** The last minute any row or set time of the runsheet reaches, after its start. */
@@ -115,6 +120,19 @@ function withStored(row: Row): Row {
   return { ...row, fields };
 }
 
+/**
+ * The end the sheet opens with, in minutes after the start: the row's own planned end. A heading with a set
+ * end keeps it; with none, its rows' end.
+ */
+function openedEnd(rows: readonly Row[], index: number, mode: SheetMode): number {
+  const times = walkRows(rows, 0).rows;
+  const current = rows[index].section;
+  if (mode === 'convert') return times[index].plannedEndMinutes;
+  if (current?.kind === 'end') return current.minutes;
+  if (current?.kind === 'length') return times[index].plannedStartMinutes + current.minutes;
+  return times[index + rowsUnder(rows, index).length].plannedEndMinutes;
+}
+
 /** What the sheet opens with. `start` is a fixture's choice, laid over it. */
 export function openForm(rows: readonly Row[], id: number, mode: SheetMode, serviceStart: number, start: SheetStart = {}): SheetForm {
   const index = rows.findIndex((row) => row.id === id);
@@ -130,8 +148,7 @@ export function openForm(rows: readonly Row[], id: number, mode: SheetMode, serv
   };
   const current = row.section;
   const kind: TimingKind = current ? current.kind : row.durationMinutes > 0 ? 'end' : 'none';
-  // The end the row had: its own planned end. A heading with a set end keeps it; with none, its rows' end.
-  const was = mode === 'convert' ? times[index].plannedEndMinutes : current?.kind === 'end' ? current.minutes : current?.kind === 'length' ? here + current.minutes : times[index + under.length].plannedEndMinutes;
+  const was = openedEnd(rows, index, mode);
   const length = current?.kind === 'length' ? current.minutes : Math.max(1, Math.round(was - here));
   // The first row after the songs, when other rows follow them with no heading between.
   const breaks = bare.length < under.length;
@@ -214,7 +231,9 @@ export function evaluate(rows: readonly Row[], id: number, mode: SheetMode, serv
   const minutesOf = (one: Row) => parsed.get(one.id) ?? 0;
   const total = under.reduce((sum, one) => sum + minutesOf(one), 0);
 
-  const end = endAfterStart(form.at, serviceStart, reachOf(rows));
+  // A time input holds whole minutes: left as it opened, it is the end the rows had, to the second.
+  const opened = openedEnd(rows, index, mode);
+  const end = form.at === clockInput(opened, serviceStart) ? opened : endAfterStart(form.at, serviceStart, reachOf(rows));
   const length = parseDurationText(form.length);
   const badEnd = form.kind === 'end' && (end === null || end <= from);
   const badLength = form.kind === 'length' && (length === null || length <= 0);

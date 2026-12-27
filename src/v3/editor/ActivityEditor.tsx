@@ -196,7 +196,7 @@ function DraftedEditor({ activity, plan, services, onSongPicked, onClose, pose, 
 
           {isSection ? (
             <div className="v3-field" data-ed-field={SECTION_FIELD_KEY}>
-              <SectionTimingField rows={rows} id={activity.id} serviceStart={plan.serviceStartMinutes} status={status(SECTION_FIELD_KEY)} onOpen={draft.timing} />
+              <SectionTimingField rows={rows} id={activity.id} serviceStart={plan.serviceStartMinutes + (draft.clockShift ?? 0)} status={status(SECTION_FIELD_KEY)} onOpen={draft.timing} />
               {conflict(SECTION_FIELD_KEY, 'Section time')}
             </div>
           ) : (

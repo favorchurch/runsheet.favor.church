@@ -27,6 +27,8 @@ export interface Pending {
   action: () => void;
   /** The answer being carried out. */
   running: 'save' | 'discard' | null;
+  /** The way out closes this screen only: what lies under it is not asked about. */
+  own?: boolean;
 }
 
 const screens: LeaveScreen[] = [];
@@ -92,7 +94,25 @@ export function askToLeave(action: () => void): void {
     return;
   }
   // Asked again while the question is open: the latest destination wins.
-  setPending(pending?.screen === screen ? { ...pending, action } : { id: (seq += 1), screen, action, running: null });
+  setPending(pending?.screen === screen ? { ...pending, action, own: false } : { id: (seq += 1), screen, action, running: null });
+}
+
+/**
+ * As askToLeave, about one screen: for a way out that closes that screen and nothing else (a sheet over an
+ * editor with its own unsaved changes, which stay where they are).
+ */
+export function askScreen(screen: LeaveScreen, action: () => void): void {
+  if (screen.released || !screen.dirty()) {
+    action();
+    return;
+  }
+  setPending(pending?.screen === screen ? { ...pending, action, own: true } : { id: (seq += 1), screen, action, running: null, own: true });
+}
+
+/** What the person asked for, once the screen that was asked about is settled. */
+function goOn({ action, own }: Pending): void {
+  if (own) action();
+  else askToLeave(action);
 }
 
 /**
@@ -132,9 +152,9 @@ function stay() {
  */
 export function nothingLeft(screen: LeaveScreen): void {
   if (pending?.screen !== screen || pending.running || screen.dirty()) return;
-  const { action } = pending;
+  const asked = pending;
   setPending(null);
-  askToLeave(action);
+  goOn(asked);
 }
 
 export function keepEditing(): void {
@@ -153,11 +173,11 @@ async function answer(id: number, running: 'save' | 'discard', settle: (screen: 
     stay();
     return;
   }
-  const { action } = pending;
+  const latest = pending;
   setPending(null);
   releaseScroll?.();
   asked.screen.released = true;
-  askToLeave(action);
+  goOn(latest);
 }
 
 export function saveAndLeave(id: number): Promise<void> {

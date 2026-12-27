@@ -5,8 +5,7 @@
  * set time the row has, says the total and what moves before anything is stored, and has its own Cancel
  * by its close button and its own Save. Save stores that one change at once (`save`); a failed or
  * unanswered Save keeps the sheet and what was typed, and Try again sends the same request key, so
- * nothing is stored twice. It has no stylesheet of its own: workspace.css brings sections.css, and the pages
- * that draw the workspace bring actions.css (the checkbox).
+ * nothing is stored twice. Its rules are in sections.css, which workspace.css brings.
  */
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { PlanActivity } from '@/lib/v3/plan/types';
@@ -53,8 +52,11 @@ const OPTIONS: Array<{ value: TimingKind; label: string }> = [
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-export function SectionSheet({ rows, id, mode, serviceStart, start, offline: disconnected = false, drafting = false, fixedMinutes = false, save, onClose }: SectionSheetProps) {
+export function SectionSheet({ rows: liveRows, id, mode, serviceStart, start, offline: disconnected = false, drafting = false, fixedMinutes = false, save, onClose }: SectionSheetProps) {
   const offline = disconnected && !drafting;
+  // The sheet works over the rows as it opened on them: a change is sent against what the person saw, so one
+  // someone else makes meanwhile is answered as a conflict and never written over.
+  const [rows] = useState(() => liveRows);
   const [initial] = useState(() => openForm(rows, id, mode, serviceStart, start));
   const [form, setForm] = useState<SheetForm>(initial);
   const [phase, setPhase] = useState<'idle' | 'saving' | 'failed'>('idle');
@@ -63,6 +65,8 @@ export function SectionSheet({ rows, id, mode, serviceStart, start, offline: dis
   const attempt = useRef<{ key: string; change: SectionChange } | null>(null);
   const selectedRef = useRef<HTMLButtonElement>(null);
   const listId = useId();
+  // The checkbox's look, where the page has not brought it already (the offline shell).
+  useEffect(() => void import('./styles').catch(() => undefined), []);
 
   const result = useMemo(() => evaluate(rows, id, mode, serviceStart, form), [rows, id, mode, serviceStart, form]);
   const { row, under, breakAt, closed } = result;
@@ -99,8 +103,12 @@ export function SectionSheet({ rows, id, mode, serviceStart, start, offline: dis
       <LeaveDialog open count={1} activity={row.titleText} saving={question.saving || saving} onKeep={question.keepEditing} onDiscard={question.discard} onSave={question.save} />
     ),
   });
-  /** X, Escape, the scrim and Back: asks first when something was changed here. The draft is not asked about. */
-  const close = () => (dirty ? guard.ask(onClose) : onClose());
+  /**
+   * X, Escape, the scrim and Back: asks first when something was changed here. The draft is not asked about.
+   * The question waits for a Back to end: an editor's entry under this sheet would have the guard take that
+   * same step as the answer.
+   */
+  const close = () => (dirty ? void window.setTimeout(() => guard.askOwn(onClose), 0) : onClose());
 
   // Cmd or Ctrl+S is this sheet's while it is open: an editor under it must not save its draft instead.
   const pressRef = useRef(press);
@@ -152,7 +160,7 @@ export function SectionSheet({ rows, id, mode, serviceStart, start, offline: dis
         <fieldset className="v3-sec-body" disabled={saving || unanswered} data-sheet-body>
           <p className="v3-sec-name">
             {row.titleText || 'Untitled'}
-            <span>{formatClock(row.plannedStartMinutes)}</span>
+            <span>{result.startClock}</span>
           </p>
           <div className="v3-sec-time">
             <SegmentedSwitch<TimingKind> label="Section time" value={form.kind} onChange={(kind) => set({ kind })} options={OPTIONS} selectedRef={selectedRef} />

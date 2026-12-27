@@ -19,7 +19,9 @@ import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type
 import { SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
 import { isRichTextEmpty } from '@/lib/richText';
 import { formatShift } from '@/lib/v3/plan/duration';
+import { fieldValuesEqual } from '@/lib/v3/plan/fields';
 import { SECTION_FIELD_KEY, sectionToStored, walkRows } from '@/lib/v3/plan/sections';
+import type { SectionChange } from '@/lib/v3/sections/change/types';
 import {
   DURATION_FIELD_KEY,
   SONG_FIELD_KEY,
@@ -38,7 +40,7 @@ import { phaseWord, servicePhase, type ServiceWindow } from '@/v3/live-edit/life
 import { ServicePicker } from '@/v3/live-edit/ServicePicker';
 import { campusTimeLine, earlierSummary, elapsedCount } from '@/v3/live-edit/timeline';
 import type { LiveService } from '@/v3/live-edit/useLiveService';
-import { removalMoves } from '@/v3/sections/sheet/model';
+import { removalMoves, rowsUnder } from '@/v3/sections/sheet/model';
 import { useSectionChanges, type SectionSheetAsk } from '@/v3/sections/sheet/useSectionChanges';
 import { foldedHeadingIndex, headingTimes } from '@/v3/sections/timeline/heading';
 import { cellValue, cellWriter, fieldName, readsAsOneOf, recordCellChange, sameFor, type CellSync, type RefusedStep } from '@/v3/sync/fieldCells';
@@ -665,6 +667,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     rows,
     actions,
     offline,
+    shift: props.globalTime?.shiftMinutes ?? 0,
     history,
     busyRef,
     setBusy,
@@ -674,7 +677,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       apply(update);
       draft.stored(update);
     },
-    draftStep: () => (inTableDraft.current ? draft.section : null),
+    // In the Table a step changes its draft, and only where the cells still hold what the step left.
+    draftStep: () => (inTableDraft.current ? draftSectionStep : null),
     said: (message, undo) => setToast({ message, undo }),
     fail: (message) => fail(message),
     titleOf: (id) => titleOf(id) ?? 'this row',
@@ -1184,6 +1188,17 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       setEditingId(id);
     });
 
+  /**
+   * Convert to section, or Section timing: the sheet, which stores at once. A draft that holds a time it could
+   * write is saved or discarded first, so the two never cross.
+   */
+  const openSheet = (id: number, mode: 'convert' | 'timing') => {
+    const open = () => (mode === 'convert' ? sections.convert(id) : sections.timing(id));
+    const written = new Set([id, ...rowsUnder(rows, rows.findIndex((row) => row.id === id)).map((row) => row.id)]);
+    if (draft.writes(written)) draft.ask(open);
+    else open();
+  };
+
   /** Convert to activity opens the editor on the change, unsaved: until its Save the row stays a section. */
   const toActivity = (id: number) => {
     const open = () => {
@@ -1375,6 +1390,15 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       return sameFor(plan, key)(storedValue(row, key, detailColumnKey(plan.columns)), expected) || 'changed';
     },
   };
+  const draftSectionStep = ({ fields, insert, remove }: SectionChange): StepResult => {
+    for (const { itemId, field, baseValue } of fields) {
+      const row = rowNow(itemId);
+      if (!row) return 'gone';
+      if (!fieldValuesEqual(field === SECTION_FIELD_KEY ? 'section' : 'duration', storedValue(row, field, detailColumnKey(plan.columns)), baseValue)) return 'changed';
+    }
+    if (remove && !rowNow(remove.itemId)) return 'gone';
+    return draft.section({ fields, insert, remove }) || 'changed';
+  };
   const draftOps: Pick<BulkRowOperations, 'insertRow' | 'moveRow' | 'deleteRow' | 'restoreRow' | 'hasRow' | 'neighbour' | 'untouched'> = {
     insertRow: async ({ afterItemId }) => tableDraft?.add(afterItemId) ?? null,
     moveRow: async ({ itemId, direction }) => {
@@ -1518,7 +1542,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const editing = draftEditor?.activity;
   /** Section headings are offered only where the runsheet can hold them, to someone who may edit now. */
   const sectionsOn = canEdit && Boolean(plan.sectionsEnabled);
-  const editorDraft = draftEditor && sectionsOn ? { ...draftEditor.draft, timing: () => sections.timing(draft.resolve(draftEditor.activity.id)) } : (draftEditor?.draft ?? null);
+  const editorDraft = draftEditor && sectionsOn ? { ...draftEditor.draft, clockShift: shift, timing: () => openSheet(draft.resolve(draftEditor.activity.id), 'timing') } : (draftEditor?.draft ?? null);
   const sectionSheet = sectionsOn ? sections.sheet(draftEditor && { rows: draftEditor.draft.rows, set: draft.set }) : null;
   /** The open editor, over the draft. */
   const editorNode = (activity: PlanActivity, close: () => void): ReactNode => (
@@ -2120,13 +2144,13 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
                         },
                         ...(activity.section
                           ? {
-                              onTiming: () => sections.timing(activity.id),
+                              onTiming: () => openSheet(activity.id, 'timing'),
                               onToActivity: () => {
                                 unfold();
                                 toActivity(activity.id);
                               },
                             }
-                          : { onConvert: () => sections.convert(activity.id) }),
+                          : { onConvert: () => openSheet(activity.id, 'convert') }),
                       }
                     : undefined,
                   isFirst: index === 0,

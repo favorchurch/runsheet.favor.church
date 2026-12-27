@@ -13,7 +13,7 @@ import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
 import { editor, expand, flow, press, rowMenu, rowOf, stored, titles, type } from '../../__fixtures__/cardsDraft';
 import type { DraftHost } from '../../cardsDraft/useCardsDraft';
 import { ACT, fixtureActions } from '../../fixtures/data';
-import { ServiceWorkspace, type ServiceWorkspaceProps } from '../../ServiceWorkspace';
+import { ServiceWorkspace, type ServiceWorkspaceProps, type WorkspaceLayout } from '../../ServiceWorkspace';
 import type { WorkspaceActions } from '../../types';
 
 /* Runsheet 255: the section entries of Cards, what they send and when, and their Undo. Made-up rows. */
@@ -25,17 +25,17 @@ const HISTORY = { recorded: false, reason: 'unchanged' } as const;
 const SERVICES = { searchPeople: async () => [], searchSongs: async () => [] };
 type Send = SectionChange & { requestKey: string };
 
-/** What Rock answers a change with: its values stored, a new heading as 900, and an inverse of its own words. */
-function answer(input: Send): ApplySectionChangeResult {
+/** What Rock answers a change with: its values stored, a new heading with its id, and how to take it back. */
+function answer(input: Send, made = 900): ApplySectionChangeResult {
   const inverse: SectionChange = {
     fields: input.fields.map(({ itemId, field, baseValue, value }) => ({ itemId, field, baseValue: value, value: baseValue ?? '' })),
-    ...(input.insert ? { remove: { itemId: 900 } } : {}),
+    ...(input.insert ? { remove: { itemId: made } } : {}),
     ...(input.remove ? { insert: { beforeItemId: ACT.mc1, title: 'After Fast Songs', section: { kind: 'none' } } } : {}),
   };
   return {
     status: 'saved',
     saved: input.fields.map(({ itemId, field, value }) => ({ itemId, field, value })),
-    insertedItemId: input.insert ? 900 : null,
+    insertedItemId: input.insert ? made : null,
     inverse,
     history: HISTORY,
   };
@@ -44,7 +44,9 @@ function answer(input: Send): ApplySectionChangeResult {
 function world(scene: SectionScene = 'sections', { sectionsEnabled = true }: { sectionsEnabled?: boolean } = {}) {
   const read = JSON.parse(JSON.stringify(sectionPlan(scene, { canEdit: true, startMinutes: 8 * 60 }))) as ServicePlan;
   const plan: ServicePlan = sectionsEnabled ? read : { ...read, sectionsEnabled: undefined };
-  const applySection = jest.fn(async (input: Send): Promise<ApplySectionChangeResult> => answer(input));
+  // Every heading made is a new row with an id of its own.
+  let nextId = 900;
+  const applySection = jest.fn(async (input: Send): Promise<ApplySectionChangeResult> => answer(input, input.insert ? nextId++ : 0));
   const actions: WorkspaceActions = { ...fixtureActions(plan), applySectionChange: applySection };
   const writes = [
     jest.spyOn(actions, 'addActivity'),
@@ -72,8 +74,11 @@ type World = ReturnType<typeof world>;
 
 function Screen({ world: w, ...props }: Partial<ServiceWorkspaceProps> & { world: World }) {
   const [save] = useState(() => w.fieldSave);
+  const [layout, setLayout] = useState<WorkspaceLayout>('timeline');
   const editing = useActivityEditing({ plan: w.plan, save, songs: {}, offline: props.offline ?? false, services: SERVICES });
-  return <ServiceWorkspace plan={w.plan} title="Sunday Service" sub="Sun 13 Dec · Manila" campus="Manila" actions={w.actions} offline={false} {...editing} draft={w.host} {...props} />;
+  return (
+    <ServiceWorkspace plan={w.plan} title="Sunday Service" sub="Sun 13 Dec · Manila" campus="Manila" actions={w.actions} offline={false} {...editing} draft={w.host} layout={layout} onLayoutChange={setLayout} {...props} />
+  );
 }
 
 const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
@@ -103,8 +108,9 @@ const openMenu = async (title: string, item: string) => {
   rowMenu(title, item);
   await settle();
 };
+const barButton = (name: 'Undo' | 'Redo') => document.querySelector<HTMLButtonElement>(`.v3-wsbar-tools button[aria-label="${name}"], .v3-bk-grid button[aria-label="${name}"]`)!;
 const toolbar = async (name: 'Undo' | 'Redo') => {
-  await act(async () => void fireEvent.click(screen.getByRole('button', { name })));
+  await act(async () => void fireEvent.click(barButton(name)));
   await settle();
 };
 const toastUndo = async () => {
@@ -146,6 +152,31 @@ describe('the entries', () => {
     const heading = menuItems('Slow Songs');
     expect(heading).toEqual(expect.arrayContaining(['Add section above', 'Section timing', 'Convert to activity']));
     expect(heading).not.toContain('Convert to section');
+  });
+});
+
+describe('Add row > Activity', () => {
+  it('still adds an activity', async () => {
+    await show(world());
+    addRow('Activity');
+    await settle();
+    expect(within(editor()!).getByRole('heading', { level: 2 })).toHaveTextContent('New activity');
+    expect(labels()).toContain('Duration');
+    expect(isHeadingRow('New activity')).toBe(false);
+  });
+});
+
+describe('a stored heading in the editor', () => {
+  it('shows the fields it holds, also once emptied, and no others', async () => {
+    await show(world());
+    expand('Fast Songs');
+    fireEvent.click(within(rowOf('Fast Songs')).getByRole('button', { name: 'Edit' }));
+    await settle();
+    const shown = labels();
+    expect(shown).toEqual(expect.arrayContaining(['Title', 'Timing', 'Team notes']));
+    expect(shown).not.toContain('Duration');
+    expect(shown).not.toContain('Songs');
+    expect(within(editor()!).getByRole('button', { name: /^Ends 9:15 AM/ })).toBeInTheDocument();
   });
 });
 
@@ -192,12 +223,14 @@ describe('a new section (M1)', () => {
     const minutes = [...sheet()!.querySelectorAll('.v3-sec-rows input')];
     expect(minutes.length).toBeGreaterThan(0);
     for (const box of minutes) expect(box).toBeDisabled();
+    const length = Number(inSheet().getByRole<HTMLInputElement>('textbox', { name: 'Length' }).value);
+    fireEvent.click(inSheet().getByRole('button', { name: 'Increase length' }));
     await pressSheet('Done');
     expect(sheet()).toBeNull();
     expect(w.requests()).toBe(0);
     await saveEditor();
     expect(w.applySection).not.toHaveBeenCalled();
-    expect(w.send.mock.calls[0][0].groups[0].insert?.section).toEqual({ kind: 'length', minutes: expect.any(Number) });
+    expect(w.send.mock.calls[0][0].groups[0].insert?.section).toEqual({ kind: 'length', minutes: length + 1 });
     expect(w.send.mock.calls[0][0].fields).toEqual([]);
   });
 });
@@ -246,7 +279,21 @@ describe('Undo of a new section', () => {
 describe('Convert to section and Section timing (M2)', () => {
   it('send nothing until the sheet\'s Save, which stores one change with its Undo and Redo', async () => {
     const w = world('before');
+    // An inverse the screen could not have worked out: the stored form of a duration, and one more cell.
+    const given: SectionChange = {
+      fields: [
+        { itemId: ACT.fastSongs, field: 'SECTION', baseValue: 'end:75', value: '' },
+        { itemId: ACT.fastSongs, field: 'DURATION', baseValue: '0', value: '15' },
+        { itemId: SECTION_ROW.angelsMedley, field: 'DURATION', baseValue: '8', value: '0' },
+        { itemId: SECTION_ROW.theJoy, field: 'DURATION', baseValue: '7', value: '0' },
+        { itemId: ACT.mc1, field: 'DURATION', baseValue: '3', value: '3' },
+      ],
+      remove: { itemId: 900 },
+    };
+    w.applySection.mockImplementationOnce(async (input: Send) => ({ ...(answer(input) as Extract<ApplySectionChangeResult, { status: 'saved' }>), inverse: given }));
     await show(w);
+    const rows = () => [...flow().querySelectorAll(':scope > li.v3-ws-item')].map((li) => [li.querySelector('.v3-act-title')!.textContent, li.querySelector('.v3-act-time')?.textContent]);
+    const before = rows();
     await openMenu('Fast Songs', 'Convert to section');
     expect(w.requests()).toBe(0);
     await pressSheet('Convert to section');
@@ -262,12 +309,10 @@ describe('Convert to section and Section timing (M2)', () => {
 
     await toastUndo();
     // The inverse goes back as it was given, under a new key.
-    const inverse = (answer(first) as Extract<ApplySectionChangeResult, { status: 'saved' }>).inverse!;
     const second = sentChange(w);
-    expect({ ...second, requestKey: undefined }).toEqual({ ...inverse, requestKey: undefined });
+    expect(second).toEqual({ ...given, requestKey: expect.any(String) });
     expect(second.requestKey).not.toBe(first.requestKey);
-    expect(isHeadingRow('Fast Songs')).toBe(false);
-    expect(titles()).not.toContain('After Fast Songs');
+    expect(rows()).toEqual(before);
 
     await toolbar('Redo');
     expect(w.applySection).toHaveBeenCalledTimes(3);
@@ -367,18 +412,206 @@ describe('Convert to section and Section timing (M2)', () => {
     expect(w.requests()).toBe(0);
   });
 
+  const editRow = async (title: string) => {
+    expand(title);
+    fireEvent.click(within(rowOf(title)).getByRole('button', { name: 'Edit' }));
+    await settle();
+  };
+  const editorTitle = () => within(editor()!).getByRole('textbox', { name: 'Title' });
+
   it('never loses an open draft', async () => {
     const w = world();
     await show(w);
-    expand('MC1');
-    fireEvent.click(within(rowOf('MC1')).getByRole('button', { name: 'Edit' }));
-    await settle();
+    await editRow('MC1');
     type('Title', 'MC1 and welcome');
     await openMenu('Slow Songs', 'Section timing');
     fireEvent.click(inSheet().getByRole('button', { name: 'No set time' }));
     await pressSheet('Save');
-    expect(within(editor()!).getByRole('textbox', { name: 'Title' })).toHaveValue('MC1 and welcome');
+    expect(sheet()).toBeNull();
+    expect(w.applySection).toHaveBeenCalledTimes(1);
+    expect(editorTitle()).toHaveValue('MC1 and welcome');
     expect(w.send).not.toHaveBeenCalled();
+  });
+
+  it('saves the timing from a heading\'s own editor and keeps what was typed there', async () => {
+    const w = world();
+    await show(w);
+    await editRow('Slow Songs');
+    type('Title', 'Slow set');
+    fireEvent.click(within(editor()!).getByRole('button', { name: /^20 min/ }));
+    await settle();
+    fireEvent.click(inSheet().getByRole('button', { name: 'No set time' }));
+    await pressSheet('Save');
+    expect(w.applySection).toHaveBeenCalledTimes(1);
+    expect(editorTitle()).toHaveValue('Slow set');
+    expect(within(editor()!).getByRole('button', { name: 'No set time' })).toBeInTheDocument();
+    await saveEditor();
+    const input = w.send.mock.calls[0][0];
+    expect(input.fields.map((f) => f.field)).toEqual(['ACTIVITYTITLE']);
+    expect(input.groups).toEqual([]);
+  });
+
+  it('discards the sheet alone: the draft under it is not asked about', async () => {
+    const w = world();
+    await show(w);
+    await editRow('MC1');
+    type('Title', 'MC1 and welcome');
+    await openMenu('Slow Songs', 'Section timing');
+    fireEvent.click(inSheet().getByRole('button', { name: 'No set time' }));
+    fireEvent.click(inSheet().getByRole('button', { name: 'Close' }));
+    await settle();
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Discard' })));
+    await settle();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(editorTitle()).toHaveValue('MC1 and welcome');
+    expect(w.requests()).toBe(0);
+  });
+
+  it('takes Ctrl+S for itself: the editor under it saves nothing', async () => {
+    const w = world();
+    await show(w);
+    await editRow('MC1');
+    type('Title', 'MC1 and welcome');
+    await openMenu('Slow Songs', 'Section timing');
+    fireEvent.click(inSheet().getByRole('button', { name: 'No set time' }));
+    await act(async () => void fireEvent.keyDown(document.activeElement!, { key: 's', ctrlKey: true }));
+    await settle();
+    expect(w.applySection).toHaveBeenCalledTimes(1);
+    expect(w.send).not.toHaveBeenCalled();
+    expect(editorTitle()).toHaveValue('MC1 and welcome');
+  });
+
+  it('keeps its question when Back is pressed over an open editor', async () => {
+    const w = world();
+    await show(w);
+    await editRow('MC1');
+    await openMenu('Slow Songs', 'Section timing');
+    fireEvent.click(inSheet().getByRole('button', { name: 'No set time' }));
+    await act(async () => window.history.back());
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 100)));
+    expect(screen.getByRole('button', { name: 'Keep editing' })).toBeInTheDocument();
+    expect(sheet()).not.toBeNull();
+    expect(editor()).not.toBeNull();
+  });
+
+  it('sends what was seen as the base, so a change made meanwhile is a conflict and not written over', async () => {
+    const w = world();
+    const screenOf = (plan: ServicePlan) => <Screen world={{ ...w, plan }} />;
+    const view = render(screenOf(w.plan));
+    await settle();
+    await openMenu('Fast Songs', 'Section timing');
+    // Someone else gives a song a new length and the heading a new end.
+    view.rerender(
+      screenOf({
+        ...w.plan,
+        activities: w.plan.activities.map((a) =>
+          a.id === SECTION_ROW.theJoy ? { ...a, durationMinutes: 12 } : a.id === SECTION_ROW.fastSongs ? { ...a, section: { kind: 'end' as const, minutes: 90 } } : a,
+        ),
+      }),
+    );
+    await settle();
+    fireEvent.change(inSheet().getByLabelText('Ends at', { selector: 'input' }), { target: { value: '09:45' } });
+    w.applySection.mockImplementationOnce(async () => ({ status: 'conflict', itemId: SECTION_ROW.fastSongs, field: 'SECTION', theirs: 'end:90', by: null }) as ApplySectionChangeResult);
+    await pressSheet('Save');
+    expect(sentChange(w).fields).toEqual([{ itemId: SECTION_ROW.fastSongs, field: 'SECTION', baseValue: 'end:75', value: 'end:105' }]);
+    expect(sheet()).toHaveTextContent('Someone else changed this since.');
+    await pressSheet('Try again');
+    expect(sentChange(w, 1)).toEqual(sentChange(w, 0));
+  });
+
+  it('asks to save or discard first where the draft holds a time it could write', async () => {
+    const w = world();
+    await show(w);
+    await editRow('MC1');
+    fireEvent.change(within(editor()!).getByLabelText('Duration', { selector: 'input' }), { target: { value: '7' } });
+    await openMenu('MC1', 'Convert to section');
+    expect(sheet()).toBeNull();
+    expect(screen.getByRole('button', { name: 'Keep editing' })).toBeInTheDocument();
+  });
+
+  it('reads and shows times on a Global viewer\'s clock', async () => {
+    const w = world();
+    await show(w, { globalTime: { code: 'SEL', campusName: 'Seoul', shiftMinutes: 60, dayShift: 0 } });
+    await openMenu('Fast Songs', 'Section timing');
+    // 9:00 to 9:15 in Manila reads an hour later.
+    expect(inSheet().getByLabelText('Ends at', { selector: 'input' })).toHaveValue('10:15');
+    expect(sheet()!.querySelector('.v3-sec-name')).toHaveTextContent('10:00 AM');
+    fireEvent.change(inSheet().getByLabelText('Ends at', { selector: 'input' }), { target: { value: '10:30' } });
+    await pressSheet('Save');
+    expect(sentChange(w).fields).toEqual([expect.objectContaining({ field: 'SECTION', value: 'end:90' })]);
+  });
+});
+
+describe('a step of Undo or Redo that does not go through', () => {
+  const converted = async (w: World) => {
+    await show(w);
+    await openMenu('Fast Songs', 'Convert to section');
+    await pressSheet('Convert to section');
+  };
+
+  it('keeps its request key until it is answered', async () => {
+    const w = world('before');
+    await converted(w);
+    w.applySection.mockImplementationOnce(async () => Promise.reject(new Error('gone')));
+    await toolbar('Undo');
+    await toolbar('Undo');
+    expect(sentChange(w, 2)).toEqual(sentChange(w, 1));
+    expect(isHeadingRow('Fast Songs')).toBe(false);
+  });
+
+  it.each([
+    ['a conflict', { status: 'conflict', itemId: ACT.fastSongs, field: 'SECTION', theirs: 'none', by: null }],
+    ['a refusal', { status: 'failed', reason: 'rejected', error: 'This section has people, notes or a song now.' }],
+    ['a row that is gone', { status: 'failed', reason: 'not-found', error: 'This activity was deleted.' }],
+  ])('leaves the history after %s', async (_what, refused) => {
+    const w = world('before');
+    await converted(w);
+    w.applySection.mockImplementationOnce(async () => refused as ApplySectionChangeResult);
+    await toolbar('Undo');
+    expect(isHeadingRow('Fast Songs')).toBe(true);
+    expect(barButton('Undo')).toBeDisabled();
+  });
+
+  it('follows a heading made again under a new id', async () => {
+    const w = world('before');
+    await converted(w);
+    await openMenu('After Fast Songs', 'Section timing');
+    fireEvent.click(inSheet().getByRole('button', { name: 'Length' }));
+    await pressSheet('Save');
+    await toolbar('Undo');
+    await toolbar('Undo');
+    await toolbar('Redo');
+    await toolbar('Redo');
+    // The second heading made has id 901: the timing goes to it.
+    expect(sentChange(w).fields).toEqual([expect.objectContaining({ itemId: 901, field: 'SECTION' })]);
+  });
+
+  it('does not write over a newer value from the Table', async () => {
+    const w = world('before');
+    const screenOf = (plan: ServicePlan) => <Screen world={{ ...w, plan }} />;
+    const view = render(screenOf(w.plan));
+    await settle();
+    await openMenu('Fast Songs', 'Convert to section');
+    await pressSheet('Convert to section');
+    // Someone else changes a song after the convert.
+    const after = w.plan.activities.map((a) =>
+      a.id === ACT.fastSongs
+        ? { ...a, durationMinutes: 0, section: { kind: 'end' as const, minutes: 75 } }
+        : a.id === SECTION_ROW.angelsMedley
+          ? { ...a, durationMinutes: 6 }
+          : a.id === SECTION_ROW.theJoy
+            ? { ...a, durationMinutes: 7 }
+            : a,
+    );
+    const heading = { ...after.find((a) => a.id === ACT.fastSongs)!, id: 900, title: 'After Fast Songs', titleText: 'After Fast Songs', section: { kind: 'none' as const } };
+    const at = after.findIndex((a) => a.id === ACT.mc1);
+    view.rerender(screenOf({ ...w.plan, loadedAt: new Date(Date.parse(w.plan.loadedAt) + 60_000).toISOString(), activities: [...after.slice(0, at), heading, ...after.slice(at)] }));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+    await settle();
+    await toolbar('Undo');
+    expect(document.querySelector('.v3-dbar-msg')?.textContent ?? '').toBe('');
+    expect(w.requests()).toBe(1);
   });
 });
 

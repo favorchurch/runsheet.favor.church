@@ -6,15 +6,6 @@ import { openScene, SCENES } from './ready';
 const heading = (page: Page, title: string) => page.locator('.v3-ws-list > li.v3-sec', { has: page.getByText(title, { exact: true }) });
 const sheet = (page: Page) => page.getByRole('dialog');
 
-/** Every request that could write, from the moment the page is drawn. */
-function writes(page: Page): string[] {
-  const seen: string[] = [];
-  page.on('request', (request) => {
-    if (request.method() !== 'GET' && request.method() !== 'HEAD') seen.push(`${request.method()} ${request.url()}`);
-  });
-  return seen;
-}
-
 for (const width of [360, 390, 820, 1440]) {
   test.describe(`at ${width}`, () => {
     test.use({ viewport: { width, height: width < 600 ? 844 : width === 820 ? 1180 : 900 } });
@@ -39,19 +30,20 @@ for (const [id, option] of [
 ]) {
   test(`${id} opens with focus on ${option}`, async ({ page }) => {
     await openScene(page, id);
-    await expect(sheet(page).getByRole('button', { name: option })).toBeFocused();
+    // Exact: the Length stepper's buttons hold the word too.
+    await expect(sheet(page).getByRole('button', { name: option, exact: true })).toBeFocused();
   });
 }
 
 test('the sheet opened from More has focus on the selected option', async ({ page }) => {
   await openScene(page, 'S255-heading-menu');
   await page.getByRole('menuitem', { name: 'Section timing' }).click();
-  await expect(sheet(page).getByRole('button', { name: 'Ends at' })).toBeFocused();
+  await expect(sheet(page).getByRole('button', { name: 'Ends at', exact: true })).toBeFocused();
 });
 
-test('convert from More sends nothing, stores on its own press and is taken back from the toast', async ({ page }) => {
+// The fixtures' actions live in the page, so no request shows what was sent: the Jest tests watch that.
+test('convert from More stores on its own press and is taken back from the toast', async ({ page }) => {
   await openScene(page, 'S255-row-menu');
-  const sent = writes(page);
   await page.getByRole('menuitem', { name: 'Convert to section' }).click();
   await expect(sheet(page).getByLabel('Ends at', { exact: true }).and(page.locator('input'))).toHaveValue('09:15');
   await expect(heading(page, 'Fast Songs')).toHaveCount(0);
@@ -62,7 +54,6 @@ test('convert from More sends nothing, stores on its own press and is taken back
   await page.locator('.v3-ws-toast-act').click();
   await expect(heading(page, 'Fast Songs')).toHaveCount(0);
   await expect(heading(page, 'After Fast Songs')).toHaveCount(0);
-  expect(sent).toEqual([]);
 });
 
 test('a row with no songs under it moves nothing until the next heading is unticked (condition 1)', async ({ page }) => {
@@ -81,7 +72,8 @@ test('an end before the start cannot be saved', async ({ page }) => {
 test('a new section from Add row is a draft with Title and Timing, and Cancel leaves nothing', async ({ page }) => {
   await page.goto('/dev/v3/S255-timeline');
   await expect(page.locator('.v3-ws-list > li.v3-ws-item').first()).toBeVisible();
-  const sent = writes(page);
+  // The rows are in the server's HTML: a press before the router is up does nothing.
+  await page.waitForFunction(() => Boolean(window.history.state?.__NA));
   await page.getByRole('button', { name: 'Add row' }).click();
   await page.getByRole('menuitem', { name: 'Section' }).click();
   const editor = page.locator('.v3-ed');
@@ -90,7 +82,6 @@ test('a new section from Add row is a draft with Title and Timing, and Cancel le
   await expect(editor.getByText('Duration')).toHaveCount(0);
   await editor.getByRole('button', { name: 'Cancel' }).click();
   await expect(heading(page, 'New section')).toHaveCount(0);
-  expect(sent).toEqual([]);
 });
 
 test('delete asks about a section and says what stays', async ({ page }) => {

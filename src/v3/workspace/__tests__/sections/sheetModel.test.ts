@@ -106,6 +106,23 @@ describe('an end typed as a clock time', () => {
     expect(endAfterStart('9 past', START, 180)).toBeNull();
   });
 
+  it('just past midnight is the next day\'s for a late service, before any row runs that far', () => {
+    const late = 23 * 60;
+    expect(endAfterStart('00:15', late, 30)).toBe(75);
+    expect(endAfterStart('07:00', START, 180)).toBe(-60);
+    // A Global start on the day before reads the same clock.
+    expect(endAfterStart('17:15', -7 * 60, 60)).toBe(15);
+  });
+
+  it('left as it opened is the end the rows had, to the second', () => {
+    const served = plan('before').activities;
+    const rows = retime(served.map((row) => (row.id === ACT.mc1 ? { ...row, durationMinutes: 197 / 60 } : row)), START);
+    const { form, result } = open(rows, ACT.mc1, 'convert');
+    expect(form.at).toBe('09:18');
+    expect(result.section).toEqual({ kind: 'end', minutes: expect.closeTo(75 + 197 / 60, 6) });
+    expect(result.moves).toBe('');
+  });
+
   it('after midnight is the next day\'s while the service runs past midnight', () => {
     const late = 23 * 60;
     expect(endAfterStart('00:30', late, 120)).toBe(90);

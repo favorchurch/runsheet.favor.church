@@ -28,6 +28,8 @@ export interface SectionChangesOptions {
   rows: readonly PlanActivity[];
   actions?: WorkspaceActions;
   offline: boolean;
+  /** A Global runsheet is read on the viewer's clock: the sheet shows and reads times on it. */
+  shift: number;
   history: TableHistory;
   /** The workspace's one-write-at-a-time guard. */
   busyRef: MutableRefObject<boolean>;
@@ -36,7 +38,7 @@ export interface SectionChangesOptions {
   /** Lays what Rock now holds onto the rows on screen, and onto the plan an open draft stands on. */
   stored: (update: (rows: readonly PlanActivity[]) => PlanActivity[]) => void;
   /** With the Table's draft on screen a step changes the draft and sends nothing. Null when there is none. */
-  draftStep: () => ((change: SectionChange) => boolean) | null;
+  draftStep: () => ((change: SectionChange) => StepResult) | null;
   /** Says a change was stored, with its Undo. */
   said: (message: string, undo: HistoryStep) => void;
   fail: (message: string) => void;
@@ -98,7 +100,7 @@ export function useSectionChanges(options: SectionChangesOptions) {
     const run = async (way: 'undo' | 'redo'): Promise<StepResult> => {
       const change = resolved(way === 'undo' ? state.back : state.forward);
       const drafted = latest.current.draftStep();
-      if (drafted) return drafted(change) || 'later';
+      if (drafted) return drafted(change);
       // Sent again after no answer it keeps its key, so nothing is made twice.
       const result = await send(change, state.key);
       const verb = way === 'undo' ? 'undo' : 'redo';
@@ -113,7 +115,9 @@ export function useSectionChanges(options: SectionChangesOptions) {
       }
       if (result.status !== 'saved') {
         latest.current.fail(`Could not ${verb} "${name}". ${result.error}`);
-        return result.reason === 'not-found' ? 'gone' : 'later';
+        if (result.reason === 'not-found') return 'gone';
+        // Refused for what the runsheet holds now: kept, it would fail on every press and hold back older steps.
+        return result.reason === 'rejected' || result.reason === 'invalid' ? 'changed' : 'later';
       }
       const { history } = latest.current;
       const made = result.insertedItemId;
@@ -184,7 +188,7 @@ export function useSectionChanges(options: SectionChangesOptions) {
           rows={rows}
           id={ask.id}
           mode={ask.mode}
-          serviceStart={plan.serviceStartMinutes}
+          serviceStart={plan.serviceStartMinutes + latest.current.shift}
           start={ask.start}
           offline={offline}
           drafting={ask.id < 0}

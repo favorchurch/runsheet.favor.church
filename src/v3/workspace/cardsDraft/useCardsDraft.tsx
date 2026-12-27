@@ -849,6 +849,11 @@ export function useCardsDraft(options: CardsDraftOptions) {
       const { nextId } = controller.getSnapshot().draft;
       return apply(sectionOp(newSection(before), resolve)) ? nextId : null;
     },
+    /** Whether the draft holds a set time or minutes of one of these rows, which a change stored at once would cross. */
+    writes: (ids: ReadonlySet<number>): boolean => {
+      const { cells, groups } = controller.getSnapshot().draft.edits;
+      return on && [...Object.values(cells), ...groups.flatMap((group) => group.fields)].some((cell) => ids.has(cell.itemId) && (cell.field === DURATION_FIELD_KEY || cell.field === SECTION_FIELD_KEY));
+    },
     /** A heading back to an activity, unsaved. */
     toActivity: (id: number): boolean => apply(sectionOp(asActivity(id), resolve)),
     /** The stored rows as the server now holds them after a change stored at once: an open draft stands on them. */

@@ -32,6 +32,10 @@ export function createServerBindings({
       duplicateActivity: (input) => duplicateActivity({ channelId, ...input }),
       deleteActivity: (input) => deleteActivity({ channelId, ...input }),
       restoreActivity: (input) => restoreActivity({ channelId, ...input }),
+      applySectionChange: async (input) => {
+        const { applySectionChange } = await import('@/server-actions/v3/plan/applySectionChange');
+        return applySectionChange({ channelId, ...input });
+      },
       refresh,
     },
     applyBatch: async (ops) => {
