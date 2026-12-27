@@ -13,6 +13,7 @@ import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
 import { editor, expand, flow, press, rowMenu, rowOf, stored, titles, type } from '../../__fixtures__/cardsDraft';
 import type { DraftHost } from '../../cardsDraft/useCardsDraft';
 import { ACT, fixtureActions } from '../../fixtures/data';
+import { retime } from '../../model';
 import { ServiceWorkspace, type ServiceWorkspaceProps, type WorkspaceLayout } from '../../ServiceWorkspace';
 import type { WorkspaceActions } from '../../types';
 
@@ -41,8 +42,8 @@ function answer(input: Send, made = 900): ApplySectionChangeResult {
   };
 }
 
-function world(scene: SectionScene = 'sections', { sectionsEnabled = true }: { sectionsEnabled?: boolean } = {}) {
-  const read = JSON.parse(JSON.stringify(sectionPlan(scene, { canEdit: true, startMinutes: 8 * 60 }))) as ServicePlan;
+function world(scene: SectionScene = 'sections', { sectionsEnabled = true, start = 8 * 60 }: { sectionsEnabled?: boolean; start?: number } = {}) {
+  const read = JSON.parse(JSON.stringify(sectionPlan(scene, { canEdit: true, startMinutes: start }))) as ServicePlan;
   const plan: ServicePlan = sectionsEnabled ? read : { ...read, sectionsEnabled: undefined };
   // Every heading made is a new row with an id of its own.
   let nextId = 900;
@@ -527,6 +528,25 @@ describe('Convert to section and Section timing (M2)', () => {
     await openMenu('MC1', 'Convert to section');
     expect(sheet()).toBeNull();
     expect(screen.getByRole('button', { name: 'Keep editing' })).toBeInTheDocument();
+  });
+
+  it('takes an end just past midnight from a late service whose rows do not run that far yet', async () => {
+    const w = world('sections', { start: 23 * 60 });
+    await show({ ...w, plan: { ...w.plan, activities: w.plan.activities.slice(0, 2) } });
+    await openMenu('Pre-service', 'Section timing');
+    fireEvent.click(inSheet().getByRole('button', { name: 'Ends at' }));
+    fireEvent.change(inSheet().getByLabelText('Ends at', { selector: 'input' }), { target: { value: '00:15' } });
+    await pressSheet('Save');
+    expect(sentChange(w).fields).toEqual([expect.objectContaining({ field: 'SECTION', value: 'end:75' })]);
+  });
+
+  it('keeps the seconds of an end that was left as it opened', async () => {
+    const w = world('before');
+    const activities = retime(w.plan.activities.map((a) => (a.id === ACT.mc1 ? { ...a, durationMinutes: 197 / 60 } : a)), w.plan.serviceStartMinutes);
+    await show({ ...w, plan: { ...w.plan, activities } });
+    await openMenu('MC1', 'Convert to section');
+    await pressSheet('Convert to section');
+    expect(sentChange(w).fields[0].value).toMatch(/^end:78\.2/);
   });
 
   it('reads and shows times on a Global viewer\'s clock', async () => {
