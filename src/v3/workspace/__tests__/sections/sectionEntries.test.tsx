@@ -2,7 +2,8 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { silentStepPending } from '@/v3/ui/overlayHistory';
 import { useState } from 'react';
 import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import type { SaveFieldResult, ServicePlan } from '@/lib/v3/plan/types';
@@ -83,7 +84,11 @@ function Screen({ world: w, ...props }: Partial<ServiceWorkspaceProps> & { world
   );
 }
 
-const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
+/** Waits, and also until a closed sheet's own step back has landed: opened before that, the next sheet cancels it. */
+const settle = async () => {
+  await act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
+  await waitFor(() => expect(silentStepPending()).toBe(false));
+};
 async function show(w: World, props: Partial<ServiceWorkspaceProps> = {}) {
   render(<Screen world={w} {...props} />);
   await settle();
@@ -135,6 +140,7 @@ afterEach(async () => {
   cleanup();
   jest.restoreAllMocks();
   await act(() => new Promise((r) => setTimeout(r, 30)));
+  await waitFor(() => expect(silentStepPending()).toBe(false));
 });
 
 describe('the entries', () => {
