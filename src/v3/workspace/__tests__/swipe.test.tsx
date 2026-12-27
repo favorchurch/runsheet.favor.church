@@ -332,15 +332,18 @@ describe('the open row', () => {
     expect(slide('Fast Songs').style.translate || '').toBe('');
   });
 
-  it('runs Duplicate through the existing path and closes', async () => {
+  it('runs Duplicate as a draft row with its editor open, sending nothing, and closes', async () => {
     const { actions } = setup();
     openFast();
     await act(async () => {
       fireEvent.click(action('Fast Songs', 'duplicate'));
     });
-    expect(actions.duplicateActivity).toHaveBeenCalledWith({ itemId: ACT.fastSongs });
+    expect(actions.duplicateActivity).not.toHaveBeenCalled();
     expect(item('Fast Songs')).not.toHaveAttribute('data-swipe');
-    expect(await screen.findByText('"Fast Songs" duplicated.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Close editor for Fast Songs' })).toBeInTheDocument();
+    const titles = Array.from(flow().querySelectorAll(':scope > li .v3-act-title')).map((el) => el.textContent ?? '');
+    expect(titles.filter((title) => title.startsWith('Fast Songs'))).toEqual(['Fast Songs', 'Fast SongsDraft not saved']);
+    expect(screen.queryByText('"Fast Songs" duplicated.')).not.toBeInTheDocument();
   });
 
   it('runs Delete through its confirmation and its Undo toast', async () => {

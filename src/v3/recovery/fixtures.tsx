@@ -33,14 +33,19 @@ export function RecoveryNotFound() {
 }
 
 /** An open tab after a deploy. */
-export function RecoveryUpdatePrompt() {
+export function RecoveryUpdatePrompt({ kept = true }: { kept?: boolean }) {
   return (
     <AppShell user={MARA} current="services">
       <PageHeader title="Services" sub="Manila" />
       <div className="v3-page">
         <p className="v3-muted">Fixture page body. The reload prompt is the subject of this render.</p>
       </div>
-      <UpdateToast onReload={noop} />
+      <UpdateToast onReload={noop} kept={kept} />
     </AppShell>
   );
+}
+
+/** The same where the draft is not on the device (runsheet 542). */
+export function RecoveryUpdatePromptUnkept() {
+  return <RecoveryUpdatePrompt kept={false} />;
 }

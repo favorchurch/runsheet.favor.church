@@ -9,16 +9,19 @@ import type { EditorServices } from '@/v3/editor/types';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
 import type { ServicePlan } from '@/lib/v3/plan/types';
 import { SearchPopover } from '@/v3/editor/SearchPopover';
-import { Harness, clearMedia, failed, ok } from '../__fixtures__/harness';
+import { stored } from '@/v3/workspace/__fixtures__/cardsDraft';
+import type { SaveDraftResult } from '@/lib/v3/plan/draft/types';
+import { Harness, barText, clearMedia, draftSend, keepingDevice, pressSave, sentCells } from '../__fixtures__/harness';
 import { VIEW_ONLY_HINT } from '../layout';
 
 /*
  * Issue 351, People editing in a cell (HANDOFF 4: P1 to P5). The cell opens the Timeline's chips and Rock search in a
- * popover (a sheet on phones); every change saves like any cell and undoes in the table's one history.
+ * popover (a sheet on phones); every change joins the draft like any cell (runsheet 542) and undoes as one step.
  */
 
 configure({ asyncUtilTimeout: 4000 });
 jest.mock('@/v3/editor/styles', () => ({}));
+jest.mock('@/v3/draft/ui/styles', () => ({}));
 
 const NAMES = ['Mara Santos', 'Paolo Reyes', 'Pat Lim', 'Liza Ramos', 'Hannah Lim'];
 const searchPeople = jest.fn<ReturnType<NonNullable<EditorServices['searchPeople']>>, [string]>(async (query) =>
@@ -37,7 +40,14 @@ const open = (el: HTMLElement) => {
   fireEvent.click(el);
   key(el, 'F2');
 };
-const peopleSaves = (save: jest.Mock) => save.mock.calls.map(([request]) => request).filter((request) => request.field === 'PLATFORM');
+/** Presses the bar's Save, then the People column as it was sent. */
+const savedPeople = async (send: jest.Mock) => {
+  await pressSave();
+  return sentCells(send)
+    .filter((cell) => cell.field === 'PLATFORM')
+    .map((cell) => cell.value);
+};
+const ONE = '1 change not saved';
 const settle = () => act(() => new Promise((r) => setTimeout(r, 60)));
 
 /** The plan as Rock loads it: every field is in `fields`, the person columns as stored (a guest carries its "(guest)"). */
@@ -112,59 +122,61 @@ describe('P2 Rock search, Enter, guests and duplicates', () => {
     expect(searchPeople).not.toHaveBeenCalled();
   });
 
-  it('adds the top Rock match with Enter, and saves the column with them in it', async () => {
-    const save = jest.fn(ok);
-    render(<Harness plan={PLAN} services={services} save={save} />);
+  it('adds the top Rock match with Enter, and Save sends the column with them in it', async () => {
+    const send = draftSend();
+    render(<Harness plan={PLAN} services={services} send={send} />);
     open(huddle());
     type(searchBox(), 'Pa');
     await waitFor(() => expect(within(picker()).getByRole('button', { name: 'Paolo Reyes' })).toBeInTheDocument());
     key(searchBox(), 'Enter');
-    await waitFor(() => expect(peopleSaves(save).at(-1)).toEqual(expect.objectContaining({ itemId: 1, value: 'Mara Santos, Paolo Reyes' })));
-    expect(huddle()).toHaveTextContent('Mara Santos, Paolo Reyes');
+    await waitFor(() => expect(huddle()).toHaveTextContent('Mara Santos, Paolo Reyes'));
     // The search closes and Add person takes focus, ready for the next one.
     expect(within(picker()).getByRole('button', { name: 'Add person' })).toHaveFocus();
+    expect(send).not.toHaveBeenCalled();
+    expect(await savedPeople(send)).toEqual(['Mara Santos, Paolo Reyes']);
   });
 
   it('adds the top match when Enter comes before the answer does', async () => {
-    const save = jest.fn(ok);
-    render(<Harness plan={PLAN} services={services} save={save} />);
+    const send = draftSend();
+    render(<Harness plan={PLAN} services={services} send={send} />);
     open(huddle());
     type(searchBox(), 'Pa');
     key(searchBox(), 'Enter');
-    await waitFor(() => expect(peopleSaves(save).at(-1)).toEqual(expect.objectContaining({ value: 'Mara Santos, Paolo Reyes' })));
+    await waitFor(() => expect(huddle()).toHaveTextContent('Mara Santos, Paolo Reyes'));
+    expect(await savedPeople(send)).toEqual(['Mara Santos, Paolo Reyes']);
   });
 
   it('never adds a guest with Enter: with no Rock match, Enter does nothing', async () => {
-    const save = jest.fn(ok);
-    render(<Harness plan={PLAN} services={services} save={save} />);
+    const send = draftSend();
+    render(<Harness plan={PLAN} services={services} send={send} />);
     open(huddle());
     type(searchBox(), 'Zed Quill');
     await waitFor(() => expect(within(picker()).getByText(/No matches/)).toBeInTheDocument());
     key(searchBox(), 'Enter');
     await settle();
-    expect(peopleSaves(save)).toHaveLength(0);
+    expect(barText()).toBe('');
     expect(within(picker()).getByRole('searchbox')).toBeInTheDocument();
   });
 
   it('offers "Add X as a guest" and stores them as "X (guest)"', async () => {
-    const save = jest.fn(ok);
-    render(<Harness plan={PLAN} services={services} save={save} />);
+    const send = draftSend();
+    render(<Harness plan={PLAN} services={services} send={send} />);
     open(huddle());
     type(searchBox(), 'Zed Quill');
     fireEvent.click(await within(picker()).findByRole('button', { name: 'Add “Zed Quill” as a guest' }));
-    await waitFor(() => expect(peopleSaves(save).at(-1)).toEqual(expect.objectContaining({ value: 'Mara Santos, Zed Quill (guest)' })));
-    expect(huddle()).toHaveTextContent('Mara Santos, Zed Quill (guest)');
+    await waitFor(() => expect(huddle()).toHaveTextContent('Mara Santos, Zed Quill (guest)'));
     expect(within(picker()).getByRole('button', { name: 'Zed Quill is a guest' })).toHaveAttribute('aria-pressed', 'true');
+    expect(await savedPeople(send)).toEqual(['Mara Santos, Zed Quill (guest)']);
   });
 
   it('skips someone already on the column, as a person or as a guest', async () => {
-    const save = jest.fn(ok);
-    render(<Harness plan={PLAN} services={services} save={save} />);
+    const send = draftSend();
+    render(<Harness plan={PLAN} services={services} send={send} />);
     open(huddle());
     type(searchBox(), 'Mara');
     fireEvent.click(await within(picker()).findByRole('button', { name: 'Mara Santos' }));
     await settle();
-    expect(peopleSaves(save)).toHaveLength(0);
+    expect(barText()).toBe('');
     expect(within(picker()).getAllByText('Mara Santos')).toHaveLength(1);
     // A guest of the same name is the same person: still skipped.
     fireEvent.click(within(picker()).getByRole('button', { name: 'Mara Santos is a guest' }));
@@ -172,12 +184,12 @@ describe('P2 Rock search, Enter, guests and duplicates', () => {
     type(searchBox(), 'Mara');
     fireEvent.click(await within(picker()).findByRole('button', { name: 'Mara Santos' }));
     await settle();
-    expect(peopleSaves(save).map((request) => request.value)).toEqual(['Mara Santos (guest)']);
+    expect(await savedPeople(send)).toEqual(['Mara Santos (guest)']);
   });
 
   it('switches a chip between person and guest with one word, and back', async () => {
-    const save = jest.fn(ok);
-    render(<Harness plan={PLAN} services={services} save={save} />);
+    const send = draftSend();
+    render(<Harness plan={PLAN} services={services} send={send} />);
     open(huddle());
     const guest = () => within(picker()).getByRole('button', { name: 'Mara Santos is a guest' });
     expect(guest()).toHaveAttribute('aria-pressed', 'false');
@@ -185,18 +197,21 @@ describe('P2 Rock search, Enter, guests and duplicates', () => {
     fireEvent.click(guest());
     expect(guest()).toHaveAttribute('aria-pressed', 'true');
     expect(huddle()).toHaveTextContent('Mara Santos (guest)');
-    await waitFor(() => expect(peopleSaves(save).at(-1)).toEqual(expect.objectContaining({ value: 'Mara Santos (guest)' })));
+    expect(barText()).toBe(ONE);
     fireEvent.click(guest());
     expect(guest()).toHaveAttribute('aria-pressed', 'false');
     expect(huddle()).not.toHaveTextContent('(guest)');
+    // Back to what is stored: there is nothing to save.
+    expect(barText()).toBe('');
+    expect(send).not.toHaveBeenCalled();
   });
 
-  it('removes a chip, and saves the column without them', async () => {
-    const save = jest.fn(ok);
-    render(<Harness plan={PLAN} services={services} save={save} />);
+  it('removes a chip, and Save sends the column without them', async () => {
+    const send = draftSend();
+    render(<Harness plan={PLAN} services={services} send={send} />);
     open(cellAt(5));
     fireEvent.click(within(picker()).getByRole('button', { name: 'Remove Ana Lopez' }));
-    await waitFor(() => expect(peopleSaves(save).at(-1)).toEqual(expect.objectContaining({ value: 'Carlo Mendoza' })));
+    expect(await savedPeople(send)).toEqual(['Carlo Mendoza']);
   });
 
   it('puts a key typed on the selected cell in the search box', async () => {
@@ -207,20 +222,21 @@ describe('P2 Rock search, Enter, guests and duplicates', () => {
   });
 
   it('empties the cell with Delete, and Undo brings everyone back', async () => {
-    const save = jest.fn(ok);
-    render(<Harness plan={PLAN} services={services} save={save} />);
+    const send = draftSend();
+    render(<Harness plan={PLAN} services={services} send={send} />);
     fireEvent.click(huddle());
     key(huddle(), 'Delete');
     expect(huddle()).toHaveTextContent('None');
-    await waitFor(() => expect(peopleSaves(save).at(-1)).toEqual(expect.objectContaining({ value: '' })));
+    expect(barText()).toBe(ONE);
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
-    await waitFor(() => expect(peopleSaves(save).at(-1)).toEqual(expect.objectContaining({ value: 'Mara Santos' })));
-    expect(huddle()).toHaveTextContent('Mara Santos');
+    await waitFor(() => expect(huddle()).toHaveTextContent('Mara Santos'));
+    expect(barText()).toBe('');
+    expect(send).not.toHaveBeenCalled();
   });
 
   it('undoes a person added in the open picker as one step', async () => {
-    const save = jest.fn(ok);
-    render(<Harness plan={PLAN} services={services} save={save} />);
+    const send = draftSend();
+    render(<Harness plan={PLAN} services={services} send={send} />);
     open(huddle());
     type(searchBox(), 'Pa');
     await within(picker()).findByRole('button', { name: 'Paolo Reyes' });
@@ -234,16 +250,17 @@ describe('P2 Rock search, Enter, guests and duplicates', () => {
 
 describe('P2 names that the column cannot hold as typed', () => {
   it('keeps a typed guest name with a comma as one chip, without the comma, and never doubles "(guest)"', async () => {
-    const save = jest.fn(ok);
-    render(<Harness plan={PLAN} services={services} save={save} />);
+    const send = draftSend();
+    render(<Harness plan={PLAN} services={services} send={send} />);
     open(huddle());
     type(searchBox(), 'Lopez, Ana');
     fireEvent.click(await within(picker()).findByRole('button', { name: 'Add “Lopez, Ana” as a guest' }));
-    await waitFor(() => expect(peopleSaves(save).at(-1)).toEqual(expect.objectContaining({ value: 'Mara Santos, Lopez Ana (guest)' })));
+    await waitFor(() => expect(huddle()).toHaveTextContent('Mara Santos, Lopez Ana (guest)'));
     fireEvent.click(within(picker()).getByRole('button', { name: 'Add person' }));
     type(searchBox(), 'Zed (guest)');
     fireEvent.click(await within(picker()).findByRole('button', { name: 'Add “Zed (guest)” as a guest' }));
-    await waitFor(() => expect(peopleSaves(save).at(-1)).toEqual(expect.objectContaining({ value: 'Mara Santos, Lopez Ana (guest), Zed (guest)' })));
+    await waitFor(() => expect(huddle()).toHaveTextContent('Mara Santos, Lopez Ana (guest), Zed (guest)'));
+    expect(await savedPeople(send)).toEqual(['Mara Santos, Lopez Ana (guest), Zed (guest)']);
   });
 });
 
@@ -257,11 +274,11 @@ describe('P2 Enter and the answer it waits for', () => {
   };
 
   it('adds the top match of the typed text, never the top match of an older answer', async () => {
-    const save = jest.fn(ok);
+    const send = draftSend();
     const first = deferred();
     const second = deferred();
     searchPeople.mockImplementationOnce(() => first.promise).mockImplementationOnce(() => second.promise);
-    render(<Harness plan={PLAN} services={services} save={save} />);
+    render(<Harness plan={PLAN} services={services} send={send} />);
     open(huddle());
     type(searchBox(), 'Pa');
     await waitFor(() => expect(searchPeople).toHaveBeenCalledTimes(1));
@@ -271,26 +288,27 @@ describe('P2 Enter and the answer it waits for', () => {
     key(searchBox(), 'Enter');
     await waitFor(() => expect(searchPeople).toHaveBeenCalledTimes(2));
     await settle();
-    expect(peopleSaves(save)).toHaveLength(0);
+    expect(barText()).toBe('');
     await act(async () => second.resolve([{ id: 3, name: 'Pat Lim' }]));
-    await waitFor(() => expect(peopleSaves(save).at(-1)).toEqual(expect.objectContaining({ value: 'Mara Santos, Pat Lim' })));
+    await waitFor(() => expect(huddle()).toHaveTextContent('Mara Santos, Pat Lim'));
+    expect(await savedPeople(send)).toEqual(['Mara Santos, Pat Lim']);
   });
 
   it('forgets an Enter pressed before the answer when more is typed', async () => {
-    const save = jest.fn(ok);
-    render(<Harness plan={PLAN} services={services} save={save} />);
+    const send = draftSend();
+    render(<Harness plan={PLAN} services={services} send={send} />);
     open(huddle());
     type(searchBox(), 'Pa');
     key(searchBox(), 'Enter');
     type(searchBox(), 'Pao');
     await within(picker()).findByRole('button', { name: 'Paolo Reyes' });
     await settle();
-    expect(peopleSaves(save)).toHaveLength(0);
+    expect(barText()).toBe('');
   });
 
   it('does nothing on Enter before 2 letters, or for the Enter that ends an input method composition', async () => {
-    const save = jest.fn(ok);
-    render(<Harness plan={PLAN} services={services} save={save} />);
+    const send = draftSend();
+    render(<Harness plan={PLAN} services={services} send={send} />);
     open(huddle());
     type(searchBox(), 'P');
     key(searchBox(), 'Enter');
@@ -298,7 +316,7 @@ describe('P2 Enter and the answer it waits for', () => {
     await within(picker()).findByRole('button', { name: 'Paolo Reyes' });
     key(searchBox(), 'Enter', { keyCode: 229 });
     await settle();
-    expect(peopleSaves(save)).toHaveLength(0);
+    expect(barText()).toBe('');
   });
 
   it('is only for the People picker: the Timeline searches do not add on Enter', async () => {
@@ -363,8 +381,8 @@ describe('P2 closing the picker cancels a search that is still on its way', () =
 
 describe('P1 columns and marks', () => {
   it('empties every person column with one Delete, and one Undo brings them all back', async () => {
-    const save = jest.fn(ok);
-    render(<Harness plan={twoRoles()} services={services} save={save} />);
+    const send = draftSend();
+    render(<Harness plan={twoRoles()} services={services} send={send} />);
     fireEvent.click(huddle());
     key(huddle(), 'Delete');
     expect(huddle()).toHaveTextContent('None');
@@ -372,15 +390,20 @@ describe('P1 columns and marks', () => {
     await waitFor(() => expect(huddle()).toHaveTextContent('Mara Santos, Hannah Lim'));
   });
 
-  it('says the worst mark of the cell: a column that did not save wins over one still saving', async () => {
-    const save = jest.fn(async (request: Parameters<typeof ok>[0]) => (request.field === 'HOST' ? failed() : new Promise<never>(() => undefined)));
-    render(<Harness plan={twoRoles()} services={services} save={save as never} />);
+  it('says the worst mark of the cell: a column that did not save wins over one that was stored', async () => {
+    const send = draftSend();
+    send.mockImplementationOnce(async (input) => {
+      const all = stored(input) as Extract<SaveDraftResult, { items: unknown }>;
+      return { ...all, status: 'partial', items: all.items.map((item) => (item.target.kind === 'field' && item.target.field === 'HOST' ? { ...item, state: 'not-stored' as const } : item)) };
+    });
+    render(<Harness plan={twoRoles()} services={services} send={send} />);
     open(huddle());
     fireEvent.click(within(picker()).getByRole('button', { name: 'Mara Santos is a guest' }));
     fireEvent.click(within(picker()).getByRole('button', { name: 'Hannah Lim is a guest' }));
-    await waitFor(() => expect(huddle()).toHaveTextContent('Not saved'));
-    expect(huddle()).toHaveClass('v3-bk-bad');
-    expect(huddle()).not.toHaveClass('v3-bk-pend');
+    await pressSave();
+    expect(huddle()).toHaveTextContent('Not saved');
+    expect(huddle()).toHaveClass('v3-dm-bad');
+    expect(huddle()).not.toHaveClass('v3-dm-changed');
   });
 
   it('opens nothing for an activity with no person column', () => {
@@ -429,11 +452,14 @@ describe('P3 offline', () => {
   });
 
   it('still lets chips be switched and removed: the change is kept on this device', async () => {
-    const save = jest.fn(ok);
-    render(<Harness plan={PLAN} services={services} save={save} offline />);
+    const send = draftSend();
+    render(<Harness plan={PLAN} services={services} send={send} device={keepingDevice()} offline />);
+    // Nothing is changed before the device copy has been read.
+    await settle();
     open(huddle());
     fireEvent.click(within(picker()).getByRole('button', { name: 'Mara Santos is a guest' }));
     expect(huddle()).toHaveTextContent('Mara Santos (guest)');
+    await waitFor(() => expect(barText()).toBe('1 change · offline, kept on this device'));
   });
 });
 
@@ -507,7 +533,7 @@ describe('P5 labels and the old hint', () => {
     key(huddle(), 'F2');
     expect(screen.queryByText('People are edited in the timeline.')).toBeNull();
     expect(VIEW_ONLY_HINT).not.toHaveProperty('people');
-    expect(screen.getByText('Same plan as Cards. Cells save as you type.')).toBeInTheDocument();
+    expect(screen.getByText('Same plan as Cards. Nothing is stored until you save.')).toBeInTheDocument();
     expect(screen.queryByText(/People, songs/)).toBeNull();
   });
 

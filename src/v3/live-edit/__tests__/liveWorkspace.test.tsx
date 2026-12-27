@@ -14,8 +14,6 @@ import { fixtureHistoryClient } from '@/v3/history/fixtures/data';
 import type { MenuItem } from '@/v3/ui';
 import { ACT, FIXTURE_SONGS, fixtureActions, fixtureChanges, fixturePlan } from '@/v3/workspace/fixtures/data';
 import { ServiceWorkspace, type ServiceWorkspaceProps, type TodayChoice, type WorkspaceLayout } from '@/v3/workspace/ServiceWorkspace';
-import type { WorkspaceActions } from '@/v3/workspace/types';
-import type { PendingWork } from '../finishMessage';
 import { serviceWindow, type ServiceSchedule } from '../lifecycle';
 import { useLiveService } from '../useLiveService';
 import { StubGrid } from '@/v3/workspace/__fixtures__/stubGrid';
@@ -51,7 +49,6 @@ interface HarnessProps {
   frozen?: boolean;
   initialEditing?: boolean;
   layout?: WorkspaceLayout;
-  pending?: PendingWork;
   entry?: 'tab' | 'link';
   onPick?: (id: number) => void;
   withMenu?: boolean;
@@ -67,7 +64,6 @@ function Harness({
   frozen = true,
   initialEditing,
   layout: initialLayout = 'timeline',
-  pending,
   entry = 'tab',
   onPick,
   withMenu = false,
@@ -113,7 +109,6 @@ function Harness({
         </div>
       )}
       presence={<span>PR HL</span>}
-      pending={pending}
       changes={fixtureChanges()}
       moreItems={moreItems}
       {...extra}
@@ -343,18 +338,17 @@ describe('bulk edit gate after the T14 restack', () => {
     expect(await screen.findByText('Editing New activity')).toBeInTheDocument();
   });
 
-  it('an add that lands after switching to Bulk edit queues no hidden side editor', async () => {
-    type Added = Awaited<ReturnType<WorkspaceActions['addActivity']>>;
-    let land: (value: Added) => void = () => undefined;
+  it('switching to Bulk edit over a new activity asks first, and nothing of it is sent', () => {
     const plan = { ...fixturePlan({ canEdit: true, startMinutes: 480 }), channelId: 2291 };
-    const actions: WorkspaceActions = { ...fixtureActions(plan), addActivity: () => new Promise<Added>((r) => (land = r)) };
+    const actions = fixtureActions(plan);
+    const add = jest.spyOn(actions, 'addActivity');
     render(<Harness clock={BEFORE} extra={{ actions }} />);
     const adds = screen.getAllByRole('button', { name: 'Add activity' });
     fireEvent.click(adds[adds.length - 1]);
+    expect(screen.getByText('Editing New activity')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Table' }));
-    await act(async () => land({ status: 'saved', itemId: 4242 } as Added));
-    fireEvent.click(screen.getByRole('button', { name: 'Cards' }));
-    expect(screen.queryByText('Editing New activity')).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: /^Save changes to/ })).toBeInTheDocument();
+    expect(add).not.toHaveBeenCalled();
   });
 });
 

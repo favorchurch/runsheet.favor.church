@@ -44,7 +44,8 @@ const row = (title: string) =>
 
 it('shows headings and the right times, and offers no section action', async () => {
   open(sectionPlan('over', { canEdit: true, startMinutes: 8 * 60 }));
-  await screen.findByText(/Offline\. Showing what was last confirmed at/);
+  // An editor has no offline strip (runsheet 542, H5).
+  expect(screen.queryByText(/Offline\. Showing what was last confirmed at/)).toBeNull();
   expect(row('Fast Songs')).toHaveClass('v3-sec');
   expect(row('Fast Songs').querySelector('.v3-sec-t')).toHaveTextContent('Ends 9:15 AM · 3 min over');
   expect(row('MC1').querySelector('.v3-act-start')).toHaveTextContent('9:15 AM');
@@ -62,7 +63,8 @@ it('shows headings and the right times, and offers no section action', async () 
 
 it('opens a copy kept before sections, with no heading', async () => {
   open(fixturePlan({ canEdit: true }));
-  await screen.findByText(/Offline\. Showing what was last confirmed at/);
+  // An editor has no offline strip (runsheet 542, H5).
+  expect(screen.queryByText(/Offline\. Showing what was last confirmed at/)).toBeNull();
   expect(flow().querySelector('.v3-sec')).toBeNull();
   expect(row('Fast Songs').querySelector('.v3-act-start')).toHaveTextContent('9:00 AM');
   expect(screen.getByText('Planned end 10:46 AM')).toBeInTheDocument();

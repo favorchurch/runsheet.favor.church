@@ -30,11 +30,13 @@ describe('one scroll in the Table view (issue 520, A1, reading order)', () => {
     const header = document.querySelector('.v3-ws-top') as HTMLElement;
     const roles = document.querySelector('.v3-kr') as HTMLElement;
     const table = wrap.querySelector('.v3-bk-grid') as HTMLElement;
-    const foot = wrap.querySelector('.v3-bk-foot') as HTMLElement;
-    for (const part of [header, roles, table, foot]) expect(wrap).toContainElement(part);
+    for (const part of [header, roles, table]) expect(wrap).toContainElement(part);
     expect(follows(header, roles)).toBe(true);
     expect(follows(roles, table)).toBe(true);
-    expect(follows(table, foot)).toBe(true);
+    // A planner has a draft, and from 900 its foot stands below the scroller, after the Save bar (runsheet 542).
+    const footNow = document.querySelector('.v3-bk-foot') as HTMLElement;
+    expect(wrap.contains(footNow)).toBe(!canEdit);
+    expect(follows(table, footNow)).toBe(true);
     // The position bar and "Show more columns" are one block, right before the table.
     const top = wrap.querySelector('.v3-bk-top') as HTMLElement;
     expect(top.nextElementSibling).toBe(table);

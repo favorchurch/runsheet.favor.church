@@ -163,6 +163,14 @@ describe('IndexedDB area', () => {
     expect(factory.opened).toEqual([OFFLINE_DB_NAME, OFFLINE_DB_NAME]);
   });
 
+  it('rejects a write whose commit is refused, after the request itself succeeded', async () => {
+    const factory = createFakeIndexedDb();
+    const area = (await openIndexedDbArea(factory))!;
+    factory.failWrites = true;
+    await expect(area.put('plans', 'a', { n: 1 })).rejects.toThrow('QuotaExceededError');
+    expect(await area.get('plans', 'a')).toBeUndefined();
+  });
+
   it('resolves null when IndexedDB is missing or refuses to open', async () => {
     expect(await openIndexedDbArea(undefined)).toBeNull();
     expect(await openIndexedDbArea(createFakeIndexedDb({ refuse: true }))).toBeNull();

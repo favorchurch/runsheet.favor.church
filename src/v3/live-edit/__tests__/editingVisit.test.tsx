@@ -2,18 +2,18 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useMemo } from 'react';
 import type { CampusClock } from '@/lib/runsheetLiveProgress';
-import { DURATION_FIELD_KEY, type SaveFieldResult } from '@/lib/v3/plan/types';
-import { pendingWork, useActivityEditing } from '@/v3/editor/useActivityEditing';
-import type { FieldEntry, FieldSaveTransport, FieldSyncSnapshot } from '@/v3/sync/fieldSync';
-import { ACT, FIXTURE_SONGS, fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
+import type { SaveFieldResult } from '@/lib/v3/plan/types';
+import { useActivityEditing } from '@/v3/editor/useActivityEditing';
+import type { FieldSaveTransport } from '@/v3/sync/fieldSync';
+import { FIXTURE_SONGS, fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
 import { ServiceWorkspace, type TodayChoice } from '@/v3/workspace/ServiceWorkspace';
 import { serviceWindow } from '../lifecycle';
 import { useLiveService } from '../useLiveService';
 
-/* The edit visit against the real save engine: Finish editing and a service switch discard nothing. */
+/* The edit visit: a service switch discards nothing without asking, and sends nothing by itself (runsheet 542). */
 
 const TODAY = '2026-12-13';
 const CHOICES: TodayChoice[] = [
@@ -91,22 +91,20 @@ describe('Finish editing discards nothing', () => {
 });
 
 describe('choosing another service', () => {
-  it('sends what was typed before the workspace changes service, instead of leaving it in its typing pause', () => {
+  it('asks about what was typed before the workspace changes service, and sends nothing by itself', async () => {
     const { save, calls } = deferredSave();
-    const order: string[] = [];
-    const tracked: FieldSaveTransport = (request) => {
-      order.push(`save ${request.field}`);
-      return save(request);
-    };
-    render(<EditingHarness save={tracked} onPick={(id) => order.push(`pick ${id}`)} />);
+    const picked = jest.fn();
+    render(<EditingHarness save={save} onPick={picked} />);
     fireEvent.click(rowButton('Sermon'));
     fireEvent.click(within(flow()).getByRole('button', { name: 'Edit' }));
     fireEvent.click(screen.getByRole('button', { name: 'One minute longer' }));
-    expect(calls).toHaveLength(0); // still in its typing pause
     fireEvent.click(screen.getByRole('button', { name: /Choose another service today/ }));
     fireEvent.click(screen.getByRole('menuitemradio', { name: /11:00 AM/ }));
-    expect(order).toEqual([`save ${DURATION_FIELD_KEY}`, 'pick 2292']);
-    expect(calls[0].request).toMatchObject({ itemId: ACT.sermon, field: DURATION_FIELD_KEY, value: '46' });
+    const question = screen.getByRole('dialog', { name: 'Save changes to Sermon?' });
+    expect(picked).not.toHaveBeenCalled();
+    fireEvent.click(within(question).getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(picked).toHaveBeenCalledWith(2292));
+    expect(calls).toHaveLength(0);
   });
 });
 
@@ -127,21 +125,5 @@ describe('a running service', () => {
     expect(screen.queryByRole('button', { name: 'Add activity' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Finish editing and return to reading' })).not.toBeInTheDocument();
-  });
-});
-
-describe('pendingWork', () => {
-  const entry = (key: string, state: FieldEntry['state']): [string, FieldEntry] => [
-    key,
-    { key, itemId: 1, field: key, value: 'x', base: null, loaded: '', state },
-  ];
-  const snapshot = (online: boolean, ...entries: Array<[string, FieldEntry]>): FieldSyncSnapshot => ({ entries: new Map(entries), lastSavedAt: null, online });
-
-  it('counts only the fields its words are about', () => {
-    expect(pendingWork(snapshot(true, entry('a', 'saved')))).toEqual({ kind: 'saved' });
-    expect(pendingWork(snapshot(true, entry('a', 'saving'), entry('b', 'pending'), entry('c', 'saved')))).toEqual({ kind: 'saving', count: 2 });
-    expect(pendingWork(snapshot(true, entry('a', 'conflict'), entry('b', 'saving'), entry('c', 'saving')))).toEqual({ kind: 'conflict', count: 1 });
-    expect(pendingWork(snapshot(true, entry('a', 'failed'), entry('b', 'saving')))).toEqual({ kind: 'failed', count: 1 });
-    expect(pendingWork(snapshot(false, entry('a', 'local'), entry('b', 'local'), entry('c', 'saved')))).toEqual({ kind: 'offline', count: 2 });
   });
 });

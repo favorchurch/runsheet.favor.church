@@ -227,7 +227,8 @@ export function CellMenu({ column, activity, cell, host, format, songLabel, can,
       {row('move-up', 'Move up')}
       {row('move-down', 'Move down')}
       {row('song', songLabel)}
-      {row('delete', 'Delete activity…')}
+      {/* A draft delete asks nothing: nothing is stored until Save (runsheet 542), so there are no dots. */}
+      {row('delete', 'Delete activity')}
     </section>,
     host,
   );

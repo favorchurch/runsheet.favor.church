@@ -2,136 +2,181 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { SaveFieldResult } from '@/lib/v3/plan/types';
-import { ACT, fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
+import { barText, pressSave, sentCells } from '@/v3/bulk/__fixtures__/harness';
+import { openDraftDevice, type DraftDevice } from '@/v3/draft/device/store';
 import { saveUnsaved, unsavedKey } from '@/v3/sync/unsavedStore';
+import { editor, field, openEditorOn, press, stored, type } from '@/v3/workspace/__fixtures__/cardsDraft';
+import { ACT, fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
+import { createFakeIndexedDb } from '../__fixtures__/fakeIndexedDb';
 import { OfflineWorkspace, type OfflineServer } from '../OfflineWorkspace';
 import { OfflineStore, createMemoryArea } from '../store';
 
+/*
+ * What the version before Save and Cancel kept in this browser (texts a save had not confirmed), and what took
+ * the place of the "not saved" banner: the draft, offered in the found dialog and sent only by Save.
+ */
+
 jest.mock('@/v3/editor/styles', () => ({}));
+jest.mock('@/v3/draft/ui/styles', () => ({}));
 jest.mock('../styles', () => ({}));
 
 const MARA = { personId: 4021, campus: 'MNL' };
-const HISTORY = { recorded: false, reason: 'unconfigured' } as const;
 const KEY = unsavedKey(MARA.personId, 2291);
+const tick = () => act(() => new Promise((resolve) => setTimeout(resolve, 40)));
+const older = (value: string, base = 'Sermon') => saveUnsaved(window.localStorage, KEY, [{ itemId: ACT.sermon, field: 'ACTIVITYTITLE', value, base }]);
+const dialog = () => screen.findByRole('dialog', { name: 'Pick up your unsaved changes?' });
+const answer = async (name: 'Continue' | 'Discard') => {
+  fireEvent.click(within(await dialog()).getByRole('button', { name }));
+  await tick();
+};
+const keptCells = async (device: DraftDevice) => Object.values((await device.load(MARA, 2291))?.draft.edits.cells ?? {});
 
-function mount(saveField: OfflineServer['saveField'], editingId?: number) {
+async function mount(given?: DraftDevice) {
+  const device = given ?? (await openDraftDevice(createFakeIndexedDb()));
   const plan = fixturePlan({ canEdit: true });
+  const saveField = jest.fn();
   const srv = { saveField, actions: { ...fixtureActions(plan), refresh: jest.fn() }, applyBatch: jest.fn(), loadPlan: jest.fn(async () => plan) } as unknown as OfflineServer;
-  return render(
-    <OfflineWorkspace plan={plan} title="Sunday Service" time="9:00 AM" sub="Sun" identity={MARA} server={srv} store={new OfflineStore(createMemoryArea())} debounceMs={5} initialEditingId={editingId} offline={false} />,
+  const send = jest.fn(async (input: SaveDraftInput): Promise<SaveDraftResult> => stored(input));
+  const view = render(
+    <OfflineWorkspace
+      plan={plan}
+      title="Sunday Service"
+      time="9:00 AM"
+      sub="Sun"
+      identity={MARA}
+      server={srv}
+      store={new OfflineStore(createMemoryArea())}
+      draft={{ identity: MARA, device, send }}
+      debounceMs={5}
+      offline={false}
+    />,
   );
+  await tick();
+  return { device, send, saveField, view };
 }
-const ok = jest.fn(async (r: { itemId: number; field: string; value: string }): Promise<SaveFieldResult> => ({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: HISTORY }));
 
 beforeEach(() => {
   window.localStorage.clear();
-  ok.mockClear();
+  window.history.replaceState(null, '', '/');
+  jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+});
+afterEach(() => jest.restoreAllMocks());
+
+describe('a Save that failed', () => {
+  it('is said in the editor with Try again, with no banner, and nothing is said once it is stored', async () => {
+    const w = await mount();
+    w.send.mockResolvedValueOnce({ status: 'failed', reason: 'rock-error', error: 'refused' });
+    openEditorOn('Sermon');
+    type('Title', 'Sermon part 3');
+    press('Save');
+    await waitFor(() => expect(within(editor()!).getByRole('alert')).toHaveTextContent('Could not save. Your changes are still here.'));
+    expect(screen.queryByText(/not saved yet\. Stay on this page/)).toBeNull();
+    press('Try again');
+    await waitFor(() => expect(editor()).toBeNull());
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(w.send).toHaveBeenCalledTimes(2);
+  });
 });
 
-describe('not saved banner', () => {
-  it('stays visible with Retry while a save has failed, and goes when it saves', async () => {
-    let fail = true;
-    const save = jest.fn(async (r: { itemId: number; field: string; value: string }): Promise<SaveFieldResult> =>
-      fail ? { status: 'failed', reason: 'rock-error', error: 'refused' } : { status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: HISTORY });
-    mount(save, ACT.sermon);
-    fireEvent.change(within(screen.getByRole('region', { name: 'Edit activity' })).getByLabelText('Title'), { target: { value: 'Sermon part 3' } });
-    const banner = await screen.findByText(/not saved yet\. Stay on this page until it says Saved/);
-    expect(banner).toBeInTheDocument();
-    fail = false;
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(screen.queryByText(/not saved yet/)).toBeNull());
-  });
-});
-
-describe('restore unsaved changes', () => {
-  it('shows a failed save over an unanswered offer, and the offer again once it saves', async () => {
-    let fail = true;
-    const save = jest.fn(async (r: { itemId: number; field: string; value: string }): Promise<SaveFieldResult> =>
-      fail ? { status: 'failed', reason: 'rock-error', error: 'refused' } : { status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: HISTORY });
-    saveUnsaved(window.localStorage, KEY, [{ itemId: ACT.sermon, field: 'ACTIVITYTITLE', value: 'Older offer', base: 'Sermon' }]);
-    mount(save, ACT.sermon);
-    await screen.findByText(/did not finish saving/);
-    fireEvent.change(within(screen.getByRole('region', { name: 'Edit activity' })).getByLabelText('Duration'), { target: { value: '30' } });
-    expect(await screen.findByText(/not saved yet\. Stay on this page until it says Saved/)).toBeInTheDocument();
-    fail = false;
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByText(/did not finish saving/)).toBeInTheDocument();
+describe('texts an earlier visit did not finish saving', () => {
+  it('are offered first, and what is typed after Continue is saved with them in one request', async () => {
+    older('Older offer');
+    const w = await mount();
+    await answer('Continue');
+    const grid = () => screen.getByRole('table', { name: 'Table grid' });
+    const min = within(grid()).getByRole('textbox', { name: 'Duration, MC2' });
+    act(() => min.focus());
+    fireEvent.change(min, { target: { value: '7' } });
+    expect(w.send).not.toHaveBeenCalled();
+    await pressSave();
+    expect(w.send).toHaveBeenCalledTimes(1);
+    expect(sentCells(w.send).map((c) => [c.itemId, c.field, c.value]).sort()).toEqual(
+      [
+        [ACT.sermon, 'ACTIVITYTITLE', 'Older offer'],
+        [ACT.mc2, 'DURATION', '7'],
+      ].sort(),
+    );
+    expect(w.saveField).not.toHaveBeenCalled();
   });
 
-  it('offers edits left unconfirmed last time, and sends them against the current value on Restore', async () => {
-    saveUnsaved(window.localStorage, KEY, [{ itemId: ACT.sermon, field: 'ACTIVITYTITLE', value: 'Sermon part 3', base: 'Sermon' }]);
-    mount(ok);
-    expect(await screen.findByText(/1 change you made here earlier did not finish saving/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Restore unsaved changes' }));
-    await waitFor(() => expect(ok).toHaveBeenCalledWith(expect.objectContaining({ itemId: ACT.sermon, field: 'ACTIVITYTITLE', baseValue: 'Sermon', value: 'Sermon part 3' })));
-    await waitFor(() => expect(screen.queryByText(/did not finish saving/)).toBeNull());
+  it('are sent only by Save, against the current value', async () => {
+    older('Sermon part 3');
+    const w = await mount();
+    expect(await dialog()).toHaveTextContent('1 change to this runsheet');
+    await answer('Continue');
+    expect(w.send).not.toHaveBeenCalled();
+    expect(w.saveField).not.toHaveBeenCalled();
+    await pressSave();
+    expect(sentCells(w.send)).toEqual([expect.objectContaining({ itemId: ACT.sermon, field: 'ACTIVITYTITLE', baseValue: 'Sermon', value: 'Sermon part 3' })]);
   });
 
-  it('forgets them on Discard', async () => {
-    saveUnsaved(window.localStorage, KEY, [{ itemId: ACT.sermon, field: 'ACTIVITYTITLE', value: 'Sermon part 3', base: 'Sermon' }]);
-    mount(ok);
-    const discard = await screen.findByRole('button', { name: 'Discard' });
-    expect(discard).toHaveClass('v3-off-strip-act');
-    expect(screen.getByRole('button', { name: 'Restore unsaved changes' })).toHaveClass('v3-off-strip-act');
-    fireEvent.click(discard);
-    await waitFor(() => expect(screen.queryByText(/did not finish saving/)).toBeNull());
+  it('are forgotten on Discard', async () => {
+    older('Sermon part 3');
+    const w = await mount();
+    await answer('Discard');
     expect(window.localStorage.getItem(KEY)).toBeNull();
-    expect(ok).not.toHaveBeenCalled();
+    await waitFor(async () => expect(await w.device.load(MARA, 2291)).toBeNull());
+    expect(w.send).not.toHaveBeenCalled();
+    expect(w.saveField).not.toHaveBeenCalled();
   });
 
-  it('says nothing when what was kept is already what the service holds', async () => {
-    saveUnsaved(window.localStorage, KEY, [{ itemId: ACT.sermon, field: 'ACTIVITYTITLE', value: 'Sermon', base: 'Sermon' }]);
-    mount(ok);
+  it('are not offered when what was kept is already what the service holds', async () => {
+    older('Sermon');
+    await mount();
     await waitFor(() => expect(window.localStorage.getItem(KEY)).toBeNull());
-    expect(screen.queryByText(/did not finish saving/)).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Pick up your unsaved changes?' })).toBeNull();
   });
 
-  it('sends Restore against the value it was typed from, so a change made since asks instead of being overwritten', async () => {
-    saveUnsaved(window.localStorage, KEY, [{ itemId: ACT.sermon, field: 'ACTIVITYTITLE', value: 'Sermon part 3', base: 'Sermon yesterday' }]);
-    mount(ok);
-    fireEvent.click(await screen.findByRole('button', { name: 'Restore unsaved changes' }));
-    await waitFor(() => expect(ok).toHaveBeenCalledWith(expect.objectContaining({ baseValue: 'Sermon yesterday', value: 'Sermon part 3' })));
-  });
+  it('typed from a value changed since, ask before theirs is written over, and keep my text after Keep mine', async () => {
+    older('Sermon part 3', 'Sermon yesterday');
+    const w = await mount();
+    await answer('Continue');
+    expect(barText()).toMatch(/1 to review/);
+    expect(w.send).not.toHaveBeenCalled();
+    expect(w.saveField).not.toHaveBeenCalled();
 
-  it('keeps showing the restored value after Keep mine when someone changed it since', async () => {
-    let conflictOnce = true;
-    const save = jest.fn(async (r: { itemId: number; field: string; value: string }): Promise<SaveFieldResult> => {
-      if (conflictOnce) {
-        conflictOnce = false;
-        return { status: 'conflict', itemId: r.itemId, field: r.field, theirs: 'Sermon', by: null };
-      }
-      return { status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: HISTORY };
+    fireEvent.click(within(document.querySelector<HTMLElement>('.v3-dbar')!).getByRole('button', { name: 'Review' }));
+    const review = screen.getByRole('dialog');
+    fireEvent.click(within(review).getByRole('radio', { name: /Sermon part 3/ }));
+    await act(async () => {
+      fireEvent.click(within(review).getByRole('button', { name: /^Save/ }));
     });
-    saveUnsaved(window.localStorage, KEY, [{ itemId: ACT.sermon, field: 'ACTIVITYTITLE', value: 'Sermon part 3', base: 'Sermon yesterday' }]);
-    mount(save, ACT.sermon);
-    fireEvent.click(await screen.findByRole('button', { name: 'Restore unsaved changes' }));
-    fireEvent.click(await screen.findByRole('button', { name: /Keep mine/ }));
-    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(within(screen.getByRole('region', { name: 'Edit activity' })).getByLabelText('Title')).toHaveValue('Sermon part 3'));
+    expect(sentCells(w.send)).toEqual([expect.objectContaining({ baseValue: 'Sermon', value: 'Sermon part 3' })]);
   });
 
-  it('does not replace what was typed this visit with the older offer', async () => {
-    saveUnsaved(window.localStorage, KEY, [{ itemId: ACT.sermon, field: 'ACTIVITYTITLE', value: 'Older offer', base: 'Sermon' }]);
-    mount(ok, ACT.sermon);
-    await screen.findByText(/did not finish saving/);
-    fireEvent.change(within(screen.getByRole('region', { name: 'Edit activity' })).getByLabelText('Title'), { target: { value: 'Typed now' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Restore unsaved changes' }));
-    await waitFor(() => expect(ok).toHaveBeenCalledWith(expect.objectContaining({ value: 'Typed now' })));
-    expect(ok).not.toHaveBeenCalledWith(expect.objectContaining({ value: 'Older offer' }));
+  it('do not replace what the draft on this device already holds for that field', async () => {
+    const first = await mount();
+    // The test before leaves the Table open, and its history step can put that back into the address.
+    fireEvent.click(screen.getByRole('button', { name: 'Cards' }));
+    openEditorOn('Sermon');
+    type('Title', 'Typed now');
+    await waitFor(async () => expect(await keptCells(first.device)).toHaveLength(1));
+    first.view.unmount();
+
+    older('Older offer');
+    const w = await mount(first.device);
+    await answer('Continue');
+    expect(field('Title')).toHaveValue('Typed now');
+    press('Save');
+    await waitFor(() => expect(w.send).toHaveBeenCalledTimes(1));
+    expect(sentCells(w.send).map((c) => c.value)).toEqual(['Typed now']);
   });
 
-  it('keeps an unanswered offer stored, and keeps storing new unsaved edits beside it', async () => {
-    const stuck = jest.fn(() => new Promise<SaveFieldResult>(() => undefined));
-    saveUnsaved(window.localStorage, KEY, [{ itemId: ACT.sermon, field: 'ACTIVITYTITLE', value: 'Older offer', base: 'Sermon' }]);
-    mount(stuck, ACT.sermon);
-    await screen.findByText(/did not finish saving/);
-    expect(JSON.parse(window.localStorage.getItem(KEY)!)).toHaveLength(1);
-    fireEvent.change(within(screen.getByRole('region', { name: 'Edit activity' })).getByLabelText('Duration'), { target: { value: '30' } });
-    await waitFor(() => {
-      const stored = JSON.parse(window.localStorage.getItem(KEY)!);
-      expect(stored.map((e: { field: string }) => e.field).sort()).toEqual(['ACTIVITYTITLE', 'DURATION']);
-    });
+  it('stay offered until answered, move to the device draft, and new changes are kept beside them', async () => {
+    older('Older offer');
+    const first = await mount();
+    await dialog();
+    await waitFor(async () => expect((await keptCells(first.device)).map((c) => c.value)).toEqual(['Older offer']));
+    first.view.unmount();
+
+    const w = await mount(first.device);
+    await answer('Continue');
+    const min = within(screen.getByRole('table', { name: 'Table grid' })).getByRole('textbox', { name: 'Duration, Older offer' });
+    act(() => min.focus());
+    fireEvent.change(min, { target: { value: '30' } });
+    await waitFor(async () => expect((await keptCells(w.device)).map((c) => c.field).sort()).toEqual(['ACTIVITYTITLE', 'DURATION']));
+    expect(w.send).not.toHaveBeenCalled();
   });
 });

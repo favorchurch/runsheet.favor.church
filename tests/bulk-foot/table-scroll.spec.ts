@@ -13,12 +13,10 @@ import { expect, test, type Page } from 'playwright/test';
 const OPEN = '/dev/v3/R301-table-key-roles-open';
 const FOLDED = '/dev/v3/R301-table-key-roles-closed-default';
 const VIEWER = '/dev/v3/R301-view-only-person-table';
-/** The offline workspace's Table view with the offer to restore an earlier visit's change in its strip. */
-const RESTORE = '/dev/v3/U318-unsaved-strip?view=bulk';
-/** Offline, with changes waiting. */
+/** A viewer reading offline: the strip, and a change bar above the table. */
 const OFFLINE = '/dev/v3/M24?view=bulk';
-/** Back online with decisions to make, and a change bar above the table. */
-const REVIEW = '/dev/v3/M25?view=bulk';
+/** The same, following the browser's own connection: the strip comes and goes with it. */
+const CONNECTION = '/dev/v3/M24-connection?view=bulk';
 /** Cards, with same-day service toggles beside the view buttons. */
 const TOGGLES = '/dev/v3/R307-timeline-toggles';
 /** The Table view with a Rock song search, so any activity can be given a song. */
@@ -180,13 +178,13 @@ const scrollers = (page: Page) =>
 
 test.describe('one scroll (A1)', () => {
   for (const size of SIZES) {
-    for (const [name, route] of [['Key roles open', OPEN], ['Key roles folded', FOLDED], ['viewer', VIEWER], ['change bar and strip', REVIEW]] as const) {
+    for (const [name, route] of [['Key roles open', OPEN], ['Key roles folded', FOLDED], ['viewer', VIEWER], ['change bar and strip', OFFLINE]] as const) {
       test(name + ' at ' + at(size) + ': the blocks above the table are in its scroller, leave downwards and stay put sideways', async ({ page }) => {
         await open(page, route, size);
         const rest = await measure(page);
         pageStays(rest, 'at rest');
         await expect(page.locator('.v3-bk-wrap .v3-kr')).toHaveCount(1);
-        if (route === REVIEW) {
+        if (route === OFFLINE) {
           await expect(page.locator('.v3-bk-wrap .v3-chg-bar')).toHaveCount(1);
           await expect(page.locator('.v3-bk-wrap .v3-off-strip')).toBeVisible();
         }
@@ -926,9 +924,42 @@ test.describe('back up to the header with a cell open and words selected', () =>
     }
   }
 
+  /**
+   * prosemirror-view sets a 20 ms timer as an editor gets focus, and that timer puts the editor's own selection back.
+   * A selection made with keys before it has run can be overwritten (issue 552). This counts that timer: the 20 ms
+   * ones set while the focus event is at an editor.
+   */
+  async function watchFocusTimer(page: Page) {
+    await page.addInitScript(() => {
+      const timer = { set: 0, ran: 0 };
+      (window as unknown as { focusTimer: typeof timer }).focusTimer = timer;
+      const real = window.setTimeout.bind(window);
+      let focusing = false;
+      // The editor's own focus listener runs between these two.
+      document.addEventListener('focus', (event) => (focusing = Boolean((event.target as Element).classList?.contains('ProseMirror'))), true);
+      document.addEventListener('focusin', () => (focusing = false), true);
+      window.setTimeout = ((run: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) => {
+        if (!focusing || ms !== 20) return real(run, ms, ...args);
+        timer.set++;
+        return real(() => {
+          timer.ran++;
+          run(...args);
+        }, ms);
+      }) as unknown as typeof window.setTimeout;
+    });
+  }
+
+  /** The focus timer of the open editor was set, and has run. */
+  const focusTimerRan = (page: Page) =>
+    page.waitForFunction(() => {
+      const { set, ran } = (window as unknown as { focusTimer: { set: number; ran: number } }).focusTimer;
+      return set > 0 && ran === set;
+    });
+
   /** Opens the cell, types a word, selects the last two words and goes back up to the header. */
   async function selectAndGoUp(page: Page, size: Size, touch: boolean) {
     if (touch) await fakeKeyboard(page);
+    await watchFocusTimer(page);
     await open(page, OPEN, size);
     await page.locator(CELL).evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'center' }));
     await settle(page);
@@ -936,6 +967,7 @@ test.describe('back up to the header with a cell open and words selected', () =>
     else await page.locator(CELL).dblclick();
     const editor = page.locator(CELL + ' .ProseMirror');
     await expect(editor).toBeFocused({ timeout: 20_000 });
+    await focusTimerRan(page);
     if (touch) await keyboard(page, 336);
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End');
     await page.keyboard.type(' ' + WORD);
@@ -970,10 +1002,13 @@ test.describe('back up to the header with a cell open and words selected', () =>
     return { editor, full, selected };
   }
 
-  /** Closes the open cell: Done on the cell bar with a touch keyboard, Escape with a hardware one. */
+  /**
+   * Closes the open cell and keeps what was typed: Done on the cell bar with a touch keyboard, Enter with a
+   * hardware one. Escape would drop it (runsheet 542).
+   */
   async function closeCell(page: Page, touch: boolean) {
     if (touch) await page.locator('.v3-cb >> text=Done').tap();
-    else await page.keyboard.press('Escape');
+    else await page.keyboard.press('Enter');
     await expect(page.locator(CELL + ' .ProseMirror')).toHaveCount(0);
   }
 
@@ -1034,9 +1069,10 @@ async function notice(page: Page, height: number | null) {
 
 test.describe('notices (S1)', () => {
   for (const size of SIZES) {
-    for (const [name, route] of [['restore', RESTORE], ['offline', OFFLINE]] as const) {
+    for (const [name, route] of [['connection', CONNECTION], ['offline', OFFLINE]] as const) {
       test('the ' + name + ' strip sits under the header at rest and sticks over the headings after, at ' + at(size), async ({ page }) => {
         await open(page, route, size);
+        if (route === CONNECTION) await page.context().setOffline(true);
         await page.locator('.v3-off-strip').waitFor();
         await expect(page.locator('.v3-off-strip')).toHaveCount(1);
         const rest = await measure(page);
@@ -1067,12 +1103,15 @@ test.describe('notices (S1)', () => {
 
   for (const size of [PHONE, WIDE]) {
     test('taking the real strip away moves no row on a scrolled table, at ' + at(size), async ({ page }) => {
-      await open(page, RESTORE, size);
+      await open(page, CONNECTION, size);
+      await page.context().setOffline(true);
+      await expect(page.locator('.v3-off-strip')).toHaveCount(1);
+      await settle(page);
       await scrollDown(page);
       const { row } = await firstShowing(page, 1);
       const rowTop = async () => (await boxOf(page, '.v3-bk-grid tbody tr[data-row="' + (row + 1) + '"]')).top;
       const before = await rowTop();
-      await page.getByRole('button', { name: 'Discard' }).click();
+      await page.context().setOffline(false);
       await expect(page.locator('.v3-off-strip')).toHaveCount(0);
       await settle(page);
       near(await rowTop(), before, 'the row');

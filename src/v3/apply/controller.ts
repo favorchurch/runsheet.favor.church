@@ -1,9 +1,10 @@
 import { readableValue } from '@/lib/v3/apply/fit';
 import type { ApplyFit, ApplySelection, ApplyTarget } from '@/lib/v3/apply/types';
+import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import { canonicalFieldKey, resolveFieldKind } from '@/lib/v3/plan/fields';
 import { SECTION_FIELD_KEY, sectionToStored } from '@/lib/v3/plan/sections';
 import type { ApplySectionChangeInput, ApplySectionChangeResult } from '@/lib/v3/sections/change/types';
-import { SONG_FIELD_KEY, TITLE_FIELD_KEY, type PlanFieldKind, type ServicePlan } from '@/lib/v3/plan/types';
+import { SONG_FIELD_KEY, TITLE_FIELD_KEY, type ActivitySnapshot, type PlanFieldKind, type ServicePlan } from '@/lib/v3/plan/types';
 import type { EditorServices } from '@/v3/editor/types';
 import type { HistoryClient } from '@/v3/history/types';
 import type { OfflineServer } from '@/v3/offline/OfflineWorkspace';
@@ -151,6 +152,20 @@ export function createApplyController({ channelId, client }: { channelId: number
     confirmed();
   };
 
+  /** A removed activity is in Rock again under `itemId`: its delete leaves the list. */
+  const cameBack = (snapshot: ActivitySnapshot, itemId: number) => {
+    list.restored(snapshot, itemId);
+    if (snapshot.title) renames.set(itemId, { from: new Set(), to: snapshot.title });
+  };
+
+  /**
+   * New rows of a draft that bring a removed activity back, by saveKey and the clientId their Save sends. A row
+   * id never runs back under one saveKey, and another draft of this visit has another, so no later new row
+   * is taken for one of these.
+   */
+  const returning = new Map<string, ActivitySnapshot>();
+  const broughtBack = (saveKey: string, draftId: number, snapshot: ActivitySnapshot) => void returning.set(`${saveKey}:n${-draftId}`, snapshot);
+
   const wrapActions = (actions: WorkspaceActions): WorkspaceActions => ({
     ...actions,
     addActivity: async (input) => {
@@ -185,9 +200,7 @@ export function createApplyController({ channelId, client }: { channelId: number
         throw error;
       }
       if (result.status === 'saved') {
-        list.restored(input.snapshot, result.itemId);
-        const title = input.snapshot.title;
-        if (title) renames.set(result.itemId, { from: new Set(), to: title });
+        cameBack(input.snapshot, result.itemId);
         confirmed();
       } else if (result.reason === 'rock-error') unsure();
       return result;
@@ -237,7 +250,32 @@ export function createApplyController({ channelId, client }: { channelId: number
     },
   });
 
-  /** Offline changes are confirmed by the batch that sends them on reconnect. */
+  /** A draft's one Save (runsheet 542): everything it stored is listed at once, so one Save gives one offer. */
+  const wrapDraft =
+    (send: (input: SaveDraftInput) => Promise<SaveDraftResult>) =>
+    async (input: SaveDraftInput) => {
+      const result = await send(input);
+      if (result.status === 'failed') return result;
+      const back = new Map(
+        Object.entries(result.newIds).flatMap(([ref, id]) => {
+          const snapshot = returning.get(`${input.saveKey}:${ref}`);
+          return snapshot ? [[id, snapshot] as const] : [];
+        }),
+      );
+      for (const change of result.changes) {
+        if (change.kind === 'field') record(change.itemId, change.field, change.before, change.after);
+        else if (change.kind === 'deleted') list.deleted(change.itemId, change.restore, change.title);
+        else {
+          const snapshot = back.get(change.itemId);
+          if (snapshot) cameBack(snapshot, change.itemId);
+          else list.made(change.itemId);
+        }
+      }
+      if (result.changes.length > 0) confirmed();
+      return result;
+    };
+
+  /** The older offline batch, which no screen sends now, lists what it confirms. */
   const wrapServer = (server: OfflineServer): OfflineServer => ({
     ...server,
     saveField: wrapSave(server.saveField),
@@ -485,6 +523,8 @@ export function createApplyController({ channelId, client }: { channelId: number
     wrapActions,
     wrapServer,
     wrapHistory,
+    wrapDraft,
+    broughtBack,
     wrapSectionChange,
     wrapServices,
     open: () => open(),

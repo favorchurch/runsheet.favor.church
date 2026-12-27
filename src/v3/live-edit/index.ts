@@ -1,5 +1,5 @@
 export { campusName, phaseWord, serviceSchedule, servicePhase, serviceWindow, type ServicePhase, type ServiceSchedule, type ServiceWindow } from './lifecycle';
-export { EDITING_OFF, EDITING_ON, finishEditingMessage, type PendingWork } from './finishMessage';
+export { EDITING_OFF, EDITING_ON } from './finishMessage';
 export { ServicePicker, type PickerService } from './ServicePicker';
 export { campusTimeLine, earlierSummary, elapsedCount } from './timeline';
 export { useCampusClock } from './useCampusClock';

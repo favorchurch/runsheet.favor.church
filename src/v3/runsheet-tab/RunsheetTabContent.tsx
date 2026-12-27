@@ -1,5 +1,6 @@
 import { rockGetAvailableRunsheetChannels } from '@/server-actions/rockGetAvailableRunsheetChannels';
 import { getServicePlan } from '@/server-actions/v3/plan/getServicePlan';
+import { extractRunsheetCampus } from '@/lib/runsheetCampus';
 import { runsheetHomeCampus } from '@/lib/runsheetChannelAccess';
 import { readCampusClock } from '@/lib/runsheetLiveProgress';
 import { serviceSchedule, serviceWindow } from '@/v3/live-edit/lifecycle';
@@ -64,6 +65,9 @@ export async function RunsheetTabContent({
   const { plan } = chosen;
   const schedule = serviceSchedule(plan.name);
   const songs = await loadWorkspaceSongs(plan);
+  // Runsheet 542: the person and campus the draft on this device belongs to, as on a service link.
+  const personId = user?.contact?.id;
+  const draftCampus = extractRunsheetCampus(plan.name) ?? campus;
   return (
     <ConnectedWorkspace
       // A new service is a new visit: its edit visit and save queue start fresh.
@@ -71,6 +75,7 @@ export async function RunsheetTabContent({
       plan={plan}
       {...workspaceHeading(plan.name, plan.subtitle, schedule)}
       songs={songs}
+      draftIdentity={typeof personId === 'number' && draftCampus ? { personId, campus: draftCampus } : undefined}
       schedule={schedule}
       clock={readCampusClock(now, schedule.timeZone)}
       entry="tab"

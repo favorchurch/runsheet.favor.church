@@ -1053,12 +1053,8 @@
 .v3 .v3-wsbar-title b {
   font-size: var(--t-m);
 }
-.v3 .v3-wsbar-wait {
-  color: var(--warn);
-  font-weight: 700;
-}
-/* Under 420 the count is left out (Undo shows there is a move, S3) and the words do not fit beside four buttons:
-   "Reordering" over the waiting line, which may take two lines. A width query, so it holds from the first paint. */
+/* Under 420 the count is left out (Undo shows there is a move, S3) and the words do not fit beside four buttons, so
+   the title is a column. A width query, so it holds from the first paint. */
 @media (max-width: 419px) {
   .v3 .v3-wsbar-count {
     display: none;
@@ -1072,13 +1068,22 @@
   .v3 .v3-wsbar-dot {
     display: none;
   }
-  .v3 .v3-wsbar-wait {
-    font-size: var(--t-xs);
-    line-height: 1.1;
-  }
 }
 .v3 .v3-wsbar-ic {
   flex: none;
+}
+/* Runsheet 542: with Cancel and Save the word is never cut off (B1). Under 420 the two buttons give up padding. */
+.v3 .v3-wsbar[data-draft] .v3-wsbar-title {
+  flex: none;
+  overflow: visible;
+}
+@media (max-width: 419px) {
+  .v3 .v3-wsbar[data-draft] .v3-wsbar-done {
+    padding-inline: var(--s2);
+  }
+  .v3 .v3-wsbar[data-draft] .v3-wsbar-title b {
+    font-size: var(--t-s);
+  }
 }
 
 /* ---------- Bulk edit's tools in the bar (issue 351 B1 to B3) ---------- */

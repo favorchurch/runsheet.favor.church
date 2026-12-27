@@ -3,13 +3,14 @@
  */
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { Harness } from '@/v3/bulk/__fixtures__/harness';
+import { Harness, barText } from '@/v3/bulk/__fixtures__/harness';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
-import { setupHistoryTests, row, editor, field, expand, openEditor, barButton, press, timeline, toBulk, setCell, retype, key, wide, Running } from '../__fixtures__/sharedHistory';
+import { setupHistoryTests, row, editor, field, expand, openEditor, barButton, press, timeline, toBulk, setCell, gridBox, retype, key, wide, Running, saveEditor } from '../__fixtures__/sharedHistory';
 
 /* Issue 307, through the rendered workspace: the undo and redo keys in the Timeline. */
 
 jest.mock('@/v3/editor/styles', () => ({}));
+jest.mock('@/v3/draft/ui/styles', () => ({}));
 setupHistoryTests();
 
 describe('the keys in the Timeline', () => {
@@ -17,8 +18,8 @@ describe('the keys in the Timeline', () => {
     const harness = timeline(props);
     openEditor('Sermon');
     retype('Title', 'Message');
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-    await waitFor(() => expect(harness.sent()).toEqual(['Message']));
+    await saveEditor();
+    expect(harness.send).toHaveBeenCalledTimes(1);
     return harness;
   };
 
@@ -40,7 +41,7 @@ describe('the keys in the Timeline', () => {
     // Under 1180 the editor is a sheet over the page.
     expect(await key(document.body)).toBe(true);
     expect(await key(field('Title'))).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close editor' }));
     expand('MC1');
     fireEvent.click(screen.getByRole('button', { name: 'More actions for MC1' }));
     expect(await key(screen.getByRole('menu'))).toBe(true);
@@ -54,7 +55,7 @@ describe('the keys in the Timeline', () => {
     const view = render(<Harness initial={{ layout: 'timeline' }} plan={plan} />);
     openEditor('Sermon');
     retype('Title', 'Message');
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await saveEditor();
     openEditor('MC1');
     view.rerender(<Harness initial={{ layout: 'timeline' }} plan={{ ...plan, activities: plan.activities.filter((a) => a.titleText !== 'MC1') }} />);
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Edit activity' })).toBeNull());
@@ -62,7 +63,7 @@ describe('the keys in the Timeline', () => {
     expect(row('Sermon')).toBeInTheDocument();
   });
 
-  it('work beside the editor from 1180, outside its text fields', async () => {
+  it('leave a draft editor beside the page alone from 1180, and work again once it is closed', async () => {
     wide();
     await retitled({ services: { searchPeople: async () => [], searchSongs: async () => [] } });
     openEditor('MC1');
@@ -75,19 +76,27 @@ describe('the keys in the Timeline', () => {
     expect(await key(within(editor()).getByRole('heading', { name: 'Edit activity' }))).toBe(true);
     expect(row('Message')).toBeInTheDocument();
     fireEvent.keyDown(search, { key: 'Escape' });
-    expect(await key(within(editor()).getByRole('heading', { name: 'Edit activity' }))).toBe(false);
+    // With the focus inside a draft editor the keys undo typing only (D2).
+    expect(await key(within(editor()).getByRole('heading', { name: 'Edit activity' }))).toBe(true);
+    expect(row('Message')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close editor' }));
+    expect(await key(document.body)).toBe(false);
     expect(row('Sermon')).toBeInTheDocument();
   });
 
-  it('take one step per press while Bulk edit is open', async () => {
-    const { sent } = await retitled();
+  it('take one step per press while Bulk edit is open: the cell, then the saved title as a draft change', async () => {
+    const { send, sent } = await retitled();
     toBulk();
     await setCell('Duration, MC1', '9');
-    await waitFor(() => expect(sent()).toHaveLength(2));
+    await key(document.body);
+    await waitFor(() => expect(gridBox('Duration, MC1')).toHaveValue('3'));
+    expect(barText()).toBe('');
     await key(document.body);
     await act(() => new Promise((resolve) => setTimeout(resolve, 40)));
-    expect(sent()).toHaveLength(3);
-    expect(sent()).not.toContain('Sermon');
+    // Undo of a saved step is a draft change in the Table: nothing is sent.
+    expect(barText()).toBe('1 change not saved');
+    expect(sent()).toEqual([]);
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
   it('are off, with the buttons gone, while reading; editing again keeps the history', async () => {
@@ -95,7 +104,7 @@ describe('the keys in the Timeline', () => {
     await screen.findByRole('list', { name: 'Service flow' });
     openEditor('Sermon');
     retype('Title', 'Message');
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await saveEditor();
     fireEvent.click(screen.getByRole('button', { name: 'finish' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull());
     expect(await key()).toBe(true);

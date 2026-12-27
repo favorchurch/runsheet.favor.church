@@ -76,12 +76,14 @@ const UNCONFIRMED_ERROR = 'It could not be confirmed.';
 /** How far back saveField looks in the change log to name the last editor of a field. */
 const LAST_EDITOR_LOOKBACK = 500;
 /** The DURATION attribute id rockBulkSaveRunsheetItems falls back to when the channel's own attribute list lacks it. */
-const FALLBACK_DURATION_ATTRIBUTE_ID = 8432;
+export const FALLBACK_DURATION_ATTRIBUTE_ID = 8432;
 
 /** The caller, already through the shared edit gate for this channel. */
 export interface PlanWriteContext {
   channelId: number;
   actor: V3StoreActor;
+  /** Set inside a Save (runsheet 542), which records its one version itself: entries are handed over here. */
+  collect?: V3ChangeEntryInput[];
 }
 
 interface RockAttributeEntry {
@@ -244,12 +246,16 @@ export function orderOnlyRow(item: RockItem, order: number): RunsheetItemRow {
 }
 
 /** Records a change set in the V3 store. Never throws: the Rock write has already happened. */
-export async function recordPlanChanges(ctx: PlanWriteContext, entries: V3ChangeEntryInput[]): Promise<PlanHistoryOutcome> {
+export async function recordPlanChanges(ctx: PlanWriteContext, entries: V3ChangeEntryInput[], snapshot?: Record<string, unknown>): Promise<PlanHistoryOutcome> {
+  if (ctx.collect) {
+    ctx.collect.push(...entries);
+    return { recorded: false, reason: 'unchanged' };
+  }
   const config = getV3StoreConfig();
   if (!config) return { recorded: false, reason: 'unconfigured' };
   try {
     const worded = await withSectionSummaries(ctx.channelId, entries);
-    const result = await appendChannelChanges(config, { channelId: ctx.channelId, actor: ctx.actor, entries: worded });
+    const result = await appendChannelChanges(config, { channelId: ctx.channelId, actor: ctx.actor, entries: worded, snapshot });
     return { recorded: true, revision: result.revision };
   } catch (error) {
     log.warn('Rock write succeeded, but recording the V3 change set failed:', error instanceof Error ? error.message : error);
@@ -375,9 +381,9 @@ function copiedAttributeId(kind: PlanFieldKind, key: string, columns: readonly D
 }
 
 /** The requests that write one field of an existing item, as rockBulkSaveRunsheetItems would send them. */
-async function copiedWriteSteps(itemId: number, kind: PlanFieldKind, key: string, value: string, columns: readonly DynamicAttributeColumn[]): Promise<FieldWriteStep[]> {
+async function copiedWriteSteps(itemId: number, kind: PlanFieldKind, key: string, value: string, columns: readonly DynamicAttributeColumn[], form?: string): Promise<FieldWriteStep[]> {
   const attributeId = copiedAttributeId(kind, key, columns);
-  const stored = kind === 'duration' ? String(Number(value.trim()) || 0) : kind === 'song' ? (value.trim() ? String(Number(value.trim())) : '') : value;
+  const stored = form ?? (kind === 'duration' ? String(Number(value.trim()) || 0) : kind === 'song' ? (value.trim() ? String(Number(value.trim())) : '') : value);
   const steps: FieldWriteStep[] = [];
   if (kind === 'title') {
     const plain = plainItemTitle(value);
@@ -409,6 +415,8 @@ export async function writeCopiedField(w: {
   kind: PlanFieldKind;
   key: string;
   value: string;
+  /** The exact attribute value to store, when it is not the one this write makes from `value`. */
+  storedForm?: string;
   columns: readonly DynamicAttributeColumn[];
   checkLease: () => Promise<void>;
   /** Null while Rock still holds what the client loaded; otherwise what to return instead of writing. */
@@ -424,7 +432,7 @@ export async function writeCopiedField(w: {
     const access = await requireV3ChannelEditAccess(ctx.channelId);
     if (!access.allowed) return { ok: false, failure: failure(access.notFound ? 'not-found' : 'unauthorized', access.error) };
     await checkLease();
-    steps = await copiedWriteSteps(item.Id, kind, key, w.value, w.columns);
+    steps = await copiedWriteSteps(item.Id, kind, key, w.value, w.columns, w.storedForm);
     await checkLease();
     const latest = await readItem(item.Id);
     await checkLease();
@@ -1105,6 +1113,7 @@ export async function createPendingRow(
   content: ActivityContent,
   index: number,
   pending: string,
+  checkLease?: () => Promise<void>,
 ): Promise<RockItem | PlanActionFailure> {
   // Read from the channel, not a sibling row: the runsheet may be empty.
   const channel = (await rockGet(`/ContentChannels/${ctx.channelId}`, undefined, NO_CACHE)) as { ContentChannelTypeId?: number } | null;
@@ -1113,7 +1122,7 @@ export async function createPendingRow(
   const { order, shifted } = roomAt(rows, index);
   // Run even with nothing to move: as part of a save with a new row, it repeats the edit gate and
   // keeps the channel manually ordered.
-  const moved = await bulkWrite(ctx, shifted);
+  const moved = await bulkWrite(ctx, shifted, [], checkLease);
   if (!moved.ok) return moved.failure;
 
   const row = {
@@ -1123,6 +1132,7 @@ export async function createPendingRow(
     Order: order,
     ForeignKey: pending,
   };
+  await checkLease?.();
   const created = (await rockPost('/ContentChannelItems', { ...row, Status: APPROVED_STATUS })) as number | { Id?: number } | null;
   const id = Number(typeof created === 'object' ? created?.Id : created);
   if (!Number.isSafeInteger(id) || id <= 0) return failure('rock-error', SAVE_FAILED_ERROR);
@@ -1140,6 +1150,7 @@ export async function finishPendingRow(
   row: RockItem,
   content: ActivityContent,
   marker: string,
+  checkLease?: () => Promise<void>,
 ): Promise<'saved' | 'not-saved' | 'unknown'> {
   const wanted: Record<string, string> = {
     ...content.attributeValues,
@@ -1163,12 +1174,13 @@ export async function finishPendingRow(
       changedKeys,
     }],
     [],
-    undefined,
+    checkLease,
     undefined,
     // Never recreate the row if it has gone: the new one would carry no marker.
     true,
   );
   if (!write.ok) return 'not-saved';
+  await checkLease?.();
 
   try {
     await rockPatch(`/ContentChannelItems/${row.Id}`, { ForeignKey: marker });

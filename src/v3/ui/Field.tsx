@@ -17,7 +17,7 @@ interface FieldFrameProps {
   hint?: ReactNode;
   /** Shown under the field; also sets aria-invalid and a 2px danger border. */
   error?: ReactNode;
-  /** Field-level sync note such as "Saving" or "On this device only". */
+  /** Field-level sync note such as "Changed" or "Not saved". */
   status?: ReactNode;
   className?: string;
 }

@@ -2,10 +2,10 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { PlanActivity, ServicePlan } from '@/lib/v3/plan/types';
 import { sectionPlan, SECTION_ROW, type SectionScene } from '@/v3/sections/fixtures/rows';
-import { ACT, fixtureActions } from '../../fixtures/data';
+import { fixtureActions } from '../../fixtures/data';
 import { retime } from '../../model';
 import { ServiceWorkspace, type ServiceWorkspaceProps } from '../../ServiceWorkspace';
 
@@ -328,7 +328,8 @@ describe('dragging with Earlier hidden', () => {
     pointer('pointerup', document, grabbed - ROW - 5);
     expect(listed().slice(0, 5)).toEqual(['Earlier', 'Fast Songs', 'now', 'The Joy', 'MC1']);
     jest.useRealTimers();
-    await waitFor(() => expect(moveActivity).toHaveBeenCalledTimes(1));
-    expect(moveActivity).toHaveBeenCalledWith({ itemId: ACT.mc1, direction: 'up' });
+    // Runsheet 542: the drop is a change of the draft, waiting for Save.
+    expect(moveActivity).not.toHaveBeenCalled();
+    expect(within(document.querySelector<HTMLElement>('.v3-wsbar')!).getByRole('button', { name: 'Save' })).toBeEnabled();
   });
 });

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef } from 'react';
+import { askToLeave, getPending, hasUnsaved } from '@/v3/draft/leave/guard';
 import { withoutOverlay } from '@/v3/ui/overlayHistory';
 import { parseView, sameView, TIMELINE, withView, type ViewState } from './viewParam';
 
@@ -11,6 +12,11 @@ export interface UseViewParamResult {
    * settle over it by replacing the entry.
    */
   cancelRestore: () => void;
+  /**
+   * The next change of view is the draft's own, to where its changes are (runsheet 542): nothing is left
+   * behind, so it is not asked about. Call it only when the view is about to change.
+   */
+  keepDraft: () => void;
 }
 
 export interface UseViewParamOptions {
@@ -47,6 +53,7 @@ function rewrite(method: 'pushState' | 'replaceState', state: ViewState) {
  * one entry, a step another feature already made (Back to compare, issue 330) makes none, and Back and
  * Forward, which move the address first, put the view back without adding any. An address that names a
  * view opens it. Nothing navigates: the page, its scroll position and unsaved edits stay as they are.
+ * With unsaved changes a change of view asks first (issue 542): the view is put back until it is answered.
  */
 export function useViewParam({ current, bulkAvailable, compareAvailable, apply, settling, onStep }: UseViewParamOptions): UseViewParamResult {
   /** A view the address named is being put in place: where it ends up replaces the address rather than adding to it. */
@@ -59,6 +66,10 @@ export function useViewParam({ current, bulkAvailable, compareAvailable, apply, 
   latest.current = { bulkAvailable, compareAvailable, current };
   const cancelRestore = useCallback(() => {
     restoring.current = null;
+  }, []);
+  const keeping = useRef(false);
+  const keepDraft = useCallback(() => {
+    keeping.current = true;
   }, []);
 
   const open = useCallback((restored = false) => {
@@ -103,12 +114,21 @@ export function useViewParam({ current, bulkAvailable, compareAvailable, apply, 
     const named = here();
     const target = restoring.current;
     restoring.current = null;
+    const kept = keeping.current;
+    keeping.current = false;
     if (sameView(named, current)) return;
+    if (!target && !kept && hasUnsaved()) {
+      // With the question already open, putting the view back is still settling: the first destination stands.
+      if (getPending()) return;
+      applyRef.current(named);
+      askToLeave(() => applyRef.current(current));
+      return;
+    }
     // What the address named could not be shown in full (a service that cannot be read): it says what is on screen.
     rewrite(target ? 'replaceState' : 'pushState', current);
     // `current` is read through its two parts.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, withKey, settling]);
 
-  return { cancelRestore };
+  return { cancelRestore, keepDraft };
 }
