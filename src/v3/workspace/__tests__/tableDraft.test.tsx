@@ -928,6 +928,11 @@ describe('rows taken out and moved by a Save from the Table', () => {
     await press(tableUndo());
     await waitFor(() => expect(names()).toContain('MC2'));
     expect(barText()).toBe('1 change not saved');
+    // Also after the draft was stepped back and forward again.
+    await press(tableUndo());
+    await waitFor(() => expect(names()).not.toContain('MC2'));
+    await press(within(screen.getByRole('group', { name: 'Table tools' })).getByRole('button', { name: 'Redo' }));
+    await waitFor(() => expect(names()).toContain('MC2'));
     await save();
     expect(sent(w).newRows[0]!.attributeValues).toMatchObject({ SIBLINGKEY: 'sib-mc2', AUDIO: 'Handheld 2, pad under' });
   });

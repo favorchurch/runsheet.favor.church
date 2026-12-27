@@ -133,6 +133,39 @@ describe('found by the self-review', () => {
     expect(m.draftPlan(taken.plan, taken.draft).activities.find((a: any) => a.id === 900)).toMatchObject({ titleText: 'Baby dedication', durationMinutes: 4 });
   });
 
+  it("sends a made row's link to the other services as no change of its own", () => {
+    const values = { ACTIVITYTITLE: 'Baby dedication', DURATION: '4', SIBLINGKEY: 'sib-1' };
+    const draft = m.markSent(make([{ kind: 'add', after: ACT.mc1, values }]));
+    expect(m.toSaveInput(plan, draft)!.newRows[0].attributeValues).toEqual({ SIBLINGKEY: 'sib-1' });
+    // The answer was lost, the duration was changed since, and the next Save asks about it.
+    const target = { kind: 'row' as const, clientId: 'n1' };
+    const asked: any = { kind: 'value', target, itemId: 900, field: 'DURATION', yours: '5', theirs: '4', by: null };
+    const taken = m.takeAnswer(plan, m.applyDraft(plan, draft, set(-1, 'DURATION', '5')), reply({ newIds: { n1: 900 }, items: [{ target, state: 'review' }], conflicts: [asked] }));
+    const mine = m.resolveConflict(taken.plan, taken.draft, m.draftConflicts(taken.plan, taken.draft)[0], 'mine');
+    const input = m.toSaveInput(taken.plan, mine)!;
+    // The server refuses a whole Save that names it as a field.
+    expect(input.fields.map((field: any) => field.field)).not.toContain('SIBLINGKEY');
+    expect(input.fields).toContainEqual({ itemId: 900, field: 'DURATION', baseValue: '4', value: '5' });
+    // Once Rock shows the row, only the duration is left.
+    const read: ServicePlan = {
+      ...taken.plan,
+      loadedAt: '2026-12-13T02:00:00.000Z',
+      activities: taken.plan.activities.map((a: any) => (a.id === 900 ? { ...a, durationMinutes: 4, siblingKey: 'sib-1', fields: { ...a.fields, DURATION: '4' } } : a)),
+    };
+    expect(m.toSaveInput(read, m.rebaseDraft(read, mine))!.fields.map((field: any) => field.field)).toEqual(['DURATION']);
+  });
+
+  it('knows the link of a row it made before the plan is read again', () => {
+    const draft = make([{ kind: 'add', after: ACT.mc1, values: { ACTIVITYTITLE: 'Baby dedication', DURATION: '4', SIBLINGKEY: 'sib-1' } }]);
+    const taken = m.takeAnswer(plan, draft, reply({ status: 'saved', newIds: { n1: 900 }, items: [{ target: { kind: 'row', clientId: 'n1' }, state: 'stored' }] }));
+    expect(taken.plan.activities.find((a: any) => a.id === 900)?.siblingKey).toBe('sib-1');
+    // Changed at once, deleted by someone else, and kept: it is made again with it.
+    const gone: ServicePlan = { ...plan, loadedAt: '2026-12-13T02:00:00.000Z' };
+    const changed = m.rebaseDraft(gone, m.applyDraft(taken.plan, taken.draft, set(900, 'DURATION', '5')));
+    const kept = m.resolveConflict(gone, changed, m.draftConflicts(gone, changed)[0], 'mine');
+    expect(m.toSaveInput(gone, kept)!.newRows[0].attributeValues).toEqual({ SIBLINGKEY: 'sib-1' });
+  });
+
   it('asks about a cell of a made row that someone else has changed', () => {
     const conflict: any = {
       kind: 'value',

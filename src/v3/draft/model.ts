@@ -654,7 +654,10 @@ function blankRow(plan: Plan, id: number): PlanActivity {
 /** The rows of `order` with the draft's values laid over them. */
 function composeRows(plan: Plan, edits: DraftEdits, order: readonly number[]): PlanActivity[] {
   const byId = new Map(plan.activities.map((a) => [a.id, a]));
-  const rows = order.map((id) => byId.get(id) ?? blankRow(plan, id));
+  const rows = order.map((id) => {
+    const siblingKey = edits.added[id]?.[SIBLINGKEY_ATTRIBUTE_KEY];
+    return byId.get(id) ?? { ...blankRow(plan, id), ...(siblingKey ? { siblingKey } : {}) };
+  });
   const shown = new Map(rows.map((row) => [row.id, row]));
   const entries = new Map<string, FieldEntry>();
   const own = new Map<number, Record<string, string>>();
@@ -1154,7 +1157,8 @@ export function takeAnswer<P extends Plan>(plan: P, draft: RunsheetDraft, result
   const renamed = (c: DraftCell): DraftCell => ({ ...c, itemId: real(c.itemId) });
   const cells = Object.fromEntries(Object.entries(edits.cells).filter(([, c]) => !stored({ kind: 'field', itemId: c.itemId, field: c.field })));
   for (const id of unfilled) {
-    for (const [field, value] of Object.entries(edits.added[id])) cells[fieldKey(real(id), field)] = { itemId: real(id), field, base: null, value };
+    // Its link to the other services is no field of the row: the send that made the row wrote it.
+    for (const [field, value] of Object.entries(edits.added[id])) if (field !== SIBLINGKEY_ATTRIBUTE_KEY) cells[fieldKey(real(id), field)] = { itemId: real(id), field, base: null, value };
   }
   // A made row that someone has changed since: each difference is a change of that stored row now.
   for (const c of theirs) cells[fieldKey(c.itemId, c.field)] = { itemId: c.itemId, field: c.field, base: null, value: c.yours };
