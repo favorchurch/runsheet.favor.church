@@ -317,6 +317,9 @@ describe('Convert to section and Section timing (M2)', () => {
 
     await toolbar('Redo');
     expect(w.applySection).toHaveBeenCalledTimes(3);
+    // Redo sends what the Undo's answer gave, whole.
+    const undone = (await w.applySection.mock.results[1].value) as Extract<ApplySectionChangeResult, { status: 'saved' }>;
+    expect(sentChange(w)).toEqual({ ...undone.inverse, requestKey: expect.any(String) });
     expect(isHeadingRow('Fast Songs')).toBe(true);
     await toolbar('Undo');
     expect(w.applySection).toHaveBeenCalledTimes(4);
@@ -480,6 +483,17 @@ describe('Convert to section and Section timing (M2)', () => {
     expect(w.applySection).toHaveBeenCalledTimes(1);
     expect(w.send).not.toHaveBeenCalled();
     expect(editorTitle()).toHaveValue('MC1 and welcome');
+  });
+
+  it('asks once the step that closed it has ended, not inside it', async () => {
+    await show(world());
+    await openMenu('Slow Songs', 'Section timing');
+    fireEvent.click(inSheet().getByRole('button', { name: 'No set time' }));
+    fireEvent.click(inSheet().getByRole('button', { name: 'Close' }));
+    // A browser may run the overlay's Back before the guard's: a question open by then is taken as answered.
+    expect(screen.queryByRole('button', { name: 'Keep editing' })).toBeNull();
+    await settle();
+    expect(screen.getByRole('button', { name: 'Keep editing' })).toBeInTheDocument();
   });
 
   it('keeps its question when Back is pressed over an open editor', async () => {

@@ -124,8 +124,7 @@ export function SectionSheet({ rows: liveRows, id, mode, serviceStart, start, of
     return () => window.removeEventListener('keydown', onKey, true);
   }, []);
 
-  // After no answer the rows may already hold the change (the plan reloads): Try again stays on, and sends it again.
-  const blocked = offline || (!unanswered && (result.badRows || result.badEnd || result.badLength || result.badNext || !result.canSave));
+  const blocked = offline || result.badRows || result.badEnd || result.badLength || result.badNext || !result.canSave;
   const label = saving ? 'Saving' : phase === 'failed' ? 'Try again' : drafting ? 'Done' : mode === 'convert' ? 'Convert to section' : 'Save';
   const lead: ReactNode = result.badRows || result.badEnd || result.badLength ? null : <b>{result.off}</b>;
   const footSay = offline ? 'You are offline. Save needs a connection.' : result.say;
