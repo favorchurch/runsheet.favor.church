@@ -221,6 +221,28 @@ describe('a saved new section', () => {
   });
 });
 
+describe('Undo of a new section', () => {
+  it('leaves a heading whose set time someone else has changed since', async () => {
+    const w = world();
+    w.send.mockImplementation(async (input) => ({ ...(stored(input) as Extract<SaveDraftResult, { items: unknown }>), changes: [{ kind: 'made', itemId: 600 }] }));
+    const screenOf = (plan: ServicePlan) => <Screen world={{ ...w, plan }} />;
+    const view = render(screenOf(w.plan));
+    await settle();
+    addRow('Section');
+    await settle();
+    await saveEditor();
+    const made = { ...w.plan.activities.find((a) => a.id === SECTION_ROW.message)!, id: 600, title: 'New section', titleText: 'New section' };
+    // The plan reads it as saved, then with a colleague's set time.
+    view.rerender(screenOf({ ...w.plan, activities: [...w.plan.activities, { ...made, section: { kind: 'none' as const } }] }));
+    await settle();
+    view.rerender(screenOf({ ...w.plan, activities: [...w.plan.activities, { ...made, section: { kind: 'length' as const, minutes: 9 } }] }));
+    await settle();
+    await toolbar('Undo');
+    expect(w.deletes).not.toHaveBeenCalled();
+    expect(titles()).toContain('New section');
+  });
+});
+
 describe('Convert to section and Section timing (M2)', () => {
   it('send nothing until the sheet\'s Save, which stores one change with its Undo and Redo', async () => {
     const w = world('before');

@@ -19,7 +19,7 @@ import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type
 import { SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
 import { isRichTextEmpty } from '@/lib/richText';
 import { formatShift } from '@/lib/v3/plan/duration';
-import { SECTION_FIELD_KEY, walkRows } from '@/lib/v3/plan/sections';
+import { SECTION_FIELD_KEY, sectionToStored, walkRows } from '@/lib/v3/plan/sections';
 import {
   DURATION_FIELD_KEY,
   SONG_FIELD_KEY,
@@ -286,6 +286,9 @@ const onViewerClock = (row: PlanActivity, shift: number): PlanActivity => ({
   plannedEndMinutes: row.plannedEndMinutes + shift,
   ...(row.liveEndMinutes === undefined ? {} : { liveEndMinutes: row.liveEndMinutes + shift }),
 });
+
+/** A heading's set time is no plan column, so reading a row as one of its versions asks for it here. */
+const sameSection = (row: PlanActivity, versions: readonly PlanActivity[]) => versions.some((version) => sectionToStored(version.section) === sectionToStored(row.section));
 
 /** A section heading with nothing to open: no people, detail, team notes or songs. */
 const hasNothingToOpen = (heading: PlanActivity, songCount: number) =>
@@ -1213,7 +1216,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     if (!made || !activity) return true;
     const { fieldSync, columns, songs: named } = cells.current;
     const snapshot = fieldSync?.getSnapshot() ?? NO_EDITS;
-    return readsAsOneOf(activity, made.versions, { snapshot, columns, songs: named });
+    return sameSection(activity, made.versions) && readsAsOneOf(activity, made.versions, { snapshot, columns, songs: named });
   };
 
   /** Takes an activity out without asking and says nothing: an undo of an add, or a redo of a delete. Null when it did not go. */
@@ -1427,7 +1430,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       const made = visit.added.get(itemId);
       const row = rowNow(itemId);
       if (!made || !row) return true;
-      return readsAsOneOf(row, made.versions, { snapshot: NO_EDITS, columns: plan.columns, songs: cells.current.songs });
+      return sameSection(row, made.versions) && readsAsOneOf(row, made.versions, { snapshot: NO_EDITS, columns: plan.columns, songs: cells.current.songs });
     },
   };
   const draftRowOps = useRef(draftOps);
