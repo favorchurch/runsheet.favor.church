@@ -12,6 +12,7 @@ import type { DraftConflict, SaveDraftInput, SaveDraftResult } from '@/lib/v3/pl
 import { canonicalFieldKey } from '@/lib/v3/plan/fields';
 import { SECTION_FIELD_KEY, walkRows } from '@/lib/v3/plan/sections';
 import type { SectionChange } from '@/lib/v3/sections/change/types';
+import { sectionWords } from '@/lib/v3/sections/change/words';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type ActivitySnapshot, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
 import { DURATION_HINT } from '@/v3/bulk/cells';
 import type { TableDraft } from '@/v3/bulk/tableDraft';
@@ -120,10 +121,13 @@ interface Discarded {
 
 const nothing = () => undefined;
 
-/** A section change as the draft records it: one step, stored whole at its Save or not at all. */
-const sectionOp = ({ fields, insert, remove }: SectionChange, resolve: (id: number) => number) => ({
+/**
+ * A section change as the draft records it: one step, stored whole at its Save or not at all. `seen`: its base
+ * values are what the person saw, so what someone else saves meanwhile is asked about and never written over.
+ */
+const sectionOp = ({ fields, insert, remove }: SectionChange, resolve: (id: number) => number, seen = false) => ({
   kind: 'section' as const,
-  fields: fields.map(({ itemId, field, value }) => ({ id: resolve(itemId), field, value })),
+  fields: fields.map(({ itemId, field, value, baseValue }) => ({ id: resolve(itemId), field, value, ...(seen ? { base: baseValue } : {}) })),
   ...(insert ? { insert: { beforeId: insert.beforeItemId === null ? null : resolve(insert.beforeItemId), title: insert.title, section: insert.section } } : {}),
   ...(remove ? { remove: { id: resolve(remove.itemId) } } : {}),
 });
@@ -554,7 +558,11 @@ export function useCardsDraft(options: CardsDraftOptions) {
     if (!changed && !otherSong(row) && songs?.[row.id]) return songs[row.id];
     return named(row);
   };
-  const show = (field: string, value: string) => (field === SONG_FIELD_KEY && known.get(Number(value))?.title) || displayValue(field, value);
+  const show = (field: string, value: string) => {
+    // A set time reads in words: its stored form never shows.
+    if (field === SECTION_FIELD_KEY) return sectionWords(value, base.serviceStartMinutes);
+    return (field === SONG_FIELD_KEY && known.get(Number(value))?.title) || displayValue(field, value);
+  };
 
   // ---- the Table ----------------------------------------------------------------------------
 
@@ -626,8 +634,9 @@ export function useCardsDraft(options: CardsDraftOptions) {
         const { nextId } = controller.getSnapshot().draft;
         return apply(sectionOp(newSection(before), resolve)) ? nextId : null;
       },
-      section: (change) => apply(sectionOp(change, resolve)),
+      section: (change) => apply(sectionOp(change, resolve, true)),
       toActivity: (itemId) => apply(sectionOp(asActivity(itemId), resolve)),
+      newHeading: (itemId) => draft.edits.groups.some((group) => group.id === itemId && group.insert !== undefined),
       songs: Object.fromEntries(shownInTable.map((row) => [row.id, songList(row)])),
       onSongPicked: (song) => known.set(Number(song.id), song),
       invalid,

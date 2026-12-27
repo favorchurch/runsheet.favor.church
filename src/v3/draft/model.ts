@@ -105,7 +105,8 @@ export type DraftOp =
   | { kind: 'restore'; id: number }
   | {
       kind: 'section';
-      fields: Array<{ id: number; field: string; value: string }>;
+      /** `base`: the value this was chosen over, where the person saw one. Without it, what the plan holds now. */
+      fields: Array<{ id: number; field: string; value: string; base?: string | null }>;
       insert?: { beforeId: number | null; title: string; section: SectionTiming };
       remove?: { id: number };
     };
@@ -373,10 +374,22 @@ function nextCell(plan: Plan, existing: DraftCell | undefined, row: PlanActivity
   return { itemId, field, base, value, ...(restoring ? { restoring: true as const } : {}), ...(sent === undefined ? {} : { sent }) };
 }
 
+/** Whether the row is a section heading as the draft has it. */
+function isSectionRow(plan: Plan, edits: DraftEdits, id: number): boolean {
+  const held =
+    edits.groups.flatMap((g) => g.fields).find((c) => c.itemId === id && c.field === SECTION_FIELD_KEY)?.value ??
+    edits.cells[fieldKey(id, SECTION_FIELD_KEY)]?.value ??
+    edits.added[id]?.[SECTION_FIELD_KEY];
+  if (held !== undefined) return parseSection(held) !== undefined;
+  return plan.activities.find((a) => a.id === id)?.section !== undefined;
+}
+
 function setValue(plan: Plan, edits: DraftEdits, op: Extract<DraftOp, { kind: 'set' }>): DraftEdits {
   const field = canonicalFieldKey(op.field);
   const { id, value } = op;
   if (isRestrictedPreacherNoteField(field) || removedIds(edits).has(id)) return edits;
+  // A heading takes no time: a cell, a paste or a step of Undo never puts minutes on one.
+  if (field === DURATION_FIELD_KEY && value !== '0' && isSectionRow(plan, edits, id)) return edits;
 
   if (isHeading(edits, id)) {
     const section = field === SECTION_FIELD_KEY ? parseSection(value) : undefined;
@@ -417,7 +430,8 @@ function sectionChange(plan: Plan, edits: DraftEdits, id: number, op: Extract<Dr
       const existing = next.cells[key];
       const row = plan.activities.find((a) => a.id === change.id);
       if (!existing && !row) continue;
-      group.fields.push({ itemId: change.id, field, base: existing ? existing.base : currentValue(plan, row!, field), value: change.value });
+      const base = existing ? existing.base : change.base !== undefined ? change.base : currentValue(plan, row!, field);
+      group.fields.push({ itemId: change.id, field, base, value: change.value });
       const cells = { ...next.cells };
       delete cells[key];
       next = { ...next, cells };
@@ -940,7 +954,8 @@ export function draftRowMarks(plan: Plan, draft: RunsheetDraft): Map<number, Dra
   for (const group of edits.groups) {
     const error = errors[`group|g${-group.id}`];
     if (group.insert) mark(group.id, { isNew: true, ...(error ? { notSaved: error } : {}) });
-    else if (error) for (const cell of group.fields) mark(cell.itemId, { notSaved: error });
+    // The whole change was put back: every row it was to write says so, the converted one and its songs too.
+    if (error) for (const cell of group.fields) mark(cell.itemId, { notSaved: error });
   }
   for (const id of gone) {
     mark(id, { deleted: true });

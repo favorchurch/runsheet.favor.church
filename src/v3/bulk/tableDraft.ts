@@ -44,6 +44,8 @@ export interface TableDraft {
   section: (change: SectionChange) => boolean;
   /** A stored heading back to an activity. False when nothing changed. */
   toActivity: (itemId: number) => boolean;
+  /** A heading only the draft holds: it has a title and a set time, and takes people and notes after a Save. */
+  newHeading: (itemId: number) => boolean;
   songs: Readonly<Record<number, readonly WorkspaceSong[]>>;
   onSongPicked: (song: WorkspaceSong) => void;
   /** The cell Save stopped at, to be opened with its words. `press` changes with each Save. */
