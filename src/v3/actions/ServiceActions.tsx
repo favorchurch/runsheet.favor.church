@@ -1,5 +1,6 @@
 'use client';
 
+import { askToLeave } from '@/v3/draft/leave/guard';
 import { leavingWithOverlay } from '@/v3/ui/overlayHistory';
 import {
   ArrowDownTrayIcon,
@@ -144,7 +145,8 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
   // Section headings are not activities: the Duplicate and Delete sheets leave them out of the count.
   const activityCount = plan.activities.filter((activity) => !activity.section).length;
   const readFirst = canEdit && Boolean(props.readFirst);
-  const open = (next: ActionSheet) => () => setSheet(next);
+  // With a draft open, these read or copy the stored runsheet: the draft is saved or discarded first (D5).
+  const open = (next: ActionSheet) => () => askToLeave(() => setSheet(next));
   const close = () => setSheet(null);
   /** A sheet that finishes after it was closed, or after another sheet opened, must not close that one. */
   const done = (finished: ActionSheet) => (message: string) => {

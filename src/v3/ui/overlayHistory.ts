@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { createContext, useContext, useEffect, useRef } from 'react';
 
 /**
  * Back closes the top overlay (issue 342, F3 and F4). An open overlay (the activity editor, a sheet, a
@@ -13,6 +13,11 @@ import { useEffect, useRef } from 'react';
 export const OVERLAY_KEY = '__runsheetOverlay';
 /** Fired when a Back or Forward step only opened or closed an overlay (Home ignores such a step). */
 export const OVERLAY_STEP_EVENT = 'runsheet:overlay-step';
+/**
+ * True around an overlay that takes no history entry: the leave question, which must not drop the
+ * Forward steps by pushing one (issue 542).
+ */
+export const NoOverlayEntry = createContext(false);
 
 interface Entry {
   id: string;
@@ -88,6 +93,11 @@ function markStep() {
   window.setTimeout(() => {
     overlayStep = false;
   }, 0);
+}
+
+/** Whether the next popstate is this module stepping back over a closed overlay's entry. */
+export function silentStepPending(): boolean {
+  return silent > 0;
 }
 
 /** Whether the popstate being handled only opened or closed an overlay. */
@@ -176,9 +186,10 @@ export function useOverlayHistory(open: boolean, onBack: () => void, options: { 
   const canCloseRef = useRef(options.canClose);
   canCloseRef.current = options.canClose;
   const entryRef = useRef<Entry | null>(null);
+  const off = useContext(NoOverlayEntry);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || off) return;
     listen();
     let entry = entryRef.current;
     if (entry && entry.timer !== undefined) {
@@ -226,7 +237,7 @@ export function useOverlayHistory(open: boolean, onBack: () => void, options: { 
         window.history.back();
       }, 0);
     };
-  }, [open]);
+  }, [open, off]);
 }
 
 // Listening from the start puts this module's popstate handler ahead of every component's, so they

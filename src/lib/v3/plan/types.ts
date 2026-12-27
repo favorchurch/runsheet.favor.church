@@ -45,6 +45,11 @@ export interface PlanActivity {
   /** Set on a section heading, which takes no time: its durationMinutes is 0. */
   section?: SectionTiming;
   songItemId: number | null;
+  /**
+   * What ties the row to the same row of the day's other services, for a row that is made again. Only for a
+   * caller who may edit; no field of the row, so it is never compared or shown.
+   */
+  siblingKey?: string;
   detail: string;
   people: PlanPeopleCell[];
   teamNotes: PlanTeamNote[];

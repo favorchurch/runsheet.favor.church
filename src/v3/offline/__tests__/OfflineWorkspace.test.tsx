@@ -3,61 +3,66 @@
  */
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { ApplyOfflineBatchResult, OfflineOp, OfflineOpResult, ServicePlan } from '@/lib/v3/plan/types';
+import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
+import type { ServicePlan } from '@/lib/v3/plan/types';
+import { openDraftDevice, type DraftDevice } from '@/v3/draft/device/store';
+import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
 import type { MenuItem } from '@/v3/ui';
+import { bar, editor, field, openEditorOn, press, rowMenu, stored, titles, type } from '@/v3/workspace/__fixtures__/cardsDraft';
 import { ACT, fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
+import { createFakeIndexedDb } from '../__fixtures__/fakeIndexedDb';
+import { createDraft } from '../draft';
 import { OfflineWorkspace, offlineMenuItems, type OfflineServer } from '../OfflineWorkspace';
-import { createDraft, recordField } from '../draft';
 import { OfflineStore, createMemoryArea, toCachedServicePlan } from '../store';
-import type { OfflineDraft } from '../types';
 
 jest.mock('@/v3/editor/styles', () => ({}));
+jest.mock('@/v3/draft/ui/styles', () => ({}));
 jest.mock('../styles', () => ({}));
 
 const MARA = { personId: 4021, campus: 'MNL' };
 const HISTORY = { recorded: false, reason: 'unconfigured' } as const;
-const PAOLO = { personId: 2, displayName: 'Paolo Reyes', changedAt: '' };
-type Reply = (op: OfflineOp) => OfflineOpResult['result'];
-const saved: Reply = (op) =>
-  op.kind === 'saveField'
-    ? { status: 'saved', itemId: 1, field: op.field, value: op.value, history: HISTORY }
-    : { status: 'saved', itemId: 1, history: HISTORY };
+type Send = jest.Mock<Promise<SaveDraftResult>, [SaveDraftInput]>;
+type Stored = Extract<SaveDraftResult, { items: unknown }>;
+const tick = () => act(() => new Promise((resolve) => setTimeout(resolve, 40)));
+beforeEach(() => {
+  window.localStorage.clear();
+  // The workspace keeps its view in the address: a test that opened the Table must not leave the next one there.
+  window.history.replaceState(null, '', '/');
+});
 
-function server(plan: ServicePlan, reply: Reply = saved): OfflineServer & { applyBatch: jest.Mock; refresh: jest.Mock } {
-  const refresh = jest.fn();
+function server(plan: ServicePlan) {
   return {
-    saveField: jest.fn(async (r) => ({ status: 'saved' as const, itemId: r.itemId, field: r.field, value: r.value, history: HISTORY })),
-    actions: { ...fixtureActions(plan), refresh },
-    refresh,
-    applyBatch: jest.fn(async (ops: OfflineOp[]): Promise<ApplyOfflineBatchResult> => {
-      const results = ops.map((op) => ({ opId: op.opId, result: reply(op) }));
-      return { success: results.every((r) => r.result.status === 'saved'), results };
-    }),
+    saveField: jest.fn(async (r: FieldSaveRequest) => ({ status: 'saved' as const, itemId: r.itemId, field: r.field, value: r.value, history: HISTORY })),
+    actions: { ...fixtureActions(plan), refresh: jest.fn() },
+    applyBatch: jest.fn(async () => ({ success: true, results: [] })),
     loadPlan: jest.fn(async () => plan),
-  };
+  } satisfies OfflineServer;
 }
 
 const flow = () => screen.getByRole('list', { name: 'Service flow' });
 const rowButton = (title: string) => within(flow()).getByRole('button', { name: new RegExp(`^\\d{1,2}:\\d{2} [AP]M \\d+ min ${title}`) });
-const titles = () => Array.from(flow().querySelectorAll(':scope > li .v3-act-title')).map((el) => el.textContent);
-const editor = () => screen.getByRole('region', { name: 'Edit activity' });
+const saveButton = () => within(editor()!).getByRole('button', { name: 'Save' });
+const closed = () => waitFor(() => expect(editor()).toBeNull());
+const foundDialog = () => screen.findByRole('dialog', { name: 'Pick up your unsaved changes?' });
 
-function setup({
+/** What the draft on this device holds. */
+const kept = async (device: DraftDevice) => (await device.load(MARA, 2291))?.draft.edits;
+const keptCells = async (device: DraftDevice) => Object.values((await kept(device))?.cells ?? {});
+
+async function setup({
   offline,
-  reply,
   store = new OfflineStore(createMemoryArea()),
   plan = fixturePlan({ canEdit: true }),
-  editingId,
-  moreItems,
+  device: given,
 }: {
   offline: boolean;
-  reply?: Reply;
   store?: OfflineStore;
   plan?: ServicePlan;
-  editingId?: number;
-  moreItems?: MenuItem[];
+  device?: DraftDevice;
 }) {
-  const srv = server(plan, reply);
+  const device = given ?? (await openDraftDevice(createFakeIndexedDb()));
+  const srv = server(plan);
+  const send: Send = jest.fn(async (input: SaveDraftInput) => stored(input));
   const props = {
     plan,
     title: 'Sunday Service',
@@ -66,63 +71,113 @@ function setup({
     identity: MARA,
     server: srv,
     store,
+    draft: { identity: MARA, device, send },
     debounceMs: 5,
-    initialEditingId: editingId,
-    moreItems,
   };
   const view = render(<OfflineWorkspace {...props} offline={offline} />);
-  const goOnline = () => view.rerender(<OfflineWorkspace {...props} offline={false} />);
-  const goOffline = () => view.rerender(<OfflineWorkspace {...props} offline={true} />);
-  return { store, server: srv, view, goOnline, goOffline, plan };
+  await tick();
+  const show = (away: boolean, next: ServicePlan = plan) => view.rerender(<OfflineWorkspace {...props} plan={next} offline={away} />);
+  /** Nothing has been written to Rock by any way but the draft's own Save. */
+  const nothingElseSent = () => {
+    expect(srv.saveField).not.toHaveBeenCalled();
+    expect(srv.applyBatch).not.toHaveBeenCalled();
+  };
+  return { store, device, server: srv, send, view, plan, nothingElseSent, goOnline: (next?: ServicePlan) => show(false, next), goOffline: () => show(true) };
 }
 
-async function typeTitleOffline(store: OfflineStore, value = 'Sermon part 3') {
-  fireEvent.change(within(editor()).getByLabelText('Title'), { target: { value } });
-  await waitFor(async () => expect((await store.loadDraft(MARA, 2291))?.fields).toHaveLength(1));
+/** The plan as a later read returns it, with the Sermon retitled by someone else. */
+function retitled(plan: ServicePlan, title: string): ServicePlan {
+  return {
+    ...plan,
+    loadedAt: new Date(Date.parse(plan.loadedAt) + 60_000).toISOString(),
+    activities: plan.activities.map((a) => (a.id === ACT.sermon ? { ...a, title, titleText: title, fields: { ...a.fields, ACTIVITYTITLE: title } } : a)),
+  };
 }
+
+/** A Save that stores all but the named field. */
+const without = (name: string) => async (input: SaveDraftInput): Promise<SaveDraftResult> => {
+  const all = stored(input) as Stored;
+  return { ...all, status: 'partial', items: all.items.map((item) => (item.target.kind === 'field' && item.target.field === name ? { ...item, state: 'not-stored' as const } : item)) };
+};
+
+/** A device whose first read waits for `release`. */
+function slowRead(device: DraftDevice) {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const load = device.load.bind(device);
+  device.load = async (...args) => {
+    await gate;
+    return load(...args);
+  };
+  return { load, release: () => act(async () => release()) };
+}
+
+describe('offline where the device does not hold the draft (runsheet 542)', () => {
+  it('asks in the editor head to keep the page open, and says kept again once a write works', async () => {
+    const factory = createFakeIndexedDb();
+    const w = await setup({ offline: true, device: await openDraftDevice(factory) });
+    factory.failWrites = true;
+    openEditorOn('Sermon');
+    type('Title', 'Sermon part 3');
+    await tick();
+    expect(within(editor()!).getByText('Offline. Keep this page open.')).toBeInTheDocument();
+    expect(within(editor()!).queryByText('Offline. Kept on this device.')).toBeNull();
+
+    factory.failWrites = false;
+    type('Title', 'Sermon part 4');
+    await waitFor(() => expect(within(editor()!).getByText('Offline. Kept on this device.')).toBeInTheDocument());
+    expect(w.send).not.toHaveBeenCalled();
+    w.nothingElseSent();
+  });
+});
 
 describe('offline editing', () => {
-  it('keeps edits on this device, says so, and persists them for a reload', async () => {
-    const { store, view } = setup({ offline: true, editingId: ACT.sermon });
-    await screen.findByText(/Offline\. Showing what was last confirmed at/);
-    expect(screen.getByText(/Edits stay on this device until you reconnect\./)).toBeInTheDocument();
-
-    await typeTitleOffline(store);
-    expect(within(editor()).getByText('On this device only')).toBeInTheDocument();
-    expect(within(editor()).getByText('Offline. Saved on this device.')).toBeInTheDocument();
-    expect(screen.getByText(/Offline · 1 waiting/)).toBeInTheDocument();
-    expect(within(rowButton('Sermon part 3')).getByText('Saved on this device, not synced')).toBeInTheDocument();
-    const draft = await store.loadDraft(MARA, 2291);
-    expect(draft?.fields[0]).toMatchObject({ itemId: ACT.sermon, field: 'ACTIVITYTITLE', base: 'Sermon', value: 'Sermon part 3' });
-
-    // A reload offline brings the change back from the device.
-    view.unmount();
-    setup({ offline: true, store });
-    expect(await screen.findByText('Sermon part 3')).toBeInTheDocument();
-    expect(within(rowButton('Sermon part 3')).getByText('Saved on this device, not synced')).toBeInTheDocument();
-  });
-
-  it('changes the order offline and keeps the move on the device', async () => {
-    const { store } = setup({ offline: true });
-    fireEvent.click(rowButton('Runsheet Huddle'));
-    fireEvent.click(screen.getByRole('button', { name: 'More actions for Runsheet Huddle' }));
-    fireEvent.click(
-      within(screen.getByRole('menu', { name: 'More actions for Runsheet Huddle' })).getByRole('menuitem', { name: 'Move down' }),
-    );
-    await waitFor(() => expect(titles().slice(0, 2)).toEqual(['All-In Huddle', 'Runsheet Huddle']));
+  it('keeps edits on this device, says so, and offers them after a reload', async () => {
+    const w = await setup({ offline: true });
+    expect(screen.queryByText(/Offline\. Showing what was last confirmed/)).toBeNull();
+    openEditorOn('Sermon');
+    type('Title', 'Sermon part 3');
+    expect(within(editor()!).getByText('Changed')).toBeInTheDocument();
+    await waitFor(() => expect(within(editor()!).getByText('Offline. Kept on this device.')).toBeInTheDocument());
+    expect(saveButton()).toBeDisabled();
     await waitFor(async () =>
-      expect((await store.loadDraft(MARA, 2291))?.moves).toEqual([
-        expect.objectContaining({ itemId: 1, direction: 'down', baseAfterItemId: null }),
-      ]),
+      expect(await keptCells(w.device)).toEqual([expect.objectContaining({ itemId: ACT.sermon, field: 'ACTIVITYTITLE', base: 'Sermon', value: 'Sermon part 3' })]),
     );
-    expect(rowButton('Runsheet Huddle')).toHaveTextContent('8:15 AM');
+
+    // A reload offline offers the change kept on the device.
+    w.view.unmount();
+    await setup({ offline: true, device: w.device, store: w.store });
+    const dialog = await foundDialog();
+    expect(dialog).toHaveTextContent('1 change to Sermon');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
+    await waitFor(() => expect(field('Title')).toHaveValue('Sermon part 3'));
   });
 
-  it('says adding, duplicating and deleting activities need a connection', async () => {
-    setup({ offline: true });
+  it('changes the order offline and keeps the move on the device, with Save off', async () => {
+    const w = await setup({ offline: true });
+    rowMenu('Runsheet Huddle', 'Move down');
+    await waitFor(() => expect(titles().slice(0, 2)).toEqual(['All-In Huddle', 'Runsheet Huddle']));
+    await waitFor(async () => expect((await kept(w.device))?.placed).toEqual([expect.objectContaining({ id: 1 })]));
+    expect(rowButton('Runsheet Huddle')).toHaveTextContent('8:15 AM');
+    expect(within(bar()).getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(w.send).not.toHaveBeenCalled();
+    w.nothingElseSent();
+  });
+
+  it('adds into the draft offline, and says deleting needs a connection', async () => {
+    const w = await setup({ offline: true });
+    const add = jest.spyOn(w.server.actions, 'addActivity');
     fireEvent.click(rowButton('MC1'));
     fireEvent.click(within(rowButton('MC1').closest('li')!).getByRole('button', { name: 'Add below' }));
-    expect(await screen.findByText('Could not add an activity. Adding activities needs a connection.')).toBeInTheDocument();
+    expect(within(editor()!).getByRole('heading', { name: 'New activity' })).toBeInTheDocument();
+    expect(add).not.toHaveBeenCalled();
+    press('Cancel');
+    await closed();
+
+    rowMenu('MC1', 'Delete');
+    fireEvent.click(screen.getByRole('button', { name: 'Delete activity' }));
+    expect(await screen.findByText('Could not delete "MC1". Deleting activities needs a connection.')).toBeInTheDocument();
+    expect(w.send).not.toHaveBeenCalled();
   });
 
   it('disables export, history and service delete offline, saying why', () => {
@@ -142,428 +197,261 @@ describe('offline editing', () => {
 });
 
 describe('reconnect', () => {
-  it('syncs clean changes at once with the value they were made against, and clears the device copy', async () => {
-    const { store, server: srv, goOnline } = setup({ offline: true, editingId: ACT.sermon });
-    await typeTitleOffline(store);
-    goOnline();
-    expect(await screen.findByText('Back online. 1 change synced.')).toBeInTheDocument();
-    expect(srv.applyBatch).toHaveBeenCalledTimes(1);
-    expect(srv.applyBatch.mock.calls[0][0]).toEqual([
-      expect.objectContaining({
-        kind: 'saveField',
-        itemId: ACT.sermon,
-        field: 'ACTIVITYTITLE',
-        baseValue: 'Sermon',
-        value: 'Sermon part 3',
-      }),
-    ]);
-    await waitFor(async () => expect(await store.loadDraft(MARA, 2291)).toBeNull());
-    expect(srv.refresh).toHaveBeenCalled();
+  it('sends nothing when the connection returns, and Save sends the change once with the value it was made against', async () => {
+    const w = await setup({ offline: true });
+    openEditorOn('Sermon');
+    type('Title', 'Sermon part 3');
+    w.goOnline();
+    await tick();
+    expect(w.send).not.toHaveBeenCalled();
+    w.nothingElseSent();
+
+    press('Save');
+    await closed();
+    expect(w.send).toHaveBeenCalledTimes(1);
+    expect(w.send.mock.calls[0][0].fields).toEqual([expect.objectContaining({ itemId: ACT.sermon, field: 'ACTIVITYTITLE', baseValue: 'Sermon', value: 'Sermon part 3' })]);
+    await waitFor(async () => expect(await w.device.load(MARA, 2291)).toBeNull());
+    expect(w.server.actions.refresh).toHaveBeenCalled();
+    w.nothingElseSent();
   });
 
-  const conflict: Reply = (op) =>
-    op.kind === 'saveField' && op.baseValue === 'Sermon'
-      ? { status: 'conflict', itemId: ACT.sermon, field: 'ACTIVITYTITLE', theirs: 'Message', by: PAOLO }
-      : saved(op);
+  it('asks about a field someone else saved while you were away, and sends nothing until a pick', async () => {
+    const w = await setup({ offline: true });
+    openEditorOn('Sermon');
+    type('Title', 'Sermon part 3');
+    w.goOnline(retitled(w.plan, 'Message'));
+    await tick();
+    const note = within(editor()!).getByRole('alert');
+    expect(note).toHaveTextContent('saved Title while you were editing. Yours is not saved.');
+    expect(note).toHaveTextContent('Theirs: Message');
 
-  it('opens Review offline changes for a conflict; Apply and sync unlocks only once decided', async () => {
-    const { store, server: srv, goOnline } = setup({ offline: true, editingId: ACT.sermon, reply: conflict });
-    await typeTitleOffline(store);
-    goOnline();
-
-    const strip = await screen.findByText(/1 needs your decision and is saved on this device only\./);
-    expect(screen.getByRole('button', { name: /1 to review/ })).toBeInTheDocument();
-    fireEvent.click(within(strip.closest('.v3-off-strip')! as HTMLElement).getByRole('button', { name: 'Review' }));
-
-    const sheet = screen.getByRole('dialog', { name: 'Review offline changes' });
-    expect(within(sheet).getByText('1 of 1 · Same field edited')).toBeInTheDocument();
-    expect(within(sheet).getByText('Sermon · Title')).toBeInTheDocument();
-    expect(within(sheet).getByRole('radio', { name: /Your offline edit Sermon part 3/ })).toHaveAttribute('aria-checked', 'false');
-    expect(within(sheet).getByRole('radio', { name: /Paolo Reyes Message/ })).toBeInTheDocument();
-    const apply = within(sheet).getByRole('button', { name: 'Apply and sync' });
-    expect(apply).toBeDisabled();
-    expect(within(sheet).getByText('0 of 1 decided')).toBeInTheDocument();
-
-    fireEvent.click(within(sheet).getByRole('radio', { name: /Your offline edit/ }));
-    expect(within(sheet).getByText('1 of 1 decided')).toBeInTheDocument();
-    expect(apply).toBeEnabled();
-    srv.applyBatch.mockImplementation(async (ops: OfflineOp[]) => ({
-      success: true,
-      results: ops.map((op) => ({ opId: op.opId, result: saved(op) })),
-    }));
-    fireEvent.click(apply);
-
-    expect(await screen.findByText('Offline changes synced.')).toBeInTheDocument();
-    expect(srv.applyBatch.mock.calls[1][0]).toEqual([
-      expect.objectContaining({ kind: 'saveField', baseValue: 'Message', value: 'Sermon part 3' }),
-    ]);
-    await waitFor(async () => expect(await store.loadDraft(MARA, 2291)).toBeNull());
-    expect(screen.queryByRole('dialog', { name: 'Review offline changes' })).not.toBeInTheDocument();
+    press('Save');
+    expect(within(editor()!).getByRole('button', { name: 'Keep mine' })).toHaveFocus();
+    expect(w.send).not.toHaveBeenCalled();
+    press('Keep mine');
+    expect(w.send).not.toHaveBeenCalled();
+    press('Save');
+    await closed();
+    expect(w.send).toHaveBeenCalledTimes(1);
+    expect(w.send.mock.calls[0][0].fields).toEqual([expect.objectContaining({ baseValue: 'Message', value: 'Sermon part 3' })]);
+    w.nothingElseSent();
   });
 
-  it('while decisions wait, a change saved live is what the next offline change is made against', async () => {
-    const { store, server: srv, goOnline, goOffline } = setup({ offline: true, editingId: ACT.sermon, reply: conflict });
-    await typeTitleOffline(store);
-    goOnline();
-    fireEvent.click(await screen.findByRole('button', { name: 'Review' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Decide later' }));
-
-    // Online with the review waiting: the title is edited live and Rock confirms it.
-    fireEvent.change(within(editor()).getByLabelText('Title'), { target: { value: 'Sermon live' } });
-    await waitFor(() => expect(srv.saveField).toHaveBeenCalledWith(expect.objectContaining({ value: 'Sermon live' })));
-
-    // The connection drops: the confirmed title stays on screen and on the device, not the older one.
-    await waitFor(async () =>
-      expect((await store.loadDraft(MARA, 2291))?.base.activities.find((a) => a.id === ACT.sermon)?.fields.ACTIVITYTITLE).toBe(
-        'Sermon live',
-      ),
-    );
-    goOffline();
-    expect(await within(flow()).findByText('Sermon live')).toBeInTheDocument();
+  it('after a Save, makes the next offline change against what was saved', async () => {
+    const w = await setup({ offline: false });
+    openEditorOn('Sermon');
+    type('Title', 'Sermon live');
+    press('Save');
+    await closed();
+    w.goOffline();
+    openEditorOn('Sermon live');
+    type('Title', 'Sermon live 2');
+    await waitFor(async () => expect(await keptCells(w.device)).toEqual([expect.objectContaining({ base: 'Sermon live', value: 'Sermon live 2' })]));
+    expect(w.send).toHaveBeenCalledTimes(1);
   });
 
-  it('Decide later keeps the changes on the device and the strip in place, across a reload', async () => {
-    const { store, goOnline, view } = setup({ offline: true, editingId: ACT.sermon, reply: conflict });
-    await typeTitleOffline(store);
-    goOnline();
-    fireEvent.click(await screen.findByRole('button', { name: 'Review' }));
-    fireEvent.click(
-      within(screen.getByRole('dialog', { name: 'Review offline changes' })).getByRole('radio', { name: /Your offline edit/ }),
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Decide later' }));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.getByText(/1 needs your decision/)).toBeInTheDocument();
-    await waitFor(async () => expect(Object.values((await store.loadDraft(MARA, 2291))?.review?.decisions ?? {})).toEqual(['mine']));
-
-    view.unmount();
-    const again = setup({ offline: false, store });
-    expect(await screen.findByText(/1 needs your decision/)).toBeInTheDocument();
-    expect(again.server.applyBatch).not.toHaveBeenCalled();
-  });
-
-  it('when syncing fails says nothing was lost and offers Try again, Copy and a confirmed Discard', async () => {
-    const writeText = jest.fn(async () => undefined);
-    Object.assign(navigator, { clipboard: { writeText } });
-    const { store, server: srv, goOnline } = setup({ offline: true, editingId: ACT.sermon });
-    srv.applyBatch.mockRejectedValueOnce(new TypeError('Failed to fetch'));
-    await typeTitleOffline(store);
-    goOnline();
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Review' }));
-    const sheet = screen.getByRole('dialog', { name: 'Review offline changes' });
-    expect(within(sheet).getByText(/Your offline changes could not be synced\./)).toBeInTheDocument();
-    expect(within(sheet).getByText(/Nothing was lost\./)).toBeInTheDocument();
-    expect((await store.loadDraft(MARA, 2291))?.fields).toHaveLength(1);
-
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Copy my changes' }));
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining('- Sermon · Title: Sermon part 3')));
-    expect(await screen.findByText('Changes copied as text.')).toBeInTheDocument();
-
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Discard my changes' }));
-    const confirm = screen.getByRole('dialog', { name: 'Discard offline changes?' });
-    fireEvent.click(within(confirm).getByRole('button', { name: 'Keep them' }));
-    expect((await store.loadDraft(MARA, 2291))?.fields).toHaveLength(1);
-
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByText('Offline changes synced.')).toBeInTheDocument();
-    expect(srv.applyBatch).toHaveBeenCalledTimes(2);
-    await waitFor(async () => expect(await store.loadDraft(MARA, 2291)).toBeNull());
-  });
-
-  it('lets Try again send what failed while a conflict card is still undecided', async () => {
-    const mixed: Reply = (op) =>
-      op.kind === 'saveField' && op.field === 'ACTIVITYTITLE'
-        ? { status: 'conflict', itemId: ACT.sermon, field: 'ACTIVITYTITLE', theirs: 'Message', by: PAOLO }
-        : { status: 'failed', reason: 'rock-error', error: 'Rock is busy.' };
-    const { store, server: srv, goOnline } = setup({ offline: true, editingId: ACT.sermon, reply: mixed });
-    await typeTitleOffline(store);
-    fireEvent.change(within(editor()).getByLabelText('Duration'), { target: { value: '50' } });
-    await waitFor(async () => expect((await store.loadDraft(MARA, 2291))?.fields).toHaveLength(2));
-    goOnline();
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Review' }));
-    const sheet = screen.getByRole('dialog', { name: 'Review offline changes' });
-    expect(within(sheet).getByText('0 of 1 decided')).toBeInTheDocument();
-    const tryAgain = within(sheet).getByRole('button', { name: 'Try again' });
-    expect(tryAgain).toBeEnabled();
-    srv.applyBatch.mockImplementation(async (ops: OfflineOp[]) => ({
-      success: true,
-      results: ops.map((op) => ({ opId: op.opId, result: saved(op) })),
-    }));
-    fireEvent.click(tryAgain);
-    await waitFor(() => expect(srv.applyBatch).toHaveBeenCalledTimes(2));
-    expect(srv.applyBatch.mock.calls[1][0]).toEqual([expect.objectContaining({ kind: 'saveField', field: 'DURATION', value: '50' })]);
-  });
-
-  it('saves a restore as sent before it goes out, and keeps that card on "mine" once it may have reached Rock', async () => {
-    const gone: Reply = (op) => (op.kind === 'saveField' ? { status: 'failed', reason: 'not-found', error: 'gone' } : saved(op));
-    const { store, server: srv, goOnline } = setup({ offline: true, editingId: ACT.sermon, reply: gone });
-    await typeTitleOffline(store);
-    goOnline();
-    fireEvent.click(await screen.findByRole('button', { name: 'Review' }));
-    const sheet = screen.getByRole('dialog', { name: 'Review offline changes' });
-    fireEvent.click(within(sheet).getByRole('radio', { name: /Keep the activity with your change/ }));
-
-    let onDevice: string[] | undefined;
-    srv.applyBatch.mockImplementationOnce(async () => {
-      onDevice = (await store.loadDraft(MARA, 2291))?.review?.restoring;
-      throw new TypeError('Failed to fetch');
-    });
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Apply and sync' }));
-    expect(await within(sheet).findByText(/Your decisions could not be synced./)).toBeInTheDocument();
-    expect(onDevice).toHaveLength(1);
-
-    fireEvent.click(within(sheet).getByRole('radio', { name: /Accept the deletion/ }));
-    expect(within(sheet).getByRole('radio', { name: /Keep the activity with your change/ })).toHaveAttribute('aria-checked', 'true');
-    await waitFor(async () => expect(Object.values((await store.loadDraft(MARA, 2291))?.review?.decisions ?? {})).toEqual(['mine']));
-  });
-
-  it('keeps a change typed while Apply and sync is on its way, on top of the decisions it records', async () => {
-    const gone: Reply = (op) => (op.kind === 'saveField' ? { status: 'failed', reason: 'not-found', error: 'gone' } : saved(op));
-    const { store, server: srv, goOnline, plan } = setup({ offline: true, editingId: ACT.sermon, reply: gone });
-    await typeTitleOffline(store);
-    goOnline();
-    fireEvent.click(await screen.findByRole('button', { name: 'Review' }));
-    const sheet = screen.getByRole('dialog', { name: 'Review offline changes' });
-    fireEvent.click(within(sheet).getByRole('radio', { name: /Keep the activity with your change/ }));
-
-    // Rock's plan is on its way back when the person types again.
-    let answer!: (value: ServicePlan) => void;
-    (srv.loadPlan as jest.Mock).mockImplementationOnce(() => new Promise<ServicePlan>((resolve) => (answer = resolve)));
-    const batches = srv.applyBatch.mock.calls.length;
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Apply and sync' }));
-    await waitFor(() => expect(srv.loadPlan).toHaveBeenCalled());
-    fireEvent.change(within(editor()).getByLabelText('Title'), { target: { value: 'Sermon part 4' } });
-    await act(async () => answer(plan));
-
-    // The restore went out, and the newer title is neither lost nor overwritten on the device.
-    await waitFor(() => expect(srv.applyBatch.mock.calls.length).toBeGreaterThan(batches));
-    await waitFor(async () => {
-      const sentValues = srv.applyBatch.mock.calls.flatMap(([ops]) => ops).map((op: OfflineOp) => (op.kind === 'saveField' ? op.value : null));
-      const onDevice = ((await store.loadDraft(MARA, 2291))?.fields ?? []).map((f) => f.value);
-      expect([...sentValues, ...onDevice]).toContain('Sermon part 4');
-    });
-  });
-
-  it('keeps a value typed during a sync into a field that was held back as invalid, and sends it next', async () => {
+  it('offers an older offline change that waited for a decision, keeps it across a reload, and never writes over theirs by itself', async () => {
     const plan = fixturePlan({ canEdit: true });
     const store = new OfflineStore(createMemoryArea());
     await store.ensureIdentity(MARA.personId);
-    // Made offline: an emptied title (held back, it cannot be sent) and a valid change that is sent.
-    let made = createDraft(MARA, plan.channelId, toCachedServicePlan(plan));
-    made = recordField(made, { itemId: ACT.sermon, field: 'ACTIVITYTITLE', value: '', loaded: 'Sermon' });
-    made = recordField(made, { itemId: ACT.mc2, field: 'LIGHTING', value: 'Haze', loaded: '' });
-    await store.saveDraft(made);
-
-    let answer!: () => void;
-    const gate = new Promise<void>((resolve) => (answer = resolve));
-    const { server: srv } = setup({ offline: false, store, plan, editingId: ACT.sermon });
-    const real = srv.applyBatch.getMockImplementation()!;
-    srv.applyBatch.mockImplementationOnce(async (ops: OfflineOp[]) => {
-      await gate;
-      return real(ops);
-    });
-    // The sync is on its way; the person fixes the title meanwhile.
-    await waitFor(() => expect(srv.applyBatch).toHaveBeenCalledTimes(1));
-    fireEvent.change(within(editor()).getByLabelText('Title'), { target: { value: 'Sermon, part 2' } });
-    await act(async () => answer());
-
-    await waitFor(() =>
-      expect(srv.applyBatch.mock.calls.flatMap(([ops]) => ops)).toContainEqual(
-        expect.objectContaining({ kind: 'saveField', field: 'ACTIVITYTITLE', baseValue: 'Sermon', value: 'Sermon, part 2' }),
-      ),
-    );
-  });
-
-  it('a change typed before a waiting review loads from the device goes out on the next sync', async () => {
-    const plan = fixturePlan({ canEdit: true });
-    const store = new OfflineStore(createMemoryArea());
-    await store.ensureIdentity(MARA.personId);
-    const waiting: OfflineDraft = {
+    await store.saveDraft({
       ...createDraft(MARA, plan.channelId, toCachedServicePlan(plan)),
       status: 'review',
       review: {
         synced: 0,
-        others: 0,
-        othersBy: [],
-        cards: [{ id: 'f-1', kind: 'field', itemId: ACT.mc2, title: 'MC2', field: 'LIGHTING', fieldLabel: 'Lighting', mine: 'a', theirs: 'b' }],
+        others: 1,
+        othersBy: ['Paolo Reyes'],
+        cards: [{ id: 'f-1', kind: 'field', itemId: ACT.sermon, title: 'Sermon', field: 'ACTIVITYTITLE', fieldLabel: 'Title', mine: 'Sermon part 3', theirs: 'Message' }],
         decisions: {},
         applied: [],
       },
-    };
-    await store.saveDraft(waiting);
-    const realLoad = store.loadDraft.bind(store);
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => (release = resolve));
-    store.loadDraft = async (...args) => {
-      await gate;
-      return realLoad(...args);
-    };
-
-    setup({ offline: true, store, plan, editingId: ACT.sermon });
-    fireEvent.change(within(editor()).getByLabelText('Title'), { target: { value: 'Sermon part 3' } });
-    await act(async () => release());
-
-    await waitFor(async () => expect((await realLoad(MARA, 2291))?.fields.map((f) => f.value)).toEqual(['Sermon part 3']));
-    expect((await realLoad(MARA, 2291))?.status).toBe('local');
-  });
-
-  it('keeps a field and a move made before the device copy finished loading, on top of that copy', async () => {
-    const plan = fixturePlan({ canEdit: true });
-    const store = new OfflineStore(createMemoryArea());
-    await store.ensureIdentity(MARA.personId);
-    const earlier = recordField(createDraft(MARA, plan.channelId, toCachedServicePlan(plan)), {
-      itemId: ACT.mc2,
-      field: 'LIGHTING',
-      value: 'Warm wash',
-      loaded: '',
     });
-    await store.saveDraft(earlier);
-    const realLoad = store.loadDraft.bind(store);
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => (release = resolve));
-    store.loadDraft = async (...args) => {
-      await gate;
-      return realLoad(...args);
-    };
-
-    setup({ offline: true, store, plan, editingId: ACT.sermon });
-    fireEvent.change(within(editor()).getByLabelText('Title'), { target: { value: 'Sermon part 3' } });
-    fireEvent.click(rowButton('Runsheet Huddle'));
-    fireEvent.click(screen.getByRole('button', { name: 'More actions for Runsheet Huddle' }));
-    fireEvent.click(
-      within(screen.getByRole('menu', { name: 'More actions for Runsheet Huddle' })).getByRole('menuitem', { name: 'Move down' }),
-    );
-    await waitFor(() => expect(titles().slice(0, 2)).toEqual(['All-In Huddle', 'Runsheet Huddle']));
-    // Nothing typed so far may replace the copy on the device before it has been read.
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
-    expect((await realLoad(MARA, 2291))?.fields.map((f) => f.value)).toEqual(['Warm wash']);
-
-    await act(async () => release());
-
-    await waitFor(async () => {
-      const stored = await realLoad(MARA, 2291);
-      expect(stored?.fields.map((f) => [f.itemId, f.value]).sort()).toEqual(
-        [
-          [ACT.mc2, 'Warm wash'],
-          [ACT.sermon, 'Sermon part 3'],
-        ].sort(),
-      );
-      expect(stored?.moves).toEqual([expect.objectContaining({ itemId: 1, direction: 'down' })]);
-    });
-    expect(titles().slice(0, 2)).toEqual(['All-In Huddle', 'Runsheet Huddle']);
-    expect(screen.getByText('Sermon part 3')).toBeInTheDocument();
-  });
-
-  it('keeps the device copy when an edit made before it loaded is taken back before it loads', async () => {
-    const plan = fixturePlan({ canEdit: true });
-    const store = new OfflineStore(createMemoryArea());
-    await store.ensureIdentity(MARA.personId);
-    await store.saveDraft(
-      recordField(createDraft(MARA, plan.channelId, toCachedServicePlan(plan)), {
-        itemId: ACT.mc2,
-        field: 'LIGHTING',
-        value: 'Warm wash',
-        loaded: '',
-      }),
-    );
-    const realLoad = store.loadDraft.bind(store);
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => (release = resolve));
-    store.loadDraft = async (...args) => {
-      await gate;
-      return realLoad(...args);
-    };
-
-    setup({ offline: true, store, plan, editingId: ACT.sermon });
-    const title = within(editor()).getByLabelText('Title');
-    fireEvent.change(title, { target: { value: 'Sermon part 3' } });
-    fireEvent.change(title, { target: { value: 'Sermon' } });
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
-    await act(async () => release());
-
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
-    expect((await realLoad(MARA, 2291))?.fields.map((f) => f.value)).toEqual(['Warm wash']);
-  });
-
-  it('Discard removes the changes only after confirming', async () => {
-    const { store, server: srv, goOnline } = setup({ offline: true, editingId: ACT.sermon });
-    srv.applyBatch.mockRejectedValue(new TypeError('Failed to fetch'));
-    await typeTitleOffline(store);
-    goOnline();
-    fireEvent.click(await screen.findByRole('button', { name: 'Review' }));
-    fireEvent.click(
-      within(screen.getByRole('dialog', { name: 'Review offline changes' })).getByRole('button', { name: 'Discard my changes' }),
-    );
-    const confirm = screen.getByRole('dialog', { name: 'Discard offline changes?' });
-    expect(within(confirm).getByText('Your 1 offline change is removed from this device. Nothing was sent.')).toBeInTheDocument();
-    fireEvent.click(within(confirm).getByRole('button', { name: 'Discard 1 change' }));
-    expect(await screen.findByText('Offline changes discarded.')).toBeInTheDocument();
+    const w = await setup({ offline: false, store, plan });
+    const dialog = await foundDialog();
+    expect(dialog).toHaveTextContent('1 change to this runsheet');
     await waitFor(async () => expect(await store.loadDraft(MARA, 2291)).toBeNull());
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
+    await waitFor(() => expect(screen.getAllByText(/1 to review/).length).toBeGreaterThan(0));
+    expect(w.send).not.toHaveBeenCalled();
+    w.nothingElseSent();
+
+    w.view.unmount();
+    const again = await setup({ offline: false, device: w.device, store, plan });
+    expect(await foundDialog()).toHaveTextContent('1 change to this runsheet');
+    expect(again.send).not.toHaveBeenCalled();
+    again.nothingElseSent();
   });
 
-  it('a discard confirmed while Try again is on its way stays discarded when the sync fails again', async () => {
-    const { store, server: srv, goOnline } = setup({ offline: true, editingId: ACT.sermon });
-    srv.applyBatch.mockRejectedValueOnce(new TypeError('Failed to fetch'));
-    await typeTitleOffline(store);
-    goOnline();
-    fireEvent.click(await screen.findByRole('button', { name: 'Review' }));
-    const sheet = screen.getByRole('dialog', { name: 'Review offline changes' });
-
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Discard my changes' }));
-    let fail: (err: Error) => void = () => undefined;
-    srv.applyBatch.mockImplementationOnce(() => new Promise((_resolve, reject) => (fail = reject)));
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Try again' }));
-    await waitFor(() => expect(srv.applyBatch).toHaveBeenCalledTimes(2));
-    expect(within(sheet).getByRole('button', { name: 'Discard my changes' })).toBeDisabled();
-
-    fireEvent.click(within(screen.getByRole('dialog', { name: 'Discard offline changes?' })).getByRole('button', { name: 'Discard 1 change' }));
-    expect(await screen.findByText('Offline changes discarded.')).toBeInTheDocument();
-    await act(async () => {
-      fail(new TypeError('Failed to fetch'));
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    });
-    expect(await store.loadDraft(MARA, 2291)).toBeNull();
-    expect(screen.queryByText(/could not be synced/)).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Review' })).not.toBeInTheDocument();
+  it('keeps everything when a Save gets no answer, and Try again sends it', async () => {
+    const w = await setup({ offline: false });
+    w.send.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    openEditorOn('Sermon');
+    type('Title', 'Sermon part 3');
+    press('Save');
+    await waitFor(() => expect(within(editor()!).getByRole('alert')).toHaveTextContent('Could not save. Your changes are still here.'));
+    expect(field('Title')).toHaveValue('Sermon part 3');
+    expect(await keptCells(w.device)).toEqual([expect.objectContaining({ value: 'Sermon part 3' })]);
+    press('Try again');
+    await closed();
+    expect(w.send).toHaveBeenCalledTimes(2);
+    await waitFor(async () => expect(await w.device.load(MARA, 2291)).toBeNull());
   });
 
-  it('when edit access changed offline, sends nothing else and offers copy or discard', async () => {
-    const refused = { status: 'failed' as const, reason: 'unauthorized' as const, error: 'No edit access.' };
-    const { store, server: srv, goOnline } = setup({ offline: true, editingId: ACT.sermon });
-    srv.applyBatch.mockImplementation(async (ops: OfflineOp[]) => ({
-      success: false,
-      error: 'No edit access.',
-      results: ops.map((op) => ({ opId: op.opId, result: refused })),
-    }));
-    await typeTitleOffline(store);
-    goOnline();
+  it('sends only what a Save did not store on Try again', async () => {
+    const w = await setup({ offline: false });
+    w.send.mockImplementationOnce(without('ACTIVITYTITLE'));
+    openEditorOn('Sermon');
+    type('Title', 'Sermon part 3');
+    type('Duration', '50');
+    press('Save');
+    await waitFor(() => expect(within(editor()!).getByRole('alert')).toHaveTextContent('Title is not saved. The duration is saved.'));
+    press('Try again');
+    await closed();
+    expect(w.send.mock.calls[1][0].fields).toEqual([expect.objectContaining({ field: 'ACTIVITYTITLE', value: 'Sermon part 3' })]);
+  });
 
-    expect(
-      await screen.findByText('Your edit access changed while you were offline. Your offline changes were not sent.'),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Not sent/ })).toBeInTheDocument();
-    expect(srv.loadPlan).not.toHaveBeenCalled();
-    expect(srv.saveField).not.toHaveBeenCalled();
-    // No editing while access is in doubt.
-    expect(screen.queryByRole('region', { name: 'Edit activity' })).not.toBeInTheDocument();
+  it('marks on the device what a Save sends, so a page closed before the answer knows it may have arrived', async () => {
+    const w = await setup({ offline: false });
+    w.send.mockImplementationOnce(() => new Promise<SaveDraftResult>(() => undefined));
+    openEditorOn('Sermon');
+    type('Title', 'Sermon part 3');
+    press('Save');
+    await waitFor(async () => expect(await keptCells(w.device)).toEqual([expect.objectContaining({ value: 'Sermon part 3', sent: 'Sermon part 3' })]));
+    expect(w.send).toHaveBeenCalledTimes(1);
+  });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Options' }));
-    const sheet = screen.getByRole('dialog', { name: 'Offline changes not sent' });
-    expect(within(sheet).getByText(/Your 1 offline change was not sent, and the plan others see is unchanged\./)).toBeInTheDocument();
-    expect(within(sheet).getByRole('button', { name: 'Copy my changes' })).toBeInTheDocument();
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Discard my changes' }));
-    fireEvent.click(
-      within(screen.getByRole('dialog', { name: 'Discard offline changes?' })).getByRole('button', { name: 'Discard 1 change' }),
-    );
-    await waitFor(async () => expect(await store.loadDraft(MARA, 2291)).toBeNull());
-    expect(srv.applyBatch).toHaveBeenCalledTimes(1);
+  it('holds the editor, Cancel and Discard while a Save is on its way, so nothing typed is lost', async () => {
+    const w = await setup({ offline: false });
+    let answer!: () => void;
+    w.send.mockImplementationOnce((input) => new Promise<SaveDraftResult>((resolve) => (answer = () => resolve(stored(input)))));
+    openEditorOn('Sermon');
+    type('Title', 'Sermon part 3');
+    press('Save');
+    await waitFor(() => expect(w.send).toHaveBeenCalledTimes(1));
+    expect(editor()!.querySelector('.v3-ed-b')).toHaveAttribute('inert');
+    expect(within(editor()!).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    press('Close editor');
+    expect(within(screen.getByRole('dialog', { name: 'Save changes to Sermon?' })).getByRole('button', { name: 'Discard' })).toBeDisabled();
+    await act(async () => answer());
+    await waitFor(async () => expect(await w.device.load(MARA, 2291)).toBeNull());
+    expect(w.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends nothing while one field is invalid, and everything once it is fixed', async () => {
+    const w = await setup({ offline: false });
+    openEditorOn('Sermon');
+    type('Title', '');
+    type('Duration', '50');
+    press('Save');
+    expect(field('Title')).toHaveFocus();
+    await tick();
+    expect(w.send).not.toHaveBeenCalled();
+    type('Title', 'Sermon, part 2');
+    press('Save');
+    await closed();
+    expect(w.send).toHaveBeenCalledTimes(1);
+    expect(w.send.mock.calls[0][0].fields.map((f) => [f.field, f.baseValue, f.value]).sort()).toEqual([
+      ['ACTIVITYTITLE', 'Sermon', 'Sermon, part 2'],
+      ['DURATION', '45', '50'],
+    ]);
+  });
+
+  /** A draft left on the device by an earlier visit: MC2 retitled. */
+  async function leftBehind() {
+    const w = await setup({ offline: true });
+    openEditorOn('MC2');
+    type('Title', 'MC2 and offering');
+    await waitFor(async () => expect(await keptCells(w.device)).toHaveLength(1));
+    w.view.unmount();
+    return w;
+  }
+
+  it('takes no typing until the device copy has been read', async () => {
+    const before = await leftBehind();
+    const slow = slowRead(before.device);
+    await setup({ offline: true, device: before.device });
+    openEditorOn('Sermon');
+    expect(editor()!.querySelector('.v3-ed-b')).toHaveAttribute('inert');
+    type('Title', 'Sermon part 3');
+    await tick();
+    expect(Object.values((await slow.load(MARA, 2291))!.draft.edits.cells).map((c) => c.value)).toEqual(['MC2 and offering']);
+    await slow.release();
+    expect(await foundDialog()).toHaveTextContent('1 change to MC2');
+  });
+
+  it('takes no move until the device copy has been read, and then offers the copy whole', async () => {
+    const before = await leftBehind();
+    const slow = slowRead(before.device);
+    await setup({ offline: true, device: before.device });
+    rowMenu('Runsheet Huddle', 'Move down');
+    await tick();
+    expect((await slow.load(MARA, 2291))!.draft.edits.placed).toEqual([]);
+    await slow.release();
+    expect(await foundDialog()).toHaveTextContent('1 change to MC2');
+    expect((await slow.load(MARA, 2291))!.draft.edits.placed).toEqual([]);
+  });
+
+  it('keeps the device copy when something typed before it was read is taken back', async () => {
+    const before = await leftBehind();
+    const slow = slowRead(before.device);
+    await setup({ offline: true, device: before.device });
+    openEditorOn('Sermon');
+    type('Title', 'Sermon part 3');
+    type('Title', 'Sermon');
+    await slow.release();
+    await tick();
+    expect(Object.values((await slow.load(MARA, 2291))!.draft.edits.cells).map((c) => c.value)).toEqual(['MC2 and offering']);
+  });
+
+  it('discards only after the person says so', async () => {
+    const w = await setup({ offline: true });
+    openEditorOn('Sermon');
+    type('Title', 'Sermon part 3');
+    await waitFor(async () => expect(await keptCells(w.device)).toHaveLength(1));
+    press('Close editor');
+    const question = () => screen.getByRole('dialog', { name: 'Save changes to Sermon?' });
+    fireEvent.click(within(question()).getByRole('button', { name: 'Keep editing' }));
+    expect(await keptCells(w.device)).toHaveLength(1);
+    press('Close editor');
+    fireEvent.click(within(question()).getByRole('button', { name: 'Discard' }));
+    await waitFor(async () => expect(await w.device.load(MARA, 2291)).toBeNull());
+    w.goOnline();
+    await tick();
+    expect(w.send).not.toHaveBeenCalled();
+    w.nothingElseSent();
+  });
+
+  it('keeps a draft discarded after a failed Save, and sends it no more', async () => {
+    const w = await setup({ offline: false });
+    w.send.mockResolvedValue({ status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' });
+    openEditorOn('Sermon');
+    type('Title', 'Sermon part 3');
+    press('Save');
+    await waitFor(() => expect(within(editor()!).getByRole('alert')).toBeInTheDocument());
+    press('Cancel');
+    await closed();
+    await waitFor(async () => expect(await w.device.load(MARA, 2291)).toBeNull());
+    await tick();
+    expect(w.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('when edit access changed while offline, keeps the draft and sends nothing by another way', async () => {
+    const w = await setup({ offline: true });
+    w.send.mockResolvedValue({ status: 'failed', reason: 'unauthorized', error: 'No edit access.' });
+    openEditorOn('Sermon');
+    type('Title', 'Sermon part 3');
+    w.goOnline();
+    await tick();
+    press('Save');
+    await waitFor(() => expect(within(editor()!).getByRole('alert')).toHaveTextContent('Could not save. Your changes are still here.'));
+    expect(await keptCells(w.device)).toHaveLength(1);
+
+    // The next read says they may only look: no editor, and nothing more goes.
+    w.goOnline({ ...w.plan, canEdit: false, loadedAt: new Date(Date.parse(w.plan.loadedAt) + 60_000).toISOString() });
+    await tick();
+    expect(editor()).toBeNull();
+    expect(w.send).toHaveBeenCalledTimes(1);
+    w.nothingElseSent();
   });
 });
 
@@ -571,7 +459,7 @@ describe('offline reading copy', () => {
   it('keeps the last confirmed plan for this person and campus, never the preacher notes', async () => {
     const store = new OfflineStore(createMemoryArea());
     const plan = fixturePlan({ canEdit: true, entitled: true });
-    setup({ offline: false, store, plan });
+    await setup({ offline: false, store, plan });
     await waitFor(async () => expect(await store.loadPlan(MARA, plan.channelId)).not.toBeNull());
     const cached = await store.loadPlan(MARA, plan.channelId);
     expect(cached).toMatchObject({ title: 'Sunday Service', confirmedAt: plan.loadedAt });
@@ -586,14 +474,14 @@ describe('offline reading copy', () => {
       { personId: 777, campus: 'MNL' },
       { channelId: 1, plan: fixturePlan({ canEdit: false, channelId: 1 }), title: 'X', sub: '', songs: {}, confirmedAt: '' },
     );
-    setup({ offline: false, store });
+    await setup({ offline: false, store });
     await waitFor(async () => expect(await store.currentPersonId()).toBe(MARA.personId));
     expect(await store.listPlans(777)).toEqual([]);
   });
 
   it('shows viewers the offline strip with team views still working', async () => {
     const plan = fixturePlan({ canEdit: false });
-    setup({ offline: true, plan });
+    await setup({ offline: true, plan });
     expect(await screen.findByText(/Team views still work\./)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /More actions for/ })).not.toBeInTheDocument();
   });

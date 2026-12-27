@@ -3,9 +3,7 @@
  */
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { SaveFieldResult } from '@/lib/v3/plan/types';
-import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
-import { Harness, MANILA, UPCOMING, clearMedia, mockMedia, never } from '../__fixtures__/harness';
+import { Harness, MANILA, UPCOMING, barText, clearMedia, draftSend, mockMedia, sentCells } from '../__fixtures__/harness';
 
 /*
  * Revision 6 journeys on the bulk grid (prototype journey.mjs): J7 (no bypass through Bulk edit),
@@ -14,12 +12,12 @@ import { Harness, MANILA, UPCOMING, clearMedia, mockMedia, never } from '../__fi
  */
 
 jest.mock('@/v3/editor/styles', () => ({}));
+jest.mock('@/v3/draft/ui/styles', () => ({}));
 
 const grid = () => screen.queryByRole('table', { name: 'Table grid' });
 const cell = (name: string) => within(grid()!).getByRole('textbox', { name });
 const bar = () => screen.queryByRole('toolbar', { name: 'Cell navigation' });
 const chip = () => document.querySelector('.v3-svc-tools .v3-sync');
-const AUDIO_EDIT = [{ itemId: 7, field: 'AUDIO', value: '<p>Handheld 2, lectern mic muted</p>' }];
 
 /** A rich cell is open for typing once its editor has mounted with focus: selected, then F2. */
 async function openText(name: string) {
@@ -43,36 +41,39 @@ it('J7: a planner on a running service reaches the grid at once (no read-first, 
   expect(screen.queryByText('Editing is off during the service')).toBeNull();
 });
 
-it('J10: typing in a cell on a phone marks it pending, says Saving, and brings up the cell bar', async () => {
+it('J10: typing in a cell on a phone marks it changed, says it is not saved, and brings up the cell bar', async () => {
   mockMedia({ touch: true });
-  render(<Harness schedule={MANILA} editing save={never} initial={{ layout: 'bulk', edits: AUDIO_EDIT }} />);
-  const td = cell('Audio, MC1').closest('td')!;
-  expect(td).toHaveClass('v3-bk-pend');
-  await waitFor(() => expect(chip()).toHaveTextContent('Saving'));
-  await openText('Audio, MC1');
-  expect(bar()).toHaveTextContent('Audio · Saving');
+  const send = draftSend();
+  render(<Harness schedule={MANILA} editing send={send} initial={{ layout: 'bulk' }} />);
+  fireEvent.change(cell('Duration, MC1'), { target: { value: '6' } });
+  const td = cell('Duration, MC1').closest('td')!;
+  expect(td).toHaveClass('v3-dm-changed');
+  expect(chip()).toHaveTextContent('1 not saved');
+  act(() => td.focus());
+  fireEvent.keyDown(td, { key: 'F2' });
+  expect(bar()).toHaveTextContent('Duration · Changed');
   expect(bar()).toHaveTextContent('MC1');
   expect(document.querySelector('.v3-bk')).toHaveAttribute('data-kb');
+  expect(send).not.toHaveBeenCalled();
 });
 
-it('J11 and J12: switching to Timeline while saving keeps the change, which then saves', async () => {
-  let release: () => void = () => undefined;
-  const save = jest.fn(
-    (r: FieldSaveRequest) =>
-      new Promise<SaveFieldResult>((done) => {
-        release = () => done({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: { recorded: false, reason: 'unconfigured' } });
-      }),
-  );
-  render(<Harness schedule={MANILA} editing save={save} initial={{ layout: 'bulk', edits: AUDIO_EDIT }} />);
-  await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ itemId: 7, field: 'AUDIO', value: '<p>Handheld 2, lectern mic muted</p>' })));
+it('J11 and J12: switching to Cards with a change asks first, and Save stores it and goes there', async () => {
+  const send = draftSend();
+  render(<Harness schedule={MANILA} editing send={send} initial={{ layout: 'bulk' }} />);
+  fireEvent.change(cell('Duration, MC1'), { target: { value: '6' } });
   fireEvent.click(screen.getByRole('button', { name: 'Cards' }));
-  expect(grid()).toBeNull();
-  expect(chip()).toHaveTextContent('Saving');
-  await act(async () => release());
-  await waitFor(() => expect(chip()).toHaveTextContent('Saved'));
+  expect(grid()).toBeInTheDocument();
+  const ask = screen.getByRole('dialog', { name: 'Save 1 change?' });
+  expect(send).not.toHaveBeenCalled();
+  await act(async () => {
+    fireEvent.click(within(ask).getByRole('button', { name: 'Save' }));
+  });
+  await waitFor(() => expect(grid()).toBeNull());
+  expect(sentCells(send)).toEqual([expect.objectContaining({ itemId: 7, field: 'DURATION', value: '6' })]);
   fireEvent.click(screen.getByRole('button', { name: 'Table' }));
-  expect(cell('Audio, MC1')).toHaveTextContent('Handheld 2, lectern mic muted');
-  expect(cell('Audio, MC1').closest('td')).not.toHaveClass('v3-bk-pend');
+  expect(cell('Duration, MC1')).toHaveValue('6');
+  expect(cell('Duration, MC1').closest('td')).not.toHaveClass('v3-dm-changed');
+  expect(barText()).toBe('');
 });
 
 it('J13: the cell bar moves to the next cell, down the column and back, opens a text keyboard for Duration (it takes "3:17"), and Done hides it', async () => {

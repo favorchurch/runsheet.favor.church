@@ -7,8 +7,9 @@ import type { Editor } from '@tiptap/react';
 import fs from 'fs';
 import path from 'path';
 import { useMemo } from 'react';
-import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
-import { Harness, MANILA, DURING, clearMedia, mockMedia, ok } from '@/v3/bulk/__fixtures__/harness';
+import type { SaveDraftResult } from '@/lib/v3/plan/draft/types';
+import { Harness, MANILA, DURING, barText, clearMedia, draftSend, mockMedia, ok, pressSave, sentCells } from '@/v3/bulk/__fixtures__/harness';
+import { stored } from '../__fixtures__/cardsDraft';
 import { useActivityEditing } from '@/v3/editor/useActivityEditing';
 import { serviceWindow } from '@/v3/live-edit/lifecycle';
 import { useLiveService } from '@/v3/live-edit/useLiveService';
@@ -21,6 +22,7 @@ import { ServiceWorkspace } from '../ServiceWorkspace';
 
 configure({ asyncUtilTimeout: 4000 });
 jest.mock('@/v3/editor/styles', () => ({}));
+jest.mock('@/v3/draft/ui/styles', () => ({}));
 
 const grid = () => screen.getByRole('table', { name: 'Table grid' });
 const box = (name: string) => within(grid()).getByRole('textbox', { name });
@@ -34,7 +36,7 @@ const undoButton = () => within(bar()).getByRole('button', { name: 'Undo' });
 const redoButton = () => within(bar()).getByRole('button', { name: 'Redo' });
 const bodyRows = () => within(grid()).getAllByRole('row').slice(1).filter((tr) => !tr.classList.contains('v3-bk-now'));
 const settle = () => act(() => new Promise((r) => setTimeout(r, 60)));
-/** A cell saves its tidied content as it opens; typing waits for that save to land, as a person's does. */
+/** A cell reports its tidied content as it opens; typing waits for that, as a person's does. */
 const opened = async (name: string) => {
   const editor = await editorOf(name);
   await act(() => new Promise((r) => setTimeout(r, 120)));
@@ -210,7 +212,7 @@ describe('B4 undo and redo cover text, durations and row changes', () => {
     const original = (title(1) as HTMLTextAreaElement).value;
     open(title(1));
     fireEvent.change(title(1), { target: { value: 'Huddle' } });
-    fireEvent.keyDown(title(1), { key: 'Escape' });
+    fireEvent.keyDown(title(1), { key: 'Enter' });
     await settle();
     expect(title(1)).toHaveValue('Huddle');
 
@@ -225,29 +227,24 @@ describe('B4 undo and redo cover text, durations and row changes', () => {
     await waitFor(() => expect(title(1)).toHaveValue('Huddle'));
   });
 
-  it('keeps showing the redone value while the save of the undone one is still on its way', async () => {
-    let release: (() => void) | undefined;
-    const save = jest.fn(async (request: FieldSaveRequest) => {
-      // The second save is the Undo's: it stays out until the Redo has been pressed.
-      if (save.mock.calls.length === 2) await new Promise<void>((resolve) => (release = resolve));
-      return ok(request);
-    });
-    render(<Harness save={save} />);
+  it('steps through the draft with nothing sent: the redone value is what Save stores', async () => {
+    const save = jest.fn(ok);
+    const send = draftSend();
+    render(<Harness save={save} send={send} />);
     const original = (title(1) as HTMLTextAreaElement).value;
     open(title(1));
     fireEvent.change(title(1), { target: { value: 'Huddle' } });
-    fireEvent.keyDown(title(1), { key: 'Escape' });
+    fireEvent.keyDown(title(1), { key: 'Enter' });
     await settle();
 
     shortcut({ key: 'z', ctrlKey: true });
     await waitFor(() => expect(title(1)).toHaveValue(original));
-    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
     shortcut({ key: 'y', ctrlKey: true });
     await waitFor(() => expect(title(1)).toHaveValue('Huddle'));
-    await act(async () => release?.());
-    await settle();
-    await settle();
-    expect(title(1)).toHaveValue('Huddle');
+    expect(save).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    await pressSave();
+    expect(sentCells(send)).toEqual([expect.objectContaining({ field: 'ACTIVITYTITLE', value: 'Huddle' })]);
   });
 
   it('takes a typing session in a title back as one step, not one per key', async () => {
@@ -255,7 +252,7 @@ describe('B4 undo and redo cover text, durations and row changes', () => {
     const original = (title(1) as HTMLTextAreaElement).value;
     open(title(1));
     for (const text of ['H', 'Hu', 'Hud', 'Hudd']) fireEvent.change(title(1), { target: { value: text } });
-    fireEvent.keyDown(title(1), { key: 'Escape' });
+    fireEvent.keyDown(title(1), { key: 'Enter' });
     await settle();
     fireEvent.click(undoButton());
     await waitFor(() => expect(title(1)).toHaveValue(original));
@@ -267,7 +264,7 @@ describe('B4 undo and redo cover text, durations and row changes', () => {
     const original = (minutes('MC1') as HTMLInputElement).value;
     open(minutes('MC1'));
     fireEvent.change(minutes('MC1'), { target: { value: '12' } });
-    fireEvent.keyDown(minutes('MC1'), { key: 'Escape' });
+    fireEvent.keyDown(minutes('MC1'), { key: 'Enter' });
     await settle();
     fireEvent.click(undoButton());
     await waitFor(() => expect(minutes('MC1')).toHaveValue(original));
@@ -276,21 +273,22 @@ describe('B4 undo and redo cover text, durations and row changes', () => {
   });
 
   it('undoes and redoes a text cell after it has closed', async () => {
-    const save = jest.fn(ok);
-    render(<Harness save={save} />);
+    const send = draftSend();
+    render(<Harness send={send} />);
     open(detail('MC2'));
     const editor = await opened('Detail, MC2');
     act(() => {
       editor.chain().focus('start').insertContent({ type: 'text', text: 'extra ' }).run();
     });
-    fireEvent.keyDown(box('Detail, MC2'), { key: 'Escape' });
+    fireEvent.keyDown(box('Detail, MC2'), { key: 'Enter' });
     await settle();
-    const saved = () => save.mock.calls.filter(([request]) => request.field === 'DESCRIPTION').map(([request]) => request.value as string);
-    await waitFor(() => expect(saved().at(-1)).toContain('extra '));
+    expect(detail('MC2')).toHaveTextContent('extra ');
     fireEvent.click(undoButton());
-    await waitFor(() => expect(saved().at(-1)).not.toContain('extra'));
+    await waitFor(() => expect(detail('MC2')).not.toHaveTextContent('extra'));
     fireEvent.click(redoButton());
-    await waitFor(() => expect(saved().at(-1)).toContain('extra '));
+    await waitFor(() => expect(detail('MC2')).toHaveTextContent('extra '));
+    await pressSave();
+    expect(sentCells(send)).toEqual([expect.objectContaining({ field: 'DESCRIPTION', value: expect.stringContaining('extra ') })]);
   });
 
   it('undoes and redoes a row added with Add activity, and the edit made in it afterwards', async () => {
@@ -301,7 +299,7 @@ describe('B4 undo and redo cover text, durations and row changes', () => {
     const last = rows + 1;
     open(title(last));
     fireEvent.change(title(last), { target: { value: 'Prayer' } });
-    fireEvent.keyDown(title(last), { key: 'Escape' });
+    fireEvent.keyDown(title(last), { key: 'Enter' });
     await settle();
 
     shortcut({ key: 'z', ctrlKey: true });
@@ -312,7 +310,7 @@ describe('B4 undo and redo cover text, durations and row changes', () => {
 
     shortcut({ key: 'y', ctrlKey: true });
     await waitFor(() => expect(bodyRows()).toHaveLength(rows + 1));
-    // The row came back under a new id: the edit made in it is still found.
+    // The row came back: the edit made in it is still found.
     shortcut({ key: 'y', ctrlKey: true });
     await waitFor(() => expect(title(last)).toHaveValue('Prayer'));
   });
@@ -322,7 +320,7 @@ describe('B4 undo and redo cover text, durations and row changes', () => {
     const original = (title(1) as HTMLTextAreaElement).value;
     open(title(1));
     fireEvent.change(title(1), { target: { value: 'Huddle' } });
-    fireEvent.keyDown(title(1), { key: 'Escape' });
+    fireEvent.keyDown(title(1), { key: 'Enter' });
     await settle();
     open(title(2));
     shortcut({ key: 'z', ctrlKey: true });
@@ -335,7 +333,7 @@ describe('B4 undo and redo cover text, durations and row changes', () => {
     const original = (title(1) as HTMLTextAreaElement).value;
     open(title(1));
     fireEvent.change(title(1), { target: { value: 'Huddle' } });
-    fireEvent.keyDown(title(1), { key: 'Escape' });
+    fireEvent.keyDown(title(1), { key: 'Enter' });
     await settle();
     open(minutes('MC1'));
     fireEvent.change(minutes('MC1'), { target: { value: 'abc' } });
@@ -346,22 +344,24 @@ describe('B4 undo and redo cover text, durations and row changes', () => {
     expect(title(1)).not.toHaveValue(original);
   });
 
-  it('says so when a step cannot be taken back, instead of doing nothing', async () => {
+  it('drops a step on a row someone else deleted, instead of bringing it back', async () => {
     const plan = fixturePlan({ canEdit: true });
     const view = render(<Harness plan={plan} />);
     const rows = bodyRows().length;
-    fireEvent.click(screen.getByRole('button', { name: 'Add activity' }));
-    await waitFor(() => expect(bodyRows()).toHaveLength(rows + 1));
-    // Someone else takes the row away (a reload without it): the step that would take it out has nothing to act on.
-    view.rerender(<Harness plan={{ ...plan, activities: [...plan.activities] }} />);
-    await waitFor(() => expect(bodyRows()).toHaveLength(rows));
-    await waitFor(() => expect(undoButton()).toBeEnabled());
+    fireEvent.change(minutes('MC1'), { target: { value: '9' } });
+    await settle();
+    // Someone else takes the row away: the draft's change to it now waits for a pick in Review.
+    const gone = plan.activities.find((a) => a.titleText === 'MC1')!;
+    view.rerender(<Harness plan={{ ...plan, loadedAt: '2026-12-13T03:00:00.000Z', activities: plan.activities.filter((a) => a !== gone) }} />);
+    await waitFor(() => expect(barText()).toContain('1 to review'));
+    // Undo takes back the change to that row. It does not bring the row back.
     fireEvent.click(undoButton());
-    expect(await screen.findByText('Skipped "New activity": the activity is gone.')).toBeInTheDocument();
-    expect(undoButton()).toBeDisabled();
+    await waitFor(() => expect(barText()).not.toContain('to review'));
+    expect(within(grid()).queryByRole('textbox', { name: 'Duration, MC1' })).toBeNull();
+    expect(bodyRows()).toHaveLength(rows - 1);
   });
 
-  it('finds an edited row again after it is brought back from the Timeline under a new id', async () => {
+  it('keeps an added row and its title when a switch to Cards is turned down', async () => {
     render(<Harness />);
     const rows = bodyRows().length;
     fireEvent.click(screen.getByRole('button', { name: 'Add activity' }));
@@ -369,31 +369,18 @@ describe('B4 undo and redo cover text, durations and row changes', () => {
     const last = rows + 1;
     open(title(last));
     fireEvent.change(title(last), { target: { value: 'Prayer' } });
-    fireEvent.keyDown(title(last), { key: 'Escape' });
+    fireEvent.keyDown(title(last), { key: 'Enter' });
     await settle();
 
-    const layout = () => within(screen.getByRole('group', { name: 'View' }));
-    fireEvent.click(layout().getByRole('button', { name: 'Cards' }));
-    await waitFor(() => expect(screen.queryByRole('table', { name: 'Table grid' })).toBeNull());
-    fireEvent.click(screen.getByRole('button', { name: 'More actions for Prayer' }));
-    fireEvent.click(within(screen.getByRole('menu', { name: 'More actions for Prayer' })).getByRole('menuitem', { name: 'Delete' }));
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
-    await waitFor(() => expect(screen.queryByText('"Prayer" deleted.')).toBeInTheDocument());
-    fireEvent.click(within(screen.getByText('"Prayer" deleted.').closest('.v3-toast') as HTMLElement).getByRole('button', { name: 'Undo' }));
-    await waitFor(() => expect(screen.queryByText('"Prayer" deleted.')).toBeNull());
-    fireEvent.click(layout().getByRole('button', { name: 'Table' }));
-    await waitFor(() => expect(title(last)).toHaveValue('Prayer'));
-
-    // The edit is taken back on the row as it is now called, not on the id it had when it was made: a step that
-    // found no row would be dropped, and the press would say so.
+    fireEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: 'Cards' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(title(last)).toHaveValue('Prayer');
     fireEvent.click(undoButton());
-    await waitFor(() => expect(redoButton()).toBeEnabled());
-    expect(screen.queryByText(/^Skipped /)).toBeNull();
+    await waitFor(() => expect(title(last)).not.toHaveValue('Prayer'));
   });
 
   it('takes back a letter typed to open a text cell before anything else, however soon it is pressed', async () => {
-    const save = jest.fn(ok);
-    render(<Harness save={save} />);
+    render(<Harness />);
     fireEvent.change(minutes('MC1'), { target: { value: '9' } });
     await settle();
     act(() => cellOf(detail('MC2')).focus());
@@ -419,17 +406,87 @@ describe('B4 undo and redo cover text, durations and row changes', () => {
     expect(fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true })).toBe(true);
   });
 
-  it('keeps its steps across a visit to the Timeline and back', async () => {
+  it('keeps its steps across a turned-down visit to Cards', async () => {
     render(<Harness />);
     fireEvent.change(minutes('MC1'), { target: { value: '9' } });
     await settle();
-    const layout = within(screen.getByRole('group', { name: 'View' }));
-    fireEvent.click(layout.getByRole('button', { name: 'Cards' }));
-    await waitFor(() => expect(screen.queryByRole('table', { name: 'Table grid' })).toBeNull());
-    fireEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: 'Table' }));
-    await waitFor(() => expect(undoButton()).toBeEnabled());
+    fireEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: 'Cards' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
     fireEvent.click(undoButton());
     await waitFor(() => expect(minutes('MC1')).not.toHaveValue('9'));
+  });
+
+  it('turns Undo of a saved step into a draft change, and sends nothing', async () => {
+    const save = jest.fn(ok);
+    const send = draftSend();
+    send.mockImplementationOnce(async (input) => ({
+      ...stored(input),
+      changes: [{ kind: 'field', itemId: 7, field: 'DURATION', fieldKind: 'duration', before: '3', after: '9', title: 'MC1' }],
+    }) as SaveDraftResult);
+    render(<Harness save={save} send={send} />);
+    fireEvent.change(minutes('MC1'), { target: { value: '9' } });
+    await settle();
+    await pressSave();
+    await waitFor(() => expect(undoButton()).toBeEnabled());
+    fireEvent.click(undoButton());
+    await waitFor(() => expect(minutes('MC1')).toHaveValue('3'));
+    expect(barText()).toBe('1 change not saved');
+    expect(save).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('says so when a saved step cannot be taken back, instead of doing nothing', async () => {
+    const plan = fixturePlan({ canEdit: true });
+    const send = draftSend();
+    const view = render(<Harness plan={plan} send={send} />);
+    const rows = bodyRows().length;
+    fireEvent.click(screen.getByRole('button', { name: 'Add activity' }));
+    await waitFor(() => expect(bodyRows()).toHaveLength(rows + 1));
+    await pressSave();
+    // Someone else takes the row away (a later read without it): the step that would take it out has nothing to act on.
+    view.rerender(<Harness plan={{ ...plan, loadedAt: '2026-12-13T03:00:00.000Z', activities: [...plan.activities] }} send={send} />);
+    await waitFor(() => expect(bodyRows()).toHaveLength(rows));
+    await waitFor(() => expect(undoButton()).toBeEnabled());
+    fireEvent.click(undoButton());
+    expect(await screen.findByText('Skipped "New activity": the activity is gone.')).toBeInTheDocument();
+    expect(undoButton()).toBeDisabled();
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('finds an edited row again after it is brought back from the Timeline under a new id', async () => {
+    const send = draftSend();
+    const view = render(<Harness send={send} />);
+    const original = (title(1) as HTMLTextAreaElement).value;
+    open(title(1));
+    fireEvent.change(title(1), { target: { value: 'Prayer' } });
+    fireEvent.keyDown(title(1), { key: 'Enter' });
+    await settle();
+    await pressSave();
+
+    const layout = () => within(screen.getByRole('group', { name: 'View' }));
+    fireEvent.click(layout().getByRole('button', { name: 'Cards' }));
+    await waitFor(() => expect(screen.queryByRole('table', { name: 'Table grid' })).toBeNull());
+    fireEvent.click(within(screen.getByRole('list', { name: 'Service flow' })).getByRole('button', { name: /[AP]M \d+ min Prayer/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Prayer' }));
+    fireEvent.click(within(screen.getByRole('menu', { name: 'More actions for Prayer' })).getByRole('menuitem', { name: 'Delete' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
+    await waitFor(() => expect(screen.queryByText('"Prayer" deleted.')).toBeInTheDocument());
+    fireEvent.click(within(screen.getByText('"Prayer" deleted.').closest('.v3-toast') as HTMLElement).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(screen.queryByText('"Prayer" deleted.')).toBeNull());
+    // The restore asks for a new read, which is what brings the row, under its new id, into the draft.
+    const read = fixturePlan({ canEdit: true });
+    const activities = read.activities.map((row, index) => (index === 0 ? { ...row, id: 1000, title: 'Prayer', titleText: 'Prayer' } : row));
+    view.rerender(<Harness plan={{ ...read, loadedAt: '2026-12-13T03:00:00.000Z', activities }} send={send} />);
+    fireEvent.click(layout().getByRole('button', { name: 'Table' }));
+    await waitFor(() => expect(title(1)).toHaveValue('Prayer'));
+
+    // The edit is taken back on the row as it is now called, not on the id it had when it was made: a step that
+    // found no row would be dropped, and the press would say so.
+    fireEvent.click(undoButton());
+    await waitFor(() => expect(title(1)).toHaveValue(original));
+    expect(screen.queryByText(/^Skipped /)).toBeNull();
+    expect(barText()).toBe('1 change not saved');
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
   it('leaves the shortcut to a field outside the table', async () => {
@@ -464,7 +521,7 @@ describe('B4 undo and redo cover text, durations and row changes', () => {
     for (const value of ['61', '62', '63', '64']) {
       open(minutes('MC1'));
       fireEvent.change(minutes('MC1'), { target: { value } });
-      fireEvent.keyDown(minutes('MC1'), { key: 'Escape' });
+      fireEvent.keyDown(minutes('MC1'), { key: 'Enter' });
     }
     await settle();
     expect(minutes('MC1')).toHaveValue('64');

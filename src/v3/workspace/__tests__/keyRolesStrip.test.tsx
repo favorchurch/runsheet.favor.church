@@ -329,12 +329,18 @@ describe('in the workspace', () => {
     expect(pickers()).toHaveLength(0);
   });
 
-  it('reads the platform roles from the rows the table shows, edits and all', () => {
+  it('reads the platform roles from the rows the table shows, edits and all', async () => {
+    const sermon = RUNSHEET.activities.find((row) => row.titleText === 'Sermon')!.id;
+    // An edit of the Table is a change of the draft: not stored, and on screen at once.
     workspace({
-      overlay: (rows) =>
-        rows.map((row) => (row.titleText === 'Sermon' ? { ...row, people: [{ key: 'p', label: 'Preacher', names: ['Ben Cruz'] }] } : row)),
+      draft: {
+        identity: null,
+        tabs: null,
+        send: () => Promise.reject(new Error('Nothing is saved here.')),
+        onReady: ({ controller }) => void controller.apply({ kind: 'set', id: sermon, field: 'PLATFORM', value: 'Ben Cruz' }),
+      },
     });
-    expect(screen.getByRole('button', { name: 'Preacher: Ben Cruz. Show in the table' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Preacher: Ben Cruz. Show in the table' })).toBeInTheDocument();
   });
 
   it('names no campus on a Global runsheet, whose campus time is only the viewer clock', () => {

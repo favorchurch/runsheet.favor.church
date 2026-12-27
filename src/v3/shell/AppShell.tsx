@@ -4,8 +4,10 @@ import { DocumentTextIcon, PlayCircleIcon } from '@heroicons/react/24/outline';
 import Link from 'next/link';
 import { useNavTrail } from './navTrail';
 import { usePathname } from 'next/navigation';
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
+import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
+import { useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import { ConnectAi } from '@/connect-ai/react';
+import { guardRouter } from '@/v3/draft/leave/guardRouter';
 import { Avatar, cx, RunsheetIcon, SidebarIcon, SkipLink } from '@/v3/ui';
 import { Welcome } from '@/v3/welcome/Welcome';
 import { AccountDialog } from './AccountDialog';
@@ -86,6 +88,7 @@ function stayOnCurrentPage(event: MouseEvent<HTMLAnchorElement>) {
 }
 
 function NavLinks({ current, rosterCount, runsheet }: { current: ActiveNavigation | null; rosterCount: number; runsheet: RunsheetNav | null }) {
+  const pathname = usePathname();
   return (
     <>
       {DESTINATIONS.map(({ id, label, href, Icon }) => (
@@ -110,6 +113,8 @@ function NavLinks({ current, rosterCount, runsheet }: { current: ActiveNavigatio
           href={runsheet.href}
           prefetch={false}
           onClick={stayOnCurrentPage}
+          // Nothing is left behind by it, so unsaved changes are not asked about (issue 542).
+          data-keeps-page={runsheet.href === pathname ? '' : undefined}
           className={cx('v3-tab', runsheet.live && 'v3-tab-live')}
           title={runsheet.live ? LIVE_NAME : 'Runsheet'}
           aria-label={runsheet.live ? LIVE_NAME : undefined}
@@ -137,6 +142,9 @@ function NavLinks({ current, rosterCount, runsheet }: { current: ActiveNavigatio
  */
 export function AppShell({ user, children, rosterCount = 0, initialCollapsed = false, current, homeCampus = null, readLiveNav, connectAi = false, welcome = false }: AppShellProps) {
   const pathname = usePathname();
+  // Every useRouter() under the shell asks before it loses unsaved changes (issue 542, D5).
+  const router = useContext(AppRouterContext);
+  const guardedRouter = useMemo(() => router && guardRouter(router), [router]);
   const mainRef = useRef<HTMLElement>(null);
   const { leaving, onClick: onNavigate } = usePageTransition(pathname, mainRef);
   useServicesScrollReturn(pathname);
@@ -180,62 +188,64 @@ export function AppShell({ user, children, rosterCount = 0, initialCollapsed = f
   const railLabel = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
 
   return (
-    <ShellContext.Provider value={shell}>
-      <SkipLink />
-      {/* The click handler only reads the tap, to start the old body fading out. It does not act on it. */}
-      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
-      <div className={cx('v3-shell', collapsed && 'v3-rail-min')} onClick={onNavigate}>
-        <aside className="v3-rail v3-chrome" aria-label="Sidebar">
-          <div className="v3-brand-row">
-            <span className="v3-brand">
-              <RunsheetIcon onDark decorative />
-              <span className="v3-brand-word v3-lbl">
-                Runsheet{' '}
-                <span className="v3-brand-sub">Studio</span>
+    <AppRouterContext.Provider value={guardedRouter}>
+      <ShellContext.Provider value={shell}>
+        <SkipLink />
+        {/* The click handler only reads the tap, to start the old body fading out. It does not act on it. */}
+        {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
+        <div className={cx('v3-shell', collapsed && 'v3-rail-min')} onClick={onNavigate}>
+          <aside className="v3-rail v3-chrome" aria-label="Sidebar">
+            <div className="v3-brand-row">
+              <span className="v3-brand">
+                <RunsheetIcon onDark decorative />
+                <span className="v3-brand-word v3-lbl">
+                  Runsheet{' '}
+                  <span className="v3-brand-sub">Studio</span>
+                </span>
               </span>
-            </span>
+              <button
+                type="button"
+                className="v3-rail-tog"
+                aria-label={railLabel}
+                title={railLabel}
+                aria-expanded={!collapsed}
+                onClick={toggleRail}
+              >
+                <SidebarIcon className="v3-ic" />
+              </button>
+            </div>
+            <nav className="v3-nav" aria-label="Main">
+              <NavLinks current={railActive} rosterCount={rosterCount} runsheet={railRunsheet} />
+              <NavMark current={railActive} live={railRunsheet.live} />
+            </nav>
+            {connectAi ? <ConnectAi className="v3-connect-ai" variant={collapsed ? 'icon' : 'nav'} placement="right-start" /> : null}
             <button
               type="button"
-              className="v3-rail-tog"
-              aria-label={railLabel}
-              title={railLabel}
-              aria-expanded={!collapsed}
-              onClick={toggleRail}
+              className="v3-me"
+              aria-haspopup="dialog"
+              aria-label={`Account: ${user.name}`}
+              onClick={() => setAccountOpen(true)}
             >
-              <SidebarIcon className="v3-ic" />
+              <Avatar initials={user.initials} name={user.name} photo={user.photo} />
+              <span className="v3-lbl" aria-hidden="true">
+                <span className="v3-me-n">{user.name}</span>
+                {user.campus ? <span className="v3-me-c">{user.campus}</span> : null}
+              </span>
             </button>
-          </div>
-          <nav className="v3-nav" aria-label="Main">
-            <NavLinks current={railActive} rosterCount={rosterCount} runsheet={railRunsheet} />
-            <NavMark current={railActive} live={railRunsheet.live} />
+          </aside>
+
+          <main id="main" ref={mainRef} tabIndex={-1} className="v3-main" data-leaving={leaving ? '' : undefined}>
+            <LiveServicesContext.Provider value={runsheet?.liveIds ?? NO_LIVE_IDS}>{children}</LiveServicesContext.Provider>
+          </main>
+
+          <nav className="v3-tabbar v3-chrome" data-runsheet-tab={runsheet ? '' : undefined} aria-label="Main">
+            <NavLinks current={active} rosterCount={rosterCount} runsheet={runsheet} />
+            <NavMark current={active} live={runsheet?.live === true} />
           </nav>
-          {connectAi ? <ConnectAi className="v3-connect-ai" variant={collapsed ? 'icon' : 'nav'} placement="right-start" /> : null}
-          <button
-            type="button"
-            className="v3-me"
-            aria-haspopup="dialog"
-            aria-label={`Account: ${user.name}`}
-            onClick={() => setAccountOpen(true)}
-          >
-            <Avatar initials={user.initials} name={user.name} photo={user.photo} />
-            <span className="v3-lbl" aria-hidden="true">
-              <span className="v3-me-n">{user.name}</span>
-              {user.campus ? <span className="v3-me-c">{user.campus}</span> : null}
-            </span>
-          </button>
-        </aside>
-
-        <main id="main" ref={mainRef} tabIndex={-1} className="v3-main" data-leaving={leaving ? '' : undefined}>
-          <LiveServicesContext.Provider value={runsheet?.liveIds ?? NO_LIVE_IDS}>{children}</LiveServicesContext.Provider>
-        </main>
-
-        <nav className="v3-tabbar v3-chrome" data-runsheet-tab={runsheet ? '' : undefined} aria-label="Main">
-          <NavLinks current={active} rosterCount={rosterCount} runsheet={runsheet} />
-          <NavMark current={active} live={runsheet?.live === true} />
-        </nav>
-      </div>
-      <AccountDialog open={accountOpen} onClose={() => setAccountOpen(false)} user={user} connectAi={connectAi} />
-      {welcome ? <Welcome path={pathname} live={campusKnown ? answer : 'unknown'} /> : null}
-    </ShellContext.Provider>
+        </div>
+        <AccountDialog open={accountOpen} onClose={() => setAccountOpen(false)} user={user} connectAi={connectAi} />
+        {welcome ? <Welcome path={pathname} live={campusKnown ? answer : 'unknown'} /> : null}
+      </ShellContext.Provider>
+    </AppRouterContext.Provider>
   );
 }

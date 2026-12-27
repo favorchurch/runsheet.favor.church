@@ -8,6 +8,7 @@ import type { ApplyToTargetInput, ReadApplyTargetInput } from '@/lib/v3/apply/ty
 import { applyToTarget } from '@/server-actions/v3/apply/applyToTarget';
 import { listApplyTargets } from '@/server-actions/v3/apply/listApplyTargets';
 import { readApplyTarget } from '@/server-actions/v3/apply/readApplyTarget';
+import { saveDraft } from '@/server-actions/v3/plan/saveDraft';
 import { saveField } from '@/server-actions/v3/plan/saveField';
 import { historyClient } from '@/v3/history/client';
 import type { HistoryClient } from '@/v3/history/types';
@@ -23,6 +24,11 @@ jest.setTimeout(120_000);
 jest.mock('@/v3/editor/styles', () => ({}));
 jest.mock('@/v3/apply/styles', () => ({}));
 jest.mock('@/v3/workspace/workspace.css', () => ({}));
+jest.mock('@/v3/draft/ui/styles', () => ({}));
+// The draft's Save: everything it carries is stored, and listed as the server lists what changed.
+jest.mock('@/server-actions/v3/plan/saveDraft', () => ({
+  saveDraft: jest.fn(async (input) => jest.requireActual('@/v3/bulk/__fixtures__/harness').storedChanges(input)),
+}));
 jest.mock('@/server-actions/v3/plan/saveField', () => ({ saveField: jest.fn() }));
 jest.mock('@/server-actions/v3/plan/activities', () => ({
   addActivity: jest.fn(),
@@ -84,6 +90,7 @@ const TARGETS = [
 beforeEach(() => {
   jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
   jest.mocked(listApplyTargets).mockReset().mockResolvedValue({ success: true, targets: TARGETS });
+  jest.mocked(saveDraft).mockClear();
   jest.mocked(saveField)
     .mockReset()
     .mockImplementation(async (r) => ({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: HISTORY }));
@@ -125,17 +132,22 @@ const flow = () => document.querySelector<HTMLElement>('[aria-label="Service flo
 const sent = () => jest.mocked(saveField).mock.calls.map(([input]) => input.value);
 const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
 
-/** Renames the activity in the editor and waits for the save. */
-async function rename(itemId: number, to: string) {
-  const before = sent().length;
+const saves = () => jest.mocked(saveDraft).mock.calls.length;
+
+/** Renames the activity in the editor, presses Save and waits for its answer. `closes`: false for a Save that stores nothing. */
+async function rename(itemId: number, to: string, { closes = true } = {}) {
+  const before = saves();
   const row = document.querySelector<HTMLElement>(`[data-flip="a${itemId}"]`)!;
   fireEvent.click(row.querySelector('button[aria-expanded]')!);
   fireEvent.click(button('Edit', row));
   const title = screen.getByLabelText('Title');
   act(() => title.focus());
   fireEvent.change(title, { target: { value: to } });
-  fireEvent.click(button('Done'));
-  await waitFor(() => expect(sent()).toHaveLength(before + 1));
+  await act(async () => {
+    fireEvent.click(button('Save', document.querySelector('.v3-ed')!));
+  });
+  await waitFor(() => expect(saves()).toBe(before + 1));
+  if (closes) await waitFor(() => expect(document.querySelector('.v3-ed')).toBeNull());
   await settle();
 }
 
@@ -165,12 +177,23 @@ it('says today on the service’s own date', async () => {
 });
 
 it.each<[string, () => void]>([
-  ['fails', () => jest.mocked(saveField).mockResolvedValue({ status: 'failed', reason: 'rock-error', error: 'no' })],
-  ['is in conflict', () => jest.mocked(saveField).mockResolvedValue({ status: 'conflict', itemId: 11, field: 'ACTIVITYTITLE', theirs: 'Theirs', by: null })],
-])('shows no line for a save that %s', async (_name, arrange) => {
+  ['fails', () => jest.mocked(saveDraft).mockResolvedValueOnce({ status: 'failed', reason: 'rock-error', error: 'no' })],
+  [
+    'is in conflict',
+    () =>
+      jest.mocked(saveDraft).mockResolvedValueOnce({
+        status: 'review',
+        items: [],
+        conflicts: [{ target: { kind: 'field', itemId: ACT.sermon, field: 'ACTIVITYTITLE' }, itemId: ACT.sermon, kind: 'value', field: 'ACTIVITYTITLE', yours: 'Sermon part 3', theirs: 'Theirs', by: null }],
+        newIds: {},
+        changes: [],
+        history: { recorded: false, reason: 'unchanged' },
+      }),
+  ],
+])('shows no line for a Save that %s', async (_name, arrange) => {
   arrange();
   render(workspace());
-  await rename(ACT.sermon, 'Sermon part 3');
+  await rename(ACT.sermon, 'Sermon part 3', { closes: false });
   expect(line()).toBeNull();
   expect(listApplyTargets).not.toHaveBeenCalled();
 });
@@ -221,7 +244,7 @@ it('is not shown while the order is being rearranged', async () => {
   fireEvent.click(button('More actions'));
   fireEvent.click(screen.getByText('Reorder activities'));
   expect(line()).toBeNull();
-  fireEvent.click(button('Done'));
+  fireEvent.click(button('Cancel'));
   expect(line()).not.toBeNull();
 });
 
@@ -286,7 +309,7 @@ it('leaves the Undo keys alone while the sheet is open, and the history as it wa
     fireEvent.keyDown(sheet()!, { key: 'z', metaKey: true });
   });
   await settle();
-  expect(sent()).toEqual(['Sermon part 3']);
+  expect(sent()).toEqual([]);
 
   await act(async () => {
     fireEvent.click(button('Apply 1 change to 2 services', sheet()!));
@@ -298,7 +321,7 @@ it('leaves the Undo keys alone while the sheet is open, and the history as it wa
   await act(async () => {
     fireEvent.click(button('Undo'));
   });
-  await waitFor(() => expect(sent()).toEqual(['Sermon part 3', 'Sermon']));
+  await waitFor(() => expect(sent()).toEqual(['Sermon']));
 });
 
 it('offers only the next save after a dismiss', async () => {

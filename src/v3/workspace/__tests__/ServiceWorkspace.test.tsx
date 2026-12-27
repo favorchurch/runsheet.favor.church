@@ -3,6 +3,12 @@
  */
 import '@testing-library/jest-dom';
 import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useContext } from 'react';
+import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
+import { useBulkGridContext } from '@/v3/bulk/context';
+import { EditorDraftContext } from '@/v3/editor/draftContext';
+import { stored } from '../__fixtures__/cardsDraft';
+import { detailColumnKey, storedValue } from '@/v3/sync/overlay';
 import { embedCellUrl } from '@/lib/richText';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type ServicePlan } from '@/lib/v3/plan/types';
 import { ACT, FIXTURE_SONGS, ROLE_OPTIONS, SERVICE_ROSTER_URL, fixtureActions, fixtureChanges, fixturePlan } from '../fixtures/data';
@@ -14,6 +20,7 @@ import { StubGrid } from '@/v3/workspace/__fixtures__/stubGrid';
 // Under a loaded machine a save, then its toast, can take past the 1 s default; Undo stays up for 10 s.
 configure({ asyncUtilTimeout: 4000 });
 jest.setTimeout(20_000);
+jest.mock('@/v3/draft/ui/styles', () => ({}));
 
 afterEach(() => {
   jest.restoreAllMocks();
@@ -32,9 +39,42 @@ const toastUndo = () => {
 function setup(props: Partial<ServiceWorkspaceProps> & { plan?: ServicePlan } = {}) {
   const plan = props.plan ?? fixturePlan({ canEdit: true });
   const actions = 'actions' in props ? props.actions : plan.canEdit ? spyActions(plan) : undefined;
-  const utils = render(<ServiceWorkspace {...HEADING} songs={FIXTURE_SONGS} offline={false} {...props} plan={plan} actions={actions} />);
-  return { ...utils, plan, actions };
+  const send = jest.fn(async (input: SaveDraftInput): Promise<SaveDraftResult> => stored(input));
+  const draft = { identity: null, tabs: null, send };
+  const utils = render(<ServiceWorkspace {...HEADING} songs={FIXTURE_SONGS} offline={false} draft={draft} {...props} plan={plan} actions={actions} />);
+  return { ...utils, plan, actions, send, draft };
 }
+
+/** Stands for the editor: its one button is the draft's Save. */
+function SaveStub() {
+  const draft = useContext(EditorDraftContext);
+  return (
+    <button type="button" onClick={() => void draft?.save()}>
+      Save the draft
+    </button>
+  );
+}
+
+/** Stands for the grid over the Table's draft: how many rows it holds, and its Add activity. */
+function DraftGrid({ count, add }: { count: number; add: () => void }) {
+  const { draft } = useBulkGridContext();
+  return (
+    <StubGrid>
+      <button type="button" onClick={add}>
+        Grid of {draft?.rows.length ?? count}
+      </button>
+    </StubGrid>
+  );
+}
+
+/** A row of the draft carries its tag in the title. */
+const NEW_ROW = 'New activityDraft not saved';
+const reorderBar = () => document.querySelector<HTMLElement>('.v3-wsbar[data-state="reorder"]')!;
+const saveMoves = async () => {
+  await act(async () => {
+    fireEvent.click(within(reorderBar()).getByRole('button', { name: 'Save' }));
+  });
+};
 
 function spyActions(plan: ServicePlan): WorkspaceActions {
   const base = fixtureActions(plan);
@@ -183,42 +223,49 @@ describe('planner controls', () => {
     expect(within(menu).getByRole('menuitem', { name: 'Move down' })).toHaveAttribute('aria-disabled', 'true');
   });
 
-  it('moves an activity down and re-times the plan', async () => {
-    const { actions } = setup();
+  it('moves an activity down in the draft, re-times the plan, and stores it only at Save', async () => {
+    const { actions, send } = setup();
     fireEvent.click(rowButton('Runsheet Huddle'));
     fireEvent.click(within(await openActivityMenu('Runsheet Huddle')).getByRole('menuitem', { name: 'Move down' }));
-    await waitFor(() => expect(actions!.moveActivity).toHaveBeenCalledWith({ itemId: 1, direction: 'down' }));
-    await waitFor(() => expect(titles().slice(0, 2)).toEqual(['All-In Huddle', 'Runsheet Huddle']));
+    expect(titles().slice(0, 2)).toEqual(['All-In Huddle', 'Runsheet Huddle']);
     expect(rowButton('All-In Huddle')).toHaveTextContent('8:00 AM');
     expect(rowButton('Runsheet Huddle')).toHaveTextContent('8:15 AM');
+    expect(send).not.toHaveBeenCalled();
+    await saveMoves();
+    expect(send.mock.calls[0][0].moves).toHaveLength(1);
+    expect(actions!.moveActivity).not.toHaveBeenCalled();
     expect(actions!.refresh).toHaveBeenCalled();
   });
 
-  it('leaves the plan as it was and says so when a move fails', async () => {
-    const plan = fixturePlan({ canEdit: true });
-    const actions = spyActions(plan);
-    (actions.moveActivity as jest.Mock).mockResolvedValueOnce({ status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' });
-    setup({ plan, actions });
+  it('keeps the move and offers Try again when Save fails, and Cancel puts the row back', async () => {
+    const { send, actions } = setup();
+    send.mockImplementationOnce(async () => ({ status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' }));
     fireEvent.click(rowButton('Runsheet Huddle'));
     fireEvent.click(within(await openActivityMenu('Runsheet Huddle')).getByRole('menuitem', { name: 'Move down' }));
-    expect(await screen.findByText('Could not move "Runsheet Huddle". Failed to save changes to Rock.')).toBeInTheDocument();
+    await saveMoves();
+    expect(within(reorderBar()).getByRole('button', { name: 'Try again' })).toBeEnabled();
+    fireEvent.click(within(reorderBar()).getByRole('button', { name: 'Cancel' }));
     expect(titles().slice(0, 2)).toEqual(['Runsheet Huddle', 'All-In Huddle']);
-    expect(actions.refresh).not.toHaveBeenCalled();
+    expect(actions!.refresh).not.toHaveBeenCalled();
   });
 
-  it('duplicates directly below and adds a new activity below', async () => {
-    const { actions } = setup();
+  it('duplicates directly below as a draft row, sending nothing', async () => {
+    const { actions, send } = setup();
     fireEvent.click(rowButton('MC1'));
     fireEvent.click(within(await openActivityMenu('MC1')).getByRole('menuitem', { name: 'Duplicate' }));
-    await waitFor(() => expect(titles().filter((t) => t === 'MC1')).toHaveLength(2));
-    expect(actions!.duplicateActivity).toHaveBeenCalledWith({ itemId: 7 });
     const mc1 = titles().indexOf('MC1');
-    expect(titles()[mc1 + 1]).toBe('MC1');
+    expect(titles()[mc1 + 1]).toBe('MC1Draft not saved');
+    expect(actions!.duplicateActivity).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
 
+  it('adds a new activity below as a draft row, sending nothing', () => {
+    const { actions, send } = setup();
     fireEvent.click(rowButton('Fast Songs'));
     fireEvent.click(within(rowButton('Fast Songs').closest('li')!).getByRole('button', { name: 'Add below' }));
-    await waitFor(() => expect(actions!.addActivity).toHaveBeenCalledWith({ afterItemId: ACT.fastSongs, title: 'New activity', durationMinutes: 5 }));
-    await waitFor(() => expect(titles()[titles().indexOf('Fast Songs') + 1]).toBe('New activity'));
+    expect(titles()[titles().indexOf('Fast Songs') + 1]).toBe(NEW_ROW);
+    expect(actions!.addActivity).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
   });
 
   it('adds a new activity above, after the one before it (#309)', async () => {
@@ -227,19 +274,17 @@ describe('planner controls', () => {
     const above = before[before.indexOf('Fast Songs') - 1]!;
     fireEvent.click(rowButton('Fast Songs'));
     fireEvent.click(within(await openActivityMenu('Fast Songs')).getByRole('menuitem', { name: 'Add above' }));
-    await waitFor(() => expect(actions!.addActivity).toHaveBeenCalledTimes(1));
-    const call = (actions!.addActivity as jest.Mock).mock.calls[0][0];
-    expect(call).toMatchObject({ title: 'New activity', durationMinutes: 5 });
-    await waitFor(() => expect(titles()[titles().indexOf('Fast Songs') - 1]).toBe('New activity'));
-    expect(titles()[titles().indexOf('New activity') - 1]).toBe(above);
+    expect(titles()[titles().indexOf('Fast Songs') - 1]).toBe(NEW_ROW);
+    expect(titles()[titles().indexOf(NEW_ROW) - 1]).toBe(above);
+    expect(actions!.addActivity).not.toHaveBeenCalled();
   });
 
   it('adds above the first activity at the top (#309)', async () => {
     const { actions } = setup();
     fireEvent.click(rowButton('Runsheet Huddle'));
     fireEvent.click(within(await openActivityMenu('Runsheet Huddle')).getByRole('menuitem', { name: 'Add above' }));
-    await waitFor(() => expect(actions!.addActivity).toHaveBeenCalledWith({ afterItemId: null, title: 'New activity', durationMinutes: 5 }));
-    await waitFor(() => expect(titles()[0]).toBe('New activity'));
+    expect(titles()[0]).toBe(NEW_ROW);
+    expect(actions!.addActivity).not.toHaveBeenCalled();
   });
 
   it('confirms a delete, then offers Undo that brings the activity back in place', async () => {
@@ -293,10 +338,11 @@ describe('planner controls', () => {
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
     const undo = await waitFor(toastUndo);
 
-    let release!: (value: Awaited<ReturnType<WorkspaceActions['moveActivity']>>) => void;
-    (actions.moveActivity as jest.Mock).mockReturnValueOnce(new Promise((resolve) => (release = resolve)));
+    let release!: (value: Awaited<ReturnType<WorkspaceActions['deleteActivity']>>) => void;
+    (actions.deleteActivity as jest.Mock).mockReturnValueOnce(new Promise((resolve) => (release = resolve)));
     fireEvent.click(rowButton('MC1'));
-    fireEvent.click(within(await openActivityMenu('MC1')).getByRole('menuitem', { name: 'Move up' }));
+    fireEvent.click(within(await openActivityMenu('MC1')).getByRole('menuitem', { name: 'Delete' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
     await waitFor(() => expect(undo).toBeDisabled());
     fireEvent.click(undo);
     expect(actions.restoreActivity).not.toHaveBeenCalled();
@@ -306,7 +352,7 @@ describe('planner controls', () => {
     expect(within(menu).getByRole('menuitem', { name: 'Duplicate' })).toHaveAttribute('aria-disabled', 'true');
     fireEvent.keyDown(menu, { key: 'Escape' });
 
-    await act(async () => release({ status: 'saved', itemId: 7, history: { recorded: false } }));
+    await act(async () => release({ status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' }));
     await waitFor(() => expect(undo).toBeEnabled());
     fireEvent.click(undo);
     await waitFor(() => expect(actions.restoreActivity).toHaveBeenCalledTimes(1));
@@ -352,15 +398,16 @@ describe('planner controls', () => {
   it('keeps Undo when another change fails while it is offered', async () => {
     const plan = fixturePlan({ canEdit: true });
     const actions = spyActions(plan);
-    (actions.moveActivity as jest.Mock).mockResolvedValueOnce({ status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' });
     setup({ plan, actions });
     fireEvent.click(rowButton('Just A Minute'));
     fireEvent.click(within(await openActivityMenu('Just A Minute')).getByRole('menuitem', { name: 'Delete' }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
     await waitFor(toastUndo);
+    (actions.deleteActivity as jest.Mock).mockResolvedValueOnce({ status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' });
     fireEvent.click(rowButton('MC1'));
-    fireEvent.click(within(await openActivityMenu('MC1')).getByRole('menuitem', { name: 'Move up' }));
-    expect(await screen.findByText('Could not move "MC1". Failed to save changes to Rock.')).toBeInTheDocument();
+    fireEvent.click(within(await openActivityMenu('MC1')).getByRole('menuitem', { name: 'Delete' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
+    expect(await screen.findByText('Could not delete "MC1". Failed to save changes to Rock.')).toBeInTheDocument();
     fireEvent.click(toastUndo());
     await waitFor(() => expect(titles()).toContain('Just A Minute'));
   });
@@ -368,13 +415,15 @@ describe('planner controls', () => {
   it('does not claim nothing changed when a write is cut off, and reloads from Rock', async () => {
     const plan = fixturePlan({ canEdit: true });
     const actions = spyActions(plan);
-    (actions.addActivity as jest.Mock).mockRejectedValueOnce(new Error('network'));
+    (actions.deleteActivity as jest.Mock).mockRejectedValueOnce(new Error('network'));
     setup({ plan, actions });
-    fireEvent.click(screen.getByRole('button', { name: 'Add activity' }));
-    expect(await screen.findByText('Could not add an activity. It may not have saved. Reloading from Rock.')).toBeInTheDocument();
+    fireEvent.click(rowButton('MC1'));
+    fireEvent.click(within(await openActivityMenu('MC1')).getByRole('menuitem', { name: 'Delete' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
+    expect(await screen.findByText('Could not delete "MC1". It may not have saved. Reloading from Rock.')).toBeInTheDocument();
     expect(screen.queryByText(/Nothing was changed/)).not.toBeInTheDocument();
     expect(actions.refresh).toHaveBeenCalledTimes(1);
-    expect(titles()).not.toContain('New activity');
+    expect(titles()).toContain('MC1');
   });
 
   it('keeps Undo when bringing the activity back is cut off, and sends nothing more for a while', async () => {
@@ -394,30 +443,37 @@ describe('planner controls', () => {
   });
 
   it.each([
-    ['adds', (a: WorkspaceActions) => a.addActivity as jest.Mock, () => fireEvent.click(screen.getByRole('button', { name: 'Add activity' }))],
+    ['an added', 'New activity', 1, async () => void fireEvent.click(screen.getByRole('button', { name: 'Add activity' }))],
     [
-      'duplicates',
-      (a: WorkspaceActions) => a.duplicateActivity as jest.Mock,
+      'a duplicated',
+      'MC1',
+      2,
       async () => {
         fireEvent.click(rowButton('MC1'));
         fireEvent.click(within(await openActivityMenu('MC1')).getByRole('menuitem', { name: 'Duplicate' }));
       },
     ],
-  ])('%s once when a reload already has the new activity before the save returns', async (_name, pick, trigger) => {
+  ])('shows %s activity once when a reload already has it before Save answers', async (_name, title, shown, trigger) => {
     const plan = fixturePlan({ canEdit: true });
-    const actions = spyActions(plan);
-    let release!: (value: unknown) => void;
-    pick(actions).mockReturnValueOnce(new Promise((resolve) => (release = resolve)));
-    const { rerender } = setup({ plan, actions });
+    const { rerender, send, draft, actions } = setup({ plan, renderEditor: () => <SaveStub /> });
+    let answer: () => void = () => undefined;
+    send.mockImplementationOnce((input) => new Promise((resolve) => (answer = () => resolve(stored(input)))));
     const before = titles().length;
     await trigger();
-    const arrived = { ...plan.activities[0], id: 4242, title: 'Arrived', titleText: 'Arrived' };
-    const reloaded = { ...plan, activities: [...plan.activities, arrived] };
-    rerender(<ServiceWorkspace {...HEADING} songs={FIXTURE_SONGS} offline={false} plan={reloaded} actions={actions} />);
-    await act(async () => release({ status: 'saved', itemId: 4242, history: { recorded: false } }));
-    await waitFor(() => expect(actions.refresh).toHaveBeenCalled());
-    expect(titles().filter((t) => t === 'Arrived')).toHaveLength(1);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save the draft' }));
+    });
+    // What the Save made, as a reload reads it: the fixture Save names its first new row 500.
+    const made = { ...plan.activities[0], id: 500, title, titleText: title };
+    const reloaded = { ...plan, activities: [...plan.activities, made] };
+    rerender(<ServiceWorkspace {...HEADING} songs={FIXTURE_SONGS} offline={false} draft={draft} plan={reloaded} actions={actions} renderEditor={() => <SaveStub />} />);
+    await act(async () => answer());
+    await waitFor(() => expect(actions!.refresh).toHaveBeenCalled());
     expect(titles()).toHaveLength(before + 1);
+    expect(titles().filter((t) => t === title)).toHaveLength(shown);
+    expect(titles().filter((t) => t?.endsWith('Draft not saved'))).toEqual([]);
+    expect(actions!.addActivity).not.toHaveBeenCalled();
+    expect(actions!.duplicateActivity).not.toHaveBeenCalled();
   });
 
   it('puts an undone activity back at its old position when the one before it is gone', async () => {
@@ -472,12 +528,15 @@ describe('planner controls', () => {
     expect(within(item).getAllByRole('link', { name: `Open reference: ${url}` })).toHaveLength(2);
   });
 
-  it('populates fields on a newly added activity before opening the editor', async () => {
+  it('populates fields on a new draft row before opening the editor', async () => {
     let capturedFields: Record<string, string> | undefined;
     let capturedNotes: { key: string; label: string; value: string }[] | undefined;
+    let read: (key: string) => string = () => 'no editor';
     const renderEditor = jest.fn((activity) => {
       capturedFields = activity.fields;
       capturedNotes = activity.teamNotes;
+      // As the editor reads a field it shows.
+      read = (key) => storedValue(activity, key, detailColumnKey(fixturePlan({ canEdit: true }).columns));
       return <p>Editing {activity.titleText}</p>;
     });
     const { plan } = setup({ renderEditor });
@@ -485,9 +544,10 @@ describe('planner controls', () => {
     await waitFor(() => expect(screen.getByRole('complementary', { name: 'Edit activity' })).toHaveTextContent('Editing New activity'));
     expect(capturedFields?.[TITLE_FIELD_KEY]).toBe('New activity');
     expect(capturedFields?.[DURATION_FIELD_KEY]).toBe('5');
-    expect(capturedFields?.[SONG_FIELD_KEY]).toBe('');
+    // A draft row holds what was filled; everything else reads as empty.
+    expect(read(SONG_FIELD_KEY)).toBe('');
     for (const col of plan.columns) {
-      expect(capturedFields?.[col.key]).toBe('');
+      expect(read(col.key)).toBe('');
     }
     // The editor builds its team notes from teamNotes, so a new row must carry every note column.
     expect(capturedNotes).toEqual([
@@ -533,19 +593,13 @@ describe('planner controls', () => {
     }
   });
 
-  it('does not move an activity a second time if a reload already applied the move mid-flight', async () => {
-    const plan = fixturePlan({ canEdit: true });
-    const actions = spyActions(plan);
-    let release!: (value: Awaited<ReturnType<WorkspaceActions['moveActivity']>>) => void;
-    (actions.moveActivity as jest.Mock).mockReturnValueOnce(new Promise((resolve) => (release = resolve)));
-    const { rerender } = setup({ plan, actions });
-
+  it('does not move an activity a second time when a reload already has the move of the draft', async () => {
+    const { rerender, plan, actions, draft } = setup();
     fireEvent.click(rowButton('Runsheet Huddle'));
     fireEvent.click(within(await openActivityMenu('Runsheet Huddle')).getByRole('menuitem', { name: 'Move down' }));
 
     const swapped = [plan.activities[1], plan.activities[0], ...plan.activities.slice(2)];
-    rerender(<ServiceWorkspace {...HEADING} songs={FIXTURE_SONGS} offline={false} plan={{ ...plan, activities: swapped }} actions={actions} />);
-    await act(async () => release({ status: 'saved', itemId: plan.activities[0].id, history: { recorded: false } }));
+    rerender(<ServiceWorkspace {...HEADING} songs={FIXTURE_SONGS} offline={false} draft={draft} plan={{ ...plan, activities: swapped }} actions={actions} />);
     expect(titles().slice(0, 3)).toEqual(['All-In Huddle', 'Runsheet Huddle', 'All Teams Prep, Doors Open']);
   });
 
@@ -820,20 +874,20 @@ describe('header and states', () => {
     expect(screen.getByText('Updated 9:46 AM')).toBeInTheDocument();
   });
 
-  it('shows the empty runsheet with Add activity for planners only', async () => {
+  it('shows the empty runsheet with Add activity for planners only', () => {
     const { actions } = setup({ plan: fixturePlan({ canEdit: true, empty: true }) });
     expect(screen.getByText('No activities yet')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Add activity' }));
-    await waitFor(() => expect(actions!.addActivity).toHaveBeenCalledWith({ afterItemId: null, title: 'New activity', durationMinutes: 5 }));
-    await waitFor(() => expect(titles()).toEqual(['New activity']));
+    expect(titles()).toEqual([NEW_ROW]);
+    expect(actions!.addActivity).not.toHaveBeenCalled();
   });
 
-  it('adds at the end of the timeline after the last activity', async () => {
+  it('adds at the end of the timeline after the last activity', () => {
     const { actions, plan } = setup();
     const last = plan.activities[plan.activities.length - 1];
     fireEvent.click(screen.getByRole('button', { name: 'Add activity' }));
-    await waitFor(() => expect(actions!.addActivity).toHaveBeenCalledWith({ afterItemId: last.id, title: 'New activity', durationMinutes: 5 }));
-    await waitFor(() => expect(titles().slice(-2)).toEqual([last.titleText, 'New activity']));
+    expect(titles().slice(-2)).toEqual([last.titleText, NEW_ROW]);
+    expect(actions!.addActivity).not.toHaveBeenCalled();
   });
 
   it('tells viewers an empty runsheet has no flow yet, with no Add activity', () => {
@@ -955,8 +1009,8 @@ describe('editing props', () => {
   it('marks rows with their save state', () => {
     setup({ rowSync: { [ACT.sermon]: 'notSaved', [ACT.mc2]: 'saving' } });
     expect(rowButton('Sermon')).toHaveTextContent('Not saved');
-    expect(rowButton('MC2')).toHaveTextContent('Saving');
-    expect(rowButton('Fast Songs')).not.toHaveTextContent(/Saving|Not saved/);
+    expect(rowButton('MC2')).toHaveTextContent('Changed');
+    expect(rowButton('Fast Songs')).not.toHaveTextContent(/Changed|Saving|Not saved/);
   });
 
   it('shows rows through the overlay and keeps structural changes working underneath', async () => {
@@ -970,55 +1024,43 @@ describe('editing props', () => {
     expect(onRowsChange.mock.calls.at(-1)?.[0].map((r: { id: number }) => r.id)).toContain(ACT.sermon);
   });
 
-  it('renders bulk edit under the same header in place of the timeline, with Add activity', async () => {
+  it('renders bulk edit under the same header in place of the timeline, with Add activity', () => {
     const renderBulk = jest.fn((rows: ServicePlan['activities'], controls: { addActivity: () => void; busy: boolean }) => (
-      <StubGrid>
-        <button type="button" onClick={controls.addActivity}>
-          Grid of {rows.length}
-        </button>
-      </StubGrid>
+      <DraftGrid count={rows.length} add={controls.addActivity} />
     ));
-    const { actions } = setup({ layout: 'bulk', renderBulk });
+    const { actions, send } = setup({ layout: 'bulk', renderBulk });
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sunday Service');
     expect(screen.queryByRole('list', { name: 'Service flow' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Grid of 13' }));
-    await waitFor(() => expect(actions!.addActivity).toHaveBeenCalledWith(expect.objectContaining({ afterItemId: ACT.wrapUp })));
-    expect(await screen.findByRole('button', { name: 'Grid of 14' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Grid of 14' })).toBeInTheDocument();
+    expect(actions!.addActivity).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
   });
 
-  it('seeds the first row when bulk edit adds an activity to an empty runsheet', async () => {
+  it('seeds the first row when bulk edit adds an activity to an empty runsheet', () => {
     const renderBulk = (rows: ServicePlan['activities'], controls: { addActivity: () => void; busy: boolean }) => (
-      <StubGrid>
-        <button type="button" onClick={controls.addActivity}>
-          Grid of {rows.length}
-        </button>
-      </StubGrid>
+      <DraftGrid count={rows.length} add={controls.addActivity} />
     );
     const { actions } = setup({ plan: fixturePlan({ canEdit: true, empty: true }), layout: 'bulk', renderBulk });
     // Bulk edit stays in the grid on an empty runsheet; the timeline empty state is not shown.
     expect(screen.queryByText('No activities yet')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Grid of 0' }));
-    await waitFor(() => expect(actions!.addActivity).toHaveBeenCalledWith({ afterItemId: null, title: 'New activity', durationMinutes: 5 }));
-    expect(await screen.findByRole('button', { name: 'Grid of 1' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Grid of 1' })).toBeInTheDocument();
+    expect(actions!.addActivity).not.toHaveBeenCalled();
   });
 
-  it('does not open the side editor for a row added from bulk edit, even after switching to the timeline', async () => {
+  it('does not open the side editor for a row added from bulk edit, even after switching to the timeline', () => {
     const renderBulk = (rows: ServicePlan['activities'], controls: { addActivity: () => void; busy: boolean }) => (
-      <StubGrid>
-        <button type="button" onClick={controls.addActivity}>
-          Grid of {rows.length}
-        </button>
-      </StubGrid>
+      <DraftGrid count={rows.length} add={controls.addActivity} />
     );
     const renderEditor = (activity: ServicePlan['activities'][number]) => <p>Editing {activity.titleText}</p>;
-    const { actions, plan, rerender } = setup({ layout: 'bulk', renderBulk, renderEditor });
+    const { actions, plan, rerender, draft } = setup({ layout: 'bulk', renderBulk, renderEditor });
     fireEvent.click(screen.getByRole('button', { name: 'Grid of 13' }));
-    expect(await screen.findByRole('button', { name: 'Grid of 14' })).toBeInTheDocument();
-    expect(actions!.addActivity).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Grid of 14' })).toBeInTheDocument();
     rerender(
-      <ServiceWorkspace {...HEADING} songs={FIXTURE_SONGS} offline={false} plan={plan} actions={actions} layout="timeline" renderBulk={renderBulk} renderEditor={renderEditor} />,
+      <ServiceWorkspace {...HEADING} songs={FIXTURE_SONGS} offline={false} draft={draft} plan={plan} actions={actions} layout="timeline" renderBulk={renderBulk} renderEditor={renderEditor} />,
     );
-    expect(titles().at(-1)).toBe('New activity');
+    expect(titles().at(-1)).toBe(NEW_ROW);
     expect(screen.queryByRole('complementary', { name: 'Edit activity' })).not.toBeInTheDocument();
   });
 

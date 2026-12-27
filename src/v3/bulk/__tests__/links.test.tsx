@@ -8,10 +8,11 @@ import { embedCellUrl } from '@/lib/richText';
 import { RichTextEditor } from '@/v3/editor/RichTextEditor';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
 import { LINK_HINT, LINK_PLACEHOLDER, linkSiteName, parseCellLink, safeLinkHref } from '../links/linkModel';
-import { Harness, clearMedia, ok } from '../__fixtures__/harness';
+import { Harness, barText, clearMedia, draftSend, pressSave, sentCells } from '../__fixtures__/harness';
 
 configure({ asyncUtilTimeout: 4000 });
 jest.mock('@/v3/editor/styles', () => ({}));
+jest.mock('@/v3/draft/ui/styles', () => ({}));
 
 beforeEach(() => {
   (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo = jest.fn();
@@ -54,8 +55,8 @@ describe('cell link model (issue 351 R3)', () => {
 
 describe('Bulk edit cell links (issue 351 R3)', () => {
   it('attaches a link via the workspace bar button, validates bad input, shows a chip with remove while open, and keeps the cell closed when clicked', async () => {
-    const save = jest.fn(ok);
-    render(<Harness save={save} />);
+    const send = draftSend();
+    render(<Harness send={send} />);
 
     const cell = screen.getByRole('textbox', { name: 'Detail, All Teams Prep, Doors Open' }).closest('td')!;
     fireEvent.doubleClick(cell);
@@ -79,19 +80,13 @@ describe('Bulk edit cell links (issue 351 R3)', () => {
     expect(chip).toHaveAttribute('rel', 'noopener noreferrer');
     // Remove button shows while the cell is open.
     expect(within(cell).getByRole('button', { name: 'Remove link' })).toBeInTheDocument();
-    // Text content was preserved and the embedded link was saved.
+    // Text content was preserved and the embedded link joined the draft.
     expect(cell.querySelector('.ProseMirror')).toHaveTextContent('Final checks. Hosts to stations.');
-    await waitFor(() =>
-      expect(save).toHaveBeenCalledWith(
-        expect.objectContaining({
-          field: 'DESCRIPTION',
-          value: expect.stringContaining('data-cell-url="https://docs.example.org/cue-sheet"'),
-        }),
-      ),
-    );
+    expect(barText()).toBe('1 change not saved');
+    expect(send).not.toHaveBeenCalled();
 
-    // Close the cell: remove button hides, and clicking the chip does not open the editor.
-    fireEvent.keyDown(cell.querySelector('.ProseMirror')!, { key: 'Escape' });
+    // Close the cell, keeping it (Escape would drop it): remove button hides, and clicking the chip does not open the editor.
+    fireEvent.keyDown(cell.querySelector('.ProseMirror')!, { key: 'Enter' });
     await waitFor(() => expect(cell.querySelector('.ProseMirror')).not.toBeInTheDocument());
     expect(within(cell).queryByRole('button', { name: 'Remove link' })).not.toBeInTheDocument();
 
@@ -99,6 +94,11 @@ describe('Bulk edit cell links (issue 351 R3)', () => {
     fireEvent.click(closedChip);
     expect(cell).not.toHaveAttribute('data-editing');
     expect(cell.querySelector('.ProseMirror')).not.toBeInTheDocument();
+
+    await pressSave();
+    expect(sentCells(send)).toEqual([
+      expect.objectContaining({ field: 'DESCRIPTION', value: expect.stringContaining('data-cell-url="https://docs.example.org/cue-sheet"') }),
+    ]);
   });
 
   it('removes an attached link while the cell is open and restores it on undo', async () => {
@@ -120,14 +120,16 @@ describe('Bulk edit cell links (issue 351 R3)', () => {
     fireEvent.click(within(cell).getByRole('button', { name: 'Remove link' }));
     await waitFor(() => expect(within(cell).queryByRole('link', { name: 'Open example.org' })).not.toBeInTheDocument());
 
-    // Close cell and undo the removal.
-    fireEvent.keyDown(cell.querySelector('.ProseMirror')!, { key: 'Escape' });
+    // Close the cell, keeping the removal, and undo it.
+    fireEvent.keyDown(cell.querySelector('.ProseMirror')!, { key: 'Enter' });
+    await waitFor(() => expect(cell.querySelector('.ProseMirror')).not.toBeInTheDocument());
+    expect(within(cell).queryByRole('link', { name: 'Open example.org' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(within(cell).getByRole('link', { name: 'Open example.org' })).toBeInTheDocument());
   });
 
-  it('cancels the link field on Escape without saving and clears an existing link when submitted empty', async () => {
-    const save = jest.fn(ok);
+  it('cancels the link field on Escape with no change and clears an existing link when submitted empty', async () => {
+    const send = draftSend();
     const base = fixturePlan({ canEdit: true });
     const linked = {
       ...base,
@@ -135,13 +137,13 @@ describe('Bulk edit cell links (issue 351 R3)', () => {
         i === 2 ? { ...a, detail: embedCellUrl('<p>Final checks. Hosts to stations.</p>', 'https://example.org') } : a,
       ),
     };
-    render(<Harness plan={linked} save={save} />);
+    render(<Harness plan={linked} send={send} />);
 
     const cell = screen.getByRole('textbox', { name: 'Detail, All Teams Prep, Doors Open' }).closest('td')!;
     fireEvent.doubleClick(cell);
     await waitFor(() => expect(cell.querySelector('.ProseMirror')).toBeInTheDocument());
 
-    // Open link field and press Escape: closes the field, keeps the cell open, does not save.
+    // Open link field and press Escape: closes the field, keeps the cell open, changes nothing.
     fireEvent.click(screen.getByRole('button', { name: 'Attach link' }));
     const input = screen.getByPlaceholderText(LINK_PLACEHOLDER);
     fireEvent.change(input, { target: { value: 'https://other.example.org' } });
@@ -149,7 +151,7 @@ describe('Bulk edit cell links (issue 351 R3)', () => {
     expect(screen.queryByPlaceholderText(LINK_PLACEHOLDER)).not.toBeInTheDocument();
     expect(cell.querySelector('.ProseMirror')).toBeInTheDocument();
     expect(within(cell).getByRole('link', { name: 'Open example.org' })).toBeInTheDocument();
-    expect(save).not.toHaveBeenCalled();
+    expect(barText()).toBe('');
 
     // Open link field again and submit empty string: removes the existing link.
     fireEvent.click(screen.getByRole('button', { name: 'Attach link' }));
@@ -157,7 +159,8 @@ describe('Bulk edit cell links (issue 351 R3)', () => {
     fireEvent.change(clearInput, { target: { value: '' } });
     fireEvent.keyDown(clearInput, { key: 'Enter' });
     await waitFor(() => expect(within(cell).queryByRole('link', { name: 'Open example.org' })).not.toBeInTheDocument());
-    await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ field: 'DESCRIPTION', value: '<p>Final checks. Hosts to stations.</p>' })));
+    await pressSave();
+    expect(sentCells(send)).toEqual([expect.objectContaining({ field: 'DESCRIPTION', value: '<p>Final checks. Hosts to stations.</p>' })]);
   });
 
   it('closes the link field and moves to the next cell on Tab without leaving the previous cell stuck open', async () => {

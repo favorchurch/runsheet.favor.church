@@ -232,7 +232,7 @@ describe('compare with more than two services a day, and opening a compared serv
     expect(time).toHaveFocus();
   });
 
-  it("closes the editor opened over compare with the phone's Back, after sending unsaved values; compare stays (issue 342 F3)", async () => {
+  it("closes the editor opened over compare with the phone's Back, sending nothing; compare stays (issue 342 F3)", async () => {
     const { flushSaves } = diffSetup();
     await compareAll();
     const table = screen.getByRole('table');
@@ -243,7 +243,8 @@ describe('compare with more than two services a day, and opening a compared serv
     });
     await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
     expect(screen.queryByText('Editing Sermon')).not.toBeInTheDocument();
-    expect(flushSaves).toHaveBeenCalled();
+    // Nothing is sent without a press of Save (runsheet 542).
+    expect(flushSaves).not.toHaveBeenCalled();
     expect(screen.getByRole('table')).toBe(table);
     expect(screen.queryByRole('list', { name: 'Service flow' })).not.toBeInTheDocument();
   });

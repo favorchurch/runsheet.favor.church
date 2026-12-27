@@ -306,8 +306,9 @@ test.describe('waits', () => {
 });
 
 /**
- * The window's own scrollbar sends a page nothing but `scroll`. A headless browser hides scrollbars, so these
- * run in their own Chromium project (playwright.config.ts).
+ * A person who drags the window's scrollbar is using the page. A headless browser hides scrollbars, so these run in
+ * their own Chromium project (playwright.config.ts). The press sends `pointerdown`, which is what keeps the welcome
+ * shut here; the rule for a scrollbar that sends only `scroll` has unit tests (Welcome.test.tsx).
  */
 test.describe('@scrollbar a drag of the window scrollbar before the decision', () => {
   test.use({ viewport: { width: 800, height: 360 } });
@@ -318,6 +319,10 @@ test.describe('@scrollbar a drag of the window scrollbar before the decision', (
     test(drags ? 'keeps it shut' : 'left alone, the same screen opens it', async ({ page }) => {
       // Holds the decision, as a page still loading does, until the test lets go; and notes what else the page saw.
       await page.addInitScript(() => {
+        // A Mac hides its own scrollbars and gives them no width. A styled one has a width and can be dragged.
+        const bar = new CSSStyleSheet();
+        bar.replaceSync('html { scrollbar-width: auto !important; scrollbar-color: auto !important } ::-webkit-scrollbar { width: 16px } ::-webkit-scrollbar-thumb { background: gray }');
+        document.adoptedStyleSheets = [bar];
         const w = window as unknown as { held: boolean; spoilers: string[] };
         w.held = true;
         w.spoilers = [];
@@ -345,7 +350,7 @@ test.describe('@scrollbar a drag of the window scrollbar before the decision', (
         }
         await page.mouse.up();
         expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
-        expect(await page.evaluate(() => (window as unknown as { spoilers: string[] }).spoilers)).toEqual([]);
+        expect(await page.evaluate(() => (window as unknown as { spoilers: string[] }).spoilers)).toEqual(['pointerdown']);
       }
       await expect(dialog(page)).toHaveCount(0);
       const waited = await page.evaluate(() => {

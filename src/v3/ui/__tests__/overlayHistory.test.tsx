@@ -8,6 +8,7 @@ import { Dialog } from '../Dialog';
 import {
   isOverlayStep,
   leavingWithOverlay,
+  NoOverlayEntry,
   openOverlayCount,
   OVERLAY_KEY,
   releaseOverlayEntry,
@@ -108,6 +109,19 @@ describe('Back closes the top overlay (issue 342)', () => {
     await back();
     window.removeEventListener('popstate', listener);
     expect(seen).toBe(true);
+  });
+
+  it('takes no history entry for an overlay that is to have none (issue 542)', async () => {
+    const length = window.history.length;
+    render(
+      <NoOverlayEntry.Provider value>
+        <Sheet name="Question" onBack={() => undefined} />
+      </NoOverlayEntry.Provider>,
+    );
+    await tick();
+    expect(window.history.length).toBe(length);
+    expect(marked()).toBeUndefined();
+    expect(openOverlayCount()).toBe(0);
   });
 
   it('keeps one entry under strict mode', async () => {

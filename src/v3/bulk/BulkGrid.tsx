@@ -18,24 +18,27 @@ import {
 import { RichTextContent } from '@/components/runsheet/RichTextContent';
 import { embedCellUrl, extractCellUrl } from '@/lib/richText';
 import { durationInputText } from '@/lib/v3/plan/duration';
-import { SONG_FIELD_KEY, TITLE_FIELD_KEY, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
-import { CellBar, cellMark, cellSaveLabel, useKeyboardInset, useTouchKeyboard, type CellBarMove } from '@/v3/cell-bar';
-import { ConflictNote } from '@/v3/editor/ConflictNote';
+import { SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
+import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
+import { CellBar, draftCellLabel, useKeyboardInset, useTouchKeyboard, type CellBarMove } from '@/v3/cell-bar';
+import type { DraftCellMark } from '@/v3/draft/model';
+import { CELL_MARK_CLASS, CellNote, ROW_MARK_CLASS, RowTag } from '@/v3/draft/ui/marks';
+import { SaveBar } from '@/v3/draft/ui/SaveBar';
+import { TABLE_FOOT_NOTE } from '@/v3/draft/ui/words';
 import { SHARED_BAR_ATTR } from '@/v3/editor/BulkFormatBar';
 import type { EditorServices } from '@/v3/editor/types';
 import { RichTextEditor } from '@/v3/editor/RichTextEditor';
-import { cellValue, fieldName, loadedCellValue, recordCellChange, type CellSource } from '@/v3/sync/fieldCells';
-import { fieldKey, type FieldEntry, type FieldSync, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
-import { detailColumnKey, storedValue } from '@/v3/sync/overlay';
+import { cellValue, type CellSource } from '@/v3/sync/fieldCells';
+import { fieldKey, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
 import { useTitleDraft } from '@/v3/sync/useDrafts';
-import { titleToStored } from '@/v3/sync/values';
+import { titleToStored, validateLocalField } from '@/v3/sync/values';
+import { useViewportFlags } from '@/v3/live-edit/useViewport';
 import { Button, cx, EmptyValue, VisuallyHidden } from '@/v3/ui';
 import { formatClock, peopleNames } from '@/v3/workspace/model';
-import type { BulkRowOperations, WorkspaceSong } from '@/v3/workspace/types';
+import type { WorkspaceSong } from '@/v3/workspace/types';
 import { caretPlace, caretScroll } from './caretInView';
 import { useBulkGridContext } from './context';
 import { markEditorOpened } from './history';
-import type { StepResult } from './history/tableHistory';
 import { DURATION_HINT, moveCell, parseDuration, pendingText, selectionMove, typedCharacter, type CellAt, type CellMove } from './cells';
 import { useCellHistory } from './useCellHistory';
 import { useDurationDraft } from './useDurationDraft';
@@ -48,14 +51,21 @@ import { locateLeft, moreColumnsStep, scrollState, tableColumns, teamEmphasis, t
 import { CellMenu, type RowAction } from './menu/CellMenu';
 import { NOTHING_TO_PASTE, clipboardShortcut, copyCell, pasteInto, type CellClip } from './menu/clipboard';
 import { useLongPress } from './menu/useLongPress';
-import { DeleteConfirm } from './rows/DeleteConfirm';
 import { dropEdge } from './rows/drag';
 import { PinToggle } from './zoom/PinToggle';
 import { useTableZoom } from './zoom/useTableZoom';
 import { createZoomStore } from './zoom/zoomStore';
-import { createRowCommands } from './rows/rowCommands';
 import { stickyBottom, stickyTop } from './stickyTop';
 import { useRowDrag } from './rows/useRowDrag';
+
+/** Text typed before a text cell's editor was up, put at its end in the order typed. "\n" is a line break. */
+function typeInto(editor: Editor, text: string) {
+  const content = text.split('\n').flatMap((line, i) => [...(i ? [{ type: 'hardBreak' }] : []), ...(line ? [{ type: 'text', text: line }] : [])]);
+  editor.chain().focus('end').insertContent(content).run();
+}
+
+/** Every value the grid reads is the plan's or the draft's: it holds nothing of the field save. */
+const NO_SNAPSHOT: FieldSyncSnapshot = { entries: new Map(), lastSavedAt: null, online: true };
 
 /** Writes a style only when it changes: a write on an ancestor of the table restyles every cell of it. */
 function setStyle(el: HTMLElement, name: string, value: string) {
@@ -63,19 +73,13 @@ function setStyle(el: HTMLElement, name: string, value: string) {
 }
 
 export interface BulkGridProps {
-  /** Every activity as shown, local values included. */
+  /** Every activity as shown. With the workspace's draft the grid shows the draft's rows instead. */
   rows: readonly PlanActivity[];
   plan: Pick<ServicePlan, 'columns' | 'serviceStartMinutes'>;
-  snapshot: FieldSyncSnapshot;
-  sync: Pick<FieldSync, 'edit' | 'keepMine' | 'useTheirs'>;
-  onAddActivity?: () => void;
-  busy?: boolean;
-  /** #305: view-only people. Every cell is plain text: nothing to type in, no Add activity. */
+  /** #305: view-only people. Every cell is plain text: nothing to type in, no Add activity. A grid without a draft is the same. */
   readOnly?: boolean;
   /** Rock people search for the People cell (the editor's own service); without it people can be removed but not added. */
   searchPeople?: EditorServices['searchPeople'];
-  /** The row changes (insert, move, delete): the cell menu's row actions and the drag grip. Without them neither shows. */
-  rowOps?: BulkRowOperations;
   /** Songs per activity: shown under the activity name and offered in the cell menu. */
   songs?: Readonly<Record<number, readonly WorkspaceSong[]>>;
   /** Rock song search for the Song picker; without it an attached song can still be removed. */
@@ -148,12 +152,28 @@ function setFieldValue(el: HTMLInputElement | HTMLTextAreaElement, value: string
  * move the editor. Opening or closing a cell moves nothing else: a closed Activity or Duration cell is
  * the same input the open one is, only read-only, and a closed text cell is the text the editor shows.
  * Browser Back closes an open cell and stays on Bulk edit. A chosen team's column is emphasised and
- * brought next to Activity; the other team columns go quiet and stay editable. Cells save as you type
- * through the same engine as the editor: a pending cell is warm with a hollow dot, a failed one red with
- * "!". On a touch keyboard the cell bar sits on the keyboard. The frame takes pans only.
+ * brought next to Activity; the other team columns go quiet and stay editable. Every change joins the
+ * runsheet's draft (runsheet 542) and nothing is stored until Save: a changed cell is marked, one that was not
+ * stored is red with "!". On a touch keyboard the cell bar sits on the keyboard. The frame takes pans only.
  */
-export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, readOnly = false, searchPeople, rowOps, songs, searchSongs, onSongPicked, onSong }: BulkGridProps) {
-  const { view, now, offline, history, setTools, zoom, lead } = useBulkGridContext();
+export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searchPeople, songs: storedSongs, searchSongs, onSongPicked, onSong }: BulkGridProps) {
+  const { view, now, offline, history, setTools, zoom, lead, draft: given } = useBulkGridContext();
+  // Runsheet 542: the grid shows the draft and writes to it. Without one there is nothing to write to.
+  const draft = viewOnly ? undefined : given;
+  const readOnly = draft === undefined;
+  const rows = draft ? draft.rows : stored;
+  const songs = draft ? draft.songs : storedSongs;
+  /** Saving, or a kept draft not answered yet: nothing can be typed or changed. */
+  const locked = draft?.locked ?? false;
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  /** Drops what was typed since the open cell was opened (Escape, with a draft). */
+  const dropTyped = useRef<(() => void) | null>(null);
+  /** Ends the step being typed into, in whichever history takes it. */
+  const seal = useCallback(() => {
+    history.seal();
+    draftRef.current?.seal();
+  }, [history]);
   // Without a workspace around it (a test, a fixture) the grid keeps its own zoom.
   const [ownZoom] = useState(createZoomStore);
   const zoomStore = zoom ?? ownZoom;
@@ -182,8 +202,6 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   const [problem, setProblem] = useState<string | null>(null);
   /** The closed cell whose menu is open (M1). It stays selected. */
   const [menu, setMenu] = useState<CellRef | null>(null);
-  /** The activity Delete activity is asking about (M6). */
-  const [confirming, setConfirming] = useState<number | null>(null);
   /** The activity whose Song picker is open (R2). */
   const [songFor, setSongFor] = useState<number | null>(null);
   /** Whether the open text cell's link field ("Paste a link, then Enter") is open (R3). */
@@ -204,12 +222,21 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   const lastTap = useRef({ key: '', time: 0 });
   /** A character typed on a selected text cell, put in once its editor is up. */
   const typed = useRef<string | null>(null);
+  /** A text cell was opened and no key has come from its editor yet: see onArrivingKey. */
+  const arriving = useRef(false);
   /** The open text cell's editor: the shared formatting bar drives it (issue 322). */
   const [editor, setEditor] = useState<Editor | null>(null);
   const onEditor = useCallback((next: Editor | null) => {
     if (next) markEditorOpened(next);
     setEditor(next);
   }, []);
+  /** Puts what was typed before the editor was ready into it. */
+  const putTyped = useCallback(() => {
+    const text = typed.current;
+    if (text === null || !editor || editor.isDestroyed) return;
+    typed.current = null;
+    typeInto(editor, text);
+  }, [editor]);
   const touch = useTouchKeyboard();
   const selKind = (sel && table[sel.col]?.kind) || undefined;
   const peopleOpen = editing && selKind === 'people';
@@ -224,10 +251,12 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   const selColumn = selAt ? table[selAt.col] : undefined;
   const selActivity = selAt ? rows[selAt.row] : undefined;
   const isHere = (row: number, col: number) => selAt?.row === row && selAt.col === col;
+  /** Struck through until Save: it stays where it was, and takes no change. */
+  const isDeleted = (activity: PlanActivity | undefined) => activity !== undefined && Boolean(draft?.rowMarks.get(activity.id)?.deleted);
   /** A cell that opens: People only when the activity has a person column to edit. */
   const opens = (at: At) => {
     const column = table[at.col];
-    return isEditable(column) && !(column.kind === 'people' && rows[at.row]?.people.length === 0);
+    return isEditable(column) && !isDeleted(rows[at.row]) && !(column.kind === 'people' && rows[at.row]?.people.length === 0);
   };
 
   // A reload can remove the selected row, or take editing away: nothing stays selected or open.
@@ -235,9 +264,11 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     if (sel && !rows.some((row) => row.id === sel.id)) {
       setSel(null);
       setEditing(false);
+      // A Save gave the selected new row its real id: it is selected again, where focus went with it.
+      const made = draft?.resolve(sel.id);
+      if (made !== undefined && made !== sel.id && document.activeElement === document.body) setLanding({ id: made, col: sel.col });
     }
     if (menu && !rows.some((row) => row.id === menu.id)) setMenu(null);
-    if (confirming !== null && !rows.some((row) => row.id === confirming)) setConfirming(null);
     if (songFor !== null && !rows.some((row) => row.id === songFor)) setSongFor(null);
     // Only a new set of rows can remove a cell.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -247,10 +278,18 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     setSel(null);
     setEditing(false);
     setMenu(null);
-    setConfirming(null);
     setSongFor(null);
     setLinkOpen(false);
   }, [readOnly]);
+  // A Save on its way closes whatever could be typed in. The selection stays.
+  useLayoutEffect(() => {
+    if (!locked) return;
+    setEditing(false);
+    setMenu(null);
+    setSongFor(null);
+    setLinkOpen(false);
+    typed.current = null;
+  }, [locked]);
 
   const settle = () => {
     moving.current = true;
@@ -280,7 +319,8 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   const open = (at: At, options: { text?: string; clear?: boolean } = {}): boolean => {
     const row = rows[at.row];
     const column = table[at.col];
-    if (!row || !opens(at) || readOnly) return false;
+    if (!row || !opens(at) || readOnly || locked) return false;
+    if (!(editing && isHere(at.row, at.col))) dropTyped.current = draft?.mark() ?? null;
     settle();
     setSel((prev) => (prev && prev.id === row.id && prev.col === at.col ? prev : { id: row.id, col: at.col }));
     setEditing(true);
@@ -301,6 +341,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
       }
       // Keys pressed before the editor is up all go in, in order.
       typed.current = pendingText(typed.current, options.text, again);
+      arriving.current = true;
       return true;
     }
     // An input opens at once, inside the tap or key press: a phone raises its keyboard only then.
@@ -364,14 +405,9 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
 
   // Edits made in one cell, one visit to it, are one step. Moving to another cell or closing this one ends it.
   const stepKey = selAt ? cellId(selAt.row, selAt.col) : null;
-  useEffect(() => history.seal(), [history, stepKey, editing]);
+  useEffect(() => seal(), [seal, stepKey, editing]);
 
-  useEffect(() => {
-    if (!editor || editor.isDestroyed || typed.current === null) return;
-    const text = typed.current;
-    typed.current = null;
-    editor.chain().focus('end').insertContent({ type: 'text', text }).run();
-  }, [editor]);
+  useEffect(() => putTyped(), [putTyped]);
 
   // Focus leaving the open cell for anywhere but the shared bar closes it. The cell's own blur covers most
   // moves; this covers focus that went to the bar first and then elsewhere.
@@ -590,17 +626,14 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   }, [hasLead]);
 
   // ---- editing ------------------------------------------------------------------------------
-  const entryOf = (activity: PlanActivity, key: string): FieldEntry | undefined => snapshot.entries.get(fieldKey(activity.id, key));
-  const detailKey = detailColumnKey(plan.columns);
-  const source: CellSource = { snapshot, columns: plan.columns, songs };
+  const source: CellSource = { snapshot: NO_SNAPSHOT, columns: plan.columns, songs };
   /** The rows as they are after a wait (the clipboard read of a paste). */
   const rowsNow = useRef(rows);
   rowsNow.current = rows;
   const valueOf = (activity: PlanActivity, key: string) => cellValue(activity, key, source);
-  /** An edit is a table step too (B4): the edits of one cell while it is open are one step. */
+  /** The edits of one cell while it is open are one step of the draft (B4). */
   const edit = (activity: PlanActivity, key: string, value: string) => {
-    if (!readOnly) recordCellChange(history, activity, key, value, source);
-    sync.edit(activity.id, key, value, loadedCellValue(activity, key, source));
+    if (!locked) draft?.set(activity.id, key, value);
   };
 
   /** An open Duration that is not a duration cannot be left by committing: it says so and stays open (A5). */
@@ -642,25 +675,9 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   const setValues = (activity: PlanActivity, writes: ReadonlyArray<readonly [string, string]>) => {
     const changed = writes.filter(([key, value]) => valueOf(activity, key) !== value);
     if (changed.length === 0) return;
-    const keys = changed.map(([key]) => key);
-    const before = keys.map((key) => valueOf(activity, key));
-    const after = changed.map(([, value]) => value);
-    // Each cell must still hold what the step left there; one changed since makes the whole step stale.
-    const apply = (values: string[], expected: string[]): StepResult => {
-      const holds = keys.map((key, i) => history.cellHolds(activity.id, key, expected[i]));
-      // A cell already back (Rock refused one of the others) is left as it is.
-      const there = keys.map((key, i) => holds[i] !== true && history.cellHolds(activity.id, key, values[i]) === true);
-      const stale = (['later', 'gone'] as const).find((result) => holds.includes(result)) ?? holds.find((result, i) => result !== true && !there[i]);
-      if (stale !== undefined) return stale;
-      if (there.every(Boolean)) return 'changed';
-      const results = keys.flatMap((key, i) => (there[i] ? [] : [history.writeCell(activity.id, key, values[i])]));
-      return results.find((result) => result !== true) ?? true;
-    };
-    history.seal();
-    // One field names the step only when it is the only one written.
-    const about = { id: activity.id, field: keys.length === 1 ? fieldName(plan.columns, keys[0]) : 'People' };
-    history.record({ about, undo: () => apply(before, after), redo: () => apply(after, before) });
-    keys.forEach((key, i) => sync.edit(activity.id, key, after[i], storedValue(activity, key, detailKey)));
+    // Read at the time: a paste waits for the clipboard, and a Save may have started meanwhile.
+    const now = draftRef.current;
+    if (now && !now.locked) now.setMany(activity.id, changed);
   };
 
   /** Everyone on the activity goes, from every person column, as one step for Undo. */
@@ -679,7 +696,22 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
 
   // ---- the cell menu, the clipboard and the row actions (M1 to M7, R1) ------------------------------
   const titleCol = table.findIndex((column) => column.kind === 'title');
-  const commands = useMemo(() => (rowOps ? createRowCommands(rowOps, history) : null), [rowOps, history]);
+  /** The row a new or moved one goes under, `at` being its place among the rows (deleted ones included). */
+  const rowBefore = (at: number) => rows[at - 1]?.id ?? null;
+  /** The next row up or down that stays: a move passes over the deleted ones. */
+  const liveBeside = (at: number, by: -1 | 1) => {
+    for (let i = at + by; i >= 0 && i < rows.length; i += by) if (!isDeleted(rows[i])) return i;
+    return -1;
+  };
+  /** A new row of the draft. An inserted one opens its title. */
+  const addRow = (after: number | null, openTitle: boolean) => {
+    const id = draft?.add(after) ?? null;
+    if (id !== null && openTitle) setLanding({ id, col: titleCol, open: true });
+  };
+  const moveDraftRow = (id: number, after: number | null, col: number) => {
+    draft?.move(id, after);
+    setLanding({ id, col });
+  };
 
   // An inserted, moved or remaining row is selected (an inserted one opens its title) once the table shows it.
   useEffect(() => {
@@ -696,17 +728,17 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   /** Right-click, a held finger or Shift+F10 on a closed cell (M1): it is selected and its menu opens. */
   const openMenu = (at: At) => {
     const row = rows[at.row];
-    if (readOnly || !row || heldByDuration()) return;
+    if (readOnly || locked || !row || isDeleted(row) || heldByDuration()) return;
     select(at);
     // What the menu formats is one step for Undo, whatever was done to the cell before.
-    history.seal();
+    seal();
     setMenu({ id: row.id, col: at.col });
   };
   const openMenuRef = useRef(openMenu);
   openMenuRef.current = openMenu;
   const closeMenu = (refocus: boolean) => {
     setMenu(null);
-    history.seal();
+    seal();
     if (refocus && selAt) focusCell(selAt);
   };
   const longPress = useLongPress((target) => {
@@ -758,7 +790,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   const menuAt: At | null = menu && menuRow >= 0 ? { row: menuRow, col: menu.col } : null;
 
   const openSongFor = (activity: PlanActivity, rowIndex: number) => {
-    if (readOnly || heldByDuration()) return;
+    if (readOnly || locked || isDeleted(activity) || heldByDuration()) return;
     select({ row: rowIndex, col: titleCol });
     if (onSong) onSong(activity);
     else setSongFor(activity.id);
@@ -770,7 +802,10 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     if (!menuAt || !activity) return;
     if (action === 'delete') {
       closeMenu(false);
-      setConfirming(activity.id);
+      // Nothing is stored yet, and Restore, Undo and Cancel bring it back: there is nothing to ask.
+      draft?.remove(activity.id);
+      const next = rows[menuAt.row + 1] ?? rows[menuAt.row - 1] ?? activity;
+      setLanding({ id: next.id, col: menuAt.col });
       return;
     }
     if (action === 'song') {
@@ -780,42 +815,18 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     }
     closeMenu(true);
     if (action === 'insert-above' || action === 'insert-below') {
-      const after = action === 'insert-above' ? (rows[menuAt.row - 1]?.id ?? null) : activity.id;
-      void commands?.insert(after).then((id) => {
-        if (id !== null) setLanding({ id, col: titleCol, open: true });
-      });
+      addRow(action === 'insert-above' ? rowBefore(menuAt.row) : activity.id, true);
     } else {
-      const col = menuAt.col;
-      void commands?.move(activity.id, action === 'move-up' ? 'up' : 'down').then(() => setLanding({ id: activity.id, col }));
+      const beside = liveBeside(menuAt.row, action === 'move-up' ? -1 : 1);
+      if (beside >= 0) moveDraftRow(activity.id, action === 'move-up' ? rowBefore(beside) : rows[beside].id, menuAt.col);
     }
-  };
-
-  const confirmActivity = confirming === null ? undefined : rows.find((activity) => activity.id === confirming);
-  const keepActivity = () => {
-    setConfirming(null);
-    if (selAt) focusCell(selAt);
-  };
-  /** Delete activity, asked and answered (M6): the row goes as one step for Undo and the next row is selected. */
-  const deleteActivity = () => {
-    const index = rows.findIndex((activity) => activity.id === confirming);
-    const activity = rows[index];
-    setConfirming(null);
-    if (!activity || !commands) return;
-    const col = sel?.col ?? titleCol;
-    const next = rows[index + 1] ?? rows[index - 1];
-    void commands.remove(activity.id).then((gone) => {
-      const to = gone ? next : activity;
-      if (to) setLanding({ id: to.id, col });
-    });
   };
 
   const { drag, grip } = useRowDrag({
     rows: () => [...(tableRef.current?.querySelectorAll<HTMLElement>('tbody tr[data-row]') ?? [])],
     frame: () => wrapRef.current,
     onStart: (row) => select({ row, col: titleCol }),
-    onDrop: (id, from, to) => {
-      void commands?.move(id, to > from ? 'down' : 'up', Math.abs(to - from)).then(() => setLanding({ id, col: titleCol }));
-    },
+    onDrop: (id, from, to) => moveDraftRow(id, to > from ? rows[to].id : rowBefore(to), titleCol),
   });
 
   /** Inside an open cell, and on a link, the browser's own menu stays (M1); on any other cell the cell menu opens. */
@@ -884,6 +895,8 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     if (event.nativeEvent.isComposing || event.keyCode === COMPOSING_KEY_CODE) return;
     if (event.key === 'Escape') {
       event.preventDefault();
+      // A closed box can still hold the focus: its cell's mark is no longer about anything.
+      if (editing) dropTyped.current?.();
       close(true);
       return;
     }
@@ -899,6 +912,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   const onRichKey = (event: KeyboardEvent, editor: Editor, at: At): boolean => {
     if (event.isComposing || event.keyCode === COMPOSING_KEY_CODE) return false;
     if (event.key === 'Escape') {
+      dropTyped.current?.();
       close(true);
       return true;
     }
@@ -915,6 +929,55 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     return false;
   };
 
+  /**
+   * A text cell is open before its editor holds the focus: WebKit focuses it, then loses that focus as the editor
+   * is put in place. Until a key comes from the editor, keys meant for it can reach the page, the cell or the box
+   * just left. Escape, Tab, Shift+Tab and Enter do there what they do in the editor. Typing and new lines wait for
+   * its next focus, so Escape drops them. The keys that clear or move a selected cell do nothing.
+   */
+  const onArrivingKey = (event: KeyboardEvent) => {
+    if (!arriving.current || !editing || !selAt || selColumn?.kind !== 'rich') return;
+    const target = event.target as HTMLElement;
+    // A key from the editor: its focus holds. What was typed on the way goes in first, and the key is its own.
+    if (target.matches?.('.ProseMirror')) {
+      arriving.current = false;
+      putTyped();
+      return;
+    }
+    // Else only where the focus is left on the way: the link field, the bar, a picker or a dialog keep their keys.
+    const left = target === document.body || target === cells.current.get(cellId(selAt.row, selAt.col)) || target.matches?.('[data-bk-field][readonly]');
+    if (!left) return;
+    if (event.isComposing || event.keyCode === COMPOSING_KEY_CODE || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === 'Escape') {
+      dropTyped.current?.();
+      close(true);
+    } else if (event.key === 'Tab' || (event.key === 'Enter' && !event.shiftKey && !touch)) {
+      // What was typed on the way stays in the cell being left.
+      putTyped();
+      const move: CellMove = event.key === 'Enter' ? 'Enter' : event.shiftKey ? 'ShiftTab' : 'Tab';
+      if (!go(selAt, move)) {
+        if (move !== 'Enter') return;
+        close(true);
+      }
+    } else if (event.key === 'Backspace') {
+      typed.current = typed.current?.slice(0, -1) || null;
+    } else if (event.key !== 'Delete' && !event.key.startsWith('Arrow')) {
+      const text = event.key === 'Enter' ? '\n' : typedCharacter(event);
+      if (text === null) return;
+      typed.current = pendingText(typed.current, text, true);
+    }
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  const arrivingKeyRef = useRef(onArrivingKey);
+  arrivingKeyRef.current = onArrivingKey;
+  // Before every other key handler of the page, and there from the start: the keys can come at once.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => arrivingKeyRef.current(event);
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
+  }, []);
+
   const onBarMove = (move: CellBarMove) => {
     if (heldByDuration()) return;
     if (move === 'done') {
@@ -929,7 +992,8 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     for (;;) {
       const target = moveCell(from, key, { rows: rows.length, cols: table.length });
       if (!target) return;
-      if (takesTyping(table[target.col])) {
+      // A deleted row is passed over too.
+      if (takesTyping(table[target.col]) && opens(target)) {
         open(target);
         return;
       }
@@ -945,7 +1009,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     const time = Date.now();
     const again = lastTap.current.key === key && time - lastTap.current.time < DOUBLE_TAP_MS;
     lastTap.current = again ? { key: '', time: 0 } : { key, time };
-    if (editing || again || event.detail >= 2) open(at);
+    if ((editing || again || event.detail >= 2) && !isDeleted(rows[at.row])) open(at);
     else select(at);
   };
 
@@ -968,6 +1032,14 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
 
   /** Focus reaching a cell some other way (Tab into the grid) selects it. */
   const onCellFocus = (at: At) => (event: ReactFocusEvent) => {
+    const target = event.target as Element;
+    // The open text cell's editor has focus, which may not hold yet: what was typed on the way to it goes in.
+    if (target.matches('.ProseMirror')) putTyped();
+    // Focus put on the open cell around its editor (a press below the text) is the person's own: the grid's keys again.
+    else if (arriving.current && editing && isHere(at.row, at.col) && target === event.currentTarget) {
+      arriving.current = false;
+      putTyped();
+    }
     const row = rows[at.row];
     if (readOnly || editing || !row || event.target !== event.currentTarget) return;
     setSel((prev) => (prev && prev.id === row.id && prev.col === at.col ? prev : { id: row.id, col: at.col }));
@@ -1022,13 +1094,92 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   });
 
   /** Where the picker, the cell menu and Delete's question are drawn: inside the app's own styles, outside the table. */
-  const host = peopleOpen || songOpen || menu || confirming !== null ? (frameRef.current?.closest<HTMLElement>('.v3') ?? document.body) : null;
+  const host = peopleOpen || songOpen || menu ? (frameRef.current?.closest<HTMLElement>('.v3') ?? document.body) : null;
   const peopleHost = peopleOpen ? host : null;
   const songRowIndex = songFor === null ? -1 : rows.findIndex((row) => row.id === songFor);
   const songActivity = songRowIndex >= 0 ? rows[songRowIndex] : undefined;
-  const rowsReady = Boolean(commands) && !busy;
-  const plannedEnd = rows.length > 0 ? rows[rows.length - 1].plannedEndMinutes : plan.serviceStartMinutes;
-  const selEntry = selColumn && selActivity ? entryOf(selActivity, selColumn.key) : undefined;
+  /** Rows can be added, moved and deleted. */
+  const rowsReady = !readOnly && !locked;
+  const plannedEnd = draft ? draft.plannedEndMinutes : rows.length > 0 ? rows[rows.length - 1].plannedEndMinutes : plan.serviceStartMinutes;
+  const count = draft ? rows.filter((row) => !isDeleted(row)).length : rows.length;
+
+  // ---- the draft's marks (runsheet 542) -------------------------------------------------------------
+  /** The strongest mark of a cell's fields: to review, then not saved, then changed. */
+  const draftMarkOf = (activity: PlanActivity, keys: readonly string[]): { mark: DraftCellMark; key: string } | null => {
+    for (const mark of ['review', 'notSaved', 'changed'] as const) {
+      const key = keys.find((one) => draft?.cellMarks.get(fieldKey(activity.id, one)) === mark);
+      if (key !== undefined) return { mark, key };
+    }
+    return null;
+  };
+  const draftClass = (marked: { mark: DraftCellMark } | null) => marked && CELL_MARK_CLASS[marked.mark === 'notSaved' ? 'bad' : marked.mark];
+  const draftNote = (activity: PlanActivity, marked: { mark: DraftCellMark; key: string } | null) => {
+    if (!marked) return null;
+    if (marked.mark !== 'review') return <CellNote mark={marked.mark === 'notSaved' ? 'bad' : 'changed'} />;
+    const theirs = draft?.theirs(activity.id, marked.key);
+    return theirs ? <CellNote mark="review" name={theirs.name} value={theirs.value} /> : null;
+  };
+  /** The Activity cell also speaks for the row: not saved, or asked about, where no one cell is. */
+  const titleDraftMark = (activity: PlanActivity): { mark: DraftCellMark; key: string } | null => {
+    const own = draftMarkOf(activity, [TITLE_FIELD_KEY, SONG_FIELD_KEY]);
+    const row = draft?.rowMarks.get(activity.id);
+    if (row?.notSaved) return { mark: 'notSaved', key: TITLE_FIELD_KEY };
+    const everyKey = [TITLE_FIELD_KEY, DURATION_FIELD_KEY, SONG_FIELD_KEY, SECTION_FIELD_KEY, ...plan.columns.map((column) => column.key)];
+    if (row?.review && !draftMarkOf(activity, everyKey.filter((key) => draft?.cellMarks.get(fieldKey(activity.id, key)) === 'review'))) {
+      return { mark: 'review', key: TITLE_FIELD_KEY };
+    }
+    return own;
+  };
+  const rowTag = (activity: PlanActivity) => {
+    const row = draft?.rowMarks.get(activity.id);
+    if (!row || !draft) return null;
+    const tag = row.deleted ? (
+      <RowTag
+        kind="deleted"
+        onRestore={() => {
+          if (locked) return;
+          // The open cell is left first: Escape in it must not take the Restore back.
+          close(false);
+          draft.restore(activity.id);
+        }}
+      />
+    ) : row.isNew ? (
+      <RowTag kind="new" />
+    ) : row.moved ? (
+      <RowTag kind="moved" direction={row.moved < 0 ? 'up' : 'down'} places={Math.abs(row.moved)} />
+    ) : null;
+    // A press on the tag is its own: it neither selects nor opens the cell under it.
+    const own = (event: { stopPropagation: () => void }) => event.stopPropagation();
+    return tag ? (
+      <span onPointerDown={own} onClick={own} onDoubleClick={own}>
+        {tag}
+      </span>
+    ) : null;
+  };
+
+  // Save stopped at a cell that cannot be stored: it opens with its words.
+  const goToInvalid = useRef<() => void>(() => undefined);
+  goToInvalid.current = () => {
+    const target = draft?.invalid;
+    if (!target) return;
+    const row = rows.findIndex((activity) => activity.id === target.id);
+    const col = table.findIndex((column) => (target.field === DURATION_FIELD_KEY ? column.kind === 'minutes' : column.kind === 'title'));
+    if (row >= 0 && col >= 0 && open({ row, col })) setProblem(target.message);
+  };
+  const invalidPress = draft?.invalid?.press;
+  const invalidSeen = useRef(invalidPress);
+  useEffect(() => {
+    if (invalidPress === undefined || invalidPress === invalidSeen.current) return;
+    invalidSeen.current = invalidPress;
+    // After a closing dialog has handed focus back.
+    const timer = window.setTimeout(() => goToInvalid.current(), CARET_SETTLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [invalidPress]);
+
+  // From 900 the bar sits on top of the pinned foot, so with a draft the foot stands below the scroller.
+  const { narrow } = useViewportFlags();
+  const footBelow = Boolean(draft) && narrow === false;
+  const selDraft = draftCellLabel(draft && selColumn && selActivity ? draft.cellMarks.get(fieldKey(selActivity.id, selColumn.key)) : undefined);
 
   const header = (column: TableColumn) => {
     const emphasis = teamEmphasis(column, view);
@@ -1085,31 +1236,12 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     if (column.kind === 'people') {
       // Viewers read plain names; editors read what the column holds, guests marked.
       const shown = readOnly ? peopleNames(activity).join(', ') : peopleCellText(activity.people.map((cell) => valueOf(activity, cell.key)));
-      const peopleKeys = activity.people.map((cell) => cell.key);
-      // The worst of the columns' marks speaks for the cell: a decision needed, then not saved, then saving.
-      const marked = peopleKeys.flatMap((key) => entryOf(activity, key) ?? []).filter((candidate) => cellMark(candidate));
-      const entry = marked.find((candidate) => candidate.state === 'conflict') ?? marked.find((candidate) => cellMark(candidate) === 'bad') ?? marked[0];
-      const mark = readOnly ? null : cellMark(entry);
-      const markText = mark === 'bad' ? (entry?.state === 'conflict' ? 'Needs your decision' : 'Not saved') : mark === 'pending' ? cellSaveLabel(entry, offline) : '';
-      const conflicted = readOnly ? undefined : peopleKeys.map((key) => entryOf(activity, key)).find((candidate) => candidate?.state === 'conflict' && candidate.theirs !== undefined);
+      const drafted = draftMarkOf(activity, activity.people.map((cell) => cell.key));
       return (
-        <td
-          key={column.key}
-          {...(readOnly ? {} : cellProps(at))}
-          className={cx('v3-bk-ro', 'v3-bk-ppl', tone, mark === 'pending' && 'v3-bk-pend', mark === 'bad' && 'v3-bk-bad')}
-        >
+        <td key={column.key} {...(readOnly ? {} : cellProps(at))} className={cx('v3-bk-ro', 'v3-bk-ppl', tone, draftClass(drafted))}>
           {shown ? shown : <EmptyValue label="None" />}
-          {markText ? <VisuallyHidden>{markText}</VisuallyHidden> : null}
+          {draftNote(activity, drafted)}
           {said}
-          {conflicted ? (
-            <ConflictNote
-              fieldLabel={activity.people.find((cell) => cell.key === conflicted.field)?.label ?? column.label}
-              theirs={conflicted.theirs ?? ''}
-              by={conflicted.by}
-              onKeepMine={() => sync.keepMine(conflicted.key)}
-              onUseTheirs={() => sync.useTheirs(conflicted.key)}
-            />
-          ) : null}
         </td>
       );
     }
@@ -1153,66 +1285,39 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
       );
     }
 
-    const entry = entryOf(activity, column.key);
-    const mark = cellMark(entry);
-    const markClass = cx(mark === 'pending' && 'v3-bk-pend', mark === 'bad' && 'v3-bk-bad');
-    const markText =
-      mark === 'bad' ? (entry?.state === 'conflict' ? 'Needs your decision' : 'Not saved') : mark === 'pending' ? cellSaveLabel(entry, offline) : '';
-    const srMark = markText ? <VisuallyHidden>{markText}</VisuallyHidden> : null;
-    // A changed-by-someone-else note under the cell; title and minutes have no editor to hold it.
-    const conflictNote =
-      entry?.state === 'conflict' && entry.theirs !== undefined ? (
-        <ConflictNote
-          fieldLabel={column.kind === 'minutes' ? 'Duration' : column.label}
-          theirs={entry.theirs}
-          by={entry.by}
-          onKeepMine={() => sync.keepMine(entry.key)}
-          onUseTheirs={() => sync.useTheirs(entry.key)}
-        />
-      ) : null;
-
     if (column.kind === 'title') {
-      const songEntry = entryOf(activity, SONG_FIELD_KEY);
-      const titleMarked = [entry, songEntry].filter((candidate): candidate is FieldEntry => !!candidate && cellMark(candidate) !== null);
-      const primary = titleMarked.find((candidate) => candidate.state === 'conflict') ?? titleMarked.find((candidate) => cellMark(candidate) === 'bad') ?? titleMarked[0];
-      const titleMark = cellMark(primary);
-      const titleMarkClass = cx(titleMark === 'pending' && 'v3-bk-pend', titleMark === 'bad' && 'v3-bk-bad');
-      const titleMarkText =
-        titleMark === 'bad' ? (primary?.state === 'conflict' ? 'Needs your decision' : 'Not saved') : titleMark === 'pending' ? cellSaveLabel(primary, offline) : '';
-      const songConflictNote =
-        songEntry?.state === 'conflict' && songEntry.theirs !== undefined ? (
-          <ConflictNote
-            fieldLabel="Song"
-            theirs={songEntry.theirs}
-            by={songEntry.by}
-            onKeepMine={() => sync.keepMine(songEntry.key)}
-            onUseTheirs={() => sync.useTheirs(songEntry.key)}
-          />
-        ) : null;
+      const drafted = titleDraftMark(activity);
       return (
-        <th scope="row" key={column.key} {...cellProps(at)} className={cx('v3-bk-sticky v3-bk-title', titleMarkClass)}>
+        <th scope="row" key={column.key} {...cellProps(at)} className={cx('v3-bk-sticky v3-bk-title', draftClass(drafted))}>
           {startLine}
           <TitleInput
             inputRef={registerField(rowIndex, colIndex)}
             label={'Activity title, row ' + (rowIndex + 1)}
-            invalid={entry?.state === 'invalid'}
+            invalid={Boolean(!activity.titleText.trim() && (drafted || activity.id < 0))}
             titleText={activity.titleText}
             readOnly={!open}
             onFocus={onBoxFocus(at)}
-            onChange={(text) => edit(activity, column.key, titleToStored(text))}
+            onChange={(text) => {
+              setProblem(null);
+              edit(activity, column.key, titleToStored(text));
+            }}
             onKeyDown={(event) => onFieldKey(event, at)}
           />
           <SongLine
             songs={songs?.[activity.id] ?? []}
             songItemId={activity.songItemId}
-            readOnly={false}
+            readOnly={isDeleted(activity)}
             onOpen={() => openSongFor(activity, rowIndex)}
           />
-          {titleMarkText ? <VisuallyHidden>{titleMarkText}</VisuallyHidden> : null}
+          {rowTag(activity)}
+          {draftNote(activity, drafted)}
+          {open && problem ? (
+            <span className="v3-bk-problem" role="alert">
+              {problem}
+            </span>
+          ) : null}
           {said}
-          {conflictNote}
-          {songConflictNote}
-          {rowsReady && !open ? (
+          {rowsReady && !open && !isDeleted(activity) ? (
             // The drag grip (R1): on the row under the mouse, or the selected row on a touch screen.
             <button type="button" tabIndex={-1} className="v3-bk-grip" aria-label={'Drag to reorder ' + name} title="Drag to reorder" {...grip(rowIndex, activity.id)}>
               <Bars3Icon aria-hidden="true" />
@@ -1221,13 +1326,18 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
         </th>
       );
     }
+    const drafted = draftMarkOf(activity, [column.key]);
     if (column.kind === 'minutes') {
+      // What the draft holds that is not a duration stays in the box until it is fixed.
+      const held = drafted || activity.id < 0 ? valueOf(activity, column.key) : undefined;
+      const raw = held !== undefined && validateLocalField(column.key, held) !== null ? held.trim() : undefined;
       return (
-        <td key={column.key} {...cellProps(at)} className={cx('v3-bk-num', markClass)}>
+        <td key={column.key} {...cellProps(at)} className={cx('v3-bk-num', draftClass(drafted))}>
           <DurationInput
             inputRef={registerField(rowIndex, colIndex)}
             label={'Duration, ' + name}
             minutes={activity.durationMinutes}
+            raw={raw}
             readOnly={!open}
             onFocus={onBoxFocus(at)}
             onChange={(value) => {
@@ -1242,20 +1352,19 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
             </span>
           ) : null}
           {said}
-          {srMark}
-          {conflictNote}
+          {draftNote(activity, drafted)}
         </td>
       );
     }
     const value = valueOf(activity, column.key);
     const parsedLink = extractCellUrl(value);
     const setCellLink = (nextUrl: string | null) => {
-      history.seal();
+      seal();
       edit(activity, column.key, embedCellUrl(parsedLink.contentHtml, nextUrl));
-      history.seal();
+      seal();
     };
     return (
-      <td key={column.key} {...cellProps(at)} className={cx('v3-bk-rich', tone, markClass, open && 'v3-bk-on')}>
+      <td key={column.key} {...cellProps(at)} className={cx('v3-bk-rich', tone, draftClass(drafted), open && 'v3-bk-on')}>
         {open ? (
           <>
             <RichTextEditor
@@ -1296,7 +1405,6 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
                 }}
               />
             ) : null}
-            {conflictNote}
           </>
         ) : (
           <>
@@ -1312,11 +1420,11 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
               onMouseDown={(event) => event.preventDefault()}
             >
               <RichTextContent value={parsedLink.contentHtml} />
-              {srMark}
             </div>
             {parsedLink.url ? <CellLinkChip url={parsedLink.url} /> : null}
           </>
         )}
+        {draftNote(activity, drafted)}
         {said}
       </td>
     );
@@ -1337,15 +1445,59 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
 
   const width = 'calc(' + table.map((column) => 'var(--v3-bk-' + column.width + ')').join(' + ') + ')';
 
+  const draftRowClass = (activity: PlanActivity) => {
+    const row = draft?.rowMarks.get(activity.id);
+    if (row?.deleted) return ROW_MARK_CLASS.deleted;
+    if (row?.isNew) return ROW_MARK_CLASS.new;
+    return row?.moved ? ROW_MARK_CLASS.moved : undefined;
+  };
+
+  // Chromium can leave a row line of the pinned Activity column unpainted after a draft reorders rows, takes their marks
+  // off, or shows the words of a refused cell in a row that grows for them (runsheet 542). Once the change is painted,
+  // the column is unpinned for one layout and draws again.
+  const drawn = draft ? rows.map((activity) => activity.id + ':' + (draftRowClass(activity) ?? '')).join() + (problem ?? '') : '';
+  useEffect(() => {
+    if (!drawn) return;
+    let frame = window.requestAnimationFrame?.(() => {
+      frame = window.requestAnimationFrame(() => {
+        const grid = tableRef.current;
+        if (!grid) return;
+        grid.setAttribute('data-redraw', '');
+        void grid.offsetHeight;
+        grid.removeAttribute('data-redraw');
+      });
+    });
+    return () => window.cancelAnimationFrame?.(frame);
+  }, [drawn]);
+
+  const foot = (
+    <div className="v3-bk-foot">
+      {readOnly ? null : (
+        <Button
+          icon={<PlusIcon aria-hidden="true" className="v3-ic" />}
+          disabled={locked}
+          // The end of the table, as one step of the draft (B4).
+          onClick={() => addRow(rows.at(-1)?.id ?? null, false)}
+        >
+          Add activity
+        </Button>
+      )}
+      <span className="v3-bk-end">
+        {count} {count === 1 ? 'activity' : 'activities'} · Planned end {formatClock(plannedEnd)}
+      </span>
+      {readOnly ? null : <span className="v3-bk-note">{TABLE_FOOT_NOTE}</span>}
+    </div>
+  );
+
   return (
-    <div className="v3-bk" ref={frameRef} data-view={view} data-kb={keyboard || undefined}>
+    <div className="v3-bk" ref={frameRef} data-view={view} data-kb={keyboard || undefined} data-foot-below={footBelow || undefined}>
       <div className="v3-bk-box">
         <div
           className="v3-bk-wrap"
           ref={wrapRef}
           role="region"
           tabIndex={-1}
-          aria-label={'Table view. ' + rows.length + ' ' + (rows.length === 1 ? 'activity' : 'activities') + ', ' + table.length + ' columns. Scrolls sideways.'}
+          aria-label={'Table view. ' + count + ' ' + (count === 1 ? 'activity' : 'activities') + ', ' + table.length + ' columns. Scrolls sideways.'}
           onScroll={(event) => {
             // Only a scroll: a size change must not take up a scroll the browser has just cut short.
             scrollAt.current = event.currentTarget.scrollTop;
@@ -1391,6 +1543,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
                 <Fragment key={activity.id}>
                   {nowRow(rowIndex)}
                   <tr
+                    className={draftRowClass(activity)}
                     data-row={rowIndex}
                     data-lifted={drag?.id === activity.id ? '' : undefined}
                     data-drop={(drag && drag.to === rowIndex && dropEdge(drag.from, drag.to)) || undefined}
@@ -1402,33 +1555,30 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
               {nowRow(rows.length)}
             </tbody>
           </table>
-          <div className="v3-bk-foot">
-            {onAddActivity ? (
-              <Button
-                icon={<PlusIcon aria-hidden="true" className="v3-ic" />}
-                disabled={busy}
-                // The end of the table; with the row changes it is one step for Undo (B4).
-                onClick={commands ? () => void commands.insert(rows.length > 0 ? rows[rows.length - 1].id : null) : onAddActivity}
-              >
-                Add activity
-              </Button>
-            ) : null}
-            <span className="v3-bk-end">
-              {rows.length} {rows.length === 1 ? 'activity' : 'activities'} · Planned end {formatClock(plannedEnd)}
-            </span>
-            {readOnly ? null : (
-              <span className="v3-bk-note">Same plan as Cards. Cells save as you type.</span>
-            )}
-          </div>
+          {footBelow ? null : foot}
         </div>
         <i className="v3-bk-shade" ref={shadeRef} aria-hidden="true" />
       </div>
+      {draft ? (
+        <SaveBar
+          state={draft.bar.state}
+          onCancel={() => {
+            close(false);
+            draft.bar.onCancel();
+          }}
+          onSave={draft.bar.onSave}
+          onReview={draft.bar.onReview}
+          onLeft={draft.bar.onLeft}
+          savedMs={draft.bar.savedMs}
+        />
+      ) : null}
+      {footBelow ? foot : null}
       {keyboard && selColumn && selActivity ? (
         <CellBar
           ref={barRef}
           column={selColumn.kind === 'minutes' ? 'Duration' : selColumn.label}
-          state={cellSaveLabel(selEntry, offline)}
-          stateTone={cellMark(selEntry)}
+          state={selDraft.state}
+          stateTone={selDraft.tone}
           activity={selActivity.titleText || 'Untitled activity'}
           bottom={inset}
           onMove={onBarMove}
@@ -1458,9 +1608,6 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
           onRow={onRowAction}
           onClose={closeMenu}
         />
-      ) : null}
-      {confirmActivity && host ? (
-        <DeleteConfirm name={confirmActivity.titleText || 'Untitled activity'} host={host} onKeep={keepActivity} onDelete={deleteActivity} />
       ) : null}
       {peopleOpen && !readOnly && selActivity && peopleHost ? (
         <PeoplePicker
@@ -1493,14 +1640,15 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
           inset={peopleInset}
           onPick={(song) => {
             onSongPicked?.(song);
-            history.seal();
+            draft?.onSongPicked(song);
+            seal();
             edit(songActivity, SONG_FIELD_KEY, String(song.id));
-            history.seal();
+            seal();
           }}
           onRemove={() => {
-            history.seal();
+            seal();
             edit(songActivity, SONG_FIELD_KEY, '');
-            history.seal();
+            seal();
           }}
           onClose={(refocus) => {
             setSongFor(null);
@@ -1569,6 +1717,7 @@ function DurationInput({
   inputRef,
   label,
   minutes,
+  raw,
   readOnly,
   onFocus,
   onChange,
@@ -1577,14 +1726,16 @@ function DurationInput({
   inputRef: (el: HTMLInputElement | null) => void;
   label: string;
   minutes: number;
+  /** Invalid text the draft holds: the box shows it. */
+  raw?: string;
   /** Closed: the same box as open, read-only (C11). */
   readOnly: boolean;
   onFocus: () => void;
-  /** The stored value: minutes ("3", or 197/60 for 3:17), or the text as typed while it is not valid (kept, not sent). */
+  /** The stored value: minutes ("3", or 197/60 for 3:17), or the text as typed while it is not valid. */
   onChange: (value: string) => void;
   onKeyDown: (event: ReactKeyboardEvent) => void;
 }) {
-  const box = useDurationDraft(minutes, onChange);
+  const box = useDurationDraft(minutes, onChange, raw);
   // Issue 322: the number, then a small muted "min" right after it ("2min"). Only the number is typed.
   // Issue 355: "3:17" takes seconds and shows no unit.
   return (

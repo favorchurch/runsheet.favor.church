@@ -5,7 +5,7 @@ import '@testing-library/jest-dom';
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import fs from 'fs';
 import path from 'path';
-import { Harness, clearMedia, mockMedia, ok } from '../__fixtures__/harness';
+import { Harness, barText, clearMedia, draftSend, mockMedia, pressSave, sentCells } from '../__fixtures__/harness';
 
 /*
  * Issue 351, cell selection and editing (HANDOFF 4: A1 to A6, S4). A click selects a cell; double-click,
@@ -14,6 +14,7 @@ import { Harness, clearMedia, mockMedia, ok } from '../__fixtures__/harness';
 
 configure({ asyncUtilTimeout: 4000 });
 jest.mock('@/v3/editor/styles', () => ({}));
+jest.mock('@/v3/draft/ui/styles', () => ({}));
 
 const grid = () => screen.getByRole('table', { name: 'Table grid' });
 const box = (name: string) => within(grid()).getByRole('textbox', { name });
@@ -133,11 +134,13 @@ describe('A1 one click selects, a second opens', () => {
     expect(title(7)).toHaveFocus();
     expect(title(7)).not.toHaveAttribute('readonly');
     key(title(7), 'Escape');
+    // Escape drops what was typed in the open cell (runsheet 542).
+    expect(title(7)).toHaveValue('MC1');
 
-    select(minutes('MC1Z'));
-    key(cellOf(minutes('MC1Z')), '5');
-    expect(minutes('MC1Z')).toHaveValue('35');
-    expect(minutes('MC1Z')).toHaveFocus();
+    select(minutes('MC1'));
+    key(cellOf(minutes('MC1')), '5');
+    expect(minutes('MC1')).toHaveValue('35');
+    expect(minutes('MC1')).toHaveFocus();
   });
 
   it('ignores a shortcut, a modifier key and a key with no character', () => {
@@ -204,17 +207,22 @@ describe('A2 selection keys', () => {
     expect(at()).toBe('1:0');
   });
 
-  it('clears a selected text cell with Delete and with Backspace, saving it empty', async () => {
-    const save = jest.fn(ok);
-    render(<Harness save={save} />);
+  it('clears a selected text cell with Delete and with Backspace, and Save sends it empty', async () => {
+    const send = draftSend();
+    render(<Harness send={send} />);
     select(detail('MC1'));
     key(cellOf(detail('MC1')), 'Delete');
     expect(isOpen(detail('MC1'))).toBe(false);
     expect(cellOf(detail('MC1')).querySelector('.runsheet-rich-text')?.textContent ?? '').toBe('');
-    await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ itemId: 7, field: 'DESCRIPTION', value: '' })));
     select(band('MC1'));
     key(cellOf(band('MC1')), 'Backspace');
-    await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ itemId: 7, field: 'MAININSTRUMENT', value: '' })));
+    expect(barText()).toBe('2 changes not saved');
+    expect(send).not.toHaveBeenCalled();
+    await pressSave();
+    expect(sentCells(send)).toEqual([
+      expect.objectContaining({ itemId: 7, field: 'DESCRIPTION', value: '' }),
+      expect.objectContaining({ itemId: 7, field: 'MAININSTRUMENT', value: '' }),
+    ]);
   });
 
   it('clears a Duration by opening it empty, and puts the old duration back on Escape', () => {
@@ -298,25 +306,24 @@ describe('A3 editing keys', () => {
     expect(screen.getByRole('dialog', { name: 'People, MC1' })).toBeInTheDocument();
   });
 
-  it('closes with Escape, keeps the text and the selection, and gives focus back to the cell', async () => {
-    const save = jest.fn(ok);
-    render(<Harness save={save} />);
+  it('closes with Escape, drops what was typed there, keeps the selection and gives focus back to the cell', async () => {
+    render(<Harness />);
     select(title(7));
     key(cellOf(title(7)), 'Z');
     key(title(7), 'Escape');
-    expect(title(7)).toHaveValue('MC1Z');
+    expect(title(7)).toHaveValue('MC1');
+    expect(barText()).toBe('');
     expect(isOpen(title(7))).toBe(false);
     expect(title(7)).toHaveAttribute('readonly');
     expect(cellOf(title(7))).toHaveAttribute('data-selected');
     expect(cellOf(title(7))).toHaveFocus();
-    await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ itemId: 7, field: 'ACTIVITYTITLE', value: 'MC1Z' })));
 
-    select(detail('MC1Z'));
-    key(cellOf(detail('MC1Z')), 'F2');
-    key(await editorOf('Detail, MC1Z'), 'Escape');
-    expect(isOpen(detail('MC1Z'))).toBe(false);
-    expect(detail('MC1Z')).toHaveTextContent('Welcome and invite for prayer.');
-    expect(cellOf(detail('MC1Z'))).toHaveFocus();
+    select(detail('MC1'));
+    key(cellOf(detail('MC1')), 'F2');
+    key(await editorOf('Detail, MC1'), 'Escape');
+    expect(isOpen(detail('MC1'))).toBe(false);
+    expect(detail('MC1')).toHaveTextContent('Welcome and invite for prayer.');
+    expect(cellOf(detail('MC1'))).toHaveFocus();
   });
 
   it('moves the editor to another cell that is clicked, People included', async () => {
@@ -532,20 +539,22 @@ describe('A5 Duration', () => {
     ['2', '2'],
     ['2:30', '2.500000'],
     ['1:02:30', '62.500000'],
-  ])('takes %s and saves it as %s minutes', async (typed, stored) => {
-    const save = jest.fn(ok);
-    render(<Harness save={save} />);
+  ])('takes %s and Save sends it as %s minutes', async (typed, stored) => {
+    const send = draftSend();
+    render(<Harness send={send} />);
     select(minutes('Doors Open'));
     key(cellOf(minutes('Doors Open')), 'F2');
     fireEvent.change(minutes('Doors Open'), { target: { value: typed } });
     expect(minutes('Doors Open')).not.toHaveAttribute('aria-invalid');
     expect(screen.queryByRole('alert')).toBeNull();
-    await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ itemId: 4, field: 'DURATION', value: stored })));
     // Enter commits and selects the next activity's duration without opening it.
     key(minutes('Doors Open'), 'Enter');
     expect(isOpen(minutes('Doors Open'))).toBe(false);
     expect(isOpen(minutes('Pre-roll Starts'))).toBe(false);
     expect(grid().querySelector('[data-selected]')).toBe(cellOf(minutes('Pre-roll Starts')));
+    expect(send).not.toHaveBeenCalled();
+    await pressSave();
+    expect(sentCells(send)).toEqual([expect.objectContaining({ itemId: 4, field: 'DURATION', value: stored })]);
   });
 
   it.each(['abc', '2:3', '2:75', '1:02:75', '1:2:30', '4.5', '9999', ''])('says "Use 2, 2:30 or 1:02:30." for %p on Enter and keeps the cell open', (typed) => {
@@ -569,17 +578,16 @@ describe('A5 Duration', () => {
     expect(grid().querySelector('[data-selected]')).toBe(cellOf(minutes('Pre-roll Starts')));
   });
 
-  it('puts the last good duration back when a bad one is left with Escape', async () => {
-    const save = jest.fn(ok);
-    render(<Harness save={save} />);
+  it('puts the duration the cell opened with back when a bad one is left with Escape', async () => {
+    render(<Harness />);
     select(minutes('Doors Open'));
     key(cellOf(minutes('Doors Open')), 'F2');
     fireEvent.change(minutes('Doors Open'), { target: { value: '30' } });
     fireEvent.change(minutes('Doors Open'), { target: { value: 'x' } });
     key(minutes('Doors Open'), 'Escape');
-    expect(minutes('Doors Open')).toHaveValue('30');
+    expect(minutes('Doors Open')).toHaveValue('26');
     expect(screen.queryByRole('alert')).toBeNull();
-    await waitFor(() => expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ itemId: 4, field: 'DURATION', value: '30' })));
+    expect(barText()).toBe('');
   });
 });
 

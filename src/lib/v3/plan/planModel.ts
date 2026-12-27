@@ -118,6 +118,7 @@ function buildActivity(
   columns: PlanColumn[],
   times: PlannedTimes,
   detailRestricted: boolean,
+  canEdit: boolean,
 ): PlanActivity {
   const values = row.attributeValues || {};
   const title = values[TITLE_FIELD_KEY] || row.title || '';
@@ -147,6 +148,7 @@ function buildActivity(
     ...(times.liveEndMinutes === undefined ? {} : { liveEndMinutes: times.liveEndMinutes }),
     ...(section ? { section } : {}),
     songItemId,
+    ...(canEdit && row.siblingKey ? { siblingKey: row.siblingKey } : {}),
     // row.detail is read from Rock's DESCRIPTION/DETIAL attribute, so it is dropped with a restricted one.
     detail: detailKey ? fields[detailKey] : detailRestricted ? '' : row.detail || '',
     people: columns
@@ -183,7 +185,7 @@ export function buildServicePlan(input: BuildServicePlanInput): ServicePlan {
     serviceStartMinutes,
   );
   const detailRestricted = details.columns.some((col) => DETAIL_KEYS.includes(col.key) && isRestrictedColumn(col));
-  const activities = rows.map((row, index) => buildActivity(row, columns, times[index], detailRestricted));
+  const activities = rows.map((row, index) => buildActivity(row, columns, times[index], detailRestricted, input.canEdit));
 
   const rosterUrl = serviceRosterUrl(input.roster, input.rockOrigin);
 

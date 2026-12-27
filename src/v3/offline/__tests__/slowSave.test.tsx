@@ -6,32 +6,33 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useMemo, type ComponentProps } from 'react';
 import { FIXTURE_NOW, fixtureServiceApi, sourcePlan } from '@/v3/actions/fixtures/data';
 import { useCompareSet } from '@/v3/actions/useCompareSet';
-import { clearMedia, mockMedia } from '@/v3/bulk/__fixtures__/harness';
-import { saveUnsaved, unsavedKey } from '@/v3/sync/unsavedStore';
-import { ACT, fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
+import { barText, clearMedia, keepingDevice, mockMedia, saveBar, sentCells } from '@/v3/bulk/__fixtures__/harness';
+import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
+import { stored } from '@/v3/workspace/__fixtures__/cardsDraft';
+import { fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
 import { OfflineWorkspace, type OfflineServer } from '../OfflineWorkspace';
 import { OfflineStore, createMemoryArea } from '../store';
 
 /*
- * Issue 520 (S1): the Table view's header scrolls away, so a save still running 3 seconds after it was sent is said in
- * the notice strip, which stays at the top of the table.
+ * Issue 520 (S1) said a slow save in a notice strip over the table. Since runsheet 542 nothing is sent without a
+ * press: the Table's bar, which stays on screen, says the Save is on its way, and there is no strip.
  */
 
 jest.mock('@/v3/editor/styles', () => ({}));
 jest.mock('../styles', () => ({}));
+jest.mock('@/v3/draft/ui/styles', () => ({}));
 
 const MARA = { personId: 4021, campus: 'MNL' };
 const HISTORY = { recorded: false, reason: 'unconfigured' } as const;
-const SLOW_ONE = '1 change is not saved yet. Stay on this page until it says Saved.';
-const DEBOUNCE = 5;
 
-type Save = OfflineServer['saveField'];
-const saved: Save = async (r) => ({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: HISTORY });
-/** A save that answers after `ms`. */
+type Send = (input: SaveDraftInput) => Promise<SaveDraftResult>;
+const storedAtOnce: Send = async (input) => stored(input);
+/** A Save that answers after `ms`. */
 const after =
-  (ms: number): Save =>
-  (r) =>
-    new Promise((resolve) => window.setTimeout(() => resolve(saved(r)), ms));
+  (ms: number): Send =>
+  (input) =>
+    new Promise((resolve) => window.setTimeout(() => resolve(stored(input)), ms));
+const never: Send = () => new Promise(() => undefined);
 
 /** The workspace with the same-day compare set the real route hands it. */
 function Compared(props: ComponentProps<typeof OfflineWorkspace>) {
@@ -40,18 +41,28 @@ function Compared(props: ComponentProps<typeof OfflineWorkspace>) {
   return <OfflineWorkspace {...props} compare={compare} />;
 }
 
-function setup({ save = () => new Promise(() => undefined), offline = false, applyBatch, compared = false }: { save?: Save; offline?: boolean; applyBatch?: OfflineServer['applyBatch']; compared?: boolean } = {}) {
-  const plan = compared ? sourcePlan(true) : fixturePlan({ canEdit: true });
+function setup({ send = never, offline = false, compared = false, canEdit = true }: { send?: Send; offline?: boolean; compared?: boolean; canEdit?: boolean } = {}) {
+  const plan = compared ? sourcePlan(true) : fixturePlan({ canEdit });
   const Workspace = compared ? Compared : OfflineWorkspace;
   const server: OfflineServer = {
-    saveField: jest.fn(save),
+    saveField: jest.fn(async (r) => ({ status: 'saved' as const, itemId: r.itemId, field: r.field, value: r.value, history: HISTORY })),
     actions: { ...fixtureActions(plan), refresh: jest.fn() },
-    applyBatch: applyBatch ?? jest.fn(async () => ({ success: true, results: [] })),
+    applyBatch: jest.fn(async () => ({ success: true, results: [] })),
     loadPlan: jest.fn(async () => plan),
   };
-  const props = { plan, title: 'Sunday Service', sub: 'Sun 13 Dec · Manila', identity: MARA, server, store: new OfflineStore(createMemoryArea()), debounceMs: DEBOUNCE };
+  const sent = jest.fn(send);
+  const props = {
+    plan,
+    title: 'Sunday Service',
+    sub: 'Sun 13 Dec · Manila',
+    identity: MARA,
+    server,
+    store: new OfflineStore(createMemoryArea()),
+    draft: offline ? { identity: MARA, device: keepingDevice(), tabs: null, send: sent } : { identity: null, tabs: null, send: sent },
+    debounceMs: 5,
+  };
   const view = render(<Workspace {...props} offline={offline} />);
-  return { server, goOnline: () => view.rerender(<Workspace {...props} offline={false} />) };
+  return { server, send: sent, goOnline: () => view.rerender(<Workspace {...props} offline={false} />) };
 }
 
 const wait = (ms: number) => act(async () => void (await jest.advanceTimersByTimeAsync(ms)));
@@ -61,8 +72,8 @@ function type(row: string, value: string) {
   act(() => box.focus());
   fireEvent.change(box, { target: { value } });
 }
+const press = (name: string) => fireEvent.click(within(saveBar()).getByRole('button', { name }));
 const strips = () => Array.from(document.querySelectorAll<HTMLElement>('.v3-off-strip'));
-const strip = () => strips()[0]?.textContent ?? null;
 
 beforeEach(() => {
   jest.useFakeTimers();
@@ -78,126 +89,136 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-describe('a slow save in the Table view (issue 520, S1)', () => {
-  it('says it 3 seconds after it was sent, not at 2.9, with no button, once, over the table', async () => {
-    setup();
+describe('a slow Save in the Table view', () => {
+  it('is said by the bar from the press until the answer, however long, with no strip', async () => {
+    const { send } = setup();
     choose('Table');
     type('MC2', '7');
-    await wait(DEBOUNCE);
-    await wait(2900);
+    await wait(10_000);
+    // Nothing is on its way before the press.
+    expect(send).not.toHaveBeenCalled();
+    expect(barText()).toBe('1 change not saved');
+    press('Save');
+    await wait(10_000);
+    expect(barText()).toBe('Saving 1 change');
     expect(strips()).toHaveLength(0);
-    await wait(100);
-    expect(strips()).toHaveLength(1);
-    expect(strip()).toBe(SLOW_ONE);
-    expect(within(strips()[0]).queryByRole('button')).not.toBeInTheDocument();
-    expect(strips()[0]).toHaveAttribute('role', 'status');
-    expect(strips()[0].closest('.v3-bk-strip')).not.toBeNull();
-    expect(strips()[0].closest('.v3-ws-top')).toBeNull();
+    expect(screen.queryByText(/Stay on this page/)).toBeNull();
   });
 
-  it('goes when the change is saved', async () => {
-    setup({ save: after(5000) });
+  it('gives way to Saved when the answer comes', async () => {
+    setup({ send: after(5000) });
     choose('Table');
     type('MC2', '7');
-    await wait(DEBOUNCE + 3000);
-    expect(strip()).toBe(SLOW_ONE);
-    await wait(2000);
+    press('Save');
+    await wait(3000);
+    expect(barText()).toBe('Saving 1 change');
+    await wait(2100);
+    expect(barText()).toBe('Saved');
     expect(strips()).toHaveLength(0);
   });
 
   it('gives the count for more than one', async () => {
-    setup();
+    const { send } = setup();
     choose('Table');
     type('MC2', '7');
     type('MC1', '8');
-    await wait(DEBOUNCE + 3000);
-    expect(strip()).toBe('2 changes are not saved yet. Stay on this page until it says Saved.');
+    expect(barText()).toBe('2 changes not saved');
+    press('Save');
+    await wait(3000);
+    expect(barText()).toBe('Saving 2 changes');
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
-  it('never shows while typing goes on with saves that answer in time', async () => {
-    const { server } = setup({ save: after(2500) });
+  it('sends nothing while typing goes on, however long', async () => {
+    const { send, server } = setup({ send: storedAtOnce });
     choose('Table');
     for (let i = 0; i < 40; i++) {
       type('MC2', String((i % 9) + 1));
       await wait(200);
       expect(strips()).toHaveLength(0);
     }
-    expect((server.saveField as jest.Mock).mock.calls.length).toBeGreaterThan(2);
+    expect(send).not.toHaveBeenCalled();
+    expect(server.saveField).not.toHaveBeenCalled();
   });
 
-  it('gives way to the failed strip when the save fails', async () => {
-    const save: Save = () => new Promise((_, reject) => window.setTimeout(() => reject(new Error('gone')), 4000));
-    setup({ save });
+  it('says a Save that got no answer, with Try again', async () => {
+    const { send } = setup({ send: () => new Promise((_, reject) => window.setTimeout(() => reject(new Error('gone')), 4000)) });
     choose('Table');
     type('MC2', '7');
-    await wait(DEBOUNCE + 3000);
-    expect(within(strips()[0]).queryByRole('button')).not.toBeInTheDocument();
-    await wait(1000);
-    expect(strips()).toHaveLength(1);
-    expect(within(strips()[0]).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    press('Save');
+    await wait(4100);
+    expect(barText()).toMatch(/^Could not save/);
+    expect(within(saveBar()).getByRole('button', { name: 'Try again' })).toBeEnabled();
+    press('Try again');
+    await wait(4100);
+    expect(send).toHaveBeenCalledTimes(2);
   });
 
-  it('outranks the offer to restore changes from an earlier visit', async () => {
-    saveUnsaved(window.localStorage, unsavedKey(MARA.personId, 2291), [{ itemId: ACT.sermon, field: 'ACTIVITYTITLE', value: 'Older offer', base: 'Sermon' }]);
+  it('offers no restore strip over the table', async () => {
     setup();
     choose('Table');
     await wait(1);
-    expect(screen.getByRole('button', { name: 'Restore unsaved changes' })).toBeInTheDocument();
     type('MC2', '7');
-    await wait(DEBOUNCE + 3000);
-    expect(strip()).toBe(SLOW_ONE);
+    await wait(5000);
     expect(screen.queryByRole('button', { name: 'Restore unsaved changes' })).not.toBeInTheDocument();
-  });
-
-  it('leaves Cards as it was', async () => {
-    setup();
-    choose('Table');
-    type('MC2', '7');
-    await wait(DEBOUNCE);
-    choose('Cards');
-    await wait(4000);
     expect(strips()).toHaveLength(0);
   });
 
-  it('stays out of a compare shown in place of the table, and is there when the table is back', async () => {
+  it('asks before a look at Cards, keeps the draft on Keep editing, and draws no strip in either view', async () => {
+    const { send } = setup();
+    const answer = async (button: string) => {
+      choose('Cards');
+      await wait(100);
+      fireEvent.click(within(screen.getByRole('dialog', { name: 'Save 1 change?' })).getByRole('button', { name: button }));
+      await wait(4000);
+    };
+    choose('Table');
+    type('MC2', '7');
+    await answer('Keep editing');
+    expect(barText()).toBe('1 change not saved');
+    expect(strips()).toHaveLength(0);
+    await answer('Discard');
+    expect(screen.getByRole('list', { name: 'Service flow' })).toBeInTheDocument();
+    expect(strips()).toHaveLength(0);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('asks before a compare takes the place of a draft, and keeps the draft', async () => {
     const other = 'MNL Sunday Service · 11:00 AM · today';
-    setup({ compared: true });
+    const { send } = setup({ compared: true });
     choose('Table');
     type('MC2', '7');
-    await wait(DEBOUNCE);
-    fireEvent.click(screen.getByRole('button', { name: 'Compare with ' + other }));
-    await wait(4000);
-    expect(document.querySelector('.v3-bk-wrap')).toBeNull();
-    expect(strips()).toHaveLength(0);
-    fireEvent.click(screen.getByRole('button', { name: 'Remove ' + other + ' from compare' }));
     await wait(1);
-    expect(strips()).toHaveLength(1);
-    expect(strip()).toBe(SLOW_ONE);
-    expect(strips()[0].closest('.v3-bk-strip')).not.toBeNull();
-    // And it goes again as compare takes the table's place.
     fireEvent.click(screen.getByRole('button', { name: 'Compare with ' + other }));
-    await wait(1);
-    expect(strips()).toHaveLength(0);
+    await wait(100);
+    fireEvent.click(within(screen.getByRole('dialog', { name: /^Save / })).getByRole('button', { name: 'Keep editing' }));
+    await wait(100);
+    expect(document.querySelector('.v3-bk-wrap')).not.toBeNull();
+    expect(barText()).toBe('1 change not saved');
+    expect(send).not.toHaveBeenCalled();
   });
 
-  it('counts the sync of offline changes from reconnecting', async () => {
-    const { goOnline } = setup({ offline: true, applyBatch: jest.fn(() => new Promise<never>(() => undefined)) });
+  it('sends nothing on reconnecting, and offers Save then', async () => {
+    const { send, server, goOnline } = setup({ offline: true });
+    // Nothing is typed before the device copy has been read.
+    await wait(0);
     choose('Table');
     type('MC2', '7');
     await wait(100);
-    // The offline strip, over the table.
-    expect(strips()).toHaveLength(1);
-    expect(strips()[0].closest('.v3-bk-strip')).not.toBeNull();
-    expect(strip()).toContain('Offline.');
+    expect(barText()).toBe('1 change · offline, kept on this device');
+    expect(strips()).toHaveLength(0);
     goOnline();
-    await wait(2900);
-    expect(screen.queryByText(SLOW_ONE)).not.toBeInTheDocument();
-    await wait(200);
-    expect(strip()).toBe(SLOW_ONE);
+    await wait(5000);
+    expect(send).not.toHaveBeenCalled();
+    expect(server.applyBatch).not.toHaveBeenCalled();
+    expect(barText()).toBe('1 change not saved');
+    press('Save');
+    await wait(100);
+    expect(sentCells(send)).toEqual([expect.objectContaining({ field: 'DURATION', value: '7' })]);
   });
 
-  it('keeps the strip inside the header in Cards, and one strip only', async () => {
-    setup({ offline: true });
+  it('keeps a viewer\'s offline strip over the table and inside the header in Cards, one only', async () => {
+    setup({ offline: true, canEdit: false });
     await wait(1);
     expect(strips()).toHaveLength(1);
     expect(strips()[0].closest('.v3-ws-top')).not.toBeNull();

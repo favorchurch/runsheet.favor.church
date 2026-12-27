@@ -7,18 +7,14 @@ import {
   useMemo,
   useRef,
   useState,
-  type Dispatch,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type RefObject,
-  type SetStateAction,
 } from 'react';
-import { flushSync } from 'react-dom';
 import type { MoveDirection, PlanActivity } from '@/lib/v3/plan/types';
 import { historyShortcut, isPageTarget } from '@/v3/bulk/history/keys';
 import type { MotionApi } from '@/v3/motion';
 import type { ItemReorder } from './ActivityItem';
-import { moveLocal, retime } from './model';
 import {
   MOVE_CANCELLED,
   REORDER_OFF,
@@ -27,22 +23,15 @@ import {
   movedMessage,
   orderKey,
   previewMove,
-  stepsBetween,
   undoneMessage,
   type TimeChange,
 } from './reorder';
 import { ROW_SELECTOR, clearRowStyles, poseDrag, rowId, settleLifted, startDrag, type DragSession, type DragStart, type DropInfo } from './reorderDrag';
 import { rowFlipKey, type MarkOptions } from './useRowMotion';
-import type { WorkspaceActions } from './types';
 
 /**
- * Reordering state (SPEC 14.5, 14.9, 14.11). Each move is its own saved change through the existing
- * move path: one step up or down at a time, in order, on a queue. There is no draft order and no batch
- * save, so the save, offline and conflict rules are the ones every other move already follows.
- *
- * The order on screen changes at once (`pending`), while the plan the saves work on (`rows`) follows
- * one confirmed step at a time. That keeps the order the offline draft records for each step the order
- * that step starts from, and lets a slow save never hold the row in mid-air.
+ * Reordering state (SPEC 14.5, 14.9, 14.11; runsheet 542). Every move joins the runsheet's draft, so the
+ * rows handed in already stand in the order on screen. Nothing is sent from here: the state's Save does it.
  */
 
 export interface MoveRecord {
@@ -51,21 +40,12 @@ export interface MoveRecord {
   to: number;
 }
 
-/** A move whose saves Rock confirmed, with the activities it passed, in order. */
+/** A move still standing, with the activities it passed, in order. */
 export interface SavedMove {
   id: number;
   direction: MoveDirection;
   passed: number[];
   service: number | undefined;
-}
-
-/** One place of a move waiting for its save. `move` is null for the state's own Undo. */
-interface QueuedStep {
-  id: number;
-  direction: MoveDirection;
-  service: number | undefined;
-  move: SavedMove | null;
-  last: boolean;
 }
 
 interface Drag {
@@ -89,9 +69,7 @@ export interface UseReorderParams {
   /** Reordering is offered: a planner with editing on, in the timeline. */
   enabled: boolean;
   rows: PlanActivity[];
-  setRows: Dispatch<SetStateAction<PlanActivity[]>>;
   serviceStartMinutes: number;
-  actions?: WorkspaceActions;
   listRef: RefObject<HTMLUListElement | null>;
   headerRef: RefObject<HTMLElement | null>;
   rowRefs: RefObject<Map<number, HTMLButtonElement>>;
@@ -102,40 +80,36 @@ export interface UseReorderParams {
   wide: boolean;
   /** The width is known: it is not until the browser has been read (after the first paint when hydrating). */
   widthKnown: boolean;
-  /** The structural write guard the workspace shares: one write to Rock at a time. */
-  busyRef: RefObject<boolean>;
-  /** A step did not save: the toast words. */
-  onFail: (message: string) => void;
   announce: (message: string) => void;
   /** Close any swiped row before the state begins. */
   closeSwipe: () => void;
-  /** A plan held while reordering is applied now (Done). */
-  applyPlan: (activities: PlanActivity[]) => void;
   /**
    * Open in the reordering state (fixtures): a row selected, moves already made (the plan passed is the order
-   * after them) with the "Was" marks they left, updates waiting, or a row held in the air.
+   * after them) with the "Was" marks they left, or a row held in the air.
    */
   initial?: {
     selected?: number;
     moved?: MoveRecord[];
     was?: ReadonlyMap<number, TimeChange>;
-    waiting?: number;
     carry?: { id: number; to: number; below?: number; over?: boolean };
   };
   /** A label for the row in messages and failures. */
   label: (activity: PlanActivity) => string;
-  /** The service on screen: a move queued for another one is never sent. */
+  /** The service on screen: a move made on another one is not reported. */
   serviceKey?: number;
   /** The state ended: the moves still standing, in the order they were made. */
   onMoved?: (moves: SavedMove[]) => void;
+  /**
+   * The runsheet's draft. `move` puts a row directly under `after` (null: the top) and says whether it did.
+   * `leave` ends the state by asking first. The moves reach `onMoved` only when the state ends with them saved.
+   */
+  draft: { move: (id: number, after: number | null) => boolean; leave: () => void };
 }
 
-export type PlanVerdict = 'apply' | 'hold' | 'drop' | 'queue';
-
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+export type PlanVerdict = 'apply' | 'hold';
 
 export function useReorder(params: UseReorderParams) {
-  const { enabled, rows, serviceStartMinutes, widthKnown } = params;
+  const { enabled, rows, widthKnown } = params;
   const [active, setActive] = useState(Boolean(params.initial));
   const [selectedId, setSelectedId] = useState<number | null>(params.initial?.selected ?? null);
   const [moves, setMoves] = useState<MoveRecord[]>(params.initial?.moved ?? []);
@@ -149,8 +123,6 @@ export function useReorder(params: UseReorderParams) {
     const preview = previewMove(params.rows, from, to, params.serviceStartMinutes);
     return { id: carry.id, from, to, over: Boolean(carry.over), changes: preview.changes, times: new Map(preview.order.map((row) => [row.id, row.plannedStartMinutes])) };
   });
-  const [pending, setPending] = useState<number[] | null>(null);
-  const [waiting, setWaiting] = useState(params.initial?.waiting ?? 0);
   const selectedIdRef = useRef<number | null>(null);
   const [dragTick, setDragTick] = useState(0);
   const [settleTick, setSettleTick] = useState(0);
@@ -161,140 +133,29 @@ export function useReorder(params: UseReorderParams) {
   const session = useRef<DragSession | null>(null);
   const request = useRef<PendingDrag | null>(null);
   const settle = useRef<{ id: number; visualTop: number; velocity: number; scale: number } | null>(null);
-  const waitingPlan = useRef<PlanActivity[] | null>(null);
-  const queue = useRef<QueuedStep[]>([]);
-  /** The moves Rock has confirmed and the state's Undo has not taken back. */
+  /** The moves made in the state and not taken back by its Undo. */
   const standing = useRef<SavedMove[]>([]);
-  const running = useRef(false);
-  const flight = useRef(false);
   const focusAfter = useRef<number | null>(null);
-  /** Orders this device has put on screen or sent in this state: a plan with one of them is our own echo. */
-  const own = useRef<Set<string>>(new Set());
-  /** The orders of the plans held for Done: each is one update waiting, and a plan that matches the screen again clears them. */
-  const waitingKeys = useRef<Set<string>>(new Set());
-  /** Done was asked while saves were in flight: it happens when the last one is done, so the plan never lands mid-save. */
-  const finishAsked = useRef(false);
-  /** A plan arrived while saving (dropped) or a save failed: the reload that follows is taken whatever its order. */
-  const takeNext = useRef(false);
   /** Ends the wait for a finger that lifts between the hold and the drag. */
   const releaseWatch = useRef<(() => void) | null>(null);
-  const finishRef = useRef<(announce?: boolean) => void>(() => undefined);
 
-  // The order on screen: the plan's, or the one a move has just put there while its saves catch up.
-  const baseIds = useMemo(() => rows.map((row) => row.id), [rows]);
-  const ids = pending ?? baseIds;
+  const ids = useMemo(() => rows.map((row) => row.id), [rows]);
   const idsRef = useRef(ids);
   idsRef.current = ids;
   const byId = useMemo(() => new Map(rows.map((row) => [row.id, row])), [rows]);
   const byIdRef = useRef(byId);
   byIdRef.current = byId;
 
-  /** The rows in the order on screen, retimed. */
-  const order = useCallback(
-    (source: PlanActivity[]): PlanActivity[] => {
-      if (!pending) return source;
-      const map = new Map(source.map((row) => [row.id, row]));
-      const ordered = pending.map((id) => map.get(id)).filter((row): row is PlanActivity => row !== undefined);
-      return ordered.length === source.length ? retime(ordered, serviceStartMinutes) : source;
-    },
-    [pending, serviceStartMinutes],
-  );
-
-  // ---- saves ---------------------------------------------------------------------------------
-
-  const drain = useCallback(async () => {
-    if (running.current) return;
-    running.current = true;
-    flight.current = true;
-    let failed = false;
-    try {
-      while (queue.current.length > 0) {
-        const step = queue.current.shift() as QueuedStep;
-        if (step.service !== p.current.serviceKey) continue;
-        const { actions, busyRef } = p.current;
-        if (!actions) {
-          failed = true;
-          queue.current = [];
-          break;
-        }
-        while (busyRef.current) await sleep(30);
-        busyRef.current = true;
-        let saved = false;
-        let error: string | undefined;
-        let thrown = false;
-        try {
-          const result = await actions.moveActivity({ itemId: step.id, direction: step.direction });
-          saved = result.status === 'saved';
-          if (!saved) error = 'error' in result ? result.error : undefined;
-        } catch {
-          thrown = true;
-        } finally {
-          busyRef.current = false;
-        }
-        const label = (() => {
-          const activity = byIdRef.current.get(step.id);
-          return activity ? p.current.label(activity) : 'activity';
-        })();
-        if (!saved) {
-          // The places that did save stay a step of their own.
-          if (step.move && step.move.passed.length > 0 && step.service === p.current.serviceKey) standing.current.push(step.move);
-          failed = true;
-          takeNext.current = true;
-          queue.current = [];
-          p.current.onFail(
-            thrown
-              ? `Could not move "${label}". It may not have saved. Reloading from Rock.`
-              : `Could not move "${label}". ${error ?? 'Nothing was changed.'}`,
-          );
-          if (thrown) p.current.actions?.refresh?.();
-          break;
-        }
-        if (step.service !== p.current.serviceKey) continue;
-        const order = [...byIdRef.current.keys()];
-        const beside = order[order.indexOf(step.id) + (step.direction === 'up' ? -1 : 1)];
-        if (step.move) {
-          step.move.passed.push(beside);
-          if (step.last) standing.current.push(step.move);
-        } else {
-          // Each place taken back leaves the move it undoes, so one only half taken back keeps the rest.
-          const at = standing.current.map((move) => move.id).lastIndexOf(step.id);
-          if (at < 0) continue;
-          standing.current[at].passed.pop();
-          if (standing.current[at].passed.length === 0) standing.current.splice(at, 1);
-        }
-        // The plan follows one confirmed step, so the next step starts from the order it expects.
-        flushSync(() => {
-          p.current.setRows((prev) => retime(moveLocal(prev, step.id, step.direction), p.current.serviceStartMinutes));
-        });
-      }
-    } finally {
-      running.current = false;
-      flight.current = false;
-      if (failed) {
-        setMoves([]);
-        setWas(new Map());
-      }
-      setPending(null);
-      // A failed save or a plan dropped during the saves leaves the screen unsure of Rock's order: reload it.
-      if (failed) takeNext.current = true;
-      p.current.actions?.refresh?.();
-      if (finishAsked.current) {
-        finishAsked.current = false;
-        finishRef.current();
-      }
-    }
-  }, []);
-
-  /** Puts a move on screen now and queues its saves. */
+  /** Puts a move into the draft, which puts it on screen. */
   const commit = useCallback(
     (id: number, from: number, to: number, kind: 'move' | 'undo') => {
       const current = p.current;
       const before = idsRef.current.map((rowKey) => byIdRef.current.get(rowKey)).filter((row): row is PlanActivity => row !== undefined);
       const preview = previewMove(before, from, to, current.serviceStartMinutes);
       const nextIds = moveTo(idsRef.current, from, to);
-      own.current.add(orderKey(nextIds));
+      if (!current.draft.move(id, to > 0 ? nextIds[to - 1] : null)) return;
+      const passed = to > from ? idsRef.current.slice(from + 1, to + 1) : idsRef.current.slice(to, from).reverse();
       idsRef.current = nextIds;
-      setPending(nextIds);
       setWas(preview.changes);
       setSelectedId(id);
       setMoves((list) => (kind === 'move' ? [...list, { id, from, to }] : list.slice(0, -1)));
@@ -302,12 +163,11 @@ export function useReorder(params: UseReorderParams) {
       const total = preview.order.length;
       const title = moved ? current.label(moved) : 'Activity';
       current.announce(kind === 'move' ? movedMessage(title, to + 1, total, moved?.plannedStartMinutes ?? 0) : undoneMessage(title, to + 1, total, moved?.plannedStartMinutes ?? 0));
-      const directions = stepsBetween(from, to);
-      const move: SavedMove | null = kind === 'move' && directions.length > 0 ? { id, direction: directions[0], passed: [], service: current.serviceKey } : null;
-      directions.forEach((direction, i) => queue.current.push({ id, direction, service: current.serviceKey, move, last: i === directions.length - 1 }));
-      void drain();
+      // Kept for the history of the Save.
+      if (kind === 'undo') standing.current.pop();
+      else if (passed.length > 0) standing.current.push({ id, direction: to > from ? 'down' : 'up', passed, service: current.serviceKey });
     },
-    [drain],
+    [],
   );
 
   const indexOf = (id: number) => idsRef.current.indexOf(id);
@@ -348,7 +208,6 @@ export function useReorder(params: UseReorderParams) {
       if (!current.enabled || active) return;
       current.closeSwipe();
       if (animate) current.markRows();
-      own.current = new Set([orderKey(idsRef.current)]);
       standing.current = [];
       setActive(true);
       setSelectedId(select ?? null);
@@ -360,12 +219,9 @@ export function useReorder(params: UseReorderParams) {
   );
 
   const finish = useCallback(
-    (announce = true) => {
+    /** `saved`: a draft's moves are stored now (a draft ended any other way leaves nothing to take back). */
+    (announce = true, saved = false) => {
       if (!active) return;
-      if (flight.current) {
-        finishAsked.current = true;
-        return;
-      }
       const current = p.current;
       const keep = selectedIdRef.current;
       releaseWatch.current?.();
@@ -378,23 +234,23 @@ export function useReorder(params: UseReorderParams) {
       setDrag(null);
       setWas(new Map());
       setMoves([]);
-      const held = waitingPlan.current;
-      waitingPlan.current = null;
-      waitingKeys.current.clear();
-      takeNext.current = false;
-      setWaiting(0);
       if (announce) current.announce(REORDER_OFF);
-      // Recorded before a held plan lands, so each step is made against the order its moves left.
       const moved = standing.current;
       standing.current = [];
-      current.onMoved?.(moved.filter((move) => move.service === current.serviceKey));
-      if (held) current.applyPlan(held);
+      current.onMoved?.(saved ? moved.filter((move) => move.service === current.serviceKey) : []);
       // The bar's Done goes with the state: focus stays with the row the planner was on.
       if (keep !== null) current.rowRefs.current?.get(keep)?.focus({ preventScroll: true });
     },
     [active],
   );
-  finishRef.current = finish;
+
+  // The state is about one service's rows: another one on screen ends it, and nothing of it is reported.
+  const serviceRef = useRef(params.serviceKey);
+  useEffect(() => {
+    if (serviceRef.current === params.serviceKey) return;
+    serviceRef.current = params.serviceKey;
+    if (active) finish(false);
+  }, [params.serviceKey, active, finish]);
 
   // Editing turned off, Bulk edit, or no rights any more: the state ends with it.
   useEffect(() => {
@@ -433,11 +289,11 @@ export function useReorder(params: UseReorderParams) {
       if (event.key !== 'Escape' || event.defaultPrevented || session.current) return;
       event.preventDefault();
       if (selectedId !== null) setSelectedId(null);
-      else finish();
+      else p.current.draft.leave();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [active, selectedId, finish]);
+  }, [active, selectedId]);
 
   // ---- dragging ------------------------------------------------------------------------------
 
@@ -605,36 +461,10 @@ export function useReorder(params: UseReorderParams) {
   // ---- incoming plans ------------------------------------------------------------------------
 
   /**
-   * What to do with a plan that arrived from Rock. Nothing lands under a finger or mid-save. While reordering,
-   * text, length and time changes land, and a change to the order, an insert or a delete waits for Done.
+   * What to do with a plan that arrived from Rock. Nothing lands under a finger. The draft lies over whatever
+   * arrives otherwise, and Save asks about a clash.
    */
-  const admit = useCallback(
-    (incoming: PlanActivity[]): PlanVerdict => {
-      if (flight.current) {
-        // The saves end with a reload of their own, which brings this change with it.
-        takeNext.current = true;
-        return 'drop';
-      }
-      if (session.current) return 'hold';
-      if (!active) return 'apply';
-      const key = orderKey(incoming.map((row) => row.id));
-      if (takeNext.current || key === orderKey(baseIds)) {
-        takeNext.current = false;
-        waitingPlan.current = null;
-        waitingKeys.current.clear();
-        setWaiting(0);
-        return 'apply';
-      }
-      // An older order of ours coming back (a slow reload) is not someone else's change.
-      if (own.current.has(key)) return 'drop';
-      // The newest plan is the one held; each different order it has been is one more update waiting.
-      waitingPlan.current = incoming;
-      waitingKeys.current.add(key);
-      setWaiting(waitingKeys.current.size);
-      return 'queue';
-    },
-    [active, baseIds],
-  );
+  const admit = useCallback((): PlanVerdict => (session.current ? 'hold' : 'apply'), []);
 
   // ---- what the rows show --------------------------------------------------------------------
 
@@ -665,11 +495,8 @@ export function useReorder(params: UseReorderParams) {
     dragging: drag !== null,
     /** The finger is over the header: releasing cancels. */
     overCancel: drag?.over ?? false,
-    /** Saves are on their way: nothing from Rock lands now. */
-    saving: pending !== null,
     selectedId,
     moves: moves.length,
-    waiting,
     canUndo: moves.length > 0,
     canMoveUp: selectedIndex > 0,
     canMoveDown: selectedIndex >= 0 && selectedIndex < ids.length - 1,
@@ -678,7 +505,6 @@ export function useReorder(params: UseReorderParams) {
     undo,
     moveSelected,
     moveBy,
-    order,
     /** The start time a row would have at the slot being dragged to, in minutes. */
     previewStart: (id: number): number | undefined => drag?.times.get(id),
     rowReorder,

@@ -7,8 +7,8 @@ export type ConnectedOfflineWorkspaceProps = ConnectedWorkspaceProps & { identit
 
 /**
  * Drop-in for the route's ConnectedWorkspace with offline support (A16): the same props, server
- * actions, edit visit (T21), awareness and service actions, plus a device copy for reading offline,
- * offline editing and reconnect reconciliation. `identity` is the signed-in person's Rock id and the
+ * actions, edit visit (T21), awareness and service actions, plus a device copy for reading offline.
+ * `identity` is the signed-in person's Rock id and the
  * runsheet's campus (the cache key).
  */
 export function ConnectedOfflineWorkspace(props: ConnectedOfflineWorkspaceProps) {

@@ -34,6 +34,10 @@ import { sectionReadFixtures } from '@/v3/sections/read/fixtures';
 import { sectionCompareFixtures } from '@/v3/sections/compare/fixtures';
 import { welcomeFixtures } from '@/v3/fixtures/look/welcome';
 import { sectionTimelineFixtures } from '@/v3/sections/timeline/fixtures';
+import { leaveFixtures } from '@/v3/draft/leave/fixtures';
+import { draftUiFixtures } from '@/v3/draft/ui/fixtures';
+import { saveCancelCardsFixtures } from '@/v3/workspace/fixtures/saveCancel';
+import { saveCancelTableFixtures } from '@/v3/workspace/fixtures/saveCancel/table';
 
 describe('fixture registry', () => {
   const sources: Record<string, Record<string, unknown>> = {
@@ -75,6 +79,10 @@ describe('fixture registry', () => {
     sectionCompareFixtures,
     welcomeFixtures,
     sectionTimelineFixtures,
+    leaveFixtures,
+    draftUiFixtures,
+    saveCancelCardsFixtures,
+    saveCancelTableFixtures,
   };
 
   it('gives every render id to exactly one fixture map', () => {

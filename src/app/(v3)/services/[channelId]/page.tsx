@@ -17,6 +17,8 @@ import { WorkspaceError, WorkspaceNoAccess } from '@/v3/workspace/states';
 
 // Access, the clock and the plan are read per request, never from a build-time snapshot.
 export const dynamic = 'force-dynamic';
+// A draft's Save stops itself after 40 seconds (runsheet 542): the host must not cut it off first.
+export const maxDuration = 60;
 
 /** Channel and activity ids are written as plain digits with no leading zero; the value is a Rock int4 id (1 to 2147483647). */
 const CHANNEL_ID = /^[1-9]\d{0,9}$/;

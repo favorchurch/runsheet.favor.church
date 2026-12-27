@@ -4,7 +4,9 @@
 import '@testing-library/jest-dom';
 import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { Editor } from '@tiptap/react';
+import { useState } from 'react';
 import { extractCellUrl } from '@/lib/richText';
+import { sameFor } from '@/v3/sync/fieldCells';
 import { RichTextEditor } from '../RichTextEditor';
 
 // A loaded runner can take past the 1 s default for debounced saves and searches (250 ms) to settle.
@@ -132,5 +134,76 @@ describe('RichTextEditor', () => {
     expect(screen.queryByRole('toolbar')).not.toBeInTheDocument();
     fireEvent.focus(await screen.findByRole('textbox', { name: 'Lighting' }));
     expect(screen.getByRole('toolbar', { name: 'Formatting' })).toBeInTheDocument();
+  });
+});
+
+/** The editor under a host that does as the draft does: a value that reads as the stored one is the stored one again. */
+async function mountDrafted(stored: string) {
+  let editor: Editor | null = null;
+  const onEditor = (e: Editor | null) => {
+    editor = e;
+  };
+  const held = jest.fn();
+  const same = sameFor({ columns: [{ key: 'AUDIO', name: 'Audio', kind: 'richText' }] }, 'AUDIO');
+  function Drafted() {
+    const [value, setValue] = useState(stored);
+    const onChange = (typed: string) => {
+      const next = same(stored, typed) ? stored : typed;
+      held(next);
+      setValue(next);
+    };
+    return <RichTextEditor label="Audio" value={value} onChange={onChange} onEditor={onEditor} />;
+  }
+  render(<Drafted />);
+  await waitFor(() => expect(editor).not.toBeNull());
+  const live = () => editor as unknown as Editor;
+  /** The transactions of one key: typed text at the caret, or Backspace over the character before it. */
+  const type = (text: string) => act(() => live().view.dispatch(live().state.tr.insertText(text)));
+  const backspace = () => act(() => live().view.dispatch(live().state.tr.delete(live().state.selection.from - 1, live().state.selection.from)));
+  const caretAt = (position: number) => act(() => void live().commands.setTextSelection(position));
+  return { editor: live, held, type, backspace, caretAt };
+}
+
+describe('RichTextEditor over a draft (runsheet 542)', () => {
+  it('keeps a space typed before a corrected letter, with the caret after it', async () => {
+    const { editor, held, type, backspace, caretAt } = await mountDrafted('MC2');
+    // After the "2".
+    caretAt(4);
+    type(' ');
+    type('a');
+    expect(held).toHaveBeenLastCalledWith('<p>MC2 a</p>');
+
+    backspace();
+    // The draft counts it as no change.
+    expect(held).toHaveBeenLastCalledWith('MC2');
+    expect(editor().getHTML()).toBe('<p>MC2 </p>');
+    expect(editor().state.selection.from).toBe(5);
+
+    type('n');
+    type('d');
+    expect(editor().getHTML()).toBe('<p>MC2 nd</p>');
+    expect(held).toHaveBeenLastCalledWith('<p>MC2 nd</p>');
+  });
+
+  it('keeps the typing history of a legacy value typed and taken back', async () => {
+    // A list without paragraphs: the editor shows it, and reports it, with them.
+    const stored = '<ul><li>Tithes</li></ul>';
+    const { editor, held, type, backspace, caretAt } = await mountDrafted(stored);
+    // After "Tithes".
+    caretAt(9);
+    type('x');
+    backspace();
+    expect(held).toHaveBeenLastCalledWith(stored);
+    expect(editor().state.selection.from).toBe(9);
+    expect(editor().can().undo()).toBe(true);
+  });
+
+  it('still takes a value that reads differently while a typed space is in the editor', async () => {
+    const { editor, rerenderWith, onChange } = await mount('<p>MC2</p>');
+    act(() => editor().view.dispatch(editor().state.tr.insertText(' ', 4)));
+    onChange.mockClear();
+    rerenderWith('<p>MC2 and offering</p>');
+    await waitFor(() => expect(editor().getHTML()).toBe('<p>MC2 and offering</p>'));
+    expect(onChange).not.toHaveBeenCalled();
   });
 });
