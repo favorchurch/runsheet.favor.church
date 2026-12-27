@@ -1121,6 +1121,11 @@
   left: 0;
   transform: none;
 }
+/* From 900 the Save bar stands between the table and this bar: it drops under the open menu, so both choices can be
+   pressed. Nothing else changes layer. */
+.v3 .v3-bk:has(.v3-bk-foot [aria-expanded='true']) .v3-dbar {
+  z-index: 4;
+}
 
 /* Delete activity asks first (M6): a small dialog at every size. */
 .v3 .v3-bk-scrim {

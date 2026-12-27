@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from 'playwright/test';
-import { openScene, SCENES } from './ready';
+import { barReady, openScene, SCENES } from './ready';
 
 /* Runsheet 255: section headings in the Table in a real browser. Made-up rows. */
 
@@ -71,11 +71,16 @@ for (const width of [900, 1440]) {
       await page.setViewportSize({ width, height: 780 });
       await sized(page, size);
       const controls = async () => ({ view: await box(page.locator('.v3-ws-fab')), aa: await box(page.locator('.tc-aa')) });
+      // From 900, with a draft, React moves the bar below the Save bar once it knows the width: a box read
+      // before that is of a button about to be removed.
+      const moved = () => page.locator('.v3-bk[data-foot-below] > .v3-bk-foot').waitFor();
       await page.goto(PLAIN);
-      await page.locator('.v3-bk-foot').waitFor();
+      await barReady(page);
+      await moved();
       await page.evaluate(() => document.fonts.ready);
       const plain = { button: await box(page.locator('.v3-bk-foot').getByRole('button', { name: 'Add activity' })), ...(await controls()) };
       await openScene(page, 'S255-bulk');
+      await moved();
       const bar = await box(page.locator('.v3-bk-foot'));
       const button = await box(addRow(page));
       expect(bar.height).toBe(BAR_PX);
@@ -99,6 +104,38 @@ for (const width of [900, 1440]) {
       }
     });
   }
+}
+
+for (const width of [390, 820, 900, 1440]) {
+  test(`at ${width} wide, the Add row menu lies over the Save bar: whole and pressable with unsaved changes`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width < 600 ? 844 : width === 820 ? 1180 : 780 });
+    await openScene(page, 'S255-bulk');
+    await addRow(page).click();
+    await page.getByRole('menuitem', { name: 'Activity' }).click();
+    await expect(page.locator('.v3-dbar-msg')).toContainText('1 change');
+    await addRow(page).click();
+    const menu = page.getByRole('menu', { name: 'Add row' });
+    // The popover grows into place.
+    await expect.poll(async () => (await box(menu)).y + (await box(menu)).height - (await box(addRow(page))).y).toBeLessThanOrEqual(0);
+    /** What a press near each corner and in the middle of `target` would hit is `target` itself. */
+    const onTop = (target: Locator) =>
+      target.evaluate((el) => {
+        const at = el.getBoundingClientRect();
+        const inside = 4;
+        const points = [
+          [at.left + inside, at.top + inside],
+          [at.right - inside, at.top + inside],
+          [at.left + at.width / 2, at.top + at.height / 2],
+          [at.left + inside, at.bottom - inside],
+          [at.right - inside, at.bottom - inside],
+        ];
+        return points.every(([x, y]) => el.contains(document.elementFromPoint(x, y)));
+      });
+    for (const name of ['Activity', 'Section']) expect(await onTop(menu.getByRole('menuitem', { name })), name).toBe(true);
+    await menu.getByRole('menuitem', { name: 'Section' }).click();
+    await expect(row(page, 'New section')).toHaveCount(1);
+    await expect(page.locator('.v3-dbar-msg')).toContainText('2 changes');
+  });
 }
 
 test('a heading row is on the sunk ground under an ink rule, its title bold', async ({ page }) => {

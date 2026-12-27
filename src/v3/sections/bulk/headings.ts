@@ -23,5 +23,7 @@ export function tableHeadings<T extends TimingRow & { id: number }>(rows: readon
   for (const row of rows) {
     if (row.section && !times.has(row.id)) times.set(row.id, { setTime: headingTimes([row], 0, serviceStartMinutes).setTime, off: '' });
   }
+  // The column is narrow: "Ends 9:15 AM" breaks after "Ends", never between the time and AM.
+  for (const [id, one] of times) times.set(id, { ...one, setTime: one.setTime.replace(/ (?=[AP]M$)/, '\xa0') });
   return times;
 }
