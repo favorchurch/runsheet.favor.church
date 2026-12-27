@@ -3,6 +3,7 @@
  * draft, and the bar under the table saves or cancels it. A grid without it is read-only.
  */
 import type { PlanActivity } from '@/lib/v3/plan/types';
+import type { SectionChange } from '@/lib/v3/sections/change/types';
 import type { DraftCellMark, DraftRowMark } from '@/v3/draft/model';
 import type { DraftBarState } from '@/v3/draft/ui/words';
 import type { WorkspaceSong } from '@/v3/workspace/types';
@@ -34,6 +35,15 @@ export interface TableDraft {
   restore: (itemId: number) => void;
   /** Puts an activity directly after another (null: first). */
   move: (itemId: number, after: number | null) => void;
+  /** A new section, with no set time, above `before` (null: at the end). Its draft id, or null when none was added. */
+  addSection: (before: number | null) => number | null;
+  /**
+   * What the section sheet's Done gives (Convert to section, Section timing), as one step of the draft that a Save
+   * stores whole or not at all. False when nothing changed.
+   */
+  section: (change: SectionChange) => boolean;
+  /** A stored heading back to an activity. False when nothing changed. */
+  toActivity: (itemId: number) => boolean;
   songs: Readonly<Record<number, readonly WorkspaceSong[]>>;
   onSongPicked: (song: WorkspaceSong) => void;
   /** The cell Save stopped at, to be opened with its words. `press` changes with each Save. */

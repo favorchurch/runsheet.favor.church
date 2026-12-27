@@ -19,7 +19,7 @@ import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type
 import { SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
 import { isRichTextEmpty } from '@/lib/richText';
 import { formatShift } from '@/lib/v3/plan/duration';
-import { SECTION_FIELD_KEY, sectionToStored, walkRows } from '@/lib/v3/plan/sections';
+import { SECTION_FIELD_KEY, walkRows } from '@/lib/v3/plan/sections';
 import {
   DURATION_FIELD_KEY,
   SONG_FIELD_KEY,
@@ -133,8 +133,6 @@ export const CHANGE_AWARENESS_ON: ReadonlySet<number> = new Set();
 /** Title and length of an activity added with Add below or Add activity, before it is edited. */
 export const NEW_ACTIVITY_TITLE = 'New activity';
 export const NEW_ACTIVITY_MINUTES = 5;
-/** Title of a section added from Add row or Add section above, before it is edited. */
-export const NEW_SECTION_TITLE = 'New section';
 /** What the save engine holds where there is none. */
 const NO_EDITS: FieldSyncSnapshot = { entries: new Map(), lastSavedAt: null, online: true };
 const TOAST_MS = 10_000;
@@ -1174,15 +1172,20 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     addDraft(afterItemId, () => ({ [TITLE_FIELD_KEY]: titleToStored(NEW_ACTIVITY_TITLE), [DURATION_FIELD_KEY]: String(NEW_ACTIVITY_MINUTES) }));
   };
 
-  /** A new section is a row of the draft too, with no set time until one is chosen. */
-  const addSectionAfter = (afterItemId: number | null) =>
-    addDraft(afterItemId, () => ({ [TITLE_FIELD_KEY]: titleToStored(NEW_SECTION_TITLE), [SECTION_FIELD_KEY]: sectionToStored({ kind: 'none' }) }));
+  /** A new section is a change of the draft too, open in the editor: nothing is sent until Save. */
+  const addSection = (before: number | null) =>
+    draft.ask(() => {
+      const id = draft.addSection(before);
+      if (id === null) return;
+      markRows();
+      setEditingId(id);
+    });
 
   /** Convert to activity opens the editor on the change, unsaved: until its Save the row stays a section. */
   const toActivity = (id: number) => {
     const open = () => {
       setEditingId(id);
-      draft.section({ fields: [{ itemId: id, field: SECTION_FIELD_KEY, baseValue: null, value: '' }] });
+      draft.toActivity(id);
     };
     // The editor already on this row keeps what is typed there.
     if (editingId === id) open();
@@ -1880,7 +1883,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
           viewportAnchored
           items={[
             { id: 'activity', label: 'Activity', disabled: busy, onSelect: addAtEnd },
-            { id: 'section', label: 'Section', disabled: busy, onSelect: () => addSectionAfter(lastActivityId(draftRows)) },
+            { id: 'section', label: 'Section', disabled: busy, onSelect: () => addSection(null) },
           ]}
         />
       </div>
@@ -2110,7 +2113,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
                     ? {
                         onAddAbove: () => {
                           unfold();
-                          addSectionAfter(previousActivityId(draftRows, activity.id));
+                          addSection(activity.id);
                         },
                         ...(activity.section
                           ? {

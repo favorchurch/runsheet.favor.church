@@ -170,8 +170,8 @@ export function useSectionChanges(options: SectionChangesOptions) {
     close: () => setAsk(null),
     savedByEditor,
     /**
-     * The sheet over the stored rows. `draft` is given for a row the open draft makes: the sheet then reads the
-     * draft's rows, and Done puts the change into it.
+     * The sheet over the stored rows. `draft` is the open editor's: for a heading it has not saved yet the sheet
+     * reads the draft's rows, and Done puts that heading's set time into it.
      */
     sheet(draft?: { rows: readonly PlanActivity[]; set: (itemId: number, field: string, value: string) => void }): ReactNode {
       if (!ask) return null;
@@ -188,6 +188,7 @@ export function useSectionChanges(options: SectionChangesOptions) {
           start={ask.start}
           offline={offline}
           drafting={ask.id < 0}
+          fixedMinutes={ask.id < 0}
           save={async (change, key) => {
             if (ask.id > 0) return save(ask, change, key);
             for (const one of change.fields) draft?.set(one.itemId, one.field, one.value);

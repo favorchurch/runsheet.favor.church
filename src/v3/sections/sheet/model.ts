@@ -11,11 +11,15 @@ import { DURATION_FIELD_KEY, TITLE_FIELD_KEY, type PlanActivity, type ServicePla
 import { changeSectionTiming, convertToSection } from '@/lib/v3/sections/change/builders';
 import type { SectionChange, SectionFieldChange } from '@/lib/v3/sections/change/types';
 import { blankRow } from '@/v3/draft/model';
+import { storedValue } from '@/v3/sync/overlay';
 import { titleToStored } from '@/v3/sync/values';
 import { formatClock, retime } from '@/v3/workspace/model';
 
 export type TimingKind = SectionTiming['kind'];
 export type SheetMode = 'convert' | 'timing';
+
+/** Title of a section added from Add row or Add section above, before it is edited. */
+export const NEW_SECTION_TITLE = 'New section';
 
 const DAY = 24 * 60;
 const SHIFT_EPSILON = 1 / 60;
@@ -91,15 +95,25 @@ export function bareRows(under: readonly Row[]): Row[] {
   return under.slice(0, first < 0 ? under.length : first);
 }
 
-/** `total` minutes over `count` rows, to the second. The first takes what does not divide. */
+/** `total` minutes over `count` rows in whole minutes, as R1 draws it. The first takes what does not divide. */
 export function shareMinutes(total: number, count: number): number[] {
   if (count === 0) return [];
   const seconds = durationSeconds(total);
-  const each = Math.floor(seconds / count);
+  const each = Math.floor(seconds / count / 60) * 60;
   return Array.from({ length: count }, (_, index) => secondsToMinutes(index === 0 ? seconds - each * (count - 1) : each));
 }
 
 export const nextSectionTitle = (row: Pick<Row, 'titleText'>): string => `After ${row.titleText || 'this section'}`;
+
+/** The row with the values a change is typed over, also for a row built on the client, which lists none. */
+function withStored(row: Row): Row {
+  const fields = { ...row.fields };
+  for (const key of [SECTION_FIELD_KEY, DURATION_FIELD_KEY]) {
+    const value = storedValue(row, key, undefined);
+    if (value !== '' && !Object.hasOwn(fields, key)) fields[key] = value;
+  }
+  return { ...row, fields };
+}
 
 /** What the sheet opens with. `start` is a fixture's choice, laid over it. */
 export function openForm(rows: readonly Row[], id: number, mode: SheetMode, serviceStart: number, start: SheetStart = {}): SheetForm {
@@ -126,7 +140,8 @@ export function openForm(rows: readonly Row[], id: number, mode: SheetMode, serv
     at: clockInput(was, serviceStart),
     length: formatMinutes(length),
     minutes: { ...minutes, ...start.minutes },
-    split: start.split ?? (mode === 'convert' && breaks),
+    // A row with no time and no songs heads what follows: a next heading there would leave it empty.
+    split: start.split ?? (mode === 'convert' && breaks && (bare.length > 0 || row.durationMinutes > 0)),
     nextTitle: nextSectionTitle(row),
     ...(start.kind ? { kind: start.kind } : {}),
     ...(start.at ? { at: start.at } : {}),
@@ -222,18 +237,16 @@ export function evaluate(rows: readonly Row[], id: number, mode: SheetMode, serv
   const moves = section && !badRows ? movesText(rows, after, serviceStart, skip) : '';
   const say = badEnd || badLength ? '' : badRows ? 'Enter minutes, or minutes and seconds like 3:17.' : `Activities total ${formatDuration(total)}. ${moves || 'Later activities keep their times.'}`;
 
-  const songs = under.map((one) => ({ row: one, minutes: minutesOf(one) }));
+  const songs = under.map((one) => ({ row: withStored(one), minutes: minutesOf(one) }));
   let change: SectionChange | null = null;
   if (section && !badRows && !badNext) {
     if (mode === 'convert') {
-      change = convertToSection(row, { section, songs, ...(closed ? { next: { beforeItemId: breakAt!.id, title: titleToStored(form.nextTitle.trim()) } } : {}) });
+      change = convertToSection(withStored(row), { section, songs, ...(closed ? { next: { beforeItemId: breakAt!.id, title: titleToStored(form.nextTitle.trim()) } } : {}) });
     } else {
-      const base = changeSectionTiming(row, section);
-      const typed = songs.flatMap(({ row: one, minutes }) => {
-        const baseValue = one.fields[DURATION_FIELD_KEY] ?? null;
-        const value = durationToStored(minutes);
-        return (baseValue ?? '') === value || (baseValue === null && durationSeconds(one.durationMinutes) === durationSeconds(minutes)) ? [] : [{ itemId: one.id, field: DURATION_FIELD_KEY, baseValue, value }];
-      });
+      const base = changeSectionTiming(withStored(row), section);
+      const typed = songs.flatMap(({ row: one, minutes }) =>
+        durationSeconds(one.durationMinutes) === durationSeconds(minutes) ? [] : [{ itemId: one.id, field: DURATION_FIELD_KEY, baseValue: one.fields[DURATION_FIELD_KEY] ?? null, value: durationToStored(minutes) }],
+      );
       change = { fields: [...base.fields, ...typed] };
     }
     if (change.fields.length === 0 && !change.insert) change = null;

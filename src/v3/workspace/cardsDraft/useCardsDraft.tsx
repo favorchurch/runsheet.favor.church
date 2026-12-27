@@ -10,7 +10,7 @@ import { useEffect, useMemo, useRef, useState, type MutableRefObject, type React
 import { flushSync } from 'react-dom';
 import type { DraftConflict, SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import { canonicalFieldKey } from '@/lib/v3/plan/fields';
-import { walkRows } from '@/lib/v3/plan/sections';
+import { SECTION_FIELD_KEY, walkRows } from '@/lib/v3/plan/sections';
 import type { SectionChange } from '@/lib/v3/sections/change/types';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type ActivitySnapshot, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
 import { DURATION_HINT } from '@/v3/bulk/cells';
@@ -32,6 +32,8 @@ import { MOVED_WORDS, type DraftBarState } from '@/v3/draft/ui/words';
 import { useRunsheetDraft, type DraftController } from '@/v3/draft/useRunsheetDraft';
 import type { EditorDraft } from '@/v3/editor/draftContext';
 import { displayValue, fieldLabel } from '@/v3/offline/draft';
+import { NEW_SECTION_TITLE } from '@/v3/sections/sheet/model';
+import { titleToStored } from '@/v3/sync/values';
 import type { OfflineIdentity } from '@/v3/offline/types';
 import { sameFor, type CellSync } from '@/v3/sync/fieldCells';
 import { fieldKey, type FieldEntry } from '@/v3/sync/fieldSync';
@@ -117,14 +119,32 @@ interface Discarded {
 }
 
 const nothing = () => undefined;
+
+/** A section change as the draft records it: one step, stored whole at its Save or not at all. */
+const sectionOp = ({ fields, insert, remove }: SectionChange, resolve: (id: number) => number) => ({
+  kind: 'section' as const,
+  fields: fields.map(({ itemId, field, value }) => ({ id: resolve(itemId), field, value })),
+  ...(insert ? { insert: { beforeId: insert.beforeItemId === null ? null : resolve(insert.beforeItemId), title: insert.title, section: insert.section } } : {}),
+  ...(remove ? { remove: { id: resolve(remove.itemId) } } : {}),
+});
+
+/** A new heading above `before` (null: at the end), named and with no set time. */
+const newSection = (before: number | null): SectionChange => ({ fields: [], insert: { beforeItemId: before, title: titleToStored(NEW_SECTION_TITLE), section: { kind: 'none' } } });
+
+/** A heading as an ordinary activity again. The draft takes its base from its own plan. */
+const asActivity = (itemId: number): SectionChange => ({ fields: [{ itemId, field: SECTION_FIELD_KEY, baseValue: null, value: '' }] });
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const LIBRARY_SONG = 'Song from the library';
 
-/** The one stored or new row a draft is about, when it is about one row only. */
+/** The one stored or new row a draft is about, when it is about one row only. A new heading counts as one. */
 function onlyRow(draft: RunsheetDraft): number | undefined {
   const { cells, added, placed, deleted, groups } = draft.edits;
-  if (Object.keys(deleted).length > 0 || groups.length > 0 || placed.some((place) => place.id > 0)) return undefined;
-  const ids = new Set([...Object.values(cells).map((cell) => cell.itemId), ...Object.keys(added).map(Number)]);
+  if (Object.keys(deleted).length > 0 || groups.some((group) => group.remove) || placed.some((place) => place.id > 0)) return undefined;
+  const ids = new Set([
+    ...Object.values(cells).map((cell) => cell.itemId),
+    ...Object.keys(added).map(Number),
+    ...groups.flatMap((group) => [...(group.insert ? [group.id] : []), ...group.fields.map((cell) => cell.itemId)]),
+  ]);
   return ids.size === 1 ? [...ids][0] : undefined;
 }
 
@@ -602,6 +622,12 @@ export function useCardsDraft(options: CardsDraftOptions) {
       remove: (itemId) => void apply({ kind: 'delete', id: resolve(itemId) }),
       restore: (itemId) => void apply({ kind: 'restore', id: resolve(itemId) }),
       move: (itemId, after) => void apply({ kind: 'move', id: resolve(itemId), after: after === null ? null : resolve(after) }),
+      addSection: (before) => {
+        const { nextId } = controller.getSnapshot().draft;
+        return apply(sectionOp(newSection(before), resolve)) ? nextId : null;
+      },
+      section: (change) => apply(sectionOp(change, resolve)),
+      toActivity: (itemId) => apply(sectionOp(asActivity(itemId), resolve)),
       songs: Object.fromEntries(shownInTable.map((row) => [row.id, songList(row)])),
       onSongPicked: (song) => known.set(Number(song.id), song),
       invalid,
@@ -696,7 +722,7 @@ export function useCardsDraft(options: CardsDraftOptions) {
 
   // ---- the header chip ----------------------------------------------------------------------
 
-  const newRows = Object.keys(draft.edits.added).length;
+  const newRows = Object.keys(draft.edits.added).length + draft.edits.groups.filter((group) => group.insert).length;
   let chipDraft: DraftChipState | null = null;
   if (saving) chipDraft = { kind: 'saving' };
   else if (conflicts.length > 0) chipDraft = { kind: 'review', count: conflicts.length };
@@ -757,7 +783,13 @@ export function useCardsDraft(options: CardsDraftOptions) {
           count={draftCount(found.draft)}
           savedAt={found.told?.at ?? found.updatedAt}
           typedEarlier={found.told?.unknown}
-          activity={foundRow === undefined ? undefined : foundRow < 0 ? (found.draft.edits.added[foundRow]?.[TITLE_FIELD_KEY] ?? '') : titleOf(foundRow)}
+          activity={
+            foundRow === undefined
+              ? undefined
+              : foundRow < 0
+                ? (found.draft.edits.added[foundRow]?.[TITLE_FIELD_KEY] ?? found.draft.edits.groups.find((group) => group.id === foundRow)?.insert?.title ?? '')
+                : titleOf(foundRow)
+          }
           onDiscard={() => void controller.discardFound()}
           onContinue={continueFound}
         />
@@ -810,18 +842,17 @@ export function useCardsDraft(options: CardsDraftOptions) {
     move: (id: number, after: number | null) => controller.apply({ kind: 'move', id, after }),
     /** A value typed into a field of a stored or new row, outside the editor (the section sheet of a new one). */
     set: (id: number, field: string, value: string) => setField(id, field, value, `${id}:${canonicalFieldKey(field)}`),
-    /** A section change as one step of the draft: stored whole at its Save, or not at all. */
-    section: (change: SectionChange): boolean =>
-      apply({
-        kind: 'section',
-        fields: change.fields.map(({ itemId, field, value }) => ({ id: itemId, field, value })),
-        ...(change.insert ? { insert: { beforeId: change.insert.beforeItemId, title: change.insert.title, section: change.insert.section } } : {}),
-        ...(change.remove ? { remove: { id: change.remove.itemId } } : {}),
-      }),
+    /** A section change as one step of the draft. */
+    section: (change: SectionChange): boolean => apply(sectionOp(change, resolve)),
+    /** A new section above the stored row `before` (null: at the end). Its draft id, or null when it was not added. */
+    addSection(before: number | null): number | null {
+      const { nextId } = controller.getSnapshot().draft;
+      return apply(sectionOp(newSection(before), resolve)) ? nextId : null;
+    },
+    /** A heading back to an activity, unsaved. */
+    toActivity: (id: number): boolean => apply(sectionOp(asActivity(id), resolve)),
     /** The stored rows as the server now holds them after a change stored at once: an open draft stands on them. */
     stored: (update: (rows: readonly PlanActivity[]) => PlanActivity[]) => controller.confirm(update(controller.getSnapshot().plan.activities)),
-    /** Every row as the draft has it, its new ones included. */
-    allRows: (): readonly PlanActivity[] => draftPlan({ ...controller.getSnapshot().plan, activities: onPlan(latest.current.rows, controller.getSnapshot().plan) }, controller.getSnapshot().draft).activities,
     /** The new row `id` of this draft brings back the activity `snapshot` was taken from. */
     broughtBack: (id: number, snapshot: ActivitySnapshot) => host?.broughtBack?.(controller.getSnapshot().draft.saveKey, id, snapshot),
     /** A row deleted at once takes its changes with it. */

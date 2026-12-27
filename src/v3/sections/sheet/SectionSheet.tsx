@@ -5,13 +5,13 @@
  * set time the row has, says the total and what moves before anything is stored, and has its own Cancel
  * by its close button and its own Save. Save stores that one change at once (`save`); a failed or
  * unanswered Save keeps the sheet and what was typed, and Try again sends the same request key, so
- * nothing is stored twice.
+ * nothing is stored twice. It has no stylesheet of its own: workspace.css brings sections.css, and the pages
+ * that draw the workspace bring actions.css (the checkbox).
  */
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { PlanActivity } from '@/lib/v3/plan/types';
 import type { SectionChange } from '@/lib/v3/sections/change/types';
 import { CheckRow } from '@/v3/actions/CheckRow';
-import '@/v3/actions/actions.css';
 import { useLeaveGuard } from '@/v3/draft/leave/useLeaveGuard';
 import { LeaveDialog } from '@/v3/draft/ui/LeaveDialog';
 import { SaveFailedNote } from '@/v3/draft/ui/editorParts';
@@ -21,7 +21,6 @@ import { Button, Dialog, SegmentedSwitch, Stepper, TextField } from '@/v3/ui';
 import { formatDuration } from '@/lib/v3/plan/duration';
 import { formatClock } from '@/v3/workspace/model';
 import { evaluate, openForm, sheetTitle, type SheetForm, type SheetMode, type SheetStart, type TimingKind } from './model';
-import '../sections.css';
 
 /** What a Save of the sheet came to. `unanswered`: no answer came, so Rock may hold the change. */
 export type SheetAnswer = { status: 'saved' } | { status: 'failed'; unanswered: boolean; message?: string };
@@ -37,8 +36,10 @@ export interface SectionSheetProps {
   start?: SheetStart;
   /** Offline: Save is off. */
   offline?: boolean;
-  /** The row is not saved yet, so the change goes into its draft: the button reads Done and works offline. */
+  /** The change goes into a draft that has its own Save: the button reads Done and works offline. */
   drafting?: boolean;
+  /** The rows' minutes are shown, not changed: the sheet of an unsaved section sets its own time only. */
+  fixedMinutes?: boolean;
   /** Stores the change. Called again with the same `key` after a failure that left it open. */
   save: (change: SectionChange, key: string) => Promise<SheetAnswer>;
   onClose: () => void;
@@ -52,7 +53,7 @@ const OPTIONS: Array<{ value: TimingKind; label: string }> = [
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-export function SectionSheet({ rows, id, mode, serviceStart, start, offline: disconnected = false, drafting = false, save, onClose }: SectionSheetProps) {
+export function SectionSheet({ rows, id, mode, serviceStart, start, offline: disconnected = false, drafting = false, fixedMinutes = false, save, onClose }: SectionSheetProps) {
   const offline = disconnected && !drafting;
   const [initial] = useState(() => openForm(rows, id, mode, serviceStart, start));
   const [form, setForm] = useState<SheetForm>(initial);
@@ -183,6 +184,7 @@ export function SectionSheet({ rows, id, mode, serviceStart, start, offline: dis
                           inputMode="numeric"
                           value={form.minutes[one.id] ?? ''}
                           aria-invalid={bad || undefined}
+                          disabled={fixedMinutes}
                           onFocus={(event) => event.target.select()}
                           onChange={(event) => set({ minutes: { ...form.minutes, [one.id]: event.target.value } })}
                         />{' '}
