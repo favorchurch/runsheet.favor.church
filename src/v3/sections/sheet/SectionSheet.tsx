@@ -20,7 +20,7 @@ import { newOpId } from '@/v3/offline/draft';
 import { Button, Dialog, SegmentedSwitch, Stepper, TextField } from '@/v3/ui';
 import { formatDuration } from '@/lib/v3/plan/duration';
 import { formatClock } from '@/v3/workspace/model';
-import { evaluate, openForm, sheetTitle, type SheetForm, type SheetMode, type SheetStart, type TimingKind } from './model';
+import { evaluate, openForm, rowsUnder, sheetTitle, type SheetForm, type SheetMode, type SheetStart, type TimingKind } from './model';
 
 /** What a Save of the sheet came to. `unanswered`: no answer came, so Rock may hold the change. */
 export type SheetAnswer = { status: 'saved' } | { status: 'failed'; unanswered: boolean; message?: string };
@@ -67,7 +67,7 @@ export function SectionSheet({ rows, id, mode, serviceStart, start, offline: dis
   const result = useMemo(() => evaluate(rows, id, mode, serviceStart, form), [rows, id, mode, serviceStart, form]);
   const { row, under, breakAt, closed } = result;
   const index = rows.findIndex((one) => one.id === id);
-  const following = rows[index + 1 + rowsInSection(rows, index)];
+  const following = rows[index + 1 + rowsUnder(rows, index).length];
   const set = (patch: Partial<SheetForm>) => setForm((was) => ({ ...was, ...patch }));
   const dirty = !same(form, initial);
   const saving = phase === 'saving';
@@ -116,7 +116,8 @@ export function SectionSheet({ rows, id, mode, serviceStart, start, offline: dis
     return () => window.removeEventListener('keydown', onKey, true);
   }, []);
 
-  const blocked = result.badRows || result.badEnd || result.badLength || result.badNext || !result.canSave || offline;
+  // After no answer the rows may already hold the change (the plan reloads): Try again stays on, and sends it again.
+  const blocked = offline || (!unanswered && (result.badRows || result.badEnd || result.badLength || result.badNext || !result.canSave));
   const label = saving ? 'Saving' : phase === 'failed' ? 'Try again' : drafting ? 'Done' : mode === 'convert' ? 'Convert to section' : 'Save';
   const lead: ReactNode = result.badRows || result.badEnd || result.badLength ? null : <b>{result.off}</b>;
   const footSay = offline ? 'You are offline. Save needs a connection.' : result.say;
@@ -220,12 +221,6 @@ export function SectionSheet({ rows, id, mode, serviceStart, start, offline: dis
 }
 
 const lengthOf = (text: string): number => Math.max(1, Math.round(Number(text.replace(/:.*/, '')) || 1));
-
-function rowsInSection(rows: readonly PlanActivity[], index: number): number {
-  let end = index + 1;
-  while (end < rows.length && !rows[end].section) end += 1;
-  return end - index - 1;
-}
 
 /** What the converted row had, and what became of it. */
 function hintOf(row: PlanActivity, rows: readonly PlanActivity[], index: number): string {

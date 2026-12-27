@@ -303,6 +303,23 @@ describe('Convert to section and Section timing (M2)', () => {
     expect(sentChange(w, 1)).toEqual(sentChange(w, 0));
   });
 
+  it('keeps Try again on when the reload already shows the change that got no answer', async () => {
+    const w = world();
+    const screenOf = (plan: ServicePlan) => <Screen world={{ ...w, plan }} />;
+    const view = render(screenOf(w.plan));
+    await settle();
+    await openMenu('Slow Songs', 'Section timing');
+    fireEvent.click(inSheet().getByRole('button', { name: 'No set time' }));
+    w.applySection.mockImplementationOnce(async () => Promise.reject(new Error('gone')));
+    await pressSheet('Save');
+    // It had landed: the reloaded plan holds it.
+    view.rerender(screenOf({ ...w.plan, activities: w.plan.activities.map((a) => (a.id === SECTION_ROW.slowSongs ? { ...a, section: { kind: 'none' as const } } : a)) }));
+    await settle();
+    await pressSheet('Try again');
+    expect(sheet()).toBeNull();
+    expect(sentChange(w, 1)).toEqual(sentChange(w, 0));
+  });
+
   it('sends a new request after a refusal and a change of mind', async () => {
     const w = world();
     await show(w);

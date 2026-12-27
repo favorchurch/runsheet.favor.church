@@ -135,19 +135,16 @@ export function openForm(rows: readonly Row[], id: number, mode: SheetMode, serv
   const length = current?.kind === 'length' ? current.minutes : Math.max(1, Math.round(was - here));
   // The first row after the songs, when other rows follow them with no heading between.
   const breaks = bare.length < under.length;
-  return {
+  const opened: SheetForm = {
     kind,
     at: clockInput(was, serviceStart),
     length: formatMinutes(length),
-    minutes: { ...minutes, ...start.minutes },
+    minutes,
     // A row with no time and no songs heads what follows: a next heading there would leave it empty.
-    split: start.split ?? (mode === 'convert' && breaks && (bare.length > 0 || row.durationMinutes > 0)),
+    split: mode === 'convert' && breaks && (bare.length > 0 || row.durationMinutes > 0),
     nextTitle: nextSectionTitle(row),
-    ...(start.kind ? { kind: start.kind } : {}),
-    ...(start.at ? { at: start.at } : {}),
-    ...(start.length ? { length: start.length } : {}),
-    ...(start.nextTitle ? { nextTitle: start.nextTitle } : {}),
   };
+  return { ...opened, ...start, minutes: { ...minutes, ...start.minutes } };
 }
 
 const formatMinutes = (minutes: number): string => {
