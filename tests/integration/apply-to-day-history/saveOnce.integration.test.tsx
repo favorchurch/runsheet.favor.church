@@ -108,7 +108,8 @@ it('stores six Table changes as one version, and offers them to the other servic
   typeCell(titleCell('The Joy').querySelector('textarea')!, 'Joy');
   rowAction('Angels Medley', 'Move down');
   rowAction('Slow one', 'Delete activity');
-  fireEvent.click(screen.getByRole('button', { name: 'Add activity' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add row' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Activity' }));
   await settle();
   expect(document.querySelector('.v3-dbar-msg')).toHaveTextContent('6 changes not saved');
   expect(rock.writes()).toEqual([]);
@@ -154,7 +155,8 @@ it('stores a new activity from Cards as one version; Apply lists no added row, s
 it('stores a new activity and a changed one as one version, with one offer that lists only the change', async () => {
   await open();
   fireEvent.click(screen.getByRole('button', { name: 'Table' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Add activity' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add row' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Activity' }));
   typeCell(titleCell('Message').querySelector('textarea')!, 'Response');
   await settle();
   expect(document.querySelector('.v3-dbar-msg')).toHaveTextContent('2 changes not saved');

@@ -41,6 +41,7 @@ import { leaveFixtures } from '@/v3/draft/leave/fixtures';
 import { draftUiFixtures } from '@/v3/draft/ui/fixtures';
 import { saveCancelCardsFixtures } from '@/v3/workspace/fixtures/saveCancel';
 import { saveCancelTableFixtures } from '@/v3/workspace/fixtures/saveCancel/table';
+import { sectionTableFixtures } from '@/v3/sections/bulk/fixtures';
 
 /**
  * Render id (SPEC section 9, e.g. "D16") -> fixture screen for /dev/v3/[render].
@@ -93,4 +94,5 @@ export const fixtureRegistry: Record<string, ComponentType> = {
   ...draftUiFixtures,
   ...saveCancelCardsFixtures,
   ...saveCancelTableFixtures,
+  ...sectionTableFixtures,
 };
