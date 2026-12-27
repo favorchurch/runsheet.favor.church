@@ -3,7 +3,10 @@
 Made-up data, Chromium, taken on 2026-12-26 with `tests/sections-255-timeline/pictures.pw.ts`.
 
 - `before-*`: a checkout of `c487a5a8` with the test folder and fixture files of `de2315d4` laid over it.
-- `after-*`: `de2315d4`.
+- `after-*`: `de2315d4`, but for the six below.
+- `after-S255-live`, `after-S255-live-hidden` and `after-S255-reorder`, desktop and 390, are of `0445bbdd`, taken on
+  2026-12-27: the button reads "Add row", and the reorder bar has Cancel and Save since 2.12.0. The other `after-*`
+  pictures came out byte-equal on `0445bbdd`.
 - Sizes: 1440x900 and 390x844. With sections, view-only and Lighting are also at 820x1180.
 - The plain Timelines (`S255-before`, `R6-P01`, `R6-P04`, `R6-P12`, `R6-P17`, `R422-global-timeline`) are
   byte-equal before and after, at both sizes.
@@ -18,7 +21,6 @@ Following main rather than the renders:
 - The second bar has Undo and Redo, and scrolls sideways on a phone, so 4PM sits partly off screen at 390.
 - The green is main's (Rosemary).
 - Key role names carry initials.
-- The add button reads "Add activity" where R1 shows "Add row". T8 changes it.
 
 ## Browser test note
 

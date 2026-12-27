@@ -3,7 +3,10 @@
 Every scene of the "Add and convert" list in [R1's scene list](../../255-sections/studio/app/scenes.json), as `/dev/v3/S255-*`
 with made-up rows.
 
-**The pictures are not taken yet.** `tests/sections-255-edit/pictures.pw.ts` takes them; its header says how.
+Pictures: Chromium, 2026-12-27, taken with `tests/sections-255-edit/pictures.pw.ts` (its header says how).
+
+- `before-*`: main `23487955` with only the fixture files laid over it.
+- `after-*`: `b989cb02`.
 
 | Scene | Fixture | Sizes | Before picture |
 |---|---|---|---|
@@ -30,6 +33,7 @@ The scenes with no before picture open the section sheet, which the base does no
 - R1 predates Save and Cancel: its editor saves as you type and its sheet has no Save state. These follow
   [Save and Cancel](../SAVE-AND-CANCEL.md).
 - Condition 1 of the stamp: a row with no songs under it opens on "Ends at" its own end, with the next heading ticked.
+  With songs under the row, an end nobody typed follows the next section's box, as in R1.
 - Condition 4 of the stamp: focus is on the selected timing option.
 - The sheet has a Cancel before its Save or Done (rule M2), where R1 draws one button and no Cancel. The summary
   line sits above the two buttons at every width.
