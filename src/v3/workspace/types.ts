@@ -4,6 +4,7 @@ import type {
   DeleteActivityResult,
   MoveDirection,
 } from '@/lib/v3/plan/types';
+import type { ApplySectionChangeResult, SectionChange } from '@/lib/v3/sections/change/types';
 
 /** A song shown on an activity: title, then key and BPM when Rock has them. */
 export interface WorkspaceSong {
@@ -50,6 +51,8 @@ export interface WorkspaceActions {
   deleteActivity(input: { itemId: number }): Promise<DeleteActivityResult>;
   /** A repeated `requestKey` answers with the activity the first call made, so a call with no answer can be sent again. */
   restoreActivity(input: { snapshot: ActivitySnapshot; requestKey?: string }): Promise<ActivityActionResult>;
+  /** Stores one section change (runsheet 255) as one version. A repeated `requestKey` stores it once. */
+  applySectionChange?(input: SectionChange & { requestKey: string }): Promise<ApplySectionChangeResult>;
   /** Reloads the plan from Rock after a structural change landed. */
   refresh?(): void;
 }

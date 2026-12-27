@@ -19,7 +19,7 @@ import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type
 import { SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
 import { isRichTextEmpty } from '@/lib/richText';
 import { formatShift } from '@/lib/v3/plan/duration';
-import { SECTION_FIELD_KEY, walkRows } from '@/lib/v3/plan/sections';
+import { SECTION_FIELD_KEY, sectionToStored, walkRows } from '@/lib/v3/plan/sections';
 import {
   DURATION_FIELD_KEY,
   SONG_FIELD_KEY,
@@ -38,6 +38,8 @@ import { phaseWord, servicePhase, type ServiceWindow } from '@/v3/live-edit/life
 import { ServicePicker } from '@/v3/live-edit/ServicePicker';
 import { campusTimeLine, earlierSummary, elapsedCount } from '@/v3/live-edit/timeline';
 import type { LiveService } from '@/v3/live-edit/useLiveService';
+import { removalMoves } from '@/v3/sections/sheet/model';
+import { useSectionChanges, type SectionSheetAsk } from '@/v3/sections/sheet/useSectionChanges';
 import { foldedHeadingIndex, headingTimes } from '@/v3/sections/timeline/heading';
 import { cellValue, cellWriter, fieldName, readsAsOneOf, recordCellChange, sameFor, type CellSync, type RefusedStep } from '@/v3/sync/fieldCells';
 import type { FieldSyncSnapshot } from '@/v3/sync/fieldSync';
@@ -131,6 +133,8 @@ export const CHANGE_AWARENESS_ON: ReadonlySet<number> = new Set();
 /** Title and length of an activity added with Add below or Add activity, before it is edited. */
 export const NEW_ACTIVITY_TITLE = 'New activity';
 export const NEW_ACTIVITY_MINUTES = 5;
+/** Title of a section added from Add row or Add section above, before it is edited. */
+export const NEW_SECTION_TITLE = 'New section';
 /** What the save engine holds where there is none. */
 const NO_EDITS: FieldSyncSnapshot = { entries: new Map(), lastSavedAt: null, online: true };
 const TOAST_MS = 10_000;
@@ -220,6 +224,8 @@ export interface ServiceWorkspaceProps {
     reorder?: UseReorderParams['initial'];
     /** Shows the first-use tip line at once, without the peek and without using up the person's one showing (fixtures). */
     tip?: boolean;
+    /** The section sheet open at the start (fixtures). */
+    sheet?: SectionSheetAsk;
   };
   /** The account sheet's Motion setting. Without it the workspace follows the system. */
   motionPreference?: MotionPreference;
@@ -651,6 +657,28 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     newRow: () => ({ [TITLE_FIELD_KEY]: titleToStored(NEW_ACTIVITY_TITLE), [DURATION_FIELD_KEY]: String(NEW_ACTIVITY_MINUTES) }),
   });
   const draftRows = draft.rows;
+  // Runsheet 255: Convert to section and Section timing store at once, outside the draft, each with its Undo.
+  // The callbacks run after this render, so they use what is declared further down.
+  const sections = useSectionChanges({
+    plan,
+    rows,
+    actions,
+    offline,
+    history,
+    busyRef,
+    setBusy,
+    channelRef,
+    stored: (update) => {
+      draft.clearSaved();
+      apply(update);
+      draft.stored(update);
+    },
+    draftStep: () => (inTableDraft.current ? draft.section : null),
+    said: (message, undo) => setToast({ message, undo }),
+    fail: (message) => fail(message),
+    titleOf: (id) => titleOf(id) ?? 'this row',
+    initial: initial?.sheet,
+  });
   /** Set while the Table is on screen with a draft: nothing it does is stored until Save. */
   const tableDraft = bulk ? draft.table : undefined;
   const inTableDraft = useRef(false);
@@ -875,7 +903,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     ready: viewport.narrow !== undefined && (props.personId ?? personFromRoute) !== undefined,
     facts: () => ({
       touchLayout: viewport.narrow === true || (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches),
-      overlayOpen: editingId !== null || confirmDelete !== null,
+      overlayOpen: editingId !== null || confirmDelete !== null || sections.ask !== null,
       reordering: reorder.active,
       serviceRunning: running,
       roleHasGesture: canEdit && !bulk,
@@ -1146,6 +1174,21 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     addDraft(afterItemId, () => ({ [TITLE_FIELD_KEY]: titleToStored(NEW_ACTIVITY_TITLE), [DURATION_FIELD_KEY]: String(NEW_ACTIVITY_MINUTES) }));
   };
 
+  /** A new section is a row of the draft too, with no set time until one is chosen. */
+  const addSectionAfter = (afterItemId: number | null) =>
+    addDraft(afterItemId, () => ({ [TITLE_FIELD_KEY]: titleToStored(NEW_SECTION_TITLE), [SECTION_FIELD_KEY]: sectionToStored({ kind: 'none' }) }));
+
+  /** Convert to activity opens the editor on the change, unsaved: until its Save the row stays a section. */
+  const toActivity = (id: number) => {
+    const open = () => {
+      setEditingId(id);
+      draft.section({ fields: [{ itemId: id, field: SECTION_FIELD_KEY, baseValue: null, value: '' }] });
+    };
+    // The editor already on this row keeps what is typed there.
+    if (editingId === id) open();
+    else draft.ask(open);
+  };
+
   /**
    * Keeps what an activity shows as it is taken out, values still on this device included, so bringing it back
    * shows and saves all of them.
@@ -1273,6 +1316,11 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       if (change.kind !== 'field' || !fieldSync) continue;
       const row = held.find((one) => one.id === change.itemId);
       if (!row) continue;
+      // A SECTION value goes back through applySectionChange, which takes one this app does not know.
+      if (change.field === SECTION_FIELD_KEY) {
+        sections.savedByEditor(change.itemId, change.before, change.after);
+        continue;
+      }
       recordCellChange(history, row, change.field, change.after, { snapshot, columns: plan.columns, songs });
       history.seal();
     }
@@ -1462,10 +1510,14 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   // The editor reads the row with the draft's changes; the list behind keeps what is stored.
   const draftEditor = editingShown ? draft.editor(editingShown.id, shownRows) : undefined;
   const editing = draftEditor?.activity;
+  /** Section headings are offered only where the runsheet can hold them, to someone who may edit now. */
+  const sectionsOn = canEdit && Boolean(plan.sectionsEnabled);
+  const editorDraft = draftEditor && sectionsOn ? { ...draftEditor.draft, timing: () => sections.timing(draft.resolve(draftEditor.activity.id)) } : (draftEditor?.draft ?? null);
+  const sectionSheet = sectionsOn ? sections.sheet(draftEditor && { rows: draftEditor.draft.rows, set: draft.set }) : null;
   /** The open editor, over the draft. */
   const editorNode = (activity: PlanActivity, close: () => void): ReactNode => (
     <HistoryContext.Provider value={history}>
-      <EditorDraftContext.Provider value={draftEditor?.draft ?? null}>{renderEditor?.(activity, close)}</EditorDraftContext.Provider>
+      <EditorDraftContext.Provider value={editorDraft}>{renderEditor?.(activity, close)}</EditorDraftContext.Provider>
     </HistoryContext.Provider>
   );
   // Issue 342 F3: the open editor is one history entry, so the phone's Back closes it over the view
@@ -1765,6 +1817,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
             })}
           </aside>
         ) : null}
+        {sectionSheet}
         {draft.elements}
       </div>
     );
@@ -1806,6 +1859,45 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     );
   }
 
+  /** "Add row" with its two kinds where sections are on; else "Add activity" alone. */
+  const addControl = (empty: boolean) =>
+    sectionsOn ? (
+      <div
+        ref={(el) => {
+          if (empty) emptyAddRef.current = el?.querySelector('button') ?? null;
+        }}
+      >
+        <Menu
+          label="Add row"
+          triggerClassName={empty ? 'v3-btn v3-btn-primary' : 'v3-btn'}
+          trigger={
+            <>
+              <PlusIcon aria-hidden="true" className="v3-ic" />
+              Add row
+            </>
+          }
+          placement="start"
+          viewportAnchored
+          items={[
+            { id: 'activity', label: 'Activity', disabled: busy, onSelect: addAtEnd },
+            { id: 'section', label: 'Section', disabled: busy, onSelect: () => addSectionAfter(lastActivityId(draftRows)) },
+          ]}
+        />
+      </div>
+    ) : (
+      <Button
+        ref={empty ? emptyAddRef : undefined}
+        variant={empty ? 'primary' : undefined}
+        icon={<PlusIcon aria-hidden="true" className="v3-ic" />}
+        busy={empty ? busy : undefined}
+        busyLabel={empty ? 'Adding' : undefined}
+        disabled={empty ? undefined : busy}
+        onClick={addAtEnd}
+      >
+        Add activity
+      </Button>
+    );
+
   if (draftRows.length === 0) {
     return (
       <div className="v3-ws">
@@ -1829,18 +1921,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
                   ? 'Turn on Edit to add the first activity.'
                   : 'Nothing has been added to this runsheet yet.'}
             </p>
-            {canEdit ? (
-              <Button
-                ref={emptyAddRef}
-                variant="primary"
-                icon={<PlusIcon aria-hidden="true" className="v3-ic" />}
-                busy={busy}
-                busyLabel="Adding"
-                onClick={addAtEnd}
-              >
-                Add activity
-              </Button>
-            ) : null}
+            {canEdit ? addControl(true) : null}
           </div>
           </section>
           <aside className="v3-svc-side v3-ws-side" aria-label="Service context">
@@ -2025,6 +2106,23 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
                     void duplicate(activity);
                   },
                   onDelete: () => setConfirmDelete(activity),
+                  sections: sectionsOn
+                    ? {
+                        onAddAbove: () => {
+                          unfold();
+                          addSectionAfter(previousActivityId(draftRows, activity.id));
+                        },
+                        ...(activity.section
+                          ? {
+                              onTiming: () => sections.timing(activity.id),
+                              onToActivity: () => {
+                                unfold();
+                                toActivity(activity.id);
+                              },
+                            }
+                          : { onConvert: () => sections.convert(activity.id) }),
+                      }
+                    : undefined,
                   isFirst: index === 0,
                   isLast: index === draftRows.length - 1,
                   busy,
@@ -2127,13 +2225,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
             {nowLine}
             {shownRows.slice(elapsed).map((activity, index) => renderRow(activity, elapsed + index, false))}
           </ul>
-          {canEdit && !reorder.active ? (
-            <div className="v3-ws-add">
-              <Button icon={<PlusIcon aria-hidden="true" className="v3-ic" />} disabled={busy} onClick={addAtEnd}>
-                Add activity
-              </Button>
-            </div>
-          ) : null}
+          {canEdit && !reorder.active ? <div className="v3-ws-add">{addControl(false)}</div> : null}
           <p className="v3-ws-end">Planned end {globalTime ? formatFavorMinutes(plannedEnd + shift) : formatClock(plannedEnd)}</p>
         </section>
 
@@ -2159,7 +2251,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       <Dialog
         open={confirmDelete !== null}
         onClose={() => setConfirmDelete(null)}
-        title="Delete this activity?"
+        title={confirmDelete?.section ? 'Delete this section?' : 'Delete this activity?'}
         footer={
           <>
             <Button onClick={() => setConfirmDelete(null)}>Cancel</Button>
@@ -2168,7 +2260,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
               icon={<TrashIcon aria-hidden="true" className="v3-ic" />}
               onClick={() => confirmDelete && void remove(confirmDelete)}
             >
-              Delete activity
+              {confirmDelete?.section ? 'Delete section' : 'Delete activity'}
             </Button>
           </>
         }
@@ -2176,10 +2268,14 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
         {confirmDelete ? (
           <>
             <p>
-              <b>{label(confirmDelete)}</b>, {formatDuration(confirmDelete.durationMinutes)}.
-              {rows[rows.length - 1]?.id !== confirmDelete.id && confirmDelete.durationMinutes > 0
-                ? ` Activities after it move ${formatShift(confirmDelete.durationMinutes)} earlier.`
-                : ''}
+              <b>{label(confirmDelete)}</b>
+              {confirmDelete.section ? '. The activities under it stay.' : `, ${formatDuration(confirmDelete.durationMinutes)}.`}
+              {/* With headings a row's length does not say what moves (a set end holds what follows): the walk does. */}
+              {rows.some((row) => row.section)
+                ? ` ${removalMoves(rows, confirmDelete.id, plan.serviceStartMinutes + shift)}`
+                : rows[rows.length - 1]?.id !== confirmDelete.id && confirmDelete.durationMinutes > 0
+                  ? ` Activities after it move ${formatShift(confirmDelete.durationMinutes)} earlier.`
+                  : ''}
             </p>
             <p className="v3-muted v3-ws-after">You can bring it back from version history.</p>
           </>
@@ -2187,6 +2283,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       </Dialog>
 
       {toastEl}
+      {sectionSheet}
       {draft.elements}
     </div>
   );

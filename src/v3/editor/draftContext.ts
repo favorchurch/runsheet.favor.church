@@ -14,6 +14,8 @@ export interface EditorDraft {
   /** Every row as it would be after Save, for the line under Duration. */
   rows: readonly PlanActivity[];
   songs: readonly WorkspaceSong[];
+  /** Opens the section sheet on this heading (runsheet 255). Without it the timing is read-only. */
+  timing?: () => void;
   onSongPicked: (song: WorkspaceSong) => void;
   set: (field: string, value: string) => void;
   changed: (field: string) => boolean;

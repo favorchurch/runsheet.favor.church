@@ -11,6 +11,7 @@ import { flushSync } from 'react-dom';
 import type { DraftConflict, SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import { canonicalFieldKey } from '@/lib/v3/plan/fields';
 import { walkRows } from '@/lib/v3/plan/sections';
+import type { SectionChange } from '@/lib/v3/sections/change/types';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type ActivitySnapshot, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
 import { DURATION_HINT } from '@/v3/bulk/cells';
 import type { TableDraft } from '@/v3/bulk/tableDraft';
@@ -807,6 +808,20 @@ export function useCardsDraft(options: CardsDraftOptions) {
       return controller.apply({ kind: 'add', after: after ?? null, values }) ? now.nextId : null;
     },
     move: (id: number, after: number | null) => controller.apply({ kind: 'move', id, after }),
+    /** A value typed into a field of a stored or new row, outside the editor (the section sheet of a new one). */
+    set: (id: number, field: string, value: string) => setField(id, field, value, `${id}:${canonicalFieldKey(field)}`),
+    /** A section change as one step of the draft: stored whole at its Save, or not at all. */
+    section: (change: SectionChange): boolean =>
+      apply({
+        kind: 'section',
+        fields: change.fields.map(({ itemId, field, value }) => ({ id: itemId, field, value })),
+        ...(change.insert ? { insert: { beforeId: change.insert.beforeItemId, title: change.insert.title, section: change.insert.section } } : {}),
+        ...(change.remove ? { remove: { id: change.remove.itemId } } : {}),
+      }),
+    /** The stored rows as the server now holds them after a change stored at once: an open draft stands on them. */
+    stored: (update: (rows: readonly PlanActivity[]) => PlanActivity[]) => controller.confirm(update(controller.getSnapshot().plan.activities)),
+    /** Every row as the draft has it, its new ones included. */
+    allRows: (): readonly PlanActivity[] => draftPlan({ ...controller.getSnapshot().plan, activities: onPlan(latest.current.rows, controller.getSnapshot().plan) }, controller.getSnapshot().draft).activities,
     /** The new row `id` of this draft brings back the activity `snapshot` was taken from. */
     broughtBack: (id: number, snapshot: ActivitySnapshot) => host?.broughtBack?.(controller.getSnapshot().draft.saveKey, id, snapshot),
     /** A row deleted at once takes its changes with it. */

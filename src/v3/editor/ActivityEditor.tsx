@@ -1,9 +1,11 @@
 'use client';
 
 import { MinusIcon, MusicalNoteIcon, PlusIcon, XMarkIcon } from '@heroicons/react/24/outline';
-import { useContext, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { useContext, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { isRichTextEmpty } from '@/lib/richText';
 import { durationInputText } from '@/lib/v3/plan/duration';
 import { MAX_DURATION_MINUTES } from '@/lib/v3/plan/fields';
+import { SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
 import {
   DURATION_FIELD_KEY,
   SONG_FIELD_KEY,
@@ -13,6 +15,7 @@ import {
 } from '@/lib/v3/plan/types';
 import { HistoryContext } from '@/v3/bulk/history/historyContext';
 import type { TableHistory } from '@/v3/bulk/history/tableHistory';
+import { headingTimes } from '@/v3/sections/timeline/heading';
 import { detailColumnKey, shownValue } from '@/v3/sync/overlay';
 import { FieldStatus } from '@/v3/sync/SyncChip';
 import { useMinutesInput, useTitleDraft } from '@/v3/sync/useDrafts';
@@ -147,8 +150,24 @@ function DraftedEditor({ activity, plan, services, onSongPicked, onClose, pose, 
     }
   };
 
-  const people = activity.people;
-  const notes = activity.teamNotes;
+  // A section (runsheet 255) shows its title and timing, and only the fields that held something when it opened:
+  // one emptied here stays, so it can be typed in again.
+  const isSection = Boolean(activity.section);
+  const held = useMemo(
+    () =>
+      new Set([
+        ...activity.people.filter((cell) => cell.names.length > 0).map((cell) => cell.key),
+        ...activity.teamNotes.filter((note) => !isRichTextEmpty(note.value)).map((note) => note.key),
+        ...(detailKey && !isRichTextEmpty(activity.detail) ? [detailKey] : []),
+        ...(activity.songItemId !== null ? [SONG_FIELD_KEY] : []),
+      ]),
+    // Read once for each row, and again if it becomes a section or an activity.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [activity.id, isSection],
+  );
+  const holds = (key: string) => !isSection || held.has(key) || draft.changed(key);
+  const people = activity.people.filter((cell) => holds(cell.key));
+  const notes = activity.teamNotes.filter((note) => holds(note.key));
   const detailLabel = plan.columns.find((c) => c.key === detailKey)?.name ?? 'Detail';
 
   return (
@@ -157,7 +176,7 @@ function DraftedEditor({ activity, plan, services, onSongPicked, onClose, pose, 
       <section ref={sectionRef} className="v3-ed" aria-labelledby={`${ids}-h`} onKeyDown={onKeyDown}>
         <div className="v3-sheet-h v3-ed-h">
           <h2 id={`${ids}-h`} ref={headingRef} tabIndex={-1}>
-            {draft.isNew ? EDITOR_WORDS.newTitle : 'Edit activity'}
+            {isSection ? (draft.isNew ? 'New section' : 'Edit section') : draft.isNew ? EDITOR_WORDS.newTitle : 'Edit activity'}
           </h2>
           <span className="v3-small v3-muted">
             {draft.offline ? (draft.kept ? EDITOR_WORDS.offlineSub : EDITOR_WORDS.unkeptSub) : draft.isNew ? EDITOR_WORDS.newSub : draft.dirty ? EDITOR_WORDS.changedSub : ''}
@@ -175,16 +194,25 @@ function DraftedEditor({ activity, plan, services, onSongPicked, onClose, pose, 
           />
           {conflict(TITLE_FIELD_KEY, 'Title')}
 
-          <DurationField
-            key={`dur-${activity.id}`}
-            id={`${ids}-dur`}
-            minutes={activity.durationMinutes}
-            raw={rawDuration}
-            status={status(DURATION_FIELD_KEY)}
-            ripple={(baseline) => rippleText(rows, plan.serviceStartMinutes, activity.id, baseline, activity.durationMinutes)}
-            onChange={(value) => edit(DURATION_FIELD_KEY, value)}
-          />
-          {conflict(DURATION_FIELD_KEY, 'Duration')}
+          {isSection ? (
+            <div className="v3-field" data-ed-field={SECTION_FIELD_KEY}>
+              <SectionTimingField rows={rows} id={activity.id} serviceStart={plan.serviceStartMinutes} status={status(SECTION_FIELD_KEY)} onOpen={draft.timing} />
+              {conflict(SECTION_FIELD_KEY, 'Section time')}
+            </div>
+          ) : (
+            <>
+              <DurationField
+                key={`dur-${activity.id}`}
+                id={`${ids}-dur`}
+                minutes={activity.durationMinutes}
+                raw={rawDuration}
+                status={status(DURATION_FIELD_KEY)}
+                ripple={(baseline) => rippleText(rows, plan.serviceStartMinutes, activity.id, baseline, activity.durationMinutes)}
+                onChange={(value) => edit(DURATION_FIELD_KEY, value)}
+              />
+              {conflict(DURATION_FIELD_KEY, 'Duration')}
+            </>
+          )}
 
           {people.map((cell) => (
             <div key={cell.key} className="v3-field" data-ed-field={cell.key}>
@@ -200,7 +228,7 @@ function DraftedEditor({ activity, plan, services, onSongPicked, onClose, pose, 
             </div>
           ))}
 
-          {detailKey ? (
+          {detailKey && holds(detailKey) ? (
             <div className="v3-field" data-ed-field={detailKey}>
               <div className="v3-lab">
                 <span id={`${ids}-detail`}>{detailLabel}</span>
@@ -211,23 +239,25 @@ function DraftedEditor({ activity, plan, services, onSongPicked, onClose, pose, 
             </div>
           ) : null}
 
-          <div className="v3-field" data-ed-field={SONG_FIELD_KEY}>
-            <SongField
-              songs={songs}
-              songItemId={activity.songItemId}
-              status={status(SONG_FIELD_KEY)}
-              online={online}
-              search={services?.searchSongs}
-              onPick={(song) => {
-                // Named at once in the draft, and by the host after the Save.
-                draft.onSongPicked(song);
-                onSongPicked?.(song);
-                edit(SONG_FIELD_KEY, String(song.id));
-              }}
-              onRemove={() => edit(SONG_FIELD_KEY, '')}
-            />
-            {conflict(SONG_FIELD_KEY, 'Songs')}
-          </div>
+          {holds(SONG_FIELD_KEY) ? (
+            <div className="v3-field" data-ed-field={SONG_FIELD_KEY}>
+              <SongField
+                songs={songs}
+                songItemId={activity.songItemId}
+                status={status(SONG_FIELD_KEY)}
+                online={online}
+                search={services?.searchSongs}
+                onPick={(song) => {
+                  // Named at once in the draft, and by the host after the Save.
+                  draft.onSongPicked(song);
+                  onSongPicked?.(song);
+                  edit(SONG_FIELD_KEY, String(song.id));
+                }}
+                onRemove={() => edit(SONG_FIELD_KEY, '')}
+              />
+              {conflict(SONG_FIELD_KEY, 'Songs')}
+            </div>
+          ) : null}
 
           {notes.length > 0 ? (
             <>
@@ -297,6 +327,26 @@ function TitleField({
         </p>
       ) : null}
     </div>
+  );
+}
+
+/** A heading's set time, which the section sheet changes. */
+function SectionTimingField({ rows, id, serviceStart, status, onOpen }: { rows: readonly PlanActivity[]; id: number; serviceStart: number; status: ReactNode; onOpen?: () => void }) {
+  const { setTime, off } = headingTimes(rows, rows.findIndex((row) => row.id === id), serviceStart);
+  const labelId = useId();
+  return (
+    <>
+      <div className="v3-lab">
+        <span id={labelId}>Timing</span>
+        {status}
+      </div>
+      <button type="button" className="v3-btn v3-sec-pick" aria-describedby={labelId} disabled={!onOpen} onClick={onOpen}>
+        <span>
+          {setTime || 'No set time'}
+          {off ? <span className="v3-sec-off"> · {off}</span> : null}
+        </span>
+      </button>
+    </>
   );
 }
 

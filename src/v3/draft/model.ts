@@ -633,7 +633,8 @@ function valuesOf(edits: DraftEdits): Array<readonly [number, string, string]> {
   ];
 }
 
-function blankRow(plan: Plan, id: number): PlanActivity {
+/** A row with nothing in it yet, with the plan's people and team-note columns. */
+export function blankRow(plan: Plan, id: number): PlanActivity {
   const detailKey = detailColumnKey(plan.columns);
   return {
     id,
