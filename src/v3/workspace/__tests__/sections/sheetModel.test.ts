@@ -1,7 +1,7 @@
 import { walkRows } from '@/lib/v3/plan/sections';
 import { DURATION_FIELD_KEY, type PlanActivity } from '@/lib/v3/plan/types';
 import { sectionPlan, SECTION_ROW, type SectionScene } from '@/v3/sections/fixtures/rows';
-import { endAfterStart, evaluate, openForm, reachOf, removalMoves, rowsAfter, shareMinutes, type SheetForm, type SheetMode } from '@/v3/sections/sheet/model';
+import { editForm, endAfterStart, evaluate, formValues, openForm, reachOf, removalMoves, rowsAfter, shareHint, shareMinutes, type SheetForm, type SheetMode } from '@/v3/sections/sheet/model';
 import { ACT } from '../../fixtures/data';
 import { retime } from '../../model';
 
@@ -67,6 +67,48 @@ describe('convert to section', () => {
     expect(shareMinutes(2, 3)).toEqual([2, 0, 0]);
     expect(shareMinutes(7.5, 2)).toEqual([4.5, 3]);
     expect(shareMinutes(15, 0)).toEqual([]);
+  });
+});
+
+describe('the box of the next section', () => {
+  const today = plan('before').activities;
+  const press = (rows: readonly PlanActivity[], form: SheetForm, patch: Partial<SheetForm>) => editForm(rows, ACT.fastSongs, 'convert', START, form, patch);
+  const opened = openForm(today, ACT.fastSongs, 'convert', START);
+  const result = (rows: readonly PlanActivity[], form: SheetForm) => evaluate(rows, ACT.fastSongs, 'convert', START, form);
+
+  it('takes an end and a length nobody typed to the end of every row listed, and back', () => {
+    const unticked = press(today, opened, { split: false });
+    expect(unticked).toMatchObject({ at: '10:46', length: '106' });
+    expect(result(today, unticked).say).toBe('Activities total 106 min. Later activities keep their times.');
+    expect(result(today, unticked).change?.fields).toContainEqual(expect.objectContaining({ field: 'SECTION', value: 'end:166' }));
+    const back = press(today, unticked, { split: true });
+    expect(formValues(back)).toEqual(formValues(opened));
+  });
+
+  it('leaves a typed end and a typed length where they are', () => {
+    const typed = press(today, press(today, opened, { at: '09:30' }), { length: '20' });
+    expect(press(today, typed, { split: false })).toMatchObject({ at: '09:30', length: '20' });
+    const typedBack = press(today, press(today, typed, { at: opened.at }), { length: opened.length });
+    expect(formValues(typedBack)).toEqual(formValues(opened));
+  });
+
+  it('keeps the seconds of the end it follows', () => {
+    const rows = retime(plan('before').activities.map((row) => (row.id === ACT.mc1 ? { ...row, durationMinutes: 197 / 60 } : row)), START);
+    const unticked = press(rows, openForm(rows, ACT.fastSongs, 'convert', START), { split: false });
+    expect(result(rows, unticked).section).toEqual({ kind: 'end', minutes: expect.closeTo(walkRows(rows, 0).plannedEndMinutes, 6) });
+    expect(result(rows, unticked).moves).toBe('');
+  });
+
+  it('opens at the followed end where the box opens unticked, and keeps an end the fixture typed', () => {
+    expect(openForm(today, ACT.fastSongs, 'convert', START, { split: false }).at).toBe('10:46');
+    expect(openForm(today, ACT.fastSongs, 'convert', START, { split: false, at: '09:20' }).at).toBe('09:20');
+  });
+
+  it('counts the activities with no time that share the row\'s minutes', () => {
+    expect(shareHint(today, ACT.fastSongs)).toBe('Fast Songs had 15 min. It is shared by the 2 activities with no time.');
+    const one = retime(today.map((row) => (row.id === SECTION_ROW.theJoy ? { ...row, durationMinutes: 7 } : row)), START);
+    expect(shareHint(one, ACT.fastSongs)).toBe('Fast Songs had 15 min. It is shared by the activity with no time.');
+    expect(shareHint(today, ACT.mc1)).toBe('MC1 had 3 min. No activity right under it is missing a time.');
   });
 });
 

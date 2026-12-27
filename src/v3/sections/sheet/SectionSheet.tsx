@@ -18,9 +18,8 @@ import { SaveFailedNote } from '@/v3/draft/ui/editorParts';
 import { getPending } from '@/v3/draft/leave/guard';
 import { newOpId } from '@/v3/offline/draft';
 import { Button, Dialog, SegmentedSwitch, Stepper, TextField } from '@/v3/ui';
-import { formatDuration } from '@/lib/v3/plan/duration';
 import { formatClock } from '@/v3/workspace/model';
-import { evaluate, openForm, rowsUnder, sheetTitle, type SheetForm, type SheetMode, type SheetStart, type TimingKind } from './model';
+import { editForm, evaluate, formValues, openForm, rowsUnder, shareHint, sheetTitle, type SheetForm, type SheetMode, type SheetStart, type TimingKind } from './model';
 
 /** What a Save of the sheet came to. `unanswered`: no answer came, so Rock may hold the change. */
 export type SheetAnswer = { status: 'saved' } | { status: 'failed'; unanswered: boolean; message?: string };
@@ -73,8 +72,8 @@ export function SectionSheet({ rows: liveRows, id, mode, serviceStart, start, of
   const { row, under, breakAt, closed } = result;
   const index = rows.findIndex((one) => one.id === id);
   const following = rows[index + 1 + rowsUnder(rows, index).length];
-  const set = (patch: Partial<SheetForm>) => setForm((was) => ({ ...was, ...patch }));
-  const dirty = !same(form, initial);
+  const set = (patch: Partial<SheetForm>) => setForm((was) => editForm(rows, id, mode, serviceStart, was, patch));
+  const dirty = !same(formValues(form), formValues(initial));
   const saving = phase === 'saving';
 
   /** Sends the change once: a failure that was not answered sends the same change again under the same key. */
@@ -224,7 +223,7 @@ export function SectionSheet({ rows: liveRows, id, mode, serviceStart, start, of
               ) : null}
             </div>
           ) : null}
-          {mode === 'convert' && row.durationMinutes > 0 ? <p className="v3-sec-hint">{hintOf(row, rows, index)}</p> : null}
+          {mode === 'convert' && row.durationMinutes > 0 ? <p className="v3-sec-hint">{shareHint(rows, id)}</p> : null}
         </fieldset>
       </Dialog>
     </>
@@ -232,10 +231,3 @@ export function SectionSheet({ rows: liveRows, id, mode, serviceStart, start, of
 }
 
 const lengthOf = (text: string): number => Math.max(1, Math.round(Number(text.replace(/:.*/, '')) || 1));
-
-/** What the converted row had, and what became of it. */
-function hintOf(row: PlanActivity, rows: readonly PlanActivity[], index: number): string {
-  const text = `${row.titleText} had ${formatDuration(row.durationMinutes)}.`;
-  const next = rows[index + 1];
-  return next && !next.section && next.durationMinutes === 0 ? `${text} It is shared by the activities with no time.` : `${text} No activity right under it is missing a time.`;
-}

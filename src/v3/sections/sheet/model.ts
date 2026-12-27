@@ -36,6 +36,9 @@ export interface SheetForm {
   /** Start the next section at the first row that is not one of the heading's own. */
   split: boolean;
   nextTitle: string;
+  /** The end, or the length, was typed: it then stays where it is when the next section's box is pressed. */
+  typedAt?: boolean;
+  typedLength?: boolean;
 }
 
 /** What a fixture opens the sheet with, over what it would open with. */
@@ -121,13 +124,17 @@ function withStored(row: Row): Row {
 }
 
 /**
- * The end the sheet opens with, in minutes after the start: the row's own planned end. A heading with a set
+ * The end nobody typed, in minutes after the start. To convert, it is the row's own planned end; with songs
+ * under the row and the next section's box unticked, the end of every row then listed. A heading with a set
  * end keeps it; with none, its rows' end.
  */
-function openedEnd(rows: readonly Row[], index: number, mode: SheetMode): number {
+function untypedEnd(rows: readonly Row[], index: number, mode: SheetMode, split: boolean): number {
   const times = walkRows(rows, 0).rows;
   const current = rows[index].section;
-  if (mode === 'convert') return times[index].plannedEndMinutes;
+  if (mode === 'convert') {
+    const under = rowsUnder(rows, index);
+    return times[!split && bareRows(under).length > 0 ? index + under.length : index].plannedEndMinutes;
+  }
   if (current?.kind === 'end') return current.minutes;
   if (current?.kind === 'length') return times[index].plannedStartMinutes + current.minutes;
   return times[index + rowsUnder(rows, index).length].plannedEndMinutes;
@@ -148,20 +155,43 @@ export function openForm(rows: readonly Row[], id: number, mode: SheetMode, serv
   };
   const current = row.section;
   const kind: TimingKind = current ? current.kind : row.durationMinutes > 0 ? 'end' : 'none';
-  const was = openedEnd(rows, index, mode);
-  const length = current?.kind === 'length' ? current.minutes : Math.max(1, Math.round(was - here));
   // The first row after the songs, when other rows follow them with no heading between.
   const breaks = bare.length < under.length;
+  // A row with no time and no songs heads what follows: a next heading there would leave it empty.
+  const split = mode === 'convert' && breaks && (bare.length > 0 || row.durationMinutes > 0);
+  const was = untypedEnd(rows, index, mode, start.split ?? split);
+  const length = current?.kind === 'length' ? current.minutes : Math.max(1, Math.round(was - here));
   const opened: SheetForm = {
     kind,
     at: clockInput(was, serviceStart),
     length: formatMinutes(length),
     minutes,
-    // A row with no time and no songs heads what follows: a next heading there would leave it empty.
-    split: mode === 'convert' && breaks && (bare.length > 0 || row.durationMinutes > 0),
+    split,
     nextTitle: nextSectionTitle(row),
+    typedAt: start.at !== undefined,
+    typedLength: start.length !== undefined,
   };
   return { ...opened, ...start, minutes: { ...minutes, ...start.minutes } };
+}
+
+/** The form after `patch`. An end and a length nobody typed follow the next section's box. */
+export function editForm(rows: readonly Row[], id: number, mode: SheetMode, serviceStart: number, form: SheetForm, patch: Partial<SheetForm>): SheetForm {
+  const next = { ...form, ...patch, typedAt: form.typedAt || patch.at !== undefined, typedLength: form.typedLength || patch.length !== undefined };
+  if (patch.split === undefined) return next;
+  const followed = openForm(rows, id, mode, serviceStart, { split: patch.split });
+  return { ...next, at: next.typedAt ? next.at : followed.at, length: next.typedLength ? next.length : followed.length };
+}
+
+/** What the form says, without who filled it in: what was changed and changed back is no change. */
+export const formValues = ({ typedAt: _at, typedLength: _length, ...values }: SheetForm) => values;
+
+/** What the converted row had, and what becomes of it. */
+export function shareHint(rows: readonly Row[], id: number): string {
+  const index = rows.findIndex((row) => row.id === id);
+  const text = `${rows[index].titleText} had ${formatDuration(rows[index].durationMinutes)}.`;
+  const songs = bareRows(rowsUnder(rows, index)).length;
+  if (songs === 0) return `${text} No activity right under it is missing a time.`;
+  return `${text} It is shared by the ${songs === 1 ? 'activity' : `${songs} activities`} with no time.`;
 }
 
 const formatMinutes = (minutes: number): string => {
@@ -231,9 +261,9 @@ export function evaluate(rows: readonly Row[], id: number, mode: SheetMode, serv
   const minutesOf = (one: Row) => parsed.get(one.id) ?? 0;
   const total = under.reduce((sum, one) => sum + minutesOf(one), 0);
 
-  // A time input holds whole minutes: left as it opened, it is the end the rows had, to the second.
-  const opened = openedEnd(rows, index, mode);
-  const end = form.at === clockInput(opened, serviceStart) ? opened : endAfterStart(form.at, serviceStart, reachOf(rows));
+  // A time input holds whole minutes: at the minute of an end the rows have, it is that end, to the second.
+  const had = [form.split, true].map((split) => untypedEnd(rows, index, mode, split)).find((one) => form.at === clockInput(one, serviceStart));
+  const end = had ?? endAfterStart(form.at, serviceStart, reachOf(rows));
   const length = parseDurationText(form.length);
   const badEnd = form.kind === 'end' && (end === null || end <= from);
   const badLength = form.kind === 'length' && (length === null || length <= 0);

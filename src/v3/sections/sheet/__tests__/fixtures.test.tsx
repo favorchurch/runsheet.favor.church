@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { R6Screen } from '@/v3/live-edit/fixtures/screens';
 import { SHEET_SCENES } from '../fixtures';
 
@@ -68,10 +68,25 @@ it('S255-convert-plain keeps the next heading ticked, at Slow Songs (condition 1
   expect(within(dialog()).getByRole('checkbox', { name: 'Start the next section at Slow Songs' })).toBeChecked();
 });
 
-it('S255-convert-long lists every row to the end', async () => {
+it('S255-convert-long ends after every row listed, and an untyped end follows the box', async () => {
   await show('S255-convert-long');
   expect(dialog()).toHaveTextContent('11 activities, to the end of the runsheet');
-  expect(within(dialog()).getByRole('checkbox')).not.toBeChecked();
+  const box = () => within(dialog()).getByRole('checkbox');
+  const end = () => within(dialog()).getByLabelText('Ends at', { selector: 'input' });
+  const whole = 'Activities total 106 min. Later activities keep their times.';
+  expect(box()).not.toBeChecked();
+  expect(end()).toHaveValue('10:46');
+  expect(said()).toBe(whole);
+  expect(dialog()).toHaveTextContent('Fast Songs had 15 min. It is shared by the 2 activities with no time.');
+  fireEvent.click(box());
+  expect(end()).toHaveValue('09:15');
+  fireEvent.click(box());
+  expect(end()).toHaveValue('10:46');
+  expect(said()).toBe(whole);
+  // The box pressed and pressed back is no change: nothing to ask about.
+  fireEvent.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 30)));
+  expect(screen.queryByRole('button', { name: 'Keep editing' })).toBeNull();
 });
 
 it('S255-timing-bad says what to enter and cannot save', async () => {
