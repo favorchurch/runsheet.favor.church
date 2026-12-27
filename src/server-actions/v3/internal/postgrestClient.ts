@@ -51,7 +51,7 @@ export async function postgrestRequest<T>(
   config: V3StoreConfig,
   options: PostgrestRequestOptions,
 ): Promise<T> {
-  if (options.method !== 'GET') assertCallerMayWrite();
+  if (options.method !== 'GET') assertCallerMayWrite({ method: options.method, path: options.path });
   const searchParams = new URLSearchParams();
   if (options.query) {
     for (const [key, value] of Object.entries(options.query)) {

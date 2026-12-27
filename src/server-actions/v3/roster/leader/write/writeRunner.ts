@@ -57,7 +57,7 @@ async function writeAsLeader<T extends LeaderWriteData>(input: LeaderWrite<T>): 
     const team = findLedTeam(scope, input.groupId);
     if (!team) return { ok: false, kind: 'not-found', error: WRITE_NOT_FOUND };
     // Asked before the action too: its read-back could otherwise report a colleague's same change as this one's.
-    assertCallerMayWrite();
+    assertCallerMayWrite({ method: 'PUT', path: '/Attendances' });
     return await runOnce(who.personId, input.action, input.clientRequestId, input.fingerprint, () =>
       input.run({
         team,

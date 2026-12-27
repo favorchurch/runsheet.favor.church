@@ -10,10 +10,26 @@ export interface CallerSession extends ResolveResult {
   sub?: string;
   /** The connected assistant acting for this person, as it names itself. */
   assistant?: string;
-  /** Opens the write lane. Without it the caller only reads. */
-  writes?: boolean;
-  /** The change this person approved: who may be sent something because of it. */
-  approvedChange?: { recipients: readonly number[] };
+}
+
+/** The request a caller is about to make that changes something. */
+export interface CallerWrite {
+  method: 'DELETE' | 'HEAD' | 'OPTIONS' | 'PATCH' | 'POST' | 'PUT';
+  path: string;
+}
+
+/** A person a change would reach, and how and when. */
+export interface Recipient {
+  id: string;
+  name: string;
+  how: 'email' | 'sms' | 'invite';
+  when: 'now' | 'later' | 'if it fails';
+}
+
+/** The change a person approved: who may be sent something because of it. */
+export interface ApprovedChange {
+  id: string;
+  recipients: Recipient[];
 }
 
 /** A write or a send that this caller may not make. Thrown before the request, so nothing reached anyone. */
@@ -24,36 +40,48 @@ export class CallerRefused extends Error {
   }
 }
 
-const callers = new AsyncLocalStorage<CallerSession>();
+interface Run {
+  session: CallerSession;
+  writes: boolean;
+  change?: ApprovedChange;
+}
+
+const callers = new AsyncLocalStorage<Run>();
 
 /**
  * Runs `work` as this person. Everything it calls reads the same session `getRockSession()` gives a signed-in browser,
- * so one access policy covers both. Writes are refused inside it unless `writes` is set, and a run started inside a
- * read lane stays in the read lane.
+ * so one access policy covers both. Writes are refused inside it unless `opts.writes` is set, and only `opts` can set
+ * that or the approved change. A run started inside another can narrow the lane, never widen it: a read lane stays a
+ * read lane, and the outer approved change stays.
  */
-export const runAsCaller = <T>(session: CallerSession, work: () => Promise<T>): Promise<T> => {
+export const runAsCaller = <T>(
+  session: CallerSession,
+  work: () => Promise<T>,
+  opts: { writes?: boolean; change?: ApprovedChange } = {},
+): Promise<T> => {
   const outer = callers.getStore();
-  return callers.run(outer && !outer.writes ? { ...session, writes: false } : session, work);
+  const writes = opts.writes === true && (!outer || outer.writes);
+  return callers.run({ session, writes, change: outer ? outer.change : opts.change }, work);
 };
 
 /** The person this call runs as, or undefined for an ordinary request, which is known by its cookie. */
-export const callerSession = (): CallerSession | undefined => callers.getStore();
+export const callerSession = (): CallerSession | undefined => callers.getStore()?.session;
 
-/** Goes before every write. The website has no caller and passes. */
-export function assertCallerMayWrite(): void {
-  const caller = callers.getStore();
-  if (caller && !caller.writes) throw new CallerRefused('Rock writes are not available on this path.');
+/** Goes before every write, and is told which one. The website has no caller and passes. */
+export function assertCallerMayWrite(_write: CallerWrite): void {
+  const run = callers.getStore();
+  if (run && !run.writes) throw new CallerRefused('Rock writes are not available on this path.');
 }
 
 /**
  * Goes right before every request that makes Rock send something. A caller passes only when their approved change
  * names exactly these people.
  */
-export function assertCallerMaySend(recipients: readonly number[]): void {
-  const caller = callers.getStore();
-  if (!caller) return;
-  const approved = new Set(caller.approvedChange?.recipients);
-  const asked = new Set(recipients);
+export function assertCallerMaySend(recipients: readonly Pick<Recipient, 'id'>[]): void {
+  const run = callers.getStore();
+  if (!run) return;
+  const approved = new Set(run.change?.recipients.map(({ id }) => String(id)));
+  const asked = new Set(recipients.map(({ id }) => String(id)));
   if (approved.size === 0 || approved.size !== asked.size || ![...asked].every((id) => approved.has(id))) {
     throw new CallerRefused('The approved change does not name exactly who this would message, so nothing was sent.');
   }
@@ -64,5 +92,5 @@ export function assertCallerMaySend(recipients: readonly number[]): void {
  * caller's own assignment needs no approved list.
  */
 export function assertCallerMayConfirm(personId: number): void {
-  if (callers.getStore()?.personId !== personId) assertCallerMaySend([personId]);
+  if (callerSession()?.personId !== personId) assertCallerMaySend([{ id: String(personId) }]);
 }

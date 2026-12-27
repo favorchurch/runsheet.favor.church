@@ -39,7 +39,7 @@ export async function uploadRockBinaryFile(
   file: Blob | File | Buffer,
   filename?: string,
 ): Promise<{ id: number; guid: string }> {
-  assertCallerMayWrite();
+  assertCallerMayWrite({ method: 'POST', path: '/BinaryFiles/Upload' });
   const apiUrl = ROCK_API_URL.replace(/\/+$/, '');
 
   const formData = new FormData();

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { runAsCaller, type CallerSession } from '@/auth0-hooks/server/callerSession';
+import { approval } from '@/auth0-hooks/server/callerSession.testkit';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet, rockPost, rockPut } from '@/server-actions/internal/rockFetch';
 import { clearRosterScheduleMapCache } from '@/server-actions/internal/rockRosterQueries';
@@ -409,13 +410,14 @@ describe('rockSyncRosterRole', () => {
       expect(rockPost).not.toHaveBeenCalled();
     });
 
-    const asCaller = <T>(over: Partial<CallerSession>, work: () => Promise<T>) =>
-      runAsCaller({ personId: 1, personIds: [1], ...over } as CallerSession, work);
+    type Opts = Parameters<typeof runAsCaller>[2];
+    const asCaller = <T>(opts: Opts, work: () => Promise<T>) =>
+      runAsCaller({ personId: 1, personIds: [1] } as CallerSession, work, opts);
 
-    it.each<[string, Partial<CallerSession>, RegExp]>([
-      ['the read lane', { approvedChange: { recipients: [20] } }, /Rock writes are not available/],
+    it.each<[string, Opts, RegExp]>([
+      ['the read lane', { change: approval(20) }, /Rock writes are not available/],
       ['no approved list', { writes: true }, /nothing was sent/],
-      ['another person approved', { writes: true, approvedChange: { recipients: [30] } }, /nothing was sent/],
+      ['another person approved', { writes: true, change: approval(30) }, /nothing was sent/],
     ])('writes nothing for a caller with %s', async (_case, lane, message) => {
       const res = await asCaller(lane, addPerson20);
 
@@ -426,7 +428,7 @@ describe('rockSyncRosterRole', () => {
     });
 
     it('adds the approved person for a caller', async () => {
-      const res = await asCaller({ writes: true, approvedChange: { recipients: [20] } }, addPerson20);
+      const res = await asCaller({ writes: true, change: approval(20) }, addPerson20);
 
       expect(res.success).toBe(true);
       expect(mockRockPut.mock.calls).toEqual([
@@ -436,12 +438,12 @@ describe('rockSyncRosterRole', () => {
 
     it.each([[[20]], [[30]], [[20, 30, 40]]])(
       'checks everyone added as one list before removing anyone (approved %j)',
-      async (recipients) => {
+      async (approved) => {
         groupReads();
         occupantsRead([10]);
         jest.mocked(rockGet).mockResolvedValueOnce([{ Id: 100, LocationId: 475 }] as any);
 
-        const res = await asCaller({ writes: true, approvedChange: { recipients } }, () =>
+        const res = await asCaller({ writes: true, change: approval(...approved) }, () =>
           rockSyncRosterRole({ channelName: FUTURE, roleTitle: 'Roster: Service Director', personIds: [20, 30] }),
         );
 
@@ -450,6 +452,38 @@ describe('rockSyncRosterRole', () => {
         expect(mockRockPut).not.toHaveBeenCalled();
       },
     );
+
+    it('adds several people approved as one list', async () => {
+      groupReads();
+      occupantsRead([10]);
+      jest.mocked(rockGet).mockResolvedValueOnce([{ Id: 100, LocationId: 475 }] as any);
+      occupantsRead([20, 30]);
+      mockRockPut.mockResolvedValue({} as any);
+
+      const res = await asCaller({ writes: true, change: approval(20, 30) }, () =>
+        rockSyncRosterRole({ channelName: FUTURE, roleTitle: 'Roster: Service Director', personIds: [20, 30] }),
+      );
+
+      expect(res.success).toBe(true);
+      expect(mockRockPut.mock.calls.map(([path, body]) => [path, (body as any).personId ?? (body as any).attendanceId])).toEqual([
+        ['/Attendances/ScheduledPersonRemove', 10],
+        ['/Attendances/ScheduledPersonAddConfirmed', 20],
+        ['/Attendances/ScheduledPersonAddConfirmed', 30],
+      ]);
+    });
+
+    it('removes nothing for a caller in the read lane', async () => {
+      groupReads();
+      occupantsRead([10, 20]);
+      jest.mocked(rockGet).mockResolvedValueOnce([{ Id: 100, LocationId: 475 }] as any);
+
+      const res = await asCaller({}, () =>
+        rockSyncRosterRole({ channelName: FUTURE, roleTitle: 'Roster: Service Director', change: { op: 'remove', personId: 20 } }),
+      );
+
+      expect(res).toMatchObject({ success: false, error: 'Rock writes are not available on this path.' });
+      expect(mockRockPut).not.toHaveBeenCalled();
+    });
 
     it('removes for a caller in the write lane with no approved list, since nothing is sent', async () => {
       groupReads();

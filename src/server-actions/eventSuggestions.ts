@@ -133,7 +133,7 @@ export async function suggestEvent(input: EventSuggestionInput): Promise<Suggest
     }
     if (prior.data) return { success: true, existing: true, suggestion: toEventSuggestion(prior.data as EventSuggestionRow) };
 
-    assertCallerMayWrite();
+    assertCallerMayWrite({ method: 'POST', path: 'event_suggestions' });
     const inserted = await table()
       .insert({
         campus: s.campus,
@@ -262,7 +262,7 @@ export async function resolveEventSuggestion(input: ResolveEventSuggestionInput)
     // already exist, and an empty list lets a claim that dies mid-create be
     // retaken once it counts as stalled.
     const retakeStalled = action === 'accept' && isStalledAccept(row, Date.now());
-    assertCallerMayWrite();
+    assertCallerMayWrite({ method: 'PATCH', path: 'event_suggestions' });
     const claimQuery = table()
       .update({
         status: targetStatus,

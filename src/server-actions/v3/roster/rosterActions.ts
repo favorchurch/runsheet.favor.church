@@ -199,7 +199,10 @@ export async function respondToAssignment(input: {
   }
 
   try {
-    assertCallerMayWrite();
+    assertCallerMayWrite({
+      method: 'PUT',
+      path: response === 'accept' ? '/Attendances/ScheduledPersonConfirm' : '/Attendances/ScheduledPersonDecline',
+    });
     // Accepting is the caller's own assignment, proven above. Who Rock tells about a decline is not worked out yet,
     // so no list is given and a caller is always refused.
     if (response !== 'accept') assertCallerMaySend([]);

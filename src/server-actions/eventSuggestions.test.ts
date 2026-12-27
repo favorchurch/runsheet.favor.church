@@ -79,7 +79,7 @@ afterEach(() => {
 
 describe('a connected assistant', () => {
   const asCaller = <T>(writes: boolean, work: () => Promise<T>) =>
-    runAsCaller({ personId: 21, personIds: [21], writes } as CallerSession, work);
+    runAsCaller({ personId: 21, personIds: [21] } as CallerSession, work, { writes });
   const REFUSED = { success: false, error: 'Rock writes are not available on this path.' };
 
   it('suggests nothing in the read lane', async () => {

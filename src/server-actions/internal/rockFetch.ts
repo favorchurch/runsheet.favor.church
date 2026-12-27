@@ -77,7 +77,7 @@ export async function rockFetch(
   ignoreStatuses?: number[],
   skipAuthentication = false,
 ): Promise<any> {
-  if (method !== 'GET') assertCallerMayWrite();
+  if (method !== 'GET') assertCallerMayWrite({ method, path: url });
   if (!skipAuthentication) {
     await assertAuthenticated();
   }

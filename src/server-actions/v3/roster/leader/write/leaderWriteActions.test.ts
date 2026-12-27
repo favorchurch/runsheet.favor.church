@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { revalidatePath } from 'next/cache';
 import { runAsCaller, type CallerSession } from '@/auth0-hooks/server/callerSession';
+import { approval } from '@/auth0-hooks/server/callerSession.testkit';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet, rockPost, rockPut } from '@/server-actions/internal/rockFetch';
 import { assignmentStatus } from '@/lib/v3/roster/rosterModel';
@@ -143,9 +144,10 @@ describe('the leader writes for the website, request by request', () => {
 });
 
 describe('the leader writes for a connected assistant', () => {
-  const asCaller = <T>(over: Partial<CallerSession>, work: () => Promise<T>) =>
-    runAsCaller({ personId: ME, personIds: [ME], ...over } as CallerSession, work);
-  const approving = (...recipients: number[]) => ({ writes: true, approvedChange: { recipients } });
+  type Opts = Parameters<typeof runAsCaller>[2];
+  const asCaller = <T>(opts: Opts, work: () => Promise<T>) =>
+    runAsCaller({ personId: ME, personIds: [ME] } as CallerSession, work, opts);
+  const approving = (...recipients: number[]) => ({ writes: true, change: approval(...recipients) });
   const ids = () => ({ clientRequestId: newRequestId(), groupId: 5001 });
 
   it('writes nothing in the read lane, even where a colleague has already made the change', async () => {
@@ -159,7 +161,7 @@ describe('the leader writes for a connected assistant', () => {
     ];
 
     for (const work of writes) {
-      await expect(asCaller({ approvedChange: { recipients: [BOBBY, BEN] } }, work)).resolves.toEqual({
+      await expect(asCaller({ change: approval(BOBBY, BEN) }, work)).resolves.toEqual({
         ok: false,
         kind: 'write-failed',
         error: 'Rock writes are not available on this path.',
@@ -175,7 +177,7 @@ describe('the leader writes for a connected assistant', () => {
     expect(rock.writes.order()).toEqual([ADD, SEND]);
   });
 
-  it.each<[string, Partial<CallerSession>]>([
+  it.each<[string, Opts]>([
     ['no approved list', { writes: true }],
     ['another person approved', approving(ANA)],
     ['one person more approved', approving(BOBBY, ANA)],
@@ -218,6 +220,7 @@ describe('the leader writes for a connected assistant', () => {
       ['no longer waits for an answer', (row) => Object.assign(row, { RSVP: 1, ScheduledToAttend: true })],
       ['is another person\'s now', (row) => Object.assign(row, { PersonAliasId: ANA * 10 })],
       ['is gone', (row) => Object.assign(row, { Id: -1 })],
+      ['cannot be read', () => { throw new Error('Rock is away'); }],
     ])('sends nothing when the assignment %s just before the request', async (_case, change) => {
       const row = seedBobby(db, 'pending');
       const id = row.Id;

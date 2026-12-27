@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { runAsCaller, type CallerSession } from '@/auth0-hooks/server/callerSession';
+import { approval } from '@/auth0-hooks/server/callerSession.testkit';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { REASON_REQUIRED_MESSAGE, READ_BACK_FAILED, WRITE_FAILED } from '@/v3/roster/responseMessages';
 import { RockHttpError, rockGet, rockPut } from '@/server-actions/internal/rockFetch';
@@ -617,8 +618,8 @@ describe('respondToAssignment for the website, request by request', () => {
 });
 
 describe('respondToAssignment for a connected assistant', () => {
-  const asCaller = <T>(over: Partial<CallerSession>, work: () => Promise<T>) =>
-    runAsCaller({ personId: ME, personIds: [ME], ...over } as CallerSession, work);
+  const asCaller = <T>(opts: Parameters<typeof runAsCaller>[2], work: () => Promise<T>) =>
+    runAsCaller({ personId: ME, personIds: [ME] } as CallerSession, work, opts);
   const accept = (attendanceId: number) => respondToAssignment({ attendanceId, response: 'accept' });
 
   it('accepts the caller\'s own assignment in the write lane, with no approved list', async () => {
@@ -640,10 +641,10 @@ describe('respondToAssignment for a connected assistant', () => {
     expect(mockPut).not.toHaveBeenCalled();
   });
 
-  it.each([undefined, { recipients: [ME] }, { recipients: [] }])(
+  it.each([undefined, approval(ME), approval()])(
     'never declines, since who Rock would tell is not known (approved: %j)',
-    async (approvedChange) => {
-      const result = await asCaller({ writes: true, approvedChange }, () =>
+    async (change) => {
+      const result = await asCaller({ writes: true, change }, () =>
         respondToAssignment({ attendanceId: 501, response: 'decline', reasonValueId: 728 }),
       );
       expect(result).toMatchObject({ success: false, status: 'needs-response' });

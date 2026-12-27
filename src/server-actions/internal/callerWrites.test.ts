@@ -125,7 +125,7 @@ describe('every request that writes', () => {
     const files = sources();
     expect(unchecked(files)).toEqual([]);
     for (const path of Object.keys(CHECKED)) {
-      expect([path, files.find(([file]) => file === path)?.[1].includes('assertCallerMayWrite()')]).toEqual([path, true]);
+      expect([path, files.find(([file]) => file === path)?.[1].includes('assertCallerMayWrite(')]).toEqual([path, true]);
     }
   });
 

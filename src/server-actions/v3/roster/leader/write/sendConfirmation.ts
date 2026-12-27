@@ -37,7 +37,7 @@ export async function sendConfirmation(saved: SavedWrite, personId: number): Pro
       const now = await readAttendance(saved.attendanceId);
       if (now?.status !== 'needs-response' || (await readAliasPerson(now.aliasId)) !== personId) return notSent();
     }
-    assertCallerMaySend([personId]);
+    assertCallerMaySend([{ id: String(personId) }]);
     await sendConfirmationRequest(saved.attendanceId);
     return null;
   } catch (caught) {

@@ -8,18 +8,19 @@ import { LeaderRockRefused, refusalStatus } from '@/server-actions/v3/roster/lea
  * The Group Scheduler writes. A 401 or 403 is thrown as a LeaderRockRefused
  * naming `<METHOD> <path>`, and no other path is tried: the refusal is the answer.
  */
-async function refusing<T>(call: string, send: () => Promise<T>): Promise<T> {
-  assertCallerMayWrite();
+async function refusing<T>(method: 'POST' | 'PUT', path: string, send: (path: string) => Promise<T>): Promise<T> {
+  assertCallerMayWrite({ method, path });
   try {
-    return await send();
+    return await send(path);
   } catch (error) {
     const status = refusalStatus(error);
-    if (status !== null) throw new LeaderRockRefused(call, status);
+    if (status !== null) throw new LeaderRockRefused(`${method} ${path}`, status);
     throw error;
   }
 }
 
-export const SEND_CONFIRMATION_CALL = 'PUT /Attendances/ScheduledPersonSendConfirmationCommunication';
+const SEND_CONFIRMATION_PATH = '/Attendances/ScheduledPersonSendConfirmationCommunication';
+export const SEND_CONFIRMATION_CALL = `PUT ${SEND_CONFIRMATION_PATH}`;
 
 /**
  * Asks the person to serve: Rock's pending scheduling path (RequestedToAttend,
@@ -29,8 +30,8 @@ export const SEND_CONFIRMATION_CALL = 'PUT /Attendances/ScheduledPersonSendConfi
  * Rock reuses that row.
  */
 export function addPending(personId: number, occurrenceId: number): Promise<unknown> {
-  return refusing('PUT /Attendances/ScheduledPersonAddPending', () =>
-    rockPut('/Attendances/ScheduledPersonAddPending', { personId, attendanceOccurrenceId: occurrenceId }),
+  return refusing('PUT', '/Attendances/ScheduledPersonAddPending', (path) =>
+    rockPut(path, { personId, attendanceOccurrenceId: occurrenceId }),
   );
 }
 
@@ -42,27 +43,23 @@ export function addPending(personId: number, occurrenceId: number): Promise<unkn
  * ScheduledPersonSendConfirmationEmail is [Obsolete] in Rock and is not used.
  */
 export function sendConfirmationRequest(attendanceId: number): Promise<unknown> {
-  return refusing(SEND_CONFIRMATION_CALL, () => rockPut('/Attendances/ScheduledPersonSendConfirmationCommunication', { attendanceId }));
+  return refusing('PUT', SEND_CONFIRMATION_PATH, (path) => rockPut(path, { attendanceId }));
 }
 
 /** Marks the person's own pending request accepted, as Rock's Accept does. */
 export function confirmAttendance(attendanceId: number): Promise<unknown> {
-  return refusing('PUT /Attendances/ScheduledPersonConfirm', () =>
-    rockPut('/Attendances/ScheduledPersonConfirm', { attendanceId }),
-  );
+  return refusing('PUT', '/Attendances/ScheduledPersonConfirm', (path) => rockPut(path, { attendanceId }));
 }
 
 /** Unschedules: Rock keeps the row with both flags false, which is no assignment. */
 export function removeAttendance(attendanceId: number): Promise<unknown> {
-  return refusing('PUT /Attendances/ScheduledPersonRemove', () =>
-    rockPut('/Attendances/ScheduledPersonRemove', { attendanceId }),
-  );
+  return refusing('PUT', '/Attendances/ScheduledPersonRemove', (path) => rockPut(path, { attendanceId }));
 }
 
 /** Opens the Group Scheduler slot (team, position, service, date) and returns its occurrence id. */
 export async function openOccurrence(slot: { groupId: number; locationId: number; scheduleId: number; date: string }): Promise<number> {
-  const created: unknown = await refusing('POST /AttendanceOccurrences', () =>
-    rockPost('/AttendanceOccurrences', {
+  const created: unknown = await refusing('POST', '/AttendanceOccurrences', (path) =>
+    rockPost(path, {
       GroupId: slot.groupId,
       LocationId: slot.locationId,
       ScheduleId: slot.scheduleId,

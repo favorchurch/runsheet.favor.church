@@ -223,8 +223,11 @@ export async function rockSyncRosterRole(input: RockSyncRosterRoleInput): Promis
     };
 
     // Both before the first removal, so a refused change writes nothing. Rock messages those added as confirmed.
-    assertCallerMayWrite();
-    if (plan.adds.length > 0) assertCallerMaySend(plan.adds.map((add) => add.personId));
+    assertCallerMayWrite({
+      method: 'PUT',
+      path: plan.removes.length > 0 ? '/Attendances/ScheduledPersonRemove' : '/Attendances/ScheduledPersonAddConfirmed',
+    });
+    if (plan.adds.length > 0) assertCallerMaySend(plan.adds.map((add) => ({ id: String(add.personId) })));
 
     // Read back rather than trusting the plan: Rock is the source of truth, and
     // a partially-applied write must surface as what actually happened.
