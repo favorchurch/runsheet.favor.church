@@ -1,6 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import * as ts from 'typescript';
 
 /** Anything that makes Rock send, or leads to it: the requests themselves and the functions that wrap them. */
 const SENDS =
@@ -31,17 +32,20 @@ const sources = (): [string, string][] =>
     .filter((path) => /\.(ts|tsx|js)$/.test(path) && !TEST_ONLY.test(path) && statSync(join(SRC, path)).isFile())
     .map((path) => [path, readFileSync(join(SRC, path), 'utf8')]);
 
-const withoutComments = (source: string) => source.replace(/\/\*[\s\S]*?\*\/|(?<=^|\s)\/\/.*$/gm, '');
+const printer = ts.createPrinter({ removeComments: true });
+/** Read by the compiler, so that a string that looks like the start of a comment hides nothing after it. */
+const withoutComments = (path: string, source: string) =>
+  printer.printFile(ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true));
 
 const outsideTheList = (files: [string, string][]): string[] =>
-  files.filter(([path, source]) => !(path in KNOWN) && SENDS.test(withoutComments(source))).map(([path]) => path);
+  files.filter(([path, source]) => !(path in KNOWN) && SENDS.test(withoutComments(path, source))).map(([path]) => path);
 
 describe('every path that makes Rock send', () => {
   it('is one of the known files, and each makes its check', () => {
     const files = sources();
     expect(outsideTheList(files)).toEqual([]);
     for (const [path, check] of Object.entries(KNOWN)) {
-      const code = withoutComments(files.find(([file]) => file === path)?.[1] ?? '');
+      const code = withoutComments(path, files.find(([file]) => file === path)?.[1] ?? '');
       expect([path, SENDS.test(code), check ? check.test(code) : true]).toEqual([path, true, true]);
     }
   });
@@ -55,6 +59,11 @@ describe('every path that makes Rock send', () => {
     'await confirmAttendance(1);',
     'await sendConfirmationRequest(1);',
   ])('fails for %s in another file', (source) => {
+    expect(outsideTheList([['server-actions/new.ts', source]])).toEqual(['server-actions/new.ts']);
+  });
+
+  it('fails for one after a string that looks like the start of a comment', () => {
+    const source = "const any = '*/*';\nawait confirmAttendance(1);\n/** doc */";
     expect(outsideTheList([['server-actions/new.ts', source]])).toEqual(['server-actions/new.ts']);
   });
 
