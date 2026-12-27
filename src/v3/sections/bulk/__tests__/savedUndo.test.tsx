@@ -148,10 +148,10 @@ async function step(name: 'Undo' | 'Redo') {
   await settle();
 }
 
-/** The Save wrote nothing and asks which value stays. */
-function asks() {
+/** The Save wrote nothing and asks which value stays, naming what the other person did. */
+function asks(theirs = 'Ben Other saved') {
   expect(message()).toContain('to review');
-  expect(screen.getByRole('dialog')).toHaveTextContent('Ben Other saved');
+  expect(screen.getByRole('dialog')).toHaveTextContent(theirs);
 }
 
 describe('one Undo after the Table saved a section change', () => {
@@ -315,6 +315,69 @@ describe('one Undo after the Table saved a section change', () => {
     expect(snapshot()).toEqual(theirs);
     expect(added()).toHaveLength(1);
     expect(rock.value(WORSHIP, 'SECTION')).toBe('length:30');
+  });
+
+  /** Another person renames the heading the conversion added. Its id. */
+  async function benRenames() {
+    const headingId = added()[0].Id;
+    await benSaves(headingId, 'ACTIVITYTITLE', 'Ben was here');
+    return headingId;
+  }
+
+  it.each([
+    ['the Table, after a later read shows it', 'Table', true],
+    ['the Table, before it is read', 'Table', false],
+    ['Cards, after a later read shows it', 'Cards', true],
+  ])('6: keeps the added heading and the row when someone else renamed the heading (%s)', async (_case, screenName, read) => {
+    const view = await saveConversion();
+    // The app reads the plan again after a Save: that read is how the added heading looks as made.
+    await view.reload();
+    const headingId = await benRenames();
+    const theirs = snapshot();
+    if (read) await view.reload();
+    if (screenName === 'Cards') {
+      fireEvent.click(screen.getByRole('button', { name: 'Cards' }));
+      await settle();
+    }
+
+    await step('Undo');
+    if (read) {
+      expect(toast()).toContain('Skipped "Worship": it was changed since.');
+    } else {
+      await save();
+      asks('Ben Other changed Title');
+    }
+    expect(snapshot()).toEqual(theirs);
+    expect(rock.items.get(headingId)?.Title).toBe('Ben was here');
+  });
+
+  it('6: still takes the heading out after a later read that changed nothing', async () => {
+    const view = await openTable();
+    const before = snapshot();
+    await convert('Worship');
+    await save();
+    await waitFor(() => expect(message()).toBe('Saved'));
+    await view.reload();
+
+    await step('Undo');
+    await save();
+    await waitFor(() => expect(message()).toBe('Saved'));
+    expect(snapshot()).toEqual(before);
+  });
+
+  it('6: takes the row back when someone else has already deleted the added heading', async () => {
+    const view = await openTable();
+    const before = snapshot();
+    await convert('Worship');
+    await save();
+    await waitFor(() => expect(message()).toBe('Saved'));
+    await rock.delete(`/ContentChannelItems/${added()[0].Id}`);
+    await view.reload();
+
+    await step('Undo');
+    await save();
+    await waitFor(() => expect(message()).toBe('Saved'));
+    expect(snapshot()).toEqual(before);
   });
 
   it('7: takes the Undo back the same way once it is saved too', async () => {

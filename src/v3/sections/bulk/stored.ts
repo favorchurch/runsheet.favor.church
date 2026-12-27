@@ -49,7 +49,8 @@ export function storedSections(before: RunsheetDraft, result: StoredResult, held
     const one = step(mine);
     const made = result.newIds[`g${-group.id}`];
     if (group.insert && made !== undefined) {
-      const beforeItemId = now[now.findIndex((row) => row.id === made) + 1]?.id ?? null;
+      // A row this Save made under it is not there yet when Redo makes the heading again.
+      const beforeItemId = now.slice(now.findIndex((row) => row.id === made) + 1).find((row) => stored.has(row.id))?.id ?? null;
       one.forward.insert = { beforeItemId, title: group.insert.title, section: group.insert.section };
       one.back.remove = { itemId: made };
       one.headingId = made;

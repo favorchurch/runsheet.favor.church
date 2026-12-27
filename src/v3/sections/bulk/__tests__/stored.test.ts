@@ -19,6 +19,19 @@ const cell = (itemId: number, field: string, before: string, after: string): Sto
 const answer = (changes: StoredResult['changes']) => ({ status: 'saved', items: [], conflicts: [], newIds: {}, changes }) as unknown as Extract<SaveDraftResult, { items: unknown }>;
 const steps = (changes: StoredResult['changes']) => storedSections(createDraft(plan), answer(changes), rows, rows);
 
+describe('a heading the change added', () => {
+  it('is made again above the next row that was stored before, not above a row the same Save made', () => {
+    const before = createDraft(plan);
+    before.edits.groups = [{ id: -1, fields: [{ itemId: SECTION_ROW.fastSongs, field: 'SECTION', base: '', value: 'none' }], insert: { title: 'After', section: { kind: 'none' } } }];
+    const result = { ...answer([cell(SECTION_ROW.fastSongs, 'SECTION', '', 'none')]), newIds: { g1: 9000 } };
+    const next = rows[rows.findIndex((row) => row.id === SECTION_ROW.fastSongs) + 1];
+    const made = (id: number) => ({ ...next, id });
+    const at = rows.indexOf(next);
+    const now = [...rows.slice(0, at), made(9000), made(9001), ...rows.slice(at)];
+    expect(storedSections(before, result, rows, now)[0].forward.insert?.beforeItemId).toBe(next.id);
+  });
+});
+
 describe('a section value stored outside a group', () => {
   it('is one step with the minutes of its row, and leaves other minutes to their own', () => {
     const id = SECTION_ROW.fastSongs;

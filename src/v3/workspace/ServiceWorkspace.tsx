@@ -664,10 +664,18 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const draftRows = draft.rows;
   // Runsheet 255: Convert to section and Section timing store at once, outside the draft, each with its Undo.
   // The callbacks run after this render, so they use what is declared further down.
+  const applySection = actions?.applySectionChange;
   const sections = useSectionChanges({
     plan,
     rows,
-    actions,
+    // The server takes out any heading with no content: one renamed or retimed since it was added stays.
+    actions: applySection && {
+      ...actions,
+      applySectionChange: async (input) =>
+        input.remove && !untouched(input.remove.itemId)
+          ? { status: 'conflict', itemId: input.remove.itemId, field: SECTION_FIELD_KEY, theirs: '', by: null }
+          : applySection(input),
+    },
     offline,
     shift: props.globalTime?.shiftMinutes ?? 0,
     history,
@@ -1336,9 +1344,9 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     history.keepLent();
     history.seal();
     // Runsheet 255: each section change is one step, sent back and again through applySectionChange as Cards' own.
-    const headings = storedSections(before, result, held, merged);
-    const inSection = new Set(headings.flatMap((one) => one.forward.fields.map((cell) => fieldKey(cell.itemId, cell.field))));
-    const headingIds = new Set(headings.flatMap((one) => one.headingId ?? []));
+    const changed = storedSections(before, result, held, merged);
+    const inSection = new Set(changed.flatMap((one) => one.forward.fields.map((cell) => fieldKey(cell.itemId, cell.field))));
+    const headingIds = new Set(changed.flatMap((one) => one.headingId ?? []));
     // Undo takes the newest step first, and each needs the rows as the steps recorded after it leave them: typed
     // values are recorded first, then the section changes, the rows taken out, the moves, and the rows made last.
     for (const change of result.changes) {
@@ -1348,7 +1356,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       recordCellChange(history, row, change.field, change.after, { snapshot, columns: plan.columns, songs });
       history.seal();
     }
-    for (const one of headings) sections.record(one.id, one.forward, one.back, one.headingId);
+    for (const one of changed) sections.record(one.id, one.forward, one.back, one.headingId);
     const gone = result.changes.flatMap((change) => {
       if (change.kind !== 'deleted' || headingIds.has(change.itemId)) return [];
       const at = held.findIndex((row) => row.id === change.itemId);
@@ -1367,11 +1375,12 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       }
     }
     for (const change of result.changes) {
-      if (change.kind !== 'made' || headingIds.has(change.itemId)) continue;
+      if (change.kind !== 'made') continue;
       const row = merged.find((one) => one.id === change.itemId);
       if (!row) continue;
       noteAdded(change.itemId, row);
-      commands?.added(change.itemId);
+      // A heading a section change added is taken out by that change's step.
+      if (!headingIds.has(change.itemId)) commands?.added(change.itemId);
     }
     actions?.refresh?.();
   };
@@ -1400,8 +1409,10 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       if (!row) return 'gone';
       if (!fieldValuesEqual(field === SECTION_FIELD_KEY ? 'section' : 'duration', storedValue(row, field, detailColumnKey(plan.columns)), baseValue)) return 'changed';
     }
-    if (remove && !rowNow(remove.itemId)) return 'gone';
-    return draft.section({ fields, insert, remove }) || 'changed';
+    // As the server does, a heading someone has already deleted counts as taken out. A renamed or retimed one stays.
+    const taken = remove && rowNow(remove.itemId) ? remove : undefined;
+    if (taken && !untouched(taken.itemId)) return 'changed';
+    return draft.section({ fields, insert, remove: taken }) || 'changed';
   };
   const draftOps: Pick<BulkRowOperations, 'insertRow' | 'moveRow' | 'deleteRow' | 'restoreRow' | 'hasRow' | 'neighbour' | 'untouched'> = {
     insertRow: async ({ afterItemId }) => tableDraft?.add(afterItemId) ?? null,
