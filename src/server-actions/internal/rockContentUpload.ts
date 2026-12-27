@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { assertCallerMayWrite } from '@/auth0-hooks/server/callerSession';
 import { ROCK_API_KEY, ROCK_API_URL } from '@/constants/server';
 
 /**
@@ -38,6 +39,7 @@ export async function uploadRockBinaryFile(
   file: Blob | File | Buffer,
   filename?: string,
 ): Promise<{ id: number; guid: string }> {
+  assertCallerMayWrite();
   const apiUrl = ROCK_API_URL.replace(/\/+$/, '');
 
   const formData = new FormData();

@@ -68,7 +68,7 @@ export async function runAssign(ctx: WriteContext, req: AssignRequest): Promise<
   if (after?.status === 'needs-response') {
     const saved = { action: 'assign', attendanceId: after.attendanceId, personId: req.personId, status: 'needs-response' } as const;
     // Adding the person sends nothing: Rock's send call is what asks them to confirm.
-    return (await sendConfirmation(saved)) ?? { ok: true, replayed: false, data: { ...saved, confirmation: 'sent' } };
+    return (await sendConfirmation(saved, req.personId)) ?? { ok: true, replayed: false, data: { ...saved, confirmation: 'sent' } };
   }
   return writeFailed ? { ok: false, kind: 'write-failed', error: WRITE_FAILED } : { ok: false, kind: 'unconfirmed', error: WRITE_UNCONFIRMED };
 }

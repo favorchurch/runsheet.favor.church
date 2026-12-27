@@ -1,5 +1,6 @@
 'use server';
 
+import { assertCallerMaySend, assertCallerMayWrite, CallerRefused } from '@/auth0-hooks/server/callerSession';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { SIGNED_OUT_SAVE_MESSAGE, SIGNED_OUT_STATUS, sessionOrSignedOut } from '@/lib/signedOut';
 import { assertRunsheetEditAccess } from '@/server-actions/runsheetAuthorization';
@@ -221,6 +222,10 @@ export async function rockSyncRosterRole(input: RockSyncRosterRoleInput): Promis
       return null;
     };
 
+    // Both before the first removal, so a refused change writes nothing. Rock messages those added as confirmed.
+    assertCallerMayWrite();
+    if (plan.adds.length > 0) assertCallerMaySend(plan.adds.map((add) => add.personId));
+
     // Read back rather than trusting the plan: Rock is the source of truth, and
     // a partially-applied write must surface as what actually happened.
     if (!change) {
@@ -240,6 +245,7 @@ export async function rockSyncRosterRole(input: RockSyncRosterRoleInput): Promis
       return now ? changeOutcome(change, occupants, now, { failed: true, unsettled: opening || !answered }) : { ...fail(ROLE_UNCONFIRMED), unconfirmed: true };
     }
   } catch (err) {
+    if (err instanceof CallerRefused) return fail(err.message);
     console.error('Error writing Rock roster assignment:', err);
     return fail(REJECTED);
   }

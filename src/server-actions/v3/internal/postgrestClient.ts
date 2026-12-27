@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { assertCallerMayWrite } from '@/auth0-hooks/server/callerSession';
 import { serverLog } from '@/lib/serverLog';
 import { parseV3StoreConfig } from '@/lib/v3/store/config';
 import type { V3StoreConfig } from '@/lib/v3/store/types';
@@ -50,6 +51,7 @@ export async function postgrestRequest<T>(
   config: V3StoreConfig,
   options: PostgrestRequestOptions,
 ): Promise<T> {
+  if (options.method !== 'GET') assertCallerMayWrite();
   const searchParams = new URLSearchParams();
   if (options.query) {
     for (const [key, value] of Object.entries(options.query)) {

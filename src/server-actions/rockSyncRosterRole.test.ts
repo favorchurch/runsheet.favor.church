@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { runAsCaller, type CallerSession } from '@/auth0-hooks/server/callerSession';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet, rockPost, rockPut } from '@/server-actions/internal/rockFetch';
 import { clearRosterScheduleMapCache } from '@/server-actions/internal/rockRosterQueries';
@@ -365,6 +366,104 @@ describe('rockSyncRosterRole', () => {
       expect(mockRockPut.mock.calls).toEqual([
         ['/Attendances/ScheduledPersonAddConfirmed', { personId: 20, attendanceOccurrenceId: 100 }],
       ]);
+    });
+
+    const addPerson20 = () => {
+      groupReads();
+      occupantsRead([10, 30]);
+      jest.mocked(rockGet).mockResolvedValueOnce([{ Id: 100, LocationId: 475 }] as any);
+      teamRead([10, 20, 30]);
+      occupantsRead([10, 20, 30]);
+      mockRockPut.mockResolvedValue({} as any);
+      return rockSyncRosterRole({ channelName: FUTURE, roleTitle: 'Roster: Service Director', change: { op: 'add', personId: 20 } });
+    };
+
+    it('adds one person for the website with exactly these requests', async () => {
+      await addPerson20();
+
+      const requests = [
+        ...mockRockGet.mock.calls.map((call, i) => ({ at: mockRockGet.mock.invocationCallOrder[i], line: `GET ${call[0]}` })),
+        ...mockRockPut.mock.calls.map((call, i) => ({ at: mockRockPut.mock.invocationCallOrder[i], line: `PUT ${call[0]}` })),
+      ]
+        .sort((a, b) => a.at - b.at)
+        .map((request) => request.line);
+      expect(requests).toEqual([
+        'GET /GroupLocations',
+        'GET /GroupLocations',
+        'GET /GroupLocations',
+        'GET /GroupLocations',
+        'GET /GroupLocations',
+        'GET /AttendanceOccurrences',
+        'GET /Attendances',
+        'GET /PersonAlias',
+        'GET /People',
+        'GET /AttendanceOccurrences',
+        'GET /GroupMembers',
+        'GET /People',
+        'PUT /Attendances/ScheduledPersonAddConfirmed',
+        'GET /AttendanceOccurrences',
+        'GET /Attendances',
+        'GET /PersonAlias',
+        'GET /People',
+      ]);
+      expect(rockPost).not.toHaveBeenCalled();
+    });
+
+    const asCaller = <T>(over: Partial<CallerSession>, work: () => Promise<T>) =>
+      runAsCaller({ personId: 1, personIds: [1], ...over } as CallerSession, work);
+
+    it.each<[string, Partial<CallerSession>, RegExp]>([
+      ['the read lane', { approvedChange: { recipients: [20] } }, /Rock writes are not available/],
+      ['no approved list', { writes: true }, /nothing was sent/],
+      ['another person approved', { writes: true, approvedChange: { recipients: [30] } }, /nothing was sent/],
+    ])('writes nothing for a caller with %s', async (_case, lane, message) => {
+      const res = await asCaller(lane, addPerson20);
+
+      expect(res.success).toBe(false);
+      expect(res.error).toMatch(message);
+      expect(mockRockPut).not.toHaveBeenCalled();
+      expect(rockPost).not.toHaveBeenCalled();
+    });
+
+    it('adds the approved person for a caller', async () => {
+      const res = await asCaller({ writes: true, approvedChange: { recipients: [20] } }, addPerson20);
+
+      expect(res.success).toBe(true);
+      expect(mockRockPut.mock.calls).toEqual([
+        ['/Attendances/ScheduledPersonAddConfirmed', { personId: 20, attendanceOccurrenceId: 100 }],
+      ]);
+    });
+
+    it.each([[[20]], [[30]], [[20, 30, 40]]])(
+      'checks everyone added as one list before removing anyone (approved %j)',
+      async (recipients) => {
+        groupReads();
+        occupantsRead([10]);
+        jest.mocked(rockGet).mockResolvedValueOnce([{ Id: 100, LocationId: 475 }] as any);
+
+        const res = await asCaller({ writes: true, approvedChange: { recipients } }, () =>
+          rockSyncRosterRole({ channelName: FUTURE, roleTitle: 'Roster: Service Director', personIds: [20, 30] }),
+        );
+
+        expect(res.success).toBe(false);
+        expect(res.error).toMatch(/nothing was sent/);
+        expect(mockRockPut).not.toHaveBeenCalled();
+      },
+    );
+
+    it('removes for a caller in the write lane with no approved list, since nothing is sent', async () => {
+      groupReads();
+      occupantsRead([10, 20]);
+      jest.mocked(rockGet).mockResolvedValueOnce([{ Id: 100, LocationId: 475 }] as any);
+      occupantsRead([10]);
+      mockRockPut.mockResolvedValue({} as any);
+
+      const res = await asCaller({ writes: true }, () =>
+        rockSyncRosterRole({ channelName: FUTURE, roleTitle: 'Roster: Service Director', change: { op: 'remove', personId: 20 } }),
+      );
+
+      expect(res.success).toBe(true);
+      expect(mockRockPut.mock.calls).toEqual([['/Attendances/ScheduledPersonRemove', { attendanceId: 20 }]]);
     });
 
     it('removes only that person', async () => {

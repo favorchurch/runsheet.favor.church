@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
+import { assertCallerMaySend, assertCallerMayWrite, CallerRefused } from '@/auth0-hooks/server/callerSession';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { RUNSHEET_CAMPUS_CODES } from '@/lib/runsheetCampus';
 import { timed } from '@/lib/perfTiming';
@@ -195,6 +196,16 @@ export async function respondToAssignment(input: {
   } catch (error) {
     console.error('[v3-roster] respond pre-check failed', error instanceof Error ? error.message : error);
     return { success: false, status: null, declineReasonId: null, error: READ_FAILED, failureKind: 'temporary' };
+  }
+
+  try {
+    assertCallerMayWrite();
+    // Accepting is the caller's own assignment, proven above. Who Rock tells about a decline is not worked out yet,
+    // so no list is given and a caller is always refused.
+    if (response !== 'accept') assertCallerMaySend([]);
+  } catch (error) {
+    if (!(error instanceof CallerRefused)) throw error;
+    return { success: false, ...before, error: error.message, failureKind: 'refused' };
   }
 
   let writeFailed = false;

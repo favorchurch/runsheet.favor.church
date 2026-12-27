@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { createClient } from '@supabase/supabase-js';
+import { runAsCaller, type CallerSession } from '@/auth0-hooks/server/callerSession';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockDelete, rockGet, rockPatch, rockPost, rockPut } from '@/server-actions/internal/rockFetch';
 import { rockCreateEventRunsheets } from '@/server-actions/rockCreateEventRunsheets';
@@ -74,6 +75,39 @@ afterEach(() => {
   delete process.env.SUPABASE_SERVICE_ROLE_KEY;
   delete process.env.SUPABASE_PREFIX;
   jest.restoreAllMocks();
+});
+
+describe('a connected assistant', () => {
+  const asCaller = <T>(writes: boolean, work: () => Promise<T>) =>
+    runAsCaller({ personId: 21, personIds: [21], writes } as CallerSession, work);
+  const REFUSED = { success: false, error: 'Rock writes are not available on this path.' };
+
+  it('suggests nothing in the read lane', async () => {
+    mockSession.mockResolvedValue(mnlViewer);
+
+    await expect(asCaller(false, () => suggestEvent(leadersNight))).resolves.toEqual(REFUSED);
+    expect(rows()).toHaveLength(0);
+  });
+
+  it.each(['accept', 'dismiss'] as const)('cannot %s in the read lane', async (action) => {
+    const pending = await seedPending();
+    mockSession.mockResolvedValue(mnlEditor);
+    const before = JSON.stringify(rows());
+
+    await expect(asCaller(false, () => resolveEventSuggestion({ id: pending.id, action }))).resolves.toEqual(REFUSED);
+    expect(JSON.stringify(rows())).toBe(before);
+    expect(mockCreate).not.toHaveBeenCalled();
+  });
+
+  it('suggests and dismisses in the write lane', async () => {
+    mockSession.mockResolvedValue(mnlEditor);
+
+    const made = await asCaller(true, () => suggestEvent(leadersNight));
+    await expect(asCaller(true, () => resolveEventSuggestion({ id: made.suggestion!.id, action: 'dismiss' }))).resolves.toMatchObject({
+      success: true,
+      suggestion: { status: 'dismissed' },
+    });
+  });
 });
 
 describe('suggestEvent', () => {

@@ -12,6 +12,7 @@ import {
 } from '@/server-actions/internal/rockResolveAccess';
 import { clearSessionCache, getSessionCache, setSessionCache, type CachedSession } from '@/server-actions/sessionCache';
 import { callerSession } from './callerSession';
+import { ROCK_PERSON_FOUND_CLAIM, ROCK_PERSON_IDS_CLAIM, ROCK_PERSON_ID_CLAIM } from './claims';
 import { getServerSession } from './getServerSession';
 
 export type { ResolveResult, CachedSession };
@@ -28,11 +29,9 @@ interface RockSession extends ResolveResult {
    * `access` for anything access-related.
    */
   personIds: number[];
+  /** The connected assistant acting for this person, as it names itself. Absent for the website. */
+  assistant?: string;
 }
-
-const ROCK_PERSON_ID_CLAIM = 'https://auth.favor.church/rock_person_id';
-const ROCK_PERSON_FOUND_CLAIM = 'https://auth.favor.church/rock_person_found';
-const ROCK_PERSON_IDS_CLAIM = 'https://auth.favor.church/rock_person_ids';
 
 function parseRockPersonIds(rawPersonIds: unknown, personId: number): number[] {
   if (

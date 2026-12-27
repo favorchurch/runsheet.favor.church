@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { assertCallerMayWrite } from '@/auth0-hooks/server/callerSession';
 import { rockPost, rockPut } from '@/server-actions/internal/rockFetch';
 import { LeaderRockRefused, refusalStatus } from '@/server-actions/v3/roster/leader/read/leaderRockReads';
 
@@ -8,6 +9,7 @@ import { LeaderRockRefused, refusalStatus } from '@/server-actions/v3/roster/lea
  * naming `<METHOD> <path>`, and no other path is tried: the refusal is the answer.
  */
 async function refusing<T>(call: string, send: () => Promise<T>): Promise<T> {
+  assertCallerMayWrite();
   try {
     return await send();
   } catch (error) {
