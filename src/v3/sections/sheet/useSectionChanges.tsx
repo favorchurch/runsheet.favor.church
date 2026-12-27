@@ -6,7 +6,6 @@
  * answered with, as it was given.
  */
 import { useRef, useState, type MutableRefObject, type ReactNode } from 'react';
-import { SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
 import type { PlanActivity, ServicePlan } from '@/lib/v3/plan/types';
 import type { ApplySectionChangeResult, SectionChange } from '@/lib/v3/sections/change/types';
 import type { HistoryStep, StepResult, TableHistory } from '@/v3/bulk/history/tableHistory';
@@ -144,12 +143,6 @@ export function useSectionChanges(options: SectionChangesOptions) {
     });
   };
 
-  /** A SECTION value a draft's Save stored (Convert to activity): its step, the same way round. */
-  const savedByEditor = (id: number, before: string, after: string) => {
-    const change = (baseValue: string, value: string): SectionChange => ({ fields: [{ itemId: id, field: SECTION_FIELD_KEY, baseValue, value }] });
-    record(id, change(before, after), change(after, before));
-  };
-
   /** Sends what the sheet's Save holds, and on success closes it and offers Undo. */
   const save = async ({ id, mode }: SectionSheetAsk, change: SectionChange, key: string): Promise<SheetAnswer> => {
     const name = latest.current.titleOf(id);
@@ -172,7 +165,7 @@ export function useSectionChanges(options: SectionChangesOptions) {
     convert: (id: number) => setAsk({ id, mode: 'convert' }),
     timing: (id: number) => setAsk({ id, mode: 'timing' }),
     close: () => setAsk(null),
-    savedByEditor,
+    record,
     /**
      * The sheet over the stored rows. `draft` is the open editor's: for a heading it has not saved yet the sheet
      * reads the draft's rows, and Done puts that heading's set time into it.

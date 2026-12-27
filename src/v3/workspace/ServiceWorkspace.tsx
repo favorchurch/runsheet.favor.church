@@ -45,7 +45,7 @@ import { removalMoves, rowsUnder } from '@/v3/sections/sheet/model';
 import { useSectionChanges, type SectionSheetAsk } from '@/v3/sections/sheet/useSectionChanges';
 import { foldedHeadingIndex, headingTimes } from '@/v3/sections/timeline/heading';
 import { cellValue, cellWriter, fieldName, readsAsOneOf, recordCellChange, sameFor, type CellSync, type RefusedStep } from '@/v3/sync/fieldCells';
-import type { FieldSyncSnapshot } from '@/v3/sync/fieldSync';
+import { fieldKey, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
 import { detailColumnKey, storedValue } from '@/v3/sync/overlay';
 import { newOpId } from '@/v3/offline/draft';
 import { takeAnswer, type RunsheetDraft } from '@/v3/draft/model';
@@ -53,6 +53,7 @@ import { ROW_MARK_CLASS, RowTag } from '@/v3/draft/ui/marks';
 import { EditorDraftContext } from '@/v3/editor/draftContext';
 import { titleToStored } from '@/v3/sync/values';
 import { useCardsDraft, type DraftHost, type ReorderHandle, type StoredResult } from './cardsDraft/useCardsDraft';
+import { storedSections } from '@/v3/sections/bulk/stored';
 import { useViewportFlags } from '@/v3/live-edit/useViewport';
 import { ReadingRow, WorkspaceBar, type ReorderBarProps, type WorkspaceBarState } from '@/v3/live-edit/WorkspaceBar';
 import { HINT_TIPS, MotionProvider, useMotion, type MotionPreference } from '@/v3/motion';
@@ -1334,22 +1335,22 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     apply(() => merged);
     history.keepLent();
     history.seal();
+    // Runsheet 255: each section change is one step, sent back and again through applySectionChange as Cards' own.
+    const headings = storedSections(before, result, held, merged);
+    const inSection = new Set(headings.flatMap((one) => one.forward.fields.map((cell) => fieldKey(cell.itemId, cell.field))));
+    const headingIds = new Set(headings.flatMap((one) => one.headingId ?? []));
     // Undo takes the newest step first, and each needs the rows as the steps recorded after it leave them: typed
-    // values are recorded first, then the rows taken out, then the moves, and the rows made last.
+    // values are recorded first, then the section changes, the rows taken out, the moves, and the rows made last.
     for (const change of result.changes) {
-      if (change.kind !== 'field' || !fieldSync) continue;
+      if (change.kind !== 'field' || !fieldSync || inSection.has(fieldKey(change.itemId, change.field))) continue;
       const row = held.find((one) => one.id === change.itemId);
       if (!row) continue;
-      // A SECTION value goes back through applySectionChange, which takes one this app does not know.
-      if (change.field === SECTION_FIELD_KEY) {
-        sections.savedByEditor(change.itemId, change.before, change.after);
-        continue;
-      }
       recordCellChange(history, row, change.field, change.after, { snapshot, columns: plan.columns, songs });
       history.seal();
     }
+    for (const one of headings) sections.record(one.id, one.forward, one.back, one.headingId);
     const gone = result.changes.flatMap((change) => {
-      if (change.kind !== 'deleted') return [];
+      if (change.kind !== 'deleted' || headingIds.has(change.itemId)) return [];
       const at = held.findIndex((row) => row.id === change.itemId);
       return at < 0 ? [] : [{ ...change, at }];
     });
@@ -1366,7 +1367,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       }
     }
     for (const change of result.changes) {
-      if (change.kind !== 'made') continue;
+      if (change.kind !== 'made' || headingIds.has(change.itemId)) continue;
       const row = merged.find((one) => one.id === change.itemId);
       if (!row) continue;
       noteAdded(change.itemId, row);
