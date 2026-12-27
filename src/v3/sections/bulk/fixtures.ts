@@ -12,4 +12,5 @@ export const sectionTableFixtures: Record<string, ComponentType> = {
   'S255-bulk-over': screen('over'),
   'S255-bulk-viewer': screen('viewer'),
   'S255-bulk-menu': screen('menu'),
+  'S255-bulk-undo': screen('undo'),
 };
