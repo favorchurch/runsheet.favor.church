@@ -130,7 +130,8 @@ it('stores six Table changes as one version, and offers them to the other servic
 
 it('stores a new activity from Cards as one version; Apply lists no added row, so it offers nothing', async () => {
   await open();
-  fireEvent.click(screen.getByRole('button', { name: 'Add activity' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add row' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Activity' }));
   type('Title', 'Prayer');
   expect(field('Title')).toHaveValue('Prayer');
   await settle();
