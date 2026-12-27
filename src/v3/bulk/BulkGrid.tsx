@@ -920,7 +920,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     // Enter opens Section timing from a heading's Duration; on every other cell it moves down.
-    if (event.key === 'Enter' && !event.shiftKey && sectionsOn && isSetTime(at)) {
+    if (event.key === 'Enter' && !event.shiftKey && sectionsOn && isSetTime(at) && !isDeleted(rows[at.row])) {
       event.preventDefault();
       openTiming(at);
       return;

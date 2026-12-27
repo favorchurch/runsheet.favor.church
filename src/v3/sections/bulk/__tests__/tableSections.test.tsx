@@ -4,15 +4,17 @@
 /* Runsheet 255: section headings in the Table, over the real workspace and grid. Made-up rows. */
 import '@testing-library/jest-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { SaveDraftInput } from '@/lib/v3/plan/draft/types';
+import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import type { ServicePlan } from '@/lib/v3/plan/types';
-import { barText, draftSend, Harness, notStored, pressSave, saveBar, type HarnessProps } from '@/v3/bulk/__fixtures__/harness';
+import { barText, draftSend, Harness, notStored, pressSave, saveBar, storedChanges, type HarnessProps } from '@/v3/bulk/__fixtures__/harness';
 import { openDraftDevice } from '@/v3/draft/device/store';
 import { createFakeIndexedDb } from '@/v3/offline/__fixtures__/fakeIndexedDb';
 import { fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
 import type { WorkspaceActions } from '@/v3/workspace/types';
 import { sectionPlan, type SectionScene } from '../../fixtures/rows';
-import { SET_TIME_HINT, UNSAVED_HEADING_HINT } from '../headings';
+
+const SET_TIME_HINT = 'A section takes no minutes. Set its time in Section timing.';
+const UNSAVED_HEADING_HINT = 'A new section takes people and notes after Save.';
 
 jest.mock('@/v3/editor/styles', () => ({}));
 jest.mock('@/v3/draft/ui/styles', () => ({}));
@@ -53,7 +55,7 @@ function open(scene: SectionScene = 'sections', props: Partial<HarnessProps> = {
   const send = draftSend();
   const { actions, calls } = watched(plan);
   const view = render(<Harness plan={plan} send={send} actions={actions} {...props} />);
-  return { plan, send, calls, view };
+  return { plan, send, calls, view, actions };
 }
 
 const grid = () => screen.getByRole('table', { name: 'Table grid' });
@@ -131,12 +133,22 @@ describe('a section heading in the Table', () => {
     expect(screen.queryByRole('group', { name: /row actions/ })).toBeNull();
   });
 
-  it('is not counted as an activity, and the planned end is the plan', () => {
-    const { plan } = open();
+  it.each([
+    ['an editor', true],
+    ['a viewer', false],
+  ])('is not counted as an activity, and the planned end is the plan, for %s', (_who, canEdit) => {
+    // The last section is set to run past its last row: its set end is the runsheet's.
+    const base = planOf('sections', canEdit);
+    const last = [...base.activities].reverse().find((one) => one.section)!;
+    const plan = { ...base, activities: base.activities.map((one) => (one.id === last.id ? { ...one, section: { kind: 'end' as const, minutes: 600 } } : one)) };
+    open('sections', { plan });
     const activities = plan.activities.filter((one) => !one.section).length;
-    expect(count()).toContain(activities + ' activities');
     expect(plan.activities.length).toBeGreaterThan(activities);
+    // 8:00 AM and 600 minutes.
+    expect(count()).toBe(activities + ' activities · Planned end 6:00 PM');
     expect(screen.getByRole('region', { name: new RegExp('^Table view. ' + activities + ' activities') })).toBeInTheDocument();
+    expect(Boolean(screen.queryByRole('button', { name: 'Add row' }))).toBe(canEdit);
+    expect(screen.queryByRole('button', { name: 'Add activity' })).toBeNull();
   });
 });
 
@@ -169,7 +181,25 @@ describe('a heading takes no minutes', () => {
     expect(saveBar().getAttribute('data-tone')).toBe('none');
   });
 
-  it('is passed by Tab and Enter from the cell before without opening the sheet', () => {
+  it('is reached by Enter from the Duration above without opening the sheet', () => {
+    open();
+    const above = names()[names().indexOf('Fast Songs') - 1];
+    typeInCell(duration(above), '4');
+    expect(duration('Fast Songs')).toHaveAttribute('data-selected');
+    expect(duration('Fast Songs')).not.toHaveAttribute('data-editing');
+    expect(sheet()).toBeNull();
+  });
+
+  it('moves down on Enter once the section is deleted', () => {
+    open();
+    rowAction('Fast Songs', 'Delete section');
+    select(duration('Fast Songs'));
+    key(duration('Fast Songs'), 'Enter');
+    expect(sheet()).toBeNull();
+    expect(duration('Angels Medley')).toHaveAttribute('data-selected');
+  });
+
+  it('is passed by Tab from the cell before without opening the sheet', () => {
     open();
     act(() => title('Fast Songs').focus());
     key(title('Fast Songs'), 'F2');
@@ -212,12 +242,43 @@ describe('Section timing in the Table', () => {
     expect(calls).toEqual([]);
   });
 
+  it('leaves a deleted row out of the sheet', () => {
+    open();
+    rowAction('The Joy', 'Delete activity');
+    fireEvent.doubleClick(duration('Fast Songs'));
+    expect(sheet()).toHaveTextContent('Angels Medley');
+    expect(sheet()).not.toHaveTextContent('The Joy');
+  });
+
+  it('does not apply a change to a row that a reload has taken away', async () => {
+    const plan = planOf('before');
+    const { view, send, actions } = open('before', { plan });
+    rowAction('Fast Songs', 'Convert to section');
+    const without = { ...plan, loadedAt: new Date(Date.parse(plan.loadedAt) + 60_000).toISOString(), activities: plan.activities.filter((one) => one.titleText !== 'The Joy') };
+    await act(async () => view.rerender(<Harness plan={without} send={send} actions={actions} />));
+    await done();
+    expect(sheet()).toHaveTextContent('The runsheet changed. Close this and open it again.');
+    expect(headings()).toEqual([]);
+    expect(saveBar().getAttribute('data-tone')).toBe('none');
+  });
+
+  it('takes no change while a Save is on its way', async () => {
+    open('sections', { send: jest.fn(() => new Promise<never>(() => undefined)) });
+    typeInCell(duration('Angels Medley'), '6');
+    await pressSave();
+    expect(screen.getByRole('button', { name: 'Add row' })).toBeDisabled();
+    fireEvent.doubleClick(duration('Fast Songs'));
+    expect(sheet()).toBeNull();
+  });
+
   it('works offline, where Save waits', async () => {
     const { send } = open('sections', { offline: true });
     fireEvent.doubleClick(duration('Fast Songs'));
     fireEvent.change(within(sheet()!).getByLabelText('Ends at'), { target: { value: '09:20' } });
     await done();
     expect(duration('Fast Songs')).toHaveTextContent('Ends 9:20 AM');
+    expect(barText()).toContain('offline');
+    expect(within(saveBar()).getByRole('button', { name: 'Save' })).toBeDisabled();
     expect(send).not.toHaveBeenCalled();
   });
 
@@ -263,7 +324,9 @@ describe('the table menu', () => {
     expect(headings()).toEqual(['Fast Songs', 'After Fast Songs']);
     expect(within(row('After Fast Songs')).getByText('New')).toBeInTheDocument();
     expect(duration('Fast Songs')).toHaveClass('v3-dm-changed');
-    expect(within(duration('Angels Medley')).getByRole('textbox')).not.toHaveValue('0');
+    // Fast Songs' 15 minutes, shared by its two songs.
+    expect(within(duration('Angels Medley')).getByRole('textbox')).toHaveValue('8');
+    expect(within(duration('The Joy')).getByRole('textbox')).toHaveValue('7');
     expect(barText()).toBe('1 change not saved');
     press('Undo');
     expect(headings()).toEqual([]);
@@ -391,16 +454,46 @@ describe('one draft, one Save', () => {
 
   it('keeps the type of each row through moves across a heading, Undo and Redo', () => {
     open();
+    const before = names();
     const sections = headings();
     rowAction('MC1', 'Move up');
     rowAction('Fast Songs', 'Move down');
-    expect(headings().sort()).toEqual([...sections].sort());
+    const moved = names();
+    expect(moved.indexOf('MC1')).toBe(moved.indexOf('Welcome') - 1);
+    expect(moved.indexOf('Fast Songs')).toBe(moved.indexOf('Angels Medley') + 1);
+    expect([...headings()].sort()).toEqual([...sections].sort());
     press('Undo');
     press('Undo');
+    expect(names()).toEqual(before);
     expect(headings()).toEqual(sections);
     press('Redo');
-    expect(headings().sort()).toEqual([...sections].sort());
-    expect(row('MC1')).not.toHaveClass('v3-bk-sec');
+    press('Redo');
+    expect(names()).toEqual(moved);
+    expect([...headings()].sort()).toEqual([...sections].sort());
+  });
+
+  it('undoes a saved conversion with the first Undo: the row is an activity again', async () => {
+    // As the server lists them: each cell of the group, in the order it was sent.
+    const send = jest.fn(async (input: SaveDraftInput) => {
+      const all = storedChanges(input) as Extract<SaveDraftResult, { items: unknown }>;
+      const cells = input.groups.flatMap((group) =>
+        group.fields.map((f) => ({ kind: 'field' as const, itemId: f.itemId as number, field: f.field, fieldKind: 'richText' as const, before: f.baseValue ?? '', after: f.value, title: '' })),
+      );
+      return { ...all, changes: [...all.changes, ...cells] };
+    });
+    open('before', { send });
+    // A row with its own minutes and no songs under it, its next heading left out.
+    rowAction('MC1', 'Convert to section');
+    fireEvent.click(within(sheet()!).getByRole('checkbox'));
+    await done();
+    await pressSave();
+    expect(headings()).toEqual(['MC1']);
+    await act(async () => {
+      press('Undo');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(headings()).toEqual([]);
+    expect(barText()).toBe('1 change not saved');
   });
 
   it('brings a draft with section changes back whole from the device', async () => {
@@ -417,7 +510,10 @@ describe('one draft, one Save', () => {
     first.view.unmount();
 
     open('before', { plan, device });
-    fireEvent.click(await screen.findByRole('button', { name: 'Continue' }));
+    const answer = await screen.findByRole('button', { name: 'Continue' });
+    // Nothing is changed before the person answers.
+    expect(document.querySelector('[aria-label="Add row"]')).toBeDisabled();
+    fireEvent.click(answer);
     await waitFor(() => expect(headings()).toEqual(['Fast Songs', 'After Fast Songs', 'New section']));
     expect(names()).toEqual(kept);
     expect(duration('Fast Songs').textContent).toBe(times);

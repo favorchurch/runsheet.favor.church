@@ -174,14 +174,17 @@ const isDraftRow = (edits: DraftEdits, id: number) => Object.hasOwn(edits.added,
 
 const groupRemovals = (edits: DraftEdits) => edits.groups.flatMap((g) => (g.remove ? [g.remove.itemId] : []));
 
-/** The groups without what they do to `ids`; a group left with nothing to do goes. */
+/**
+ * The groups without what they do to `ids`; a group left with nothing to do goes. A group whose own new heading is
+ * one of them no longer makes it, and keeps what it does to other rows.
+ */
 function groupsWithout(groups: readonly DraftGroup[], ids: ReadonlySet<number>): DraftGroup[] {
   return groups.flatMap((group): DraftGroup[] => {
-    if (ids.has(group.id)) return [];
     const fields = group.fields.filter((c) => !ids.has(c.itemId));
-    const { remove: held, ...rest } = group;
+    const { remove: held, insert: made, ...rest } = group;
     const remove = held && !ids.has(held.itemId) ? held : undefined;
-    return fields.length > 0 || group.insert || remove ? [{ ...rest, fields, ...(remove ? { remove } : {}) }] : [];
+    const insert = ids.has(group.id) ? undefined : made;
+    return fields.length > 0 || insert || remove ? [{ ...rest, fields, ...(insert ? { insert } : {}), ...(remove ? { remove } : {}) }] : [];
   });
 }
 
@@ -424,7 +427,12 @@ function sectionChange(plan: Plan, edits: DraftEdits, id: number, op: Extract<Dr
     if (isHeading(next, change.id) || next.groups.some((g) => g.fields.some((c) => c.itemId === change.id && c.field === field))) {
       next = setValue(plan, next, { kind: 'set', id: change.id, field, value: change.value });
     } else if (change.id < 0) {
-      if (Object.hasOwn(next.added, change.id)) group.fields.push({ itemId: change.id, field, base: next.added[change.id][field] ?? null, value: change.value });
+      if (!Object.hasOwn(next.added, change.id)) continue;
+      const { [field]: held, ...others } = next.added[change.id];
+      // An emptied box of a new row would be refused at Save, where a heading shows no box: the change says what it holds.
+      const refused = held !== undefined && validateLocalField(field, held) !== null;
+      if (refused) next = { ...next, added: { ...next.added, [change.id]: others } };
+      group.fields.push({ itemId: change.id, field, base: refused ? null : (held ?? null), value: change.value });
     } else {
       const key = fieldKey(change.id, field);
       const existing = next.cells[key];

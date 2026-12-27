@@ -30,6 +30,23 @@ for (const width of [360, 390, 820, 1440]) {
         expect(over).toBeLessThanOrEqual(0);
       });
     }
+    test('the cell menu shows the section entries, inside the window', async ({ page }) => {
+      await openScene(page, 'S255-bulk-menu');
+      const menu = page.locator('.v3-bk-menu');
+      await expect(menu.getByRole('button', { name: 'Insert section above' })).toBeVisible();
+      await expect(menu.getByRole('button', { name: 'Convert to section' })).toBeVisible();
+      const at = await box(menu);
+      expect(at.x).toBeGreaterThanOrEqual(0);
+      expect(at.x + at.width).toBeLessThanOrEqual(width);
+    });
+    test('"min over" is for editors', async ({ page }) => {
+      await openScene(page, 'S255-bulk-over');
+      await expect(page.locator('.v3-bk-sec-t .v3-sec-off')).toHaveText(['3 min over']);
+      await openScene(page, 'S255-bulk-viewer');
+      await expect(page.locator('.v3-bk-sec-t').first()).toBeAttached();
+      await expect(page.locator('.v3-sec-off')).toHaveCount(0);
+      await expect(page.locator('.v3-bk-foot button')).toHaveCount(0);
+    });
     test('the Add row menu opens upwards, inside the window', async ({ page }) => {
       await openScene(page, 'S255-bulk');
       await addRow(page).click();
@@ -65,8 +82,13 @@ for (const width of [900, 1440]) {
       expect(button.height).toBe(44);
       expect(button.width).toBeLessThanOrEqual(plain.button.width);
       const count = page.locator('.v3-bk-end');
-      expect(await count.evaluate((el) => el.getClientRects().length)).toBe(1);
-      expect((await box(count)).height).toBeLessThan(button.height);
+      // One line of text: every run of it starts at the same height.
+      const lines = await count.evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return new Set([...range.getClientRects()].filter((rect) => rect.width > 0).map((rect) => Math.round(rect.top))).size;
+      });
+      expect(lines).toBe(1);
       expect(await count.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
       const now = await controls();
       for (const name of ['view', 'aa'] as const) {

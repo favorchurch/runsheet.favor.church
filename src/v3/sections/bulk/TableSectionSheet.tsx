@@ -28,6 +28,10 @@ export function TableSectionSheet({ ask, draft, serviceStart, onClose }: { ask: 
       // A heading not saved yet sets its own time only, as in Cards.
       fixedMinutes={draft.newHeading(ask.id)}
       save={async (change) => {
+        // A reload can take a row the sheet still lists: its change would land somewhere else.
+        const here = new Set(rows.map((row) => row.id));
+        const named = [...change.fields.map((field) => field.itemId), ...(change.insert?.beforeItemId == null ? [] : [change.insert.beforeItemId])];
+        if (!named.every((id) => here.has(id))) return { status: 'failed', unanswered: false, message: 'The runsheet changed. Close this and open it again.' };
         draft.section(change);
         onClose();
         return { status: 'saved' };

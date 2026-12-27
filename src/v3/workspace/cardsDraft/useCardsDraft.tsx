@@ -304,7 +304,10 @@ export function useCardsDraft(options: CardsDraftOptions) {
         // Drawn in one go: a new activity is never for a moment in neither the draft nor the rows.
         flushSync(() => {
           publish();
-          latest.current.onStored(before, answer);
+          // The workspace records a step per change and Undo takes the newest first: a row made a heading goes last,
+          // so it is an activity again before any of its minutes are put back, which a heading refuses.
+          const headed = (change: StoredResult['changes'][number]) => Number(change.kind === 'field' && change.field === SECTION_FIELD_KEY && change.after !== '');
+          latest.current.onStored(before, { ...answer, changes: [...answer.changes].sort((a, b) => headed(a) - headed(b)) });
           setEditingId((current) => (current === null ? null : resolve(current)));
         });
       });
