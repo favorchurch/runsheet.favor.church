@@ -36,6 +36,7 @@ import { applyFixtures } from '@/v3/apply/fixtures';
 import { sectionReadFixtures } from '@/v3/sections/read/fixtures';
 import { sectionCompareFixtures } from '@/v3/sections/compare/fixtures';
 import { sectionTimelineFixtures } from '@/v3/sections/timeline/fixtures';
+import { sectionSheetFixtures } from '@/v3/sections/sheet/fixtures';
 import { leaveFixtures } from '@/v3/draft/leave/fixtures';
 import { draftUiFixtures } from '@/v3/draft/ui/fixtures';
 import { saveCancelCardsFixtures } from '@/v3/workspace/fixtures/saveCancel';
@@ -87,6 +88,7 @@ export const fixtureRegistry: Record<string, ComponentType> = {
   ...sectionCompareFixtures,
   ...welcomeFixtures,
   ...sectionTimelineFixtures,
+  ...sectionSheetFixtures,
   ...leaveFixtures,
   ...draftUiFixtures,
   ...saveCancelCardsFixtures,
