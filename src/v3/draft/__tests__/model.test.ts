@@ -345,6 +345,25 @@ describe('a newer plan from the server', () => {
     expect(draftCount(resolveConflict(theirs, draft, conflict, 'theirs'))).toBe(0);
   });
 
+  it("keeps a row's link to the day's other services when it is sent again as a new row", () => {
+    const linked = changed(ACT.mc1, { siblingKey: 'sib-mc1' });
+    const theirs = { ...without(ACT.mc1, linked), loadedAt: '2026-12-13T03:00:00.000Z' };
+    const draft = rebaseDraft(theirs, make([set(ACT.mc1, 'DURATION', '4')], linked));
+    const kept = resolveConflict(theirs, draft, draftConflicts(theirs, draft)[0], 'mine');
+    const input = toSaveInput(theirs, kept)!;
+    expect(input.newRows[0].attributeValues).toMatchObject({ SIBLINGKEY: 'sib-mc1' });
+    expect(SaveDraftInputSchema.safeParse(input).success).toBe(true);
+    // It is nothing the person typed: not shown, not counted and not refused.
+    expect(draftCount(kept)).toBe(1);
+    expect(draftErrors(theirs, kept)).toEqual(draftErrors(theirs, make([add(ACT.fastSongs)], theirs)));
+    expect(draftPlan(theirs, kept).activities.find((a) => a.id < 0)!.fields).not.toHaveProperty('SIBLINGKEY');
+  });
+
+  it("asks nothing about a row whose link to the other services is new", () => {
+    const theirs = changed(ACT.mc1, { siblingKey: 'sib-mc1' });
+    for (const op of [remove(ACT.mc1), set(ACT.mc1, 'DURATION', '4')]) expect(draftConflicts(theirs, rebaseDraft(theirs, make([op])))).toEqual([]);
+  });
+
   it('asks about a row deleted here and changed by someone else', () => {
     const theirs = changed(ACT.mc1, { durationMinutes: 6 });
     const draft = rebaseDraft(theirs, make([remove(ACT.mc1)]));

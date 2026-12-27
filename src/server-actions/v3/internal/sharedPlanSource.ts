@@ -234,6 +234,7 @@ export async function loadSharedPlanDetails(channelId: number, forCopy = false):
 
     const duration = parseFloat(rawValue(DURATION_FIELD_KEY));
     const songItemId = parseInt(rawValue(SONG_FIELD_KEY), 10);
+    const siblingKey = rawValue(SIBLINGKEY_ATTRIBUTE_KEY).trim();
     return {
       id: item.Id,
       title,
@@ -243,6 +244,7 @@ export async function loadSharedPlanDetails(channelId: number, forCopy = false):
       attributeValues,
       songItemId: Number.isNaN(songItemId) ? null : songItemId,
       detail: attributeValues.DESCRIPTION || attributeValues.DETIAL || rawValue('DETIAL'),
+      ...(siblingKey ? { siblingKey } : {}),
     };
   });
 

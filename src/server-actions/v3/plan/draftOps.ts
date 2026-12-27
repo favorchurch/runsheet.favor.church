@@ -986,7 +986,8 @@ async function outcomeOf(save: Save, final: RockItem[] | null, placed: ReadonlyS
     const was = before ?? base ?? '';
     if (fieldValuesEqual(kind, was, after)) return;
     const title = titleOf(itemId);
-    out.changes.push({ kind: 'field', itemId, field: key, fieldKind: kind, before: was, after, title });
+    // Stored by an earlier send and changed by someone since: theirs is no change of this Save's, to undo or to apply.
+    if (!row || holds(row, kind, key, value)) out.changes.push({ kind: 'field', itemId, field: key, fieldKind: kind, before: was, after, title });
     const last = changeLog.find((e) => e.itemId === itemId && e.fieldKey === key);
     const theirs =
       before === null &&

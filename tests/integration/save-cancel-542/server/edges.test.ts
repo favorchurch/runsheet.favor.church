@@ -155,6 +155,40 @@ describe('the same key, another send', () => {
     expect(rock.value(COUNTDOWN, 'AUDIO')).toBe('theirs');
   });
 
+  it("does not take another person's newer value for its own change, to undo or to apply", async () => {
+    const request = draft({ fields: [edit(COUNTDOWN, 'AUDIO', 'mine'), edit(FAST_SONGS, 'AUDIO', 'also mine')] });
+    // Stored, and the answer never reached the person.
+    await save(request);
+    await benSaves(COUNTDOWN, 'AUDIO', 'theirs');
+
+    const again = await save(request);
+    expect(again.status).toBe('saved');
+    expect(rock.value(COUNTDOWN, 'AUDIO')).toBe('theirs');
+    // A change named here is one the person can undo, which would write over theirs.
+    expect(again.changes).toEqual([expect.objectContaining({ kind: 'field', itemId: FAST_SONGS, field: 'AUDIO', after: 'also mine' })]);
+  });
+
+  it("makes a deleted row again with its link to the day's other services", async () => {
+    rock.set(MESSAGE, 'SIBLINGKEY', 'sib-message');
+    const [gone] = (await save(draft({ deletes: [removal(MESSAGE)] }))).changes;
+    expect(gone.restore.attributeValues.SIBLINGKEY).toBe('sib-message');
+
+    const back = await save(draft({ saveKey: 'draft-2', newRows: [newRow('n1', EXTRAS, 'Message', { attributeValues: { SIBLINGKEY: 'sib-message' } })] }));
+    expect(rock.value(back.newIds.n1, 'SIBLINGKEY')).toBe('sib-message');
+  });
+
+  it("does not take another person's newer section time for its own change either", async () => {
+    const group = { groupId: 'g1', fields: [sectionCell(SLOW_SONGS, 'length:20', 'length:25')] };
+    const request = draft({ groups: [group] });
+    expect((await save(request)).changes).toEqual([expect.objectContaining({ itemId: SLOW_SONGS, field: 'SECTION', after: 'length:25' })]);
+    await benSaves(SLOW_SONGS, 'SECTION', 'length:40');
+
+    const again = await save(request);
+    expect(again.status).toBe('saved');
+    expect(rock.value(SLOW_SONGS, 'SECTION')).toBe('length:40');
+    expect(again.changes).toEqual([]);
+  });
+
   it('asks about a value typed into an empty cell of a new row an earlier send already made', async () => {
     await save(draft({ newRows: [newRow('n1', COUNTDOWN)] }));
     const again = await save(draft({ newRows: [newRow('n1', COUNTDOWN, 'Prayer', { attributeValues: { AUDIO: 'Bring chairs' } })] }));

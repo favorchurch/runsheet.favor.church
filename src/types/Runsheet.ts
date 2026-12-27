@@ -40,6 +40,8 @@ export interface RunsheetItemRow {
   detail?: string;
   /** Rock `ContentChannelItem.Id` of the linked Song, when the title cell is a music cell. */
   songItemId?: number | null;
+  /** What ties the row to the same row of the day's other services. Only the V3 plan read sets it. */
+  siblingKey?: string;
   changedKeys?: string[];
   anchorPreacher?: string;
   mainInstrument?: string;

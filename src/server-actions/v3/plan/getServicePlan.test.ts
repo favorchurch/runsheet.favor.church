@@ -123,6 +123,19 @@ describe('getServicePlan', () => {
     }
   });
 
+  it("gives a row's link to the day's other services to an editor only, and never to the export", async () => {
+    const editors = await getServicePlan(MNL_CHANNEL);
+    if (!editors.success) throw new Error(editors.error);
+    expect(editors.plan.activities[0].siblingKey).toBe('sib-1');
+    expect(editors.plan.activities[0].fields).not.toHaveProperty('SIBLINGKEY');
+    expect(JSON.stringify(toServicePlanExport(editors.plan))).not.toMatch(/sib-1|siblingKey/);
+
+    mockSession.mockResolvedValue(viewerSession());
+    const viewers = await getServicePlan(MNL_CHANNEL);
+    if (!viewers.success) throw new Error(viewers.error);
+    expect(JSON.stringify(viewers.plan)).not.toMatch(/sib-1|siblingKey/);
+  });
+
   it('omits preacher notes for a viewer and never reads them', async () => {
     mockSession.mockResolvedValue(viewerSession());
 

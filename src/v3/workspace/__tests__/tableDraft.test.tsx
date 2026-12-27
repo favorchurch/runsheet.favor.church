@@ -913,6 +913,25 @@ describe('rows taken out and moved by a Save from the Table', () => {
     expect(Object.values(row!.attributeValues!).join()).toContain('Grow Class starts 10 January');
   });
 
+  it("a saved removal that comes back keeps its link to the day's other services", async () => {
+    const w = world();
+    const answer = removing(w);
+    w.send.mockImplementationOnce(async (input) => {
+      const result = (await answer(input)) as Stored;
+      // The server names the link in what it deleted.
+      return { ...result, changes: result.changes.map((change) => (change.kind === 'deleted' ? { ...change, restore: { ...change.restore, attributeValues: { SIBLINGKEY: 'sib-mc2' } } } : change)) };
+    });
+    show(w);
+    deleteRow('MC2');
+    await save();
+    await waitFor(() => expect(names()).not.toContain('MC2'));
+    await press(tableUndo());
+    await waitFor(() => expect(names()).toContain('MC2'));
+    expect(barText()).toBe('1 change not saved');
+    await save();
+    expect(sent(w).newRows[0]!.attributeValues).toMatchObject({ SIBLINGKEY: 'sib-mc2', AUDIO: 'Handheld 2, pad under' });
+  });
+
   /** The workspace's Save and its Apply list, as the route wires them. */
   const withApply = (w: World) => {
     const apply = createApplyController({ channelId: w.plan.channelId, client: { list: async () => ({ success: true, targets: [] }) } as unknown as ApplyClient });

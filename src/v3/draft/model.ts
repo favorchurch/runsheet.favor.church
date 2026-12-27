@@ -12,6 +12,7 @@ import type {
   SaveDraftInput,
   SaveDraftResult,
 } from '@/lib/v3/plan/draft/types';
+import { SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
 import { anchorOrAbove, arrange, movedByOthers, rowAbove } from '@/lib/v3/plan/draft/place';
 import { canonicalFieldKey, fieldValuesEqual, resolveFieldKind } from '@/lib/v3/plan/fields';
 import { SECTION_FIELD_KEY, parseSection, sectionToStored, walkRows, type SectionTiming } from '@/lib/v3/plan/sections';
@@ -487,7 +488,10 @@ function touchedIds(edits: DraftEdits): Set<number> {
 function seenWith(plan: Plan, seen: RunsheetDraft['seen'], edits: DraftEdits): RunsheetDraft['seen'] {
   const touched = touchedIds(edits);
   const next = { ...seen };
-  for (const row of plan.activities) if (touched.has(row.id)) next[row.id] = fieldsOf(plan, row);
+  for (const row of plan.activities) {
+    // With its link to the day's other services, which is no field of the row and is never asked about.
+    if (touched.has(row.id)) next[row.id] = { ...fieldsOf(plan, row), ...(row.siblingKey ? { [SIBLINGKEY_ATTRIBUTE_KEY]: row.siblingKey } : {}) };
+  }
   return next;
 }
 
@@ -612,11 +616,11 @@ export function draftCount(draft: RunsheetDraft): number {
 
 // ---- what the screens show ------------------------------------------------------------------
 
-/** Every value the draft holds, as [row id, field, value]. */
+/** Every value the draft holds, as [row id, field, value]. A new row's link to the day's other services is not one. */
 function valuesOf(edits: DraftEdits): Array<readonly [number, string, string]> {
   return [
     ...Object.values(edits.cells).map((c) => [c.itemId, c.field, c.value] as const),
-    ...Object.entries(edits.added).flatMap(([id, values]) => Object.entries(values).map(([field, value]) => [Number(id), field, value] as const)),
+    ...Object.entries(edits.added).flatMap(([id, values]) => Object.entries(values).flatMap(([field, value]) => (field === SIBLINGKEY_ATTRIBUTE_KEY ? [] : [[Number(id), field, value] as const]))),
     ...edits.groups.flatMap((g) => [
       ...g.fields.map((c) => [c.itemId, c.field, c.value] as const),
       ...(g.insert
