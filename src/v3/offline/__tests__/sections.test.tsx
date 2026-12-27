@@ -42,7 +42,7 @@ const flow = () => screen.getByRole('list', { name: 'Service flow' });
 const row = (title: string) =>
   Array.from(flow().querySelectorAll<HTMLElement>(':scope > li')).find((li) => li.querySelector('.v3-act-title')?.textContent === title)!;
 
-it('shows headings and the right times, and offers no section action', async () => {
+it('shows headings and the right times, and offers the section entries with the sheet\'s Save off', async () => {
   open(sectionPlan('over', { canEdit: true, startMinutes: 8 * 60 }));
   // An editor has no offline strip (runsheet 542, H5).
   expect(screen.queryByText(/Offline\. Showing what was last confirmed at/)).toBeNull();
@@ -56,9 +56,17 @@ it('shows headings and the right times, and offers no section action', async () 
     'Move down',
     'Reorder activities',
     'Add above',
+    'Add section above',
+    'Section timing',
+    'Convert to activity',
     'Duplicate',
     'Delete',
   ]);
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Section timing' }));
+  const sheet = screen.getByRole('dialog', { name: 'Section timing' });
+  fireEvent.click(within(sheet).getByRole('button', { name: 'No set time' }));
+  expect(within(sheet).getByRole('button', { name: 'Save' })).toBeDisabled();
+  expect(sheet).toHaveTextContent('You are offline. Save needs a connection.');
 });
 
 it('opens a copy kept before sections, with no heading', async () => {

@@ -295,5 +295,24 @@ export function fixtureActions(plan: Pick<ServicePlan, 'activities'>): Workspace
       insertAt(after >= 0 ? after + 1 : Math.min(snapshot.position, order.length), id);
       return saved(id);
     },
+    // As the server: the values are stored, a new heading gets an id, and the answer says how to take it back.
+    applySectionChange: ({ fields, insert, remove }) => {
+      const made = insert ? nextId++ : null;
+      if (insert && made !== null) {
+        const at = insert.beforeItemId === null ? -1 : order.indexOf(insert.beforeItemId);
+        insertAt(at < 0 ? order.length : at, made);
+      }
+      if (remove) order = order.filter((id) => id !== remove.itemId);
+      return Promise.resolve({
+        status: 'saved' as const,
+        saved: fields.map(({ itemId, field, value }) => ({ itemId, field, value })),
+        insertedItemId: made,
+        inverse: {
+          fields: fields.map(({ itemId, field, baseValue, value }) => ({ itemId, field, baseValue: value, value: baseValue ?? '' })),
+          ...(made === null ? {} : { remove: { itemId: made } }),
+        },
+        history,
+      });
+    },
   };
 }

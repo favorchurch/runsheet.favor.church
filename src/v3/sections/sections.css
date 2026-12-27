@@ -66,6 +66,124 @@
   }
 }
 
+/* the sheet: Convert to section and Section timing (DESIGN.md A4, A5) */
+.v3 .v3-sec-body {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.v3 .v3-sec-name {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s3);
+  margin: 0 0 var(--s3);
+  font-size: var(--t-b);
+  font-weight: 700;
+}
+.v3 .v3-sec-name > span {
+  font-size: var(--t-s);
+  font-weight: 400;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.v3 .v3-sec-time {
+  display: grid;
+  gap: var(--s3);
+}
+.v3 .v3-sec-time .v3-seg {
+  display: flex;
+}
+.v3 .v3-sec-time .v3-seg > button {
+  flex: 1;
+  white-space: nowrap;
+}
+/* the selected option already says "Ends at" or "Length" */
+.v3 .v3-sec-time .v3-lab {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.v3 .v3-sec-cap {
+  margin: var(--s4) 0 var(--s1);
+  font-size: var(--t-s);
+  color: var(--muted);
+}
+.v3 .v3-sec-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: var(--hair) solid var(--rule);
+}
+.v3 .v3-sec-rows > li {
+  display: grid;
+  grid-template-columns: calc(var(--s7) + var(--s5)) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s2);
+  min-height: calc(var(--touch) + var(--s1));
+  border-bottom: var(--hair) solid var(--rule);
+}
+.v3 .v3-sec-at {
+  font-size: var(--t-s);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.v3 .v3-sec-rows label {
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.v3 .v3-sec-min {
+  font-size: var(--t-s);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.v3 .v3-sec-min .v3-inp {
+  display: inline-block;
+  width: calc(var(--s7) + var(--s2));
+  min-height: var(--touch);
+  padding: 0 var(--s2);
+  text-align: right;
+}
+.v3 .v3-sec-hint {
+  margin: var(--s2) 0 0;
+  font-size: var(--t-s);
+  color: var(--muted);
+}
+.v3 .v3-sec-next {
+  display: grid;
+  gap: var(--s1);
+  padding-top: var(--s1);
+}
+.v3 .v3-sec-next .v3-act-check {
+  font-weight: 700;
+}
+.v3 .v3-sec-sum {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: var(--t-s);
+  line-height: 1.4;
+}
+.v3 .v3-sec-sum[data-warn] {
+  color: var(--warn);
+}
+.v3 .v3-sec-fail {
+  flex: 1 1 100%;
+}
+.v3 .v3-sheet:has(.v3-sec-time) .v3-sheet-f {
+  flex-wrap: wrap;
+  align-items: center;
+}
+/* the editor's Timing row */
+.v3 .v3-sec-pick {
+  width: 100%;
+  justify-content: flex-start;
+  font-weight: 400;
+}
+
 /* swiped to Duplicate and Delete: the title takes the width */
 .v3 .v3-ws .v3-ws-list .v3-ws-item.v3-sec[data-swipe='end'] .v3-act-h {
   grid-template-columns: minmax(0, 1fr);

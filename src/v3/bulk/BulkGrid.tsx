@@ -15,10 +15,11 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { RichTextContent } from '@/components/runsheet/RichTextContent';
 import { embedCellUrl, extractCellUrl } from '@/lib/richText';
 import { durationInputText } from '@/lib/v3/plan/duration';
-import { SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
+import { SECTION_FIELD_KEY, walkRows } from '@/lib/v3/plan/sections';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
 import { CellBar, draftCellLabel, useKeyboardInset, useTouchKeyboard, type CellBarMove } from '@/v3/cell-bar';
 import type { DraftCellMark } from '@/v3/draft/model';
@@ -33,7 +34,9 @@ import { fieldKey, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
 import { useTitleDraft } from '@/v3/sync/useDrafts';
 import { titleToStored, validateLocalField } from '@/v3/sync/values';
 import { useViewportFlags } from '@/v3/live-edit/useViewport';
-import { Button, cx, EmptyValue, VisuallyHidden } from '@/v3/ui';
+import { SET_TIME_HINT, tableHeadings, UNSAVED_HEADING_HINT } from '@/v3/sections/bulk/headings';
+import { TableSectionSheet, type TableSheetAsk } from '@/v3/sections/bulk/TableSectionSheet';
+import { Button, cx, EmptyValue, Menu, VisuallyHidden } from '@/v3/ui';
 import { formatClock, peopleNames } from '@/v3/workspace/model';
 import type { WorkspaceSong } from '@/v3/workspace/types';
 import { caretPlace, caretScroll } from './caretInView';
@@ -75,7 +78,7 @@ function setStyle(el: HTMLElement, name: string, value: string) {
 export interface BulkGridProps {
   /** Every activity as shown. With the workspace's draft the grid shows the draft's rows instead. */
   rows: readonly PlanActivity[];
-  plan: Pick<ServicePlan, 'columns' | 'serviceStartMinutes'>;
+  plan: Pick<ServicePlan, 'columns' | 'serviceStartMinutes' | 'sectionsEnabled'>;
   /** #305: view-only people. Every cell is plain text: nothing to type in, no Add activity. A grid without a draft is the same. */
   readOnly?: boolean;
   /** Rock people search for the People cell (the editor's own service); without it people can be removed but not added. */
@@ -152,8 +155,9 @@ function setFieldValue(el: HTMLInputElement | HTMLTextAreaElement, value: string
  * move the editor. Opening or closing a cell moves nothing else: a closed Activity or Duration cell is
  * the same input the open one is, only read-only, and a closed text cell is the text the editor shows.
  * Browser Back closes an open cell and stays on Bulk edit. A chosen team's column is emphasised and
- * brought next to Activity; the other team columns go quiet and stay editable. Every change joins the
- * runsheet's draft (runsheet 542) and nothing is stored until Save: a changed cell is marked, one that was not
+ * brought next to Activity; the other team columns go quiet and stay editable. A section heading (runsheet 255)
+ * is a row on the sunk ground: its Duration holds its set time, which only the section sheet changes. Every
+ * change joins the runsheet's draft (runsheet 542) and nothing is stored until Save: a changed cell is marked, one that was not
  * stored is red with "!". On a touch keyboard the cell bar sits on the keyboard. The frame takes pans only.
  */
 export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searchPeople, songs: storedSongs, searchSongs, onSongPicked, onSong }: BulkGridProps) {
@@ -165,6 +169,8 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
   const songs = draft ? draft.songs : storedSongs;
   /** Saving, or a kept draft not answered yet: nothing can be typed or changed. */
   const locked = draft?.locked ?? false;
+  /** Sections can be made and changed: the runsheet can hold them, and this person may edit (runsheet 255). */
+  const sectionsOn = !readOnly && plan.sectionsEnabled === true;
   const draftRef = useRef(draft);
   draftRef.current = draft;
   /** Drops what was typed since the open cell was opened (Escape, with a draft). */
@@ -202,6 +208,8 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
   const [problem, setProblem] = useState<string | null>(null);
   /** The closed cell whose menu is open (M1). It stays selected. */
   const [menu, setMenu] = useState<CellRef | null>(null);
+  /** The open section sheet. */
+  const [sheet, setSheet] = useState<TableSheetAsk | null>(null);
   /** The activity whose Song picker is open (R2). */
   const [songFor, setSongFor] = useState<number | null>(null);
   /** Whether the open text cell's link field ("Paste a link, then Enter") is open (R3). */
@@ -253,10 +261,19 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
   const isHere = (row: number, col: number) => selAt?.row === row && selAt.col === col;
   /** Struck through until Save: it stays where it was, and takes no change. */
   const isDeleted = (activity: PlanActivity | undefined) => activity !== undefined && Boolean(draft?.rowMarks.get(activity.id)?.deleted);
+  /** A heading's Duration holds its set time: nothing is typed, pasted or cleared there. */
+  const isSetTime = (at: At) => table[at.col]?.kind === 'minutes' && rows[at.row]?.section !== undefined;
+  /** A cell of a heading that takes no typing: it is selected and never opened. */
+  const shut = (at: At) => {
+    const activity = rows[at.row];
+    if (activity?.section === undefined) return false;
+    // A heading only the draft holds takes its title and set time; the rest after a Save.
+    return isSetTime(at) || (table[at.col]?.kind !== 'title' && Boolean(draft?.newHeading(activity.id)));
+  };
   /** A cell that opens: People only when the activity has a person column to edit. */
   const opens = (at: At) => {
     const column = table[at.col];
-    return isEditable(column) && !isDeleted(rows[at.row]) && !(column.kind === 'people' && rows[at.row]?.people.length === 0);
+    return isEditable(column) && !isDeleted(rows[at.row]) && !shut(at) && !(column.kind === 'people' && rows[at.row]?.people.length === 0);
   };
 
   // A reload can remove the selected row, or take editing away: nothing stays selected or open.
@@ -270,6 +287,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     }
     if (menu && !rows.some((row) => row.id === menu.id)) setMenu(null);
     if (songFor !== null && !rows.some((row) => row.id === songFor)) setSongFor(null);
+    if (sheet && !rows.some((row) => row.id === sheet.id)) setSheet(null);
     // Only a new set of rows can remove a cell.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows]);
@@ -279,6 +297,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     setEditing(false);
     setMenu(null);
     setSongFor(null);
+    setSheet(null);
     setLinkOpen(false);
   }, [readOnly]);
   // A Save on its way closes whatever could be typed in. The selection stays.
@@ -287,6 +306,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     setEditing(false);
     setMenu(null);
     setSongFor(null);
+    setSheet(null);
     setLinkOpen(false);
     typed.current = null;
   }, [locked]);
@@ -666,9 +686,19 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     return true;
   };
 
-  /** Enter or F2 on a cell that is only selected. */
+  /** Section timing from a heading's Duration: the sheet, whose Done joins the draft. */
+  const openTiming = (at: At) => {
+    const row = rows[at.row];
+    // Already open: the second event of a double-click must not take focus back out of it.
+    if (sheet || !sectionsOn || locked || !row || !isSetTime(at) || isDeleted(row) || heldByDuration()) return;
+    select(at);
+    setSheet({ id: row.id, mode: 'timing' });
+  };
+
+  /** Enter, F2 or a double-click on a cell that is only selected. Typing puts nothing on a heading's Duration. */
   const activate = (at: At, text?: string) => {
-    open(at, { text });
+    if (!isSetTime(at)) open(at, { text });
+    else if (text === undefined) openTiming(at);
   };
 
   /** Values written into one activity's cells as one step for Undo: a paste, or everyone taken off. */
@@ -687,6 +717,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
   const clear = (at: At) => {
     const column = table[at.col];
     const activity = rows[at.row];
+    if (shut(at)) return;
     if (column.kind === 'rich') edit(activity, column.key, '');
     // Everyone on the activity goes, from every person column; Undo brings them back as one step.
     else if (column.kind === 'people') clearPeople(activity);
@@ -707,6 +738,11 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
   const addRow = (after: number | null, openTitle: boolean) => {
     const id = draft?.add(after) ?? null;
     if (id !== null && openTitle) setLanding({ id, col: titleCol, open: true });
+  };
+  /** A new heading above `before` (null: at the end), its title open to be named. */
+  const addSection = (before: number | null) => {
+    const id = draft?.addSection(before) ?? null;
+    if (id !== null) setLanding({ id, col: titleCol, open: true });
   };
   const moveDraftRow = (id: number, after: number | null, col: number) => {
     draft?.move(id, after);
@@ -748,7 +784,8 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
 
   /** Copy keeps the cell (and the system clipboard gets its text); cut empties it as Delete does. */
   const copyAt = (at: At, cut: boolean) => {
-    const activity = rows[at.row];
+    // A set time is no duration to paste on another row.
+    const activity = isSetTime(at) ? undefined : rows[at.row];
     const taken = activity ? copyCell(table[at.col], activity, valueOf) : null;
     if (!activity || !taken) return;
     clip.current = taken;
@@ -768,6 +805,12 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     if (text && text !== clipText.current) taken = { kind: 'text', text };
     const activity = rowsNow.current.find((current) => current.id === id);
     if (!activity) return;
+    const { kind } = table[at.col];
+    const hint = !activity.section ? null : kind === 'minutes' ? SET_TIME_HINT : kind !== 'title' && draftRef.current?.newHeading(activity.id) ? UNSAVED_HEADING_HINT : null;
+    if (hint) {
+      setNotice({ id: activity.id, col: at.col, text: hint });
+      return;
+    }
     if (!taken) {
       setNotice({ id: activity.id, col: at.col, text: NOTHING_TO_PASTE });
       return;
@@ -816,6 +859,12 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     closeMenu(true);
     if (action === 'insert-above' || action === 'insert-below') {
       addRow(action === 'insert-above' ? rowBefore(menuAt.row) : activity.id, true);
+    } else if (action === 'insert-section') {
+      addSection(activity.id);
+    } else if (action === 'convert' || action === 'timing') {
+      setSheet({ id: activity.id, mode: action });
+    } else if (action === 'to-activity') {
+      draft?.toActivity(activity.id);
     } else {
       const beside = liveBeside(menuAt.row, action === 'move-up' ? -1 : 1);
       if (beside >= 0) moveDraftRow(activity.id, action === 'move-up' ? rowBefore(beside) : rows[beside].id, menuAt.col);
@@ -870,6 +919,12 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
       return;
     }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
+    // Enter opens Section timing from a heading's Duration; on every other cell it moves down.
+    if (event.key === 'Enter' && !event.shiftKey && sectionsOn && isSetTime(at) && !isDeleted(rows[at.row])) {
+      event.preventDefault();
+      openTiming(at);
+      return;
+    }
     const move = selectionMove(event);
     if (move) {
       // Tab at the first or last cell leaves the grid; the other keys stay in it.
@@ -1009,7 +1064,11 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     const time = Date.now();
     const again = lastTap.current.key === key && time - lastTap.current.time < DOUBLE_TAP_MS;
     lastTap.current = again ? { key: '', time: 0 } : { key, time };
-    if ((editing || again || event.detail >= 2) && !isDeleted(rows[at.row])) open(at);
+    if (shut(at)) {
+      select(at);
+      // A second tap or click opens Section timing; another cell being open is no second one.
+      if (again || event.detail >= 2) openTiming(at);
+    } else if ((editing || again || event.detail >= 2) && !isDeleted(rows[at.row])) open(at);
     else select(at);
   };
 
@@ -1094,14 +1153,19 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
   });
 
   /** Where the picker, the cell menu and Delete's question are drawn: inside the app's own styles, outside the table. */
-  const host = peopleOpen || songOpen || menu ? (frameRef.current?.closest<HTMLElement>('.v3') ?? document.body) : null;
+  const host = peopleOpen || songOpen || menu || sheet ? (frameRef.current?.closest<HTMLElement>('.v3') ?? document.body) : null;
   const peopleHost = peopleOpen ? host : null;
   const songRowIndex = songFor === null ? -1 : rows.findIndex((row) => row.id === songFor);
   const songActivity = songRowIndex >= 0 ? rows[songRowIndex] : undefined;
   /** Rows can be added, moved and deleted. */
   const rowsReady = !readOnly && !locked;
-  const plannedEnd = draft ? draft.plannedEndMinutes : rows.length > 0 ? rows[rows.length - 1].plannedEndMinutes : plan.serviceStartMinutes;
-  const count = draft ? rows.filter((row) => !isDeleted(row)).length : rows.length;
+  const plannedEnd = draft ? draft.plannedEndMinutes : walkRows(rows, plan.serviceStartMinutes).plannedEndMinutes;
+  /** Activities only: a heading is not one (DESIGN.md A1). */
+  const count = rows.filter((row) => !row.section && !isDeleted(row)).length;
+  const headings = useMemo(
+    () => tableHeadings(rows, (row) => Boolean(draft?.rowMarks.get(row.id)?.deleted), plan.serviceStartMinutes),
+    [rows, draft?.rowMarks, plan.serviceStartMinutes],
+  );
 
   // ---- the draft's marks (runsheet 542) -------------------------------------------------------------
   /** The strongest mark of a cell's fields: to review, then not saved, then changed. */
@@ -1227,7 +1291,8 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
       ) : null;
 
     // Issue 322: the start time shows, muted and not editable, above the activity name.
-    const startLine = (
+    // A heading takes no time and shows no start.
+    const startLine = activity.section ? null : (
       <span className="tc-act-time" data-start={activity.id}>
         {formatClock(activity.plannedStartMinutes)}
       </span>
@@ -1239,9 +1304,25 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
       const drafted = draftMarkOf(activity, activity.people.map((cell) => cell.key));
       return (
         <td key={column.key} {...(readOnly ? {} : cellProps(at))} className={cx('v3-bk-ro', 'v3-bk-ppl', tone, draftClass(drafted))}>
-          {shown ? shown : <EmptyValue label="None" />}
+          {shown ? shown : activity.section ? null : <EmptyValue label="None" />}
           {draftNote(activity, drafted)}
           {said}
+        </td>
+      );
+    }
+
+    if (column.kind === 'minutes' && activity.section) {
+      const times = headings.get(activity.id);
+      const drafted = draftMarkOf(activity, [SECTION_FIELD_KEY, DURATION_FIELD_KEY]);
+      return (
+        <td key={column.key} {...(readOnly ? {} : cellProps(at))} className={cx('v3-bk-num', draftClass(drafted))}>
+          <div className="v3-bk-sec-t">
+            {times?.setTime ? <span>{times.setTime}</span> : <VisuallyHidden>No set time</VisuallyHidden>}
+            {/* "3 min over" and "3 min free" are for those who can act on them. */}
+            {!readOnly && times?.off ? <span className="v3-sec-off">{times.off}</span> : null}
+          </div>
+          {said}
+          {draftNote(activity, drafted)}
         </td>
       );
     }
@@ -1292,7 +1373,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
           {startLine}
           <TitleInput
             inputRef={registerField(rowIndex, colIndex)}
-            label={'Activity title, row ' + (rowIndex + 1)}
+            label={(activity.section ? 'Section' : 'Activity') + ' title, row ' + (rowIndex + 1)}
             invalid={Boolean(!activity.titleText.trim() && (drafted || activity.id < 0))}
             titleText={activity.titleText}
             readOnly={!open}
@@ -1326,7 +1407,8 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
         </th>
       );
     }
-    const drafted = draftMarkOf(activity, [column.key]);
+    // A set time taken off (Convert to activity) is marked where it showed.
+    const drafted = draftMarkOf(activity, column.kind === 'minutes' ? [column.key, SECTION_FIELD_KEY] : [column.key]);
     if (column.kind === 'minutes') {
       // What the draft holds that is not a duration stays in the box until it is fixed.
       const held = drafted || activity.id < 0 ? valueOf(activity, column.key) : undefined;
@@ -1455,7 +1537,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
   // Chromium can leave a row line of the pinned Activity column unpainted after a draft reorders rows, takes their marks
   // off, or shows the words of a refused cell in a row that grows for them (runsheet 542). Once the change is painted,
   // the column is unpinned for one layout and draws again.
-  const drawn = draft ? rows.map((activity) => activity.id + ':' + (draftRowClass(activity) ?? '')).join() + (problem ?? '') : '';
+  const drawn = draft ? rows.map((activity) => activity.id + ':' + (draftRowClass(activity) ?? '') + (activity.section ? ':s' : '')).join() + (problem ?? '') : '';
   useEffect(() => {
     if (!drawn) return;
     let frame = window.requestAnimationFrame?.(() => {
@@ -1470,15 +1552,34 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     return () => window.cancelAnimationFrame?.(frame);
   }, [drawn]);
 
+  /** The end of the table, as one step of the draft (B4). */
+  const addAtEnd = () => addRow(rows.at(-1)?.id ?? null, false);
+
   const foot = (
     <div className="v3-bk-foot">
-      {readOnly ? null : (
-        <Button
-          icon={<PlusIcon aria-hidden="true" className="v3-ic" />}
-          disabled={locked}
-          // The end of the table, as one step of the draft (B4).
-          onClick={() => addRow(rows.at(-1)?.id ?? null, false)}
-        >
+      {readOnly ? null : sectionsOn ? (
+        <Menu
+          label="Add row"
+          triggerClassName="v3-btn"
+          placement="up"
+          trigger={
+            <>
+              <PlusIcon aria-hidden="true" className="v3-ic" />
+              Add row
+            </>
+          }
+          // With nothing to choose the button is off.
+          items={
+            locked
+              ? []
+              : [
+                  { id: 'activity', label: 'Activity', onSelect: addAtEnd },
+                  { id: 'section', label: 'Section', onSelect: () => addSection(null) },
+                ]
+          }
+        />
+      ) : (
+        <Button icon={<PlusIcon aria-hidden="true" className="v3-ic" />} disabled={locked} onClick={addAtEnd}>
           Add activity
         </Button>
       )}
@@ -1543,7 +1644,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
                 <Fragment key={activity.id}>
                   {nowRow(rowIndex)}
                   <tr
-                    className={draftRowClass(activity)}
+                    className={cx(draftRowClass(activity), activity.section && 'v3-bk-sec') || undefined}
                     data-row={rowIndex}
                     data-lifted={drag?.id === activity.id ? '' : undefined}
                     data-drop={(drag && drag.to === rowIndex && dropEdge(drag.from, drag.to)) || undefined}
@@ -1591,11 +1692,17 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
           activity={rows[menuAt.row].titleText || 'Untitled activity'}
           cell={() => cells.current.get(cellId(menuAt.row, menuAt.col)) ?? null}
           host={host}
-          format={table[menuAt.col].kind === 'rich' ? { value: valueOf(rows[menuAt.row], table[menuAt.col].key), onChange: (next) => edit(rows[menuAt.row], table[menuAt.col].key, next) } : undefined}
-          songLabel={songs?.[rows[menuAt.row].id]?.length || rows[menuAt.row].songItemId !== null ? 'Change song' : 'Add song'}
+          format={table[menuAt.col].kind === 'rich' && !shut(menuAt) ? { value: valueOf(rows[menuAt.row], table[menuAt.col].key), onChange: (next) => edit(rows[menuAt.row], table[menuAt.col].key, next) } : undefined}
+          songLabel={songs?.[rows[menuAt.row].id]?.length || rows[menuAt.row].songItemId !== null ? 'Change song' : rows[menuAt.row].section ? null : 'Add song'}
+          section={!sectionsOn ? undefined : rows[menuAt.row].section ? 'heading' : 'activity'}
           can={{
             'insert-above': rowsReady,
             'insert-below': rowsReady,
+            'insert-section': rowsReady,
+            convert: rowsReady,
+            timing: rowsReady,
+            // A heading not saved yet has no row to keep as an activity: it is deleted instead.
+            'to-activity': rowsReady && !draft?.newHeading(rows[menuAt.row].id),
             'move-up': rowsReady && menuAt.row > 0,
             'move-down': rowsReady && menuAt.row < rows.length - 1,
             song: !readOnly && Boolean(onSong || searchSongs || songs?.[rows[menuAt.row].id]?.length || rows[menuAt.row].songItemId !== null),
@@ -1609,6 +1716,9 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
           onClose={closeMenu}
         />
       ) : null}
+      {sheet && draft && host
+        ? createPortal(<TableSectionSheet ask={sheet} draft={draft} serviceStart={plan.serviceStartMinutes} onClose={() => setSheet(null)} />, host)
+        : null}
       {peopleOpen && !readOnly && selActivity && peopleHost ? (
         <PeoplePicker
           key={selActivity.id}

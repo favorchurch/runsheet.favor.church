@@ -161,6 +161,15 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, globalTime, s
   const editorServices = useMemo(() => apply.wrapServices(EDITOR_SERVICES), [apply]);
   const history = useMemo(() => apply.wrapHistory(historyClient), [apply]);
 
+  // Runsheet 255: a section change is one call; what it stored joins the Apply list like any save.
+  const sectionChange = useMemo(() => {
+    const send = apply.wrapSectionChange(async (input) => {
+      const { applySectionChange } = await import('@/server-actions/v3/plan/applySectionChange');
+      return applySectionChange(input);
+    });
+    return (input: Parameters<NonNullable<WorkspaceActions['applySectionChange']>>[0]) => send({ channelId, ...input });
+  }, [apply, channelId]);
+
   const actions = useMemo<WorkspaceActions | undefined>(
     () =>
       plan.canEdit
@@ -170,10 +179,11 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, globalTime, s
             duplicateActivity: (input) => duplicateActivity({ channelId, ...input }),
             deleteActivity: (input) => deleteActivity({ channelId, ...input }),
             restoreActivity: (input) => restoreActivity({ channelId, ...input }),
+            applySectionChange: sectionChange,
             refresh: reload,
           })
         : undefined,
-    [plan.canEdit, channelId, reload, apply],
+    [plan.canEdit, channelId, reload, apply, sectionChange],
   );
 
   // T21: lifecycle by campus time and the edit visit. A new campus day sends the tab looking for
@@ -254,10 +264,11 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, globalTime, s
       }),
     [channelId, columns, apply],
   );
-  const server = useMemo(
-    () => (identity ? apply.wrapServer(createServerBindings({ channelId, columns, refresh: reload })) : null),
-    [identity, channelId, columns, reload, apply],
-  );
+  const server = useMemo(() => {
+    if (!identity) return null;
+    const bound = apply.wrapServer(createServerBindings({ channelId, columns, refresh: reload }));
+    return { ...bound, actions: { ...bound.actions, applySectionChange: sectionChange } };
+  }, [identity, channelId, columns, reload, apply, sectionChange]);
 
   // Runsheet 542: the one Save of a draft. Both routes have the person, so both keep the draft on the device.
   const personId = (identity ?? draftIdentity)?.personId;

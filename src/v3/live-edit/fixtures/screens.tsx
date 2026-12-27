@@ -23,6 +23,7 @@ import type { MenuItem } from '@/v3/ui';
 import type { DraftHost } from '@/v3/workspace/cardsDraft/useCardsDraft';
 import { ACT, FIXTURE_SONGS, ROLE_OPTIONS, fixtureActions, fixtureChanges, fixturePlan } from '@/v3/workspace/fixtures/data';
 import { sceneActivities, type SectionScene } from '@/v3/sections/fixtures/rows';
+import type { SectionSheetAsk } from '@/v3/sections/sheet/useSectionChanges';
 import { retime, type TeamViewId } from '@/v3/workspace/model';
 import { moveTo, timeChanges } from '@/v3/workspace/reorder';
 import type { MoveRecord } from '@/v3/workspace/useReorder';
@@ -208,6 +209,10 @@ export interface R6Options {
   tip?: boolean;
   /** Runsheet 255: the rows with section headings as a scene has them ('before' is a runsheet without any). */
   sections?: SectionScene;
+  /** Runsheet 255: sections can be made on a runsheet that has none yet ('before'). */
+  sectionsOn?: boolean;
+  /** Runsheet 255: the section sheet open at the start. Draw it only once Next's router has marked the entry. */
+  sheet?: SectionSheetAsk;
   /** The Motion setting of the account sheet (MG-43 plays reduced). */
   motion?: 'reduced';
   /** Open this activity's More menu on open (MG-D1). */
@@ -333,7 +338,7 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
       return {
         ...base,
         name: sameDay ? `MNL Sunday Service // December 13, 2026 // ${sameDay}` : base.name,
-        ...(options.sections === 'before' ? {} : { sectionsEnabled: true as const }),
+        ...(options.sections === 'before' && !options.sectionsOn ? {} : { sectionsEnabled: true as const }),
         // Each heading its own set time object, as a plan read from Rock has: the offline copy drops a shared one.
         activities: sceneActivities(base.activities, options.sections, service.start).map((activity) =>
           activity.section ? { ...activity, section: { ...activity.section } } : activity,
@@ -465,6 +470,7 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
               confirmDelete: options.confirmDelete,
               reorder: options.reorder ? { selected: options.reorder.selected, carry: options.reorder.carry, ...reorderStart } : undefined,
               tip: options.tip,
+              sheet: options.sheet,
             }}
             motionPreference={options.motion}
             draft={options.draft}

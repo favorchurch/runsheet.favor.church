@@ -25,9 +25,14 @@ export function stored(input: SaveDraftInput): SaveDraftResult {
       ...input.newRows.map((row) => ({ target: { kind: 'row' as const, clientId: row.clientId }, state: 'stored' as const })),
       ...input.moves.map((move) => ({ target: { kind: 'move' as const, itemId: move.itemId }, state: 'stored' as const })),
       ...input.deletes.map((gone) => ({ target: { kind: 'delete' as const, itemId: gone.itemId }, state: 'stored' as const })),
+      ...input.groups.map((group) => ({ target: { kind: 'group' as const, groupId: group.groupId }, state: 'stored' as const })),
     ],
     conflicts: [],
-    newIds: Object.fromEntries(input.newRows.map((row, index) => [row.clientId, 500 + index])),
+    // New headings from id 600.
+    newIds: Object.fromEntries([
+      ...input.newRows.map((row, index) => [row.clientId, 500 + index]),
+      ...input.groups.flatMap((group, index) => (group.insert ? [[group.groupId, 600 + index]] : [])),
+    ]),
     changes: [],
     history: HISTORY,
   };

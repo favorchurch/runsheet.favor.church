@@ -2,8 +2,11 @@
 
 import {
   ArrowDownIcon,
+  ArrowPathRoundedSquareIcon,
   ArrowUpIcon,
   ArrowsUpDownIcon,
+  Bars3BottomLeftIcon,
+  ClockIcon,
   DocumentDuplicateIcon,
   EllipsisHorizontalIcon,
   MusicalNoteIcon,
@@ -14,7 +17,7 @@ import {
 import { RichTextContent } from '@/components/runsheet/RichTextContent';
 import { isRichTextEmpty } from '@/lib/richText';
 import type { PlanActivity } from '@/lib/v3/plan/types';
-import { Button, cx, Menu } from '@/v3/ui';
+import { Button, cx, Menu, type MenuItem } from '@/v3/ui';
 import { matchesTeamView, type TeamView } from './model';
 import type { WorkspaceChange, WorkspaceSong } from './types';
 
@@ -33,6 +36,28 @@ export interface ActivityEditControls {
   isLast: boolean;
   /** A structural change is in flight: the controls wait for it. */
   busy: boolean;
+  /** Section headings (runsheet 255). Absent where the runsheet cannot hold them. */
+  sections?: {
+    onAddAbove: () => void;
+    /** An activity. */
+    onConvert?: () => void;
+    /** A heading. */
+    onTiming?: () => void;
+    onToActivity?: () => void;
+  };
+}
+
+/** More's section entries: Add section above on any row, then what this row can become. */
+function sectionItems({ sections, busy }: ActivityEditControls): MenuItem[] {
+  if (!sections) return [];
+  const item = (id: string, label: string, Icon: typeof ClockIcon, onSelect: (() => void) | undefined): MenuItem[] =>
+    onSelect ? [{ id, label, icon: <Icon aria-hidden="true" className="v3-ic" />, disabled: busy, onSelect }] : [];
+  return [
+    ...item('section-above', 'Add section above', Bars3BottomLeftIcon, sections.onAddAbove),
+    ...item('timing', 'Section timing', ClockIcon, sections.onTiming),
+    ...item('to-activity', 'Convert to activity', ArrowPathRoundedSquareIcon, sections.onToActivity),
+    ...item('convert', 'Convert to section', ArrowPathRoundedSquareIcon, sections.onConvert),
+  ];
 }
 
 /**
@@ -165,6 +190,7 @@ export function ActivityBody({
                 disabled: edit.busy,
                 onSelect: edit.onAddAbove,
               },
+              ...sectionItems(edit),
               {
                 id: 'duplicate',
                 label: 'Duplicate',
