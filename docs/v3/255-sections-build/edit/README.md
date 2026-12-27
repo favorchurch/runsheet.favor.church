@@ -31,3 +31,5 @@ The scenes with no before picture open the section sheet, which the base does no
   [Save and Cancel](../SAVE-AND-CANCEL.md).
 - Condition 1 of the stamp: a row with no songs under it opens on "Ends at" its own end, with the next heading ticked.
 - Condition 4 of the stamp: focus is on the selected timing option.
+- The sheet has a Cancel before its Save or Done (rule M2), where R1 draws one button and no Cancel. The summary
+  line sits above the two buttons at every width.

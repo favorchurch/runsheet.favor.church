@@ -8,6 +8,7 @@ import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types'
 import type { SaveFieldResult, ServicePlan } from '@/lib/v3/plan/types';
 import type { ApplySectionChangeResult, SectionChange } from '@/lib/v3/sections/change/types';
 import { useActivityEditing } from '@/v3/editor/useActivityEditing';
+import { DURATION_FIELD_KEY } from '@/lib/v3/plan/types';
 import { sectionPlan, SECTION_ROW, type SectionScene } from '@/v3/sections/fixtures/rows';
 import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
 import { editor, expand, flow, press, rowMenu, rowOf, stored, titles, type } from '../../__fixtures__/cardsDraft';
@@ -224,6 +225,7 @@ describe('a new section (M1)', () => {
     const minutes = [...sheet()!.querySelectorAll('.v3-sec-rows input')];
     expect(minutes.length).toBeGreaterThan(0);
     for (const box of minutes) expect(box).toBeDisabled();
+    expect([...sheet()!.querySelectorAll('.v3-sheet-f button')].map((button) => button.textContent)).toEqual(['Cancel', 'Done']);
     const length = Number(inSheet().getByRole<HTMLInputElement>('textbox', { name: 'Length' }).value);
     fireEvent.click(inSheet().getByRole('button', { name: 'Increase length' }));
     await pressSheet('Done');
@@ -233,6 +235,27 @@ describe('a new section (M1)', () => {
     expect(w.applySection).not.toHaveBeenCalled();
     expect(w.send.mock.calls[0][0].groups[0].insert?.section).toEqual({ kind: 'length', minutes: length + 1 });
     expect(w.send.mock.calls[0][0].fields).toEqual([]);
+  });
+});
+
+describe('the sheet of an unsaved section', () => {
+  it('opens without asking, whatever time the draft holds above the first heading', async () => {
+    const w = world();
+    // With no heading at the top, the first rows are above the first heading.
+    const activities = w.plan.activities.filter((a) => a.id !== SECTION_ROW.preService);
+    // One draft holding both, as the Table's can: a duration typed up there, and a new section at the end.
+    w.host.onReady = ({ controller, openEditor }) => {
+      controller.apply({ kind: 'set', id: activities[0].id, field: DURATION_FIELD_KEY, value: '12' });
+      const { nextId } = controller.getSnapshot().draft;
+      controller.apply({ kind: 'section', fields: [], insert: { beforeId: null, title: 'New section', section: { kind: 'none' } } });
+      openEditor(nextId);
+    };
+    await show({ ...w, plan: { ...w.plan, activities } });
+    fireEvent.click(within(editor()!).getByRole('button', { name: 'No set time' }));
+    await settle();
+    expect(screen.queryByRole('button', { name: 'Keep editing' })).toBeNull();
+    expect(sheet()).not.toBeNull();
+    expect(w.requests()).toBe(0);
   });
 });
 
@@ -330,8 +353,14 @@ describe('Convert to section and Section timing (M2)', () => {
     const w = world();
     await show(w);
     await openMenu('Slow Songs', 'Section timing');
+    // Nothing changed: closes at once.
+    fireEvent.click(inSheet().getByRole('button', { name: 'Cancel' }));
+    expect(sheet()).toBeNull();
+    await settle();
+
+    await openMenu('Slow Songs', 'Section timing');
     fireEvent.click(inSheet().getByRole('button', { name: 'No set time' }));
-    fireEvent.click(inSheet().getByRole('button', { name: 'Close' }));
+    fireEvent.click(inSheet().getByRole('button', { name: 'Cancel' }));
     await settle();
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
     await settle();
@@ -343,6 +372,18 @@ describe('Convert to section and Section timing (M2)', () => {
     await pressSheet('Save');
     expect(sentChange(w).fields).toEqual([expect.objectContaining({ itemId: SECTION_ROW.slowSongs, field: 'SECTION', value: 'none' })]);
     expect(screen.getByText('"Slow Songs" timing saved.')).toBeInTheDocument();
+  });
+
+  it('has Cancel before Save in its foot, both of them and the close button off while saving', async () => {
+    const w = world();
+    await show(w);
+    await openMenu('Slow Songs', 'Section timing');
+    fireEvent.click(inSheet().getByRole('button', { name: 'No set time' }));
+    expect([...sheet()!.querySelectorAll('.v3-sheet-f button')].map((button) => button.textContent)).toEqual(['Cancel', 'Save']);
+    w.applySection.mockImplementationOnce(() => new Promise(() => undefined));
+    await pressSheet(/^Save$/);
+    expect(inSheet().getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(inSheet().getByRole('button', { name: 'Close' })).toBeDisabled();
   });
 
   it.each([

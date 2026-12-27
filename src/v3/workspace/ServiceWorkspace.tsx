@@ -1195,6 +1195,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
    */
   const openSheet = (id: number, mode: 'convert' | 'timing') => {
     const open = () => (mode === 'convert' ? sections.convert(id) : sections.timing(id));
+    // A section not saved yet writes its own set time into the draft and nothing else: nothing can cross.
+    if (id < 0) return open();
     const written = new Set([id, ...rowsUnder(rows, rows.findIndex((row) => row.id === id)).map((row) => row.id)]);
     if (draft.writes(written)) draft.ask(open);
     else open();

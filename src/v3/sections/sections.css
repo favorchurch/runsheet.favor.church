@@ -177,12 +177,6 @@
   flex-wrap: wrap;
   align-items: center;
 }
-@media (min-width: 600px) {
-  .v3 .v3-sec-sum {
-    flex: 1 1 0;
-  }
-}
-
 /* the editor's Timing row */
 .v3 .v3-sec-pick {
   width: 100%;

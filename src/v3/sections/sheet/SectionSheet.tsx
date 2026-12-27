@@ -3,9 +3,10 @@
 /**
  * Convert to section, and Section timing: one sheet (runsheet 255, DESIGN.md A4 and A5). It opens on the
  * set time the row has, says the total and what moves before anything is stored, and has its own Cancel
- * by its close button and its own Save. Save stores that one change at once (`save`); a failed or
- * unanswered Save keeps the sheet and what was typed, and Try again sends the same request key, so
- * nothing is stored twice. Its rules are in sections.css, which workspace.css brings.
+ * and Save in its foot, as the editor has. Cancel goes the same way as the close button. Save stores that
+ * one change at once (`save`); a failed or unanswered Save keeps the sheet and what was typed, and Try
+ * again sends the same request key, so nothing is stored twice. Its rules are in sections.css, which
+ * workspace.css brings.
  */
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { PlanActivity } from '@/lib/v3/plan/types';
@@ -150,6 +151,9 @@ export function SectionSheet({ rows: liveRows, id, mode, serviceStart, start, of
               {lead}
               {footSay}
             </p>
+            <Button disabled={saving} onClick={close}>
+              Cancel
+            </Button>
             <Button variant="primary" busy={saving} busyLabel="Saving" disabled={blocked} onClick={() => void press()}>
               {label}
             </Button>

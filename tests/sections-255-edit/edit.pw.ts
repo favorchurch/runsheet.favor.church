@@ -67,6 +67,9 @@ test('an end before the start cannot be saved', async ({ page }) => {
   await openScene(page, 'S255-timing-bad');
   await expect(sheet(page)).toContainText('Enter a time after 9:00 AM.');
   await expect(sheet(page).getByRole('button', { name: 'Save' })).toBeDisabled();
+  // Nothing was typed here, so the sheet's own Cancel closes it at once.
+  await sheet(page).getByRole('button', { name: 'Cancel' }).click();
+  await expect(sheet(page)).toHaveCount(0);
 });
 
 test('a new section from Add row is a draft with Title and Timing, and Cancel leaves nothing', async ({ page }) => {
