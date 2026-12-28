@@ -11,7 +11,7 @@ import { loadSharedPlanDetails } from '@/server-actions/v3/internal/sharedPlanSo
 import { appendCopiedActivity, rollbackCopiedField, runSaveField, type CopiedFieldWrite, type PlanWriteContext, type RollbackOutcome, type SaveTrace } from '@/server-actions/v3/plan/operations';
 import { callerRefusal } from '@/server-actions/v3/plan/callerRefusal';
 import { ChannelIdSchema, ItemIdSchema } from '@/server-actions/v3/plan/schemas';
-import { planCopyFrom, type CopyFromPreviewResult, type LoadCopySourceResult } from '../copyFrom';
+import { copyFromOrder, landCopyFrom, planCopyFrom, type CopyFromPreviewResult, type LoadCopySourceResult } from '../copyFrom';
 import { COPY_ROWS_LIMIT, planCopyRows, selectedCopyUpdates, type CopyPreviewRow, type CopyRowsApplyInput, type CopyRowsApplyResult, type CopyRowsInput, type CopyRowsPreviewResult } from '../copyRows';
 import { copyTargets } from '../services';
 import type { ListServicesResult } from '../types';
@@ -162,10 +162,13 @@ async function applyCopy(mode: CopyMode, input: CopyRowsApplyInput): Promise<Cop
       if (selection.replaceFields.some((key) => !allowed.has(key))) return stop(outdated);
       const replacements = new Set(selection.replaceFields);
 
-      // Copying in puts changes before new rows, so a new heading is checked against the times it will land in.
-      const queue = mode.from ? [...preview.rows].sort((a, b) => Number(a.kind === 'add') - Number(b.kind === 'add')) : preview.rows;
+      // Copying in puts changes before new rows, so a heading is checked against the times it will land in.
+      const queue = mode.from ? copyFromOrder(preview.rows) : preview.rows;
+      // A heading held back with nothing ticked is added once the ticked replacements make room for it.
+      const tooEarly = preview.here ? landCopyFrom(preview.here, preview.rows, replacements).tooEarly : new Set<number>();
+      const isNew = (row: CopyPreviewRow) => row.kind === 'add' || (Boolean(row.heldForEnd) && !tooEarly.has(row.sourceId));
       // Copying in also names the rows a stopped copy never reached.
-      const waiting = new Set(mode.from ? queue.filter((row) => row.kind === 'add' || selectedCopyUpdates(row, replacements).length > 0) : []);
+      const waiting = new Set(mode.from ? queue.filter((row) => isNew(row) || selectedCopyUpdates(row, replacements).length > 0) : []);
       let adding: CopyPreviewRow | null = null;
       const listUnreached = () => {
         if (adding && waiting.delete(adding)) result.failures.push(`${adding.title}: ${interrupted} Check whether it was added.`);
@@ -181,7 +184,7 @@ async function applyCopy(mode: CopyMode, input: CopyRowsApplyInput): Promise<Cop
         // field-level concurrency check as well as the reviewed snapshot check above.
         for (const row of queue) {
           await checkLease();
-          if (row.kind === 'add') {
+          if (isNew(row)) {
             adding = row;
             const add = await appendCopiedActivity(access.ctx, row.addFields, row.identity, checkLease);
             adding = null;

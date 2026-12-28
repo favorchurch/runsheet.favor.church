@@ -48,6 +48,11 @@ export interface CopyPreviewRow {
   addFields: PlanFieldValue[];
   updates: CopyCell[];
   notes: string[];
+  /**
+   * Copying in only: why this new heading is not added with nothing ticked (also in `notes`). Ticked
+   * replacements can still make room for it: landCopyFrom then gives it a place.
+   */
+  heldForEnd?: string;
 }
 
 export interface CopyRowsPreview {
@@ -101,6 +106,8 @@ export function planCopyRows(
   includePeople: boolean,
   targetHasSong = true,
   lineage: { source?: Partial<Record<number, string>>; target?: Partial<Record<number, string>> } = {},
+  /** Off when copying in, which checks a new heading against the ticked replacements instead. */
+  checkEnds = true,
 ): CopyPreviewRow[] {
   const sourceByTitle = indexRows(source.activities, (row) => pairKey(row));
   const targetByTitle = indexRows(target.activities, (row) => pairKey(row));
@@ -185,7 +192,7 @@ export function planCopyRows(
       const required = [TITLE_FIELD_KEY, DURATION_FIELD_KEY, ...(activity.section ? [SECTION_FIELD_KEY] : [])];
       preview.kind = required.every((key) => preview.addFields.some((field) => field.key === key)) ? 'add' : 'conflict';
       const appended = { id: 0, durationMinutes: 0, section: activity.section };
-      if (preview.kind === 'add' && activity.section && endsTooEarly([...target.activities, appended], new Set([0])) !== null) {
+      if (checkEnds && preview.kind === 'add' && activity.section && endsTooEarly([...target.activities, appended], new Set([0])) !== null) {
         preview.kind = 'conflict';
         preview.notes.push(endTooEarlyError(preview.title));
       }

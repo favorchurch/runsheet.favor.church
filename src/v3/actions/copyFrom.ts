@@ -33,7 +33,13 @@ export interface CopyPlace {
   startMinutes: number;
 }
 
-type LandingRow = Pick<CopyPreviewRow, 'sourceId' | 'targetId' | 'kind' | 'addFields' | 'updates'>;
+type LandingRow = Pick<CopyPreviewRow, 'sourceId' | 'targetId' | 'kind' | 'addFields' | 'updates' | 'heldForEnd'>;
+
+/** The order copying in writes: plain changes, then set times (checked against the new lengths), then new rows. */
+export function copyFromOrder<T extends LandingRow>(rows: readonly T[]): T[] {
+  const step = (row: T) => (row.targetId === undefined ? 2 : row.updates.some((cell) => cell.field.key === SECTION_FIELD_KEY) ? 1 : 0);
+  return [...rows].sort((a, b) => step(a) - step(b));
+}
 
 function applyTiming(row: TimingRow, field: PlanFieldValue): void {
   if (field.key === DURATION_FIELD_KEY) row.durationMinutes = normalizeDuration(field.raw);
@@ -42,8 +48,9 @@ function applyTiming(row: TimingRow, field: PlanFieldValue): void {
 
 /**
  * Where each chosen row lands with these replacements ticked, keyed by source row: matched rows keep
- * their place, new ones go at the end in order. Times come from walkRows. A new heading whose set end
- * would not be after its start is left out and reported in `tooEarly`; a row that does not land has no place.
+ * their place, new ones go at the end in order. Times come from walkRows. A heading whose set end would
+ * not be after its start is reported in `tooEarly`: a new one is left out and has no place, a matched one
+ * keeps what it holds now.
  */
 export function landCopyFrom(
   here: CopyHere,
@@ -51,15 +58,22 @@ export function landCopyFrom(
   replacements: ReadonlySet<string>,
 ): { places: Map<number, CopyPlace>; tooEarly: Set<number> } {
   const after = here.rows.map((row) => ({ ...row }));
-  const byId = new Map(after.map((row) => [row.id, row]));
-  for (const row of rows) {
-    const matched = row.targetId === undefined ? undefined : byId.get(row.targetId);
-    if (matched) for (const { field } of selectedCopyUpdates(row, replacements)) applyTiming(matched, field);
-  }
   const tooEarly = new Set<number>();
   // A new row has no id yet: its source row's, negated, cannot meet one of this runsheet's.
-  for (const row of rows) {
-    if (row.kind !== 'add') continue;
+  for (const row of copyFromOrder(rows)) {
+    const at = after.findIndex((other) => other.id === row.targetId);
+    if (at >= 0) {
+      const held = after[at];
+      const updates = selectedCopyUpdates(row, replacements);
+      after[at] = { ...held };
+      for (const { field } of updates) applyTiming(after[at], field);
+      // Rock refuses such a set time, and the row is then put back.
+      if (updates.some((cell) => cell.field.key === SECTION_FIELD_KEY) && endsTooEarly(after, new Set([held.id])) !== null) {
+        after[at] = held;
+        tooEarly.add(row.sourceId);
+      }
+    }
+    if (row.kind !== 'add' && !row.heldForEnd) continue;
     const added = { id: -row.sourceId, durationMinutes: 0 };
     for (const field of row.addFields) applyTiming(added, field);
     if (endsTooEarly([...after, added], new Set([added.id])) === null) after.push(added);
@@ -69,7 +83,7 @@ export function landCopyFrom(
   const placeById = new Map(after.map((row, index) => [row.id, { number: index + 1, startMinutes: times[index].plannedStartMinutes }]));
   const places = new Map<number, CopyPlace>();
   for (const row of rows) {
-    const place = placeById.get(row.kind === 'add' ? -row.sourceId : row.targetId ?? 0);
+    const place = placeById.get(row.targetId ?? -row.sourceId);
     if (place) places.set(row.sourceId, place);
   }
   return { places, tooEarly };
@@ -92,12 +106,15 @@ export function planCopyFrom(
     rows: target.activities.map(({ id, durationMinutes, section }) => ({ id, durationMinutes, ...(section ? { section } : {}) })),
   };
   const headings = new Set(source.activities.filter((activity) => activity.section).map((activity) => activity.id));
-  const planned = planCopyRows(source, target, itemIds, includePeople, targetHasSong, lineage).map((row): CopyPreviewRow =>
+  const planned = planCopyRows(source, target, itemIds, includePeople, targetHasSong, lineage, false).map((row): CopyPreviewRow =>
     !target.sectionsEnabled && headings.has(row.sourceId)
       ? { ...row, kind: 'conflict', addFields: [], updates: [], notes: [SECTION_UNAVAILABLE_NOTE] }
       : row);
   const { tooEarly } = landCopyFrom(here, planned, new Set());
-  const rows = planned.map((row): CopyPreviewRow =>
-    tooEarly.has(row.sourceId) ? { ...row, kind: 'conflict', notes: [...row.notes, endTooEarlyError(row.title)] } : row);
+  const rows = planned.map((row): CopyPreviewRow => {
+    if (row.kind !== 'add' || !tooEarly.has(row.sourceId)) return row;
+    const heldForEnd = endTooEarlyError(row.title);
+    return { ...row, kind: 'conflict', notes: [...row.notes, heldForEnd], heldForEnd };
+  });
   return { rows, here };
 }
