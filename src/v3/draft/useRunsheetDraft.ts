@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import type { DraftConflict, SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import type { CachedServicePlan, OfflineIdentity } from '@/v3/offline/types';
 import { offlineKey } from '@/v3/offline/store';
+import { retime } from '@/v3/workspace/model';
 import { DRAFT_MAX_AGE_MS, getDraftDevice, type DeviceResult, type DraftDevice, type DraftRecord, type DraftView, type ToldTime } from './device/store';
 import type { ReadLegacy } from './legacy';
 import {
@@ -241,6 +242,15 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
     // Only a later read says something new. The same read handed over again, in a new object, must
     // not undo what a Save has stored since.
     if (plan.loadedAt > state.plan.loadedAt) standOn(plan);
+    // A prep start stored since that read (issue 543): the times move, and nothing else is taken from it.
+    else if (plan.loadedAt === state.plan.loadedAt && plan.serviceStartMinutes !== state.plan.serviceStartMinutes) {
+      standOn({
+        ...state.plan,
+        serviceStart: plan.serviceStart,
+        serviceStartMinutes: plan.serviceStartMinutes,
+        activities: retime(state.plan.activities, plan.serviceStartMinutes),
+      });
+    }
   };
 
   /**

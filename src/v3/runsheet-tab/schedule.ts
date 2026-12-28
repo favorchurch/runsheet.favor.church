@@ -1,9 +1,9 @@
 import { extractRunsheetCampus, type RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { extractChannelTime } from '@/lib/runsheetDate';
-import { getRunsheetDateKey, getRunsheetTimeZone, readCampusClock } from '@/lib/runsheetLiveProgress';
+import { getRunsheetDateKey, getRunsheetTimeZone, minutesSince, readCampusClock } from '@/lib/runsheetLiveProgress';
 import { parseTimeToMinutes } from '@/lib/runsheetTime';
 import { campusName, servicePhase, type ServiceWindow } from '@/v3/live-edit/lifecycle';
-import { formatServiceDate, serviceHeading } from '@/v3/workspace/heading';
+import { formatServiceDate, serviceHeading, titleStartMinutes } from '@/v3/workspace/heading';
 
 export { formatServiceDate };
 
@@ -74,6 +74,25 @@ export function servicesToday(channels: readonly TabChannel[], now: Date, campus
     .sort(byStart);
 }
 
+const NOON = 12 * 60;
+
+/**
+ * Services of the day before or after that may be running now, told from the name alone, so that only
+ * these are read besides today's: yesterday's until noon (it may run past midnight), and tomorrow's
+ * event before noon once it is 12 hours away (its prep may be this evening).
+ */
+export function servicesNear(channels: readonly TabChannel[], now: Date, campus: RunsheetCampusCode | null): TabService[] {
+  return ofCampus(channels, campus)
+    .filter((service) => {
+      const clock = readCampusClock(now, service.timeZone);
+      const fromToday = minutesSince(clock.dateKey, { dateKey: service.dateKey, minutes: 0 });
+      if (fromToday === -24 * 60) return clock.minutes < NOON;
+      const event = titleStartMinutes(service.name);
+      return fromToday === 24 * 60 && event !== null && event < NOON && clock.minutes >= event + NOON;
+    })
+    .sort(byStart);
+}
+
 /** The next service after today, for the empty state. */
 export function nextService(channels: readonly TabChannel[], now: Date, campus: RunsheetCampusCode | null): TabService | null {
   const upcoming = ofCampus(channels, campus)
@@ -93,12 +112,22 @@ export interface TodayService extends TabService {
   window: ServiceWindow;
 }
 
+/** Whether a read service belongs to now: dated today on its campus, or running across a midnight. */
+export function isCurrent(service: TodayService, now: Date): boolean {
+  const clock = readCampusClock(now, service.timeZone);
+  return service.dateKey === clock.dateKey || servicePhase(service.dateKey, service.window, clock) === 'running';
+}
+
+/** When a window starts, on one scale for services of different dates. */
+export const startsAt = (service: TodayService): number =>
+  minutesSince('1970-01-01', { dateKey: service.dateKey, minutes: service.window.start });
+
 /**
  * The service the Runsheet tab opens (SPEC 13.1, R10): the one asked for when it is one of today's,
  * otherwise the one running now (first activity start to planned end, campus time), otherwise the
  * next one today, otherwise the last one. Order comes from each plan's window, never the row order
  * or the time in a channel name: when two run at once the one whose window starts last wins, and a
- * tie keeps the earlier row. Only today's services can be chosen.
+ * tie keeps the earlier row. Only the services passed in can be chosen: today's and those running.
  */
 export function chooseService<T extends TodayService>(today: readonly T[], requestedId: number | null, now: Date): T | null {
   if (today.length === 0) return null;
@@ -110,7 +139,7 @@ export function chooseService<T extends TodayService>(today: readonly T[], reque
       .filter((service) => phase(service) === phaseName)
       .reduce<T | undefined>(
         (kept, service) =>
-          !kept || (latest ? service.window.start > kept.window.start : service.window.start < kept.window.start) ? service : kept,
+          !kept || (latest ? startsAt(service) > startsAt(kept) : startsAt(service) < startsAt(kept)) ? service : kept,
         undefined,
       );
   return pick('running', true) ?? pick('upcoming', false) ?? pick('past', true) ?? today[today.length - 1];

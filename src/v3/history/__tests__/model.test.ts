@@ -211,3 +211,17 @@ describe('planRestore with a song of "0" (music, no song yet), which the plan sh
     expect(planRestore([row(2, '0', '555'), row(3, '555', '')], 1, showing('')).writes).toEqual([{ ...write, baseValue: '', value: '0', restoring: true }]);
   });
 });
+
+describe('a change of prep start in the log', () => {
+  const prep = entry(3, { itemId: null, fieldKey: 'prep-start', beforeValue: null, afterValue: '7:30:00 AM', summary: 'Prep start moved from 9:00 AM to 7:30 AM' });
+
+  it('reads as it was written', () => {
+    expect(groupVersions([prep], plan).map((version) => version.summary)).toEqual(['Prep start moved from 9:00 AM to 7:30 AM.']);
+  });
+
+  it('is left as it is by a restore, and not counted as an activity that stays', () => {
+    const restore = planRestore([entry(2, {}), prep], 2, plan);
+    expect(restore).toEqual({ writes: [], skipped: 0, prepKept: true });
+    expect(planRestore([prep], 3, plan)).toEqual({ writes: [], skipped: 0 });
+  });
+});

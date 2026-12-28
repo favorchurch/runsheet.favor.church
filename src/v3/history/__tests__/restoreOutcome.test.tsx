@@ -219,3 +219,17 @@ describe('the announcement', () => {
     expect(screen.getByRole('status', { name: 'Restore result' })).toBeEmptyDOMElement();
   });
 });
+
+it('says the prep start stays, not that the version already matches, when only prep changed since', async () => {
+  const entries = [entry(1, null, 'order'), entry(2, null, 'prep-start', null, '7:30:00 AM')];
+  const client = {
+    listChanges: jest.fn(async () => ({ success: true, available: true, entries })),
+    saveField: jest.fn(answering([])),
+  } satisfies HistoryClient;
+  render(<VersionHistory open onClose={jest.fn()} plan={plan} client={client} />);
+  const rows = within(await screen.findByRole('list', { name: 'Versions' })).getAllByRole('listitem');
+  fireEvent.click(within(rows[rows.length - 1]).getByRole('button'));
+  expect(await screen.findByText('The prep start stays as it is now.')).toBeInTheDocument();
+  expect(screen.queryByText(/already matches/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/moved or deleted activities/)).not.toBeInTheDocument();
+});

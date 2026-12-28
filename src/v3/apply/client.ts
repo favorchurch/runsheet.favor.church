@@ -1,4 +1,5 @@
 import { readCampusClock } from '@/lib/runsheetLiveProgress';
+import { prepWindow } from '@/lib/v3/prep/model';
 import type {
   ApplyTarget,
   ApplyToTargetInput,
@@ -30,7 +31,7 @@ export const serverApplyClient: ApplyClient = {
     const result = await getServicePlan(target.channelId);
     if (!result.success) return null;
     const schedule = serviceSchedule(target.name);
-    const span = serviceWindow(result.plan.activities, result.plan.serviceStartMinutes);
+    const span = prepWindow(serviceWindow(result.plan.activities, result.plan.serviceStartMinutes), schedule.eventMinutes);
     return phaseWord(servicePhase(schedule.dateKey, span, readCampusClock(new Date(), schedule.timeZone)));
   },
 };

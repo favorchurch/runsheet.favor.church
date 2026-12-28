@@ -22,6 +22,25 @@ it.each([
   await expect(serverApplyClient.phase(TARGET)).resolves.toBe(word);
 });
 
+it.each([
+  ['2026-12-12T22:59', null],
+  ['2026-12-12T23:30', 'Live'],
+])('counts a prep start on the evening before: at %s says %s', async (time, word) => {
+  // A 12:30 AM event whose first row is timed 11 PM, which is the evening before its date.
+  const plan = fixturePlan({ canEdit: true });
+  const shift = 23 * 60 - plan.activities[0].plannedStartMinutes;
+  jest.mocked(getServicePlan).mockResolvedValue({
+    success: true,
+    plan: {
+      ...plan,
+      serviceStartMinutes: 23 * 60,
+      activities: plan.activities.map((a) => ({ ...a, plannedStartMinutes: a.plannedStartMinutes + shift })),
+    },
+  });
+  jest.useFakeTimers().setSystemTime(new Date(`${time}:00+08:00`));
+  await expect(serverApplyClient.phase({ ...TARGET, name: 'MNL Sunday Service // December 13, 2026 // 12:30AM' })).resolves.toBe(word);
+});
+
 it('says nothing when the service cannot be read', async () => {
   jest.mocked(getServicePlan).mockResolvedValue({ success: false, error: 'no' });
   at('09:00');

@@ -835,6 +835,10 @@ export function useCardsDraft(options: CardsDraftOptions) {
     saving: on && saving,
     /** A draft is open, found or on its way: the Runsheet tab stays on its day. */
     open: on && (count > 0 || found !== null || saving),
+    /** The device copy has been read, so whether a draft is open or found is known. */
+    ready: !on || ready,
+    /** True when another tab holds the draft, which is then said again: nothing is changed here meanwhile. */
+    elsewhere,
     ask,
     resolve,
     openEditor,

@@ -1,6 +1,7 @@
 'use client';
 
-import type { CampusClock } from '@/lib/runsheetLiveProgress';
+import { minutesSince, type CampusClock } from '@/lib/runsheetLiveProgress';
+import { planClock, prepWindow } from '@/lib/v3/prep/model';
 import { servicePhase, type ServicePhase, type ServiceSchedule, type ServiceWindow } from './lifecycle';
 import { useCampusClock } from './useCampusClock';
 import { useEditVisit, type EditVisit } from './useEditVisit';
@@ -8,7 +9,11 @@ import { useEditVisit, type EditVisit } from './useEditVisit';
 /** Everything the workspace needs to know about a service's place in its day and the edit visit. */
 export interface LiveService extends EditVisit {
   schedule: ServiceSchedule;
-  /** The campus wall clock, to the minute. Null for a template. */
+  /**
+   * The campus wall clock, to the minute. Null for a template. While the service runs, on its own date
+   * and once ended before that date began, it is dated as the service and counts on the scale of the
+   * plan's rows (see planClock).
+   */
   clock: CampusClock | null;
   phase: ServicePhase;
 }
@@ -43,7 +48,12 @@ export function useLiveService({
   const dated = schedule.dateKey !== null;
   const ticking = useCampusClock({ initial: dated ? clock : NO_CLOCK, timeZone: schedule.timeZone, frozen: frozenClock || !dated, onNewDay });
   const now = dated ? ticking : null;
-  const phase = servicePhase(schedule.dateKey, span, now);
+  const phase = servicePhase(schedule.dateKey, prepWindow(span, schedule.eventMinutes), now);
   const visit = useEditVisit({ serviceId, canEdit, phase, initialEditing });
-  return { ...visit, schedule, clock: now, phase };
+  const { dateKey } = schedule;
+  const onRows =
+    now && dateKey && (phase === 'running' || now.dateKey === dateKey || (phase === 'past' && minutesSince(dateKey, now) < 0))
+      ? planClock(dateKey, span.start, schedule.eventMinutes, now)
+      : now;
+  return { ...visit, schedule, clock: onRows, phase };
 }
