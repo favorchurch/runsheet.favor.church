@@ -100,6 +100,15 @@ describe('duplicateService', () => {
     expect(mock(rockDuplicateServiceRunsheet).mock.calls[0][6]).toBe(expected);
   });
 
+  it.each([
+    ['the source has no time', 'MNL Planning', 'MNL Sunday Service // December 20, 2026 // 11AM', '10:00:00 AM'],
+    ['the copy has no time', 'MNL Sunday Service // December 13, 2026 // 9AM', 'MNL Planning copy', '8:00:00 AM'],
+  ])('starts as usual when %s, whatever is stored', async (_case, from, to, expected) => {
+    mock(rockGetRunsheetDetails).mockResolvedValue({ ...source, data: { ...source.data, name: from, startTime: '6:00:00 AM' } });
+    await duplicateService({ channelId: 2291, name: to });
+    expect(mock(rockDuplicateServiceRunsheet).mock.calls[0][6]).toBe(expected);
+  });
+
   it('refuses a read caller before checking an existing name', async () => {
     const caller = { personId: 1, personIds: [1] } as CallerSession;
     const result = await runAsCaller(caller, () => duplicateService({ channelId: 2291, name: source.data.name }));

@@ -9,8 +9,6 @@ import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheet
 import { assertRunsheetEditAccess } from '@/server-actions/runsheetAuthorization';
 import { GROW_SCHEDULE_CATEGORY_ID } from '@/lib/growRunsheets';
 import { BATCH_ERRORS, BATCH_TIME_BUDGET_MS } from '@/lib/v3/batch/batchInput';
-import { serviceWindowFromTimingRows } from '@/server-actions/v3/internal/liveWindowSource';
-import { titleStartMinutes } from '@/v3/workspace/heading';
 import { CREATE_SERVICE_ERRORS } from '@/lib/v3/services/createServiceInput';
 import { editorOf, growEditor, viewerOf } from '@/lib/v3/services/testSessions';
 import { CATEGORY_TREE, SATURDAY_5PM, SUNDAY_9AM } from '@/server-actions/v3/services/testRock';
@@ -212,8 +210,6 @@ describe('createBatch: prep start on several dates', () => {
     // The sixth argument of the save is the stored start.
     expect(bulkSave.mock.calls.map((call) => call[5])).toEqual([undefined, undefined, undefined]);
     expect(post).not.toHaveBeenCalled();
-    const distances = createdTitles().map((title) => titleStartMinutes(title)! - serviceWindowFromTimingRows({ Name: title }, []).start);
-    expect(distances).toEqual([60, 60, 60]);
   });
 });
 

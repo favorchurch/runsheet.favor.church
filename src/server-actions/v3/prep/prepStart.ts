@@ -45,6 +45,7 @@ const INVALID_INPUT = 'Invalid prep start.';
 const NOT_A_CLOCK = 'Enter a time for the prep start.';
 const CANNOT_PUT_BACK = 'That prep start cannot be put back.';
 const SAVE_FAILED = 'Could not save the prep start.';
+const UNCONFIRMED = 'The prep start may have been saved. Reload to check.';
 const READ_FAILED = 'Could not read the prep start.';
 
 interface Channel {
@@ -140,15 +141,29 @@ async function writeUnderLock(ctx: PlanWriteContext, change: Change): Promise<Ch
   }
   // The write was sent, so it may have landed: drop the cached copies before anything else can fail.
   invalidateServiceCaches(channelId);
-  const after = await readChannel(channelId);
+  let after: Channel;
+  try {
+    after = await readChannel(channelId);
+  } catch (error) {
+    console.warn('[v3-prep] could not read the prep start back:', error instanceof Error ? error.message : error);
+    // Rock took the write, so history gets it now: sending it again finds it stored and records nothing.
+    if (!writeError) await recordMove(ctx, held, next);
+    return failure('rock-error', UNCONFIRMED);
+  }
   if (!sameStored(after.stored, next)) {
     if (writeError && sameStored(after.stored, held.stored)) return failure('rock-error', SAVE_FAILED);
     return clash(channelId, held.name, next, after.stored);
   }
 
+  const history = await recordMove(ctx, held, next);
+  return { status: 'saved', ...stateOf(held.name, after.stored), previous: held.stored, history };
+}
+
+/** The version history entry of one change, from what the channel held to `next`. */
+function recordMove(ctx: PlanWriteContext, held: Channel, next: StoredPrepStart) {
   const clock = (stored: StoredPrepStart) => formatClock(startOf(held.name, stored));
   const zone = isGlobalRunsheetTitle(held.name) ? ' MNL' : '';
-  const history = await recordPlanChanges(ctx, [
+  return recordPlanChanges(ctx, [
     {
       itemId: null,
       fieldKey: PREP_START_FIELD_KEY,
@@ -157,7 +172,6 @@ async function writeUnderLock(ctx: PlanWriteContext, change: Change): Promise<Ch
       summary: `Prep start moved from ${clock(held.stored)} to ${clock(next)}${zone}`,
     },
   ]);
-  return { status: 'saved', ...stateOf(held.name, after.stored), previous: held.stored, history };
 }
 
 async function changePrepStart(change: Change): Promise<ChangePrepStartResult> {
