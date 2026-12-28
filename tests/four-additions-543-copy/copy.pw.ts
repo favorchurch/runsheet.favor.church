@@ -30,8 +30,8 @@ async function open(page: Page, scene: string, width = 390) {
 const still = (page: Page) => page.waitForTimeout(500);
 
 /** From the runsheet, by hand: the menu, 6 December, every row, and the preview. */
-async function toPreview(page: Page) {
-  await open(page, 'a');
+async function toPreview(page: Page, width = 390) {
+  await open(page, 'a', width);
   await page.getByRole('button', { name: 'More actions', exact: true }).first().click();
   await page.getByRole('menuitem', { name: ENTRY }).click();
   await sheet(page).getByRole('button', { name: /9:00 AM · Sun 6 Dec/ }).click();
@@ -85,6 +85,45 @@ test('Undo in the message takes the copy back', async ({ page }) => {
   await expect(rows(page)).toHaveCount(before + 2);
   await toast(page).getByRole('button', { name: 'Undo' }).click();
   await expect(rows(page)).toHaveCount(before);
+});
+
+const barButton = (page: Page, name: 'Undo' | 'Redo') => page.locator('.v3-wsbar').getByRole('button', { name, exact: true });
+const view = (page: Page, name: 'Cards' | 'Table') => page.getByRole('group', { name: 'View' }).getByRole('button', { name });
+
+/** Copies by hand. Gives the rows as Cards shows them before and after. */
+async function copied(page: Page) {
+  await toPreview(page, 1440);
+  const before = await rows(page).allInnerTexts();
+  await sheet(page).getByRole('button', { name: 'Copy rows' }).click();
+  await expect(rows(page)).toHaveCount(before.length + 2);
+  await expect(barButton(page, 'Undo')).toBeEnabled();
+  return { before, after: await rows(page).allInnerTexts() };
+}
+
+test('Undo and Redo of a copy in Cards', async ({ page }) => {
+  const { before, after } = await copied(page);
+  await barButton(page, 'Undo').click();
+  await expect.poll(() => rows(page).allInnerTexts()).toEqual(before);
+  await expect(barButton(page, 'Undo')).toBeDisabled();
+  await barButton(page, 'Redo').click();
+  await expect.poll(() => rows(page).allInnerTexts()).toEqual(after);
+  await expect(barButton(page, 'Redo')).toBeDisabled();
+  await expect(barButton(page, 'Undo')).toBeEnabled();
+});
+
+test('Undo and Redo of a copy in the Table', async ({ page }) => {
+  const { after } = await copied(page);
+  await view(page, 'Table').click();
+  await expect(page.getByRole('table', { name: 'Table grid' })).toBeVisible();
+  // In the Table a step waits for Save: the two new rows to delete and the one value to put back.
+  await barButton(page, 'Undo').click();
+  await expect(page.locator('.v3-dbar-msg')).toContainText('3 changes not saved');
+  await barButton(page, 'Redo').click();
+  await expect(page.getByText(/changes? not saved/)).toHaveCount(0);
+  await expect(barButton(page, 'Redo')).toBeDisabled();
+  await expect(barButton(page, 'Undo')).toBeEnabled();
+  await view(page, 'Cards').click();
+  await expect.poll(() => rows(page).allInnerTexts()).toEqual(after);
 });
 
 /** Each scene as the stamped pictures name it, and words that show it has arrived. */
