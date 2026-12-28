@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import * as operations from '@/server-actions/v3/plan/operations';
 import { fakeDataCache } from '@/server-actions/v3/plan/__fixtures__/fakeDataCache';
-import { ATTRIBUTES, editorSession, fakeRock, unconfigureStore } from '@/server-actions/v3/plan/__fixtures__/fakeRock';
+import { ATTRIBUTES, editorSession, fakeRock, isItemRead, unconfigureStore } from '@/server-actions/v3/plan/__fixtures__/fakeRock';
 
 jest.mock('@/server-actions/internal/redisClient', () => ({ isRedisEnabled: jest.fn(() => false), redisCommand: jest.fn() }));
 jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn() }));
@@ -94,7 +94,7 @@ describe('preview and apply', () => {
     expect(rows.map((row) => row.kind)).toEqual(['add', 'conflict']);
     expect(fakeRock.writes).toEqual([]);
 
-    expect(await copy([1, 2], ['2:DURATION'])).toEqual({ added: 1, updated: 1, failures: [] });
+    expect(await copy([1, 2], ['2:DURATION'])).toMatchObject({ added: 1, updated: 1, failures: [] });
     expect(titlesHere()).toEqual(['Sermon', 'Announcements', 'Huddle']);
     expect(fakeRock.value(101, 'DURATION')).toBe('45');
   });
@@ -126,7 +126,7 @@ describe('what comes along', () => {
   });
 
   it('brings title, length, song, detail and team notes, and no preacher notes, key roles, roster or start time', async () => {
-    expect(await copy([1, 3])).toEqual({ added: 1, updated: 1, failures: [] });
+    expect(await copy([1, 3])).toMatchObject({ added: 1, updated: 1, failures: [] });
 
     const added = rowHere('Worship');
     expect(['DURATION', 'SONGITEMID', 'DESCRIPTION', 'NOTES'].map((key) => fakeRock.value(added, key))).toEqual(['20', '555', 'Detail text', 'Lights low']);
@@ -149,7 +149,7 @@ describe('what comes along', () => {
   });
 
   it('never writes the link to the other service', async () => {
-    expect(await copy([1, 3])).toEqual({ added: 1, updated: 1, failures: [] });
+    expect(await copy([1, 3])).toMatchObject({ added: 1, updated: 1, failures: [] });
 
     expect(sentAttributes()).not.toContain(7003);
     expect(sent()).not.toContain('sibling-');
@@ -174,7 +174,7 @@ describe('section headings and where rows land', () => {
       { number: 5, startMinutes: TEN + 60 },
       { number: 6, startMinutes: TEN + 60 },
     ]);
-    expect(await copy([1, 2, 3])).toEqual({ added: 3, updated: 0, failures: [] });
+    expect(await copy([1, 2, 3])).toMatchObject({ added: 3, updated: 0, failures: [] });
     expect(fakeRock.value(rowHere('Word'), 'SECTION')).toBe('end:75');
   });
 
@@ -197,7 +197,7 @@ describe('section headings and where rows land', () => {
     add(HERE, 101, 'Pre-service', '60');
 
     expect((await preview([1, 2])).rows[1]).toMatchObject({ kind: 'conflict', notes: ['“Word” would end at or before it starts.'] });
-    expect(await copy([1, 2])).toEqual({ added: 1, updated: 0, failures: [] });
+    expect(await copy([1, 2])).toMatchObject({ added: 1, updated: 0, failures: [] });
     expect(titlesHere()).toEqual(['Pre-service', 'Long block']);
   });
 
@@ -209,7 +209,7 @@ describe('section headings and where rows land', () => {
     const { rows, here } = await preview([1, 2]);
     expect(landCopyFrom(here, rows, new Set(['2:DURATION'])).tooEarly).toEqual(new Set([1]));
 
-    expect(await copy([1, 2], ['2:DURATION'])).toEqual({
+    expect(await copy([1, 2], ['2:DURATION'])).toMatchObject({
       added: 0,
       updated: 1,
       failures: ['Word: “Word” would end at or before it starts.'],
@@ -233,7 +233,7 @@ describe('section headings and where rows land', () => {
       add(HERE, 101, 'Pre-service', '60');
 
       expect((await preview([1, 2])).rows[0]).toMatchObject({ kind: 'conflict', notes: [UNAVAILABLE] });
-      expect(await copy([1, 2])).toEqual({ added: 1, updated: 0, failures: [] });
+      expect(await copy([1, 2])).toMatchObject({ added: 1, updated: 0, failures: [] });
       expect(titlesHere()).toEqual(['Pre-service', 'Sermon']);
     });
 
@@ -292,5 +292,65 @@ describe('a copy that finishes only partly', () => {
 
     expect(result).toMatchObject({ added: 1, error: expect.stringMatching(/Could not finish this copy/) });
     expect(result.failures).toEqual(['Offering: The copy was interrupted. Check whether it was added.', 'Closing: Not copied.']);
+  });
+});
+
+describe('what the copy says it wrote, for Undo', () => {
+  beforeEach(() => {
+    add(SOURCE, 1, 'Huddle', '5');
+    add(SOURCE, 2, 'Sermon', '45', { DESCRIPTION: 'New detail' });
+    add(SOURCE, 3, 'Offering', '5');
+    add(HERE, 101, 'Sermon', '40', { DESCRIPTION: 'Old detail' });
+  });
+
+  const minutes = { itemId: 101, fields: [{ key: 'DURATION', before: '40', now: '45' }] };
+
+  it('lists the added row and the written fields of the updated one', async () => {
+    const result = await copy([1, 2], ['2:DURATION']);
+
+    expect(result).toEqual({ added: 1, updated: 1, failures: [], addedItemIds: [rowHere('Huddle')], updatedRows: [minutes] });
+  });
+
+  it('still lists what stayed when the copy stops part way, and not the row removed again', async () => {
+    refuse('post', (url, body) => url === '/ContentChannelItems' && body.Title === 'Offering');
+
+    const result = await copy([1, 2, 3], ['2:DURATION']);
+
+    expect(result).toMatchObject({ error: expect.any(String), addedItemIds: [rowHere('Huddle')], updatedRows: [minutes] });
+    expect(titlesHere()).toEqual(['Sermon', 'Huddle']);
+  });
+
+  it.each([
+    ['was put back', 'New detail', /put back to how it was/],
+    ['could not be put back', 'Old detail', /could not be fully put back/],
+  ])('does not list a row that %s', async (_what, alsoRefused, says) => {
+    refuse('patch', (url, body) => url.startsWith('/AttributeValues/') && (body.Value === 'New detail' || body.Value === alsoRefused || (alsoRefused === 'Old detail' && body.Value === '40')));
+
+    const result = await copy([2], ['2:DURATION', '2:DESCRIPTION']);
+
+    expect(result.failures).toEqual([expect.stringMatching(says)]);
+    expect(result).toMatchObject({ updated: 0, addedItemIds: [], updatedRows: [] });
+  });
+
+  it('leaves out a field that was already saved by someone else', async () => {
+    fakeRock.get = async (url, params) => {
+      if (isItemRead(url, params, 101)) fakeRock.setValue(101, 'DURATION', '45');
+      return originals.get(url, params);
+    };
+
+    expect(await copy([2], ['2:DURATION'])).toMatchObject({ failures: [], updatedRows: [] });
+  });
+
+  it('gives the stored value of a song that was never picked', async () => {
+    add(SOURCE, 4, 'Worship', '10', { SONGITEMID: '555' });
+    add(HERE, 104, 'Worship', '10', { SONGITEMID: '0' });
+
+    expect(await copy([4])).toEqual({
+      added: 0,
+      updated: 1,
+      failures: [],
+      addedItemIds: [],
+      updatedRows: [{ itemId: 104, fields: [{ key: 'SONGITEMID', before: '0', now: '555' }] }],
+    });
   });
 });

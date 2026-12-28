@@ -2,7 +2,7 @@ import { normalizeDuration } from '@/lib/v3/plan/duration';
 import { parseSection, SECTION_FIELD_KEY, walkRows, type TimingRow } from '@/lib/v3/plan/sections';
 import { DURATION_FIELD_KEY, type ServicePlan } from '@/lib/v3/plan/types';
 import { endsTooEarly, endTooEarlyError } from '@/lib/v3/sections/change/timing';
-import { planCopyRows, SECTION_UNAVAILABLE_NOTE, selectedCopyUpdates, type CopyPreviewRow, type CopyRowsPreview } from './copyRows';
+import { planCopyRows, SECTION_UNAVAILABLE_NOTE, selectedCopyUpdates, type CopyPreviewRow, type CopyRowsApplyResult, type CopyRowsPreview } from './copyRows';
 import type { PlanFieldValue } from './fieldModel';
 
 /** One row of the service being copied from, as it is offered for choosing. */
@@ -26,6 +26,17 @@ export interface CopyHere {
 
 export type CopyFromPreview = CopyRowsPreview & { here: CopyHere };
 export type CopyFromPreviewResult = { success: true; preview: CopyFromPreview } | { success: false; error: string };
+
+/**
+ * The apply result plus what the copy wrote and left in place, also when it stopped part way, for Undo to
+ * take back as one step. A row that was put back or removed again is not in it: `failures` speaks for those.
+ */
+export type CopyFromApplyResult = CopyRowsApplyResult & {
+  /** Rows added, in the order added. */
+  addedItemIds: number[];
+  /** Rows that were here already, with each field's stored value before the copy and after it. */
+  updatedRows: Array<{ itemId: number; fields: Array<{ key: string; before: string; now: string }> }>;
+};
 
 /** Where a row is in this runsheet after the copy. */
 export interface CopyPlace {

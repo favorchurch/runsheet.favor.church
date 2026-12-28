@@ -135,7 +135,7 @@ describe('access, checked at every step', () => {
 
     const result = await runAsCaller(reader, () => applyCopyFrom(application()));
 
-    expect(result).toEqual({ added: 0, updated: 0, failures: [], error: 'Rock writes are not available on this path.' });
+    expect(result).toEqual({ added: 0, updated: 0, failures: [], addedItemIds: [], updatedRows: [], error: 'Rock writes are not available on this path.' });
     expect(fakeRock.reads).toEqual([]);
     expect(fakeRock.writes).toEqual([]);
   });

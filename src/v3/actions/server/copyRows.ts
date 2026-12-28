@@ -11,7 +11,7 @@ import { loadSharedPlanDetails } from '@/server-actions/v3/internal/sharedPlanSo
 import { appendCopiedActivity, rollbackCopiedField, runSaveField, type CopiedFieldWrite, type PlanWriteContext, type RollbackOutcome, type SaveTrace } from '@/server-actions/v3/plan/operations';
 import { callerRefusal } from '@/server-actions/v3/plan/callerRefusal';
 import { ChannelIdSchema, ItemIdSchema } from '@/server-actions/v3/plan/schemas';
-import { copyFromOrder, landCopyFrom, planCopyFrom, type CopyFromPreviewResult, type LoadCopySourceResult } from '../copyFrom';
+import { copyFromOrder, landCopyFrom, planCopyFrom, type CopyFromApplyResult, type CopyFromPreviewResult, type LoadCopySourceResult } from '../copyFrom';
 import { COPY_ROWS_LIMIT, planCopyRows, selectedCopyUpdates, type CopyPreviewRow, type CopyRowsApplyInput, type CopyRowsApplyResult, type CopyRowsInput, type CopyRowsPreviewResult } from '../copyRows';
 import { copyTargets } from '../services';
 import type { ListServicesResult } from '../types';
@@ -143,8 +143,10 @@ async function previewCopy(mode: CopyMode, input: CopyRowsInput): Promise<CopyRo
 
 async function applyCopy(mode: CopyMode, input: CopyRowsApplyInput): Promise<CopyRowsApplyResult> {
   const result: CopyRowsApplyResult = { added: 0, updated: 0, failures: [] };
+  // Only copying in says what it wrote; copying to another service answers as it always has.
+  const wrote: Pick<CopyFromApplyResult, 'addedItemIds' | 'updatedRows'> | undefined = mode.from ? { addedItemIds: [], updatedRows: [] } : undefined;
   const parsed = Application.safeParse(input);
-  const stop = (error: string) => ({ ...result, error });
+  const stop = (error: string) => ({ ...result, ...wrote, error });
   if (!parsed.success || !eligible(parsed.data)) return stop(mode.badSelection);
   const selection = parsed.data;
   try {
@@ -189,8 +191,10 @@ async function applyCopy(mode: CopyMode, input: CopyRowsApplyInput): Promise<Cop
             const add = await appendCopiedActivity(access.ctx, row.addFields, row.identity, checkLease);
             adding = null;
             waiting.delete(row);
-            if (add.status === 'saved') result.added += 1;
-            else {
+            if (add.status === 'saved') {
+              result.added += 1;
+              wrote?.addedItemIds.push(add.itemId);
+            } else {
               result.failures.push(`${row.title}: ${add.error}`);
               if (add.reason === 'unauthorized' || add.reason === 'rock-error') return abandon();
             }
@@ -237,6 +241,14 @@ async function applyCopy(mode: CopyMode, input: CopyRowsApplyInput): Promise<Cop
           }
           if (!halt) {
             if (saves > 0) result.updated += 1;
+            if (copied.length) {
+              wrote?.updatedRows.push({
+                itemId: row.targetId!,
+                // A title Rock holds only on the item has no attribute value. With no read-back under the
+                // lease, the value sent stands for the one now in Rock.
+                fields: copied.map(({ write }) => ({ key: write.key, before: write.before.value || write.before.title || '', now: write.wrote ?? write.written })),
+              });
+            }
             continue;
           }
           const note = copied.length ? await putRowBack(access.ctx, copied) : '';
@@ -247,7 +259,7 @@ async function applyCopy(mode: CopyMode, input: CopyRowsApplyInput): Promise<Cop
         listUnreached();
         throw error;
       }
-      return result;
+      return { ...result, ...wrote };
     } finally {
       await lock();
     }
@@ -277,9 +289,10 @@ export async function previewCopyFrom(input: CopyRowsInput): Promise<CopyFromPre
   return previewCopy(FROM, input) as Promise<CopyFromPreviewResult>;
 }
 
-export async function applyCopyFrom(input: CopyRowsApplyInput): Promise<CopyRowsApplyResult> {
+export async function applyCopyFrom(input: CopyRowsApplyInput): Promise<CopyFromApplyResult> {
   // Refused before anything is read, so a caller who may not write learns nothing of either runsheet.
   const refused = callerRefusal({ method: 'POST', path: '/ContentChannelItems' });
-  if (refused) return { added: 0, updated: 0, failures: [], error: refused };
-  return applyCopy(FROM, input);
+  if (refused) return { added: 0, updated: 0, failures: [], addedItemIds: [], updatedRows: [], error: refused };
+  // The from mode always reports what it wrote.
+  return applyCopy(FROM, input) as Promise<CopyFromApplyResult>;
 }

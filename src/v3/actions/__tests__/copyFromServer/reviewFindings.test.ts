@@ -70,7 +70,7 @@ describe('a heading held back by the lengths here', () => {
 
     expect(planned.rows[1]).toMatchObject({ kind: 'conflict', notes: ['“Word” would end at or before it starts.'] });
     expect(landing(planned, ticked).places.has(2)).toBe(titles.length === 2);
-    expect(await copy([1, 2], ticked)).toEqual(result);
+    expect(await copy([1, 2], ticked)).toMatchObject(result);
     expect(titlesHere()).toEqual(titles);
   });
 });
@@ -97,7 +97,7 @@ describe('a ticked set time on a matched heading', () => {
     add(HERE, 101, 'Pre-service', '60');
     add(HERE, 102, 'Word', '0', 'end:90');
 
-    expect(await copy([1, 2], ['1:SECTION', '2:DURATION'])).toEqual({ added: 0, updated: 2, failures: [] });
+    expect(await copy([1, 2], ['1:SECTION', '2:DURATION'])).toMatchObject({ added: 0, updated: 2, failures: [] });
     expect(fakeRock.value(102, 'SECTION')).toBe('end:45');
   });
 });

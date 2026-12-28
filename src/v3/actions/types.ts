@@ -1,4 +1,4 @@
-import type { CopyFromPreviewResult, LoadCopySourceResult } from './copyFrom';
+import type { CopyFromApplyResult, CopyFromPreviewResult, LoadCopySourceResult } from './copyFrom';
 import type { CopyRowsApplyInput, CopyRowsApplyResult, CopyRowsInput, CopyRowsPreviewResult } from './copyRows';
 import type { GetServicePlanResult } from '@/server-actions/v3/plan/getServicePlan';
 import type { SongDetails } from '@/types/Song';
@@ -44,7 +44,7 @@ export interface CopyFromApi {
   listCopySources(targetId: number): Promise<ListServicesResult>;
   loadCopySource(input: { sourceId: number; targetId: number }): Promise<LoadCopySourceResult>;
   previewCopyFrom(input: CopyRowsInput): Promise<CopyFromPreviewResult>;
-  applyCopyFrom(input: CopyRowsApplyInput): Promise<CopyRowsApplyResult>;
+  applyCopyFrom(input: CopyRowsApplyInput): Promise<CopyFromApplyResult>;
 }
 
 /**
