@@ -13,7 +13,7 @@ import { DiscardedToast } from '@/v3/draft/ui/DiscardedToast';
 import { FoundDialog } from '@/v3/draft/ui/FoundDialog';
 import type { GlobalViewerTime } from '@/v3/workspace/globalTime';
 import { forgetPrep, keepPrep, keptPrepKey, loadPrep, type KeptPrep } from './kept';
-import { shownClock, spanWords, toInput, type PrepTimes } from './model';
+import { fromInput, shownClock, spanWords, toInput, type PrepTimes } from './model';
 import { PrepLine } from './PrepLine';
 import { PrepSheet } from './PrepSheet';
 import { isUnconfirmed, type PrepHost, type PrepSheetStart } from './types';
@@ -66,7 +66,11 @@ export function usePrepStart(options: PrepStartOptions) {
   const { host, channelId, start, offline } = options;
   const client = host?.client;
   const [open, setOpen] = useState<Open | null>(host?.initial ? { channelId, start: host.initial } : null);
-  const [dropped, setDropped] = useState<{ key: number; channelId: number; typed: string } | null>(null);
+  const [dropped, setDropped] = useState<{ key: number; channelId: number; typed: string; unsure: boolean } | null>(null);
+  /** The open sheet holds a time that is not saved. */
+  const [typing, setTyping] = useState(false);
+  /** When this page last kept a time: it takes away no other tab's. */
+  const keptAt = useRef<string | null>(null);
   const [found, setFound] = useState<KeptPrep | null>(null);
 
   const times: PrepTimes = { event: host?.event ?? null, dateKey: host?.dateKey ?? null, shift: options.globalTime?.shiftMinutes ?? 0 };
@@ -78,7 +82,7 @@ export function usePrepStart(options: PrepStartOptions) {
     const one = key === null ? null : loadPrep(key);
     if (!one || !key) return null;
     if (one.typed !== toInput(start + times.shift)) return one;
-    forgetPrep(key);
+    forgetPrep(key, one.at);
     return null;
   };
   const keptRef = useRef(kept);
@@ -104,7 +108,13 @@ export function usePrepStart(options: PrepStartOptions) {
       if (one) setFound(one);
       else show();
     });
+  // With changes waiting for Save, or reading a running service, the offer of a cancelled time is over.
+  const mayChange = options.pressable;
+  useEffect(() => {
+    if (!mayChange) setDropped(null);
+  }, [mayChange]);
   const continueFound = (one: KeptPrep) => {
+    keptAt.current = one.at;
     setFound(null);
     // Someone else moved it since: both times show.
     show({ typed: one.typed, ...(one.start === start ? {} : { clash: { by: null, start } }) });
@@ -162,7 +172,8 @@ export function usePrepStart(options: PrepStartOptions) {
   };
 
   const forget = () => {
-    if (key) forgetPrep(key);
+    if (key && keptAt.current !== null) forgetPrep(key, keptAt.current);
+    keptAt.current = null;
   };
   const line = (bar = false): ReactNode => (host ? <PrepLine start={start} times={times} bar={bar} onPress={pressable ? press : undefined} /> : null);
 
@@ -184,24 +195,28 @@ export function usePrepStart(options: PrepStartOptions) {
           return result;
         }}
         onTyped={(typed, over) => {
-          if (!key) return;
-          if (typed === null) forgetPrep(key);
-          else keepPrep(key, { typed, start: over, at: new Date().toISOString() });
+          setTyping(typed !== null);
+          if (typed === null) return forget();
+          // A box emptied on the way to another time leaves the last one kept.
+          if (!key || fromInput(typed, 0) === null) return;
+          keptAt.current = new Date().toISOString();
+          keepPrep(key, { typed, start: over, at: keptAt.current });
         }}
         onStart={(next) => {
-          if (next !== latest.current.start) host?.onStart?.(next);
+          if (next !== latest.current.start) latest.current.host?.onStart?.(next);
         }}
         onSaved={(result, moved) => {
           forget();
           setOpen(null);
-          host?.onStart?.(result.startMinutes);
+          // The plan may have been read again while the save was on its way.
+          latest.current.host?.onStart?.(result.startMinutes);
           const step = sameStored(result.previous, result.stored) ? undefined : record(result.previous, result.stored);
           const what = options.rows.length > 0 ? ` Every activity moved ${spanWords(Math.abs(moved))} ${moved > 0 ? 'later' : 'earlier'}.` : '';
           options.said(`Prep starts ${shownClock(result.startMinutes, times)}.${what}`, step);
         }}
-        onCancel={(typed) => {
+        onCancel={(typed, unsure) => {
           setOpen(null);
-          if (typed !== null) setDropped((was) => ({ key: (was?.key ?? 0) + 1, channelId, typed }));
+          if (typed !== null) setDropped((was) => ({ key: (was?.key ?? 0) + 1, channelId, typed, unsure }));
         }}
         onClose={() => setOpen(null)}
       />
@@ -217,7 +232,7 @@ export function usePrepStart(options: PrepStartOptions) {
           savedAt={found.at}
           activity="the prep start"
           onDiscard={() => {
-            forget();
+            if (key) forgetPrep(key, found.at);
             setFound(null);
           }}
           onContinue={() => continueFound(found)}
@@ -227,13 +242,13 @@ export function usePrepStart(options: PrepStartOptions) {
         <DiscardedToast
           key={dropped.key}
           count={1}
-          text="Change to the prep start discarded"
-          onUndo={() => show({ typed: dropped.typed })}
+          text={dropped.unsure ? 'The prep start may have been saved' : 'Change to the prep start discarded'}
+          onUndo={() => options.ask(() => show({ typed: dropped.typed }))}
           onExpire={() => setDropped(null)}
         />
       ) : null}
     </>
   ) : null;
 
-  return { line, elements };
+  return { line, elements, unsaved: open !== null && typing };
 }

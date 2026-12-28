@@ -43,8 +43,9 @@ jest.mock('@/v3/awareness/client', () => ({ awarenessClient: {} }));
 jest.mock('@/v3/history', () => ({ VersionHistory: () => null }));
 jest.mock('@/v3/history/client', () => ({ historyClient: {} }));
 const mockRefresh = jest.fn();
+const mockReplace = jest.fn();
 jest.mock('next/navigation', () => ({
-  useRouter: () => ({ refresh: mockRefresh, replace: jest.fn(), push: jest.fn() }),
+  useRouter: () => ({ refresh: mockRefresh, replace: mockReplace, push: jest.fn() }),
   usePathname: () => '/runsheet',
 }));
 
@@ -126,6 +127,22 @@ describe('the prep start', () => {
     await settle();
     expect(undoPrepStart).toHaveBeenCalledWith({ channelId: ID, baseValue: '7:30:00 AM', restore: null });
     expect(document.querySelector('.v3-bk-grid .tc-act-time')).toHaveTextContent('8:00 AM');
+  });
+
+  it('holds the Runsheet tab on its day while a time is typed', async () => {
+    at('2026-12-13T15:58:00Z', NAME, 480);
+    jest.mocked(readPrepStart).mockResolvedValue({ status: 'ready', stored: null, startMinutes: 480, eventMinutes: 540, global: false });
+    render(await runsheetPage());
+    await settle();
+    fireEvent.click(document.querySelector('.v3-prep-b')!);
+    await settle();
+    const sheet = screen.getByRole('dialog', { name: 'Prep start time' });
+    fireEvent.change(within(sheet).getByLabelText('Prep starts'), { target: { value: '07:30' } });
+    await act(() => jest.advanceTimersByTimeAsync(4 * 60_000));
+    expect(mockReplace).not.toHaveBeenCalledWith('/runsheet', { scroll: false });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }));
+    await settle();
+    expect(mockReplace).toHaveBeenCalledWith('/runsheet', { scroll: false });
   });
 
   it('is plain text for a viewer', async () => {

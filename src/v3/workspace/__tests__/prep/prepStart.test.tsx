@@ -300,6 +300,147 @@ it('a save Rock took and could not read back is never called not saved, and nor 
   expect(line()).toContain('8:00 AM');
 });
 
+describe('leaving after a save that may be in Rock', () => {
+  const unsure = async () => {
+    const made = show({ answer: 'unsure' });
+    await openSheet();
+    typeTime('07:30');
+    await click(button('Save'));
+    return made;
+  };
+
+  it('the question does not say it is not stored', async () => {
+    await unsure();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(question()).toHaveTextContent('The prep start may have been saved. Try again to check.');
+    expect(question()).not.toHaveTextContent('not stored');
+  });
+
+  it('Cancel does not say it is discarded, and its Undo finds what Rock holds', async () => {
+    await unsure();
+    await click(button('Cancel'));
+    expect(toast()).toContain('The prep start may have been saved');
+    expect(toast()).not.toContain('discarded');
+    await click(within(document.querySelector<HTMLElement>('.v3-toast')!).getByRole('button', { name: 'Undo' }));
+    expect(time()).toHaveValue('07:30');
+    expect(within(sheet()).queryByRole('alert')).toBeNull();
+    expect(sheet()).toHaveTextContent('Stay where they are');
+    expect(line()).toContain('7:30 AM');
+  });
+});
+
+describe('what Rock holds as the sheet opens', () => {
+  it('is taken over where nothing is typed', async () => {
+    const { rock } = show();
+    rock.someoneElse('7:45:00 AM');
+    await openSheet();
+    expect(time()).toHaveValue('07:45');
+    expect(line()).toContain('7:45 AM');
+    expect(within(sheet()).queryByRole('alert')).toBeNull();
+  });
+
+  it('is asked about where a time is typed already, and nothing is sent', async () => {
+    const { rock, save, w } = show({ personId: PERSON });
+    rock.someoneElse('7:45:00 AM');
+    fireEvent.click(lineButton()!);
+    typeTime('07:30');
+    await tick();
+    expect(within(sheet()).getByRole('alert')).toHaveTextContent('Someone else saved 7:45 AM');
+    expect(time()).toHaveValue('07:30');
+    expect(loadPrep(keptPrepKey(PERSON, w.plan.channelId))?.typed).toBe('07:30');
+    expect(button('Save')).toBeDisabled();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('must be read before a save', async () => {
+    const { rock, save } = show();
+    const read = jest.spyOn(rock, 'read').mockResolvedValue({ status: 'failed', reason: 'rock-error', error: 'Could not read the prep start.' });
+    await openSheet();
+    typeTime('07:30');
+    await click(button('Save'));
+    expect(within(sheet()).getByRole('alert')).toHaveTextContent('Could not read the prep start.');
+    expect(time()).toHaveValue('07:30');
+    expect(save).not.toHaveBeenCalled();
+    read.mockRestore();
+    await click(button('Try again'));
+    expect(rock.held()).toBe('7:30:00 AM');
+  });
+});
+
+describe('a step of Undo Rock does not take', () => {
+  const saved = async () => {
+    const made = show();
+    await openSheet();
+    typeTime('07:30');
+    await click(button('Save'));
+    return made;
+  };
+
+  it('refused for good, it leaves the older step in reach', async () => {
+    const made = await saved();
+    await openSheet();
+    typeTime('07:15');
+    await click(button('Save'));
+    made.undo.mockResolvedValueOnce({ status: 'failed', reason: 'rejected', error: 'That prep start cannot be put back.' });
+    made.rock.someoneElse('7:30:00 AM');
+    await click(undoButton());
+    expect(made.rock.held()).toBeNull();
+    expect(undoButton()).toBeDisabled();
+  });
+
+  it('failed, it stays and says why', async () => {
+    const { undo, rock } = await saved();
+    undo.mockResolvedValueOnce({ status: 'failed', reason: 'rock-error', error: 'Rock is busy.' });
+    await click(undoButton());
+    expect(toast()).toContain('Could not undo the prep start. Rock is busy.');
+    await click(undoButton());
+    expect(rock.held()).toBeNull();
+  });
+
+  it('offline, it sends nothing and stays', async () => {
+    const { undo, again } = await saved();
+    again({ offline: true });
+    await click(within(document.querySelector<HTMLElement>('.v3-toast')!).getByRole('button', { name: 'Undo' }));
+    expect(undo).not.toHaveBeenCalled();
+    expect(toast()).toContain('It needs a connection.');
+    again({ offline: false });
+    expect(undoButton()).toBeEnabled();
+  });
+});
+
+it('a prep start moves the rows on screen, with what was stored since the plan was read', async () => {
+  show();
+  rowMenu('MC1', 'Move down');
+  await tick();
+  await click(within(document.querySelector<HTMLElement>('[data-state="reorder"]')!).getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(document.querySelector('[data-state="reorder"]')).toBeNull());
+  const order = titles();
+  expect(order.indexOf('MC1')).toBeGreaterThan(order.indexOf('Slow Songs'));
+  await openSheet();
+  typeTime('07:30');
+  await click(button('Save'));
+  expect(titles()).toEqual(order);
+  expect(line()).toContain('7:30 AM');
+});
+
+it('a save that lands after the plan was read again still shows', async () => {
+  const { again, w, save, rock } = show();
+  let answer = () => undefined as void;
+  save.mockImplementationOnce(async () => {
+    await new Promise<void>((resolve) => (answer = resolve));
+    rock.someoneElse('7:30:00 AM');
+    return { status: 'saved', stored: '7:30:00 AM', startMinutes: 450, previous: null, history: { recorded: true } };
+  });
+  await openSheet();
+  typeTime('07:30');
+  await click(button('Save'));
+  const onStart = jest.fn();
+  again({ prep: { event: NINE, dateKey: '2026-12-13', client: rock, onStart }, plan: { ...w.plan, loadedAt: '2026-12-13T01:50:00.000Z' } });
+  await act(async () => answer());
+  await tick();
+  expect(onStart).toHaveBeenCalledWith(450);
+});
+
 describe('someone else changed it meanwhile', () => {
   const clashed = async () => {
     const made = show({ answer: 'clash', personId: PERSON });
@@ -412,6 +553,35 @@ describe('leaving with a typed time', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('the offer of a cancelled time ends once Table changes wait for Save', async () => {
+    show();
+    toTable();
+    await openSheet();
+    typeTime('07:30');
+    await click(button('Cancel'));
+    expect(toast()).toContain('Change to the prep start discarded');
+    typeMinutes('All-In Huddle', '20');
+    await tick();
+    expect(toast()).not.toContain('prep start');
+    noSheet();
+  });
+
+  it('an emptied box and a Cancel in another tab leave the kept time', async () => {
+    const { w } = show({ personId: PERSON });
+    const key = keptPrepKey(PERSON, w.plan.channelId);
+    await openSheet();
+    typeTime('07:30');
+    typeTime('');
+    expect(loadPrep(key)?.typed).toBe('07:30');
+    await click(button('Cancel'));
+    expect(loadPrep(key)).toBeNull();
+    await openSheet();
+    const other = { typed: '07:15', start: EIGHT, at: new Date().toISOString() };
+    keepPrep(key, other);
+    await click(button('Cancel'));
+    expect(loadPrep(key)).toEqual(other);
   });
 
   it('Cancel with nothing typed says nothing', async () => {

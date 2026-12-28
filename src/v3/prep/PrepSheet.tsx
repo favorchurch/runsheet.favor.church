@@ -46,7 +46,8 @@ export interface PrepSheetProps {
   /** Rock holds another start than the plan on screen. */
   onStart: (start: number) => void;
   onSaved: (result: Saved, moved: number) => void;
-  onCancel: (typed: string | null) => void;
+  /** `unsure`: Rock may hold what was typed. */
+  onCancel: (typed: string | null, unsure: boolean) => void;
   onClose: () => void;
 }
 
@@ -69,10 +70,22 @@ export function PrepSheet(props: PrepSheetProps) {
   const canSave = next !== null && !after && moved !== 0 && clash === null && !offline;
   const clock = (minutes: number) => shownClock(minutes, times);
 
-  const latest = useRef({ ...props, base, dirty });
-  latest.current = { ...props, base, dirty };
+  const unsure = error === MAY_BE_SAVED;
+  const latest = useRef({ ...props, base, dirty, next });
+  latest.current = { ...props, base, dirty, next };
 
   useEffect(() => latest.current.onTyped(dirty ? value : null, base.start), [dirty, value, base.start]);
+
+  /** Rock holds another start than the one the change is made over: both show, unless it is what was typed. */
+  const meet = useCallback(
+    (found: Base, by: string | null) => {
+      const now = latest.current;
+      if (now.next === null || moveBetween(found.start, now.next, event) !== 0) return setClash({ by, ...found });
+      setBase(found);
+      now.onStart(found.start);
+    },
+    [event],
+  );
 
   /** Rock's start, as the one the change is made over. Null when it is another one than the person saw, or unread. */
   const readBase = useCallback(async (): Promise<{ base: Base } | { failed: string } | null> => {
@@ -87,7 +100,7 @@ export function PrepSheet(props: PrepSheetProps) {
       return { base: found };
     }
     if (now.dirty) {
-      setClash({ by: null, ...found });
+      meet(found, null);
       return null;
     }
     // Nothing typed yet: the sheet reads what Rock holds.
@@ -95,7 +108,7 @@ export function PrepSheet(props: PrepSheetProps) {
     setValue(toInput(found.start + shift));
     now.onStart(found.start);
     return null;
-  }, [event, shift]);
+  }, [event, shift, meet]);
 
   // Asked for as the sheet opens, and again when the connection is back.
   const unread = base.stored === undefined && clash === null && initial?.pose === undefined;
@@ -128,7 +141,7 @@ export function PrepSheet(props: PrepSheetProps) {
         return true;
       }
       if (result.status === 'conflict') {
-        setClash({ by: result.by?.displayName ?? null, start: result.theirs.startMinutes, stored: result.theirs.stored });
+        meet({ start: result.theirs.startMinutes, stored: result.theirs.stored }, result.by?.displayName ?? null);
         return false;
       }
       setError(isUnconfirmed(result.error) ? MAY_BE_SAVED : result.error === NOT_SAVED ? NOTHING_CHANGED : result.error);
@@ -149,7 +162,7 @@ export function PrepSheet(props: PrepSheetProps) {
       <LeaveDialog
         open
         count={1}
-        copy={{ title: 'Save the prep start?', body: `${next === null ? 'The new time' : clock(next)} is not stored yet, and nobody else sees it.` }}
+        copy={{ title: 'Save the prep start?', body: unsure ? MAY_BE_SAVED : `${next === null ? 'The new time' : clock(next)} is not stored yet, and nobody else sees it.` }}
         canSave={canSave}
         saving={question.saving || saving}
         onKeep={question.keepEditing}
@@ -234,7 +247,7 @@ export function PrepSheet(props: PrepSheetProps) {
                   disabled={saving}
                   onClick={() => {
                     props.onTyped(null, base.start);
-                    props.onCancel(dirty ? value : null);
+                    props.onCancel(dirty ? value : null, unsure);
                   }}
                 >
                   Cancel
@@ -248,7 +261,7 @@ export function PrepSheet(props: PrepSheetProps) {
             {error ? (
               <div role="alert" className="v3-prep-note">
                 <Note tone="bad">
-                  {error === MAY_BE_SAVED ? null : (
+                  {unsure ? null : (
                     <>
                       <b>{NOT_SAVED}</b>{' '}
                     </>

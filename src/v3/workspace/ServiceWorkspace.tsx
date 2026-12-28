@@ -568,6 +568,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   // A reload from Rock replaces the local copy; expanded rows and the view are kept. While a finger is
   // down or a swiped row is open it waits, and lands the moment that ends (SPEC 14.9).
   const appliedPlan = useRef(plan.activities);
+  const appliedRead = useRef(plan);
 
   useEffect(() => {
     if (!toast || busy) return;
@@ -709,8 +710,6 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   inTableDraft.current = tableDraft !== undefined;
   /** The Table's rows that stay: a deleted one is struck through until Save. */
   const tableLive = tableDraft?.rows.filter((row) => !tableDraft.rowMarks.get(row.id)?.deleted);
-  const { onDraftChange } = props;
-  useEffect(() => onDraftChange?.(draft.open), [onDraftChange, draft.open]);
 
   // SPEC 14.5: reordering. The hooks it needs from the row motion and the incoming-plan rule come later in the
   // render, so they are handed over by ref.
@@ -768,6 +767,9 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       rowFailure();
     },
   });
+  const { onDraftChange } = props;
+  const unsaved = draft.open || prep.unsaved;
+  useEffect(() => onDraftChange?.(unsaved), [onDraftChange, unsaved]);
   // A draft of moves and an open editor are never there together.
   useEffect(() => {
     if (reorder.active) setEditingId(null);
@@ -829,8 +831,19 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     if (swipe.holding || appliedPlan.current === plan.activities) return;
     // 14.5, 14.9: under a drag it waits.
     if (admit() === 'hold') return;
+    const was = appliedRead.current;
     appliedPlan.current = plan.activities;
+    appliedRead.current = plan;
+    if (was.channelId === plan.channelId && was.loadedAt === plan.loadedAt && was.serviceStartMinutes !== plan.serviceStartMinutes) {
+      // The same read with a prep start stored since (issue 543): the rows may hold later writes, so only times move.
+      const outdated = outdatedRows.current;
+      applyIncomingRef.current(retime(rowsRef.current, plan.serviceStartMinutes));
+      outdatedRows.current = outdated;
+      return;
+    }
     applyIncomingRef.current(plan.activities);
+    // The rows change with the plan's activities: the rest of the plan is read with them.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [plan.activities, swipe.holding, admit, reorder.dragging]);
 
   useEffect(() => {

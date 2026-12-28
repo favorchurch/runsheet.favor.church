@@ -15,8 +15,15 @@ it('gives back what was typed to the same person on the same runsheet', () => {
   expect(loadPrep(KEY, NOW)).toEqual(kept);
   expect(loadPrep(keptPrepKey(8, 2291), NOW)).toBeNull();
   expect(loadPrep(keptPrepKey(7, 2292), NOW)).toBeNull();
-  forgetPrep(KEY);
+  forgetPrep(KEY, kept.at);
   expect(loadPrep(KEY, NOW)).toBeNull();
+});
+
+it('leaves what another tab has kept since', () => {
+  const later = { ...kept, typed: '07:15', at: new Date(NOW + 1000).toISOString() };
+  keepPrep(KEY, later);
+  forgetPrep(KEY, kept.at);
+  expect(loadPrep(KEY, NOW + 1000)).toEqual(later);
 });
 
 it('lets it go when a draft would go', () => {
@@ -26,7 +33,7 @@ it('lets it go when a draft would go', () => {
   expect(window.localStorage.getItem(KEY)).toBeNull();
 });
 
-it.each(['not json', 'null', '{"typed":5}', '{"typed":"07:30","start":480,"at":"never"}'])('reads nothing from %s', (raw) => {
+it.each(['not json', 'null', '{"typed":5}', '{"typed":"07:30","start":480,"at":"never"}', '{"typed":"","start":480,"at":"2026-12-28T04:00:00Z"}'])('reads nothing from %s', (raw) => {
   window.localStorage.setItem(KEY, raw);
   expect(loadPrep(KEY, NOW)).toBeNull();
 });

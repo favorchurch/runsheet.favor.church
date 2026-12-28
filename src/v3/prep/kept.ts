@@ -4,6 +4,7 @@
  */
 import { DRAFT_MAX_AGE_MS } from '@/v3/draft/device/store';
 import { siteStorage } from '@/v3/sync/unsavedStore';
+import { fromInput } from './model';
 
 export interface KeptPrep {
   /** As typed, on the clock shown. */
@@ -24,9 +25,10 @@ export function keepPrep(key: string, kept: KeptPrep): void {
   }
 }
 
-export function forgetPrep(key: string): void {
+/** Takes away the time kept at `at`. One another tab has kept since stays. */
+export function forgetPrep(key: string, at: string): void {
   try {
-    siteStorage()?.removeItem(key);
+    if (loadPrep(key, Date.parse(at))?.at === at) siteStorage()?.removeItem(key);
   } catch {
     // Nothing to forget.
   }
@@ -35,9 +37,9 @@ export function forgetPrep(key: string): void {
 export function loadPrep(key: string, now = Date.now()): KeptPrep | null {
   try {
     const kept = JSON.parse(siteStorage()?.getItem(key) ?? 'null') as Partial<KeptPrep> | null;
-    if (typeof kept?.typed !== 'string' || typeof kept.start !== 'number' || typeof kept.at !== 'string') return null;
+    if (typeof kept?.typed !== 'string' || typeof kept.start !== 'number' || typeof kept.at !== 'string' || fromInput(kept.typed, 0) === null) return null;
     if (now - Date.parse(kept.at) <= DRAFT_MAX_AGE_MS) return kept as KeptPrep;
-    forgetPrep(key);
+    siteStorage()?.removeItem(key);
   } catch {
     // Not ours, or no storage.
   }
