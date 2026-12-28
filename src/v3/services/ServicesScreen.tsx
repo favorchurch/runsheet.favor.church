@@ -44,6 +44,8 @@ import { useOnline } from './useOnline';
 import { GlobalList, type GlobalListProps } from './global/GlobalList';
 import { GLOBAL_SEARCH_LABEL, GLOBAL_SUB_LINE, type GlobalListData } from './global/model';
 import type { GlobalActions } from './global/types';
+import { onCampusClock } from './globalRow/campusClock';
+import { GlobalServiceRow } from './globalRow/GlobalServiceRow';
 
 export interface ServicesScreenProps {
   /** The list, or the read still in flight: the page bar shows at once and the list streams in. */
@@ -147,7 +149,7 @@ function ServicesLoaded({
   useShellLiveNavScope('/services', campus);
   const multiCampus = data.campuses.length > 1;
   // Choose the campus rows first so chips and filtering never leak across campuses.
-  const campusGroups = useMemo(() => filterGroups(data.groups, campus), [data.groups, campus]);
+  const campusGroups = useMemo(() => filterGroups(onCampusClock(data.groups, campus, now), campus), [data.groups, campus, now]);
   const campusRows = useMemo(() => campusGroups.flatMap((group) => group.services), [campusGroups]);
   const chips = useMemo(() => filterChips(campusRows), [campusRows]);
   const archived = data.canPlan && filter.show === ARCHIVED_CHIP;
@@ -291,10 +293,12 @@ function ServicesLoaded({
               </h2>
               <ul className="v3-list">
                 {groupEventCards(group.services).map((entry) =>
-                  entry.kind === 'row' ? (
-                    <ServiceListRow key={entry.row.id} row={entry.row} today={group.key === 'today'} />
-                  ) : (
+                  entry.kind !== 'row' ? (
                     <ServiceEventCard key={entry.key} card={entry} today={group.key === 'today'} />
+                  ) : entry.row.global ? (
+                    <GlobalServiceRow key={entry.row.id} row={entry.row} today={group.key === 'today'} flags={<RowFlags row={entry.row} />} />
+                  ) : (
+                    <ServiceListRow key={entry.row.id} row={entry.row} today={group.key === 'today'} />
                   ),
                 )}
               </ul>

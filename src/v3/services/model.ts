@@ -89,6 +89,9 @@ export function formatEndTimes(meta: string): string {
 }
 
 export function serviceRowMeta(row: ServiceRowView): string {
+  // A Global row (issue 543 C) says Global with its mark, not in the line it draws. The word is here for the
+  // filter line, which reads this text, so "global" finds every Global row whatever its name (S4).
+  if (row.global) return ['Global', row.meta ? formatEndTimes(row.meta) : ''].filter(Boolean).join(' · ');
   if (row.meta) return formatEndTimes(row.meta);
   return [row.campus ? CAMPUS_NAMES[row.campus] : null, RUNSHEET_KIND_LABELS[row.kind]].filter(Boolean).join(' · ');
 }
