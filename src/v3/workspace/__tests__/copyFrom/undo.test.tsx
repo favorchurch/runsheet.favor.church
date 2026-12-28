@@ -4,7 +4,7 @@
 import '@testing-library/jest-dom';
 import { screen, waitFor, within } from '@testing-library/react';
 import { copyFromServer } from '@/v3/actions/fixtures/copyFromServer';
-import { COPY_FROM, contents, copyIn, inSheet, press as click, pressButton, renderCopy, settle, toast, toastUndo } from '@/v3/actions/fixtures/copyFromHarness';
+import { COPY_FROM, contents, copyIn, inSheet, press as click, renderCopy, settle, toast, toastUndo } from '@/v3/actions/fixtures/copyFromHarness';
 import { barText, draftSend, pressSave } from '@/v3/bulk/__fixtures__/harness';
 import { barButton, press, setupHistoryTests, titles, toBulk, toTimeline, setCell } from '@/v3/workspace/__fixtures__/sharedHistory';
 import { ACT } from '@/v3/workspace/fixtures/data';
