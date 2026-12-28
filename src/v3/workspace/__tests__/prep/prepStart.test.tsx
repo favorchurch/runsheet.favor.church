@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useMemo, useState } from 'react';
 import type { SectionTiming } from '@/lib/v3/plan/sections';
 import type { ServicePlan } from '@/lib/v3/plan/types';
@@ -12,6 +12,7 @@ import { keepPrep, keptPrepKey, loadPrep } from '@/v3/prep/kept';
 import { withStart } from '@/v3/prep/model';
 import type { PrepHost } from '@/v3/prep/types';
 import { bar, editor, field, openEditorOn, rowMenu, Screen, titles, type as typeInEditor, world, type ScreenProps, type World } from '../../__fixtures__/cardsDraft';
+import { OVERLAY_KEY } from '@/v3/ui/overlayHistory';
 import { globalViewerTime } from '../../globalTime';
 import { retime } from '../../model';
 
@@ -19,6 +20,9 @@ jest.mock('@/v3/editor/styles', () => ({}));
 jest.mock('@/v3/draft/ui/styles', () => ({}));
 
 /* Issue 543, part D: the prep start in the workspace, over a made-up Rock. */
+
+// Async waits get headroom for a loaded machine.
+configure({ asyncUtilTimeout: 5000 });
 
 const EIGHT = 8 * 60;
 const NINE = 9 * 60;
@@ -93,6 +97,8 @@ afterEach(async () => {
   cleanup();
   clearMedia();
   jest.restoreAllMocks();
+  // A closed sheet steps back over its history entry a moment later: the next test must not hear that step.
+  await waitFor(() => expect(window.history.state?.[OVERLAY_KEY]).toBeUndefined());
   await tick(30);
 });
 
@@ -161,6 +167,8 @@ describe('the line', () => {
     await click(screen.getByRole('button', { name: 'Discard' }));
     expect(sheet()).toBeInTheDocument();
     if (editor()) expect(field('Title')).toHaveValue('MC1');
+    await click(button('Cancel'));
+    noSheet();
   });
 });
 
