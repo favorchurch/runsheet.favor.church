@@ -7,13 +7,14 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PlanActivity } from '@/lib/v3/plan/types';
+import { prepRefusal } from '@/lib/v3/prep/model';
 import type { ChangePrepStartResult, ReadPrepStartResult, StoredPrepStart } from '@/server-actions/v3/prep/types';
 import { getPending, holdScroll, keepEditing } from '@/v3/draft/leave/guard';
 import { useLeaveGuard } from '@/v3/draft/leave/useLeaveGuard';
 import { LeaveDialog } from '@/v3/draft/ui/LeaveDialog';
 import { Button, Dialog, Note, TextField } from '@/v3/ui';
 import { NoOverlayEntry, useOverlayHistory } from '@/v3/ui/overlayHistory';
-import { atEvent, fromInput, isRefused, leadWords, moveBetween, plannedEnd, prepDay, shownClock, spanWords, toInput, type PrepTimes } from './model';
+import { atEvent, fromInput, leadWords, moveBetween, plannedEnd, prepDay, shownClock, spanWords, toInput, type PrepTimes } from './model';
 import { isUnconfirmed, MAY_BE_SAVED, type PrepClash, type PrepSheetStart } from './types';
 
 type Saved = Extract<ChangePrepStartResult, { status: 'saved' }>;
@@ -64,11 +65,12 @@ export function PrepSheet(props: PrepSheetProps) {
   const field = useRef<HTMLInputElement | null>(null);
 
   const next = fromInput(value, shift);
-  const refused = next !== null && isRefused(next, event);
   const moved = next === null ? 0 : moveBetween(base.start, next, event);
   const dirty = value !== toInput(base.start + shift);
-  const canSave = next !== null && !refused && moved !== 0 && clash === null && !offline;
   const clock = (minutes: number) => shownClock(minutes, times);
+  // The classic editor stores starts this sheet does not: such a one is shown as it is until the time is changed.
+  const refusal = dirty && next !== null && event !== null ? prepRefusal(next, event, clock(event)) : null;
+  const canSave = next !== null && refusal === null && moved !== 0 && clash === null && !offline;
 
   const unsure = error === MAY_BE_SAVED;
   const latest = useRef({ ...props, base, dirty, next });
@@ -299,13 +301,13 @@ export function PrepSheet(props: PrepSheetProps) {
                 type="time"
                 value={value}
                 disabled={saving}
-                error={next === null ? 'Enter a time.' : refused ? `Prep starts before the service, ${clock(event!)}, or together with it.` : undefined}
+                error={next === null ? 'Enter a time.' : (refusal ?? undefined)}
                 onChange={(change) => setValue(change.target.value)}
               />
             </div>
             {code && next !== null ? <p className="v3-prep-mnl">{shownClock(next, { shift: 0 })} MNL</p> : null}
             <dl className="v3-prep-what" aria-live="polite">
-              {next !== null && !refused ? (
+              {next !== null && refusal === null ? (
                 <>
                   {event !== null ? (
                     <div>

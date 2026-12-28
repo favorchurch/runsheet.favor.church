@@ -1,8 +1,9 @@
 import type { PlanActivity } from '@/lib/v3/plan/types';
+import { prepRefusal } from '@/lib/v3/prep/model';
 import { serviceSchedule } from '@/v3/live-edit/lifecycle';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
 import { retime } from '@/v3/workspace/model';
-import { atEvent, fromInput, isRefused, leadWords, moveBetween, plannedEnd, prepDay, prepEvent, spanWords, toInput, withStart, type PrepTimes } from '../model';
+import { atEvent, fromInput, leadWords, moveBetween, plannedEnd, prepDay, prepEvent, spanWords, toInput, withStart, type PrepTimes } from '../model';
 
 const NINE = 9 * 60;
 const times = (event: number | null, shift = 0, dateKey: string | null = '2027-01-01'): PrepTimes => ({ event, shift, dateKey });
@@ -31,14 +32,19 @@ it('says how long prep is', () => {
   expect([0, 45, 60, 95].map(spanWords)).toEqual(['0 min', '45 min', '1 hr', '1 hr 35 min']);
 });
 
-it('refuses a start after the event, or more than 12 hours before it', () => {
-  expect(isRefused(23 * 60 + 30, 30)).toBe(false);
-  expect(isRefused(12 * 60 + 30, 30)).toBe(false);
-  expect(isRefused(12 * 60 + 29, 30)).toBe(true);
-  expect(isRefused(NINE + 1, NINE)).toBe(true);
-  expect(isRefused(8 * 60, 20 * 60)).toBe(false);
-  expect(isRefused(7 * 60 + 59, 20 * 60)).toBe(true);
-  expect(isRefused(NINE + 1, null)).toBe(false);
+it('refuses a start after the event, or more than 12 hours before it, and says which', () => {
+  const after = 'Prep starts before the service, X, or together with it.';
+  const early = 'Prep can start at most 12 hours before the service, X.';
+  const why = (start: number, event: number) => prepRefusal(start, event, 'X');
+  expect(why(23 * 60 + 30, 30)).toBeNull();
+  expect(why(12 * 60 + 30, 30)).toBeNull();
+  expect(why(12 * 60 + 29, 30)).toBe(after);
+  expect(why(NINE, NINE)).toBeNull();
+  expect(why(NINE + 1, NINE)).toBe(after);
+  expect(why(8 * 60, 20 * 60)).toBeNull();
+  expect(why(7 * 60 + 59, 20 * 60)).toBe(early);
+  expect(why(0, 20 * 60)).toBe(early);
+  expect(why(20 * 60 + 1, 20 * 60)).toBe(after);
 });
 
 it('measures a move across midnight from the event', () => {

@@ -91,6 +91,18 @@ test('D later than the event is refused', async ({ page }) => {
   await expect(saveButton(page)).toBeDisabled();
 });
 
+test('a classic start over 12 hours before the event is no error until the time is changed', async ({ page }) => {
+  await open(page, 'd-long');
+  await expect(sheet(page)).toContainText('13 hr before 4:00 PM');
+  await expect(sheet(page)).not.toContainText('at most 12 hours');
+  await expect(saveButton(page)).toBeDisabled();
+  await time(page).fill('03:30');
+  await expect(sheet(page)).toContainText('Prep can start at most 12 hours before the service, 4:00 PM.');
+  await expect(saveButton(page)).toBeDisabled();
+  await time(page).fill('04:00');
+  await expect(saveButton(page)).toBeEnabled();
+});
+
 test('D saved: the first activity moved', async ({ page }) => {
   await open(page, 'd');
   expect(await first(page)).toContain('8:00');
@@ -241,7 +253,7 @@ test('nothing is wider than its screen or cut off, at every text size', async ({
 });
 
 const BOTH: Look[] = ['green', 'classic'];
-/** The stamped scenes, by the names of their pictures. */
+/** The stamped scenes, by the names of their pictures. d-long and d-long-changed came with the build. */
 const SCENES: Array<{ name: string; scene?: string; largest?: boolean; sheet?: boolean; end?: boolean; looks?: Look[] }> = [
   { name: 'd', looks: ['green'] },
   { name: 'd-classic', scene: 'd', looks: ['classic'] },
@@ -254,6 +266,8 @@ const SCENES: Array<{ name: string; scene?: string; largest?: boolean; sheet?: b
   { name: 'd-leaving', sheet: true },
   { name: 'd-live', sheet: true },
   { name: 'd-live-read' },
+  { name: 'd-long', sheet: true },
+  { name: 'd-long-changed', sheet: true },
   { name: 'd-midnight' },
   { name: 'd-midnight-sheet', sheet: true },
   { name: 'd-offline' },

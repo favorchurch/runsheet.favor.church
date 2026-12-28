@@ -33,6 +33,9 @@ export const prepFixtures: Record<string, ComponentType> = {
   'F543-d-template': scene({}, { service: 't1' }),
   'F543-d-global': global('volunteer'),
   'F543-d-global-sheet': global('brisbaneEditor', true),
+  // Set in the classic editor, 13 hours before the event: as it opens, and with another time that is too early.
+  'F543-d-long': scene({ start: 3 * 60, sheet: {} }, { service: 'sun16' }),
+  'F543-d-long-changed': scene({ start: 3 * 60, sheet: { typed: '03:30' } }, { service: 'sun16' }),
   // For the checks alone: sections on in the Table, a typed time the device keeps, and saves that do not go well.
   'F543-d-sections-table': scene({}, { bulk: true, sections: 'before', sectionsOn: true }),
   'F543-d-kept': scene({ personId: 7 }),

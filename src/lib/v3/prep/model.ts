@@ -19,6 +19,14 @@ export function isPrepAllowed(startMinutes: number, eventMinutes: number): boole
   return wrap(eventMinutes - startMinutes) <= MAX_LEAD_MINUTES;
 }
 
+/** Why a start may not be stored, with the event's clock as it is shown. Null when it may. */
+export function prepRefusal(startMinutes: number, eventMinutes: number, eventClock: string): string | null {
+  if (isPrepAllowed(startMinutes, eventMinutes)) return null;
+  return wrap(startMinutes) < wrap(eventMinutes)
+    ? `Prep can start at most ${MAX_LEAD_MINUTES / 60} hours before the service, ${eventClock}.`
+    : `Prep starts before the service, ${eventClock}, or together with it.`;
+}
+
 /**
  * -1440, 0 or 1440: what to add to `startMinutes` so it counts from the midnight that begins the event's
  * date. Zero with no event time. A start already counted that way gets zero.

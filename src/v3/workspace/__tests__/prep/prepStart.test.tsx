@@ -198,6 +198,47 @@ describe('before saving', () => {
   });
 });
 
+describe('a start set in the classic editor', () => {
+  const EVENING = 20 * 60;
+  const opened = async (start: number, event: number) => {
+    const w = world();
+    const made = show({ w, from: withStart(w.plan, start), start, event });
+    await openSheet();
+    return made;
+  };
+
+  it('more than 12 hours before the event opens with no error, and one that is still too early says the 12 hours', async () => {
+    const { save } = await opened(7 * 60, EVENING);
+    expect(time()).toHaveValue('07:00');
+    expect(time()).not.toHaveAttribute('aria-invalid', 'true');
+    expect(sheet()).not.toHaveTextContent('Prep can start');
+    expect(sheet()).not.toHaveTextContent('or together with it');
+    expect(sheet()).toHaveTextContent('Prep13 hr before 8:00 PM');
+    expect(sheet()).toHaveTextContent('Stay where they are');
+    expect(button('Save')).toBeDisabled();
+    typeTime('07:30');
+    expect(sheet()).toHaveTextContent('Prep can start at most 12 hours before the service, 8:00 PM.');
+    expect(time()).toHaveAttribute('aria-invalid', 'true');
+    expect(button('Save')).toBeDisabled();
+    typeTime('20:30');
+    expect(sheet()).toHaveTextContent('Prep starts before the service, 8:00 PM, or together with it.');
+    typeTime('07:00');
+    expect(sheet()).not.toHaveTextContent('Prep can start');
+    typeTime('08:00');
+    expect(sheet()).toHaveTextContent('All move 1 hr later');
+    await click(button('Save'));
+    expect(save).toHaveBeenCalledWith({ start: '08:00', baseValue: null });
+    noSheet();
+  });
+
+  it('after the event opens with no error too', async () => {
+    await opened(NINE + 30, NINE);
+    expect(sheet()).not.toHaveTextContent('or together with it');
+    expect(sheet()).toHaveTextContent('after the service start, 9:00 AM');
+    expect(button('Save')).toBeDisabled();
+  });
+});
+
 describe('a save', () => {
   it('moves every row, keeps lengths, order and set end times, and writes only the start', async () => {
     const w = world();
