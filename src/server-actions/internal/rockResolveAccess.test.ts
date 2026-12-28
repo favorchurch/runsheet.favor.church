@@ -182,6 +182,13 @@ describe('rockResolveAccess', () => {
     await expect(rockResolveAccess([101])).rejects.toThrow('Rock API error 500');
   });
 
+  it('does not retry a cacheable list read after an HTTP error', async () => {
+    mockFetch.mockImplementation(async () => new Response('error', { status: 500 }));
+    await expect(rockResolveAccess([101])).rejects.toThrow('Rock API error 500');
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(mockFetch.mock.calls[0][1]?.next).toBeDefined();
+  });
+
   it('reads Rock again when a cached list is invalid', async () => {
     mockReadRockObjectCache.mockResolvedValue({ hit: true, value: { invalid: true } });
     const result = await rockResolveAccess([101]);
