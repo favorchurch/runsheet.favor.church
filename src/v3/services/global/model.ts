@@ -14,7 +14,7 @@ import {
 } from '@/lib/v3/global';
 import { CAMPUS_TIME_ZONES, campusToday } from '@/lib/v3/schedule/campusTime';
 import { SERVICE_GROUP_LABELS, serviceGroup, type ServiceGroupKey } from '@/lib/v3/services/serviceList';
-import { formatShortDate } from '../model';
+import { formatClock, formatShortDate } from '../model';
 
 /** The campus code that names the viewer's time zone (MNL, BNE, SEL). */
 export type ViewerZone = RunsheetCampusCode;
@@ -185,7 +185,7 @@ export function globalRowMeta(row: GlobalRowView): string {
   if (row.runsheetId === null) return NO_RUNSHEET_YET;
   if (row.activityCount === undefined) return 'Runsheet created';
   const count = `${row.activityCount} ${row.activityCount === 1 ? 'activity' : 'activities'}`;
-  return row.endTime ? `${count}, ends ${row.endTime}` : count;
+  return row.endTime ? `${count}, ends ${formatClock(row.endTime)}` : count;
 }
 
 /** "6PM MNL": the Manila reference under a row, for a viewer outside Manila. */

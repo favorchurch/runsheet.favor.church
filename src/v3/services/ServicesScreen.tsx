@@ -13,7 +13,6 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useId, useMemo, useState } from 'react';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
-import type { RunsheetKind } from '@/lib/runsheetKind';
 import { OfflineStrip } from '@/v3/roster/OfflineStrip';
 import { PageHeader } from '@/v3/shell/PageHeader';
 import { useShell, useShellLiveNavScope } from '@/v3/shell/ShellContext';
@@ -25,15 +24,17 @@ import { templateHref } from '@/v3/templates/model';
 import type { TemplateActions, TemplateCampusOptions } from '@/v3/templates/types';
 import {
   CAMPUS_NAMES,
-  KIND_FILTERS,
   dateTileParts,
   filterGroups,
   formatClock,
+  formatEndTimes,
   serviceRowMeta,
   serviceRowTitle,
   servicesSubLine,
   type ServiceRowView,
 } from './model';
+import { ARCHIVED_CHIP, filterChips, filterRows } from './filter';
+import { FilterLine, FilterLineWaiting, filterEmptyMessage, useFilterAddress } from './filter/FilterLine';
 import { NewServiceSheet, type NewServiceSheetProps } from './NewServiceSheet';
 import type { ScreenEvents } from '@/v3/events/types';
 import { knownRunsheets } from '@/v3/batch/model';
@@ -41,7 +42,7 @@ import { groupEventCards, type EventCard } from '@/lib/v3/services/eventCards';
 import type { ServiceActions, ServicesListData, ServicesTemplates } from './types';
 import { useOnline } from './useOnline';
 import { GlobalList, type GlobalListProps } from './global/GlobalList';
-import { GLOBAL_SUB_LINE, type GlobalListData } from './global/model';
+import { GLOBAL_SEARCH_LABEL, GLOBAL_SUB_LINE, type GlobalListData } from './global/model';
 import type { GlobalActions } from './global/types';
 
 export interface ServicesScreenProps {
@@ -82,9 +83,9 @@ export interface GlobalServices {
 }
 
 /**
- * Services (SPEC section 6, M12, D04, D19): search, type filter, a campus switcher for people with
- * several campuses, and Today, This week, Later and Archived groups with row flags. Planners also
- * get New service, the archived toggle and Templates; nobody else sees those controls.
+ * Services (SPEC section 6, M12, D04, D19): the one filter line (issue 543 B), a campus switcher for
+ * people with several campuses, and Today, This week and Later groups with row flags. Planners also
+ * get New service, the Archived chip and Templates; nobody else sees those controls.
  */
 export function ServicesScreen(props: ServicesScreenProps) {
   const online = useOnline(props.online);
@@ -103,8 +104,19 @@ function ServicesPending({ online }: { online: boolean }) {
       {online ? null : <OfflineStrip />}
       <PageHeader title="Services" sub={campus ? `${campus} campus` : undefined} />
       <div className="v3-page v3-svcs">
+        <FilterLineWaiting />
         <MiniLoading label="Loading services" rows={6} />
       </div>
+    </>
+  );
+}
+
+/** Global while its events are read: the filter line keeps its place, as it does for the campus list. */
+function GlobalPending() {
+  return (
+    <>
+      <FilterLineWaiting label={GLOBAL_SEARCH_LABEL} />
+      <MiniLoading label="Loading Global events" rows={6} />
     </>
   );
 }
@@ -127,19 +139,23 @@ function ServicesLoaded({
   const templatesReady = useSettled(templates);
   const searchId = useId();
   const [campus, setCampus] = useState<RunsheetCampusCode | null>(data.initialCampus ?? data.campuses[0] ?? null);
-  const [query, setQuery] = useState('');
-  const [type, setType] = useState<RunsheetKind | ''>('');
-  const [showArchived, setShowArchived] = useState(false);
+  const [filter, setFilter] = useFilterAddress();
   const [sheet, setSheet] = useState(initialSheet);
   // A person with Global access and no campus list has nothing else to open on.
   const [inGlobal, setInGlobal] = useState(Boolean(global && (global.initialGlobal || !campus)));
 
   useShellLiveNavScope('/services', campus);
   const multiCampus = data.campuses.length > 1;
-  const filtering = Boolean(query.trim() || type);
+  // Choose the campus rows first so chips and filtering never leak across campuses.
+  const campusGroups = useMemo(() => filterGroups(data.groups, campus), [data.groups, campus]);
+  const campusRows = useMemo(() => campusGroups.flatMap((group) => group.services), [campusGroups]);
+  const chips = useMemo(() => filterChips(campusRows), [campusRows]);
+  const archived = data.canPlan && filter.show === ARCHIVED_CHIP;
+  const activeChip = archived ? null : chips.find((chip) => chip.key === filter.show) ?? null;
+  const filtering = Boolean(activeChip || filter.q.trim() || archived);
   const groups = useMemo(
-    () => filterGroups(data.groups, { campus, type: type || null, query, showArchived: data.canPlan && showArchived }),
-    [data.groups, campus, type, query, showArchived, data.canPlan],
+    () => filterRows(campusGroups, activeChip, archived, filter.q),
+    [campusGroups, activeChip, archived, filter.q],
   );
   const templateCampuses: TemplateCampusOptions[] = data.planning.map((p) => ({ campus: p.campus, types: p.types }));
   const canCreate = data.canPlan && data.planning.length > 0;
@@ -151,8 +167,8 @@ function ServicesLoaded({
   // The second line (SPEC 14.21 T3). With several campuses it counts what the chosen one lists, as
   // the list does (archived are not counted). Loading, empty and error keep the campus line.
   const openable = useMemo(
-    () => filterGroups(data.groups, { campus, type: null, query: '', showArchived: false }).reduce((n, g) => n + g.services.length, 0),
-    [data.groups, campus],
+    () => campusGroups.filter((g) => g.key !== 'archived').reduce((n, g) => n + g.services.length, 0),
+    [campusGroups],
   );
   const sub = inGlobal ? GLOBAL_SUB_LINE : servicesSubLine({ campus, multiCampus, openable, error: Boolean(data.error) });
 
@@ -188,7 +204,7 @@ function ServicesLoaded({
       <>
         {header}
         <div className="v3-page v3-svcs">
-          <Streamed value={global.data} fallback={<MiniLoading label="Loading Global events" rows={6} />}>
+          <Streamed value={global.data} fallback={<GlobalPending />}>
             {(globalData) => <GlobalList data={globalData} actions={global.actions} now={now} {...global.listProps} />}
           </Streamed>
         </div>
@@ -217,30 +233,7 @@ function ServicesLoaded({
       {header}
       <div className="v3-page v3-svcs">
         <div className="v3-svcs-tools">
-          <label className="v3-vh" htmlFor={searchId}>
-            Search services
-          </label>
-          <input
-            id={searchId}
-            className="v3-inp v3-svcs-search"
-            type="search"
-            placeholder="Search services"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          <select
-            aria-label="Type"
-            className="v3-inp v3-svcs-type"
-            value={type}
-            onChange={(e) => setType(e.target.value as RunsheetKind | '')}
-          >
-            <option value="">All types</option>
-            {KIND_FILTERS.map((k) => (
-              <option key={k.value} value={k.value}>
-                {k.label}
-              </option>
-            ))}
-          </select>
+          <FilterLine value={filter} onChange={setFilter} chips={chips} archived={data.canPlan} />
           {hasActions ? (
             <div className="v3-svcs-acts">
               {canCreate ? (
@@ -270,27 +263,15 @@ function ServicesLoaded({
             </Note>
           </div>
         ) : null}
-        {data.canPlan ? (
-          <label className="v3-pick v3-svcs-arch">
-            <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />
-            <span>Show archived services</span>
-          </label>
-        ) : null}
         {eventUi && perms ? <eventUi.PendingSuggestionsPanel permissions={perms} campus={campus} /> : null}
 
         {groups.length === 0 ? (
           <div className="v3-svcs-empty">
             {filtering ? (
               <>
-                <p className="v3-b">No services match.</p>
-                <Button
-                  variant="quiet"
-                  onClick={() => {
-                    setQuery('');
-                    setType('');
-                  }}
-                >
-                  Clear search and type
+                <p className="v3-b">{filterEmptyMessage(activeChip, archived, filter.q)}</p>
+                <Button variant="quiet" className="v3-fl-clear" onClick={() => setFilter({ show: '', q: '' })}>
+                  Clear filter
                 </Button>
               </>
             ) : (
@@ -466,7 +447,7 @@ export function ServiceEventCard({ card, today }: { card: EventCard<ServiceRowVi
                       <span className="v3-vh">{name}, </span>
                       {formatClock(row.time) || 'Session'}
                     </span>
-                    {row.meta ? <span className="v3-row-m">{row.meta}</span> : null}
+                    {row.meta ? <span className="v3-row-m">{formatEndTimes(row.meta)}</span> : null}
                     <RowFlags row={row} />
                   </span>
                   <ChevronRightIcon aria-hidden="true" className="v3-ic v3-lrow-chev" />

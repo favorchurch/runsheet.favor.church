@@ -41,11 +41,11 @@ async function setup() {
 }
 
 describe('Services while its reads are in flight', () => {
-  it('shows the page bar and one loading line for the list before any data arrives', async () => {
+  it('shows the page bar, a disabled filter line and one loading line before any data arrives', async () => {
     await setup();
     expect(screen.getByRole('heading', { level: 1, name: 'Services' })).toBeInTheDocument();
     expect(screen.getByRole('status', { name: 'Loading services' })).toBeInTheDocument();
-    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
+    expect(screen.getByRole('searchbox', { name: 'Filter services' })).toBeDisabled();
   });
 
   it('fills the list without waiting for the templates, which keep their own heading and loading line', async () => {

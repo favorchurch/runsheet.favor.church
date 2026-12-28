@@ -5,6 +5,7 @@ import { runsheetTabFixtures } from '@/v3/runsheet-tab/fixtures';
 import { actionFixtures } from '@/v3/actions/fixtures';
 import { shellFixtures } from '@/v3/shell/fixtures';
 import { servicesFixtures } from '@/v3/services/fixtures';
+import { servicesFilterFixtures } from '@/v3/services/fixtures/filter';
 import { globalServicesFixtures } from '@/v3/services/fixtures/global';
 import { batchFixtures } from '@/v3/batch/fixtures';
 import { workspaceFixtures } from '@/v3/workspace/fixtures';
@@ -95,4 +96,5 @@ export const fixtureRegistry: Record<string, ComponentType> = {
   ...saveCancelCardsFixtures,
   ...saveCancelTableFixtures,
   ...sectionTableFixtures,
+  ...servicesFilterFixtures,
 };
