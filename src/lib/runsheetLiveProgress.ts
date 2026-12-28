@@ -54,6 +54,11 @@ export function readCampusClock(now: Date, timeZone: string): CampusClock {
   };
 }
 
+/** `clock` in minutes from the midnight that begins `dateKey`: negative before that day, 1440 or more after it. */
+export function minutesSince(dateKey: string, clock: CampusClock): number {
+  return ((Date.parse(clock.dateKey) - Date.parse(dateKey)) / 86_400_000) * 1440 + clock.minutes;
+}
+
 /** The `YYYY-MM-DD` service date in a runsheet's name, or null when it has none. */
 export function getRunsheetDateKey(channelName: string): string | null {
   const date = extractChannelDate(channelName);

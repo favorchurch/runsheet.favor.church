@@ -60,6 +60,19 @@ describe('servicesToday', () => {
   });
 });
 
+describe('servicesToday with no home campus, across two time zones', () => {
+  it('reads each runsheet’s today on its own campus’s calendar', () => {
+    const rows = [
+      { id: 1, name: 'BNE Morning // January 1, 2027 // 9AM' },
+      { id: 2, name: 'MNL Dusk // December 31, 2026 // 6PM' },
+      { id: 3, name: 'BNE Yesterday // December 31, 2026 // 6PM' },
+      { id: 4, name: 'MNL Tomorrow // January 1, 2027 // 9AM' },
+    ];
+    // 23:30 on Dec 31 in Manila is 01:30 on Jan 1 in Brisbane.
+    expect(servicesToday(rows, new Date('2026-12-31T15:30:00Z'), null).map(({ id }) => id)).toEqual([2, 1]);
+  });
+});
+
 describe('nextService', () => {
   it('names the nearest later service of the campus, skipping today and earlier days', () => {
     expect(nextService(CHANNELS, SUNDAY_947, 'MNL')?.id).toBe(3);

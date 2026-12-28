@@ -11,6 +11,11 @@ describe('discoverNav', () => {
     expect(discoverNav([svc(1, 600, 660)], at)).toBeNull();
     expect(discoverNav([], at)).toBeNull();
   });
+  it('counts the service date when two running windows start on different days', () => {
+    const yesterday = { ...svc(1, 1320, 1600), dateKey: '2026-12-19' };
+    const today = svc(2, -30, 800);
+    expect(discoverNav([yesterday, today], new Date('2026-12-19T16:15:00Z'))).toEqual({ href: '/services/2', live: true, liveIds: [1, 2] });
+  });
   it('opens the running service and lists all running ones', () => {
     expect(discoverNav([svc(1, 600, 780), svc(2, 700, 800), svc(3, 900, 960)], at)).toEqual({ href: '/services/2', live: true, liveIds: [1, 2] });
   });
