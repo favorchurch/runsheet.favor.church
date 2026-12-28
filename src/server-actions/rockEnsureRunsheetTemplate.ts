@@ -37,7 +37,7 @@ export async function rockEnsureRunsheetTemplate(
       $select: 'Id',
       $orderby: 'Id asc',
       $top: 1,
-    })) as Array<{ Id: number }> | null;
+    }, false, { mustBeList: true })) as Array<{ Id: number }> | null;
 
     if (existing && existing.length > 0) {
       return { success: true, id: existing[0].Id };

@@ -121,6 +121,7 @@ async function addRockSchedule(
       $select: 'Id,iCalendarContent',
     },
     true,
+    { mustBeList: true },
   )) || []) as Array<{ Id: number; iCalendarContent?: string }>;
   const wanted = icalTimingLines(iCalendarContent).join('\n');
   const same = existing.find((s) => icalTimingLines(s.iCalendarContent || '').join('\n') === wanted);
@@ -143,6 +144,7 @@ async function runsheetExists(title: string): Promise<boolean> {
       $top: 1,
     },
     true,
+    { mustBeList: true },
   )) as Array<{ Id: number }> | null;
   return Boolean(existing?.length);
 }

@@ -72,6 +72,7 @@ async function fetchCandidateChannels(isoDate: string): Promise<ExistingChannel[
         $select: 'Id,Name,ForeignGuid',
       },
       true,
+      { mustBeList: true },
     ),
     rockGet(
       '/ContentChannels',
@@ -82,6 +83,7 @@ async function fetchCandidateChannels(isoDate: string): Promise<ExistingChannel[
         $top: RECENT_CHANNEL_SCAN,
       },
       true,
+      { mustBeList: true },
     ),
   ])) as Array<Array<{ Id: number; Name: string; ForeignGuid?: string | null }> | null>;
 

@@ -90,6 +90,7 @@ export async function createServiceRunsheetInternal(
           $top: 1,
         },
         true,
+        { mustBeList: true },
       )) as Array<{ Id: number }> | null;
 
       if (existing && existing.length > 0) {
