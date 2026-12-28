@@ -170,6 +170,31 @@ describe('where the rows land', () => {
     expect(count()).toBe('2 new, 2 updated, 2 kept as they are');
   });
 
+  it.each([
+    ['one row', ['Sermon']],
+    ['the five of the pictures', SIX.slice(0, 5)],
+    ['those and Wrap-up', SIX],
+    ['every row', null],
+  ])('new, updated and kept add up to the rows ticked: %s', async (_which, rows) => {
+    const server = copyFromServer();
+    const preview = jest.spyOn(server.api, 'previewCopyFrom');
+    open(server);
+    await pickSource();
+    if (rows) for (const row of rows) await tick(new RegExp(`#\\d+ ${row}`));
+    else await tick(/All 15 rows/);
+    const ticked = rows?.length ?? 15;
+    expect(inSheet().getByText(`Rows (${ticked} selected)`)).toBeInTheDocument();
+    await pressButton('Preview copy');
+    expect(preview.mock.calls[0][0].itemIds).toHaveLength(ticked);
+    const total = () => (count()!.match(/\d+/g) ?? []).reduce((sum, part) => sum + Number(part), 0);
+    expect(total()).toBe(ticked);
+    // Ticking a replacement moves a row from kept to updated, never counts it twice.
+    for (const box of inSheet().queryAllByRole('checkbox', { name: /^Replace / })) {
+      await press(box);
+      expect(total()).toBe(ticked);
+    }
+  });
+
   it('adds a heading once a ticked replacement makes room for its set end', async () => {
     const here = { ...herePlan(), sectionsEnabled: true as const };
     const from = (channelId: number) => {
