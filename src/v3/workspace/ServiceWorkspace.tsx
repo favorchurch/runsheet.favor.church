@@ -52,6 +52,9 @@ import { takeAnswer, type RunsheetDraft } from '@/v3/draft/model';
 import { ROW_MARK_CLASS, RowTag } from '@/v3/draft/ui/marks';
 import { EditorDraftContext } from '@/v3/editor/draftContext';
 import { titleToStored } from '@/v3/sync/values';
+import type { CopiedRows } from '@/v3/actions/ServiceActions';
+import type { CopyUndoClient } from '@/v3/draft/copyUndo';
+import { COPY_STEP, useCopyStep } from './cardsDraft/useCopyStep';
 import { PREP_STEP, usePrepStart } from '@/v3/prep/usePrepStart';
 import type { PrepHost } from '@/v3/prep/types';
 import { useCardsDraft, type DraftHost, type ReorderHandle, type StoredResult } from './cardsDraft/useCardsDraft';
@@ -281,6 +284,9 @@ export interface ServiceWorkspaceProps {
   draft?: DraftHost;
   /** Told while a draft is open, found or being saved. */
   onDraftChange?: (open: boolean) => void;
+  /** Issue 543: the last copy into this service, and the server calls its Undo makes. */
+  copied?: CopiedRows;
+  copyUndo?: CopyUndoClient;
   /** Issue 543: the event the prep start is measured against and how it is changed. Without it there is no prep line. */
   prep?: PrepHost;
   /**
@@ -767,6 +773,27 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       rowFailure();
     },
   });
+  // Issue 543: a copy into this service is one step of the shared undo, and says so with its own Undo (M8).
+  const copy = useCopyStep({
+    copied: props.copied,
+    client: props.copyUndo,
+    plan,
+    history,
+    offline,
+    busyRef,
+    setBusy,
+    table: () =>
+      inTableDraft.current ? { rows: draft.tableRowsNow, deleted: draft.deleted, resolve: draft.resolve, apply: draft.stepped } : undefined,
+    refresh: () => {
+      draft.clearSaved();
+      actions?.refresh?.();
+    },
+    said: (message, undo) => setToast({ message, undo }),
+    refused: (message) => {
+      fail(message);
+      rowFailure();
+    },
+  });
   const { onDraftChange } = props;
   const unsaved = draft.open || prep.unsaved;
   useEffect(() => onDraftChange?.(unsaved), [onDraftChange, unsaved]);
@@ -789,6 +816,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   useEffect(() => onRowsChange?.(rows), [onRowsChange, rows]);
   // Titles seen this visit, so a skipped step can name an activity that is gone.
   visit.titles.set(PREP_STEP.id, PREP_STEP.title);
+  visit.titles.set(COPY_STEP.id, COPY_STEP.title);
   for (const row of tableLive ? [...shownRows, ...tableLive] : shownRows) visit.titles.set(row.id, activityLabel(row));
   for (const row of plan.activities) {
     const made = visit.added.get(row.id);
@@ -1000,7 +1028,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     draft.clearSaved();
     // Prep is stored at once in the Table too: its step is not one an emptied draft gives back.
     if (walk.applied?.id === PREP_STEP.id) history.keepLent();
-    const skipped = walk.skipped.map((step) => skippedMessage(step, step.about && titleOf(step.about.id)));
+    const skipped = walk.skipped.map((step) => (step.about?.id === COPY_STEP.id ? copy.skippedWords() : skippedMessage(step, step.about && titleOf(step.about.id))));
     // A row change Rock refused has said why already.
     if (walk.outcome === 'later' && !rowFailed.current) skipped.push('Waiting for the last change to finish. Try again.');
     if (skipped.length > 0) setToast((current) => ({ message: skipped.join(' '), undo: current?.undo }));
@@ -1601,6 +1629,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const undo = async (step: HistoryStep) => {
     if (busyRef.current) return;
     focusRestored.current = true;
+    copy.pressed(step);
     const walk = await history.undoStep(step);
     focusRestored.current = false;
     if (!walk || channelRef.current !== visit.channelId) return;

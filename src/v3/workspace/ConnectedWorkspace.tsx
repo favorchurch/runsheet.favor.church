@@ -13,6 +13,8 @@ import {
   moveActivity,
   restoreActivity,
 } from '@/server-actions/v3/plan/activities';
+import { getServicePlan } from '@/server-actions/v3/plan/getServicePlan';
+import type { CopyUndoClient } from '@/v3/draft/copyUndo';
 import { ServiceActionsHost } from '@/v3/actions/ServiceActions';
 import { connectServiceActions } from '@/v3/actions/connected';
 import type { EditorServices } from '@/v3/editor/types';
@@ -305,6 +307,24 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
     [loaded, schedule, personId, channelId],
   );
 
+  // Issue 543: Undo of a copy into this service. Not wrapped by Apply: the copy is not offered to other services,
+  // so taking it back must not be either.
+  const copyUndo = useMemo<CopyUndoClient>(
+    () => ({
+      read: async () => {
+        const result = await getServicePlan(channelId);
+        return result.success ? result.plan : null;
+      },
+      save: async (request) => {
+        const { saveField } = await import('@/server-actions/v3/plan/saveField');
+        return saveField(prepareSaveFieldInput({ columns }, { channelId, ...request }));
+      },
+      remove: (itemId) => deleteActivity({ channelId, itemId }),
+      restore: (input) => restoreActivity({ channelId, ...input }),
+    }),
+    [channelId, columns],
+  );
+
   // T12: poll for others' changes and presence while open; a landed change reloads the plan.
   const [editingItemId, setEditingItemId] = useState<number | null>(null);
   // SPEC 14.9: while the order is being rearranged the toast for someone else's change waits for Done.
@@ -361,6 +381,8 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
         // Version history is a planner's tool; viewers get Share and Export PDF (J9).
         extraItems={plan.canEdit ? historyItems : undefined}
         readFirst={live.readFirst}
+        live={live.phase === 'running'}
+        unsaved={hasDraft}
         onAccount={entry === 'tab' ? shell?.openAccount : undefined}
         navigate={navigate}
       >
@@ -391,6 +413,8 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
             onEditingChange: setEditingItemId,
             moreItems: parts.moreItems,
             compare: parts.compare,
+            copied: parts.copied,
+            copyUndo: plan.canEdit ? copyUndo : undefined,
             // end T12
             // Rico (compare R5): compare's links open a service in the app, at an activity.
             navigate,

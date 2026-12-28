@@ -1,0 +1,286 @@
+/**
+ * Undo and Redo of "Copy rows from another service" (issue 543, M8). They take back exactly what the server said the
+ * copy wrote, the rows it added and each value it replaced, and leave what was changed since, naming it. In Cards,
+ * and from the copy's own message, it is stored at once. In the Table it is a change of the draft (issue 542).
+ */
+import { SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
+import {
+  DURATION_FIELD_KEY,
+  SONG_FIELD_KEY,
+  TITLE_FIELD_KEY,
+  type ActivityActionResult,
+  type ActivitySnapshot,
+  type DeleteActivityResult,
+  type PlanActivity,
+  type SaveFieldResult,
+  type ServicePlan,
+} from '@/lib/v3/plan/types';
+import type { CopyFromApplyResult } from '@/v3/actions/copyFrom';
+import { newOpId } from '@/v3/offline/draft';
+import { fieldName, sameFor } from '@/v3/sync/fieldCells';
+import { detailColumnKey, storedValue } from '@/v3/sync/overlay';
+import type { DraftOp } from './model';
+
+/** The server calls a step needs: the plain ones, so nothing here joins "apply to the day's other services". */
+export interface CopyUndoClient {
+  /** The runsheet as Rock holds it now, or null when it cannot be read. */
+  read: () => Promise<ServicePlan | null>;
+  save: (input: { itemId: number; field: string; value: string; baseValue: string; restoring: true }) => Promise<SaveFieldResult>;
+  remove: (itemId: number) => Promise<DeleteActivityResult>;
+  restore: (input: { snapshot: ActivitySnapshot; requestKey: string }) => Promise<ActivityActionResult>;
+}
+
+/** The Table's draft. */
+export interface CopyTable {
+  /** Every row of the draft in its order, deleted ones too. */
+  rows: () => PlanActivity[];
+  deleted: (id: number) => boolean;
+  /** A row the draft added has its Rock id once it is saved. */
+  resolve: (id: number) => number;
+  /** One change; those of one `step` are one Undo of the draft. Null when not applied, else the id of a row added. */
+  apply: (op: DraftOp, step: string) => number | null;
+}
+
+interface Cell {
+  itemId: number;
+  key: string;
+  before: string;
+  now: string;
+}
+
+type Values = Record<string, string>;
+
+export interface CopyState {
+  /** The rows the copy added that are in the runsheet. */
+  added: number[];
+  /** The replaced values that still stand, and those Undo has put back. */
+  fields: Cell[];
+  reverted: Cell[];
+  /** The rows Undo took out, in the order taken. */
+  removed: Array<{ id: number; snapshot: ActivitySnapshot; requestKey: string }>;
+  /** What each added row held as it arrived: the measure of "changed since". Null when it could not be read. */
+  held: Promise<{ rows: Map<number, Values>; readAt: string } | null>;
+}
+
+export interface CopyWalk {
+  /** As the shared undo reads it: applied, nothing of it can be applied any more, or try again. */
+  result: true | 'changed' | 'later';
+  /** What was left because it was changed since. */
+  left: string[];
+  error?: string;
+}
+
+const keysOf = (plan: Pick<ServicePlan, 'columns'>) => [TITLE_FIELD_KEY, DURATION_FIELD_KEY, SONG_FIELD_KEY, SECTION_FIELD_KEY, ...plan.columns.map((column) => column.key)];
+
+function valuesOf(plan: Pick<ServicePlan, 'columns'>, row: PlanActivity): Values {
+  const detailKey = detailColumnKey(plan.columns);
+  return Object.fromEntries(keysOf(plan).map((key) => [key, storedValue(row, key, detailKey)]));
+}
+
+const valueOf = (plan: Pick<ServicePlan, 'columns'>, row: PlanActivity, key: string) => storedValue(row, key, detailColumnKey(plan.columns));
+
+function unchanged(plan: Pick<ServicePlan, 'columns'>, row: PlanActivity, held: Values | undefined): boolean {
+  return held !== undefined && keysOf(plan).every((key) => sameFor(plan, key)(valueOf(plan, row, key), held[key] ?? ''));
+}
+
+const titleOf = (row: PlanActivity | undefined) => row?.titleText || 'Untitled activity';
+const cellWords = (plan: Pick<ServicePlan, 'columns'>, row: PlanActivity | undefined, key: string) => `${titleOf(row)} (${fieldName(plan.columns, key)})`;
+/** A set time is checked against the lengths, so it is written after them. */
+const inOrder = (cells: readonly Cell[]) => [...cells].sort((a, b) => Number(a.key === SECTION_FIELD_KEY) - Number(b.key === SECTION_FIELD_KEY));
+const without = <T,>(list: readonly T[], item: T) => list.filter((one) => one !== item);
+/** Something was taken back, or there was nothing left to take. */
+const walked = (done: number, left: string[]): CopyWalk => ({ result: done > 0 || left.length === 0 ? true : 'changed', left });
+const later = (left: string[], error?: string): CopyWalk => ({ result: 'later', left, error });
+/** A refusal that sending again would only repeat. */
+const FINAL = new Set(['rejected', 'invalid', 'not-found']);
+
+/** Starts keeping what a copy wrote. */
+export function createCopyState(receipt: Pick<CopyFromApplyResult, 'addedItemIds' | 'updatedRows'>, client: CopyUndoClient): CopyState {
+  return {
+    added: [...receipt.addedItemIds],
+    fields: receipt.updatedRows.flatMap(({ itemId, fields }) => fields.map((field) => ({ itemId, ...field }))),
+    reverted: [],
+    removed: [],
+    held: client
+      .read()
+      .then((plan) =>
+        plan
+          ? { readAt: plan.loadedAt, rows: new Map(plan.activities.filter((row) => receipt.addedItemIds.includes(row.id)).map((row) => [row.id, valuesOf(plan, row)])) }
+          : null,
+      )
+      .catch(() => null),
+  };
+}
+
+/** Writes each cell from `from` to `to`, only where Rock still holds `from`. */
+async function writeCells(
+  plan: ServicePlan,
+  client: CopyUndoClient,
+  cells: readonly Cell[],
+  way: 'undo' | 'redo',
+  left: string[],
+  moved: (cell: Cell) => void,
+): Promise<{ done: number; stopped?: string }> {
+  let done = 0;
+  for (const cell of inOrder(cells)) {
+    const [from, to] = way === 'undo' ? [cell.now, cell.before] : [cell.before, cell.now];
+    const row = plan.activities.find((one) => one.id === cell.itemId);
+    const value = row && valueOf(plan, row, cell.key);
+    const same = sameFor(plan, cell.key);
+    if (value !== undefined && same(value, to)) continue;
+    if (value === undefined || !same(value, from)) {
+      left.push(cellWords(plan, row, cell.key));
+      continue;
+    }
+    const result = await client.save({ itemId: cell.itemId, field: cell.key, value: to, baseValue: value, restoring: true });
+    if (result.status === 'saved') {
+      done += 1;
+      moved(cell);
+    } else if (result.status === 'conflict' || FINAL.has(result.reason)) left.push(cellWords(plan, row, cell.key));
+    else return { done, stopped: result.error };
+  }
+  return { done };
+}
+
+export async function undoAtOnce(state: CopyState, client: CopyUndoClient): Promise<CopyWalk> {
+  const held = await state.held;
+  const plan = await client.read();
+  const left: string[] = [];
+  if (!plan) return later(left, 'Could not read this service.');
+  let done = 0;
+  // The lowest first, so that Redo, going back, finds the row each one stood under.
+  for (const id of [...state.added].reverse()) {
+    const row = plan.activities.find((one) => one.id === id);
+    if (row && !unchanged(plan, row, held?.rows.get(id))) {
+      left.push(titleOf(row));
+      continue;
+    }
+    if (row) {
+      const result = await client.remove(id);
+      if (result.status !== 'saved') return later(left, result.error);
+      state.removed.push({ id, snapshot: result.restore, requestKey: newOpId() });
+      done += 1;
+    }
+    state.added = without(state.added, id);
+  }
+  const cells = await writeCells(plan, client, state.fields, 'undo', left, (cell) => {
+    state.fields = without(state.fields, cell);
+    state.reverted.push(cell);
+  });
+  return cells.stopped === undefined ? walked(done + cells.done, left) : later(left, cells.stopped);
+}
+
+export async function redoAtOnce(state: CopyState, client: CopyUndoClient, restored: (from: number, to: number) => void): Promise<CopyWalk> {
+  const held = await state.held;
+  const left: string[] = [];
+  const ids = new Map<number, number>();
+  for (const entry of [...state.removed].reverse()) {
+    const { afterItemId } = entry.snapshot;
+    const snapshot = { ...entry.snapshot, afterItemId: afterItemId === null ? null : (ids.get(afterItemId) ?? afterItemId) };
+    const result = await client.restore({ snapshot, requestKey: entry.requestKey });
+    if (result.status !== 'saved') return later(left, result.error);
+    ids.set(entry.id, result.itemId);
+    restored(entry.id, result.itemId);
+    state.added.push(result.itemId);
+    state.removed = without(state.removed, entry);
+  }
+  const plan = await client.read();
+  if (!plan) return later(left, 'Could not read this service.');
+  // Only the rows just put back are measured anew: one left alone by Undo keeps its measure.
+  if (held) for (const row of plan.activities) if ([...ids.values()].includes(row.id)) held.rows.set(row.id, valuesOf(plan, row));
+  const cells = await writeCells(plan, client, state.reverted, 'redo', left, (cell) => {
+    state.reverted = without(state.reverted, cell);
+    state.fields.push(cell);
+  });
+  return cells.stopped === undefined ? walked(ids.size + cells.done, left) : later(left, cells.stopped);
+}
+
+/** The draft's change that puts `value` in a cell. */
+const cellOp = (id: number, key: string, value: string, base: string): DraftOp =>
+  key === SECTION_FIELD_KEY ? { kind: 'section', fields: [{ id, field: key, value, base }] } : { kind: 'set', id, field: key, value, restoring: true };
+
+/** Undo or Redo as changes of the Table's draft: one step of it, and nothing sent. */
+export async function walkInDraft(state: CopyState, way: 'undo' | 'redo', table: CopyTable, plan: ServicePlan, restored: (from: number, to: number) => void): Promise<CopyWalk> {
+  const held = await state.held;
+  const left: string[] = [];
+  // The plan on screen is from before the copy: its rows are not there to compare yet.
+  if (held && plan.loadedAt < held.readAt) return later(left, 'The copied rows are still loading.');
+  const step = `copy:${newOpId()}`;
+  const live = () => table.rows().filter((row) => !table.deleted(row.id));
+  const rowNow = (id: number) => live().find((row) => row.id === table.resolve(id));
+  let done = 0;
+  const cells = (list: readonly Cell[], moved: (cell: Cell) => void) => {
+    for (const cell of inOrder(list)) {
+      const [from, to] = way === 'undo' ? [cell.now, cell.before] : [cell.before, cell.now];
+      const row = rowNow(cell.itemId);
+      const value = row && valueOf(plan, row, cell.key);
+      const same = sameFor(plan, cell.key);
+      if (value !== undefined && same(value, to)) continue;
+      if (value === undefined || !same(value, from) || table.apply(cellOp(row!.id, cell.key, to, value), step) === null) {
+        left.push(cellWords(plan, row, cell.key));
+        continue;
+      }
+      done += 1;
+      moved(cell);
+    }
+  };
+
+  if (way === 'undo') {
+    for (const id of [...state.added].reverse()) {
+      const row = rowNow(id);
+      if (row && !unchanged(plan, row, held?.rows.get(id))) {
+        left.push(titleOf(row));
+        continue;
+      }
+      if (row) {
+        const all = table.rows();
+        const position = all.findIndex((one) => one.id === row.id);
+        const snapshot: ActivitySnapshot = {
+          title: row.titleText,
+          durationMinutes: row.durationMinutes,
+          songItemId: row.songItemId,
+          attributeValues: valuesOf(plan, row),
+          afterItemId: all[position - 1]?.id ?? null,
+          position,
+        };
+        if (table.apply({ kind: 'delete', id: row.id }, step) === null) return later(left);
+        state.removed.push({ id, snapshot, requestKey: newOpId() });
+        done += 1;
+      }
+      state.added = without(state.added, id);
+    }
+    cells(state.fields, (cell) => {
+      state.fields = without(state.fields, cell);
+      state.reverted.push(cell);
+    });
+    return walked(done, left);
+  }
+
+  const ids = new Map<number, number>();
+  for (const entry of [...state.removed].reverse()) {
+    const { snapshot } = entry;
+    let id: number | null = table.resolve(entry.id);
+    if (table.deleted(id)) {
+      if (table.apply({ kind: 'restore', id }, step) === null) return later(left);
+    } else {
+      // Gone from Rock: it comes back as a new row of the draft, under the row it stood under.
+      const after = snapshot.afterItemId;
+      const all = table.rows();
+      const anchor = after === null ? null : (ids.get(after) ?? (all.some((row) => row.id === table.resolve(after)) ? table.resolve(after) : (all[all.length - 1]?.id ?? null)));
+      const values = Object.fromEntries(Object.entries(snapshot.attributeValues).filter(([, value]) => value !== ''));
+      id = table.apply({ kind: 'add', after: anchor, values: { [TITLE_FIELD_KEY]: snapshot.title, ...values } }, step);
+      if (id === null) return later(left);
+      held?.rows.set(id, snapshot.attributeValues);
+    }
+    ids.set(entry.id, id);
+    restored(entry.id, id);
+    state.added.push(id);
+    state.removed = without(state.removed, entry);
+    done += 1;
+  }
+  cells(state.reverted, (cell) => {
+    state.reverted = without(state.reverted, cell);
+    state.fields.push(cell);
+  });
+  return walked(done, left);
+}

@@ -20,7 +20,7 @@ import type { DraftDevice, DraftView } from '@/v3/draft/device/store';
 import { getPending, holdScroll, keepEditing } from '@/v3/draft/leave/guard';
 import { useLeaveGuard } from '@/v3/draft/leave/useLeaveGuard';
 import type { ReadLegacy } from '@/v3/draft/legacy';
-import { conflictKey, draftCellMarks, draftConflicts, draftCount, draftErrors, draftPlan, type RunsheetDraft, type TypedOver } from '@/v3/draft/model';
+import { conflictKey, draftCellMarks, draftConflicts, draftCount, draftErrors, draftPlan, type DraftOp, type RunsheetDraft, type TypedOver } from '@/v3/draft/model';
 import { reviewCards } from '@/v3/draft/review';
 import type { DraftTabs } from '@/v3/draft/tabs';
 import { DiscardedToast } from '@/v3/draft/ui/DiscardedToast';
@@ -853,6 +853,16 @@ export function useCardsDraft(options: CardsDraftOptions) {
       return controller.apply({ kind: 'add', after: after ?? null, values }) ? now.nextId : null;
     },
     move: (id: number, after: number | null) => controller.apply({ kind: 'move', id, after }),
+    /**
+     * One change of a step that writes several things (issue 543): those of one `step` are one Undo of the draft.
+     * Null when it was not applied, else the draft id of an added row, or the id changed.
+     */
+    stepped(op: DraftOp, step: string): number | null {
+      if (elsewhere()) return null;
+      const { nextId } = controller.getSnapshot().draft;
+      if (!controller.apply(op, { step })) return null;
+      return op.kind === 'add' ? nextId : 'id' in op ? op.id : 0;
+    },
     /** A value typed into a field of a stored or new row, outside the editor (the section sheet of a new one). */
     set: (id: number, field: string, value: string) => setField(id, field, value, `${id}:${canonicalFieldKey(field)}`),
     /** A section change as one step of the draft. */
