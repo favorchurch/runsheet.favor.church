@@ -22,7 +22,7 @@ export async function readEventChannel(guid: string): Promise<EventChannelRow | 
     $filter: `Guid eq guid'${guid}'`,
     $select: 'Id,Name,ForeignGuid,ForeignId',
     $top: 1,
-  }, true) as EventChannelRow[] | null;
+  }, true, { mustBeList: true }) as EventChannelRow[] | null;
   return rows?.[0] ?? null;
 }
 
