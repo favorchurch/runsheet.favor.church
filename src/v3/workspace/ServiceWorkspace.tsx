@@ -783,7 +783,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     busyRef,
     setBusy,
     table: () =>
-      inTableDraft.current ? { rows: draft.tableRowsNow, deleted: draft.deleted, resolve: (id) => draft.resolve(history.resolve(id)), apply: draft.stepped } : undefined,
+      inTableDraft.current ? { open: () => inTableDraft.current, rows: draft.tableRowsNow, deleted: draft.deleted, resolve: (id) => draft.resolve(history.resolve(id)), apply: draft.stepped } : undefined,
     refresh: () => {
       draft.clearSaved();
       actions?.refresh?.();

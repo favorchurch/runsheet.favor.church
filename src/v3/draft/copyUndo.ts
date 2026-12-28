@@ -34,6 +34,8 @@ export interface CopyUndoClient {
 
 /** The Table's draft. */
 export interface CopyTable {
+  /** Whether it is still what is on screen: a step may have had to wait. */
+  open: () => boolean;
   /** Every row of the draft in its order, deleted ones too. */
   rows: () => PlanActivity[];
   deleted: (id: number) => boolean;
@@ -268,6 +270,7 @@ export async function walkInDraft(
   let seen = await state.seen;
   if (seen === null) seen = await (state.seen = readStamp(client));
   if (seen === null) return later(left, 'Could not read this service.');
+  if (!table.open()) return later(left, 'The view changed. Try again.');
   // The plan on screen is from before the copy: its rows are not there to compare yet.
   if (plan.loadedAt < seen) return later(left, 'The copied rows are still loading.');
   const step = `copy:${newOpId()}`;

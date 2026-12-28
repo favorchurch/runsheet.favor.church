@@ -130,6 +130,84 @@ describe('Redo in the Table pressed before the reload after an Undo has landed',
   });
 });
 
+describe('a step in the Table that has to wait (third review)', () => {
+  /** A runsheet whose reloads can be held. */
+  function holding(over: Partial<Parameters<typeof renderCopy>[0]> = {}) {
+    const gate = { held: false, waiting: [] as Array<() => void> };
+    const view = renderCopy({ reload: (land) => void (gate.held ? gate.waiting.push(land) : land()), ...over });
+    const release = async () => {
+      gate.held = false;
+      await act(async () => gate.waiting.splice(0).forEach((land) => land()));
+    };
+    return { ...view, gate, release };
+  }
+
+  it('Undo in the Table right after a Redo in Cards is not spent before the reload', async () => {
+    const { gate, release } = holding();
+    await copyIn(['Fast Songs']);
+    await press('Undo');
+    await settle();
+    gate.held = true;
+    await press('Redo');
+    await settle();
+    toBulk();
+    await press('Undo');
+    await settle();
+    expect(screen.getByText('Could not undo the copy. The copied rows are still loading.')).toBeInTheDocument();
+    await release();
+    await press('Undo');
+    await settle();
+    await waitFor(() => expect(barText()).toBe('1 change not saved'));
+  });
+
+  it('asks for no reload offline', async () => {
+    const { gate, again } = holding();
+    toBulk();
+    await copyIn(ADDED);
+    gate.held = true;
+    await toastUndo('2 added at the end.');
+    const asked = gate.waiting.length;
+    again({ offline: true });
+    await press('Redo');
+    await settle();
+    expect(screen.getByText('Could not redo the copy. The copied rows are still loading.')).toBeInTheDocument();
+    expect(gate.waiting).toHaveLength(asked);
+  });
+
+  it('changes nothing once the person has gone to Cards, and can be pressed again', async () => {
+    const server = copyFromServer();
+    const read = server.client.read;
+    let answer = () => {};
+    let slow = false;
+    server.client.read = async () => {
+      if (slow) await new Promise<void>((resolve) => (answer = resolve));
+      return read();
+    };
+    renderCopy({ server });
+    toBulk();
+    await copyIn(ADDED);
+    const plain = server.client.read;
+    let reads = 0;
+    server.client.read = () => {
+      reads += 1;
+      // One at the start, one between the removals, then the stamp.
+      if (reads === 3) slow = true;
+      return plain();
+    };
+    await toastUndo('2 added at the end.');
+    await press('Redo');
+    toTimeline();
+    slow = false;
+    await act(async () => answer());
+    await settle();
+    expect(screen.getByText('Could not redo the copy. The view changed. Try again.')).toBeInTheDocument();
+    expect(added()).toEqual([]);
+    await press('Redo');
+    await settle();
+    await waitFor(() => expect(added()).toEqual(ADDED));
+  });
+});
+
 describe('Redo when a row the copy added is still there (A1)', () => {
   const redo = async (view: 'cards' | 'table') => {
     const server = copyFromServer();
@@ -139,7 +217,7 @@ describe('Redo when a row the copy added is still there (A1)', () => {
     const snapshot = { title: row.titleText, durationMinutes: 1, songItemId: null, attributeValues: {}, afterItemId: null, position: 0 };
     state.removed = [{ id: row.id, snapshot, values: {}, requestKey: 'k' }];
     const apply = jest.fn(() => 1);
-    const table = { rows: () => plan.activities, deleted: () => false, resolve: (id: number) => id, apply };
+    const table = { open: () => true, rows: () => plan.activities, deleted: () => false, resolve: (id: number) => id, apply };
     const walk = view === 'cards' ? await redoAtOnce(state, server.client, jest.fn(), (id) => id) : await walkInDraft(state, 'redo', table, plan, server.client, jest.fn());
     return { walk, state, row, server, apply };
   };

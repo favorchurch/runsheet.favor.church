@@ -82,12 +82,12 @@ export function useCopyStep(options: CopyStepOptions) {
           // Whatever came of it, what Rock holds is read again.
           latest.current.refresh();
           // Until that is on screen, the Table's rows are the ones from before.
-          if (way === 'undo') state.seen = readStamp(client);
+          state.seen = readStamp(client);
         }
       }
       if (walk.result === 'later') {
         // The plan on screen may be what it waits for: trying again must find a newer one.
-        if (table) now.refresh();
+        if (table && !latest.current.offline) latest.current.refresh();
         return refused(walk.error ?? '');
       }
       skipped.current = `Nothing was ${way === 'undo' ? 'taken back' : 'put back'}, ${changedSince(walk.left)}`;
