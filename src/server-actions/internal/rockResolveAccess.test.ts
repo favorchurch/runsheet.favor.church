@@ -74,22 +74,73 @@ describe('rockResolveAccess', () => {
   ))(
     'treats invalid Rock list %j from %s as a failed read',
     async (body, path) => {
-        mockWriteRockObjectCache.mockClear();
-        mockFetch.mockImplementation(async (input) => {
-          const url = new URL(String(input));
-          const current = url.pathname.replace(/^\/api/, '');
-          if (current === path) return new Response(body);
-          return rockResponse(responseFor(current, url));
-        });
-        if (path === '/PersonAlias') {
-          const result = await rockResolveAccess([101]);
-          expect(result.rosterLookupFailed).toBe(true);
-        } else {
-          await expect(rockResolveAccess([101])).rejects.toThrow(`Rock API returned an invalid list for ${path}`);
-        }
-        expect(mockWriteRockObjectCache.mock.calls.some(([written]) => written === path)).toBe(false);
+      mockWriteRockObjectCache.mockClear();
+      mockFetch.mockImplementation(async (input) => {
+        const url = new URL(String(input));
+        const current = url.pathname.replace(/^\/api/, '');
+        if (current === path) return new Response(body);
+        return rockResponse(responseFor(current, url));
+      });
+      if (path === '/PersonAlias') {
+        const result = await rockResolveAccess([101]);
+        expect(result.rosterLookupFailed).toBe(true);
+      } else {
+        await expect(rockResolveAccess([101])).rejects.toThrow(`Rock API returned an invalid list for ${path}`);
+      }
+      expect(mockWriteRockObjectCache.mock.calls.some(([written]) => written === path)).toBe(false);
     },
   );
+
+  it('drops a secondary person with an unreadable response', async () => {
+    mockFetch.mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      const path = url.pathname.replace(/^\/api/, '');
+      if (path === '/People' && url.searchParams.get('$filter')?.includes('Id eq 102')) return new Response('null');
+      return rockResponse(responseFor(path, url));
+    });
+    const result = await rockResolveAccess([101, 102]);
+    expect(result.partial).toBe(true);
+    expect(result.contact.id).toBe(101);
+  });
+
+  it('uses fixed leader roles when the role response is unreadable', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    mockFetch.mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      const path = url.pathname.replace(/^\/api/, '');
+      if (path === '/GroupTypeRoles') return new Response('null');
+      if (path === '/GroupMembers') return rockResponse([{ Id: 1, GroupId: 19109, GroupRoleId: 20, GroupTypeId: 23 }]);
+      if (path === '/Groups' && url.searchParams.get('$filter') === 'GroupTypeId eq 23') return rockResponse([{ Id: 57, GroupTypeId: 23, Name: 'MNL', ParentGroupId: null }, { Id: 19109, GroupTypeId: 23, Name: 'MNL Production', ParentGroupId: 57 }]);
+      return rockResponse(responseFor(path, url));
+    });
+    const result = await rockResolveAccess([101]);
+    expect(result.access.teamRunsheetCampuses).toContain('MNL');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('GroupTypeRole.IsLeader lookup failed'), expect.any(Error));
+    warn.mockRestore();
+  });
+
+  it('keeps an empty person list denied and empty memberships without roles', async () => {
+    mockFetch.mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      const path = url.pathname.replace(/^\/api/, '');
+      if (path === '/People') return rockResponse([]);
+      return rockResponse(responseFor(path, url));
+    });
+    const denied = await rockResolveAccess([101]);
+    expect(denied.contact.id).toBe(0);
+    expect(denied.rolesMap).toEqual({});
+
+    mockFetch.mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      const path = url.pathname.replace(/^\/api/, '');
+      if (path === '/GroupMembers') return rockResponse([]);
+      return rockResponse(responseFor(path, url));
+    });
+    const noTeams = await rockResolveAccess([101]);
+    expect(noTeams.rolesMap).toEqual({});
+    mockFetch.mockImplementation(async () => new Response('null'));
+    await expect(rockResolveAccess([101])).rejects.toThrow('invalid list for /People');
+  });
 
   it('reads Rock again when a cached list is invalid', async () => {
     mockReadRockObjectCache.mockResolvedValue({ hit: true, value: { invalid: true } });

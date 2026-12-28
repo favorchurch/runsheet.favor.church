@@ -76,6 +76,7 @@ export async function rockFetch(
    */
   ignoreStatuses?: number[],
   skipAuthentication = false,
+  options?: { mustBeList: true },
 ): Promise<any> {
   if (method !== 'GET') assertCallerMayWrite({ method, path: url });
   if (!skipAuthentication) {
@@ -109,7 +110,7 @@ export async function rockFetch(
 
   if (method === 'GET' && !bypassCache) {
     const cached = await readRockObjectCache(url, method, params);
-    if (cached.hit) {
+    if (cached.hit && (!options?.mustBeList || Array.isArray(cached.value))) {
       return cached.value;
     }
   }
@@ -142,7 +143,10 @@ export async function rockFetch(
   const text = await response.text();
 
   if (response.ok) {
-    if (!text || text.trim() === '') return null;
+    if (!text || text.trim() === '') {
+      if (method === 'GET' && options?.mustBeList) throw new Error(`Rock API returned an invalid list for ${url.split('?')[0]}`);
+      return null;
+    }
 
     let parsed: any;
     try {
@@ -151,6 +155,9 @@ export async function rockFetch(
       parsed = text;
     }
 
+    if (method === 'GET' && options?.mustBeList && !Array.isArray(parsed)) {
+      throw new Error(`Rock API returned an invalid list for ${url.split('?')[0]}`);
+    }
     if (method === 'GET' && !bypassCache) {
       await writeRockObjectCache(url, method, params, parsed);
     } else if (method !== 'GET') {
@@ -189,8 +196,8 @@ export async function rockFetch(
 // Writes default to `noCache: true` since the response is never worth caching.
 
 /** Cacheable GET. Pass `noCache` to bypass the read cache for always-fresh data. */
-export const rockGet = (url: string, params?: RockQueryParams, noCache?: boolean) =>
-  rockFetch(url, 'GET', params, undefined, noCache);
+export const rockGet = (url: string, params?: RockQueryParams, noCache?: boolean, options?: { mustBeList: true }) =>
+  rockFetch(url, 'GET', params, undefined, noCache, undefined, false, options);
 
 /**
  * Server-only GET for intentionally public data. Keep use narrow: callers

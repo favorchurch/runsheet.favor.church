@@ -221,6 +221,13 @@ describe('resolve', () => {
     await expect(resolve(grant(1))).resolves.toEqual({ ok: false, why: 'outage' });
   });
 
+  it.each(['/Schedules', '/Categories'])('answers outage for a rostered person when %s is null', async (path) => {
+    rock.people = new Set([1]);
+    rock.rostered = true;
+    rock.invalid = path;
+    await expect(resolve(grant(1))).resolves.toEqual({ ok: false, why: 'outage' });
+  });
+
   it('answers outage when the roster could not be read and nothing else lets them in', async () => {
     rock.people = new Set([1]);
     rock.broken = (at) => at === '/Categories';

@@ -16,6 +16,7 @@ export async function fetchGrowSchedules(options: { noCache?: boolean } = {}): P
       $orderby: 'Name asc',
     },
     options.noCache,
+    { mustBeList: true },
   )) as Array<{ Id: number; Name: string; iCalendarContent?: string; EffectiveEndDate?: string | null }> | null;
 
   return (rows || []).map((r) => ({

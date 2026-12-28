@@ -52,15 +52,13 @@ describe('while APP_MCP is shut', () => {
       const redis = jest.spyOn(redisClient, 'redisCommand').mockRejectedValue(new Error('Redis was called'));
       const readHeader = jest.fn(() => 'a=b');
 
-      {
-        const route = jest.requireActual<Record<string, (request: Request) => Promise<Response>>>(file);
-        for (const method of METHODS) {
-          const request = new Request(`https://runsheet.example.test${at}`, { method });
-          jest.spyOn(request.headers, 'get').mockImplementation(readHeader);
-          const answer = await route[method](request);
-          expect([at, method, answer.status, await answer.text()]).toEqual([at, method, 404, '']);
-          expect(answer.headers.get('cache-control')).toBe('no-store');
-        }
+      const route = jest.requireActual<Record<string, (request: Request) => Promise<Response>>>(file);
+      for (const method of METHODS) {
+        const request = new Request(`https://runsheet.example.test${at}`, { method });
+        jest.spyOn(request.headers, 'get').mockImplementation(readHeader);
+        const answer = await route[method](request);
+        expect([at, method, answer.status, await answer.text()]).toEqual([at, method, 404, '']);
+        expect(answer.headers.get('cache-control')).toBe('no-store');
       }
       expect(redis).not.toHaveBeenCalled();
       expect(rock).not.toHaveBeenCalled();

@@ -25,7 +25,8 @@ const WRITES: [string, () => Promise<unknown>][] = [
 
 describe('rockFetch for a caller', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    jest.resetAllMocks();
+    jest.mocked(readRockObjectCache).mockResolvedValue({ hit: false });
     global.fetch = jest.fn(async () => new Response('', { status: 200 })) as any;
   });
 
@@ -42,6 +43,26 @@ describe('rockFetch for a caller', () => {
     const sent = jest.mocked(global.fetch).mock.calls;
     expect(sent).toHaveLength(1);
     expect(sent[0][1]?.method).toBe(method);
+  });
+
+  it.each(['', 'not json', 'null', '{}', '"text"'])('validates list responses without caching %j', async (body) => {
+    jest.mocked(readRockObjectCache).mockResolvedValue({ hit: false });
+    global.fetch = jest.fn(async () => new Response(body)) as any;
+    await expect(rockGet('/Things', { secret: 'query' }, false, { mustBeList: true })).rejects.toThrow('invalid list for /Things');
+    expect(writeRockObjectCache).not.toHaveBeenCalled();
+  });
+
+  it('ignores a non-list cached value when a list is required', async () => {
+    jest.mocked(readRockObjectCache).mockResolvedValue({ hit: true, value: null });
+    global.fetch = jest.fn(async () => new Response('[]')) as any;
+    await expect(rockGet('/Things', undefined, false, { mustBeList: true })).resolves.toEqual([]);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves non-list responses without the option', async () => {
+    jest.mocked(readRockObjectCache).mockResolvedValue({ hit: false });
+    global.fetch = jest.fn(async () => new Response('not json')) as any;
+    await expect(rockGet('/Things')).resolves.toBe('not json');
   });
 
   it('reads in the read lane', async () => {
