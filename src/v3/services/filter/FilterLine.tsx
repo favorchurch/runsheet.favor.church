@@ -22,9 +22,48 @@ function ownState(): Record<string, unknown> {
   return state;
 }
 
+/**
+ * Safari refuses more than 100 history writes in 10 seconds, and Next repeats each of ours. Its repeat has
+ * no catch, so past the limit the whole app would fall to the error page: fast typing is written in steps.
+ */
+const TYPING_WRITE_MS = 400;
+let lastTypingWrite = 0;
+/** The typed filter that is not in the address yet, and the address it belongs to. */
+let pending: { from: string; next: FilterAddress; timer: number } | null = null;
+
 function currentAddress(): FilterAddress {
   if (typeof window === 'undefined') return EMPTY_ADDRESS;
+  if (pending?.from === window.location.href) return pending.next;
   return readFilterAddress(window.location.search);
+}
+
+function writeTyping(next: FilterAddress): void {
+  lastTypingWrite = Date.now();
+  try {
+    window.history.replaceState(ownState(), '', writeFilterAddress(window.location.href, next));
+  } catch {
+    // The box and the list follow without the address.
+  }
+}
+
+function dropPending(): void {
+  if (pending) window.clearTimeout(pending.timer);
+  pending = null;
+}
+
+/** Writes what is waiting, unless the address has moved on to another page or filter since. */
+function flushTyping(): void {
+  const waiting = pending;
+  dropPending();
+  if (waiting && waiting.from === window.location.href) writeTyping(waiting.next);
+}
+
+/** The first change and an emptied box are written at once, a run of changes at most every TYPING_WRITE_MS. */
+function typeAddress(next: FilterAddress): void {
+  dropPending();
+  const wait = lastTypingWrite + TYPING_WRITE_MS - Date.now();
+  if (!next.q || wait <= 0) writeTyping(next);
+  else pending = { from: window.location.href, next, timer: window.setTimeout(flushTyping, wait) };
 }
 
 /**
@@ -41,19 +80,27 @@ export function useFilterAddress(): [FilterAddress, (next: FilterAddress) => voi
     const onChange = (event: Event) => setValue((event as CustomEvent<FilterAddress>).detail);
     window.addEventListener('popstate', onPop);
     window.addEventListener(CHANGED, onChange);
+    // A press may open a service or another list, so the address is complete before anything handles it.
+    window.addEventListener('click', flushTyping, true);
+    window.addEventListener('pagehide', flushTyping);
     return () => {
+      flushTyping();
+      lastTypingWrite = 0;
+      window.removeEventListener('click', flushTyping, true);
+      window.removeEventListener('pagehide', flushTyping);
       window.removeEventListener('popstate', onPop);
       window.removeEventListener(CHANGED, onChange);
     };
   }, []);
   const change = useCallback((next: FilterAddress) => {
-    const was = currentAddress();
-    const url = writeFilterAddress(window.location.href, next);
-    try {
-      if (was.show !== next.show) window.history.pushState(withoutOverlay(ownState()), '', url);
-      else window.history.replaceState(ownState(), '', url);
-    } catch {
-      // Safari refuses more than 100 history writes in 10 seconds. The box and list still follow.
+    if (currentAddress().show === next.show) typeAddress(next);
+    else {
+      flushTyping();
+      try {
+        window.history.pushState(withoutOverlay(ownState()), '', writeFilterAddress(window.location.href, next));
+      } catch {
+        // The box and the list follow without the address.
+      }
     }
     window.dispatchEvent(new CustomEvent(CHANGED, { detail: next }));
   }, []);

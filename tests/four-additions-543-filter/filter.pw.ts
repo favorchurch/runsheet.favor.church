@@ -326,6 +326,22 @@ test('the app router dropping the query on the same page empties the filter, and
   await expect(page.getByRole('button', { name: 'Presence' })).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('fast typing keeps every letter, and more changes than Safari allows writes leave the page standing', async ({ page }) => {
+  await open(page, '/dev/v3/F543-b', 390);
+  const input = filterInput(page);
+  await input.focus();
+  await page.keyboard.type('presence');
+  await expect(input).toHaveValue('presence');
+  for (let i = 0; i < 70; i += 1) {
+    await page.keyboard.press('x');
+    await page.keyboard.press('Backspace');
+  }
+  await page.keyboard.type(' 7:30');
+  await expect(input).toHaveValue('presence 7:30');
+  await expect(page).toHaveURL(/q=presence\+7%3A30/);
+  expect(await rowTitles(page)).toEqual(['MNL Presence · 7:30PM']);
+});
+
 test('a slow mouse press on a word lands while the empty box has the focus', async ({ page }) => {
   await open(page, '/dev/v3/F543-b', 1440);
   const input = filterInput(page);

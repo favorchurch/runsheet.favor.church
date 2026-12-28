@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { FIXTURE_GROUPS, fixtureData, fixtureServiceActions, fixtureTemplateActions } from '../fixtures/data';
 import { servicesFixtures } from '../fixtures';
 import type { ServiceGroupView } from '../model';
@@ -157,6 +157,65 @@ describe('Services screen', () => {
     } finally {
       replace.mockRestore();
     }
+  });
+
+  describe('typing fast', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    const box = () => screen.getByRole('searchbox', { name: 'Filter services' });
+    const type = (value: string) => fireEvent.change(box(), { target: { value } });
+
+    it('writes the address in steps, far below the Safari limit, and ends on the last text', () => {
+      renderScreen();
+      const replace = jest.spyOn(window.history, 'replaceState');
+      try {
+        for (let i = 1; i <= 300; i += 1) {
+          type('y'.repeat(i));
+          expect(box()).toHaveValue('y'.repeat(i));
+          act(() => jest.advanceTimersByTime(33));
+        }
+        act(() => jest.advanceTimersByTime(400));
+        // Next writes each of these once more: 300 changes in 10 seconds stay under 100 writes.
+        expect(replace.mock.calls.length).toBeLessThan(40);
+        expect(window.location.search).toBe(`?q=${'y'.repeat(300)}`);
+      } finally {
+        replace.mockRestore();
+      }
+    });
+
+    it('completes the address before a press is handled, so Back returns to the whole text', () => {
+      renderScreen();
+      type('1');
+      type('11AM');
+      expect(window.location.search).toBe('?q=1');
+      const row = screen.getAllByRole('link', { name: /11AM/ })[0];
+      let seen = '';
+      row.addEventListener('click', (event) => {
+        seen = window.location.search;
+        event.preventDefault();
+      });
+      fireEvent.click(row);
+      expect(seen).toBe('?q=11AM');
+    });
+
+    it('never writes waiting text onto another address', () => {
+      renderScreen();
+      type('1');
+      type('11AM');
+      window.history.pushState({}, '', '/services/611');
+      act(() => jest.advanceTimersByTime(1000));
+      expect(window.location.pathname + window.location.search).toBe('/services/611');
+    });
+
+    it('empties the address at once', () => {
+      renderScreen();
+      type('1');
+      type('');
+      expect(window.location.search).toBe('');
+      act(() => jest.advanceTimersByTime(1000));
+      expect(window.location.search).toBe('');
+    });
   });
 
   it('ignores an address it cannot honour: Archived for a viewer, or an unknown word', () => {

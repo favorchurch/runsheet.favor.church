@@ -92,6 +92,20 @@ describe('Campus menu with Global', () => {
     expect(trigger).toHaveFocus();
   });
 
+  it('holds the place of the filter line while the Global events are read', () => {
+    render(
+      <ServicesScreen
+        data={fixtureData(true)}
+        serviceActions={fixtureServiceActions(true)}
+        templateActions={fixtureTemplateActions}
+        now={FIXTURE_NOW}
+        global={{ data: new Promise(() => undefined), actions: actionsOf(), initialGlobal: true }}
+      />,
+    );
+    expect(screen.getByRole('status', { name: 'Loading Global events' })).toBeInTheDocument();
+    expect(screen.getByRole('searchbox', { name: 'Search Global events' })).toBeDisabled();
+  });
+
   it('returns to the campus list when a campus is chosen again', () => {
     renderScreen(true);
     openMenu();

@@ -42,7 +42,7 @@ import { groupEventCards, type EventCard } from '@/lib/v3/services/eventCards';
 import type { ServiceActions, ServicesListData, ServicesTemplates } from './types';
 import { useOnline } from './useOnline';
 import { GlobalList, type GlobalListProps } from './global/GlobalList';
-import { GLOBAL_SUB_LINE, type GlobalListData } from './global/model';
+import { GLOBAL_SEARCH_LABEL, GLOBAL_SUB_LINE, type GlobalListData } from './global/model';
 import type { GlobalActions } from './global/types';
 
 export interface ServicesScreenProps {
@@ -107,6 +107,16 @@ function ServicesPending({ online }: { online: boolean }) {
         <FilterLineWaiting />
         <MiniLoading label="Loading services" rows={6} />
       </div>
+    </>
+  );
+}
+
+/** Global while its events are read: the filter line keeps its place, as it does for the campus list. */
+function GlobalPending() {
+  return (
+    <>
+      <FilterLineWaiting label={GLOBAL_SEARCH_LABEL} />
+      <MiniLoading label="Loading Global events" rows={6} />
     </>
   );
 }
@@ -194,7 +204,7 @@ function ServicesLoaded({
       <>
         {header}
         <div className="v3-page v3-svcs">
-          <Streamed value={global.data} fallback={<MiniLoading label="Loading Global events" rows={6} />}>
+          <Streamed value={global.data} fallback={<GlobalPending />}>
             {(globalData) => <GlobalList data={globalData} actions={global.actions} now={now} {...global.listProps} />}
           </Streamed>
         </div>
