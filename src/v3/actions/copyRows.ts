@@ -48,6 +48,11 @@ export interface CopyPreviewRow {
   addFields: PlanFieldValue[];
   updates: CopyCell[];
   notes: string[];
+  /**
+   * Copying in only: why this new heading is not added with nothing ticked (also in `notes`). Ticked
+   * replacements can still make room for it: landCopyFrom then gives it a place.
+   */
+  heldForEnd?: string;
 }
 
 export interface CopyRowsPreview {
@@ -81,7 +86,7 @@ function emptyField(field: PlanFieldValue): boolean {
   return !field.raw.trim();
 }
 
-const SECTION_UNAVAILABLE_NOTE = "Section time isn't available in this service.";
+export const SECTION_UNAVAILABLE_NOTE = "Section time isn't available in this service.";
 
 /** What the target holds in a field the matched row has no value for yet: only an activity's set time. */
 function missingBase(field: PlanFieldValue, target: ServicePlan): PlanFieldValue | undefined {
@@ -101,6 +106,10 @@ export function planCopyRows(
   includePeople: boolean,
   targetHasSong = true,
   lineage: { source?: Partial<Record<number, string>>; target?: Partial<Record<number, string>> } = {},
+  /** Off when copying in, which checks a new heading against the ticked replacements instead. */
+  checkEnds = true,
+  /** Links are made between the services of one day: on two days, two rows with different ones say nothing. */
+  otherDay = false,
 ): CopyPreviewRow[] {
   const sourceByTitle = indexRows(source.activities, (row) => pairKey(row));
   const targetByTitle = indexRows(target.activities, (row) => pairKey(row));
@@ -135,7 +144,7 @@ export function planCopyRows(
     // backfill lineage, or let the title fallback override contradictory or duplicated keys.
     const duplicatedLineage = sourceLineage && (sourceByLineage.get(sourceLineage)?.length !== 1 || related.length > 1);
     const conflictingTitle = !viaLineage && (sourceByTitle.get(key)?.length !== 1 || matches.length > 1 || (
-      targetLineage && (sourceLineage || sourceByLineage.has(targetLineage) || (targetByLineage.get(targetLineage)?.length ?? 0) > 1)
+      targetLineage && ((sourceLineage && !otherDay) || sourceByLineage.has(targetLineage) || (targetByLineage.get(targetLineage)?.length ?? 0) > 1)
     ));
     if (!title || isRosterRow({ title: preview.title }) || duplicatedLineage || conflictingTitle) {
       preview.kind = 'conflict';
@@ -185,7 +194,7 @@ export function planCopyRows(
       const required = [TITLE_FIELD_KEY, DURATION_FIELD_KEY, ...(activity.section ? [SECTION_FIELD_KEY] : [])];
       preview.kind = required.every((key) => preview.addFields.some((field) => field.key === key)) ? 'add' : 'conflict';
       const appended = { id: 0, durationMinutes: 0, section: activity.section };
-      if (preview.kind === 'add' && activity.section && endsTooEarly([...target.activities, appended], new Set([0])) !== null) {
+      if (checkEnds && preview.kind === 'add' && activity.section && endsTooEarly([...target.activities, appended], new Set([0])) !== null) {
         preview.kind = 'conflict';
         preview.notes.push(endTooEarlyError(preview.title));
       }

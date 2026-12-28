@@ -136,6 +136,100 @@
   gap: var(--s2);
 }
 
+/* ---------- copy rows from another service (issue 543, part A) ---------- */
+.v3 .v3-act-cf-g + .v3-act-cf-g {
+  margin-top: var(--s4);
+}
+.v3 .v3-act-cf-g h3 {
+  margin-bottom: var(--s1);
+  font-size: var(--t-s);
+  font-weight: 700;
+  color: var(--muted);
+}
+.v3 .v3-act-cf-g ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  border-radius: var(--r2);
+  background: var(--surface);
+}
+.v3 .v3-act-cf-g li + li {
+  border-top: 1px solid var(--rule);
+}
+.v3 .v3-act-cf-g li button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  width: 100%;
+  min-height: var(--touch);
+  padding: var(--s2) var(--s4);
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--t-m);
+  font-weight: 700;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.v3 .v3-act-cf-g li button:focus-visible {
+  outline: var(--ring) solid var(--focus);
+  outline-offset: calc(var(--ring) * -1);
+}
+.v3 .v3-act-cf-g li svg {
+  flex: none;
+  color: var(--muted);
+}
+@media (hover: hover) {
+  .v3 .v3-act-cf-g li button:hover {
+    background: var(--sunk);
+  }
+}
+.v3 .v3-act-cf-from {
+  margin-bottom: var(--s2);
+  font-size: var(--t-m);
+}
+.v3 .v3-act-cf-people {
+  margin-top: var(--s4);
+}
+.v3 .v3-act-cf-h {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s3);
+  overflow-wrap: anywhere;
+}
+.v3 .v3-act-cf-h span {
+  flex: none;
+  font-size: var(--t-s);
+  color: var(--muted);
+}
+.v3 .v3-act-cf-sum {
+  margin-left: auto;
+  font-size: var(--t-s);
+  color: var(--muted);
+}
+/* A phone gives the count its own line above the buttons. */
+@media (max-width: 599px) {
+  .v3 .v3-act-compare-footer .v3-act-cf-sum {
+    order: -1;
+    flex: 0 0 100%;
+    margin: 0;
+  }
+  /* The More menu keeps clear of both edges, and a long reason goes under its label. */
+  .v3 [role='menu'][aria-label='More actions'] {
+    width: max-content;
+    max-width: calc(100vw - var(--s4) * 2);
+  }
+  .v3 [role='menu'][aria-label='More actions'] [role='menuitem'] {
+    white-space: normal;
+    padding-block: var(--s2);
+  }
+}
+
 /* ---------- compare ---------- */
 .v3 .v3-act-diffs {
   list-style: none;

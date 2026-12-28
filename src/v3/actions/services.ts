@@ -1,5 +1,7 @@
+import { extractRunsheetCampus } from '@/lib/runsheetCampus';
 import { extractChannelDate, extractChannelTime, extractChannelTitleDisplay } from '@/lib/runsheetDate';
 import { resolveSiblings } from '@/lib/runsheetSiblings';
+import { isMasterTemplateName } from '@/lib/runsheetTemplate';
 import type { ServiceOption } from './types';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -51,4 +53,12 @@ export function copyTargets(source: Pick<ServiceOption, 'channelId' | 'name'>, s
     resolveSiblings(source.channelId, source.name, services.map((s) => ({ id: s.channelId, name: s.name, time: s.time }))).map((s) => s.channelId),
   );
   return services.filter((service) => siblingIds.has(service.channelId));
+}
+
+/** Copy from: every other service of the same campus, on any date. A master template is not a service. */
+export function copySources(here: Pick<ServiceOption, 'channelId' | 'name'>, services: readonly ServiceOption[]): ServiceOption[] {
+  const campus = extractRunsheetCampus(here.name);
+  if (!campus) return [];
+  return services.filter((service) =>
+    service.channelId !== here.channelId && extractRunsheetCampus(service.name) === campus && !isMasterTemplateName(service.name));
 }
