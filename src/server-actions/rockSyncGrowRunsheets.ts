@@ -55,7 +55,7 @@ export async function rockSyncGrowRunsheets(): Promise<{ success: boolean; creat
         $filter: `ContentChannelTypeId eq ${RUNSHEET_CONTENT_CHANNEL_TYPE_ID}`,
         $select: 'Name',
         $top: 5000,
-      }, true) as Promise<Array<{ Name: string }> | null>,
+      }, true, { mustBeList: true }) as Promise<Array<{ Name: string }> | null>,
     ]);
 
     const titles = planMissingGrowRunsheets(schedules, (channels || []).map((c) => c.Name), manilaToday());
