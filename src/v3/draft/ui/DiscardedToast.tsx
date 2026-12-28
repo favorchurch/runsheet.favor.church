@@ -14,11 +14,14 @@ export const UNDO_TOAST_MS = 10_000;
 export function DiscardedToast({
   count,
   activity,
+  text,
   onUndo,
   onExpire,
 }: {
   count: number;
   activity?: string;
+  /** Its own words, for something that is no activity and no Table. */
+  text?: string;
   onUndo: () => void;
   /** The offer is over: the host removes the toast. */
   onExpire: () => void;
@@ -37,7 +40,7 @@ export function DiscardedToast({
         </button>
       }
     >
-      {discardedText(count, activity)}
+      {text ?? discardedText(count, activity)}
     </Toast>
   );
 }

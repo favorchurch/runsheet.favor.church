@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
-import { readCampusClock } from '@/lib/runsheetLiveProgress';
+import { minutesSince, readCampusClock } from '@/lib/runsheetLiveProgress';
 import type { TodayService } from '@/v3/runsheet-tab/schedule';
 import { discoverNav, runsheetNav, type ReadLiveNav, type RunsheetNav } from './liveNavigation';
 
@@ -12,10 +12,10 @@ const SERVICE_DAY_REFRESH_MS = 15_000;
 function nextBoundary(services: readonly TodayService[], now: Date): number {
   let delay = Infinity;
   for (const service of services) {
-    const clock = readCampusClock(now, service.timeZone);
-    if (clock.dateKey !== service.dateKey) continue;
-    for (const boundary of [service.window.start, Math.min(service.window.end, 24 * 60)]) {
-      const remaining = (boundary - clock.minutes) * 60_000 - now.getMilliseconds();
+    // A window may open the evening before its date and close after it, so the clock is counted from that date.
+    const since = minutesSince(service.dateKey, readCampusClock(now, service.timeZone));
+    for (const boundary of [service.window.start, service.window.end]) {
+      const remaining = (boundary - since) * 60_000 - now.getMilliseconds();
       if (remaining > 0) delay = Math.min(delay, Math.max(250, Math.round(remaining)));
     }
   }

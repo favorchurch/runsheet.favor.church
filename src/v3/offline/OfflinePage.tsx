@@ -4,6 +4,8 @@ import { ArrowPathIcon } from '@heroicons/react/24/outline';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { prepareDraftInput } from '@/v3/draft/prepare';
 import { UNDO_TOAST_MS } from '@/v3/draft/ui/DiscardedToast';
+import { serviceSchedule } from '@/v3/live-edit/lifecycle';
+import { prepEvent } from '@/v3/prep/model';
 import { PageHeader } from '@/v3/shell/PageHeader';
 import { Button } from '@/v3/ui';
 import type { DraftHost } from '@/v3/workspace/cardsDraft/useCardsDraft';
@@ -62,6 +64,8 @@ function CachedWorkspace({ cached, back, onDraftChange }: { cached: CachedPlan; 
       offline={!back}
       draft={draft}
       onDraftChange={onDraftChange}
+      // Read only here: a change waits for the real page.
+      prep={prepEvent(cached.plan.name, serviceSchedule(cached.plan.name))}
     />
   );
 }

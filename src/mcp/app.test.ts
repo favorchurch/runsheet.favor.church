@@ -6,6 +6,7 @@ import { channelRosterKey } from '@/lib/rosterAccess';
 import { rockFetch } from '@/server-actions/internal/rockFetch';
 import { rockResolveAccess } from '@/server-actions/internal/rockResolveAccess';
 import { handleMcp } from './app';
+import { servicesAnswer } from './order';
 import { fakeRock, ITEMS, NOW, SUNDAY, token } from './testRock';
 
 jest.mock('@/constants/server', () => ({
@@ -140,6 +141,40 @@ describe('the services a person may choose', () => {
     expect(answer.structuredContent).toEqual({ services: [] });
     expect(answer.content[0].text).toBe('No upcoming services match. Clear a filter to see more.');
     expect(await names(MNL, { campus: 'BNE' })).toEqual([]);
+  });
+
+  it('answers a campus row with the same fields as before', async () => {
+    const answer = await call(MNL, 'runsheet_services');
+    expect(answer.structuredContent).toEqual({
+      services: [
+        { serviceId: 101, name: 'MNL Crowne', campus: 'MNL', date: '2026-12-27', time: '10AM', group: 'Later', youServe: false },
+      ],
+    });
+  });
+
+  it('prints the row’s own date and time, and what the name says for an undated one', () => {
+    const row = { id: 7, name: 'Global Night', campus: null, flags: { youServe: false } };
+    const answer = servicesAnswer(
+      [
+        {
+          key: 'later',
+          label: 'Later',
+          services: [
+            { ...row, title: 'Global Night // December 27, 2026 // 11PM', date: '2026-12-28', time: '1AM' },
+            { ...row, id: 8, title: 'MNL Sometime // TBD // 10AM', date: null, time: '10AM' },
+          ],
+        },
+      ] as never,
+      [],
+      {},
+    );
+    expect(answer.text).toBe(
+      'Later\n- Global Night, Mon, Dec 28, 2026, 1AM [serviceId 7]\n- Global Night, TBD, 10AM [serviceId 8]',
+    );
+    expect((answer.screen as { groups: { rows: { meta: string }[] }[] }).groups[0].rows.map(({ meta }) => meta)).toEqual([
+      'Mon, Dec 28, 2026, 1AM',
+      'TBD, 10AM',
+    ]);
   });
 
   it('groups them, and each row opens the order', async () => {

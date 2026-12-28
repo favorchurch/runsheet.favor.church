@@ -1,8 +1,9 @@
+import { unstable_cache } from 'next/cache';
 import { rockGetPublic } from '@/server-actions/internal/rockFetch';
-import { readLiveWindow, serviceWindowFromTimingRows } from './liveWindowSource';
+import { loadChannelWindow, readLiveWindow, serviceWindowFromTimingRows } from './liveWindowSource';
 
 jest.mock('server-only', () => ({}));
-jest.mock('next/cache', () => ({ unstable_cache: (fn: unknown) => fn }));
+jest.mock('next/cache', () => ({ unstable_cache: jest.fn((fn: unknown) => fn) }));
 jest.mock('@/server-actions/internal/rockFetch', () => ({ rockGetPublic: jest.fn() }));
 
 const name = 'MNL Crowne // December 20, 2026 // 10AM';
@@ -21,6 +22,23 @@ it('derives the same start and end without loading roster, notes, people, or a f
   ]);
   expect(await readLiveWindow(42, 'MNL', access)).toEqual({ start: 570, end: 590.5 });
   expect(rock.mock.calls.map(([path]) => path)).toEqual(['/ContentChannels/42', '/ContentChannelItems']);
+});
+
+it('refuses a runsheet of another campus before reading anything', async () => {
+  const access = { allowed: true, channelName: name, canEdit: true, session: {} as never, actor: { personId: 1, displayName: 'Demo' } } as const;
+  await expect(readLiveWindow(42, 'BNE', access)).resolves.toBeNull();
+  expect(rock).not.toHaveBeenCalled();
+});
+
+it('reads the window of a runsheet with no campus, uncached, only under the authorized name', async () => {
+  const global = 'Global Prayer Night // December 20, 2026 // 6PM';
+  jest.mocked(unstable_cache).mockClear();
+  rock.mockResolvedValueOnce({ Name: global, ContentChannelTypeId: 13 });
+  rock.mockResolvedValueOnce([{ Id: 1, Title: 'Welcome', AttributeValues: { DURATION: { Value: '30' } } }]);
+  await expect(loadChannelWindow(42, global)).resolves.toEqual({ start: 1020, end: 1050 });
+  expect(unstable_cache).not.toHaveBeenCalled();
+  rock.mockResolvedValueOnce({ Name: global, ContentChannelTypeId: 13 });
+  await expect(loadChannelWindow(42, name)).resolves.toBeNull();
 });
 
 it('does not give empty sheets a running period', () => {
