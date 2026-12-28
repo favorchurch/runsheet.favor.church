@@ -15,6 +15,7 @@ import '../services.css';
 import { GlobalList } from '../global/GlobalList';
 import { plannedEndInstant, type GlobalEventView, type GlobalListData } from '../global/model';
 import type { ServiceGroupView, ServiceRowView } from '../model';
+import { useFilterAddressSync } from '../filter/FilterLine';
 import { ServicesScreen } from '../ServicesScreen';
 import type { ServicesListData } from '../types';
 import { FIXTURE_NOW, PLANNER, fixtureData, fixtureServiceActions, fixtureTemplateActions } from './data';
@@ -118,6 +119,8 @@ function Scene({
   loading?: boolean;
 }) {
   const data = useMemo(() => buildData(who, list), [who, list]);
+  // As ServicesPageClient does on /services.
+  useFilterAddressSync();
   return (
     <AppShell user={USERS[who]} rosterCount={1} current="services">
       {loading ? (

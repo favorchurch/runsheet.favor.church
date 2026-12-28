@@ -10,6 +10,8 @@ import { devServerCommand } from '../../scripts/v3-visual/r7Server';
  *
  * Starts its own dev server with the fixture gallery enabled on a free port unless FILTER_PORT is set.
  * FILTER_REUSE_SERVER=1 reuses an existing server on that port. Specs are *.pw.ts so Jest ignores them.
+ * The picture test writes to .scratch/four-additions-543-filter/shots/ (ignored by git). Set FILTER_SAVE_SHOTS=1 to
+ * retake the committed pictures in docs/v3/543-four-additions-build/filter/.
  */
 function choosePort(): number {
   const set = process.env.FILTER_PORT;

@@ -1,8 +1,18 @@
 import fs from 'fs';
 import path from 'path';
 import { expect, test, type Page } from 'playwright/test';
+import { LOOK_KEY, type Look } from '../../src/v3/type-controls/look';
 
-const SHOTS_DIR = path.resolve(__dirname, '../../docs/v3/543-four-additions-build/filter');
+// The committed pictures are rewritten only on request, so an ordinary run leaves the tree clean.
+const SHOTS_DIR = path.resolve(
+  __dirname,
+  process.env.FILTER_SAVE_SHOTS === '1'
+    ? '../../docs/v3/543-four-additions-build/filter'
+    : '../../.scratch/four-additions-543-filter/shots',
+);
+
+/** The page ground each look paints (--bg in tokens.css). */
+const GROUND: Record<Look, string> = { green: 'rgb(232, 238, 229)', classic: 'rgb(252, 252, 251)' };
 
 const HEIGHT_FOR: Record<number, number> = {
   320: 740,
@@ -15,15 +25,22 @@ async function open(
   page: Page,
   url: string,
   width = 390,
-  look: 'green' | 'classic' = 'green',
+  look: Look = 'green',
 ) {
   const height = HEIGHT_FOR[width] ?? 844;
   await page.setViewportSize({ width, height });
   await page.goto(url);
-  await page.evaluate((nextLook) => {
-    if (nextLook === 'classic') document.documentElement.setAttribute('data-look', 'classic');
-    else document.documentElement.removeAttribute('data-look');
-  }, look);
+  // The look boot script keeps <html> on the saved choice and undoes an attribute set from outside,
+  // so the choice is saved as the Aa sheet saves it and the page is loaded again.
+  const changed = await page.evaluate(
+    ([key, next]) => {
+      const was = window.localStorage.getItem(key) ?? 'green';
+      window.localStorage.setItem(key, next);
+      return was !== next;
+    },
+    [LOOK_KEY, look] as const,
+  );
+  if (changed) await page.reload();
   await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
   await page.evaluate(() => document.fonts.ready);
   await hydrated(page);
@@ -294,6 +311,21 @@ test('the app router keeps the filter through a refresh, a page change and Back'
   expect(await page.evaluate(() => (window as unknown as Win).sameDocument)).toBe(true);
 });
 
+test('the app router dropping the query on the same page empties the filter, and Back restores it', async ({ page }) => {
+  type Win = { next: { router: { push: (url: string) => void } } };
+  await open(page, '/dev/v3/F543-b', 390);
+  await page.getByRole('button', { name: 'Presence' }).click();
+  await filterInput(page).fill('30');
+
+  await page.evaluate(() => (window as unknown as Win).next.router.push('/dev/v3/F543-b'));
+  await expect(filterInput(page)).toHaveValue('');
+  await expect(page.getByRole('button', { name: 'Presence' })).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('.v3-svcs-grp .v3-row-t')).toHaveCount(12);
+  await page.goBack();
+  await expect(filterInput(page)).toHaveValue('30');
+  await expect(page.getByRole('button', { name: 'Presence' })).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('a slow mouse press on a word lands while the empty box has the focus', async ({ page }) => {
   await open(page, '/dev/v3/F543-b', 1440);
   const input = filterInput(page);
@@ -351,7 +383,11 @@ test('save every b scene at 390, 820 and 1440 in both looks', async ({ page, bro
   test.skip(browserName !== 'chromium', 'Screenshots are captured once in Chromium');
   fs.mkdirSync(SHOTS_DIR, { recursive: true });
   // The typed box widens with a transition: a shot has to show where it ends up.
-  const shot = (name: string) => page.screenshot({ path: path.join(SHOTS_DIR, `${name}.png`), animations: 'disabled' });
+  const shot = async (name: string, look: Look = 'green') => {
+    // A picture in the wrong look fails here.
+    await expect(page.locator('.v3').first()).toHaveCSS('background-color', GROUND[look]);
+    await page.screenshot({ path: path.join(SHOTS_DIR, `${name}.png`), animations: 'disabled' });
+  };
   for (const width of [390, 820, 1440] as const) {
     for (const scene of SCENES) {
       await open(page, scene.url, width);
@@ -360,11 +396,11 @@ test('save every b scene at 390, 820 and 1440 in both looks', async ({ page, bro
       if (scene.name !== 'b') {
         await open(page, scene.url, width, 'classic');
         if (scene.waitFor) await expect(page.locator(scene.waitFor).first()).toBeVisible();
-        await shot(`${scene.name}-classic-${width}`);
+        await shot(`${scene.name}-classic-${width}`, 'classic');
       }
     }
     await open(page, '/dev/v3/F543-b-classic', width, 'classic');
     await expect(page.locator('.v3-fl')).toBeVisible();
-    await shot(`b-classic-${width}`);
+    await shot(`b-classic-${width}`, 'classic');
   }
 });

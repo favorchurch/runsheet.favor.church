@@ -1,6 +1,7 @@
 'use client';
 
 import { MagnifyingGlassIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isOverlayStep, withoutOverlay } from '@/v3/ui/overlayHistory';
 import { ARCHIVED_CHIP, readFilterAddress, writeFilterAddress, type FilterAddress, type FilterChip } from './index';
@@ -57,6 +58,17 @@ export function useFilterAddress(): [FilterAddress, (next: FilterAddress) => voi
     window.dispatchEvent(new CustomEvent(CHANGED, { detail: next }));
   }, []);
   return [value, change];
+}
+
+/**
+ * A router navigation that changes only the query (the Services link pressed on a filtered /services) keeps the screen
+ * mounted and fires no popstate, so the filter reads the address again whenever the router's query changes.
+ */
+export function useFilterAddressSync(): void {
+  const query = useSearchParams();
+  useEffect(() => {
+    if (!isOverlayStep()) window.dispatchEvent(new CustomEvent(CHANGED, { detail: currentAddress() }));
+  }, [query]);
 }
 
 export function filterEmptyMessage(chip: FilterChip | null, archived: boolean, query: string, noun = 'services'): string {

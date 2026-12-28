@@ -15,7 +15,9 @@ const refresh = jest.fn();
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push, refresh }),
   usePathname: () => '/',
+  useSearchParams: () => searchParams,
 }));
+let searchParams = new URLSearchParams();
 jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn().mockResolvedValue({}) }));
 jest.mock('@/server-actions/internal/rockFetch', () => ({ rockGet: jest.fn(), rockPost: jest.fn() }));
 jest.mock('@/server-actions/rockSearchEvents', () => ({
@@ -73,6 +75,36 @@ beforeEach(() => {
   HTMLElement.prototype.scrollIntoView = jest.fn();
   push.mockReset();
   list.mockReset().mockResolvedValue({ success: true, suggestions: [] });
+});
+
+describe('Services: the filter and the router', () => {
+  it('follows the address when the router drops the query while the screen stays mounted', () => {
+    const page = () => (
+      <ServicesPageClient
+        data={fixtureData()}
+        serviceActions={fixtureServiceActions()}
+        templateActions={fixtureTemplateActions}
+        now={new Date('2026-12-13T09:47:00+08:00')}
+        eventAccess={null}
+      />
+    );
+    const rows = () => document.querySelectorAll('.v3-svcs-grp .v3-row-t');
+    searchParams = new URLSearchParams();
+    const view = render(page());
+    fireEvent.click(screen.getByRole('button', { name: 'Sunday' }));
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Filter services' }), { target: { value: '11AM' } });
+    searchParams = new URLSearchParams(window.location.search);
+    view.rerender(page());
+    expect(rows()).toHaveLength(2);
+
+    // The Services link on the current page: a new address, no popstate, the same mounted screen.
+    window.history.pushState({}, '', '/services');
+    searchParams = new URLSearchParams();
+    view.rerender(page());
+    expect(screen.getByRole('searchbox', { name: 'Filter services' })).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Sunday' })).toHaveAttribute('aria-pressed', 'false');
+    expect(rows()).toHaveLength(8);
+  });
 });
 
 describe('Services: #149 event entries', () => {
