@@ -5,14 +5,17 @@ import { z } from 'zod';
 import { CallerRefused } from '@/auth0-hooks/server/callerSession';
 import { acquireFieldLock } from '@/lib/v3/fieldLock';
 import { buildServicePlan } from '@/lib/v3/plan/planModel';
-import { SONG_FIELD_KEY } from '@/lib/v3/plan/types';
+import { SONG_FIELD_KEY, type ServicePlan } from '@/lib/v3/plan/types';
 import { requireV3ChannelEditAccess } from '@/server-actions/v3/internal/channelAccess';
 import { loadSharedPlanDetails } from '@/server-actions/v3/internal/sharedPlanSource';
 import { appendCopiedActivity, rollbackCopiedField, runSaveField, type CopiedFieldWrite, type PlanWriteContext, type RollbackOutcome, type SaveTrace } from '@/server-actions/v3/plan/operations';
 import { callerRefusal } from '@/server-actions/v3/plan/callerRefusal';
 import { ChannelIdSchema, ItemIdSchema } from '@/server-actions/v3/plan/schemas';
-import { COPY_ROWS_LIMIT, planCopyRows, selectedCopyUpdates, type CopyRowsApplyInput, type CopyRowsApplyResult, type CopyRowsInput, type CopyRowsPreviewResult } from '../copyRows';
+import { planCopyFrom, type CopyFromPreviewResult, type LoadCopySourceResult } from '../copyFrom';
+import { COPY_ROWS_LIMIT, planCopyRows, selectedCopyUpdates, type CopyPreviewRow, type CopyRowsApplyInput, type CopyRowsApplyResult, type CopyRowsInput, type CopyRowsPreviewResult } from '../copyRows';
 import { copyTargets } from '../services';
+import type { ListServicesResult } from '../types';
+import { copyFromAccess, findCopySources, readCopySource } from './copyFrom';
 
 const Selection = z.object({
   sourceId: ChannelIdSchema,
@@ -24,7 +27,6 @@ const Application = Selection.extend({
   fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
   replaceFields: z.array(z.string().min(1).max(140)).max(2000),
 });
-const badSelection = 'Select valid rows and a different destination service.';
 const outdated = 'This plan changed since preview. Review it again before copying.';
 const failed = 'Could not finish this copy. Reload the destination and check what saved before retrying.';
 const interrupted = 'The copy was interrupted.';
@@ -66,6 +68,15 @@ async function putRowBack(ctx: PlanWriteContext, fields: readonly CopiedField[])
   ].filter(Boolean).join(' ');
 }
 
+/** What differs between copying into another service and copying from one. */
+interface CopyMode {
+  /** From another service: the open runsheet receives the rows. */
+  from: boolean;
+  access: (input: CopyRowsInput) => Promise<{ ctx: PlanWriteContext; sourceName: string; targetName: string } | null>;
+  badSelection: string;
+  denied: string;
+}
+
 function eligible(input: CopyRowsInput): boolean {
   return input.sourceId !== input.targetId && new Set(input.itemIds).size === input.itemIds.length;
 }
@@ -82,13 +93,22 @@ async function accessPair(input: CopyRowsInput) {
   return { ctx, sourceName: source.channelName, targetName: target.channelName };
 }
 
-async function freshPreview(input: CopyRowsInput, access: NonNullable<Awaited<ReturnType<typeof accessPair>>>) {
+const TO: CopyMode = { from: false, access: accessPair, badSelection: 'Select valid rows and a different destination service.', denied: 'You cannot copy to this service.' };
+const FROM: CopyMode = { from: true, access: copyFromAccess, badSelection: 'Select valid rows and a different source service.', denied: 'You cannot copy from this service.' };
+
+/** Everything a row of either runsheet holds, and where it stands. */
+function contents(plan: ServicePlan) {
+  return [plan.serviceStartMinutes, plan.activities.map(({ id, order, fields }) => [id, order, fields])];
+}
+
+async function freshPreview(mode: CopyMode, input: CopyRowsInput, access: NonNullable<Awaited<ReturnType<CopyMode['access']>>>) {
   // Bypass the shared cache and omit any caller-specific roster data and restricted notes.
   const [source, target] = await Promise.all([loadSharedPlanDetails(input.sourceId, true), loadSharedPlanDetails(input.targetId, true)]);
   if (source.details.name !== access.sourceName || target.details.name !== access.targetName) return null;
   const sourcePlan = buildServicePlan({ details: source.details, canEdit: true, roster: null });
   const targetPlan = buildServicePlan({ details: target.details, canEdit: true, roster: null });
-  const rows = planCopyRows(sourcePlan, targetPlan, input.itemIds, input.includePeople, Boolean(target.hasSongField), { source: source.rowLineage, target: target.rowLineage });
+  const args = [sourcePlan, targetPlan, input.itemIds, input.includePeople, Boolean(target.hasSongField), { source: source.rowLineage, target: target.rowLineage }] as const;
+  const { rows, here } = mode.from ? planCopyFrom(...args) : { rows: planCopyRows(...args), here: undefined };
   if (rows.length !== input.itemIds.length) return null;
   const fingerprint = createHash('sha256').update(JSON.stringify([
     input.sourceId,
@@ -97,107 +117,132 @@ async function freshPreview(input: CopyRowsInput, access: NonNullable<Awaited<Re
     access.sourceName,
     access.targetName,
     rows,
+    // Copying in shows where every row lands, so any change to either runsheet asks for a new preview.
+    ...(mode.from ? [contents(sourcePlan), contents(targetPlan)] : []),
   ])).digest('hex');
   // A music row with no song picked stores "0", which the plan shows as no song.
   const unpickedSongRows = new Set(target.details.items.filter((item) => item.songItemId === 0).map((item) => item.id));
-  return { rows, fingerprint, unpickedSongRows };
+  return { rows, here, fingerprint, unpickedSongRows };
 }
 
-export async function previewCopyRows(input: CopyRowsInput): Promise<CopyRowsPreviewResult> {
+async function previewCopy(mode: CopyMode, input: CopyRowsInput): Promise<CopyRowsPreviewResult> {
   const parsed = Selection.safeParse(input);
-  if (!parsed.success || !eligible(parsed.data)) return { success: false, error: badSelection };
+  if (!parsed.success || !eligible(parsed.data)) return { success: false, error: mode.badSelection };
   try {
-    const access = await accessPair(parsed.data);
-    if (!access) return { success: false, error: 'You cannot copy to this service.' };
-    const preview = await freshPreview(parsed.data, access);
+    const access = await mode.access(parsed.data);
+    if (!access) return { success: false, error: mode.denied };
+    const preview = await freshPreview(mode, parsed.data, access);
     return preview ? {
       success: true,
-      preview: { fingerprint: preview.fingerprint, rows: preview.rows.map(({ identity: _identity, ...row }) => row) },
+      preview: { fingerprint: preview.fingerprint, rows: preview.rows.map(({ identity: _identity, ...row }) => row), ...(preview.here ? { here: preview.here } : {}) },
     } : { success: false, error: 'The selected rows or services changed. Reload and try again.' };
   } catch {
     return { success: false, error: 'Could not read this service. Nothing was copied.' };
   }
 }
 
-export async function applyCopyRows(input: CopyRowsApplyInput): Promise<CopyRowsApplyResult> {
+async function applyCopy(mode: CopyMode, input: CopyRowsApplyInput): Promise<CopyRowsApplyResult> {
   const result: CopyRowsApplyResult = { added: 0, updated: 0, failures: [] };
   const parsed = Application.safeParse(input);
   const stop = (error: string) => ({ ...result, error });
-  if (!parsed.success || !eligible(parsed.data)) return stop(badSelection);
+  if (!parsed.success || !eligible(parsed.data)) return stop(mode.badSelection);
   const selection = parsed.data;
   try {
-    const access = await accessPair(selection);
-    if (!access) return stop('You cannot copy to this service.');
+    const access = await mode.access(selection);
+    if (!access) return stop(mode.denied);
     const refused = callerRefusal({ method: 'POST', path: '/ContentChannelItems' });
     if (refused) return stop(refused);
     const lock = await acquireFieldLock(selection.targetId, 0, 'copy-rows');
     if (!lock) return stop('Another copy is running for this service. Preview again in a moment.');
     const checkLease = async () => { if (!(await lock.renew())) throw new Error('Copy lease expired.'); };
     try {
-      const preview = await freshPreview(selection, access);
+      const preview = await freshPreview(mode, selection, access);
       if (!preview || preview.fingerprint !== selection.fingerprint) return stop(outdated);
       const allowed = new Set(preview.rows.flatMap((row) => row.updates.filter((cell) => cell.conflict).map((cell) => cell.id)));
       if (selection.replaceFields.some((key) => !allowed.has(key))) return stop(outdated);
       const replacements = new Set(selection.replaceFields);
 
-      // Rock throttles bursts. Each destination and row runs in order; every edit has an independent
-      // field-level concurrency check as well as the reviewed snapshot check above.
-      for (const row of preview.rows) {
-        await checkLease();
-        if (row.kind === 'add') {
-          const add = await appendCopiedActivity(access.ctx, row.addFields, row.identity, checkLease);
-          if (add.status === 'saved') result.added += 1;
-          else {
-            result.failures.push(`${row.title}: ${add.error}`);
-            if (add.reason === 'unauthorized' || add.reason === 'rock-error') return stop(failed);
-          }
-          continue;
-        }
-        // The first field that does not save ends this row, and the fields already written to it are taken back.
-        const copied: CopiedField[] = [];
-        let saves = 0;
-        let halt: { label: string; message: string; fatal: boolean } | null = null;
-        for (const { field, base } of selectedCopyUpdates(row, replacements)) {
-          const trace: SaveTrace = {};
-          let saved: Awaited<ReturnType<typeof runSaveField>> | null = null;
-          let copyLeaseLost = false;
-          try {
-            await checkLease();
-            // The save compares against what Rock stores, so a row with an unpicked song is saved over "0".
-            const baseValue = field.key === SONG_FIELD_KEY && preview.unpickedSongRows.has(row.targetId!) ? '0' : base.raw;
-            saved = await runSaveField(access.ctx, { itemId: row.targetId!, field: field.key, baseValue, value: field.raw }, row.identity, trace);
-            await checkLease();
-          } catch {
-            // A lost copy lease or an unexpected error: stop, but only after this row is put back.
-            copyLeaseLost = saved !== null;
-          }
-          // Set just before a Rock request that writes the field went out: a save that stopped first has none.
-          // A field reported as saved without a change was not written by this copy, unless Rock errored on the way.
-          const unchanged = saved?.status === 'saved' && saved.history.reason === 'unchanged' && !trace.rockError;
-          if (trace.attempt && !unchanged) copied.push({ label: field.label, write: { ...trace.attempt, itemId: row.targetId!, written: field.raw } });
-          if (saved?.status === 'saved' && !trace.rockError && !copyLeaseLost) {
-            saves += 1;
+      // Copying in puts changes before new rows, so a new heading is checked against the times it will land in.
+      const queue = mode.from ? [...preview.rows].sort((a, b) => Number(a.kind === 'add') - Number(b.kind === 'add')) : preview.rows;
+      // Copying in also names the rows a stopped copy never reached.
+      const waiting = new Set(mode.from ? queue.filter((row) => row.kind === 'add' || selectedCopyUpdates(row, replacements).length > 0) : []);
+      let adding: CopyPreviewRow | null = null;
+      const listUnreached = () => {
+        if (adding && waiting.delete(adding)) result.failures.push(`${adding.title}: ${interrupted} Check whether it was added.`);
+        for (const row of waiting) result.failures.push(`${row.title}: Not copied.`);
+      };
+      const abandon = () => {
+        listUnreached();
+        return stop(failed);
+      };
+
+      try {
+        // Rock throttles bursts. Each destination and row runs in order; every edit has an independent
+        // field-level concurrency check as well as the reviewed snapshot check above.
+        for (const row of queue) {
+          await checkLease();
+          if (row.kind === 'add') {
+            adding = row;
+            const add = await appendCopiedActivity(access.ctx, row.addFields, row.identity, checkLease);
+            adding = null;
+            waiting.delete(row);
+            if (add.status === 'saved') result.added += 1;
+            else {
+              result.failures.push(`${row.title}: ${add.error}`);
+              if (add.reason === 'unauthorized' || add.reason === 'rock-error') return abandon();
+            }
             continue;
           }
-          // A Rock write that errored stops the copy, even when the read-back then showed the copied value or another one.
-          halt = !saved
-            ? { label: field.label, message: interrupted, fatal: true }
-            : trace.rockError
-              ? { label: field.label, message: trace.rockError, fatal: true }
-              : {
-                label: field.label,
-                message: saved.status === 'conflict' ? 'Changed during copy; left untouched.' : saved.status === 'failed' ? saved.error : interrupted,
-                fatal: copyLeaseLost || (saved.status === 'failed' && FATAL_REASONS.has(saved.reason)),
-              };
-          break;
+          waiting.delete(row);
+          // The first field that does not save ends this row, and the fields already written to it are taken back.
+          const copied: CopiedField[] = [];
+          let saves = 0;
+          let halt: { label: string; message: string; fatal: boolean } | null = null;
+          for (const { field, base } of selectedCopyUpdates(row, replacements)) {
+            const trace: SaveTrace = {};
+            let saved: Awaited<ReturnType<typeof runSaveField>> | null = null;
+            let copyLeaseLost = false;
+            try {
+              await checkLease();
+              // The save compares against what Rock stores, so a row with an unpicked song is saved over "0".
+              const baseValue = field.key === SONG_FIELD_KEY && preview.unpickedSongRows.has(row.targetId!) ? '0' : base.raw;
+              saved = await runSaveField(access.ctx, { itemId: row.targetId!, field: field.key, baseValue, value: field.raw }, row.identity, trace);
+              await checkLease();
+            } catch {
+              // A lost copy lease or an unexpected error: stop, but only after this row is put back.
+              copyLeaseLost = saved !== null;
+            }
+            // Set just before a Rock request that writes the field went out: a save that stopped first has none.
+            // A field reported as saved without a change was not written by this copy, unless Rock errored on the way.
+            const unchanged = saved?.status === 'saved' && saved.history.reason === 'unchanged' && !trace.rockError;
+            if (trace.attempt && !unchanged) copied.push({ label: field.label, write: { ...trace.attempt, itemId: row.targetId!, written: field.raw } });
+            if (saved?.status === 'saved' && !trace.rockError && !copyLeaseLost) {
+              saves += 1;
+              continue;
+            }
+            // A Rock write that errored stops the copy, even when the read-back then showed the copied value or another one.
+            halt = !saved
+              ? { label: field.label, message: interrupted, fatal: true }
+              : trace.rockError
+                ? { label: field.label, message: trace.rockError, fatal: true }
+                : {
+                  label: field.label,
+                  message: saved.status === 'conflict' ? 'Changed during copy; left untouched.' : saved.status === 'failed' ? saved.error : interrupted,
+                  fatal: copyLeaseLost || (saved.status === 'failed' && FATAL_REASONS.has(saved.reason)),
+                };
+            break;
+          }
+          if (!halt) {
+            if (saves > 0) result.updated += 1;
+            continue;
+          }
+          const note = copied.length ? await putRowBack(access.ctx, copied) : '';
+          result.failures.push(`${row.title} · ${halt.label}: ${sentence(halt.message)}${note ? ` ${note}` : ''}`);
+          if (halt.fatal) return abandon();
         }
-        if (!halt) {
-          if (saves > 0) result.updated += 1;
-          continue;
-        }
-        const note = copied.length ? await putRowBack(access.ctx, copied) : '';
-        result.failures.push(`${row.title} · ${halt.label}: ${sentence(halt.message)}${note ? ` ${note}` : ''}`);
-        if (halt.fatal) return stop(failed);
+      } catch (error) {
+        listUnreached();
+        throw error;
       }
       return result;
     } finally {
@@ -206,4 +251,32 @@ export async function applyCopyRows(input: CopyRowsApplyInput): Promise<CopyRows
   } catch (error) {
     return stop(error instanceof CallerRefused ? error.message : failed);
   }
+}
+
+export async function previewCopyRows(input: CopyRowsInput): Promise<CopyRowsPreviewResult> {
+  return previewCopy(TO, input);
+}
+
+export async function applyCopyRows(input: CopyRowsApplyInput): Promise<CopyRowsApplyResult> {
+  return applyCopy(TO, input);
+}
+
+export async function listCopySources(targetId: number): Promise<ListServicesResult> {
+  return findCopySources(targetId);
+}
+
+export async function loadCopySource(input: { sourceId: number; targetId: number }): Promise<LoadCopySourceResult> {
+  return readCopySource(input);
+}
+
+export async function previewCopyFrom(input: CopyRowsInput): Promise<CopyFromPreviewResult> {
+  // The from mode always plans with `here`.
+  return previewCopy(FROM, input) as Promise<CopyFromPreviewResult>;
+}
+
+export async function applyCopyFrom(input: CopyRowsApplyInput): Promise<CopyRowsApplyResult> {
+  // Refused before anything is read, so a caller who may not write learns nothing of either runsheet.
+  const refused = callerRefusal({ method: 'POST', path: '/ContentChannelItems' });
+  if (refused) return { added: 0, updated: 0, failures: [], error: refused };
+  return applyCopy(FROM, input);
 }

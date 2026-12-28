@@ -81,7 +81,7 @@ function emptyField(field: PlanFieldValue): boolean {
   return !field.raw.trim();
 }
 
-const SECTION_UNAVAILABLE_NOTE = "Section time isn't available in this service.";
+export const SECTION_UNAVAILABLE_NOTE = "Section time isn't available in this service.";
 
 /** What the target holds in a field the matched row has no value for yet: only an activity's set time. */
 function missingBase(field: PlanFieldValue, target: ServicePlan): PlanFieldValue | undefined {
