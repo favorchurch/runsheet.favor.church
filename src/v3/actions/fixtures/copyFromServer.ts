@@ -276,6 +276,8 @@ export function copyFromServer({ here = herePlan(), sources = COPY_SOURCES, from
     plan: () => plan,
     /** Someone else's change in Rock. */
     elsewhere: (id: number, values: Record<string, string>) => set(id, values),
+    /** What Rock stores in a cell, which may not be what the runsheet shows. */
+    held: (id: number, key: string) => raw(rowOf(id)!, key),
     /** The call of this kind after `after` answered ones gets no answer, once. */
     fail: (call: Call, after = 0) => void (unanswered[call] = after),
   };

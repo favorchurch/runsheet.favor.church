@@ -6,6 +6,7 @@ import { screen, waitFor } from '@testing-library/react';
 import { copyFromServer, fromPlan, PERSON_KEY } from '@/v3/actions/fixtures/copyFromServer';
 import { chooseSource, contents, pressButton, renderCopy, settle, tick, toastUndo } from '@/v3/actions/fixtures/copyFromHarness';
 import { barText, draftSend, pressSave } from '@/v3/bulk/__fixtures__/harness';
+import { ACT } from '@/v3/workspace/fixtures/data';
 import { gridBox, press, setupHistoryTests, titles, toBulk, toTimeline } from '@/v3/workspace/__fixtures__/sharedHistory';
 
 /* Issue 543 M8: the cases where what Rock stores is not what the runsheet shows, or a call gets no answer. */
@@ -129,5 +130,53 @@ describe('a Redo that stopped part way (R3)', () => {
     await settle();
     await waitFor(() => expect(contents(server)).toEqual(before));
     expect(screen.queryByText(/changed since/)).not.toBeInTheDocument();
+  });
+});
+
+/** Each case: what this runsheet stores in one cell, the row copied over it, and what the cell then reads. */
+const OVER = [
+  { name: 'a length where none is stored', id: ACT.sermon, key: 'DURATION', stored: '', row: 'Sermon', replace: 'Duration', shown: '0', copied: '42', draft: '0' },
+  { name: 'a song over music with none picked', id: ACT.slowSongs, key: 'SONGITEMID', stored: '0', row: 'Slow Songs', replace: null, shown: '', copied: '12', draft: '0' },
+  { name: "a length in the classic editor's form", id: 7, key: 'DURATION', stored: '3.283333333333333', row: 'MC1', replace: 'Duration', shown: '3.283333', copied: '3', draft: '3.283333' },
+  { name: "a person stored as that person's key", id: 7, key: 'PLATFORM', stored: PERSON_KEY, row: 'MC1', replace: 'People', shown: 'Liza Ramos', copied: 'Migs Fernandez', draft: 'Liza Ramos' },
+] as const;
+
+describe.each(OVER)('Undo and Redo of $name (R4)', ({ id, key, stored, row, replace, shown, copied, draft }) => {
+  async function copiedOver(send = draftSend()) {
+    const server = copyFromServer({ stored: { [id]: { [key]: stored } } });
+    renderCopy({ server, send });
+    const cell = () => server.plan().activities.find((one) => one.id === id)!.fields[key];
+    expect(cell()).toBe(shown);
+    await chooseSource();
+    await tick(new RegExp(`#\\d+ ${row}`));
+    if (replace === 'People') await tick(/Include people/);
+    await pressButton('Preview copy');
+    if (replace) await tick(new RegExp(`Replace ${replace}`));
+    await pressButton('Copy rows');
+    await settle();
+    expect(cell()).toBe(copied);
+    return { server, cell, send };
+  }
+
+  it('takes it back and puts it again, stored as it was', async () => {
+    const { server, cell } = await copiedOver();
+    await press('Undo');
+    await settle();
+    await waitFor(() => expect(cell()).toBe(shown));
+    expect(server.held(id, key)).toBe(stored === '' ? '0' : stored);
+    await press('Redo');
+    await settle();
+    await waitFor(() => expect(cell()).toBe(copied));
+    expect(screen.queryByText(/changed since/)).not.toBeInTheDocument();
+  });
+
+  it('takes it back in the Table as a value Save takes', async () => {
+    const { send } = await copiedOver();
+    toBulk();
+    await press('Undo');
+    await settle();
+    await waitFor(() => expect(barText()).toBe('1 change not saved'));
+    await pressSave();
+    expect(send.mock.calls[0][0].fields).toEqual([expect.objectContaining({ itemId: id, field: key, value: draft })]);
   });
 });

@@ -19,7 +19,7 @@ import {
 import type { CopyFromApplyResult, CopyFromPreview } from '@/v3/actions/copyFrom';
 import type { PlanFieldValue } from '@/v3/actions/fieldModel';
 import { newOpId } from '@/v3/offline/draft';
-import { fieldName, sameFor } from '@/v3/sync/fieldCells';
+import { fieldName } from '@/v3/sync/fieldCells';
 import { detailColumnKey, storedValue } from '@/v3/sync/overlay';
 import type { DraftOp } from './model';
 
@@ -46,8 +46,12 @@ export interface CopyTable {
 interface Cell {
   itemId: number;
   key: string;
+  /** Rock's stored value before the copy and after it: what an at-once write puts back. */
   before: string;
   now: string;
+  /** The two as the runsheet shows them (a person by name, no length as 0): what is compared, and what the draft takes. */
+  was: string;
+  is: string;
 }
 
 type Values = Record<string, string>;
@@ -86,8 +90,14 @@ function valuesOf(plan: Pick<ServicePlan, 'columns'>, row: PlanActivity): Values
 
 const valueOf = (plan: Pick<ServicePlan, 'columns'>, row: PlanActivity, key: string) => storedValue(row, key, detailColumnKey(plan.columns));
 
-/** Two forms of a field that read the same: a length to the second, rich text however it is encoded, none as 0. */
-const same = (plan: Pick<ServicePlan, 'columns'>, key: string, a: string, b: string) => fieldValuesEqual(resolveFieldKind(key, plan.columns) ?? 'richText', a, b);
+/** Rock's "0" in a song field: music, with no song picked. The runsheet shows none. */
+const unpicked = (key: string, value: string) => key === SONG_FIELD_KEY && value === '0';
+
+/** Two forms of a field that read the same: a length to the second, rich text however it is encoded, "0" as no song. */
+function same(plan: Pick<ServicePlan, 'columns'>, key: string, a: string, b: string): boolean {
+  const read = (value: string) => (unpicked(key, value) ? '' : value);
+  return fieldValuesEqual(resolveFieldKind(key, plan.columns) ?? 'richText', read(a), read(b));
+}
 
 /** Whether a row still reads, in every field, as one of those the copy was to add. */
 function asArrived(plan: Pick<ServicePlan, 'columns'>, row: PlanActivity, arriving: CopyState['arriving']): boolean {
@@ -115,7 +125,14 @@ const FINAL = new Set(['rejected', 'invalid', 'not-found']);
 export function createCopyState(receipt: CopyReceipt, client: CopyUndoClient): CopyState {
   return {
     added: [...receipt.addedItemIds],
-    fields: receipt.updatedRows.flatMap(({ itemId, fields }) => fields.map((field) => ({ itemId, ...field }))),
+    fields: receipt.updatedRows.flatMap(({ itemId, fields }) => {
+      // The preview the copy was made from holds both values as the runsheet showed them.
+      const shown = receipt.planned.find((row) => row.targetId === itemId)?.updates;
+      return fields.map((field) => {
+        const cell = shown?.find((update) => update.field.key === field.key);
+        return { itemId, ...field, was: cell?.base.raw ?? field.before, is: cell?.field.raw ?? field.now };
+      });
+    }),
     reverted: [],
     removed: [],
     arriving: receipt.planned.filter((row) => row.targetId === undefined).map((row) => row.addFields),
@@ -123,7 +140,7 @@ export function createCopyState(receipt: CopyReceipt, client: CopyUndoClient): C
   };
 }
 
-/** Writes each cell from `from` to `to`, only where Rock still holds `from`. */
+/** Writes each cell back, or again, only where Rock still holds what it is taken from. */
 async function writeCells(
   plan: ServicePlan,
   client: CopyUndoClient,
@@ -134,16 +151,24 @@ async function writeCells(
 ): Promise<{ done: number; stopped?: string }> {
   let done = 0;
   for (const cell of inOrder(cells)) {
-    const [from, to] = way === 'undo' ? [cell.now, cell.before] : [cell.before, cell.now];
+    const [from, to] = way === 'undo' ? [cell.is, cell.was] : [cell.was, cell.is];
+    const [held, stored] = way === 'undo' ? [cell.now, cell.before] : [cell.before, cell.now];
     const row = plan.activities.find((one) => one.id === cell.itemId);
     const value = row && valueOf(plan, row, cell.key);
-    const same = sameFor(plan, cell.key);
-    if (value !== undefined && same(value, to)) continue;
-    if (value === undefined || !same(value, from)) {
+    if (value !== undefined && same(plan, cell.key, value, to)) continue;
+    if (value === undefined || !same(plan, cell.key, value, from)) {
       left.push(cellWords(plan, row, cell.key));
       continue;
     }
-    const result = await client.save({ itemId: cell.itemId, field: cell.key, value: to, baseValue: value, restoring: true });
+    const result = await client.save({
+      itemId: cell.itemId,
+      field: cell.key,
+      // Rock takes no empty length back: none is 0.
+      value: cell.key === DURATION_FIELD_KEY && !stored ? '0' : stored,
+      // Rock compares with what it stores, so "music, no song yet" is named as such.
+      baseValue: value === '' && unpicked(cell.key, held) ? held : value,
+      restoring: true,
+    });
     if (result.status === 'saved') {
       done += 1;
       moved(cell);
@@ -228,12 +253,13 @@ export async function walkInDraft(
   let done = 0;
   const cells = (list: readonly Cell[], moved: (cell: Cell) => void) => {
     for (const cell of inOrder(list)) {
-      const [from, to] = way === 'undo' ? [cell.now, cell.before] : [cell.before, cell.now];
+      const [from, to] = way === 'undo' ? [cell.is, cell.was] : [cell.was, cell.is];
       const row = rowNow(cell.itemId);
       const value = row && valueOf(plan, row, cell.key);
-      const same = sameFor(plan, cell.key);
-      if (value !== undefined && same(value, to)) continue;
-      if (value === undefined || !same(value, from) || table.apply(cellOp(row!.id, cell.key, to, value), step) === null) {
+      if (value !== undefined && same(plan, cell.key, value, to)) continue;
+      // The draft takes what the runsheet shows; only "music, no song yet" has to be kept as Rock holds it.
+      const written = way === 'undo' && unpicked(cell.key, cell.before) ? cell.before : to;
+      if (value === undefined || !same(plan, cell.key, value, from) || table.apply(cellOp(row!.id, cell.key, written, value), step) === null) {
         left.push(cellWords(plan, row, cell.key));
         continue;
       }
