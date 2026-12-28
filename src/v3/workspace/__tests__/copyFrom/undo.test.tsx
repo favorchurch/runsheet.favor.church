@@ -92,6 +92,17 @@ describe("the message's Undo takes the whole copy back at once", () => {
     expect(server.writes).toHaveLength(written);
   });
 
+  it('takes up where it stopped when a removal gets no answer', async () => {
+    const { server } = renderCopy();
+    const before = contents(server);
+    await copy();
+    server.fail('remove', 1);
+    await toastUndo(COPIED);
+    expect(added()).toEqual(['Baptism Video']);
+    await toastUndo('Could not undo the copy. Rock did not answer.');
+    await waitFor(() => expect(contents(server)).toEqual(before));
+  });
+
   it('waits for a connection', async () => {
     const { server, again } = renderCopy();
     await copy();

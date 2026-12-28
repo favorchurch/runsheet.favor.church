@@ -1,5 +1,7 @@
+import { durationToStored, normalizeDuration } from '@/lib/v3/plan/duration';
+import { fieldValuesEqual, resolveFieldKind, validateFieldValue } from '@/lib/v3/plan/fields';
 import { parseSection, SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
-import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
+import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type ActivitySnapshot, type PlanActivity, type PlanFieldKind, type ServicePlan } from '@/lib/v3/plan/types';
 import { blankRow } from '@/v3/draft/model';
 import type { CopyUndoClient } from '@/v3/draft/copyUndo';
 import { detailColumnKey, storedValue } from '@/v3/sync/overlay';
@@ -20,6 +22,10 @@ import { fixtureServiceApi, laterPlan, sourcePlan } from './data';
 export const FROM_ID = 2280;
 export const SONG_TITLES: Readonly<Record<number, string>> = { 4: 'Steadfast', 7: 'Morning Mercies', 12: 'Anchor of My Soul' };
 export const OUTDATED = 'This plan changed since preview. Review it again before copying.';
+const UNANSWERED = 'Rock did not answer.';
+/** A person cell stores a person's key, not the name: the one key of the made-up Rock. */
+export const PERSON_KEY = '0f8fad5b-d9cb-469f-a165-70867728950e';
+const PERSON_NAMES: Readonly<Record<string, string>> = { [PERSON_KEY]: 'Liza Ramos' };
 
 const service = (channelId: number, name: string): ServiceOption => ({ channelId, name: `MNL ${name}`, time: name.split('// ')[2] ?? '' });
 export const COPY_SOURCES: ServiceOption[] = [
@@ -61,6 +67,20 @@ function written(plan: Pick<ServicePlan, 'columns'>, row: PlanActivity, values: 
   return next;
 }
 
+/** A stored value as a plan read from Rock shows it. */
+function shownOf(plan: Pick<ServicePlan, 'columns'>, key: string, raw: string): string {
+  if (key === DURATION_FIELD_KEY) return durationToStored(normalizeDuration(raw));
+  if (key === SONG_FIELD_KEY) return Number(raw) > 0 ? String(Number(raw)) : '';
+  return plan.columns.some((column) => column.key === key && column.kind === 'person') ? (PERSON_NAMES[raw] ?? raw) : raw;
+}
+
+/** A written value as Rock stores it. */
+function storedForm(kind: PlanFieldKind, value: string): string {
+  if (kind === 'duration') return String(Number(value.trim()) || 0);
+  if (kind === 'song') return value.trim() ? String(Number(value.trim())) : '';
+  return value;
+}
+
 /** This service, 9:00 AM on 13 December: one song is picked. */
 export function herePlan(canEdit = true): ServicePlan {
   const plan = sourcePlan(canEdit);
@@ -88,10 +108,18 @@ export interface CopyServerOptions {
   from?: (channelId: number) => ServicePlan;
   /** A matched row of this title does not save and is put back, as when Rock stops answering for it. */
   failOn?: string;
+  /** Values Rock stores here that read otherwise: a person's key, no length, a music row with no song ("0"). */
+  stored?: Readonly<Record<number, Readonly<Record<string, string>>>>;
 }
 
-export function copyFromServer({ here = herePlan(), sources = COPY_SOURCES, from = fromPlan, failOn }: CopyServerOptions = {}) {
+type Call = 'read' | 'remove' | 'restore';
+
+export function copyFromServer({ here = herePlan(), sources = COPY_SOURCES, from = fromPlan, failOn, stored = {} }: CopyServerOptions = {}) {
   let plan = here;
+  /** The stored values written or given, apart from what the plan shows. */
+  const raws = new Map<number, Record<string, string>>();
+  /** For each kind of call, how many more are answered before one is not. */
+  const unanswered: Partial<Record<Call, number>> = {};
   let version = 0;
   let nextId = 5000;
   /** Every write asked of Rock, in order. */
@@ -105,7 +133,36 @@ export function copyFromServer({ here = herePlan(), sources = COPY_SOURCES, from
   };
   const rowOf = (id: number) => plan.activities.find((row) => row.id === id);
   const value = (row: PlanActivity, key: string) => storedValue(row, key, detailColumnKey(plan.columns));
-  const set = (id: number, values: Record<string, string>) => change(plan.activities.map((row) => (row.id === id ? written(plan, row, values) : row)));
+  const raw = (row: PlanActivity, key: string) => raws.get(row.id)?.[key] ?? value(row, key);
+  /** The row holding these stored values, shown as Rock would show them. */
+  const holding = (row: PlanActivity, values: Readonly<Record<string, string>>) => {
+    raws.set(row.id, { ...raws.get(row.id), ...values });
+    return written(plan, row, Object.fromEntries(Object.entries(values).map(([key, one]) => [key, shownOf(plan, key, one)])));
+  };
+  const set = (id: number, values: Readonly<Record<string, string>>) => change(plan.activities.map((row) => (row.id === id ? holding(row, values) : row)));
+  plan = { ...plan, activities: retime(plan.activities.map((row) => (stored[row.id] ? holding(row, stored[row.id]) : row)), plan.serviceStartMinutes) };
+
+  const kindOf = (key: string) => resolveFieldKind(key, plan.columns) ?? 'richText';
+  const drops = (call: Call) => {
+    const left = unanswered[call];
+    if (left === undefined) return false;
+    if (left > 0) unanswered[call] = left - 1;
+    else delete unanswered[call];
+    return left === 0;
+  };
+  /** A removed row as the server hands it back for Restore: stored values, length and song on their own. */
+  const snapshotOf = (row: PlanActivity, position: number): ActivitySnapshot => {
+    const song = Number(raw(row, SONG_FIELD_KEY));
+    const keys = [TITLE_FIELD_KEY, SECTION_FIELD_KEY, ...plan.columns.map((column) => column.key)];
+    return {
+      title: raw(row, TITLE_FIELD_KEY),
+      durationMinutes: normalizeDuration(raw(row, DURATION_FIELD_KEY)),
+      songItemId: song > 0 ? song : null,
+      attributeValues: Object.fromEntries(keys.map((key) => [key, raw(row, key)]).filter(([, one]) => one !== '')),
+      afterItemId: plan.activities[position - 1]?.id ?? null,
+      position,
+    };
+  };
 
   const planned = ({ sourceId, itemIds, includePeople }: CopyRowsInput) => {
     const source = from(sourceId);
@@ -144,7 +201,7 @@ export function copyFromServer({ here = herePlan(), sources = COPY_SOURCES, from
           if (row.kind !== 'add') continue;
           const id = nextId++;
           writes.push(`add ${row.title}`);
-          change([...plan.activities, written(plan, blankRow(plan, id), Object.fromEntries(row.addFields.map((field) => [field.key, field.raw])))]);
+          change([...plan.activities, holding(blankRow(plan, id), Object.fromEntries(row.addFields.map((field) => [field.key, storedForm(field.kind, field.raw)])))]);
           result.added += 1;
           result.addedItemIds.push(id);
         } else if (updates.length > 0) {
@@ -153,7 +210,7 @@ export function copyFromServer({ here = herePlan(), sources = COPY_SOURCES, from
             result.failures.push(`${row.title}: Rock stopped answering. This row was put back to how it was.`);
             continue;
           }
-          const fields = updates.map(({ field }) => ({ key: field.key, before: value(target, field.key), now: field.raw }));
+          const fields = updates.map(({ field }) => ({ key: field.key, before: raw(target, field.key), now: storedForm(field.kind, field.raw) }));
           writes.push(`update ${row.title}`);
           set(row.targetId, Object.fromEntries(fields.map((field) => [field.key, field.now])));
           result.updated += 1;
@@ -165,37 +222,48 @@ export function copyFromServer({ here = herePlan(), sources = COPY_SOURCES, from
   };
 
   const client: CopyUndoClient = {
-    read: async () => plan,
-    save: async ({ itemId, field, value: next, baseValue }) => {
+    read: async () => (drops('read') ? null : plan),
+    save: async ({ itemId, field, value: next, baseValue, restoring }) => {
       const row = rowOf(itemId);
       if (!row) return { status: 'failed', reason: 'not-found', error: 'That activity is gone.' };
-      if (value(row, field) !== baseValue) return { status: 'conflict', itemId, field, theirs: value(row, field), by: null };
+      const kind = kindOf(field);
+      const invalid = validateFieldValue(kind, next, { restoring });
+      if (invalid) return { status: 'failed', reason: 'rejected', error: invalid };
+      // A person's cell is also known by the name Rock keeps beside the key.
+      const held = kind === 'person' ? [raw(row, field), value(row, field)] : [raw(row, field)];
+      const holds = (one: string) => held.some((candidate) => fieldValuesEqual(kind, one, candidate));
+      if (!holds(baseValue)) {
+        if (holds(next)) return { status: 'saved', itemId, field, value: value(row, field), history };
+        return { status: 'conflict', itemId, field, theirs: value(row, field), by: null };
+      }
       writes.push(`save ${row.titleText} ${field}`);
-      set(itemId, { [field]: next });
+      set(itemId, { [field]: storedForm(kind, next) });
       return { status: 'saved', itemId, field, value: next, history };
     },
     remove: async (itemId) => {
       const position = plan.activities.findIndex((row) => row.id === itemId);
       const row = plan.activities[position];
       if (!row) return { status: 'failed', reason: 'not-found', error: 'That activity is gone.' };
+      if (drops('remove')) return { status: 'failed', reason: 'rock-error', error: UNANSWERED };
       writes.push(`remove ${row.titleText}`);
-      const restore = {
-        title: row.titleText,
-        durationMinutes: row.durationMinutes,
-        songItemId: row.songItemId,
-        attributeValues: { ...row.fields },
-        afterItemId: plan.activities[position - 1]?.id ?? null,
-        position,
-      };
+      const restore = snapshotOf(row, position);
       change(plan.activities.filter((one) => one.id !== itemId));
       return { status: 'saved', itemId, restore, history };
     },
     restore: async ({ snapshot }) => {
+      if (drops('restore')) return { status: 'failed', reason: 'rock-error', error: UNANSWERED };
       const id = nextId++;
       writes.push(`restore ${snapshot.title}`);
-      const at = plan.activities.findIndex((row) => row.id === snapshot.afterItemId) + 1;
+      const { afterItemId, position } = snapshot;
+      const anchor = plan.activities.findIndex((row) => row.id === afterItemId);
+      const at = afterItemId === null ? 0 : anchor >= 0 ? anchor + 1 : Math.min(position, plan.activities.length);
       const rows = [...plan.activities];
-      rows.splice(at, 0, written(plan, blankRow(plan, id), snapshot.attributeValues));
+      rows.splice(at, 0, holding(blankRow(plan, id), {
+        ...snapshot.attributeValues,
+        [TITLE_FIELD_KEY]: snapshot.title,
+        [DURATION_FIELD_KEY]: String(snapshot.durationMinutes),
+        [SONG_FIELD_KEY]: String(snapshot.songItemId ?? ''),
+      }));
       change(rows);
       return { status: 'saved', itemId: id, history };
     },
@@ -208,6 +276,8 @@ export function copyFromServer({ here = herePlan(), sources = COPY_SOURCES, from
     plan: () => plan,
     /** Someone else's change in Rock. */
     elsewhere: (id: number, values: Record<string, string>) => set(id, values),
+    /** The call of this kind after `after` answered ones gets no answer, once. */
+    fail: (call: Call, after = 0) => void (unanswered[call] = after),
   };
 }
 
