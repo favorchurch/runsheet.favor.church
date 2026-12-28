@@ -124,7 +124,7 @@ export async function runMove(ctx: WriteContext, req: MoveRequest): Promise<Lead
   if (move.originalRemoved === true) {
     // The confirmation goes out only for a finished move: a partial one must not ask the person about a half-moved assignment.
     const saved = { action: 'move', fromAttendanceId: from.attendanceId, attendanceId: added.attendanceId, status: 'needs-response' } as const;
-    return (await sendConfirmation(saved)) ?? { ok: true, replayed: false, data: { ...saved, confirmation: 'sent' } };
+    return (await sendConfirmation(saved, personId)) ?? { ok: true, replayed: false, data: { ...saved, confirmation: 'sent' } };
   }
   const refused = [removeError, originalReadError].find((e): e is LeaderRockRefused => e instanceof LeaderRockRefused);
   if (refused) return refusalFailure(refused, move);

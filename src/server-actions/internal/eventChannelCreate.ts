@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { assertCallerMayWrite } from '@/auth0-hooks/server/callerSession';
 import { rockGet, rockPatch, rockPost } from '@/server-actions/internal/rockFetch';
 
 export interface EventChannelIdentity {
@@ -28,6 +29,8 @@ export async function readEventChannel(guid: string): Promise<EventChannelRow | 
 export async function postRunsheetChannel(title: string, identity?: EventChannelIdentity): Promise<
   { id: number; existing: false; recovered?: boolean } | { id: number; existing: true; row: EventChannelRow }
 > {
+  // Outside the try: a refusal is not a failed request, so nothing is looked up or retried.
+  assertCallerMayWrite({ method: 'POST', path: '/ContentChannels' });
   let result: any;
   try {
     result = await rockPost('/ContentChannels', {
@@ -77,6 +80,7 @@ export async function withEventFill<T extends { success: boolean }>(
   id: number,
   fill: () => Promise<T>,
 ): Promise<T> {
+  assertCallerMayWrite({ method: 'PATCH', path: `/ContentChannels/${id}` });
   let completed = false;
   let result: T | undefined;
   try {

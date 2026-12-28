@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { assertCallerMayConfirm } from '@/auth0-hooks/server/callerSession';
 import {
   WRITE_FAILED,
   WRITE_NOT_FOUND,
@@ -101,6 +102,7 @@ export async function runMarkAccepted(ctx: WriteContext, req: MarkAcceptedReques
   if ('noop' in prepared) {
     return { ok: true, replayed: false, data: { action: 'mark-accepted', attendanceId: prepared.entry.attendanceId, status: 'confirmed', noop: true } };
   }
+  assertCallerMayConfirm(prepared.personId);
   const sent = await writeAndReadBack('mark-accepted', prepared.entry.attendanceId, () => confirmAttendance(prepared.entry.attendanceId));
   if (isFailure(sent)) return sent;
   if (sent.after?.status === 'confirmed') {
@@ -118,7 +120,8 @@ export async function runMarkAccepted(ctx: WriteContext, req: MarkAcceptedReques
 export async function runResend(ctx: WriteContext, req: ResendRequest): Promise<LeaderWriteResult<ResendResult>> {
   const prepared = await prepare(ctx, req, false);
   if (!prepared.ok) return prepared.failure;
-  const { entry } = prepared;
+  const { entry, personId } = prepared;
+  // Resend never takes the accepted-already branch, so the entry is waiting on a named person.
   const saved = { action: 'resend', attendanceId: entry.attendanceId, status: 'needs-response' } as const;
-  return (await sendConfirmation(saved)) ?? { ok: true, replayed: false, data: { ...saved, confirmation: 'sent' } };
+  return (await sendConfirmation(saved, personId!)) ?? { ok: true, replayed: false, data: { ...saved, confirmation: 'sent' } };
 }

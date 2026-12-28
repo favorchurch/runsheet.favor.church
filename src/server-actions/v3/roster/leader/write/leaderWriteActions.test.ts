@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { revalidatePath } from 'next/cache';
+import { runAsCaller, type CallerSession } from '@/auth0-hooks/server/callerSession';
+import { approval } from '@/auth0-hooks/server/callerSession.testkit';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet, rockPost, rockPut } from '@/server-actions/internal/rockFetch';
 import { assignmentStatus } from '@/lib/v3/roster/rosterModel';
@@ -85,6 +87,185 @@ const audioLead = { groupId: 5001, locationId: 1001, scheduleId: 557, date: '202
 
 const assign = (extra: Record<string, unknown> = {}) =>
   assignLeaderPerson({ clientRequestId: newRequestId(), ...audioLead, personId: BOBBY, ...extra } as any);
+
+/** The requests that went to Rock, in order, as `<METHOD> <path>`. */
+function rockRequests() {
+  return (['get', 'put', 'post'] as const)
+    .flatMap((verb) =>
+      mocks[verb].mock.calls.map((call, i) => ({ at: mocks[verb].mock.invocationCallOrder[i], line: `${verb.toUpperCase()} ${call[0]}` })),
+    )
+    .sort((a, b) => a.at - b.at)
+    .map((request) => request.line);
+}
+
+describe('the leader writes for the website, request by request', () => {
+  it('assigns with exactly these requests', async () => {
+    await assignLeaderPerson({ clientRequestId: newRequestId(), ...audioLead, personId: BOBBY });
+    expect(rockRequests()).toEqual([
+      'GET /GroupTypeRoles',
+      'GET /GroupMembers',
+      'GET /Groups',
+      'GET /GroupLocations',
+      'GET /People',
+      'GET /PersonAlias',
+      'GET /AttendanceOccurrences',
+      'GET /Locations',
+      'GET /Schedules',
+      'GET /Attendances',
+      'GET /PersonScheduleExclusions',
+      'GET /Attendances',
+      'PUT /Attendances/ScheduledPersonAddPending',
+      'GET /AttendanceOccurrences',
+      'GET /Attendances',
+      'PUT /Attendances/ScheduledPersonSendConfirmationCommunication',
+    ]);
+  });
+
+  it('marks accepted with exactly these requests', async () => {
+    const row = seedBobby(db, 'pending');
+    await markLeaderAssignmentAccepted({ clientRequestId: newRequestId(), groupId: 5001, attendanceId: row.Id });
+    expect(rockRequests()).toEqual([
+      'GET /GroupTypeRoles',
+      'GET /GroupMembers',
+      'GET /Groups',
+      'GET /Attendances',
+      'GET /GroupLocations',
+      'GET /Locations',
+      'GET /Schedules',
+      'GET /AttendanceOccurrences',
+      'GET /PersonAlias',
+      'GET /PersonAlias',
+      'GET /PersonScheduleExclusions',
+      'GET /Attendances',
+      'PUT /Attendances/ScheduledPersonConfirm',
+      'GET /Attendances',
+    ]);
+  });
+});
+
+describe('the leader writes for a connected assistant', () => {
+  type Opts = Parameters<typeof runAsCaller>[2];
+  const asCaller = <T>(opts: Opts, work: () => Promise<T>) =>
+    runAsCaller({ personId: ME, personIds: [ME] } as CallerSession, work, opts);
+  const approving = (...recipients: number[]) => ({ writes: true, change: approval(...recipients) });
+  const ids = () => ({ clientRequestId: newRequestId(), groupId: 5001 });
+
+  it('writes nothing in the read lane, even where a colleague has already made the change', async () => {
+    const gone = seedBobby(db, 'removed');
+    const pending = rowOf(db, 9001, BEN);
+
+    const writes: (() => Promise<unknown>)[] = [
+      () => assignLeaderPerson({ clientRequestId: newRequestId(), ...audioLead, personId: BOBBY }),
+      () => removeLeaderAssignment({ ...ids(), attendanceId: gone.Id }),
+      () => markLeaderAssignmentAccepted({ ...ids(), attendanceId: pending.Id }),
+    ];
+
+    for (const work of writes) {
+      await expect(asCaller({ change: approval(BOBBY, BEN) }, work)).resolves.toEqual({
+        ok: false,
+        kind: 'write-failed',
+        error: 'Rock writes are not available on this path.',
+      });
+      expect(rock.writes.calls).toEqual([]);
+    }
+  });
+
+  it('assigns and asks the approved person', async () => {
+    const result = await asCaller(approving(BOBBY), () => assign());
+
+    expect(result).toMatchObject({ ok: true, data: { confirmation: 'sent' } });
+    expect(rock.writes.order()).toEqual([ADD, SEND]);
+  });
+
+  it.each<[string, Opts]>([
+    ['no approved list', { writes: true }],
+    ['another person approved', approving(ANA)],
+    ['one person more approved', approving(BOBBY, ANA)],
+  ])('saves but asks nobody with %s, and says so', async (_case, lane) => {
+    const result = await asCaller(lane, () => assign());
+
+    expect(result).toMatchObject({ ok: false, kind: 'confirmation-not-sent', saved: { action: 'assign', personId: BOBBY } });
+    expect(rock.writes.order()).toEqual([ADD]);
+  });
+
+  it('moves but asks nobody without approval, and asks the approved person with it', async () => {
+    const row = seedBobby(db, 'pending');
+    const move = (attendanceId: number) =>
+      moveLeaderAssignment({ ...ids(), attendanceId, date: '2026-12-06', toLocationId: 1002, toScheduleId: 557 });
+
+    await expect(asCaller(approving(BOBBY), () => move(row.Id))).resolves.toMatchObject({ ok: true });
+    expect(rock.writes.order()).toEqual([ADD, REMOVE, SEND]);
+
+    db = leaderWorld();
+    install();
+    const again = seedBobby(db, 'pending');
+    await expect(asCaller({ writes: true }, () => move(again.Id))).resolves.toMatchObject({ ok: false, kind: 'confirmation-not-sent' });
+    expect(rock.writes.order()).toEqual([ADD, REMOVE]);
+  });
+
+  describe('resend', () => {
+    const resend = (attendanceId: number) => resendLeaderConfirmation({ ...ids(), attendanceId });
+
+    it('asks the approved person, having read the assignment again without cache', async () => {
+      const row = seedBobby(db, 'pending');
+
+      await expect(asCaller(approving(BOBBY), () => resend(row.Id))).resolves.toMatchObject({ ok: true });
+
+      const reads = mocks.get.mock.calls.filter(([path, params]) => path === '/Attendances' && (params as any).$filter === `Id eq ${row.Id}`);
+      expect(reads.map((call) => call[2])).toEqual([true, true]);
+      expect(rock.writes.order()).toEqual([SEND]);
+    });
+
+    it.each<[string, (row: any) => void]>([
+      ['no longer waits for an answer', (row) => Object.assign(row, { RSVP: 1, ScheduledToAttend: true })],
+      ['is another person\'s now', (row) => Object.assign(row, { PersonAliasId: ANA * 10 })],
+      ['is gone', (row) => Object.assign(row, { Id: -1 })],
+      ['cannot be read', () => { throw new Error('Rock is away'); }],
+    ])('sends nothing when the assignment %s just before the request', async (_case, change) => {
+      const row = seedBobby(db, 'pending');
+      const id = row.Id;
+      let reads = 0;
+      mocks.get.mockImplementation((async (path: string, params: any, noCache?: boolean) => {
+        if (path === '/Attendances' && params.$filter === `Id eq ${id}` && ++reads === 2) change(row);
+        return (rock.reads.get as any)(path, params, noCache);
+      }) as any);
+
+      const result = await asCaller(approving(BOBBY), () => resend(id));
+
+      expect(reads).toBe(2);
+      expect(result).toMatchObject({ ok: false, kind: 'confirmation-not-sent', reason: 'failed' });
+      expect(rock.writes.calls).toEqual([]);
+    });
+  });
+
+  describe('mark accepted', () => {
+    const accept = (attendanceId: number) => markLeaderAssignmentAccepted({ ...ids(), attendanceId });
+
+    it('needs the person approved', async () => {
+      const row = seedBobby(db, 'pending');
+
+      for (const lane of [{ writes: true }, approving(ANA)]) {
+        await expect(asCaller(lane, () => accept(row.Id))).resolves.toMatchObject({
+          ok: false,
+          kind: 'write-failed',
+          error: expect.stringMatching(/nothing was sent/),
+        });
+      }
+      expect(rock.writes.calls).toEqual([]);
+
+      await expect(asCaller(approving(BOBBY), () => accept(row.Id))).resolves.toMatchObject({ ok: true });
+      expect(rock.writes.order()).toEqual([CONFIRM]);
+    });
+
+    it('needs no approved list for the caller\'s own assignment', async () => {
+      const mine = attendance(9001, ME, 'pending');
+      db.Attendances.push(mine);
+
+      await expect(asCaller({ writes: true }, () => accept(mine.Id))).resolves.toMatchObject({ ok: true });
+      expect(rock.writes.order()).toEqual([CONFIRM]);
+    });
+  });
+});
 
 describe('assignLeaderPerson', () => {
   it('asks the person through Rock\'s pending path, appends to an occupied cell, and reports pending', async () => {

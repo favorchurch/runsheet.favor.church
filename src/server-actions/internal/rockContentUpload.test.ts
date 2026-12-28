@@ -6,6 +6,7 @@ import {
   getRockRootUrl,
   uploadRockBinaryFile,
 } from './rockContentUpload';
+import { runAsCaller, type CallerSession } from '@/auth0-hooks/server/callerSession';
 import { ROCK_API_KEY, ROCK_API_URL } from '@/constants/server';
 
 const mockFetch = jest.fn() as jest.MockedFunction<typeof fetch>;
@@ -32,6 +33,15 @@ describe('rockContentUpload', () => {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       });
+
+    it('uploads nothing for a caller in the read lane', async () => {
+      const caller = { personId: 1, personIds: [1] } as CallerSession;
+
+      await expect(
+        runAsCaller(caller, () => uploadRockBinaryFile(TYPE_GUID, Buffer.from('%PDF-1.4 test'), 'notes.pdf')),
+      ).rejects.toThrow('Rock writes are not available on this path.');
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
 
     it('posts multipart to BinaryFiles/Upload with the key header, then resolves the Guid', async () => {
       mockFetch.mockResolvedValueOnce(new Response('42', { status: 201 }));

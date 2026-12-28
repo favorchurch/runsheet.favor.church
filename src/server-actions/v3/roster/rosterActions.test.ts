@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { runAsCaller, type CallerSession } from '@/auth0-hooks/server/callerSession';
+import { approval } from '@/auth0-hooks/server/callerSession.testkit';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { REASON_REQUIRED_MESSAGE, READ_BACK_FAILED, WRITE_FAILED } from '@/v3/roster/responseMessages';
 import { RockHttpError, rockGet, rockPut } from '@/server-actions/internal/rockFetch';
@@ -569,6 +571,87 @@ describe('respondToAssignment', () => {
     expect(res).toMatchObject({ success: false, status: null });
     expect(mockPut).not.toHaveBeenCalled();
   });
+});
+
+/** The requests that go to Rock, in order, as `<METHOD> <path>`, with a write's arguments. */
+function rockRequests() {
+  return [...mockGet.mock.calls.map((call, i) => ({ at: mockGet.mock.invocationCallOrder[i], line: `GET ${call[0]}` })),
+    ...mockPut.mock.calls.map((call, i) => ({ at: mockPut.mock.invocationCallOrder[i], line: `PUT ${call[0]} ${JSON.stringify(call[1])}` }))]
+    .sort((a, b) => a.at - b.at)
+    .map((request) => request.line);
+}
+
+describe('respondToAssignment for the website, request by request', () => {
+  it('accepts with exactly these requests', async () => {
+    await respondToAssignment({ attendanceId: 501, response: 'accept' });
+    expect(rockRequests()).toEqual([
+      'GET /PersonAlias',
+      'GET /Attendances',
+      'GET /AttendanceOccurrences',
+      'GET /Groups',
+      'GET /Locations',
+      'GET /Schedules',
+      'GET /DefinedValues',
+      'GET /GroupTypes',
+      'GET /Locations',
+      'PUT /Attendances/ScheduledPersonConfirm {"attendanceId":501}',
+      'GET /Attendances',
+    ]);
+  });
+
+  it('declines with exactly these requests', async () => {
+    await respondToAssignment({ attendanceId: 501, response: 'decline', reasonValueId: 728 });
+    expect(rockRequests()).toEqual([
+      'GET /PersonAlias',
+      'GET /Attendances',
+      'GET /AttendanceOccurrences',
+      'GET /Groups',
+      'GET /Locations',
+      'GET /Schedules',
+      'GET /DefinedValues',
+      'GET /GroupTypes',
+      'GET /Locations',
+      'PUT /Attendances/ScheduledPersonDecline {"attendanceId":501,"declineReasonValueId":728}',
+      'GET /Attendances',
+    ]);
+  });
+});
+
+describe('respondToAssignment for a connected assistant', () => {
+  const asCaller = <T>(opts: Parameters<typeof runAsCaller>[2], work: () => Promise<T>) =>
+    runAsCaller({ personId: ME, personIds: [ME] } as CallerSession, work, opts);
+  const accept = (attendanceId: number) => respondToAssignment({ attendanceId, response: 'accept' });
+
+  it('accepts the caller\'s own assignment in the write lane, with no approved list', async () => {
+    await expect(asCaller({ writes: true }, () => accept(501))).resolves.toMatchObject({ success: true, status: 'confirmed' });
+    expect(mockPut.mock.calls).toEqual([['/Attendances/ScheduledPersonConfirm', { attendanceId: 501 }]]);
+  });
+
+  it('writes nothing for someone else\'s assignment', async () => {
+    await expect(asCaller({ writes: true }, () => accept(601))).resolves.toMatchObject({ success: false, status: null });
+    expect(mockPut).not.toHaveBeenCalled();
+  });
+
+  it('writes nothing in the read lane', async () => {
+    await expect(asCaller({}, () => accept(501))).resolves.toMatchObject({
+      success: false,
+      status: 'needs-response',
+      error: 'Rock writes are not available on this path.',
+    });
+    expect(mockPut).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, approval(ME), approval()])(
+    'never declines, since who Rock would tell is not known (approved: %j)',
+    async (change) => {
+      const result = await asCaller({ writes: true, change }, () =>
+        respondToAssignment({ attendanceId: 501, response: 'decline', reasonValueId: 728 }),
+      );
+      expect(result).toMatchObject({ success: false, status: 'needs-response' });
+      expect(result.error).toMatch(/nothing was sent/);
+      expect(mockPut).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('getRosterCounts', () => {

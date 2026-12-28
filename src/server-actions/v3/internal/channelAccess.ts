@@ -58,6 +58,14 @@ export function isValidChannelId(channelId: number): boolean {
   return Number.isSafeInteger(channelId) && channelId > 0 && channelId <= PG_INT4_MAX;
 }
 
+const ASSISTANT_NAME_MAX = 40;
+
+/** A name from outside, made safe to show in brackets after a person's own: no control characters, no brackets, short. */
+function assistantName(raw: string | undefined): string {
+  const plain = (raw ?? '').replace(/[\p{C}\p{Zl}\p{Zp}\p{Ps}\p{Pe}<>]/gu, '').trim();
+  return Array.from(plain).slice(0, ASSISTANT_NAME_MAX).join('').trim();
+}
+
 /**
  * Extracts a verified actor (`personId` and `displayName`) from the resolved Rock session.
  * Returns `null` if the session has no valid positive person id.
@@ -76,10 +84,11 @@ export function extractActorFromSession(session: ResolvedSession): V3StoreActor 
     .trim();
   const email = contact?.email?.trim();
 
-  const displayName = fullName || combinedName || email || `Person #${rawPersonId}`;
+  const name = fullName || combinedName || email || `Person #${rawPersonId}`;
+  const assistant = assistantName(session.assistant);
   return {
     personId: rawPersonId,
-    displayName,
+    displayName: assistant ? `${name} (with ${assistant})` : name,
   };
 }
 
