@@ -85,6 +85,13 @@ describe('rockFetch for a caller', () => {
     await expect(rockGet('/Things', undefined, false, { mustBeList: true })).rejects.toMatchObject({ status: 500 });
   });
 
+  it('does not retry a list read after an HTTP error', async () => {
+    global.fetch = jest.fn(async () => new Response('error', { status: 500 })) as any;
+    await expect(rockGet('/Things', undefined, false, { mustBeList: true })).rejects.toMatchObject({ status: 500 });
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(jest.mocked(global.fetch).mock.calls[0][1]?.next).toBeDefined();
+  });
+
   it('ignores a non-list cached value when a list is required', async () => {
     jest.mocked(readRockObjectCache).mockResolvedValue({ hit: true, value: null });
     global.fetch = jest.fn(async () => new Response('[]')) as any;
