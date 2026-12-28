@@ -12,6 +12,8 @@ export function LeaveDialog({
   open,
   count,
   activity,
+  copy: said,
+  canSave = true,
   saving = false,
   onKeep,
   onDiscard,
@@ -21,6 +23,10 @@ export function LeaveDialog({
   count: number;
   /** The activity's title when asked from the editor. */
   activity?: string;
+  /** Its own words, for something that is no activity and no Table. */
+  copy?: { title: string; body: string };
+  /** False when what was typed cannot be saved as it is. */
+  canSave?: boolean;
   /** While the save is on its way: the dialog stays and nothing else can be pressed. */
   saving?: boolean;
   onKeep: () => void;
@@ -29,7 +35,7 @@ export function LeaveDialog({
 }) {
   const keepRef = useRef<HTMLButtonElement>(null);
   const saveRef = useRef<HTMLButtonElement>(null);
-  const copy = leaveCopy(count, activity);
+  const copy = said ?? leaveCopy(count, activity);
   return (
     <Dialog
       open={open}
@@ -46,7 +52,7 @@ export function LeaveDialog({
           <Button disabled={saving} onClick={onDiscard}>
             Discard
           </Button>
-          <Button ref={saveRef} variant="primary" busy={saving} busyLabel="Saving" onClick={onSave}>
+          <Button ref={saveRef} variant="primary" busy={saving} busyLabel="Saving" disabled={!canSave} onClick={onSave}>
             Save
           </Button>
         </>

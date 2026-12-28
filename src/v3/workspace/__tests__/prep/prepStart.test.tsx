@@ -1,0 +1,479 @@
+/**
+ * @jest-environment jsdom
+ */
+import '@testing-library/jest-dom';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useMemo, useState } from 'react';
+import type { SectionTiming } from '@/lib/v3/plan/sections';
+import type { ServicePlan } from '@/lib/v3/plan/types';
+import { clearMedia, DURING, MANILA, mockMedia } from '@/v3/bulk/__fixtures__/harness';
+import { fixturePrepClient, type FixturePrep } from '@/v3/prep/fixtures/client';
+import { keepPrep, keptPrepKey, loadPrep } from '@/v3/prep/kept';
+import { withStart } from '@/v3/prep/model';
+import type { PrepHost } from '@/v3/prep/types';
+import { bar, editor, field, openEditorOn, rowMenu, Screen, titles, type as typeInEditor, world, type ScreenProps, type World } from '../../__fixtures__/cardsDraft';
+import { globalViewerTime } from '../../globalTime';
+import { retime } from '../../model';
+
+jest.mock('@/v3/editor/styles', () => ({}));
+jest.mock('@/v3/draft/ui/styles', () => ({}));
+
+/* Issue 543, part D: the prep start in the workspace, over a made-up Rock. */
+
+const EIGHT = 8 * 60;
+const NINE = 9 * 60;
+const PERSON = 7;
+
+interface PrepProps extends ScreenProps {
+  w: World;
+  rock: ReturnType<typeof fixturePrepClient>;
+  event?: number | null;
+  dateKey?: string | null;
+  personId?: number;
+  from?: ServicePlan;
+}
+
+function Prepped({ w, rock, event = NINE, dateKey = '2026-12-13', personId, from = w.plan, ...props }: PrepProps) {
+  const [start, setStart] = useState(from.serviceStartMinutes);
+  const plan = useMemo(() => withStart(from, start), [from, start]);
+  const prep = useMemo<PrepHost>(() => ({ event, dateKey, personId, client: rock, onStart: setStart }), [event, dateKey, personId, rock]);
+  return <Screen world={w} plan={plan} prep={prep} {...props} />;
+}
+
+function show({ answer, w = world(), start = EIGHT, ...props }: Partial<PrepProps> & { answer?: FixturePrep['answer']; start?: number } = {}) {
+  const rock = fixturePrepClient({ start, event: props.event === undefined ? NINE : props.event, answer });
+  const calls = { save: jest.spyOn(rock, 'save'), undo: jest.spyOn(rock, 'undo') };
+  const view = render(<Prepped w={w} rock={rock} {...props} />);
+  return { w, rock, ...calls, again: (more: Partial<PrepProps>) => view.rerender(<Prepped w={w} rock={rock} {...props} {...more} />) };
+}
+
+const tick = (ms = 20) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+const lines = () => [...document.querySelectorAll<HTMLElement>('.v3-prep')];
+const line = () => lines()[0].textContent;
+const lineButton = () => document.querySelector<HTMLButtonElement>('.v3-prep-b');
+const openSheet = async () => {
+  fireEvent.click(lineButton()!);
+  await tick();
+};
+const sheet = () => screen.getByRole('dialog', { name: 'Prep start time' });
+const noSheet = () => expect(screen.queryByRole('dialog', { name: 'Prep start time' })).toBeNull();
+const time = () => within(sheet()).getByLabelText(/^Prep starts/) as HTMLInputElement;
+const typeTime = (value: string) => fireEvent.change(time(), { target: { value } });
+const button = (name: string | RegExp, within_ = sheet()) => within(within_).getByRole('button', { name });
+const click = async (el: HTMLElement) => {
+  fireEvent.click(el);
+  await tick();
+};
+const question = () => screen.getByRole('dialog', { name: 'Save the prep start?' });
+const undoButton = () => within(bar()).getByRole('button', { name: 'Undo' });
+const toast = () => [...document.querySelectorAll('.v3-toast')].map((one) => one.textContent).join(' ');
+const toTable = () => fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+const tableStart = () => document.querySelector('.v3-bk-grid .tc-act-time')!.textContent;
+const minutesBox = (name: string) => screen.getByRole('textbox', { name: `Duration, ${name}` });
+const typeMinutes = (name: string, value: string) => {
+  const cell = minutesBox(name).closest<HTMLElement>('td')!;
+  act(() => cell.focus());
+  fireEvent.keyDown(cell, { key: 'F2' });
+  fireEvent.change(minutesBox(name), { target: { value } });
+  fireEvent.keyDown(minutesBox(name), { key: 'Enter' });
+};
+
+beforeAll(() => {
+  const rect = { x: 0, y: 0, width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0, toJSON: () => ({}) };
+  Range.prototype.getClientRects = () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as unknown as DOMRectList;
+  Range.prototype.getBoundingClientRect = () => rect as DOMRect;
+});
+beforeEach(() => {
+  window.localStorage.clear();
+  window.history.replaceState(null, '', '/');
+  mockMedia();
+  jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+});
+afterEach(async () => {
+  cleanup();
+  clearMedia();
+  jest.restoreAllMocks();
+  await tick(30);
+});
+
+describe('the line', () => {
+  it('is a button for someone who may edit, and text for a viewer, offline and in a template', () => {
+    show();
+    expect(line()).toBe('Prep starts 8:00 AM1 hr before 9:00 AM');
+    expect(lineButton()).not.toBeNull();
+    cleanup();
+    show({ w: world({ canEdit: false }) });
+    expect(line()).toBe('Prep starts 8:00 AM1 hr before 9:00 AM');
+    expect(lineButton()).toBeNull();
+    cleanup();
+    show({ offline: true });
+    expect(line()).toBe('Prep starts 8:00 AM1 hr before 9:00 AM');
+    expect(lineButton()).toBeNull();
+    cleanup();
+    show({ event: null, dateKey: null });
+    expect(line()).toBe('Starts 8:00 AM');
+  });
+
+  it('is text while a running service is read, and a button with Edit on', () => {
+    const live = (readFirst: boolean) => ({ phase: 'running' as const, schedule: MANILA, clock: DURING, readFirst, editing: !readFirst, setEditing: () => undefined });
+    const { again } = show({ live: live(true) });
+    expect(line()).toContain('Prep starts 8:00 AM');
+    expect(lineButton()).toBeNull();
+    again({ live: live(false) });
+    fireEvent.click(lineButton()!);
+    expect(sheet()).toHaveTextContent('This service is live. Everyone sees the new times when you save.');
+  });
+
+  it('stands on an empty runsheet too', () => {
+    const w = world();
+    show({ w, from: { ...w.plan, activities: [] } });
+    expect(line()).toContain('Prep starts 8:00 AM');
+  });
+
+  it('stands above the column header and in the bar in the Table, and is plain text there while changes wait', () => {
+    show();
+    toTable();
+    const [above, below] = lines();
+    expect(above.closest('.v3-bk-lead')).not.toBeNull();
+    expect(below.closest('.v3-bk-foot')).not.toBeNull();
+    expect(document.querySelectorAll('.v3-prep-b')).toHaveLength(2);
+    typeMinutes('All-In Huddle', '20');
+    expect(lines()).toHaveLength(2);
+    expect(lineButton()).toBeNull();
+  });
+
+  it('is plain text in Cards while moved rows wait for Save', async () => {
+    show();
+    rowMenu('MC1', 'Move down');
+    await tick();
+    expect(document.querySelector('[data-state="reorder"]')).not.toBeNull();
+    expect(line()).toContain('8:00 AM');
+    expect(lineButton()).toBeNull();
+  });
+
+  it('asks the released question first over an editor with a change', async () => {
+    show();
+    openEditorOn('MC1');
+    typeInEditor('Title', 'MC1 and welcome');
+    fireEvent.click(lineButton()!);
+    noSheet();
+    expect(screen.getByRole('dialog', { name: /Save changes to MC1/ })).toBeInTheDocument();
+    await click(screen.getByRole('button', { name: 'Discard' }));
+    expect(sheet()).toBeInTheDocument();
+    if (editor()) expect(field('Title')).toHaveValue('MC1');
+  });
+});
+
+describe('before saving', () => {
+  it('says how long prep is, how far all moves, what is on at the event and the new end', async () => {
+    show();
+    await openSheet();
+    expect(button('Save')).toBeDisabled();
+    expect(sheet()).toHaveTextContent('Stay where they are. Lengths stay the same.');
+    typeTime('07:30');
+    expect(sheet()).toHaveTextContent('Prep1 hr 30 min before 9:00 AM');
+    expect(sheet()).toHaveTextContent('All move 30 min earlier. Lengths stay the same.');
+    expect(sheet()).toHaveTextContent('At 9:00 AMSlow Songs');
+    expect(sheet()).toHaveTextContent('Planned end10:16 AM');
+    typeTime('09:30');
+    expect(sheet()).toHaveTextContent('Prep starts before the service, 9:00 AM, or together with it.');
+    expect(button('Save')).toBeDisabled();
+    typeTime('09:00');
+    expect(sheet()).toHaveTextContent('No prep time, together with the service');
+    expect(button('Save')).toBeEnabled();
+    typeTime('');
+    expect(sheet()).toHaveTextContent('Enter a time.');
+    expect(button('Save')).toBeDisabled();
+  });
+});
+
+describe('a save', () => {
+  it('moves every row, keeps lengths, order and set end times, and writes only the start', async () => {
+    const w = world();
+    const timing: SectionTiming = { kind: 'end', minutes: 30 };
+    const rows = [{ ...w.plan.activities[0], id: 90, titleText: 'Opening', durationMinutes: 0, section: timing }, ...w.plan.activities];
+    const from = { ...w.plan, sectionsEnabled: true as const, activities: retime(rows, EIGHT) };
+    const { save } = show({ w, from });
+    const order = titles();
+    expect(document.querySelector('.v3-ws-list')).toHaveTextContent('8:30 AM');
+    await openSheet();
+    typeTime('07:30');
+    await click(button('Save'));
+    noSheet();
+    expect(save).toHaveBeenCalledWith({ start: '07:30', baseValue: null });
+    expect(w.requests()).toBe(0);
+    expect(titles()).toEqual(order);
+    expect(line()).toBe('Prep starts 7:30 AM1 hr 30 min before 9:00 AM');
+    expect(document.querySelector('.v3-ws-list')).toHaveTextContent('8:00 AM');
+    expect(toast()).toContain('Prep starts 7:30 AM. Every activity moved 30 min earlier.');
+  });
+
+  it('is taken back by the message and by the shared Undo, and made again by Redo', async () => {
+    const { rock } = show();
+    await openSheet();
+    typeTime('07:30');
+    await click(button('Save'));
+    await click(within(document.querySelector<HTMLElement>('.v3-toast')!).getByRole('button', { name: 'Undo' }));
+    expect(rock.held()).toBeNull();
+    expect(line()).toContain('8:00 AM');
+    await click(within(bar()).getByRole('button', { name: 'Redo' }));
+    expect(rock.held()).toBe('7:30:00 AM');
+    await click(undoButton());
+    expect(rock.held()).toBeNull();
+    expect(line()).toContain('8:00 AM');
+  });
+
+  it('in the Table its step is stored at once, never passes waiting changes, and Cancel does not bring it back', async () => {
+    const { rock, undo, w } = show();
+    toTable();
+    await openSheet();
+    typeTime('07:30');
+    await click(button('Save'));
+    expect(tableStart()).toBe('7:30 AM');
+    typeMinutes('All-In Huddle', '20');
+    await click(undoButton());
+    // The waiting change went, and prep stands.
+    expect(minutesBox('All-In Huddle')).toHaveValue('15');
+    expect(undo).not.toHaveBeenCalled();
+    expect(rock.held()).toBe('7:30:00 AM');
+    await click(undoButton());
+    expect(rock.held()).toBeNull();
+    expect(tableStart()).toBe('8:00 AM');
+    expect(w.send).not.toHaveBeenCalled();
+    expect(document.querySelector('.v3-dbar-msg')?.textContent ?? '').toBe('');
+    // A draft let go gives back what was lent to it: prep was not.
+    typeMinutes('All-In Huddle', '25');
+    await click(within(document.querySelector<HTMLElement>('.v3-dbar')!).getByRole('button', { name: 'Cancel' }));
+    // Cards' Undo is the shared one alone, and has nothing left.
+    await click(screen.getByRole('button', { name: 'Cards' }));
+    expect(undoButton()).toBeDisabled();
+    expect(rock.held()).toBeNull();
+  });
+
+  it('that did not go in keeps the typed time and reads Try again', async () => {
+    const { rock } = show({ answer: 'fail', personId: PERSON });
+    await openSheet();
+    typeTime('07:30');
+    await click(button('Save'));
+    expect(within(sheet()).getByRole('alert')).toHaveTextContent('Could not save the prep start. Nothing was changed. Try again.');
+    expect(time()).toHaveValue('07:30');
+    await click(button('Try again'));
+    noSheet();
+    expect(rock.held()).toBe('7:30:00 AM');
+  });
+
+  it('that could not be confirmed keeps the typed time, here and on the device, and Try again settles it', async () => {
+    const { rock, w } = show({ answer: 'unsure', personId: PERSON });
+    const key = keptPrepKey(PERSON, w.plan.channelId);
+    await openSheet();
+    typeTime('07:30');
+    await click(button('Save'));
+    expect(within(sheet()).getByRole('alert')).toHaveTextContent('It could not be confirmed. Try again to check.');
+    expect(time()).toHaveValue('07:30');
+    expect(loadPrep(key)?.typed).toBe('07:30');
+    await click(button('Try again'));
+    noSheet();
+    expect(rock.held()).toBe('7:30:00 AM');
+    expect(loadPrep(key)).toBeNull();
+    await click(undoButton());
+    expect(rock.held()).toBeNull();
+  });
+});
+
+describe('someone else changed it meanwhile', () => {
+  const clashed = async () => {
+    const made = show({ answer: 'clash', personId: PERSON });
+    await openSheet();
+    typeTime('07:30');
+    await click(button('Save'));
+    expect(within(sheet()).getByRole('alert')).toHaveTextContent('Paolo Reyes saved 7:45 AM while this was open. Yours, 7:30 AM, is not saved.');
+    expect(time()).toHaveValue('07:30');
+    expect(button('Save')).toBeDisabled();
+    expect(loadPrep(keptPrepKey(PERSON, made.w.plan.channelId))?.typed).toBe('07:30');
+    return made;
+  };
+
+  it('Keep mine turns Save on again, over theirs', async () => {
+    const { rock } = await clashed();
+    await click(button('Keep mine'));
+    expect(time()).toHaveValue('07:30');
+    expect(sheet()).toHaveTextContent('All move 15 min earlier');
+    expect(rock.held()).toBe('7:45:00 AM');
+    await click(button('Save'));
+    expect(rock.held()).toBe('7:30:00 AM');
+    await click(undoButton());
+    expect(rock.held()).toBe('7:45:00 AM');
+  });
+
+  it('Use Paolo’s takes theirs and stores nothing', async () => {
+    const { rock, save } = await clashed();
+    await click(button('Use Paolo’s'));
+    noSheet();
+    expect(line()).toContain('7:45 AM');
+    expect(rock.held()).toBe('7:45:00 AM');
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it('a step of Undo does not write over it', async () => {
+    const { rock } = show();
+    await openSheet();
+    typeTime('07:30');
+    await click(button('Save'));
+    rock.someoneElse('7:45:00 AM');
+    await click(undoButton());
+    expect(rock.held()).toBe('7:45:00 AM');
+    expect(line()).toContain('7:45 AM');
+    expect(toast()).toContain('Skipped "Prep start": it was changed since.');
+  });
+});
+
+describe('leaving with a typed time', () => {
+  it.each([
+    ['Escape', () => fireEvent.keyDown(document, { key: 'Escape' })],
+    ['X', () => fireEvent.click(button('Close'))],
+    ['outside', () => fireEvent.click(document.querySelector('.v3-prep-sheet .v3-scrim')!)],
+    ['Back', () => window.history.back()],
+  ])('%s asks, with focus on Keep editing, and Keep editing keeps the time', async (_how, leave) => {
+    show();
+    await openSheet();
+    typeTime('07:30');
+    act(() => void leave());
+    await waitFor(() => expect(question()).toHaveTextContent('7:30 AM is not stored yet, and nobody else sees it.'));
+    expect(button('Keep editing', question())).toHaveFocus();
+    await click(button('Keep editing', question()));
+    expect(screen.queryByRole('dialog', { name: 'Save the prep start?' })).toBeNull();
+    expect(time()).toHaveValue('07:30');
+  });
+
+  it('Discard drops it, and Save in the question stores it', async () => {
+    const { rock } = show();
+    await openSheet();
+    typeTime('07:30');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await click(button('Discard', question()));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(rock.held()).toBeNull();
+    await openSheet();
+    expect(time()).toHaveValue('08:00');
+    typeTime('07:30');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await click(button('Save', question()));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(rock.held()).toBe('7:30:00 AM');
+  });
+
+  it('a Save in the question that fails stays, with the time', async () => {
+    show({ answer: 'fail' });
+    await openSheet();
+    typeTime('07:30');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await click(button('Save', question()));
+    expect(screen.queryByRole('dialog', { name: 'Save the prep start?' })).toBeNull();
+    expect(time()).toHaveValue('07:30');
+    expect(button('Try again')).toBeEnabled();
+  });
+
+  it('Cancel closes at once and offers Undo for 10 seconds', async () => {
+    show();
+    await openSheet();
+    typeTime('07:30');
+    jest.useFakeTimers();
+    try {
+      fireEvent.click(button('Cancel'));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(toast()).toContain('Change to the prep start discarded');
+      act(() => void jest.advanceTimersByTime(9_900));
+      expect(toast()).toContain('Change to the prep start discarded');
+      fireEvent.click(within(document.querySelector<HTMLElement>('.v3-toast')!).getByRole('button', { name: 'Undo' }));
+      expect(time()).toHaveValue('07:30');
+      fireEvent.click(button('Cancel'));
+      act(() => void jest.advanceTimersByTime(10_100));
+      expect(toast()).not.toContain('discarded');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('Cancel with nothing typed says nothing', async () => {
+    show();
+    await openSheet();
+    await click(button('Cancel'));
+    noSheet();
+    expect(toast()).toBe('');
+  });
+
+  it('closing the tab warns, and the time is offered again on the next visit', async () => {
+    const { w } = show({ personId: PERSON });
+    const key = keptPrepKey(PERSON, w.plan.channelId);
+    const close = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    await openSheet();
+    expect(close()).toBe(true);
+    typeTime('07:30');
+    expect(close()).toBe(false);
+    expect(loadPrep(key)).toMatchObject({ typed: '07:30', start: EIGHT });
+    cleanup();
+    await tick();
+    expect(loadPrep(key)?.typed).toBe('07:30');
+
+    show({ personId: PERSON });
+    const found = await screen.findByRole('dialog', { name: 'Pick up your unsaved changes?' });
+    expect(found).toHaveTextContent('1 change to the prep start');
+    await click(button('Continue', found));
+    expect(time()).toHaveValue('07:30');
+    expect(button('Save')).toBeEnabled();
+    await click(button('Cancel'));
+    expect(loadPrep(key)).toBeNull();
+  });
+
+  it('a kept time over a start that moved since shows both', async () => {
+    const w = world();
+    keepPrep(keptPrepKey(PERSON, w.plan.channelId), { typed: '07:30', start: EIGHT - 30, at: new Date().toISOString() });
+    show({ w, personId: PERSON });
+    await click(button('Continue', await screen.findByRole('dialog', { name: 'Pick up your unsaved changes?' })));
+    expect(within(sheet()).getByRole('alert')).toHaveTextContent('Someone else saved 8:00 AM');
+    expect(button('Save')).toBeDisabled();
+    await click(button('Keep mine'));
+    expect(time()).toHaveValue('07:30');
+    expect(button('Save')).toBeEnabled();
+  });
+
+  it('keeps the time and turns Save off while the connection is gone', async () => {
+    const { again } = show();
+    await openSheet();
+    typeTime('07:30');
+    again({ offline: true });
+    expect(time()).toHaveValue('07:30');
+    expect(button('Save')).toBeDisabled();
+    expect(sheet()).toHaveTextContent('You are offline. Save needs a connection.');
+    again({ offline: false });
+    expect(time()).toHaveValue('07:30');
+    expect(button('Save')).toBeEnabled();
+  });
+});
+
+describe('a Global runsheet', () => {
+  /** An event in Manila whose prep, or event, is on another date on the campus's clock. */
+  it.each([
+    // 10:30 PM and 9:30 PM in Manila: 12:30 AM the next day and 11:30 PM in Brisbane.
+    ['BNE' as const, 22 * 60 + 30, 'Prep starts 11:30 PMon Wed 20 Jan, 1 hr before 12:30 AM', '23:30', '23:45', '21:45', '9:45 PM MNL'],
+    // 11:30 PM and 10:30 PM in Manila: 12:30 AM the next day and 11:30 PM in Seoul.
+    ['SEL' as const, 23 * 60 + 30, 'Prep starts 11:30 PMon Wed 20 Jan, 1 hr before 12:30 AM', '23:30', '00:15', '23:15', '11:15 PM MNL'],
+  ])('%s types on its own clock and Manila’s is sent, across midnight', async (code, event, words, shown, typed, sent, manila) => {
+    const w = world();
+    const start = event - 60;
+    const from = withStart(w.plan, start);
+    const globalTime = globalViewerTime('2027-01-20', event, code);
+    const { save, rock } = show({ w, from, start, event, dateKey: '2027-01-20', globalTime });
+    expect(line()).toBe(words);
+    await openSheet();
+    expect(time()).toHaveValue(shown);
+    expect(within(sheet()).getByText(`Prep starts, ${code} time`)).toBeInTheDocument();
+    typeTime(typed);
+    expect(sheet()).toHaveTextContent(manila);
+    expect(sheet()).toHaveTextContent(`All move ${code === 'BNE' ? '15' : '45'} min later`);
+    await click(button('Save'));
+    expect(save).toHaveBeenCalledWith({ start: sent, baseValue: null });
+    expect(rock.held()).not.toBeNull();
+    noSheet();
+  });
+});

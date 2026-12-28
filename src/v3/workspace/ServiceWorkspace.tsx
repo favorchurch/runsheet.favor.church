@@ -52,6 +52,8 @@ import { takeAnswer, type RunsheetDraft } from '@/v3/draft/model';
 import { ROW_MARK_CLASS, RowTag } from '@/v3/draft/ui/marks';
 import { EditorDraftContext } from '@/v3/editor/draftContext';
 import { titleToStored } from '@/v3/sync/values';
+import { PREP_STEP, usePrepStart } from '@/v3/prep/usePrepStart';
+import type { PrepHost } from '@/v3/prep/types';
 import { useCardsDraft, type DraftHost, type ReorderHandle, type StoredResult } from './cardsDraft/useCardsDraft';
 import { storedSections } from '@/v3/sections/bulk/stored';
 import { useViewportFlags } from '@/v3/live-edit/useViewport';
@@ -279,6 +281,13 @@ export interface ServiceWorkspaceProps {
   draft?: DraftHost;
   /** Told while a draft is open, found or being saved. */
   onDraftChange?: (open: boolean) => void;
+  /** Issue 543: the event the prep start is measured against and how it is changed. Without it there is no prep line. */
+  prep?: PrepHost;
+  /**
+   * The campus's own date now. `live.clock` is dated as the service while it runs across midnight, so it cannot say
+   * whether the service is today's. Defaults to it (fixtures).
+   */
+  today?: string;
 }
 
 const activityLabel = (activity: PlanActivity) => activity.titleText || 'Untitled activity';
@@ -733,6 +742,32 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     label: activityLabel,
   });
   reorderHandle.current = reorder;
+  // Issue 543: the prep start is stored at once, beside the draft. With changes waiting for Save its line is plain
+  // text, in the Table and while rows are being moved; Cards' open editor asks first.
+  const prep = usePrepStart({
+    host: props.prep,
+    channelId,
+    start: plan.serviceStartMinutes,
+    rows,
+    globalTime: props.globalTime,
+    pressable: canEdit && !(bulk && draft.dirty) && !reorder.active,
+    settled: draft.ready && !draft.open,
+    offline,
+    live: running,
+    history,
+    busyRef,
+    setBusy,
+    ask: (action) => {
+      if (!draft.elsewhere()) draft.ask(action);
+    },
+    refresh: () => actions?.refresh?.(),
+    said: (message, undo) => setToast({ message, undo }),
+    hush: () => setToast(null),
+    refused: (message) => {
+      fail(message);
+      rowFailure();
+    },
+  });
   // A draft of moves and an open editor are never there together.
   useEffect(() => {
     if (reorder.active) setEditingId(null);
@@ -751,6 +786,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const shownRows = useMemo(() => (overlay ? overlay(draftRows) : draftRows), [overlay, draftRows]);
   useEffect(() => onRowsChange?.(rows), [onRowsChange, rows]);
   // Titles seen this visit, so a skipped step can name an activity that is gone.
+  visit.titles.set(PREP_STEP.id, PREP_STEP.title);
   for (const row of tableLive ? [...shownRows, ...tableLive] : shownRows) visit.titles.set(row.id, activityLabel(row));
   for (const row of plan.activities) {
     const made = visit.added.get(row.id);
@@ -938,8 +974,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const gridBefore = tableDraft && tableLive ? (gridElapsed < tableLive.length ? tableDraft.rows.indexOf(tableLive[gridElapsed]) : tableDraft.rows.length) : elapsed;
   const gridNow = running && clock ? gridTimeLine(clock.minutes + shift, campusName ?? '', gridElapsed > 0) : null;
   const gridContext = useMemo<BulkGridContextValue>(
-    () => ({ view: viewId, now: gridNow ? { before: gridBefore, text: gridNow } : null, offline, history, setTools, zoom }),
-    [viewId, gridNow, gridBefore, offline, history, zoom],
+    () => ({ view: viewId, now: gridNow ? { before: gridBefore, text: gridNow } : null, shift, offline, history, setTools, zoom }),
+    [viewId, gridNow, gridBefore, shift, offline, history, zoom],
   );
   // Undo and Redo, in the bar and on the keys, for Timeline and Bulk edit (issue 307). Compare has neither
   // (review of #399), and nor does reordering, which keeps its own Undo.
@@ -949,6 +985,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   /** Says how a press of Undo or Redo ended: what was applied, what was skipped, or what it waits for. */
   const report = (walk: HistoryWalk, way: 'undo' | 'redo') => {
     draft.clearSaved();
+    // Prep is stored at once in the Table too: its step is not one an emptied draft gives back.
+    if (walk.applied?.id === PREP_STEP.id) history.keepLent();
     const skipped = walk.skipped.map((step) => skippedMessage(step, step.about && titleOf(step.about.id)));
     // A row change Rock refused has said why already.
     if (walk.outcome === 'later' && !rowFailed.current) skipped.push('Waiting for the last change to finish. Try again.');
@@ -1789,7 +1827,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
         </div>
       </div>
       {applyDay && canEdit && !offline && !reorder.active && phase !== 'template' ? (
-        <ApplyLine apply={applyDay} day={dayWords(live?.schedule.dateKey, live?.clock?.dateKey)} />
+        <ApplyLine apply={applyDay} day={dayWords(live?.schedule.dateKey, props.today ?? live?.clock?.dateKey)} />
       ) : null}
       {reorder.dragging ? (
         <div className="v3-ws-cancel" data-over={reorder.overCancel || undefined} aria-hidden="true">
@@ -1895,6 +1933,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
             draftOpen={tableDraft !== undefined && draft.count > 0}
           />
           {changes ? <ChangeBar changes={changes} /> : null}
+          {prep.line()}
         </>
       ),
     };
@@ -1902,12 +1941,13 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       <div className="v3-ws v3-ws-bulk" data-phase={phase} data-tiny={viewport.tiny || undefined} data-landscape={viewport.landscape || undefined}>
         {/* Issue 520: the grid draws the header, Key roles and the unseen-change bar (T12) inside its own scroller,
             above the table, so they scroll away with it. */}
-        <BulkGridContext.Provider value={{ ...gridContext, lead, draft: tableDraft }}>
+        <BulkGridContext.Provider value={{ ...gridContext, lead, prep: prep.line(true), draft: tableDraft }}>
           {props.renderBulk(shownRows, { addActivity: addAtEnd, busy, readOnly: viewer, rows: viewer ? undefined : bulkRows })}
         </BulkGridContext.Provider>
         <ViewSelector value={viewId} onChange={changeView} />
         <TypeControls surface="grid" />
         {toastEl}
+        {prep.elements}
         {draft.elements}
       </div>
     );
@@ -1966,6 +2006,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
               <PreacherNotesDisclosure {...noteProps} notes={entitledNotes} open={disclosures.has('notes')} onToggle={() => toggleDisclosure('notes')} />
             ) : null}
           </div>
+          {prep.line()}
           <div className="v3-ws-empty">
             <p className="v3-ws-empty-t">No activities yet</p>
             <p>
@@ -1984,6 +2025,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
           </aside>
         </div>
         {toastEl}
+        {prep.elements}
         {draft.elements}
       </div>
     );
@@ -2263,6 +2305,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
               <span>{globalTime.strip}</span>
             </p>
           ) : null}
+          {prep.line()}
           {/* Issue 330: the wide rows' column names, sticky under the header; hidden from assistive tech. */}
           <div className="v3-ws-cols" aria-hidden="true">
             <span>Time</span>
@@ -2338,6 +2381,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
 
       {toastEl}
       {sectionSheet}
+      {prep.elements}
       {draft.elements}
     </div>
   );

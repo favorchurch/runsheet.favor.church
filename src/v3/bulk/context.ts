@@ -17,6 +17,8 @@ export interface BulkGridContextValue {
   view: TeamViewId;
   /** Running service: the time row goes before this row index. */
   now: { before: number; text: string } | null;
+  /** Minutes to add to read the plan's times on the clock shown: a Global runsheet on another campus's (issue 543). */
+  shift?: number;
   offline: boolean;
   history: TableHistory;
   /** The open text cell, for the bar's format tools; null when none is open. */
@@ -28,6 +30,8 @@ export interface BulkGridContextValue {
    * scroll away with it: the service header, then Key roles and the change bar.
    */
   lead?: { header: ReactNode; below: ReactNode };
+  /** Issue 543: the prep start, for the bar under the table from 900. */
+  prep?: ReactNode;
   /** Runsheet 542: Save and Cancel. Set for someone who may edit. */
   draft?: TableDraft;
 }
