@@ -54,6 +54,7 @@ export async function rockDeleteServiceRunsheet(channelId: number): Promise<{
         '/ContentChannelItems',
         { $filter: `ContentChannelId eq ${channelId}`, $select: 'Id' },
         true,
+        { mustBeList: true },
       )) as Array<{ Id: number }> | null;
 
       // 2. Delete item rows first to prevent FK constraint issues
