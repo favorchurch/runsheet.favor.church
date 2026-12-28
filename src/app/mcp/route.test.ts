@@ -1,12 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { handleMcp } from '@/mcp/app';
 import { config as middlewareConfig } from '@/middleware';
-import { GET, POST } from './route';
+import { GET, HEAD, POST } from './route';
 
 jest.mock('@/mcp/app', () => ({ handleMcp: jest.fn(async () => new Response('protocol')) }));
-
-const get = (headers: Record<string, string>) => GET(new Request('https://runsheet.example.test/mcp', { headers }));
-const BROWSER = { accept: 'text/html,application/xhtml+xml', 'sec-fetch-mode': 'navigate' };
 
 beforeEach(() => {
   process.env.RUNSHEET_MCP_ENABLED = 'true';
@@ -16,31 +13,21 @@ afterEach(() => {
 });
 
 describe('/mcp', () => {
-  it('gives a browser the page, with its own policy and nothing cached', async () => {
-    const response = get(BROWSER);
-    expect(response.status).toBe(200);
-    expect(response.headers.get('content-type')).toContain('text/html');
-    expect(response.headers.get('content-security-policy')).toMatch(/script-src 'nonce-/);
-    expect(response.headers.get('cache-control')).toBe('private, no-store');
-    expect(await response.text()).toContain('Runsheet');
-  });
-
-  it.each([{ accept: 'text/event-stream' }, { accept: 'application/json' }, {}, { ...BROWSER, authorization: 'Bearer x' }])(
-    'never gives an assistant the page: %j',
-    (headers) => {
-      const response = get(headers as Record<string, string>);
+  it.each(['true', undefined])('has no page: GET and HEAD are refused with what is allowed (switch: %j)', (setting) => {
+    if (!setting) delete process.env.RUNSHEET_MCP_ENABLED;
+    for (const response of [GET(), HEAD()]) {
       expect(response.status).toBe(405);
       expect(response.headers.get('allow')).toBe('POST');
-    },
-  );
+      expect(response.body).toBeNull();
+    }
+  });
 
-  it('answers nothing at all while it is off', async () => {
+  it('answers no message while it is off', async () => {
     delete process.env.RUNSHEET_MCP_ENABLED;
-    expect(get(BROWSER).status).toBe(404);
     expect((await POST(new Request('https://runsheet.example.test/mcp', { method: 'POST' }))).status).toBe(404);
   });
 
-  it('hands on every request unchanged, except that an app key is taken off first', async () => {
+  it('hands on every request unchanged, except that an app pass is taken off first', async () => {
     const post = (authorization: string) =>
       new Request('https://runsheet.example.test/mcp', { method: 'POST', headers: { authorization } });
     const handled = jest.mocked(handleMcp);
@@ -60,5 +47,6 @@ describe('/mcp', () => {
     expect(matches('/mcp')).toBe(false);
     expect(matches('/mcp-notes')).toBe(true);
     expect(matches('/services/101')).toBe(true);
+    expect(matches('/connect-ai/allow')).toBe(true);
   });
 });

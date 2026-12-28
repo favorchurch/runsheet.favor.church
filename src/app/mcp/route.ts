@@ -1,45 +1,31 @@
-import { randomBytes } from 'node:crypto';
-import { connectPage, connectPageCsp, isPageRequest } from '@/connect-ai/connect-page';
 import { handleMcp } from '@/mcp/app';
-import { mcpEnabled } from '@/mcp/enabled';
+import { appMcp } from '@/mcp/appMcp';
+import { appMcpOpen, mcpEnabled } from '@/mcp/enabled';
 import { laneOf } from '@/mcp/lane';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
-export const maxDuration = 30;
+export const maxDuration = 60;
 
-const off = () => new Response(null, { status: 404 });
+/** There is no page and no stream here, only messages. */
+const postOnly = (): Response => new Response(null, { status: 405, headers: { Allow: 'POST' } });
 
-/**
- * A person's browser gets the page for choosing an assistant. Any other GET is refused, so an assistant is never handed
- * a page as its server. The page reads no session and says nothing about the person.
- */
-export function GET(request: Request): Response {
-  if (!mcpEnabled()) return off();
-  if (!isPageRequest(request)) return new Response(null, { status: 405, headers: { Allow: 'POST' } });
-  const nonce = randomBytes(16).toString('base64');
-  return new Response(request.method === 'HEAD' ? null : connectPage({ nonce }), {
-    headers: {
-      'Content-Type': 'text/html; charset=utf-8',
-      'Content-Security-Policy': connectPageCsp(nonce),
-      'Cache-Control': 'private, no-store',
-      Vary: 'Accept, Authorization',
-    },
-  });
-}
+export { postOnly as GET, postOnly as HEAD };
 
-/**
- * The app lane is not open yet. Its request goes on without the bearer, so it is answered as an unusable one is and the
- * key is read by nothing behind this.
- */
+/** While the app's own sign-in is shut, an app pass goes on without its bearer, so that nothing behind this reads it. */
 function withoutBearer(request: Request): Request {
   const headers = new Headers(request.headers);
   headers.delete('authorization');
   return new Request(request.url, { method: request.method, headers });
 }
 
-/** The protocol: one message in, one answer out. The caller's own bearer token is the only identity it takes. */
+/**
+ * The protocol: one message in, one answer out. A sign-in token goes to the handler Rock checks it for. Everything else
+ * goes to the shared handler while the app's own sign-in is open.
+ */
 export const POST = (request: Request): Response | Promise<Response> => {
-  if (!mcpEnabled()) return off();
-  return handleMcp(laneOf(request) === 'app' ? withoutBearer(request) : request);
+  const lane = laneOf(request);
+  if (lane !== 'relay' && appMcpOpen()) return appMcp().mcp(request);
+  if (!mcpEnabled()) return new Response(null, { status: 404 });
+  return handleMcp(lane === 'app' ? withoutBearer(request) : request);
 };
