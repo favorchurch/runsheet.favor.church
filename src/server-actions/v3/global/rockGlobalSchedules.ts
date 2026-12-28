@@ -34,6 +34,7 @@ export async function fetchGlobalScheduleCategoryIds(
       $top: 1000,
     },
     options.noCache,
+    { mustBeList: true },
   )) || []) as Array<{ Id: number; ParentCategoryId: number | null }>;
 
   return globalScheduleCategoryIds(
@@ -65,6 +66,7 @@ export async function fetchGlobalSchedules(
           $top: 1000,
         },
         options.noCache,
+        { mustBeList: true },
       ) as Promise<Array<{
         Id: number;
         Name: string;
@@ -119,6 +121,7 @@ export async function fetchGlobalScheduleIds(
           $top: 1000,
         },
         options.noCache,
+        { mustBeList: true },
       ) as Promise<Array<{ Id: number; CategoryId?: number | null }> | null>,
     ),
   );

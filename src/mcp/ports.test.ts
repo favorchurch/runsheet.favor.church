@@ -34,6 +34,8 @@ const rock = {
   staff: new Set<number>(),
   broken: (_path: string, _filter: string): boolean => false,
   reads: [] as { path: string; cache?: string }[],
+  invalid: '',
+  rostered: false,
 };
 
 const realFetch = globalThis.fetch;
@@ -42,6 +44,7 @@ const rockFetch = async (input: unknown, init: RequestInit = {}): Promise<Respon
   const at = url.pathname.replace(/^\/api/, '');
   const filter = url.searchParams.get('$filter') ?? '';
   rock.reads.push({ path: at, cache: init.cache });
+  if (rock.invalid === at) return new Response('null');
   if (rock.broken(at, filter)) return new Response('broken', { status: 500 });
   const id = Number(/^(?:Id|PersonId) eq (\d+)/.exec(filter)?.[1]);
   let rows: unknown[] = [];
@@ -51,6 +54,9 @@ const rockFetch = async (input: unknown, init: RequestInit = {}): Promise<Respon
   if (at === '/People' && filter.startsWith('Email eq')) rows = [{ Id: 9, FirstName: 'Test', PrimaryCampusId: 1 }];
   if (at === '/GroupMembers' && rock.staff.has(id)) rows = [{ Id: 1, GroupId: 900, GroupRoleId: 1, GroupTypeId: 28 }];
   if (at === '/Groups' && filter.startsWith('GroupTypeId eq 28')) rows = [{ Id: 900, GroupTypeId: 28, Name: 'Team', ParentGroupId: 32893 }];
+  if (rock.rostered && at === '/PersonAlias') rows = [{ Id: 10 }];
+  if (rock.rostered && at === '/Attendances') rows = [{ OccurrenceId: 20, CampusId: 1, StartDateTime: '2099-09-27T15:00:00' }];
+  if (rock.rostered && at === '/AttendanceOccurrences') rows = [{ Id: 20, ScheduleId: 30, OccurrenceDate: '2099-09-27T00:00:00' }];
   return new Response(JSON.stringify(rows));
 };
 
@@ -87,6 +93,8 @@ beforeEach(() => {
   rock.staff = new Set();
   rock.broken = () => false;
   rock.reads = [];
+  rock.invalid = '';
+  rock.rostered = false;
   globalThis.fetch = rockFetch as typeof fetch;
   jest.spyOn(console, 'warn').mockImplementation(() => undefined);
 });
@@ -207,6 +215,19 @@ describe('resolve', () => {
     await expect(resolve(grant(1))).resolves.toEqual({ ok: false, why: 'outage' });
   });
 
+  it.each(['/People', '/GroupMembers'])('answers outage for an invalid list from %s', async (path) => {
+    rock.people = new Set([1]);
+    rock.invalid = path;
+    await expect(resolve(grant(1))).resolves.toEqual({ ok: false, why: 'outage' });
+  });
+
+  it.each(['/Schedules', '/Categories'])('answers outage for a rostered person when %s is null', async (path) => {
+    rock.people = new Set([1]);
+    rock.rostered = true;
+    rock.invalid = path;
+    await expect(resolve(grant(1))).resolves.toEqual({ ok: false, why: 'outage' });
+  });
+
   it('answers outage when the roster could not be read and nothing else lets them in', async () => {
     rock.people = new Set([1]);
     rock.broken = (at) => at === '/Categories';
@@ -229,6 +250,7 @@ describe('resolve', () => {
   it('skips every cache when asked for a fresh answer', async () => {
     rock.people = new Set([1]);
     rock.staff = new Set([1]);
+    rock.rostered = true;
     await resolve(grant(1), true);
     expect(rock.reads.length).toBeGreaterThan(5);
     expect(rock.reads.filter(({ cache }) => cache !== 'no-store')).toEqual([]);
@@ -236,6 +258,10 @@ describe('resolve', () => {
     rock.reads = [];
     await resolve(grant(1), false);
     // What is about the person never comes from a cache. Only the shared lists may.
+    for (const path of ['/PersonAlias', '/Attendances', '/AttendanceOccurrences']) {
+      expect(rock.reads.some((read) => read.path === path)).toBe(true);
+      expect(rock.reads.filter((read) => read.path === path).every((read) => read.cache === 'no-store')).toBe(true);
+    }
     const cached = new Set(rock.reads.filter(({ cache }) => cache !== 'no-store').map(({ path }) => path));
     expect([...cached].sort()).toEqual(['/Categories', '/Groups', '/Schedules']);
   });
