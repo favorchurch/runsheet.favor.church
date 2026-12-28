@@ -52,6 +52,39 @@ describe('rockFetch for a caller', () => {
     expect(writeRockObjectCache).not.toHaveBeenCalled();
   });
 
+  it('retries an invalid stored answer without Next cache and uses the fresh list', async () => {
+    global.fetch = jest.fn()
+      .mockResolvedValueOnce(new Response('null') as never)
+      .mockResolvedValueOnce(new Response('[1]') as never) as any;
+    await expect(rockGet('/Things', undefined, false, { mustBeList: true })).resolves.toEqual([1]);
+    const calls = jest.mocked(global.fetch).mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls[0][1]?.next).toBeDefined();
+    expect(calls[1][1]).toMatchObject({ cache: 'no-store', signal: expect.any(AbortSignal) });
+    expect(calls[1][1]?.next).toBeUndefined();
+    expect(calls[1][1]?.signal).not.toBe(calls[0][1]?.signal);
+    expect(writeRockObjectCache).toHaveBeenCalledWith('/Things', 'GET', undefined, [1]);
+  });
+
+  it('retries each invalid stored answer and never caches a failed fresh read', async () => {
+    global.fetch = jest.fn(async () => new Response('null')) as any;
+    for (let i = 0; i < 2; i++) {
+      await expect(rockGet('/Things', undefined, false, { mustBeList: true })).rejects.toThrow('invalid list');
+    }
+    expect(global.fetch).toHaveBeenCalledTimes(4);
+    expect(jest.mocked(global.fetch).mock.calls[3][1]?.cache).toBe('no-store');
+    expect(writeRockObjectCache).not.toHaveBeenCalled();
+  });
+
+  it('does not retry an invalid no-store read and propagates a retry HTTP error', async () => {
+    global.fetch = jest.fn(async () => new Response('null')) as any;
+    await expect(rockGet('/Things', undefined, true, { mustBeList: true })).rejects.toThrow('invalid list');
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    global.fetch = jest.fn().mockResolvedValueOnce(new Response('null') as never)
+      .mockResolvedValueOnce(new Response('error', { status: 500 }) as never) as any;
+    await expect(rockGet('/Things', undefined, false, { mustBeList: true })).rejects.toMatchObject({ status: 500 });
+  });
+
   it('ignores a non-list cached value when a list is required', async () => {
     jest.mocked(readRockObjectCache).mockResolvedValue({ hit: true, value: null });
     global.fetch = jest.fn(async () => new Response('[]')) as any;

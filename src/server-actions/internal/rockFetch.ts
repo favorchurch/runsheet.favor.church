@@ -139,20 +139,25 @@ export async function rockFetch(
     log.debug('GET', redactRockUrl(fullUrl));
   }
 
-  const response = await fetch(fullUrl, fetchOptions);
-  const text = await response.text();
+  const read = async (fresh: boolean) => {
+    const { next: _next, ...withoutNext } = fetchOptions;
+    const response = await fetch(fullUrl, fresh
+      ? { ...withoutNext, cache: 'no-store', signal: AbortSignal.timeout(15000) }
+      : fetchOptions);
+    const text = await response.text();
+    let parsed: any;
+    try { parsed = JSON.parse(text); } catch { parsed = text; }
+    return { response, text, parsed };
+  };
+  let { response, text, parsed } = await read(false);
+  if (method === 'GET' && options?.mustBeList && response.ok && !Array.isArray(parsed) && !bypassCache) {
+    ({ response, text, parsed } = await read(true));
+  }
 
   if (response.ok) {
     if (!text || text.trim() === '') {
       if (method === 'GET' && options?.mustBeList) throw new Error(`Rock API returned an invalid list for ${url.split('?')[0]}`);
       return null;
-    }
-
-    let parsed: any;
-    try {
-      parsed = JSON.parse(text);
-    } catch {
-      parsed = text;
     }
 
     if (method === 'GET' && options?.mustBeList && !Array.isArray(parsed)) {

@@ -101,6 +101,11 @@ describe('rockResolveAccess', () => {
     const result = await rockResolveAccess([101, 102]);
     expect(result.partial).toBe(true);
     expect(result.contact.id).toBe(101);
+    const membershipFilters = mockFetch.mock.calls
+      .map(([input]) => new URL(String(input)))
+      .filter((url) => url.pathname.endsWith('/GroupMembers'))
+      .map((url) => url.searchParams.get('$filter'));
+    expect(membershipFilters.some((filter) => filter?.includes('PersonId eq 102'))).toBe(false);
   });
 
   it('uses fixed leader roles when the role response is unreadable', async () => {
@@ -140,6 +145,41 @@ describe('rockResolveAccess', () => {
     expect(noTeams.rolesMap).toEqual({});
     mockFetch.mockImplementation(async () => new Response('null'));
     await expect(rockResolveAccess([101])).rejects.toThrow('invalid list for /People');
+  });
+
+  it('retries a stored invalid person answer without Next cache and uses the fresh list', async () => {
+    let peopleReads = 0;
+    mockFetch.mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      const path = url.pathname.replace(/^\/api/, '');
+      if (path === '/People' && peopleReads++ === 0) return new Response('null');
+      return rockResponse(responseFor(path, url));
+    });
+    expect((await rockResolveAccess([101])).contact.id).toBe(101);
+    const calls = mockFetch.mock.calls.filter(([input]) => new URL(String(input)).pathname.endsWith('/People'));
+    expect(calls).toHaveLength(2);
+    expect(calls[0][1]?.next).toBeDefined();
+    expect(calls[1][1]?.cache).toBe('no-store');
+    expect(calls[1][1]?.next).toBeUndefined();
+    expect(calls[1][1]?.signal).not.toBe(calls[0][1]?.signal);
+    expect(mockWriteRockObjectCache).toHaveBeenCalledWith('/People', 'GET', expect.anything(), expect.any(Array));
+  });
+
+  it('retries invalid stored answers on later reads and never caches them', async () => {
+    mockFetch.mockImplementation(async () => new Response('null'));
+    for (let i = 0; i < 2; i++) await expect(rockResolveAccess([101])).rejects.toThrow('invalid list for /People');
+    expect(mockFetch).toHaveBeenCalledTimes(4);
+    expect(mockFetch.mock.calls[3][1]?.cache).toBe('no-store');
+    expect(mockWriteRockObjectCache).not.toHaveBeenCalled();
+  });
+
+  it('does not retry an invalid fresh read and propagates a retry HTTP error', async () => {
+    mockFetch.mockImplementation(async () => new Response('null'));
+    await expect(rockResolveAccess([101], undefined, { noCache: true })).rejects.toThrow('invalid list');
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    mockFetch.mockReset();
+    mockFetch.mockResolvedValueOnce(new Response('null')).mockResolvedValueOnce(new Response('error', { status: 500 }));
+    await expect(rockResolveAccess([101])).rejects.toThrow('Rock API error 500');
   });
 
   it('reads Rock again when a cached list is invalid', async () => {
