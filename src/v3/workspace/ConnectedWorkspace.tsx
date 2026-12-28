@@ -22,7 +22,11 @@ import { legacyChanges } from '@/v3/draft/legacy';
 import { prepareDraftInput } from '@/v3/draft/prepare';
 import type { DraftHost } from './cardsDraft/useCardsDraft';
 import { serviceWindow, type ServiceSchedule } from '@/v3/live-edit/lifecycle';
+import { useCampusClock } from '@/v3/live-edit/useCampusClock';
 import { useLiveService } from '@/v3/live-edit/useLiveService';
+import { connectPrep } from '@/v3/prep/connected';
+import { prepEvent, withStart } from '@/v3/prep/model';
+import type { PrepHost } from '@/v3/prep/types';
 import { extractRunsheetCampus } from '@/lib/runsheetCampus';
 import { useShell, useShellDestination, useShellLiveNavScope } from '@/v3/shell/ShellContext';
 import { OfflineWorkspace } from '@/v3/offline/OfflineWorkspace';
@@ -136,8 +140,11 @@ function LiveEditingWorkspace({
  * T21: the same workspace serves the Runsheet tab and every service link (SPEC 13.1); a planner edits
  * a running service directly and may switch to reading with Finish editing (13.4).
  */
-export function ConnectedWorkspace({ plan, title, time, date, sub, globalTime, songs, schedule, clock, entry = 'link', backHref, explicitSelection = false, services, identity, draftIdentity, openActivityId }: ConnectedWorkspaceProps) {
+export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globalTime, songs, schedule, clock, entry = 'link', backHref, explicitSelection = false, services, identity, draftIdentity, openActivityId }: ConnectedWorkspaceProps) {
   const router = useRouter();
+  // Issue 543: a prep start just stored shows at once and stays until the reloaded plan brings it.
+  const [storedStart, setStoredStart] = useState<{ plan: ServicePlan; start: number } | null>(null);
+  const plan = useMemo(() => (storedStart?.plan === loaded ? withStart(loaded, storedStart.start) : loaded), [loaded, storedStart]);
   // Runsheet 542: while a draft is open the tab stays on its day, so nothing reloads it onto the next one.
   const draftOpen = useRef(false);
   const [hasDraft, setHasDraft] = useState(false);
@@ -215,6 +222,8 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, globalTime, s
     clock,
     onNewDay: entry === 'tab' ? onNewDay : undefined,
   });
+  // The campus's own date: `live.clock` is dated as the service while that runs across midnight.
+  const { dateKey: today } = useCampusClock({ initial: clock, timeZone: schedule.timeZone, frozen: schedule.dateKey === null });
   // A template is not a service: it keeps Services highlighted.
   useShellDestination(live.phase === 'template' ? 'services' : undefined);
   const [picked] = useState(() => {
@@ -286,6 +295,16 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, globalTime, s
     [personId, campus, columns, apply],
   );
 
+  // Issue 543: the prep start. Everyone reads it, and only those who may edit can change it.
+  const prep = useMemo<PrepHost>(
+    () => ({
+      ...prepEvent(loaded.name, schedule),
+      personId,
+      ...(loaded.canEdit ? { client: connectPrep(channelId), onStart: (start: number) => setStoredStart({ plan: loaded, start }) } : {}),
+    }),
+    [loaded, schedule, personId, channelId],
+  );
+
   // T12: poll for others' changes and presence while open; a landed change reloads the plan.
   const [editingItemId, setEditingItemId] = useState<number | null>(null);
   // SPEC 14.9: while the order is being rearranged the toast for someone else's change waits for Done.
@@ -313,15 +332,15 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, globalTime, s
   const [savedRoles, setSavedRoles] = useState<{ plan: ServicePlan; roles: Record<string, Pick<PlanKeyRole, 'value' | 'people'>> } | null>(null);
   const shownPlan = useMemo<ServicePlan>(
     () =>
-      savedRoles?.plan === plan ? { ...plan, keyRoles: plan.keyRoles.map((role) => ({ ...role, ...savedRoles.roles[role.role] })) } : plan,
-    [plan, savedRoles],
+      savedRoles?.plan === loaded ? { ...plan, keyRoles: plan.keyRoles.map((role) => ({ ...role, ...savedRoles.roles[role.role] })) } : plan,
+    [plan, loaded, savedRoles],
   );
   const onChangeRole = useCallback<OnRoleSaved>(
     (role, value, people) => {
-      setSavedRoles((was) => ({ plan, roles: { ...(was?.plan === plan ? was.roles : {}), [role]: { value, people } } }));
+      setSavedRoles((was) => ({ plan: loaded, roles: { ...(was?.plan === loaded ? was.roles : {}), [role]: { value, people } } }));
       reload();
     },
-    [plan, reload],
+    [loaded, reload],
   );
 
   // T21: Share, Export PDF and the rest of the service actions (each server action authorizes
@@ -378,6 +397,8 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, globalTime, s
             focusActivityId: openActivityId,
             draft: draftHost,
             onDraftChange,
+            prep,
+            today,
           };
           // T22 (A16): with the person's identity the workspace also works offline.
           return identity && server ? (

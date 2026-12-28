@@ -2,9 +2,11 @@ import { formatChannelDateDisplay, extractChannelTime, extractChannelTitleDispla
 import { getRunsheetDateKey, getRunsheetTimeZone, getSegmentProgress, readCampusClock } from '@/lib/runsheetLiveProgress';
 import { formatDuration } from '@/lib/v3/plan/duration';
 import { buildServicePlan } from '@/lib/v3/plan/planModel';
+import { planClock } from '@/lib/v3/prep/model';
 import type { SectionTiming } from '@/lib/v3/plan/sections';
 import type { ServiceGroup, ServiceRow } from '@/lib/v3/services/serviceList';
 import type { RunsheetDetails } from '@/types/Runsheet';
+import { titleStartMinutes } from '@/v3/workspace/heading';
 import { formatClock } from '@/v3/workspace/model';
 import type { ChatResult, Row } from './chat-app';
 
@@ -14,6 +16,8 @@ export const SERVICES_TOOL = 'runsheet_services';
 export const ORDER_TOOL = 'runsheet_order';
 
 const when = (title: string) => [formatChannelDateDisplay(title), extractChannelTime(title)].filter(Boolean).join(', ');
+/** The same words from a listed row's own date and time; an undated row keeps what its name says. */
+const rowWhen = (row: ServiceRow) => [formatChannelDateDisplay(row.date ?? row.title), row.time].filter(Boolean).join(', ');
 
 export interface ServicesQuery {
   campus?: string;
@@ -23,7 +27,7 @@ export interface ServicesQuery {
 export function servicesAnswer(groups: ServiceGroup[], campuses: readonly string[], asked: ServicesQuery): ChatResult {
   const shown = groups.filter((group) => group.key !== 'archived');
   const args = { ...asked };
-  const line = (row: ServiceRow) => `- ${row.name}, ${when(row.title)}${row.flags.youServe ? ' (you serve)' : ''} [serviceId ${row.id}]`;
+  const line = (row: ServiceRow) => `- ${row.name}, ${rowWhen(row)}${row.flags.youServe ? ' (you serve)' : ''} [serviceId ${row.id}]`;
   const empty = asked.query || asked.campus ? 'No upcoming services match. Clear a filter to see more.' : 'You have no upcoming services in Runsheet.';
   return {
     text: shown.length > 0 ? shown.map((group) => [group.label, ...group.services.map(line)].join('\n')).join('\n\n') : empty,
@@ -64,7 +68,7 @@ export function servicesAnswer(groups: ServiceGroup[], campuses: readonly string
         rows: group.services.map((row) => ({
           id: String(row.id),
           title: row.name,
-          meta: when(row.title),
+          meta: rowWhen(row),
           ...(row.flags.youServe ? { badge: 'You serve' } : {}),
           open: { tool: ORDER_TOOL, args: { serviceId: row.id } },
         })),
@@ -84,8 +88,9 @@ function setTimeText(section: SectionTiming, serviceStartMinutes: number): strin
 export function orderAnswer(details: RunsheetDetails, segmentId: number | undefined, now: Date, appOrigin: string | undefined): ChatResult {
   // The plan model drops roster rows and the restricted columns. Only plain title and time fields of it go any further.
   const plan = buildServicePlan({ details, canEdit: false, roster: null, now });
-  const clock = readCampusClock(now, getRunsheetTimeZone(plan.name));
   const dateKey = getRunsheetDateKey(plan.name);
+  const campus = readCampusClock(now, getRunsheetTimeZone(plan.name));
+  const clock = dateKey ? planClock(dateKey, plan.serviceStartMinutes, titleStartMinutes(plan.name), campus) : campus;
   // Positions count activities only. A heading is marked as a section and has no position, length or "now".
   let position = 0;
   const segments = plan.activities.map((activity) => {

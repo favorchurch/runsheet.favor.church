@@ -63,6 +63,9 @@ export interface OfflineWorkspaceProps
     // Runsheet 542: Save and Cancel.
     | 'draft'
     | 'onDraftChange'
+    // Issue 543: the prep start, and the campus's date.
+    | 'prep'
+    | 'today'
   > {
   plan: ServicePlan | CachedServicePlan;
   songs?: Readonly<Record<number, readonly WorkspaceSong[]>>;
@@ -358,6 +361,8 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
         onEditingChange={props.onEditingChange}
         draft={draftHost}
         onDraftChange={props.onDraftChange}
+        prep={props.prep}
+        today={props.today}
         {...editingProps}
       />
       {strip ? stripHost ? createPortal(strip, stripHost) : <div className="v3-off-strips">{strip}</div> : null}

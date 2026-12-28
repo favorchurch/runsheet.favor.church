@@ -161,7 +161,7 @@ function setFieldValue(el: HTMLInputElement | HTMLTextAreaElement, value: string
  * stored is red with "!". On a touch keyboard the cell bar sits on the keyboard. The frame takes pans only.
  */
 export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searchPeople, songs: storedSongs, searchSongs, onSongPicked, onSong }: BulkGridProps) {
-  const { view, now, offline, history, setTools, zoom, lead, draft: given } = useBulkGridContext();
+  const { view, now, shift = 0, prep, offline, history, setTools, zoom, lead, draft: given } = useBulkGridContext();
   // Runsheet 542: the grid shows the draft and writes to it. Without one there is nothing to write to.
   const draft = viewOnly ? undefined : given;
   const readOnly = draft === undefined;
@@ -1163,8 +1163,8 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
   /** Activities only: a heading is not one (DESIGN.md A1). */
   const count = rows.filter((row) => !row.section && !isDeleted(row)).length;
   const headings = useMemo(
-    () => tableHeadings(rows, (row) => Boolean(draft?.rowMarks.get(row.id)?.deleted), plan.serviceStartMinutes),
-    [rows, draft?.rowMarks, plan.serviceStartMinutes],
+    () => tableHeadings(rows, (row) => Boolean(draft?.rowMarks.get(row.id)?.deleted), plan.serviceStartMinutes + shift),
+    [rows, draft?.rowMarks, plan.serviceStartMinutes, shift],
   );
 
   // ---- the draft's marks (runsheet 542) -------------------------------------------------------------
@@ -1294,7 +1294,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     // A heading takes no time and shows no start.
     const startLine = activity.section ? null : (
       <span className="tc-act-time" data-start={activity.id}>
-        {formatClock(activity.plannedStartMinutes)}
+        {formatClock(activity.plannedStartMinutes + shift)}
       </span>
     );
 
@@ -1583,8 +1583,9 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
           Add activity
         </Button>
       )}
+      {prep}
       <span className="v3-bk-end">
-        {count} {count === 1 ? 'activity' : 'activities'} · Planned end {formatClock(plannedEnd)}
+        {count} {count === 1 ? 'activity' : 'activities'} · Planned end {formatClock(plannedEnd + shift)}
       </span>
       {readOnly ? null : <span className="v3-bk-note">{TABLE_FOOT_NOTE}</span>}
     </div>
@@ -1717,7 +1718,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
         />
       ) : null}
       {sheet && draft && host
-        ? createPortal(<TableSectionSheet ask={sheet} draft={draft} serviceStart={plan.serviceStartMinutes} onClose={() => setSheet(null)} />, host)
+        ? createPortal(<TableSectionSheet ask={sheet} draft={draft} serviceStart={plan.serviceStartMinutes + shift} onClose={() => setSheet(null)} />, host)
         : null}
       {peopleOpen && !readOnly && selActivity && peopleHost ? (
         <PeoplePicker

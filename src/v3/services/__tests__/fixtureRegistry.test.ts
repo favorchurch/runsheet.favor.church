@@ -41,6 +41,7 @@ import { draftUiFixtures } from '@/v3/draft/ui/fixtures';
 import { saveCancelCardsFixtures } from '@/v3/workspace/fixtures/saveCancel';
 import { saveCancelTableFixtures } from '@/v3/workspace/fixtures/saveCancel/table';
 import { sectionTableFixtures } from '@/v3/sections/bulk/fixtures';
+import { prepFixtures } from '@/v3/prep/fixtures';
 
 describe('fixture registry', () => {
   const sources: Record<string, Record<string, unknown>> = {
@@ -89,6 +90,7 @@ describe('fixture registry', () => {
     saveCancelTableFixtures,
     sectionTableFixtures,
     servicesFilterFixtures,
+    prepFixtures,
   };
 
   it('gives every render id to exactly one fixture map', () => {

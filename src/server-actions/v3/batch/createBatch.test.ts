@@ -198,6 +198,21 @@ describe('createBatch: Upcoming dates', () => {
   });
 });
 
+describe('createBatch: prep start on several dates', () => {
+  it('gives every date the same distance to its event: none is handed a stored start, not even the template\'s', async () => {
+    asEditor();
+    details.mockResolvedValue({
+      success: true,
+      data: { name: 'MNL // Template', startTime: '6:00:00 AM', items: [{ id: 1, order: 1, title: 'Huddle', attributeValues: {} }] },
+    } as never);
+    const result = await createBatch(sundayBatch({ mode: 'upcoming', count: 3, templateId: 30 }));
+    expect(statuses(result)).toEqual(['created', 'created', 'created']);
+    // The sixth argument of the save is the stored start.
+    expect(bulkSave.mock.calls.map((call) => call[5])).toEqual([undefined, undefined, undefined]);
+    expect(post).not.toHaveBeenCalled();
+  });
+});
+
 describe('createBatch: Grow course', () => {
   const growBatch = (extra: Partial<CreateBatchInput>): CreateBatchInput => ({
     campus: 'MNL',

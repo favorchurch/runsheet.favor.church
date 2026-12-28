@@ -24,6 +24,10 @@ import type { DraftHost } from '@/v3/workspace/cardsDraft/useCardsDraft';
 import { ACT, FIXTURE_SONGS, ROLE_OPTIONS, fixtureActions, fixtureChanges, fixturePlan } from '@/v3/workspace/fixtures/data';
 import { sceneActivities, type SectionScene } from '@/v3/sections/fixtures/rows';
 import type { SectionSheetAsk } from '@/v3/sections/sheet/useSectionChanges';
+import { parseTimeToMinutes } from '@/lib/runsheetTime';
+import { fixturePrepClient, type FixturePrep } from '@/v3/prep/fixtures/client';
+import { withStart } from '@/v3/prep/model';
+import type { PrepHost, PrepSheetStart } from '@/v3/prep/types';
 import { retime, type TeamViewId } from '@/v3/workspace/model';
 import { moveTo, timeChanges } from '@/v3/workspace/reorder';
 import type { MoveRecord } from '@/v3/workspace/useReorder';
@@ -106,6 +110,16 @@ const SERVICES = {
     sub: 'Manila · Main Auditorium',
     schedule: { ...MANILA, dateKey: '2026-12-06' },
     start: 8 * 60,
+  },
+  // Issue 543: just after midnight, so prep is on the evening before.
+  nye: {
+    id: 2330,
+    title: 'New Year Prayer',
+    time: '12:30 AM',
+    date: 'Fri 1 Jan',
+    sub: 'Manila · Main Auditorium',
+    schedule: { ...MANILA, dateKey: '2027-01-01', eventMinutes: 30 },
+    start: 23 * 60 + 30,
   },
   t1: { id: 900, title: 'Sunday Service', sub: '', schedule: { ...MANILA, dateKey: null, template: true }, start: 8 * 60 },
   bne13: {
@@ -221,6 +235,8 @@ export interface R6Options {
   draft?: DraftHost;
   /** Told of every write the scene asks for at once: a field save or a row action. */
   onWrite?: (what: string) => void;
+  /** Issue 543: the prep start line, and its sheet as it opens. `personId`: the device keeps what is typed. */
+  prep?: { start?: number; sheet?: PrepSheetStart; answer?: FixturePrep['answer']; personId?: number };
 }
 
 /** Grid steps a render starts from, as in the prototype's shot list. */
@@ -330,7 +346,7 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
   const clock = CLOCKS[options.clock ?? 'during'];
   const shell = useShell();
 
-  const plan = useMemo(() => {
+  const planned = useMemo(() => {
     const base = fixturePlan({ canEdit, startMinutes: service.start, channelId: service.id, roles: service.roles, entitled: canEdit && Boolean(service.busy) });
     if (options.empty) return { ...base, activities: [] };
     if (options.sections) {
@@ -357,6 +373,22 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
     return { ...base, activities: base.activities.map((a) => ({ ...a, detail: '', people: a.people.map((p) => ({ ...p, names: [] })), teamNotes: a.teamNotes.map((n) => ({ ...n, value: '' })) })) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canEdit, service, options.empty]);
+  const [prepStart, setPrepStart] = useState(options.prep?.start ?? service.start);
+  const plan = useMemo(() => withStart(planned, prepStart), [planned, prepStart]);
+  const prep = useMemo<PrepHost | undefined>(() => {
+    if (!options.prep) return undefined;
+    const event = service.time ? parseTimeToMinutes(service.time) : null;
+    return {
+      event,
+      dateKey: service.schedule.dateKey,
+      personId: options.prep.personId,
+      client: fixturePrepClient({ start: options.prep.start ?? service.start, event, answer: options.prep.answer, delayMs: 300 }),
+      onStart: setPrepStart,
+      initial: options.prep.sheet,
+    };
+    // The made-up Rock lasts as long as the scene.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const { onWrite } = options;
   const actions = useMemo(() => {
     if (!canEdit) return undefined;
@@ -474,6 +506,7 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
             }}
             motionPreference={options.motion}
             draft={options.draft}
+            prep={prep}
           />
         )}
       </ServiceActionsHost>

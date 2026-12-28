@@ -54,6 +54,7 @@ describe('serviceSchedule', () => {
       dateKey: '2026-12-13',
       timeZone: 'Australia/Brisbane',
       campusName: 'Brisbane',
+      eventMinutes: 570,
     });
     expect(campusName('Sunday Service // December 13, 2026 // 9AM')).toBe('Manila');
   });
@@ -64,6 +65,7 @@ describe('serviceSchedule', () => {
       timeZone: 'Asia/Manila',
       campusName: 'Global',
       global: true,
+      eventMinutes: 1080,
     });
     // A title naming a campus stays that campus's runsheet.
     expect(serviceSchedule('MNL Global Night // January 20, 2027 // 6PM')).not.toHaveProperty('global');

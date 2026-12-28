@@ -9,7 +9,7 @@ export interface FilterAddress { show: string; q: string }
 
 type Row = ServiceRowView | GlobalRowView;
 type Group = ServiceGroupView | GlobalGroupView;
-const DROP = new Set('the and of at in on for with to a an by favor church service services session night hour class event am pm mnl bne sel'.split(' '));
+const DROP = new Set('the and of at in on for with to a an by favor church service services session night hour class event am pm mnl bne sel january february march april may june july august september october november december jan feb mar apr jun jul aug sep sept oct nov dec'.split(' '));
 const wordsOf = (name: string) => name.replace(/\(\d{4}-\d{2}-\d{2}\)/g, ' ').split(/[^\p{L}\p{N}']+/u).filter(Boolean);
 const useful = (word: string) => word.length > 1 && !/^\d/.test(word) && !DROP.has(word.toLowerCase());
 const nameOf = (row: Row) => row.name || ('title' in row ? row.title : '');

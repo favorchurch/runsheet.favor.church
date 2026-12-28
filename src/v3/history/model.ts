@@ -7,6 +7,7 @@ import { sectionSummary } from '@/lib/v3/sections/change/words';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type SaveFieldInput, type ServicePlan } from '@/lib/v3/plan/types';
 import { isRestrictedPreacherNoteField } from '@/lib/v3/store/redaction';
 import type { V3ChangeLogEntry } from '@/lib/v3/store/types';
+import { PREP_START_FIELD_KEY } from '@/server-actions/v3/prep/types';
 import { isApplyRecord } from '@/v3/awareness/model';
 import type { AppliedDeletes } from './types';
 
@@ -192,6 +193,8 @@ export interface RestorePlan {
   skipped: number;
   /** Fields that were blank and cannot be saved blank (a title, a duration): they stay filled. */
   blankKept?: number;
+  /** The prep start changed since: it is not one of the runsheet's fields, so it stays. */
+  prepKept?: true;
 }
 
 /**
@@ -243,8 +246,13 @@ export function planRestore(
   const latest = new Map<string, V3ChangeLogEntry>();
   let skipped = 0;
   let blankKept = 0;
+  let prepKept = false;
   for (const entry of changesAfter(entries, revision)) {
     if (isApplyRecord(entry)) continue;
+    if (entry.fieldKey === PREP_START_FIELD_KEY) {
+      prepKept = true;
+      continue;
+    }
     if (!isFieldChange(entry)) {
       if (!answeredByRestore(entry, comingBack, back)) skipped += 1;
     } else if (!back.has(entry.itemId)) {
@@ -289,5 +297,5 @@ export function planRestore(
     const restoring = (kind === 'song' && value === '0') || kind === 'section' ? { restoring: true } : {};
     writes.push({ channelId: plan.channelId, itemId: target.itemId, field: target.field, baseValue: current, value, ...restoring });
   }
-  return { writes, skipped, ...(blankKept > 0 ? { blankKept } : {}) };
+  return { writes, skipped, ...(blankKept > 0 ? { blankKept } : {}), ...(prepKept ? { prepKept } : {}) };
 }

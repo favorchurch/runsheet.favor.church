@@ -1,0 +1,117 @@
+/*
+ * The prep start line and its sheet (issue 543, part D). workspace.css brings this file. Values come only from
+ * tokens.css.
+ */
+.v3 .v3-prep {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--s2);
+  min-height: var(--touch);
+  padding: 0 var(--s4);
+  border-bottom: 1px solid var(--rule);
+  font-size: var(--t-s);
+  color: var(--muted);
+}
+.v3 .v3-prep b {
+  color: var(--ink);
+}
+.v3 .v3-prep-b {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  min-height: var(--touch);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.v3 .v3-prep-b b {
+  text-decoration: underline;
+  text-underline-offset: var(--mark);
+}
+.v3 .v3-prep-b svg {
+  color: var(--ink);
+}
+@media (hover: hover) {
+  .v3 .v3-prep-b:hover {
+    color: var(--ink);
+  }
+}
+@media (min-width: 600px) {
+  .v3 .v3-prep {
+    padding: 0 var(--s5);
+  }
+}
+
+/* The Table: above the column header under 900 (S6), lined up with Key roles, and in the bottom bar from 900. */
+.v3 .v3-bk-lead .v3-prep {
+  padding: 0 var(--s3);
+}
+.v3 .v3-prep.v3-prep-bar {
+  display: none;
+}
+@media (min-width: 900px) {
+  .v3 .v3-bk-lead .v3-prep {
+    display: none;
+  }
+  .v3 .v3-prep.v3-prep-bar {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 0;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    white-space: nowrap;
+  }
+  .v3 .v3-prep-bar .v3-prep-day {
+    margin-left: var(--s2);
+  }
+  /* The bar has room for the time, and for the date where that is another one. The rest is still read out. */
+  .v3 .v3-prep-bar .v3-prep-lead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+/* The sheet steps aside while its question is open, and keeps what was typed. */
+.v3 .v3-prep-sheet[data-asking] {
+  opacity: 0;
+  pointer-events: none;
+}
+.v3 .v3-prep-note {
+  margin-bottom: var(--s3);
+}
+.v3 .v3-prep-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin-top: var(--s2);
+}
+.v3 .v3-prep-mnl {
+  margin: var(--s1) 0 0;
+  font-size: var(--t-s);
+  font-weight: 700;
+  color: var(--accent-text);
+}
+.v3 .v3-prep-what {
+  margin: var(--s3) 0;
+  font-size: var(--t-m);
+}
+.v3 .v3-prep-what > div {
+  display: grid;
+  grid-template-columns: calc(var(--s7) * 2) minmax(0, 1fr);
+  gap: var(--s2);
+  padding: var(--s1) 0;
+}
+.v3 .v3-prep-what dt {
+  color: var(--muted);
+}
+.v3 .v3-prep-what dd {
+  margin: 0;
+}
