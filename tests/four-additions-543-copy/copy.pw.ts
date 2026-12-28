@@ -111,19 +111,35 @@ test('Undo and Redo of a copy in Cards', async ({ page }) => {
   await expect(barButton(page, 'Undo')).toBeEnabled();
 });
 
-test('Undo and Redo of a copy in the Table', async ({ page }) => {
+const waiting = (page: Page) => page.locator('.v3-dbar-msg');
+const titleBox = (page: Page, row: number) => page.getByRole('textbox', { name: `Activity title, row ${row}`, exact: true });
+
+test('Undo of a copy in the Table', async ({ page }) => {
   const { after } = await copied(page);
   await view(page, 'Table').click();
-  await expect(page.getByRole('table', { name: 'Table grid' })).toBeVisible();
   // In the Table a step waits for Save: the two new rows to delete and the one value to put back.
   await barButton(page, 'Undo').click();
-  await expect(page.locator('.v3-dbar-msg')).toContainText('3 changes not saved');
-  await barButton(page, 'Redo').click();
+  await expect(waiting(page)).toContainText('3 changes not saved');
+  // While it waits, a further Undo takes it back, and the copy is the step to undo again.
+  await barButton(page, 'Undo').click();
   await expect(page.getByText(/changes? not saved/)).toHaveCount(0);
-  await expect(barButton(page, 'Redo')).toBeDisabled();
   await expect(barButton(page, 'Undo')).toBeEnabled();
   await view(page, 'Cards').click();
   await expect.poll(() => rows(page).allInnerTexts()).toEqual(after);
+});
+
+test('Redo of a copy in the Table', async ({ page }) => {
+  const { before } = await copied(page);
+  await barButton(page, 'Undo').click();
+  await expect.poll(() => rows(page).allInnerTexts()).toEqual(before);
+  await view(page, 'Table').click();
+  await expect(titleBox(page, 13)).toBeVisible();
+  await expect(titleBox(page, 14)).toHaveCount(0);
+  // The two rows and the value come in again, waiting for Save.
+  await barButton(page, 'Redo').click();
+  await expect(waiting(page)).toContainText('3 changes not saved');
+  await expect(titleBox(page, 14)).toHaveValue('Baptism Video');
+  await expect(titleBox(page, 15)).toHaveValue('Prayer for Families');
 });
 
 /** Each scene as the stamped pictures name it, and words that show it has arrived. */
