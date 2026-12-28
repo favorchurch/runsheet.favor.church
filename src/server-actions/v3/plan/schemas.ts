@@ -85,7 +85,7 @@ export const ApplySectionChangeInputSchema = z
       .max(MAX_SECTION_FIELDS)
       .refine((fields) => new Set(fields.map((f) => `${f.itemId}:${f.field}`)).size === fields.length, 'One value per field.'),
     insert: z.object({ beforeItemId: ItemIdSchema.nullable(), title: ValueSchema, section: SectionTimingSchema }).optional(),
-    remove: z.object({ itemId: ItemIdSchema }).optional(),
+    remove: z.object({ itemId: ItemIdSchema, title: ValueSchema, section: ValueSchema }).optional(),
   })
   .refine(({ fields, insert, remove }) => fields.length > 0 || insert || remove, 'Nothing to change.')
   .refine(

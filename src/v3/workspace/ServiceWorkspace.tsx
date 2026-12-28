@@ -21,7 +21,7 @@ import { isRichTextEmpty } from '@/lib/richText';
 import { formatShift } from '@/lib/v3/plan/duration';
 import { fieldValuesEqual } from '@/lib/v3/plan/fields';
 import { SECTION_FIELD_KEY, sectionToStored, walkRows } from '@/lib/v3/plan/sections';
-import type { SectionChange } from '@/lib/v3/sections/change/types';
+import type { SectionChange, SectionRemoval } from '@/lib/v3/sections/change/types';
 import {
   DURATION_FIELD_KEY,
   SONG_FIELD_KEY,
@@ -668,7 +668,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const sections = useSectionChanges({
     plan,
     rows,
-    // The server takes out any heading with no content: one renamed or retimed since it was added stays.
+    // The server checks its title and set time; this also spares a request when the change is on screen already.
     actions: applySection && {
       ...actions,
       applySectionChange: async (input) =>
@@ -1403,6 +1403,12 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       return sameFor(plan, key)(storedValue(row, key, detailColumnKey(plan.columns)), expected) || 'changed';
     },
   };
+  /** Whether a heading still has the title and set time its removal expects. */
+  const holdsStill = ({ itemId, title, section }: SectionRemoval) => {
+    const row = rowNow(itemId)!;
+    const now = (field: string) => storedValue(row, field, detailColumnKey(plan.columns));
+    return fieldValuesEqual('title', now(TITLE_FIELD_KEY), title) && fieldValuesEqual('section', now(SECTION_FIELD_KEY), section);
+  };
   const draftSectionStep = ({ fields, insert, remove }: SectionChange): StepResult => {
     for (const { itemId, field, baseValue } of fields) {
       const row = rowNow(itemId);
@@ -1411,7 +1417,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     }
     // As the server does, a heading someone has already deleted counts as taken out. A renamed or retimed one stays.
     const taken = remove && rowNow(remove.itemId) ? remove : undefined;
-    if (taken && !untouched(taken.itemId)) return 'changed';
+    if (taken && !(untouched(taken.itemId) && holdsStill(taken))) return 'changed';
     return draft.section({ fields, insert, remove: taken }) || 'changed';
   };
   const draftOps: Pick<BulkRowOperations, 'insertRow' | 'moveRow' | 'deleteRow' | 'restoreRow' | 'hasRow' | 'neighbour' | 'untouched'> = {

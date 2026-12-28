@@ -351,6 +351,76 @@ describe('one Undo after the Table saved a section change', () => {
     expect(rock.items.get(headingId)?.Title).toBe('Ben was here');
   });
 
+  /** The same heading, given a set time by another person. */
+  async function benTimes() {
+    const headingId = added()[0].Id;
+    await benSaves(headingId, 'SECTION', 'length:9');
+    return headingId;
+  }
+  async function toCards() {
+    fireEvent.click(screen.getByRole('button', { name: 'Cards' }));
+    await settle();
+  }
+
+  // Issue 564: nothing on screen shows the change, so only the server can refuse.
+  it.each([
+    ['renamed', benRenames],
+    ['gave a set time to', benTimes],
+  ])('9: Undo in Cards keeps the added heading someone else %s, before it is read, and says so', async (_case, benChanges) => {
+    await saveConversion();
+    await toCards();
+    await benChanges();
+    const theirs = snapshot();
+    const stored = versions.length;
+
+    await step('Undo');
+
+    expect(toast()).toContain('Skipped "Worship": it was changed since.');
+    expect(snapshot()).toEqual(theirs);
+    expect(versions).toHaveLength(stored);
+  });
+
+  it.each([
+    ['renamed, before it is read', benRenames, 'Cards', false],
+    ['gave a set time to, before it is read', benTimes, 'Cards', false],
+    ['renamed, after a later read shows it', benRenames, 'Cards', true],
+    ['renamed, after a later read shows it', benRenames, 'Table', true],
+    ['gave a set time to, after a later read shows it', benTimes, 'Table', true],
+  ])('9: Undo keeps a heading Redo made again that someone else %s', async (_case, benChanges, screenName, read) => {
+    const view = await saveConversion();
+    await toCards();
+    await step('Undo');
+    await step('Redo');
+    expect(added()).toHaveLength(1);
+    await benChanges();
+    const theirs = snapshot();
+    if (read) await view.reload();
+    if (screenName === 'Table') {
+      fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+      await settle();
+    }
+
+    await step('Undo');
+
+    expect(toast()).toContain('Skipped "Worship": it was changed since.');
+    expect(message()).not.toContain('not saved');
+    expect(snapshot()).toEqual(theirs);
+  });
+
+  it('9: Undo, Redo and Undo in Cards leave the runsheet as it was when nobody changed the heading', async () => {
+    const view = await openTable();
+    const before = snapshot();
+    await convert('Worship');
+    await save();
+    await waitFor(() => expect(message()).toBe('Saved'));
+    await toCards();
+    await step('Undo');
+    await step('Redo');
+    await view.reload();
+    await step('Undo');
+    expect(snapshot()).toEqual(before);
+  });
+
   it('6: still takes the heading out after a later read that changed nothing', async () => {
     const view = await openTable();
     const before = snapshot();

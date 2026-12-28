@@ -814,7 +814,9 @@ async function writeGroup(save: Save, group: GroupItem): Promise<boolean> {
     ...(insert
       ? { insert: { beforeItemId: insert.beforeItemId === null ? null : resolve(save, insert.beforeItemId), title: insert.title, section: insert.section } }
       : {}),
-    ...(remove ? { remove: { itemId: remove.itemId } } : {}),
+    ...(remove
+      ? { remove: { itemId: remove.itemId, title: remove.baseFields[TITLE_FIELD_KEY] ?? '', section: remove.baseFields[SECTION_FIELD_KEY] ?? '' } }
+      : {}),
   };
   // Its own version entries are not recorded: this Save's one version holds them.
   const result = await runSectionChange({ ...save.ctx, collect: [] }, change, {

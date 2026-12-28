@@ -2,7 +2,7 @@
  * What a draft's Save stored about sections, for Undo (runsheet 255): each section change as one change and the
  * change that takes it back, so one step of Undo takes all of it.
  */
-import { parseSection, SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
+import { parseSection, SECTION_FIELD_KEY, sectionToStored } from '@/lib/v3/plan/sections';
 import { DURATION_FIELD_KEY, TITLE_FIELD_KEY, type PlanActivity } from '@/lib/v3/plan/types';
 import type { SectionChange } from '@/lib/v3/sections/change/types';
 import type { RunsheetDraft } from '@/v3/draft/model';
@@ -52,13 +52,13 @@ export function storedSections(before: RunsheetDraft, result: StoredResult, held
       // A row this Save made under it is not there yet when Redo makes the heading again.
       const beforeItemId = now.slice(now.findIndex((row) => row.id === made) + 1).find((row) => stored.has(row.id))?.id ?? null;
       one.forward.insert = { beforeItemId, title: group.insert.title, section: group.insert.section };
-      one.back.remove = { itemId: made };
+      one.back.remove = { itemId: made, title: group.insert.title, section: sectionToStored(group.insert.section) };
       one.headingId = made;
     }
     const removed = group.remove;
     if (removed && result.changes.some((change) => change.kind === 'deleted' && change.itemId === removed.itemId)) {
       const under = held.slice(held.findIndex((row) => row.id === removed.itemId) + 1).find((row) => now.some((kept) => kept.id === row.id));
-      one.forward.remove = { itemId: removed.itemId };
+      one.forward.remove = { itemId: removed.itemId, title: removed.baseFields[TITLE_FIELD_KEY] ?? '', section: removed.baseFields[SECTION_FIELD_KEY] ?? '' };
       one.back.insert = {
         beforeItemId: under?.id ?? null,
         title: removed.baseFields[TITLE_FIELD_KEY] ?? '',

@@ -1,4 +1,5 @@
 import type { ActivitySnapshot, PlanActivity, PlanKeyRole, ServicePlan } from '@/lib/v3/plan/types';
+import { sectionToStored } from '@/lib/v3/plan/sections';
 import { retime } from '../model';
 import type { WorkspaceActions, WorkspaceChanges, WorkspaceSong } from '../types';
 
@@ -309,7 +310,7 @@ export function fixtureActions(plan: Pick<ServicePlan, 'activities'>): Workspace
         insertedItemId: made,
         inverse: {
           fields: fields.map(({ itemId, field, baseValue, value }) => ({ itemId, field, baseValue: value, value: baseValue ?? '' })),
-          ...(made === null ? {} : { remove: { itemId: made } }),
+          ...(insert && made !== null ? { remove: { itemId: made, title: insert.title, section: sectionToStored(insert.section) } } : {}),
         },
         history,
       });

@@ -53,7 +53,7 @@ describe('the Apply list and a section change', () => {
     expect(apply.fieldName('SECTION', 'section')).toBe('Section time');
     expect(apply.show('section', 'end:75')).not.toContain('end:');
 
-    const undo = { ...convert, insert: undefined, remove: { itemId: 999 }, fields: convert.fields.map((f) => ({ ...f, baseValue: f.value, value: f.baseValue ?? '' })) };
+    const undo = { ...convert, insert: undefined, remove: { itemId: 999, title: 'After', section: 'none' }, fields: convert.fields.map((f) => ({ ...f, baseValue: f.value, value: f.baseValue ?? '' })) };
     await apply.wrapSectionChange(async (input) => ({ ...answer(input, null), inverse: removed }) as ApplySectionChangeResult)(undo);
     expect(apply.getSnapshot().rows).toEqual([]);
     expect(apply.getSnapshot().added).toBe(0);
@@ -66,7 +66,7 @@ describe('the Apply list and a section change', () => {
       channelId: plan.channelId,
       requestKey: 'r',
       fields: [],
-      remove: { itemId: ACT.sermon },
+      remove: { itemId: ACT.sermon, title: 'After', section: 'none' },
     });
 
     expect(apply.getSnapshot().rows).toEqual([expect.objectContaining({ key: `${ACT.sermon}:`, kind: 'delete', section: true, title: 'After' })]);

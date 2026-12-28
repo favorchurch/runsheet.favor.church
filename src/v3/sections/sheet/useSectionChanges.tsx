@@ -86,7 +86,7 @@ export function useSectionChanges(options: SectionChangesOptions) {
     return {
       fields: fields.map((one) => ({ ...one, itemId: history.resolve(one.itemId) })),
       ...(insert ? { insert: { ...insert, beforeItemId: insert.beforeItemId === null ? null : history.resolve(insert.beforeItemId) } } : {}),
-      ...(remove ? { remove: { itemId: history.resolve(remove.itemId) } } : {}),
+      ...(remove ? { remove: { ...remove, itemId: history.resolve(remove.itemId) } } : {}),
     };
   };
 
