@@ -73,7 +73,16 @@ function useSongTitles(api: Pick<ServiceActionsApi, 'loadSong'>, ids: readonly (
   return (id) => titles[id] ?? `Song #${id}`;
 }
 
-const counted = (count: number, one: string, many: string) => (count === 0 ? '' : `${count} ${count === 1 ? one : many}`);
+/** What a copy did, for the message once the sheet is gone. */
+function copiedWords({ added, updated }: CopyFromApplyResult): string | undefined {
+  const parts = [added ? `${added} added at the end` : '', updated ? `${updated} updated` : ''].filter(Boolean);
+  return parts.length > 0 ? `${parts.join(', ')}.` : undefined;
+}
+
+/** The count beside Copy rows: every chosen row once, and a part that is zero left out. */
+function countWords({ added, updated, kept }: { added: number; updated: number; kept: number }): string {
+  return [added ? `${added} new` : '', updated ? `${updated} updated` : '', kept ? `${kept} kept as ${kept === 1 ? 'it is' : 'they are'}` : ''].filter(Boolean).join(', ');
+}
 
 export function CopyFromSheet({
   plan,
@@ -202,13 +211,10 @@ export function CopyFromSheet({
     } else if (answer.error || answer.failures.length > 0) {
       setResult(answer);
       setStep('result');
-    } else onClose(message(answer));
+    } else onClose(copiedWords(answer));
   };
-
-  const message = (done: CopyFromApplyResult) => {
-    const parts = [done.added ? `${done.added} added at the end` : '', done.updated ? `${done.updated} updated` : ''].filter(Boolean);
-    return parts.length > 0 ? `${parts.join(', ')}.` : undefined;
-  };
+  /** After a copy that stopped part way, closing still says what went in. */
+  const close = () => onClose(result ? copiedWords(result) : undefined);
 
   let body;
   if (step === 'result' && result) {
@@ -398,12 +404,9 @@ export function CopyFromSheet({
     }
   }
 
-  const summary = review
-    ? [counted(review.added, 'new', 'new'), counted(review.updated, 'updated', 'updated'), counted(review.kept, 'kept as it is', 'kept as they are')].filter(Boolean).join(', ')
-    : '';
   const back = () => {
     setProblem(null);
-    if (step === 'service') onClose();
+    if (step === 'service') close();
     else setStep(step === 'review' ? 'rows' : 'service');
   };
   return (
@@ -411,18 +414,18 @@ export function CopyFromSheet({
       open
       size="wide"
       canClose={busy !== 'copy'}
-      onClose={() => onClose(step === 'result' && result ? message(result) : undefined)}
+      onClose={close}
       title={COPY_FROM_LABEL}
       footer={
         <div className="v3-act-compare-footer">
           {step === 'result' ? (
-            <Button onClick={() => onClose(result ? message(result) : undefined)}>Close</Button>
+            <Button onClick={close}>Close</Button>
           ) : (
             <>
               <Button disabled={busy !== null} onClick={back}>
                 {step === 'service' ? 'Cancel' : 'Back'}
               </Button>
-              {offline && step !== 'service' ? <span className="v3-act-cf-sum">Needs a connection</span> : step === 'review' ? <span className="v3-act-cf-sum" role="status">{summary}</span> : null}
+              {offline && step !== 'service' ? <span className="v3-act-cf-sum">Needs a connection</span> : step === 'review' ? <span className="v3-act-cf-sum" role="status">{review ? countWords(review) : ''}</span> : null}
               {step === 'rows' ? (
                 <Button variant="primary" busy={busy === 'preview'} busyLabel="Preparing preview" disabled={offline || !rows || picked.size === 0} onClick={() => void readPreview()}>
                   Preview copy
