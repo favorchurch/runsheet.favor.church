@@ -285,6 +285,28 @@ describe('before the last press', () => {
   });
 });
 
+describe('each step', () => {
+  const scroller = () => sheet().querySelector('.v3-sheet-b') as HTMLElement;
+
+  it('starts at its top with the keyboard on its first button', async () => {
+    open(copyFromServer({ failOn: 'Fast Songs' }));
+    const button = (name: string) => inSheet().getByRole('button', { name });
+    await pickSource();
+    expect(button('Back')).toHaveFocus();
+    await tick(/#6 Fast Songs/);
+    scroller().scrollTop = 400;
+    button('Preview copy').focus();
+    await pressButton('Preview copy');
+    expect(button('Back')).toHaveFocus();
+    expect(scroller().scrollTop).toBe(0);
+    button('Copy rows').focus();
+    await pressButton('Copy rows');
+    await settle();
+    // The x in the header is a "Close" too.
+    expect(inSheet().getByText('Close', { selector: '.v3-sheet-f button' })).toHaveFocus();
+  });
+});
+
 describe('the last press', () => {
   it('sends the ticked replacements once, stays open until the answer, and hands on what was written', async () => {
     const server = copyFromServer();

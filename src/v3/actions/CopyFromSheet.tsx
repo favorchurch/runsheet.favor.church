@@ -113,6 +113,17 @@ export function CopyFromSheet({
   const [busy, setBusy] = useState<'preview' | 'copy' | null>(null);
   const working = useRef(false);
   const [more, setMore] = useState(false);
+  const firstButton = useRef<HTMLButtonElement>(null);
+  const shownStep = useRef(step);
+
+  // The button that was pressed goes with its step: the next one starts at its top, on its first button.
+  useEffect(() => {
+    if (shownStep.current === step) return;
+    shownStep.current = step;
+    const scroller = firstButton.current?.closest('.v3-sheet')?.querySelector('.v3-sheet-b');
+    if (scroller) scroller.scrollTop = 0;
+    firstButton.current?.focus();
+  }, [step]);
 
   const services = useLoad(async () => {
     const answer = await api.listCopySources(plan.channelId);
@@ -430,10 +441,12 @@ export function CopyFromSheet({
       footer={
         <div className="v3-act-compare-footer">
           {step === 'result' ? (
-            <Button onClick={close}>Close</Button>
+            <Button ref={firstButton} onClick={close}>
+              Close
+            </Button>
           ) : (
             <>
-              <Button disabled={busy !== null} onClick={back}>
+              <Button ref={firstButton} disabled={busy !== null} onClick={back}>
                 {step === 'service' ? 'Cancel' : 'Back'}
               </Button>
               {offline && step !== 'service' ? <span className="v3-act-cf-sum">Needs a connection</span> : step === 'review' ? <span className="v3-act-cf-sum" role="status">{review ? countWords(review) : ''}</span> : null}
