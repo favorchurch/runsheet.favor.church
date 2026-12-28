@@ -179,12 +179,15 @@ async function writeCells(
 }
 
 export async function undoAtOnce(state: CopyState, client: CopyUndoClient): Promise<CopyWalk> {
-  const plan = await client.read();
+  let plan = await client.read();
   const left: string[] = [];
   if (!plan) return later(left, 'Could not read this service.');
   let done = 0;
   // The lowest first, so that Redo, going back, finds the row each one stood under.
   for (const id of [...state.added].reverse()) {
+    // Read again after a removal: those take long enough for someone to edit the next row.
+    if (done > 0) plan = await client.read();
+    if (!plan) return later(left, 'Could not read this service.');
     const row = plan.activities.find((one) => one.id === id);
     if (row && !asArrived(plan, row, state.arriving)) {
       left.push(titleOf(row));

@@ -180,3 +180,37 @@ describe.each(OVER)('Undo and Redo of $name (R4)', ({ id, key, stored, row, repl
     expect(send.mock.calls[0][0].fields).toEqual([expect.objectContaining({ itemId: id, field: key, value: draft })]);
   });
 });
+
+describe('rows are read again between removals (R6)', () => {
+  /** The server, with something done as soon as the first row has been removed. */
+  function afterTheFirstRemoval(then: (server: ReturnType<typeof copyFromServer>) => void) {
+    const server = copyFromServer();
+    const remove = server.client.remove;
+    let removals = 0;
+    server.client.remove = async (id) => {
+      const result = await remove(id);
+      if (++removals === 1) then(server);
+      return result;
+    };
+    renderCopy({ server });
+    return server;
+  }
+
+  it('keeps a row someone edited while another was being removed', async () => {
+    const server = afterTheFirstRemoval(({ plan, elsewhere }) => elsewhere(plan().activities.find((row) => row.titleText === 'Baptism Video')!.id, { DESCRIPTION: '<p>Changed by Paolo</p>' }));
+    await copyRows(ADDED);
+    await toastUndo('2 added at the end.');
+    await waitFor(() => expect(screen.getByText('Left as it is, changed since: Baptism Video.')).toBeInTheDocument());
+    expect(added()).toEqual(['Baptism Video']);
+  });
+
+  it('stops and can be asked again when that read gets no answer', async () => {
+    const server = afterTheFirstRemoval(({ fail }) => fail('read'));
+    const before = contents(server);
+    await copyRows(ADDED);
+    await toastUndo('2 added at the end.');
+    expect(added()).toEqual(['Baptism Video']);
+    await toastUndo('Could not undo the copy. Could not read this service.');
+    await waitFor(() => expect(contents(server)).toEqual(before));
+  });
+});
