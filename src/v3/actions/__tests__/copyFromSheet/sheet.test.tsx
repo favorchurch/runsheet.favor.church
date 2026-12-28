@@ -289,6 +289,7 @@ describe('the last press', () => {
         { itemId: ACT.fastSongs, fields: [{ key: 'SONGITEMID', before: '', now: '7' }] },
         { itemId: ACT.sermon, fields: [{ key: 'DURATION', before: '45', now: '42' }] },
       ],
+      planned: expect.any(Array),
     });
     expect(onClose).toHaveBeenCalledWith('2 added at the end, 2 updated.');
   });
@@ -313,7 +314,7 @@ describe('the last press', () => {
     await pressButton('Copy rows');
     await settle();
     expect(inSheet().getByRole('alert')).toHaveTextContent('Could not confirm what was copied.');
-    expect(onCopied).toHaveBeenCalledWith({ addedItemIds: [], updatedRows: [] });
+    expect(onCopied).toHaveBeenCalledWith({ addedItemIds: [], updatedRows: [], planned: expect.any(Array) });
     expect(onClose).not.toHaveBeenCalled();
   });
 });

@@ -65,7 +65,7 @@ export function useCopyStep(options: CopyStepOptions) {
         return 'later';
       };
       let walk: CopyWalk;
-      if (table) walk = await walkInDraft(state, way, table, now.plan, restored);
+      if (table) walk = await walkInDraft(state, way, table, now.plan, client, restored);
       else {
         if (now.offline) return refused('It needs a connection.');
         while (now.busyRef.current) await sleep(30);

@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import { copyFromServer, fromPlan, PERSON_KEY } from '@/v3/actions/fixtures/copyFromServer';
 import { chooseSource, contents, pressButton, renderCopy, settle, tick, toastUndo } from '@/v3/actions/fixtures/copyFromHarness';
 import { barText, draftSend, pressSave } from '@/v3/bulk/__fixtures__/harness';
@@ -72,5 +72,38 @@ describe('Redo in the Table after the message took the copy back (R1)', () => {
     await settle();
     toTimeline();
     expect(added()).toEqual([]);
+  });
+});
+
+describe('an added row is measured against what the copy was to write (R2)', () => {
+  it('is taken back although the read after the copy gets no answer', async () => {
+    const server = copyFromServer();
+    renderCopy({ server });
+    const before = contents(server);
+    await chooseSource();
+    for (const row of ADDED) await tick(new RegExp(`#\\d+ ${row}`));
+    await pressButton('Preview copy');
+    server.fail('read');
+    await pressButton('Copy rows');
+    await settle();
+    await toastUndo('2 added at the end.');
+    await waitFor(() => expect(contents(server)).toEqual(before));
+    expect(screen.queryByText(/changed since/)).not.toBeInTheDocument();
+  });
+
+  it('stays when someone changed it before the copy had answered', async () => {
+    const server = copyFromServer();
+    const apply = server.api.applyCopyFrom;
+    server.api.applyCopyFrom = async (input) => {
+      const result = await apply(input);
+      // Another planner reaches the first new row while the rest are still being written.
+      server.elsewhere(result.addedItemIds[0], { DESCRIPTION: '<p>Changed by Paolo</p>' });
+      return result;
+    };
+    renderCopy({ server });
+    await copyRows(ADDED);
+    await toastUndo('2 added at the end.');
+    await waitFor(() => expect(screen.getByText('Left as it is, changed since: Baptism Video.')).toBeInTheDocument());
+    expect(added()).toEqual(['Baptism Video']);
   });
 });

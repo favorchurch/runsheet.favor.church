@@ -13,6 +13,7 @@ import { extractChannelDate } from '@/lib/runsheetDate';
 import { Button, Dialog, Note, Spinner } from '@/v3/ui';
 import { formatClock, formatDuration } from '@/v3/workspace/model';
 import { CheckRow } from './CheckRow';
+import type { CopyReceipt } from '@/v3/draft/copyUndo';
 import { landCopyFrom, type CopyFromApplyResult, type CopyFromPreview, type CopySourceRow } from './copyFrom';
 import { COPY_ROWS_LIMIT, selectedCopyUpdates, type CopyRowsInput } from './copyRows';
 import type { PlanFieldValue } from './fieldModel';
@@ -23,9 +24,6 @@ import { useLoad } from './useLoad';
 export const COPY_FROM_LABEL = 'Copy rows from another service';
 const EARLIER_SHOWN = 6;
 const UNCONFIRMED = 'Could not confirm what was copied. Reload this service before trying again.';
-
-/** What a copy wrote, as the server says it: what Undo takes back. */
-export type CopyReceipt = Pick<CopyFromApplyResult, 'addedItemIds' | 'updatedRows'>;
 
 type Preview = { input: CopyRowsInput; preview: CopyFromPreview };
 
@@ -201,7 +199,7 @@ export function CopyFromSheet({
     }
     working.current = false;
     setBusy(null);
-    onCopied({ addedItemIds: answer?.addedItemIds ?? [], updatedRows: answer?.updatedRows ?? [] });
+    onCopied({ addedItemIds: answer?.addedItemIds ?? [], updatedRows: answer?.updatedRows ?? [], planned: preview.preview.rows });
     const wrote = answer ? answer.addedItemIds.length + answer.updatedRows.length : 0;
     if (!answer || (answer.error && wrote === 0 && answer.failures.length === 0)) {
       // Refused before anything was written (as when either runsheet changed), or unconfirmed: preview again.

@@ -3,6 +3,7 @@
  * copy wrote, the rows it added and each value it replaced, and leave what was changed since, naming it. In Cards,
  * and from the copy's own message, it is stored at once. In the Table it is a change of the draft (issue 542).
  */
+import { fieldValuesEqual, resolveFieldKind } from '@/lib/v3/plan/fields';
 import { SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
 import {
   DURATION_FIELD_KEY,
@@ -15,7 +16,8 @@ import {
   type SaveFieldResult,
   type ServicePlan,
 } from '@/lib/v3/plan/types';
-import type { CopyFromApplyResult } from '@/v3/actions/copyFrom';
+import type { CopyFromApplyResult, CopyFromPreview } from '@/v3/actions/copyFrom';
+import type { PlanFieldValue } from '@/v3/actions/fieldModel';
 import { newOpId } from '@/v3/offline/draft';
 import { fieldName, sameFor } from '@/v3/sync/fieldCells';
 import { detailColumnKey, storedValue } from '@/v3/sync/overlay';
@@ -50,6 +52,9 @@ interface Cell {
 
 type Values = Record<string, string>;
 
+/** What a copy wrote, with the rows of the preview it was made from. */
+export type CopyReceipt = Pick<CopyFromApplyResult, 'addedItemIds' | 'updatedRows'> & { planned: CopyFromPreview['rows'] };
+
 export interface CopyState {
   /** The rows the copy added that are in the runsheet. */
   added: number[];
@@ -58,8 +63,10 @@ export interface CopyState {
   reverted: Cell[];
   /** The rows Undo took out, in the order taken: Rock's snapshot, and each field as the runsheet showed it. */
   removed: Array<{ id: number; snapshot: ActivitySnapshot; values: Values; requestKey: string }>;
-  /** What each added row held as it arrived: the measure of "changed since". Null when it could not be read. */
-  held: Promise<{ rows: Map<number, Values>; readAt: string } | null>;
+  /** The fields of each row the copy was to add: the measure of "changed since" for an added row. */
+  arriving: PlanFieldValue[][];
+  /** When Rock was read after the copy, or null if it was not: a plan on screen from before then lacks the rows. */
+  seen: Promise<string | null>;
 }
 
 export interface CopyWalk {
@@ -79,9 +86,19 @@ function valuesOf(plan: Pick<ServicePlan, 'columns'>, row: PlanActivity): Values
 
 const valueOf = (plan: Pick<ServicePlan, 'columns'>, row: PlanActivity, key: string) => storedValue(row, key, detailColumnKey(plan.columns));
 
-function unchanged(plan: Pick<ServicePlan, 'columns'>, row: PlanActivity, held: Values | undefined): boolean {
-  return held !== undefined && keysOf(plan).every((key) => sameFor(plan, key)(valueOf(plan, row, key), held[key] ?? ''));
+/** Two forms of a field that read the same: a length to the second, rich text however it is encoded, none as 0. */
+const same = (plan: Pick<ServicePlan, 'columns'>, key: string, a: string, b: string) => fieldValuesEqual(resolveFieldKind(key, plan.columns) ?? 'richText', a, b);
+
+/** Whether a row still reads, in every field, as one of those the copy was to add. */
+function asArrived(plan: Pick<ServicePlan, 'columns'>, row: PlanActivity, arriving: CopyState['arriving']): boolean {
+  return arriving.some((fields) => keysOf(plan).every((key) => same(plan, key, valueOf(plan, row, key), fields.find((field) => field.key === key)?.raw ?? '')));
 }
+
+const readStamp = (client: CopyUndoClient) =>
+  client
+    .read()
+    .then((plan) => plan?.loadedAt ?? null)
+    .catch(() => null);
 
 const titleOf = (row: PlanActivity | undefined) => row?.titleText || 'Untitled activity';
 const cellWords = (plan: Pick<ServicePlan, 'columns'>, row: PlanActivity | undefined, key: string) => `${titleOf(row)} (${fieldName(plan.columns, key)})`;
@@ -95,20 +112,14 @@ const later = (left: string[], error?: string): CopyWalk => ({ result: 'later', 
 const FINAL = new Set(['rejected', 'invalid', 'not-found']);
 
 /** Starts keeping what a copy wrote. */
-export function createCopyState(receipt: Pick<CopyFromApplyResult, 'addedItemIds' | 'updatedRows'>, client: CopyUndoClient): CopyState {
+export function createCopyState(receipt: CopyReceipt, client: CopyUndoClient): CopyState {
   return {
     added: [...receipt.addedItemIds],
     fields: receipt.updatedRows.flatMap(({ itemId, fields }) => fields.map((field) => ({ itemId, ...field }))),
     reverted: [],
     removed: [],
-    held: client
-      .read()
-      .then((plan) =>
-        plan
-          ? { readAt: plan.loadedAt, rows: new Map(plan.activities.filter((row) => receipt.addedItemIds.includes(row.id)).map((row) => [row.id, valuesOf(plan, row)])) }
-          : null,
-      )
-      .catch(() => null),
+    arriving: receipt.planned.filter((row) => row.targetId === undefined).map((row) => row.addFields),
+    seen: readStamp(client),
   };
 }
 
@@ -143,7 +154,6 @@ async function writeCells(
 }
 
 export async function undoAtOnce(state: CopyState, client: CopyUndoClient): Promise<CopyWalk> {
-  const held = await state.held;
   const plan = await client.read();
   const left: string[] = [];
   if (!plan) return later(left, 'Could not read this service.');
@@ -151,7 +161,7 @@ export async function undoAtOnce(state: CopyState, client: CopyUndoClient): Prom
   // The lowest first, so that Redo, going back, finds the row each one stood under.
   for (const id of [...state.added].reverse()) {
     const row = plan.activities.find((one) => one.id === id);
-    if (row && !unchanged(plan, row, held?.rows.get(id))) {
+    if (row && !asArrived(plan, row, state.arriving)) {
       left.push(titleOf(row));
       continue;
     }
@@ -171,7 +181,6 @@ export async function undoAtOnce(state: CopyState, client: CopyUndoClient): Prom
 }
 
 export async function redoAtOnce(state: CopyState, client: CopyUndoClient, restored: (from: number, to: number) => void): Promise<CopyWalk> {
-  const held = await state.held;
   const left: string[] = [];
   const ids = new Map<number, number>();
   for (const entry of [...state.removed].reverse()) {
@@ -186,8 +195,7 @@ export async function redoAtOnce(state: CopyState, client: CopyUndoClient, resto
   }
   const plan = await client.read();
   if (!plan) return later(left, 'Could not read this service.');
-  // Only the rows just put back are measured anew: one left alone by Undo keeps its measure.
-  if (held) for (const row of plan.activities) if ([...ids.values()].includes(row.id)) held.rows.set(row.id, valuesOf(plan, row));
+  state.seen = Promise.resolve(plan.loadedAt);
   const cells = await writeCells(plan, client, state.reverted, 'redo', left, (cell) => {
     state.reverted = without(state.reverted, cell);
     state.fields.push(cell);
@@ -200,11 +208,20 @@ const cellOp = (id: number, key: string, value: string, base: string): DraftOp =
   key === SECTION_FIELD_KEY ? { kind: 'section', fields: [{ id, field: key, value, base }] } : { kind: 'set', id, field: key, value, restoring: true };
 
 /** Undo or Redo as changes of the Table's draft: one step of it, and nothing sent. */
-export async function walkInDraft(state: CopyState, way: 'undo' | 'redo', table: CopyTable, plan: ServicePlan, restored: (from: number, to: number) => void): Promise<CopyWalk> {
-  const held = await state.held;
+export async function walkInDraft(
+  state: CopyState,
+  way: 'undo' | 'redo',
+  table: CopyTable,
+  plan: ServicePlan,
+  client: CopyUndoClient,
+  restored: (from: number, to: number) => void,
+): Promise<CopyWalk> {
   const left: string[] = [];
+  let seen = await state.seen;
+  if (seen === null) seen = await (state.seen = readStamp(client));
+  if (seen === null) return later(left, 'Could not read this service.');
   // The plan on screen is from before the copy: its rows are not there to compare yet.
-  if (held && plan.loadedAt < held.readAt) return later(left, 'The copied rows are still loading.');
+  if (plan.loadedAt < seen) return later(left, 'The copied rows are still loading.');
   const step = `copy:${newOpId()}`;
   const live = () => table.rows().filter((row) => !table.deleted(row.id));
   const rowNow = (id: number) => live().find((row) => row.id === table.resolve(id));
@@ -228,7 +245,7 @@ export async function walkInDraft(state: CopyState, way: 'undo' | 'redo', table:
   if (way === 'undo') {
     for (const id of [...state.added].reverse()) {
       const row = rowNow(id);
-      if (row && !unchanged(plan, row, held?.rows.get(id))) {
+      if (row && !asArrived(plan, row, state.arriving)) {
         left.push(titleOf(row));
         continue;
       }
@@ -272,7 +289,6 @@ export async function walkInDraft(state: CopyState, way: 'undo' | 'redo', table:
       const values = Object.fromEntries(Object.entries(entry.values).filter(([, value]) => value !== ''));
       id = table.apply({ kind: 'add', after: anchor, values }, step);
       if (id === null) return later(left);
-      held?.rows.set(id, entry.values);
     }
     ids.set(entry.id, id);
     restored(entry.id, id);
