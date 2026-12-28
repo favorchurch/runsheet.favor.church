@@ -8,7 +8,7 @@ import { masterTemplateName } from '@/lib/runsheetTemplate';
 import { Menu } from '@/v3/ui';
 import { ACT } from '@/v3/workspace/fixtures/data';
 import { CopyFromSheet } from '../../CopyFromSheet';
-import { copyFromServer, COPY_SOURCES, fromPlan, herePlan, OUTDATED, type CopyFromServer } from '../../fixtures/copyFromServer';
+import { copyFromServer, COPY_SOURCES, fromPlan, herePlan, OUTDATED, ROWS_CHANGED, type CopyFromServer } from '../../fixtures/copyFromServer';
 import { COPY_FROM, inSheet, press, pressButton, settle, sheet, tick } from '../../fixtures/copyFromHarness';
 import { FIXTURE_NOW, fixtureServiceApi } from '../../fixtures/data';
 import { ServiceActionsHost, type ServiceActionsHostProps } from '../../ServiceActions';
@@ -232,6 +232,31 @@ describe('before the last press', () => {
     await pressButton('Copy rows');
     await settle();
     expect(onClose).toHaveBeenCalledWith('1 updated.');
+  });
+
+  it.each([
+    ['the last press', 'Copy rows', OUTDATED],
+    ['the preview', 'Preview copy', ROWS_CHANGED],
+  ])('reads the rows again when a ticked one has gone by %s, and previews the rest', async (_when, button, said) => {
+    let gone = false;
+    const from = (channelId: number) => {
+      const plan = fromPlan(channelId);
+      return gone ? { ...plan, activities: plan.activities.filter((row) => row.id !== ACT.sermon) } : plan;
+    };
+    const { server } = open(copyFromServer({ from }));
+    await pickSource();
+    for (const row of ['Fast Songs', 'Sermon']) await tick(new RegExp(`#\\d+ ${row}`));
+    if (button === 'Copy rows') await pressButton('Preview copy');
+    gone = true;
+    await pressButton(button);
+    await settle();
+    expect(inSheet().getByRole('alert')).toHaveTextContent(said);
+    expect(inSheet().getByText('Rows (1 selected)')).toBeInTheDocument();
+    expect(inSheet().queryByRole('checkbox', { name: /Sermon/ })).not.toBeInTheDocument();
+    await pressButton('Preview copy');
+    await pressButton('Copy rows');
+    await settle();
+    expect(server.writes).toEqual(['update Fast Songs']);
   });
 
   it('asks for a new preview when the other runsheet changed since', async () => {

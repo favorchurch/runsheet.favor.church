@@ -128,6 +128,14 @@ export function CopyFromSheet({
   }, sourceId);
   // For one render after another service is chosen the answer is still the last one's.
   const rows: CopySourceRow[] | null = loaded.state.status === 'ready' && loaded.state.data?.sourceId === sourceId ? loaded.state.data.rows : null;
+  // Rows read again may have lost a ticked one.
+  useEffect(() => {
+    if (!rows) return;
+    setPicked((was) => {
+      const still = rows.filter((row) => was.has(row.id));
+      return still.length === was.size ? was : new Set(still.map((row) => row.id));
+    });
+  }, [rows]);
 
   const shownFields = preview?.preview.rows.flatMap((row) => [...row.addFields, ...row.updates.flatMap((cell) => [cell.base, cell.field])]) ?? [];
   const song = useSongTitles(api, [
@@ -165,6 +173,14 @@ export function CopyFromSheet({
     setStep('rows');
   };
 
+  /** Back to the rows after a refusal, read again: what changed may be among them. */
+  const rowsAgain = (why: string) => {
+    setProblem(why);
+    setPreview(null);
+    setStep('rows');
+    loaded.retry();
+  };
+
   const readPreview = async () => {
     if (working.current || !rows || sourceId === null) return;
     const itemIds = rows.filter((row) => picked.has(row.id)).map((row) => row.id);
@@ -177,8 +193,7 @@ export function CopyFromSheet({
     working.current = false;
     setBusy(null);
     if (!answer.success) {
-      setProblem(answer.error);
-      setStep('rows');
+      rowsAgain(answer.error);
       return;
     }
     setReplace(new Set());
@@ -203,9 +218,7 @@ export function CopyFromSheet({
     const wrote = answer ? answer.addedItemIds.length + answer.updatedRows.length : 0;
     if (!answer || (answer.error && wrote === 0 && answer.failures.length === 0)) {
       // Refused before anything was written (as when either runsheet changed), or unconfirmed: preview again.
-      setProblem(answer?.error ?? UNCONFIRMED);
-      setPreview(null);
-      setStep('rows');
+      rowsAgain(answer?.error ?? UNCONFIRMED);
     } else if (answer.error || answer.failures.length > 0) {
       setResult(answer);
       setStep('result');

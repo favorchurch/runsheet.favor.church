@@ -22,6 +22,7 @@ import { fixtureServiceApi, laterPlan, sourcePlan } from './data';
 export const FROM_ID = 2280;
 export const SONG_TITLES: Readonly<Record<number, string>> = { 4: 'Steadfast', 7: 'Morning Mercies', 12: 'Anchor of My Soul' };
 export const OUTDATED = 'This plan changed since preview. Review it again before copying.';
+export const ROWS_CHANGED = 'The selected rows or services changed. Reload and try again.';
 const UNANSWERED = 'Rock did not answer.';
 /** A person cell stores a person's key, not the name: the one key of the made-up Rock. */
 export const PERSON_KEY = '0f8fad5b-d9cb-469f-a165-70867728950e';
@@ -189,7 +190,10 @@ export function copyFromServer({ here = herePlan(), sources = COPY_SOURCES, from
         songItemId: row.songItemId,
       })),
     }),
-    previewCopyFrom: async (input) => ({ success: true, preview: planned(input) }),
+    previewCopyFrom: async (input) => {
+      const preview = planned(input);
+      return preview.rows.length === input.itemIds.length ? { success: true, preview } : { success: false, error: ROWS_CHANGED };
+    },
     applyCopyFrom: async (input) => {
       const result: CopyFromApplyResult = { added: 0, updated: 0, failures: [], addedItemIds: [], updatedRows: [] };
       const preview = planned(input);
