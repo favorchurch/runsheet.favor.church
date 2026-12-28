@@ -197,7 +197,7 @@ describe('rows are read again between removals (R6)', () => {
   }
 
   it('keeps a row someone edited while another was being removed', async () => {
-    const server = afterTheFirstRemoval(({ plan, elsewhere }) => elsewhere(plan().activities.find((row) => row.titleText === 'Baptism Video')!.id, { DESCRIPTION: '<p>Changed by Paolo</p>' }));
+    afterTheFirstRemoval(({ plan, elsewhere }) => elsewhere(plan().activities.find((row) => row.titleText === 'Baptism Video')!.id, { DESCRIPTION: '<p>Changed by Paolo</p>' }));
     await copyRows(ADDED);
     await toastUndo('2 added at the end.');
     await waitFor(() => expect(screen.getByText('Left as it is, changed since: Baptism Video.')).toBeInTheDocument());
