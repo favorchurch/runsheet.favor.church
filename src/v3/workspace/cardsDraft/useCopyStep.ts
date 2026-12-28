@@ -88,7 +88,12 @@ export function useCopyStep(options: CopyStepOptions) {
       return walk.result;
     };
     history.seal();
-    const own: HistoryStep = history.record({ about: { id: COPY_STEP.id }, undo: () => run('undo', own), redo: () => run('redo', own) });
+    // A step lent to the Table's draft is given back when the draft is emptied (issue 542): what it kept goes with it.
+    const memo = () => {
+      const kept = { added: [...state.added], fields: [...state.fields], reverted: [...state.reverted], removed: [...state.removed] };
+      return () => void Object.assign(state, kept);
+    };
+    const own: HistoryStep = history.record({ about: { id: COPY_STEP.id }, undo: () => run('undo', own), redo: () => run('redo', own), memo });
     step.current = { receipt, step: own };
   }, [receipt]);
 
