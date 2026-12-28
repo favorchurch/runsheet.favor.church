@@ -131,6 +131,7 @@ async function findGlobalChannelByGuid(guid: string): Promise<ExistingGlobalChan
       $top: 1,
     },
     true,
+    { mustBeList: true },
   )) as ExistingGlobalChannelRow[] | null;
   return rows?.[0] ?? null;
 }
@@ -145,6 +146,7 @@ async function findGlobalChannelByTitle(title: string): Promise<ExistingGlobalCh
       $top: 1,
     },
     true,
+    { mustBeList: true },
   )) as ExistingGlobalChannelRow[] | null;
   return rows?.[0] ?? null;
 }

@@ -56,7 +56,7 @@ describe('rockEnsureRunsheetTemplate', () => {
 
     expect(res.success).toBe(false);
     expect(mockPost).not.toHaveBeenCalled();
-    expect(mockGet).not.toHaveBeenCalledWith('/ContentChannels', expect.anything());
+    expect(mockGet.mock.calls.filter(([url]) => url === '/ContentChannels')).toEqual([]);
   });
 
   it('lets an all-campus user reach any campus template', async () => {

@@ -116,6 +116,7 @@ describe('rockCreateServiceRunsheet skipIfExists option', () => {
       '/ContentChannels',
       expect.objectContaining({ $filter: `ContentChannelTypeId eq 13 and Name eq '${TITLE}'` }),
       true,
+      { mustBeList: true },
     );
   });
 
@@ -170,6 +171,7 @@ describe('rockCreateServiceRunsheet skipIfExists option', () => {
         $filter: "ContentChannelTypeId eq 13 and Name eq 'MNL Crowne // Father''s Day // 10AM'",
       }),
       true,
+      { mustBeList: true },
     );
   });
 
