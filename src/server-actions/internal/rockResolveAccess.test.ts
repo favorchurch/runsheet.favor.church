@@ -69,6 +69,35 @@ describe('rockResolveAccess', () => {
     global.fetch = mockFetch;
   });
 
+  it.each(['', 'not json', 'null', '{}', '"text"'].flatMap((body) =>
+    ['/People', '/GroupMembers', '/PersonAlias'].map((path) => [body, path]),
+  ))(
+    'treats invalid Rock list %j from %s as a failed read',
+    async (body, path) => {
+        mockWriteRockObjectCache.mockClear();
+        mockFetch.mockImplementation(async (input) => {
+          const url = new URL(String(input));
+          const current = url.pathname.replace(/^\/api/, '');
+          if (current === path) return new Response(body);
+          return rockResponse(responseFor(current, url));
+        });
+        if (path === '/PersonAlias') {
+          const result = await rockResolveAccess([101]);
+          expect(result.rosterLookupFailed).toBe(true);
+        } else {
+          await expect(rockResolveAccess([101])).rejects.toThrow(`Rock API returned an invalid list for ${path}`);
+        }
+        expect(mockWriteRockObjectCache.mock.calls.some(([written]) => written === path)).toBe(false);
+    },
+  );
+
+  it('reads Rock again when a cached list is invalid', async () => {
+    mockReadRockObjectCache.mockResolvedValue({ hit: true, value: { invalid: true } });
+    const result = await rockResolveAccess([101]);
+    expect(result.contact.id).toBe(101);
+    expect(mockFetch).toHaveBeenCalled();
+  });
+
   it('reads everything about the person from Rock itself when asked to, and only shared lists from the cache', async () => {
     mockReadRockObjectCache.mockResolvedValue({ hit: false });
     await rockResolveAccess([101], undefined, { noCache: true });

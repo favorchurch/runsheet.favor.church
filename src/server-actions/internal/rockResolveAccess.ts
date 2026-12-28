@@ -76,7 +76,7 @@ async function rawRockGet(
   const noCache = options.noCache === true || callerWantsFreshReads();
   if (!noCache) {
     const cached = await readRockObjectCache(path, 'GET', params);
-    if (cached.hit) {
+    if (cached.hit && Array.isArray(cached.value)) {
       return cached.value;
     }
   }
@@ -120,13 +120,13 @@ async function rawRockGet(
     throw new Error(`Rock API error ${response.status}: ${text}`);
   }
 
-  if (!text || text.trim() === '') return null;
   let value: unknown;
   try {
     value = JSON.parse(text);
   } catch {
-    value = text;
+    throw new Error(`Rock API returned an invalid list for ${path}`);
   }
+  if (!Array.isArray(value)) throw new Error(`Rock API returned an invalid list for ${path}`);
   if (!noCache) await writeRockObjectCache(path, 'GET', params, value);
   return value;
 }

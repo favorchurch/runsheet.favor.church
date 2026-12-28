@@ -24,6 +24,7 @@ const ADDRESSES: [address: string, route: string][] = [
   ['/connect-ai/allow', '@/app/connect-ai/allow/route'],
 ];
 
+const originalEnv = { ...process.env };
 const realFetch = globalThis.fetch;
 const rock = jest.fn(async (): Promise<Response> => {
   throw new Error('fetch was called');
@@ -33,22 +34,25 @@ beforeEach(() => {
   globalThis.fetch = rock as unknown as typeof fetch;
 });
 afterEach(() => {
-  delete process.env.APP_MCP;
-  delete process.env.APP_MCP_STEPS;
+  process.env = { ...originalEnv };
   globalThis.fetch = realFetch;
   jest.restoreAllMocks();
 });
 
 describe('while APP_MCP is shut', () => {
-  it.each([undefined, 'off', 'onn'])(
-    'every method of every new address is an empty 404 with APP_MCP %j, and nothing is looked at',
-    async (setting) => {
+  it.each([undefined, 'off', 'onn'].flatMap((setting) => ADDRESSES.map(([at, file]) => ({ setting, at, file }))))(
+    'every method of $at is an empty 404 with APP_MCP $setting, and nothing is looked at',
+    async ({ setting, at, file }) => {
       if (setting !== undefined) process.env.APP_MCP = setting;
       process.env.APP_MCP_STEPS = '1';
+      process.env.VERCEL_ENV = 'preview';
+      process.env.ROCK_ENVIRONMENT = 'preview';
+      process.env.AUTH0_BASE_URL = 'https://runsheet.example.test';
+      process.env.CRON_SECRET = 'made-up-secret';
       const redis = jest.spyOn(redisClient, 'redisCommand').mockRejectedValue(new Error('Redis was called'));
       const readHeader = jest.fn(() => 'a=b');
 
-      for (const [at, file] of ADDRESSES) {
+      {
         const route = jest.requireActual<Record<string, (request: Request) => Promise<Response>>>(file);
         for (const method of METHODS) {
           const request = new Request(`https://runsheet.example.test${at}`, { method });
