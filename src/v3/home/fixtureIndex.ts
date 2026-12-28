@@ -1,5 +1,6 @@
 import dynamic from 'next/dynamic';
 import type { ComponentType } from 'react';
+import { withLook } from '@/v3/fixtures/look/withLook';
 
 // Loaded on demand: these fixtures import their stylesheets, which Jest cannot parse, and the
 // registry is imported by tests that never render them.
@@ -7,6 +8,7 @@ const home = () => import('./fixtures');
 const roster = () => import('@/v3/roster/fixtures');
 const gestures = () => import('./gestureFixtures');
 const homeDay = () => import('./homeDayFixtures');
+const globalHome = () => import('./globalHomeFixtures');
 
 /** Home and Roster renders (SPEC section 9) for /dev/v3/[render]. */
 export const homeRosterFixtures: Record<string, ComponentType> = {
@@ -29,6 +31,12 @@ export const homeRosterFixtures: Record<string, ComponentType> = {
   'home-day-mixed': dynamic(() => homeDay().then((m) => m.HomeDayMixed)),
   'home-day-none': dynamic(() => homeDay().then((m) => m.HomeDayNone)),
   'home-day-error': dynamic(() => homeDay().then((m) => m.HomeDayError)),
+  // Issue 543 C: a Global card on Home.
+  'F543-c-home': dynamic(() => globalHome().then((m) => m.GlobalHome)),
+  'F543-c-home-classic': withLook('classic', dynamic(() => globalHome().then((m) => m.GlobalHome))),
+  'F543-c-home-brisbane': dynamic(() => globalHome().then((m) => m.GlobalHomeBrisbane)),
+  'F543-c-home-live': dynamic(() => globalHome().then((m) => m.GlobalHomeLive)),
+  'F543-c-home-offline': dynamic(() => globalHome().then((m) => m.GlobalHomeOffline)),
   M05: dynamic(() => roster().then((m) => m.RosterDefault)),
   D03: dynamic(() => roster().then((m) => m.RosterDefault)),
   T05: dynamic(() => roster().then((m) => m.RosterDefault)),
