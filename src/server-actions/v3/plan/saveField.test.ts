@@ -95,6 +95,61 @@ describe('saveField authorization', () => {
   });
 });
 
+describe('saving a field as a caller who may not write', () => {
+  const REFUSAL = { status: 'failed', reason: 'unauthorized', error: 'Rock writes are not available on this path.' };
+  const input = { channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p>New</p>' };
+  const asRefused = async <T>(work: () => Promise<T>) => {
+    const { runAsCaller } = await import('@/auth0-hooks/server/callerSession');
+    return runAsCaller({ ...editorSession('MNL'), personId: 1, personIds: [1] } as never, work);
+  };
+  beforeEach(() => {
+    jest.mocked(isRedisEnabled).mockReturnValue(true);
+  });
+
+  it('asks for no lock and writes nothing', async () => {
+    await expect(asRefused(() => saveField(input))).resolves.toEqual(REFUSAL);
+
+    expect(redisCommand).not.toHaveBeenCalled();
+    expect(fakeRock.dataWrites()).toEqual([]);
+  });
+
+  it('is not answered as saved when Rock already holds the same value', async () => {
+    await expect(asRefused(() => saveField({ ...input, baseValue: '<p>Old</p>', value: '<p>Mics on</p>' }))).resolves.toEqual(REFUSAL);
+  });
+
+  it('answers each replayed offline edit with the refusal', async () => {
+    const result = await asRefused(() =>
+      applyOfflineBatch({
+        channelId: MNL_CHANNEL,
+        ops: [{ opId: 'op-1', kind: 'saveField', itemId: 1, field: 'AUDIO', baseValue: input.baseValue, value: input.value }],
+      }),
+    );
+
+    expect(result).toEqual({ success: false, error: REFUSAL.error, results: [{ opId: 'op-1', result: REFUSAL }] });
+    expect(redisCommand).not.toHaveBeenCalled();
+    expect(fakeRock.dataWrites()).toEqual([]);
+  });
+
+  it('refuses both ways a copy writes, without marking a request as sent', async () => {
+    const { appendCopiedActivity, gateEdit, runSaveField } = await import('./operations');
+    const gate = await gateEdit(MNL_CHANNEL);
+    if (!gate.ok) throw new Error('gate refused');
+    const trace: SaveTrace = {};
+    const checkLease = jest.fn(async () => {});
+
+    await expect(asRefused(() => runSaveField(gate.ctx, input, undefined, trace))).resolves.toEqual(REFUSAL);
+    await expect(
+      asRefused(() =>
+        appendCopiedActivity(gate.ctx, [{ key: 'ACTIVITYTITLE', kind: 'title', raw: '<p>Welcome</p>' }], { title: 'welcome' } as never, checkLease),
+      ),
+    ).resolves.toEqual(REFUSAL);
+
+    expect(trace).toEqual({});
+    expect(redisCommand).not.toHaveBeenCalled();
+    expect(fakeRock.dataWrites()).toEqual([]);
+  });
+});
+
 describe('saveField concurrency', () => {
   it('does not report a partial title write as saved when the rich title PATCH fails', async () => {
     const originalPatch = fakeRock.patch;

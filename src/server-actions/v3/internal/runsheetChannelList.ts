@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { callerWantsFreshReads } from '@/auth0-hooks/server/callerSession';
 import { rockGet } from '@/server-actions/internal/rockFetch';
 import { readRockObjectCache, writeRockObjectCache } from '@/server-actions/internal/rockObjectCache';
 
@@ -23,6 +24,8 @@ const CHANNEL_LIST_CACHE_PARAMS = { ContentChannelTypeId: 13, $select: 'Id,Name,
  * cache is always one consistent read.
  */
 export async function fetchAllRunsheetChannels(): Promise<ChannelRow[]> {
+  // A fresh read goes straight to Rock and leaves the list's cache entry as it is.
+  if (callerWantsFreshReads()) return readAllRunsheetChannels();
   const cached = await readRockObjectCache(CHANNEL_LIST_CACHE_PATH, 'GET', CHANNEL_LIST_CACHE_PARAMS);
   if (cached.hit && Array.isArray(cached.value)) return cached.value as ChannelRow[];
   const channels = await readAllRunsheetChannels();

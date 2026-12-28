@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { CallerRefused } from '@/auth0-hooks/server/callerSession';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import {
   buildBinaryFileNotePath,
@@ -21,6 +22,7 @@ import {
   getPreacherNotesAttributeValue,
   mutatePreacherNotesAttribute,
 } from '@/server-actions/internal/rockPreacherNotesAttribute';
+import { WriteLockBusyError } from '@/server-actions/internal/writeLock';
 import { assertRunsheetEditAccess } from '@/server-actions/runsheetAuthorization';
 import type { PreacherNote } from '@/types/PreacherNotes';
 
@@ -168,6 +170,9 @@ export async function POST(request: Request) {
           { status: 400 },
         );
       }
+      if (saveError instanceof WriteLockBusyError) {
+        return NextResponse.json({ error: saveError.message }, { status: 500 });
+      }
       console.error('Failed to save preacher notes attribute after upload:', saveError);
       return NextResponse.json(
         { error: 'The file reached Rock but was not linked to the runsheet.' },
@@ -175,6 +180,7 @@ export async function POST(request: Request) {
       );
     }
   } catch (error) {
+    if (error instanceof CallerRefused) return NextResponse.json({ error: error.message }, { status: 403 });
     console.error('Preacher notes upload error:', error);
     return NextResponse.json({ error: 'An unexpected error occurred during upload.' }, { status: 500 });
   }

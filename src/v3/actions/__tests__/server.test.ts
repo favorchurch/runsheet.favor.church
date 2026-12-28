@@ -1,3 +1,4 @@
+import { runAsCaller, type CallerSession } from '@/auth0-hooks/server/callerSession';
 jest.mock('@/server-actions/v3/plan/getServicePlan', () => ({ getServicePlan: jest.fn() }));
 jest.mock('@/server-actions/v3/internal/channelAccess', () => ({ requireV3ChannelViewAccess: jest.fn() }));
 jest.mock('@/server-actions/rockGetRunsheetDetails', () => ({ rockGetRunsheetDetails: jest.fn() }));
@@ -81,6 +82,15 @@ describe('duplicateService', () => {
     expect(startTime).toBe('10:00:00 AM') // runsheets start an hour before the service;
     expect(items[0].attributeValues).toEqual({ DESCRIPTION: 'x', SIBLINGKEY: '' });
     expect(JSON.stringify(items)).not.toContain('SECRET');
+  });
+
+  it('refuses a read caller before checking an existing name', async () => {
+    const caller = { personId: 1, personIds: [1] } as CallerSession;
+    const result = await runAsCaller(caller, () => duplicateService({ channelId: 2291, name: source.data.name }));
+    expect(result).toEqual({ success: false, error: 'Rock writes are not available on this path.' });
+    expect(requireV3ChannelViewAccess).toHaveBeenCalled();
+    expect(rockGetAvailableRunsheetChannels).not.toHaveBeenCalled();
+    expect(rockDuplicateServiceRunsheet).not.toHaveBeenCalled();
   });
 
   it('refuses an existing name without writing', async () => {

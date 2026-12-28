@@ -81,8 +81,11 @@ async function readsThatFollowed() {
   return { page, grid, people };
 }
 
-/** What each write costs. The same before and after: what went is everything that followed it. */
-const WRITE_CALLS = { add: 16, remove: 11, move: 20 } as const;
+/**
+ * What each write costs in Rock calls. The same before and after: what went is everything that followed it.
+ * Remove and move read their assignment and its occurrence a second time under the roster lock.
+ */
+const WRITE_CALLS = { add: 16, remove: 13, move: 22 } as const;
 
 /** Bobby's seeded assignment, for the changes that act on one. */
 let held = 0;

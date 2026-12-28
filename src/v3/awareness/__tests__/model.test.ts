@@ -81,6 +81,9 @@ describe('labels', () => {
     expect(initials('Ptr. Noel Aquino')).toBe('PA');
     expect(initials('hannah')).toBe('HA');
     expect(initials('  ')).toBe('?');
+    expect(initials('Test Person (with Helper)')).toBe('TP');
+    expect(initials('Test (with Helper)')).toBe('TE');
+    expect(initials('Test Person (with Helper) Sample')).toBe('TS');
   });
 });
 

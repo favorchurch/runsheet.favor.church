@@ -1,3 +1,4 @@
+import { runAsCaller, type CallerSession } from '@/auth0-hooks/server/callerSession';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet, rockPost } from '@/server-actions/internal/rockFetch';
@@ -103,6 +104,15 @@ const createdTitles = () => create.mock.calls.map((c) => c[0]);
 const statuses = (result: Awaited<ReturnType<typeof createBatch>>) => (result.ok ? result.rows.map((r) => r.status) : result);
 
 describe('createBatch: All sessions on this date', () => {
+  it('refuses a read caller before planning or creating', async () => {
+    asEditor();
+    const result = await runAsCaller(({ personId: 1, personIds: [1] } as CallerSession), () => createBatch(sundayBatch({})));
+    expect(result).toEqual({ ok: false, code: 'forbidden', message: 'Rock writes are not available on this path.' });
+    expect(get).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
+  });
+
   it('creates each session of the service once, in list order, through the duplicate-checking create', async () => {
     asEditor();
     const result = await createBatch(sundayBatch({}));

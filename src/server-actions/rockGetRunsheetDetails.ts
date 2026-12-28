@@ -1,5 +1,6 @@
 'use server';
 
+import { callerWantsFreshReads } from '@/auth0-hooks/server/callerSession';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet } from '@/server-actions/internal/rockFetch';
 import type { DynamicAttributeColumn, RunsheetItemRow, RunsheetColumnMetadata } from '@/types/Runsheet';
@@ -87,12 +88,14 @@ function looksLikePersonKey(value: string): boolean {
 async function resolvePersonNamesBatch(rawValues: string[]): Promise<Map<string, string>> {
   const result = new Map<string, string>();
   const toResolve = new Set<string>();
+  // A fresh read neither reads nor fills the memo, so it resolves names as Rock holds them now.
+  const memo = callerWantsFreshReads() ? undefined : personNameCache;
 
   for (const rawValue of rawValues) {
     const trimmed = rawValue?.trim() ?? '';
     if (!trimmed || trimmed === 'undefined') continue;
 
-    const cached = personNameCache.get(trimmed);
+    const cached = memo?.get(trimmed);
     if (cached) {
       result.set(trimmed, cached);
       continue;
@@ -146,7 +149,7 @@ async function resolvePersonNamesBatch(rawValues: string[]): Promise<Map<string,
   for (const key of keys) {
     const match = byValue.get(key);
     if (match?.PersistedTextValue) {
-      personNameCache.set(key, match.PersistedTextValue);
+      memo?.set(key, match.PersistedTextValue);
       result.set(key, match.PersistedTextValue);
       continue;
     }
@@ -180,7 +183,7 @@ async function resolvePersonNamesBatch(rawValues: string[]): Promise<Map<string,
             if (!person?.FirstName) continue;
             const fullName = `${person.FirstName} ${person.LastName || ''}`.trim();
             for (const key of idToKeys.get(String(person.Id)) || []) {
-              personNameCache.set(key, fullName);
+              memo?.set(key, fullName);
               result.set(key, fullName);
             }
           }

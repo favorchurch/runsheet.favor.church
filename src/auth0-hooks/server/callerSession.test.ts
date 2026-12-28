@@ -4,6 +4,7 @@ import {
   assertCallerMaySend,
   assertCallerMayWrite,
   callerSession,
+  callerWantsFreshReads,
   runAsCaller,
   type CallerSession,
 } from './callerSession';
@@ -115,5 +116,40 @@ describe('assertCallerMayConfirm', () => {
     await expect(inLane({ writes: true }, () => assertCallerMayConfirm(2))).rejects.toThrow(NOT_SENT);
     await expect(inLane(approving(2), () => assertCallerMayConfirm(2))).resolves.toBeUndefined();
     expect(() => assertCallerMayConfirm(2)).not.toThrow();
+  });
+});
+
+describe('callerWantsFreshReads', () => {
+  it('is off for the website and by default for callers, and ignores the session object', async () => {
+    expect(callerWantsFreshReads()).toBe(false);
+    await expect(runAsCaller(caller({ fresh: true }), async () => callerWantsFreshReads())).resolves.toBe(false);
+    await expect(inLane({ fresh: true }, () => callerWantsFreshReads())).resolves.toBe(true);
+    await expect(inLane({ fresh: false }, () => callerWantsFreshReads())).resolves.toBe(false);
+  });
+
+  it('stays on inside a nested run that does not ask for fresh reads', async () => {
+    await expect(inLane({ fresh: true }, () => inLane({}, () => callerWantsFreshReads()))).resolves.toBe(true);
+    await expect(inLane({ fresh: true }, () => inLane({ fresh: false }, () => callerWantsFreshReads()))).resolves.toBe(true);
+  });
+
+  it('can be turned on for a nested run without turning it on for the outer run', async () => {
+    const result = await inLane({}, async () => ({
+      inner: await inLane({ fresh: true }, () => callerWantsFreshReads()),
+      outer: callerWantsFreshReads(),
+    }));
+    expect(result).toEqual({ inner: true, outer: false });
+  });
+
+  it('keeps concurrent callers isolated', async () => {
+    const read = (fresh: boolean) =>
+      runAsCaller(
+        caller({ personId: fresh ? 10 : 20 }),
+        async () => {
+          await new Promise((resolve) => setImmediate(resolve));
+          return callerWantsFreshReads();
+        },
+        { fresh },
+      );
+    expect(await Promise.all([read(true), read(false), read(true), read(false)])).toEqual([true, false, true, false]);
   });
 });

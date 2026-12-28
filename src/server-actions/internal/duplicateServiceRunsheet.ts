@@ -1,10 +1,12 @@
 import 'server-only';
 
+import { CallerRefused } from '@/auth0-hooks/server/callerSession';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { postRunsheetChannel, withEventFill, type EventChannelIdentity, type EventChannelRow } from '@/server-actions/internal/eventChannelCreate';
 import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheetItems';
 import { extractRunsheetCampuses } from '@/lib/runsheetCampus';
 import { assertRunsheetEditAccess } from '@/server-actions/runsheetAuthorization';
+import { callerRefusal } from '@/server-actions/v3/plan/callerRefusal';
 import { rockGetRunsheetDetails } from '@/server-actions/rockGetRunsheetDetails';
 import { rockGetRosterAssignments, type RockRosterAssignmentsResult } from '@/server-actions/rockGetRosterAssignments';
 import type { BulkSaveResult, DynamicAttributeColumn, RunsheetItemRow, RunsheetDetails, RunsheetColumnMetadata } from '@/types/Runsheet';
@@ -41,6 +43,8 @@ export async function duplicateServiceRunsheetInternal(
     if (!access.allowed) {
       return { success: false, error: access.error };
     }
+    const refused = callerRefusal({ method: 'POST', path: '/ContentChannels' });
+    if (refused) return { success: false, error: refused };
 
     if (extractRunsheetCampuses(targetTitle).length !== 1) {
       return { success: false, error: 'Runsheet titles must contain exactly one campus marker.' };
@@ -117,6 +121,7 @@ export async function duplicateServiceRunsheetInternal(
     return channel.recovered && result.success ? { ...result, skipped: true, recovered: true } : result;
   } catch (err: any) {
     if (identity) throw err;
+    if (err instanceof CallerRefused) return { success: false, error: err.message };
     console.error('Error duplicating runsheet:', err);
     return {
       success: false,

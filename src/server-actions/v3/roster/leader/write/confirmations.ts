@@ -20,7 +20,14 @@ import type { AssignmentStatus } from '@/lib/v3/roster/rosterModel';
 import { LeaderRockRefused } from '@/server-actions/v3/roster/leader/read/leaderRockReads';
 import { loadTeamStructure } from '@/server-actions/v3/roster/leader/read/teamStructure';
 import { availabilityFailure, checkAvailability } from '@/server-actions/v3/roster/leader/write/availability';
-import { loadAssignment, readAliasIds, readAttendance, type LoadedAssignment } from '@/server-actions/v3/roster/leader/write/rockCells';
+import {
+  readAliasIds,
+  readAttendance,
+  rereadLockedAssignment,
+  withLockedAssignment,
+  type AssignmentScope,
+  type LoadedAssignment,
+} from '@/server-actions/v3/roster/leader/write/rockCells';
 import { confirmAttendance } from '@/server-actions/v3/roster/leader/write/rockWrites';
 import { sendConfirmation } from '@/server-actions/v3/roster/leader/write/sendConfirmation';
 import { serviceGate } from '@/server-actions/v3/roster/leader/write/serviceGate';
@@ -44,10 +51,15 @@ type Prepared = { ok: true; entry: LoadedAssignment; personId: number } | { ok: 
 async function prepare(
   ctx: WriteContext,
   req: { attendanceId: number; overrideConflicts?: boolean },
+  initial: AssignmentScope,
   acceptedIsNoop: boolean,
 ): Promise<Prepared> {
-  const [entry, structure] = await Promise.all([loadAssignment(ctx.team.groupId, req.attendanceId), loadTeamStructure(ctx.team, ctx.notices)]);
-  if (!entry) return { ok: false, failure: { ok: false, kind: 'not-found', error: WRITE_NOT_FOUND } };
+  const [reread, structure] = await Promise.all([
+    rereadLockedAssignment(ctx.team.groupId, req.attendanceId, initial),
+    loadTeamStructure(ctx.team, ctx.notices),
+  ]);
+  if (!reread.ok) return reread;
+  const entry = reread.entry;
   const gate = serviceGate(structure, ctx.today, entry, true);
   if (!gate.ok) return { ok: false, failure: gate.failure };
   if (acceptedIsNoop && entry.status === 'confirmed') return { ok: true, entry, personId: null, noop: true };
@@ -97,18 +109,20 @@ const isFailure = (value: object): value is LeaderWriteFailure => 'ok' in value;
  * writes nothing. A declined or removed entry is stale.
  */
 export async function runMarkAccepted(ctx: WriteContext, req: MarkAcceptedRequest): Promise<LeaderWriteResult<MarkAcceptedResult>> {
-  const prepared = await prepare(ctx, req, true);
-  if (!prepared.ok) return prepared.failure;
-  if ('noop' in prepared) {
-    return { ok: true, replayed: false, data: { action: 'mark-accepted', attendanceId: prepared.entry.attendanceId, status: 'confirmed', noop: true } };
-  }
-  assertCallerMayConfirm(prepared.personId);
-  const sent = await writeAndReadBack('mark-accepted', prepared.entry.attendanceId, () => confirmAttendance(prepared.entry.attendanceId));
-  if (isFailure(sent)) return sent;
-  if (sent.after?.status === 'confirmed') {
-    return { ok: true, replayed: false, data: { action: 'mark-accepted', attendanceId: prepared.entry.attendanceId, status: 'confirmed', noop: false } };
-  }
-  return sent.writeFailed ? { ok: false, kind: 'write-failed', error: WRITE_FAILED } : { ok: false, kind: 'unconfirmed', error: WRITE_UNCONFIRMED };
+  return withLockedAssignment(ctx.team.groupId, req.attendanceId, async (initial) => {
+    const prepared = await prepare(ctx, req, initial, true);
+    if (!prepared.ok) return prepared.failure;
+    if ('noop' in prepared) {
+      return { ok: true, replayed: false, data: { action: 'mark-accepted', attendanceId: prepared.entry.attendanceId, status: 'confirmed', noop: true } };
+    }
+    assertCallerMayConfirm(prepared.personId);
+    const sent = await writeAndReadBack('mark-accepted', prepared.entry.attendanceId, () => confirmAttendance(prepared.entry.attendanceId));
+    if (isFailure(sent)) return sent;
+    if (sent.after?.status === 'confirmed') {
+      return { ok: true, replayed: false, data: { action: 'mark-accepted', attendanceId: prepared.entry.attendanceId, status: 'confirmed', noop: false } };
+    }
+    return sent.writeFailed ? { ok: false, kind: 'write-failed', error: WRITE_FAILED } : { ok: false, kind: 'unconfirmed', error: WRITE_UNCONFIRMED };
+  });
 }
 
 /**
@@ -118,10 +132,12 @@ export async function runMarkAccepted(ctx: WriteContext, req: MarkAcceptedReques
  * can be asked again. Rock either takes the send or the answer says it did not.
  */
 export async function runResend(ctx: WriteContext, req: ResendRequest): Promise<LeaderWriteResult<ResendResult>> {
-  const prepared = await prepare(ctx, req, false);
-  if (!prepared.ok) return prepared.failure;
-  const { entry, personId } = prepared;
-  // Resend never takes the accepted-already branch, so the entry is waiting on a named person.
-  const saved = { action: 'resend', attendanceId: entry.attendanceId, status: 'needs-response' } as const;
-  return (await sendConfirmation(saved, personId!)) ?? { ok: true, replayed: false, data: { ...saved, confirmation: 'sent' } };
+  return withLockedAssignment(ctx.team.groupId, req.attendanceId, async (initial) => {
+    const prepared = await prepare(ctx, req, initial, false);
+    if (!prepared.ok) return prepared.failure;
+    const { entry, personId } = prepared;
+    // Resend never takes the accepted-already branch, so the entry is waiting on a named person.
+    const saved = { action: 'resend', attendanceId: entry.attendanceId, status: 'needs-response' } as const;
+    return (await sendConfirmation(saved, personId!)) ?? { ok: true, replayed: false, data: { ...saved, confirmation: 'sent' } };
+  });
 }

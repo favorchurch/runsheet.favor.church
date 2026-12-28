@@ -1,11 +1,13 @@
 import 'server-only';
 
+import { CallerRefused } from '@/auth0-hooks/server/callerSession';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet } from '@/server-actions/internal/rockFetch';
 import { postRunsheetChannel, withEventFill, type EventChannelIdentity, type EventChannelRow } from '@/server-actions/internal/eventChannelCreate';
 import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheetItems';
 import { extractRunsheetCampus, extractRunsheetCampuses, isGlobalRunsheetTitle } from '@/lib/runsheetCampus';
 import { assertRunsheetEditAccess } from '@/server-actions/runsheetAuthorization';
+import { callerRefusal } from '@/server-actions/v3/plan/callerRefusal';
 import { rockEnsureRunsheetTemplate } from '@/server-actions/rockEnsureRunsheetTemplate';
 import { buildDefaultTemplateItems } from '@/lib/runsheetTemplate';
 import { SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
@@ -67,6 +69,8 @@ export async function createServiceRunsheetInternal(
     if (!access.allowed) {
       return { success: false, error: access.error };
     }
+    const refused = callerRefusal({ method: 'POST', path: '/ContentChannels' });
+    if (refused) return { success: false, error: refused };
 
     if (extractRunsheetCampuses(title).length !== 1 && !isGlobalRunsheetTitle(title)) {
       return { success: false, error: 'Runsheet titles must contain exactly one campus marker.' };
@@ -148,6 +152,7 @@ export async function createServiceRunsheetInternal(
     return channel.recovered && result.success ? { ...result, skipped: true, recovered: true } : result;
   } catch (err: any) {
     if (identity) throw err;
+    if (err instanceof CallerRefused) return { success: false, error: err.message };
     console.error('Error creating content channel:', err);
     return { success: false, error: 'Failed to create runsheet.' };
   }

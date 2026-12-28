@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { runAsCaller, type CallerSession } from '@/auth0-hooks/server/callerSession';
 import { rockGet } from '@/server-actions/internal/rockFetch';
 import {
   clearRosterScheduleMapCache,
@@ -120,5 +121,36 @@ describe('fetchRosterOccupants', () => {
     const attendanceCall = mockRockGet.mock.calls.find(([path]) => path === '/Attendances');
     expect(attendanceCall).toBeDefined();
     expect((attendanceCall?.[1] as any).$select).toContain('RequestedToAttend');
+  });
+});
+
+describe('fetchRosterScheduleMap with fresh reads', () => {
+  const caller = { personId: 1, personIds: [1] } as CallerSession;
+
+  function seedGroupLocations(scheduleId: number, name: string) {
+    const rows = [{ GroupId: 19100, LocationId: 475, Schedules: [{ Id: scheduleId, Name: name }] }];
+    mockRockGet.mockImplementation((async (_path: string, params?: Record<string, unknown>) =>
+      params?.$filter === 'GroupId eq 19100' ? rows : []) as any);
+  }
+
+  beforeEach(() => {
+    jest.resetAllMocks();
+    clearRosterScheduleMapCache();
+  });
+
+  it('returns the schedules Rock holds on a fresh read, and leaves the shared map as it was', async () => {
+    seedGroupLocations(565, 'MNL Crowne 3PM');
+    await expect(fetchRosterScheduleMap()).resolves.toMatchObject({ services: [{ scheduleId: 565 }] });
+
+    seedGroupLocations(566, 'MNL Crowne 4PM');
+    const callsBeforeFresh = mockRockGet.mock.calls.length;
+    await expect(runAsCaller(caller, () => fetchRosterScheduleMap(), { fresh: true })).resolves.toMatchObject({
+      services: [{ scheduleId: 566 }],
+    });
+    expect(mockRockGet.mock.calls.length).toBe(callsBeforeFresh + 5);
+
+    const callsBeforeCached = mockRockGet.mock.calls.length;
+    await expect(fetchRosterScheduleMap()).resolves.toMatchObject({ services: [{ scheduleId: 565 }] });
+    expect(mockRockGet.mock.calls.length).toBe(callsBeforeCached);
   });
 });
