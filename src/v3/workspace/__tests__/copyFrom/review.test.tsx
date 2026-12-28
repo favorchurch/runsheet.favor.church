@@ -107,3 +107,27 @@ describe('an added row is measured against what the copy was to write (R2)', () 
     expect(added()).toEqual(['Baptism Video']);
   });
 });
+
+describe('a Redo that stopped part way (R3)', () => {
+  it('leaves every row it put back for the next Undo to take', async () => {
+    const server = copyFromServer();
+    renderCopy({ server });
+    const before = contents(server);
+    await copyRows(ADDED);
+    const after = contents(server);
+    await press('Undo');
+    await settle();
+    await waitFor(() => expect(contents(server)).toEqual(before));
+    server.fail('restore', 1);
+    await press('Redo');
+    await settle();
+    expect(added()).toHaveLength(1);
+    await press('Redo');
+    await settle();
+    await waitFor(() => expect(contents(server)).toEqual(after));
+    await press('Undo');
+    await settle();
+    await waitFor(() => expect(contents(server)).toEqual(before));
+    expect(screen.queryByText(/changed since/)).not.toBeInTheDocument();
+  });
+});
