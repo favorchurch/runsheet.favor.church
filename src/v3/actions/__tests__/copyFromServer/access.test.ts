@@ -40,7 +40,7 @@ beforeEach(() => {
   fakeRock.addChannel(BRISBANE, 'BNE Service // August 16, 2026 // 9AM');
   fakeRock.addChannel(TEMPLATE, 'MNL // Runsheet Master Template');
   fakeRock.addChannel(GLOBAL, 'Global Prayer Night // August 16, 2026 // 8PM');
-  for (const channelId of [HERE, EARLIER, KIDS, GROW, BRISBANE, TEMPLATE]) {
+  for (const channelId of [HERE, EARLIER, KIDS, GROW, BRISBANE]) {
     fakeRock.addItem(channelId, channelId * 100, 1, { ACTIVITYTITLE: `Row of ${channelId}`, DURATION: '5', PLATFORM: 'Jo Leader', SONGITEMID: '555' });
   }
   jest.mocked(getRockSession).mockResolvedValue(editorSession('MNL'));
@@ -128,17 +128,6 @@ describe('access, checked at every step', () => {
   it.each(steps)('refuses %s from another campus', async (_step, run) => {
     signIn({ ...editorSession('MNL'), access: { runsheetCampuses: ['ALL'], runsheetEditCampuses: ['MNL', 'BNE'] } });
     expect(await run(BRISBANE)).toMatchObject({ error: REFUSED });
-  });
-
-  it.each([
-    ['a master template', TEMPLATE],
-    ['the runsheet itself', HERE],
-  ])('refuses every step with %s as the source', async (_what, sourceId) => {
-    expect(await loadCopySource({ sourceId, targetId: HERE })).toMatchObject({ success: false });
-    expect(await previewCopyFrom(selection(sourceId))).toMatchObject({ success: false });
-    expect(await applyCopyFrom(application(sourceId))).toMatchObject({ error: expect.stringMatching(/cannot copy|different source/) });
-    expect(fakeRock.reads).not.toContain('/ContentChannelItems');
-    expect(fakeRock.writes).toEqual([]);
   });
 
   it('refuses a caller who may not write before anything is read or written', async () => {

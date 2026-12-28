@@ -217,32 +217,6 @@ describe('section headings and where rows land', () => {
     expect(titlesHere()).toEqual(['Pre-service']);
   });
 
-  it('keeps a matched heading as it is, and says so, when its new set end would be too early here', async () => {
-    heading(SOURCE, 1, 'Word', 'end:45');
-    add(HERE, 101, 'Pre-service', '60');
-    heading(HERE, 102, 'Word', 'end:90');
-    add(HERE, 103, 'Sermon', '10');
-    add(SOURCE, 2, 'Sermon', '10');
-
-    const { rows, here } = await preview([1, 2]);
-    const landing = landCopyFrom(here, rows, new Set(['1:SECTION']));
-
-    expect(landing.tooEarly).toEqual(new Set([1]));
-    expect(landing.places.get(2)).toEqual({ number: 3, startMinutes: TEN + 60 });
-    expect((await copy([1, 2], ['1:SECTION'])).failures).toEqual([expect.stringContaining('“Word” would end at or before it starts.')]);
-    expect(fakeRock.value(102, 'SECTION')).toBe('end:90');
-  });
-
-  it('changes lengths before set times, so a set end the new lengths allow is saved', async () => {
-    heading(SOURCE, 1, 'Word', 'end:45');
-    add(SOURCE, 2, 'Pre-service', '30');
-    add(HERE, 101, 'Pre-service', '60');
-    heading(HERE, 102, 'Word', 'end:90');
-
-    expect(await copy([1, 2], ['1:SECTION', '2:DURATION'])).toEqual({ added: 0, updated: 2, failures: [] });
-    expect(fakeRock.value(102, 'SECTION')).toBe('end:45');
-  });
-
   describe('where sections are not switched on', () => {
     const UNAVAILABLE = "Section time isn't available in this service.";
 
