@@ -9,6 +9,8 @@ import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheet
 import { assertRunsheetEditAccess } from '@/server-actions/runsheetAuthorization';
 import { GROW_SCHEDULE_CATEGORY_ID } from '@/lib/growRunsheets';
 import { BATCH_ERRORS, BATCH_TIME_BUDGET_MS } from '@/lib/v3/batch/batchInput';
+import { serviceWindowFromTimingRows } from '@/server-actions/v3/internal/liveWindowSource';
+import { titleStartMinutes } from '@/v3/workspace/heading';
 import { CREATE_SERVICE_ERRORS } from '@/lib/v3/services/createServiceInput';
 import { editorOf, growEditor, viewerOf } from '@/lib/v3/services/testSessions';
 import { CATEGORY_TREE, SATURDAY_5PM, SUNDAY_9AM } from '@/server-actions/v3/services/testRock';
@@ -195,6 +197,23 @@ describe('createBatch: Upcoming dates', () => {
     expect(result).toMatchObject({ ok: false, code: 'validation', fieldErrors: { createFor: BATCH_ERRORS.newSchedule } });
     expect(create).not.toHaveBeenCalled();
     expect(post).not.toHaveBeenCalled();
+  });
+});
+
+describe('createBatch: prep start on several dates', () => {
+  it('gives every date the same distance to its event: none is handed a stored start, not even the template\'s', async () => {
+    asEditor();
+    details.mockResolvedValue({
+      success: true,
+      data: { name: 'MNL // Template', startTime: '6:00:00 AM', items: [{ id: 1, order: 1, title: 'Huddle', attributeValues: {} }] },
+    } as never);
+    const result = await createBatch(sundayBatch({ mode: 'upcoming', count: 3, templateId: 30 }));
+    expect(statuses(result)).toEqual(['created', 'created', 'created']);
+    // The sixth argument of the save is the stored start.
+    expect(bulkSave.mock.calls.map((call) => call[5])).toEqual([undefined, undefined, undefined]);
+    expect(post).not.toHaveBeenCalled();
+    const distances = createdTitles().map((title) => titleStartMinutes(title)! - serviceWindowFromTimingRows({ Name: title }, []).start);
+    expect(distances).toEqual([60, 60, 60]);
   });
 });
 

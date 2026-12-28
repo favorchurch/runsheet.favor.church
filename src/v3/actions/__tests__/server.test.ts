@@ -84,6 +84,22 @@ describe('duplicateService', () => {
     expect(JSON.stringify(items)).not.toContain('SECRET');
   });
 
+  it.each([
+    ['nothing stored, so 1 hour before', '9AM', '', '11AM', '10:00:00 AM'],
+    ['2 hr 30 min before', '9AM', '6:30:00 AM', '11AM', '8:30:00 AM'],
+    ['together with the event', '9AM', '9:00:00 AM', '6PM', '6:00:00 PM'],
+    ['the evening before, onto a daytime event', '12:30AM', '11:00:00 PM', '9AM', '7:30:00 AM'],
+    ['onto an event just after midnight', '9AM', '7:30:00 AM', '12:30AM', '11:00:00 PM'],
+    ['after the event, as the classic editor allows', '9AM', '9:30:00 AM', '11AM', '11:30:00 AM'],
+  ])('keeps the distance to the event: %s', async (_name, from, stored, to, expected) => {
+    mock(rockGetRunsheetDetails).mockResolvedValue({
+      ...source,
+      data: { ...source.data, name: `MNL Sunday Service // December 13, 2026 // ${from}`, startTime: stored },
+    });
+    await duplicateService({ channelId: 2291, name: `MNL Sunday Service // December 20, 2026 // ${to}` });
+    expect(mock(rockDuplicateServiceRunsheet).mock.calls[0][6]).toBe(expected);
+  });
+
   it('refuses a read caller before checking an existing name', async () => {
     const caller = { personId: 1, personIds: [1] } as CallerSession;
     const result = await runAsCaller(caller, () => duplicateService({ channelId: 2291, name: source.data.name }));
