@@ -91,6 +91,10 @@ describe('duplicateService', () => {
     ['the evening before, onto a daytime event', '12:30AM', '11:00:00 PM', '9AM', '7:30:00 AM'],
     ['onto an event just after midnight', '9AM', '7:30:00 AM', '12:30AM', '11:00:00 PM'],
     ['after the event, as the classic editor allows', '9AM', '9:30:00 AM', '11AM', '11:30:00 AM'],
+    ['13 hours before, as the classic editor allows', '8PM', '7:00:00 AM', '9PM', '8:00:00 AM'],
+    // 9 PM would read as after a 10 AM event, and 1 AM as 22 hours before an 11 PM one.
+    ['1 hour before when 13 hours cannot be told from a morning event', '8PM', '7:00:00 AM', '10AM', '9:00:00 AM'],
+    ['1 hour before when 2 hours after would pass midnight', '9AM', '11:00:00 AM', '11PM', '10:00:00 PM'],
   ])('keeps the distance to the event: %s', async (_name, from, stored, to, expected) => {
     mock(rockGetRunsheetDetails).mockResolvedValue({
       ...source,

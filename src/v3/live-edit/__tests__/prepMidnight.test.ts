@@ -90,11 +90,27 @@ it('a runsheet that runs past midnight stays live until its planned end and only
   expect(at('2027-01-01T00:30:00+08:00')).toEqual(dark('past'));
 });
 
-it('a clock more than 12 hours before the event counts as after it', () => {
-  const name = 'MNL Night // December 31, 2026 // 8PM';
-  const rows = [{ Id: 1, AttributeValues: { DURATION: { Value: '60' } } }];
-  const startOf = (ForeignKey: string) => serviceWindowFromTimingRows({ Name: name, ForeignKey }, rows).start;
+it('a start 13 hours before the event, as the classic editor allows, is live on the event’s own day', () => {
+  const at = (iso: string) => surfaces('MNL Night // December 31, 2026 // 8PM', '7:00:00 AM', [780, 60], iso);
 
-  expect(startOf('8:00:00 AM')).toBe(8 * 60); // exactly 12 hours before is still before
-  expect(startOf('7:59:00 AM')).toBe(24 * 60 + 7 * 60 + 59);
+  // On the service's own date the workspace clock is before the planned end, so only `line` differs from dark.
+  expect(at('2026-12-31T06:59:00+08:00')).toEqual({ ...dark('upcoming'), line: true });
+  expect(at('2026-12-31T07:00:00+08:00')).toEqual(live(0, 1));
+  expect(at('2026-12-31T20:30:00+08:00')).toEqual(live(1, 2));
+  expect(at('2026-12-31T21:00:00+08:00')).toEqual(dark('past'));
+  // Not live the next morning.
+  expect(at('2027-01-01T07:00:00+08:00')).toEqual(dark('past'));
+});
+
+it('only a clock later than the event’s can be the evening before, up to 12 hours back', () => {
+  const rows = [{ Id: 1, AttributeValues: { DURATION: { Value: '60' } } }];
+  const startOf = (time: string, ForeignKey: string) =>
+    serviceWindowFromTimingRows({ Name: `MNL Night // December 31, 2026 // ${time}`, ForeignKey }, rows).start;
+
+  expect(startOf('8PM', '12:00:00 AM')).toBe(0);
+  expect(startOf('8PM', '7:59:00 AM')).toBe(7 * 60 + 59);
+  expect(startOf('8PM', '8:00:00 PM')).toBe(20 * 60);
+  expect(startOf('9AM', '9:00:00 PM')).toBe(-3 * 60); // 12 hours before
+  expect(startOf('9AM', '8:59:00 PM')).toBe(20 * 60 + 59); // further back: after the event, on its date
+  expect(startOf('9AM', '9:30:00 AM')).toBe(9 * 60 + 30);
 });

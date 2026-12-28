@@ -210,6 +210,15 @@ describe('what may be stored', () => {
     await expect(save(start)).resolves.toMatchObject({ status: 'saved', stored });
   });
 
+  it('takes 12 hours before an evening event and refuses any more, which only the classic editor stores', async () => {
+    channel().Name = 'MNL Service // August 16, 2026 // 8PM';
+    await expect(save('07:59')).resolves.toEqual({
+      status: 'failed', reason: 'rejected', error: 'Prep starts before the service, 8:00 PM, or together with it.',
+    });
+    expect(rockWrites()).toEqual([]);
+    await expect(save('08:00')).resolves.toMatchObject({ status: 'saved', stored: '8:00:00 AM' });
+  });
+
   it('takes the evening before an event just after midnight', async () => {
     channel().Name = 'MNL Service // August 16, 2026 // 12:30AM';
     await expect(save('23:00')).resolves.toMatchObject({ status: 'saved', stored: '11:00:00 PM' });

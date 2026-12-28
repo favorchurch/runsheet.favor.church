@@ -2,7 +2,7 @@ import type { PlanActivity } from '@/lib/v3/plan/types';
 import { serviceSchedule } from '@/v3/live-edit/lifecycle';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
 import { retime } from '@/v3/workspace/model';
-import { atEvent, fromInput, isAfterEvent, leadWords, moveBetween, plannedEnd, prepDay, prepEvent, spanWords, toInput, withStart, type PrepTimes } from '../model';
+import { atEvent, fromInput, isRefused, leadWords, moveBetween, plannedEnd, prepDay, prepEvent, spanWords, toInput, withStart, type PrepTimes } from '../model';
 
 const NINE = 9 * 60;
 const times = (event: number | null, shift = 0, dateKey: string | null = '2027-01-01'): PrepTimes => ({ event, shift, dateKey });
@@ -25,21 +25,27 @@ it('says how long prep is', () => {
   expect(leadWords(NINE, times(NINE))).toBe('together with the service');
   expect(leadWords(NINE + 30, times(NINE))).toBe('after the service start, 9:00 AM');
   expect(leadWords(8 * 60, times(null))).toBe('');
+  // Set in the classic editor: on the event's own day, whatever the gap.
+  expect(leadWords(7 * 60, times(20 * 60))).toBe('13 hr before 8:00 PM');
+  expect(prepDay(7 * 60, times(20 * 60))).toBeNull();
   expect([0, 45, 60, 95].map(spanWords)).toEqual(['0 min', '45 min', '1 hr', '1 hr 35 min']);
 });
 
-it('counts a start in the 12 hours before the event, and any earlier as after it', () => {
-  expect(isAfterEvent(23 * 60 + 30, 30)).toBe(false);
-  expect(isAfterEvent(12 * 60 + 30, 30)).toBe(false);
-  expect(isAfterEvent(12 * 60 + 29, 30)).toBe(true);
-  expect(isAfterEvent(NINE + 1, NINE)).toBe(true);
-  expect(isAfterEvent(NINE + 1, null)).toBe(false);
+it('refuses a start after the event, or more than 12 hours before it', () => {
+  expect(isRefused(23 * 60 + 30, 30)).toBe(false);
+  expect(isRefused(12 * 60 + 30, 30)).toBe(false);
+  expect(isRefused(12 * 60 + 29, 30)).toBe(true);
+  expect(isRefused(NINE + 1, NINE)).toBe(true);
+  expect(isRefused(8 * 60, 20 * 60)).toBe(false);
+  expect(isRefused(7 * 60 + 59, 20 * 60)).toBe(true);
+  expect(isRefused(NINE + 1, null)).toBe(false);
 });
 
 it('measures a move across midnight from the event', () => {
   expect(moveBetween(23 * 60 + 30, 15, 30)).toBe(45);
   expect(moveBetween(15, 22 * 60 + 45, 30)).toBe(-90);
   expect(moveBetween(8 * 60, 7 * 60, null)).toBe(-60);
+  expect(moveBetween(7 * 60, 9 * 60, 20 * 60)).toBe(120);
 });
 
 it('names the date of prep only where it is another one, on the clock shown', () => {

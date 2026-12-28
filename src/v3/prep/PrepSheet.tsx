@@ -13,7 +13,7 @@ import { useLeaveGuard } from '@/v3/draft/leave/useLeaveGuard';
 import { LeaveDialog } from '@/v3/draft/ui/LeaveDialog';
 import { Button, Dialog, Note, TextField } from '@/v3/ui';
 import { NoOverlayEntry, useOverlayHistory } from '@/v3/ui/overlayHistory';
-import { atEvent, fromInput, isAfterEvent, leadWords, moveBetween, plannedEnd, prepDay, shownClock, spanWords, toInput, type PrepTimes } from './model';
+import { atEvent, fromInput, isRefused, leadWords, moveBetween, plannedEnd, prepDay, shownClock, spanWords, toInput, type PrepTimes } from './model';
 import { isUnconfirmed, MAY_BE_SAVED, type PrepClash, type PrepSheetStart } from './types';
 
 type Saved = Extract<ChangePrepStartResult, { status: 'saved' }>;
@@ -64,10 +64,10 @@ export function PrepSheet(props: PrepSheetProps) {
   const field = useRef<HTMLInputElement | null>(null);
 
   const next = fromInput(value, shift);
-  const after = next !== null && isAfterEvent(next, event);
+  const refused = next !== null && isRefused(next, event);
   const moved = next === null ? 0 : moveBetween(base.start, next, event);
   const dirty = value !== toInput(base.start + shift);
-  const canSave = next !== null && !after && moved !== 0 && clash === null && !offline;
+  const canSave = next !== null && !refused && moved !== 0 && clash === null && !offline;
   const clock = (minutes: number) => shownClock(minutes, times);
 
   const unsure = error === MAY_BE_SAVED;
@@ -299,13 +299,13 @@ export function PrepSheet(props: PrepSheetProps) {
                 type="time"
                 value={value}
                 disabled={saving}
-                error={next === null ? 'Enter a time.' : after ? `Prep starts before the service, ${clock(event!)}, or together with it.` : undefined}
+                error={next === null ? 'Enter a time.' : refused ? `Prep starts before the service, ${clock(event!)}, or together with it.` : undefined}
                 onChange={(change) => setValue(change.target.value)}
               />
             </div>
             {code && next !== null ? <p className="v3-prep-mnl">{shownClock(next, { shift: 0 })} MNL</p> : null}
             <dl className="v3-prep-what" aria-live="polite">
-              {next !== null && !after ? (
+              {next !== null && !refused ? (
                 <>
                   {event !== null ? (
                     <div>

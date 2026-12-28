@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { CallerRefused } from '@/auth0-hooks/server/callerSession';
 import { isGlobalRunsheetTitle } from '@/lib/runsheetCampus';
 import { formatMinutesToTimeWithSeconds, parseStartTimeFromRunsheetName, parseTimeToMinutes } from '@/lib/runsheetTime';
-import { prepDayOffset } from '@/lib/v3/prep/model';
+import { isPrepAllowed } from '@/lib/v3/prep/model';
 import type { V3ChangeLogEntry } from '@/lib/v3/store/types';
 import { rockGet, rockPatch } from '@/server-actions/internal/rockFetch';
 import { WriteLockBusyError, withWriteLock } from '@/server-actions/internal/writeLock';
@@ -72,10 +72,10 @@ const stateOf = (name: string, stored: StoredPrepStart): PrepStartState => ({ st
 /** Rock may answer an empty field as "" or null: both are "nothing stored". */
 const sameStored = (a: StoredPrepStart, b: StoredPrepStart) => (a ?? '') === (b ?? '');
 
-/** The event's start when `minutes` is after it, else null. A name without a time has no event to be late for. */
-function eventBefore(name: string, minutes: number): number | null {
+/** The event's start when prep may not start at `minutes`, else null. A name without a time has no event to refuse for. */
+function refusingEvent(name: string, minutes: number): number | null {
   const event = titleStartMinutes(name);
-  return event !== null && minutes + prepDayOffset(minutes, event) > event ? event : null;
+  return event !== null && !isPrepAllowed(minutes, event) ? event : null;
 }
 
 /** The newest logged change of prep start, or null (no store, none, or the store failed). */
@@ -220,7 +220,7 @@ export async function savePrepStart(input: SavePrepStartInput): Promise<ChangePr
     next: formatMinutesToTimeWithSeconds(minutes),
     skipSameStart: true,
     refuse: async ({ name }) => {
-      const event = eventBefore(name, minutes);
+      const event = refusingEvent(name, minutes);
       return event === null ? null : `Prep starts before the service, ${formatClock(event)}, or together with it.`;
     },
   });
@@ -240,7 +240,7 @@ export async function undoPrepStart(input: UndoPrepStartInput): Promise<ChangePr
     baseValue,
     next: restore,
     refuse: async ({ name }) => {
-      if (!restore || (STORED_CLOCK.test(restore) && eventBefore(name, parseTimeToMinutes(restore)) === null)) return null;
+      if (!restore || (STORED_CLOCK.test(restore) && refusingEvent(name, parseTimeToMinutes(restore)) === null)) return null;
       const last = await lastChange(channelId);
       return last && last.beforeValue === restore && sameStored(last.afterValue, baseValue) ? null : CANNOT_PUT_BACK;
     },

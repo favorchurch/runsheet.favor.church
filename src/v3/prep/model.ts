@@ -3,7 +3,7 @@
  * (Manila's for Global) is what is stored and sent: `shift` only moves what is shown and typed.
  */
 import { formatMinutesToTimeWithSeconds } from '@/lib/runsheetTime';
-import { prepDayOffset } from '@/lib/v3/prep/model';
+import { isPrepAllowed, prepDayOffset } from '@/lib/v3/prep/model';
 import { walkRows } from '@/lib/v3/plan/sections';
 import type { PlanActivity, ServicePlan } from '@/lib/v3/plan/types';
 import type { ServiceSchedule } from '@/v3/live-edit/lifecycle';
@@ -30,7 +30,8 @@ export function prepEvent(name: string, schedule: Pick<ServiceSchedule, 'dateKey
 /** A start counted from the midnight that begins the event's date: negative on the evening before. */
 const placed = (start: number, event: number | null) => start + prepDayOffset(start, event);
 
-export const isAfterEvent = (start: number, event: number | null) => event !== null && placed(start, event) > event;
+/** Later than the event, or more than 12 hours before it: the sheet does not store such a start. */
+export const isRefused = (start: number, event: number | null) => event !== null && !isPrepAllowed(start, event);
 
 /** How far everything moves from one start to another. Midnight between the two does not matter. */
 export const moveBetween = (from: number, to: number, event: number | null) => placed(to, event) - placed(from, event);

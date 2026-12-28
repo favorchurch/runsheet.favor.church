@@ -1,6 +1,8 @@
 /**
- * A runsheet's prep start against its event (issue 543, part D). The stored clock names no day: it is
- * the last such time before the event, up to 12 hours, and further before than that counts as after it.
+ * A runsheet's prep start against its event (issue 543, part D). The stored clock names no day. At or
+ * before the event's clock it is on the event's own date, whatever the gap: the classic editor allows a
+ * whole day of set up. Later than the event's clock it is the evening before, up to 12 hours back, and
+ * further back than that it counts as after the event, on its date.
  *
  * A plan's rows are timed as clock times of the event's date, walking past midnight. Where prep falls
  * on another day, the window and the clock are moved by that whole day here and nowhere else.
@@ -10,14 +12,21 @@ import { minutesSince, type CampusClock } from '@/lib/runsheetLiveProgress';
 const DAY_MINUTES = 24 * 60;
 const MAX_LEAD_MINUTES = 12 * 60;
 
+const wrap = (minutes: number) => ((minutes % DAY_MINUTES) + DAY_MINUTES) % DAY_MINUTES;
+
+/** Whether a new prep start may be stored: together with the event or up to 12 hours before it. */
+export function isPrepAllowed(startMinutes: number, eventMinutes: number): boolean {
+  return wrap(eventMinutes - startMinutes) <= MAX_LEAD_MINUTES;
+}
+
 /**
  * -1440, 0 or 1440: what to add to `startMinutes` so it counts from the midnight that begins the event's
  * date. Zero with no event time. A start already counted that way gets zero.
  */
 export function prepDayOffset(startMinutes: number, eventMinutes: number | null | undefined): number {
   if (eventMinutes === null || eventMinutes === undefined) return 0;
-  const lead = (((eventMinutes - startMinutes) % DAY_MINUTES) + DAY_MINUTES) % DAY_MINUTES;
-  const real = eventMinutes - lead + (lead > MAX_LEAD_MINUTES ? DAY_MINUTES : 0);
+  const clock = wrap(startMinutes);
+  const real = clock > eventMinutes && isPrepAllowed(clock, eventMinutes) ? clock - DAY_MINUTES : clock;
   return Math.round((real - startMinutes) / DAY_MINUTES) * DAY_MINUTES;
 }
 

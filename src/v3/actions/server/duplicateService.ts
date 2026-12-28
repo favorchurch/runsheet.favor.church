@@ -21,14 +21,19 @@ const InputSchema = z.object({
 
 const DUPLICATE_FAILED = 'Could not duplicate this service right now.';
 
-/** The copy starts as far from its event as the source's stored start is from its own, else 1 hour before. */
+/**
+ * The copy starts as far from its event as the source's stored start is from its own, else 1 hour before.
+ * Also 1 hour before when no clock says that distance: 13 hours before a morning event reads as another day.
+ */
 function copiedStart(stored: string | undefined, sourceName: string, name: string): string {
   const from = titleStartMinutes(sourceName);
   const to = titleStartMinutes(name);
   if (!stored?.trim() || from === null || to === null) return parseStartTimeFromRunsheetName(name);
   const start = parseTimeToMinutes(stored);
-  const fromEvent = start + prepDayOffset(start, from) - from;
-  return formatMinutesToTimeWithSeconds((to + fromEvent + 24 * 60) % (24 * 60));
+  const wanted = to + start + prepDayOffset(start, from) - from;
+  const clock = (wanted + 24 * 60) % (24 * 60);
+  if (clock + prepDayOffset(clock, to) !== wanted) return parseStartTimeFromRunsheetName(name);
+  return formatMinutesToTimeWithSeconds(clock);
 }
 
 /**
