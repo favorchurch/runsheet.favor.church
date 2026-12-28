@@ -19,6 +19,10 @@ jest.mock('next/navigation', () => ({
   usePathname: () => '/services',
 }));
 
+beforeEach(() => {
+  window.history.replaceState({}, '', '/services');
+});
+
 function renderScreen(groups: ServiceGroupView[] = FIXTURE_EVENT_GROUPS, data: Partial<ServicesPageData> = {}) {
   return render(
     <ServicesScreen
@@ -67,17 +71,17 @@ describe('Services: one card for a special event', () => {
 
   it('applies search per session: a card left with one session is a normal row', () => {
     renderScreen();
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search services' }), { target: { value: '7PM' } });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Filter services' }), { target: { value: '7PM' } });
     expect(cards()).toHaveLength(0);
     expect(screen.getByRole('link', { name: /Harvest Prayer Night · 7PM/ })).toHaveAttribute('href', '/services/312');
     expect(screen.queryByRole('link', { name: /Harvest Prayer Night · 9AM/ })).toBeNull();
   });
 
-  it('applies the type filter per session', () => {
+  it('applies the type keyword filter per session', () => {
     const mixed: ServiceGroupView[] = [{ ...week, services: [first, { ...second, kind: 'youth' }] }];
     renderScreen(mixed);
     expect(cards()).toHaveLength(1);
-    fireEvent.change(screen.getByRole('combobox', { name: 'Type' }), { target: { value: 'youth' } });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Filter services' }), { target: { value: 'youth' } });
     expect(cards()).toHaveLength(0);
     expect(screen.getByRole('link', { name: /Harvest Prayer Night · 7PM/ })).toHaveAttribute('href', '/services/312');
   });
@@ -96,7 +100,7 @@ describe('Services: one card for a special event', () => {
     ];
     renderScreen(archived);
     expect(cards()).toHaveLength(0);
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Show archived services' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Archived' }));
     expect(cards()).toHaveLength(1);
   });
 

@@ -10,6 +10,7 @@ import { liveEditFixtures, workspaceMotionFixtures } from '@/v3/live-edit/fixtur
 import { offlineFixtures } from '@/v3/offline/fixtures';
 import { bulkFixtures } from '@/v3/bulk/fixtures';
 import { servicesFixtures } from '@/v3/services/fixtures';
+import { servicesFilterFixtures } from '@/v3/services/fixtures/filter';
 import { globalServicesFixtures } from '@/v3/services/fixtures/global';
 import { batchFixtures } from '@/v3/batch/fixtures';
 import { homeRosterFixtures } from '@/v3/home/fixtureIndex';
@@ -87,6 +88,7 @@ describe('fixture registry', () => {
     saveCancelCardsFixtures,
     saveCancelTableFixtures,
     sectionTableFixtures,
+    servicesFilterFixtures,
   };
 
   it('gives every render id to exactly one fixture map', () => {
