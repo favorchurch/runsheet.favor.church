@@ -268,7 +268,7 @@ describe.each(TIERS)('$label', (tier) => {
       }
 
       expectNoRockWrites();
-      expect(mockRockGet).not.toHaveBeenCalledWith('/ContentChannelItems', expect.anything(), true);
+      expect(mockRockGet.mock.calls.filter(([url]) => url === '/ContentChannelItems')).toEqual([]);
       if (canView) {
         expect(result).toEqual({ success: false, error: isEditor ? CAMPUS_DENIAL : EDIT_DENIAL });
       } else {

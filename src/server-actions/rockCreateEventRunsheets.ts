@@ -175,11 +175,19 @@ export async function rockCreateEventRunsheets(
     };
 
     const loadSource = async (id: number) => {
-      let channel = await rockGet(`/ContentChannels/${id}`, undefined, true) as { ForeignId?: string | number | null } | null;
+      const readChannel = async () => {
+        const path = `/ContentChannels/${id}`;
+        const value: unknown = await rockGet(path, undefined, true);
+        if (!value || typeof value !== 'object' || Array.isArray(value) || (value as { Id?: unknown }).Id !== id) {
+          throw new Error(`Invalid Rock response: ${path}`);
+        }
+        return value as { ForeignId?: string | number | null };
+      };
+      let channel = await readChannel();
       const pending = () => channel?.ForeignId != null && Number(channel.ForeignId) !== 0;
       for (let n = 0; pending() && n < 40; n++) {
         await new Promise((resolve) => setTimeout(resolve, 500));
-        channel = await rockGet(`/ContentChannels/${id}`, undefined, true) as { ForeignId?: string | number | null } | null;
+        channel = await readChannel();
       }
       if (pending()) return false;
       sourceLoaded = true;

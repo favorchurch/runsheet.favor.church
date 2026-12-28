@@ -588,6 +588,7 @@ describe('createGlobalRunsheet', () => {
       '/ContentChannelItems',
       expect.objectContaining({ $filter: 'ContentChannelId eq 610' }),
       true,
+      { mustBeList: true },
     );
     expect(mockRockDelete).toHaveBeenNthCalledWith(1, '/ContentChannelItems/901', undefined, [404]);
     expect(mockRockDelete).toHaveBeenNthCalledWith(2, '/ContentChannels/610', undefined, [404]);

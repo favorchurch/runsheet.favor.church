@@ -209,6 +209,7 @@ describe('server-action access enforcement', () => {
       '/ContentChannelItems',
       { $filter: 'ContentChannelId eq 42', $select: 'Id' },
       true,
+      { mustBeList: true },
     );
     expect(mockRockDelete).toHaveBeenCalledWith('/ContentChannels/42', undefined, [404]);
   });
@@ -529,7 +530,7 @@ describe('server-action access enforcement', () => {
       const res = await rockDeleteServiceRunsheet(903);
       expect(res).toEqual({ success: true });
       expectNoRockWrites();
-      expect(mockRockGet).not.toHaveBeenCalledWith('/ContentChannelItems', expect.anything(), true);
+      expect(mockRockGet.mock.calls.filter(([url]) => url === '/ContentChannelItems')).toEqual([]);
     });
   });
 

@@ -189,6 +189,7 @@ async function rollbackCreatedChannel(channelId: number): Promise<boolean> {
         $top: 5000,
       },
       true,
+      { mustBeList: true },
     )) as Array<{ Id?: number }> | null;
 
     const itemIds = (items || [])
