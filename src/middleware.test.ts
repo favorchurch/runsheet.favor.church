@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { APP_MAJOR_VERSION_COOKIE, CURRENT_APP_MAJOR_VERSION } from '@/lib/appVersionCookie';
-import { REQUEST_PATH_HEADER } from '@/v3/signin/returnTo';
+import { loginHref, REQUEST_PATH_HEADER, safeReturnTo } from '@/v3/signin/returnTo';
 import { config, middleware } from './middleware';
 
 const ORIGINAL_BASE = process.env.AUTH0_BASE_URL;
@@ -198,4 +198,52 @@ describe('middleware legacy channel links', () => {
       expect(forwarded(res, REQUEST_PATH_HEADER)).toBe(path);
     },
   );
+});
+
+describe('middleware on the consent page', () => {
+  const BASE = 'https://runsheet.example.test';
+  const AT = '/connect-ai/allow?request=abc123&back=1';
+  const stale = { cookie: `${APP_MAJOR_VERSION_COOKIE}=0` };
+  const facebook = { 'user-agent': 'Mozilla/5.0 [FBAN/FBIOS;FBAV/1.0]' };
+  const call = (url: string, method: 'GET' | 'POST', headers: Record<string, string> = {}) =>
+    middleware(new NextRequest(url, { method, headers }));
+
+  beforeEach(() => {
+    process.env.AUTH0_BASE_URL = BASE;
+  });
+
+  it.each(['GET', 'POST'] as const)('keeps the query and the method through the host redirect (%s)', (method) => {
+    const res = call(`https://other.example.test${AT}`, method);
+    expect(res.status).toBe(307);
+    expect(res.headers.get('location')).toBe(`${BASE}${AT}`);
+  });
+
+  it.each(['GET', 'POST'] as const)('is not sent to sign out by an old version cookie, and leaves that cookie (%s)', (method) => {
+    const res = call(`${BASE}${AT}`, method, stale);
+    expect(res.headers.get('location')).toBeNull();
+    expect(res.headers.get('x-middleware-next')).toBe('1');
+    expect(forwarded(res, REQUEST_PATH_HEADER)).toBe(AT);
+    expect(res.headers.get('set-cookie')).toBeNull();
+  });
+
+  it.each(['GET', 'POST'] as const)('stays in an in-app browser, which holds the cookie of the request (%s)', (method) => {
+    const res = call(`${BASE}${AT}`, method, { ...stale, ...facebook });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('location')).toBeNull();
+  });
+
+  it('still asks an in-app browser to open any other page elsewhere', () => {
+    const res = call(`${BASE}/roster`, 'GET', facebook);
+    expect(new URL(res.headers.get('location')!).pathname).toBe('/redirect');
+  });
+
+  it('is a path sign-in returns to', () => {
+    expect(safeReturnTo(AT)).toBe(AT);
+    expect(loginHref(AT)).toBe(`/api/auth/login?returnTo=${encodeURIComponent(AT)}`);
+  });
+
+  it('keeps the version check for every other page', () => {
+    const res = call(`${BASE}/connect-ai/allowed`, 'GET', stale);
+    expect(new URL(res.headers.get('location')!).pathname).toBe('/api/auth/logout');
+  });
 });

@@ -1,0 +1,96 @@
+{
+  "global-editor": {
+    "campuses": ["ALL"],
+    "editCampuses": ["ALL"],
+    "roles": ["editor", "viewer"],
+    "view": ["mnl-sunday", "bne-sunday", "mnl-kids", "mnl-template", "mnl-past-sunday", "sel-sunday", "mnl-grow", "global"],
+    "edit": ["mnl-sunday", "bne-sunday", "mnl-kids", "mnl-template", "mnl-past-sunday", "sel-sunday", "mnl-grow", "global"]
+  },
+  "campus-editor": {
+    "campuses": ["MNL"],
+    "editCampuses": ["MNL"],
+    "roles": ["editor", "viewer"],
+    "view": ["mnl-sunday", "mnl-kids", "mnl-template", "mnl-past-sunday", "mnl-grow", "global"],
+    "edit": ["mnl-sunday", "mnl-kids", "mnl-template", "mnl-past-sunday", "mnl-grow", "global"]
+  },
+  "campus-viewer": {
+    "campuses": ["MNL"],
+    "editCampuses": [],
+    "roles": ["viewer"],
+    "view": ["mnl-sunday", "mnl-template", "mnl-past-sunday", "mnl-grow"],
+    "edit": []
+  },
+  "grow-editor": {
+    "campuses": ["MNL"],
+    "editCampuses": [],
+    "roles": ["growEditor", "viewer"],
+    "view": ["mnl-sunday", "mnl-kids", "mnl-template", "mnl-past-sunday", "mnl-grow"],
+    "edit": ["mnl-grow"]
+  },
+  "rostered-grow-viewer": {
+    "campuses": [],
+    "editCampuses": [],
+    "roles": ["growViewer"],
+    "view": ["mnl-grow"],
+    "edit": []
+  },
+  "rostered-viewer": {
+    "campuses": [],
+    "editCampuses": [],
+    "roles": ["rosteredViewer"],
+    "view": ["mnl-sunday"],
+    "edit": []
+  },
+  "kids-team-member": {
+    "campuses": ["MNL"],
+    "editCampuses": [],
+    "roles": ["viewer"],
+    "view": ["mnl-sunday", "mnl-kids", "mnl-template", "mnl-past-sunday"],
+    "edit": []
+  },
+  "global-staff-viewer": {
+    "campuses": ["ALL"],
+    "editCampuses": [],
+    "roles": ["viewer"],
+    "view": ["mnl-sunday", "bne-sunday", "mnl-kids", "mnl-template", "mnl-past-sunday", "sel-sunday", "mnl-grow", "global"],
+    "edit": []
+  },
+  "department-admin-viewer": {
+    "campuses": ["MNL"],
+    "editCampuses": [],
+    "roles": ["viewer"],
+    "view": ["mnl-sunday", "mnl-kids", "mnl-template", "mnl-past-sunday", "mnl-grow"],
+    "edit": []
+  },
+  "team-leader": {
+    "campuses": ["MNL"],
+    "editCampuses": [],
+    "roles": ["viewer"],
+    "view": ["mnl-sunday", "mnl-kids", "mnl-template", "mnl-past-sunday", "mnl-grow"],
+    "edit": []
+  },
+  "team-member": {
+    "campuses": ["MNL"],
+    "editCampuses": [],
+    "roles": ["viewer"],
+    "view": ["mnl-sunday", "mnl-template", "mnl-past-sunday"],
+    "edit": []
+  },
+  "no-role": null,
+  "no-rock-record": null,
+  "inactive": null,
+  "other-campus": {
+    "campuses": ["BNE"],
+    "editCampuses": ["BNE"],
+    "roles": ["editor", "viewer"],
+    "view": ["bne-sunday", "global"],
+    "edit": ["bne-sunday", "global"]
+  },
+  "role-taken-away": {
+    "campuses": ["MNL"],
+    "editCampuses": ["MNL"],
+    "roles": ["editor", "viewer"],
+    "view": ["mnl-sunday", "mnl-kids", "mnl-template", "mnl-past-sunday", "mnl-grow", "global"],
+    "edit": ["mnl-sunday", "mnl-kids", "mnl-template", "mnl-past-sunday", "mnl-grow", "global"]
+  }
+}

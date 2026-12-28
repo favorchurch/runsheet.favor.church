@@ -335,3 +335,6 @@ reports/mutation/
 # Favor App association files (sign-in sheet). Must be committed despite the .* rule above.
 !public/.well-known/
 !public/.well-known/**
+# The addresses an assistant reads to find the sign-in. Only this one directory is let back in: the rules above still
+# hold for the files inside it.
+!src/app/.well-known/
