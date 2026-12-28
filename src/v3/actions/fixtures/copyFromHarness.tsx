@@ -16,16 +16,20 @@ export interface CopyHarnessProps {
   server: CopyFromServer;
   offline?: boolean;
   send?: (input: SaveDraftInput) => Promise<SaveDraftResult>;
+  /** When a reload lands: at once, unless a test holds it. */
+  reload?: (land: () => void) => void;
 }
 
-export function CopyHarness({ server, offline = false, send }: CopyHarnessProps) {
+const atOnce = (land: () => void) => land();
+
+export function CopyHarness({ server, offline = false, send, reload = atOnce }: CopyHarnessProps) {
   const [plan, setPlan] = useState(server.plan);
   const actions = useMemo(() => ({
     ...fixtureActions(plan),
     deleteActivity: ({ itemId }: { itemId: number }) => server.client.remove(itemId),
     restoreActivity: server.client.restore,
-    refresh: () => setPlan(server.plan()),
-  }), [plan, server]);
+    refresh: () => reload(() => setPlan(server.plan())),
+  }), [plan, server, reload]);
   const editing = useActivityEditing({ plan, save: async (request) => server.client.save({ ...request, baseValue: request.baseValue ?? '', restoring: true }), initial: { layout: 'timeline' }, offline, debounceMs: 10 });
   const draft = useMemo(() => ({ identity: null, tabs: null, send: send ?? draftSend() }), [send]);
   const [unsaved, setUnsaved] = useState(false);

@@ -2,9 +2,9 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import { copyFromServer, type CopyFromServer } from '@/v3/actions/fixtures/copyFromServer';
-import { contents, copyIn, renderCopy, settle } from '@/v3/actions/fixtures/copyFromHarness';
+import { contents, copyIn, renderCopy, settle, toastUndo } from '@/v3/actions/fixtures/copyFromHarness';
 import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import { barText, pressSave } from '@/v3/bulk/__fixtures__/harness';
 import { createCopyState, redoAtOnce, walkInDraft } from '@/v3/draft/copyUndo';
@@ -104,6 +104,29 @@ describe('a copied row that was deleted and brought back under a new id (A2)', (
     await press('Redo');
     await settle();
     await waitFor(() => expect(song()).toBe(7));
+  });
+});
+
+describe('Redo in the Table pressed before the reload after an Undo has landed', () => {
+  it('waits, asks for the reload again, and then puts the rows back', async () => {
+    let held = false;
+    const waiting: Array<() => void> = [];
+    const reload = (land: () => void) => void (held ? waiting.push(land) : land());
+    renderCopy({ reload });
+    toBulk();
+    await copyIn(ADDED);
+    held = true;
+    await toastUndo('2 added at the end.');
+    await press('Redo');
+    await settle();
+    expect(screen.getByText('Could not redo the copy. The copied rows are still loading.')).toBeInTheDocument();
+    expect(barText()).not.toMatch(/not saved/);
+    expect(waiting).toHaveLength(2);
+    held = false;
+    await act(async () => waiting.forEach((land) => land()));
+    await press('Redo');
+    await settle();
+    await waitFor(() => expect(barText()).toBe('2 changes not saved'));
   });
 });
 

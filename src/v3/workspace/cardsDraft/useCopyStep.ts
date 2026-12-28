@@ -8,7 +8,7 @@ import { useEffect, useRef, type MutableRefObject } from 'react';
 import type { ServicePlan } from '@/lib/v3/plan/types';
 import type { CopiedRows } from '@/v3/actions/ServiceActions';
 import type { HistoryStep, StepResult, TableHistory } from '@/v3/bulk/history/tableHistory';
-import { createCopyState, redoAtOnce, undoAtOnce, walkInDraft, type CopyTable, type CopyUndoClient, type CopyWalk } from '@/v3/draft/copyUndo';
+import { createCopyState, readStamp, redoAtOnce, undoAtOnce, walkInDraft, type CopyTable, type CopyUndoClient, type CopyWalk } from '@/v3/draft/copyUndo';
 
 /** What the shared undo calls a copy. Rock numbers its activities from 1, and a draft's new rows count down from -1. */
 export const COPY_STEP = { id: Number.MIN_SAFE_INTEGER, title: 'Copied rows' } as const;
@@ -81,9 +81,15 @@ export function useCopyStep(options: CopyStepOptions) {
           now.setBusy(false);
           // Whatever came of it, what Rock holds is read again.
           latest.current.refresh();
+          // Until that is on screen, the Table's rows are the ones from before.
+          if (way === 'undo') state.seen = readStamp(client);
         }
       }
-      if (walk.result === 'later') return refused(walk.error ?? '');
+      if (walk.result === 'later') {
+        // The plan on screen may be what it waits for: trying again must find a newer one.
+        if (table) now.refresh();
+        return refused(walk.error ?? '');
+      }
       skipped.current = `Nothing was ${way === 'undo' ? 'taken back' : 'put back'}, ${changedSince(walk.left)}`;
       if (walk.result === true && walk.left.length > 0) latest.current.said(`Left as it is, ${changedSince(walk.left)}`);
       return walk.result;

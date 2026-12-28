@@ -69,7 +69,7 @@ export interface CopyState {
   removed: Array<{ id: number; snapshot: ActivitySnapshot; values: Values; requestKey: string }>;
   /** The fields of each row the copy was to add: the measure of "changed since" for an added row. */
   arriving: PlanFieldValue[][];
-  /** When Rock was read after the copy, or null if it was not: a plan on screen from before then lacks the rows. */
+  /** When Rock was read after the copy or its last at-once Undo or Redo, or null if it was not: a plan on screen from before then is out of date. */
   seen: Promise<string | null>;
 }
 
@@ -104,7 +104,8 @@ function asArrived(plan: Pick<ServicePlan, 'columns'>, row: PlanActivity, arrivi
   return arriving.some((fields) => keysOf(plan).every((key) => same(plan, key, valueOf(plan, row, key), fields.find((field) => field.key === key)?.raw ?? '')));
 }
 
-const readStamp = (client: CopyUndoClient) =>
+/** When Rock was read, by a read asked for now. */
+export const readStamp = (client: CopyUndoClient) =>
   client
     .read()
     .then((plan) => plan?.loadedAt ?? null)
