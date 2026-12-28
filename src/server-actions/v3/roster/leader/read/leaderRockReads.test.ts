@@ -1,8 +1,9 @@
+import { runAsCaller, type CallerSession } from '@/auth0-hooks/server/callerSession';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { rockGet } from '@/server-actions/internal/rockFetch';
 import { MAX_PAGES, PAGE_SIZE, RockPagingLimitError } from '@/server-actions/v3/roster/rockMyRoster';
 import { fakeRock, type FakeDb } from '@/server-actions/v3/roster/leader/read/leaderRockFake.testkit';
-import { LeaderRockRefused, readAll, readByIds, refusalStatus, rockRead } from '@/server-actions/v3/roster/leader/read/leaderRockReads';
+import { clearLeaderRefusedLookupsForTests, readSoft, LeaderRockRefused, readAll, readByIds, refusalStatus, rockRead } from '@/server-actions/v3/roster/leader/read/leaderRockReads';
 
 jest.mock('@/server-actions/internal/rockFetch', () => ({
   rockGet: jest.fn(),
@@ -94,4 +95,20 @@ describe('readByIds', () => {
     expect(rows).toEqual([]);
     expect(String(rock.callsTo('/Things')[0].params.$filter)).toBe('(Id eq 1 or Id eq 2 or Id eq 3) and Group eq 9');
   });
+});
+
+it('fresh calls bypass and do not fill leader lookup memory', async () => {
+  clearLeaderRefusedLookupsForTests();
+  const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+  const read = jest.fn<() => Promise<string>>().mockRejectedValue(new Error('Rock API error: 401 refused'));
+  const lookup = () => readSoft('/Things', [], read, 'fallback');
+  await lookup();
+  await runAsCaller(({ personId: 1, personIds: [1] } as CallerSession), lookup, { fresh: true });
+  expect(read).toHaveBeenCalledTimes(2);
+  clearLeaderRefusedLookupsForTests();
+  read.mockClear();
+  await runAsCaller(({ personId: 1, personIds: [1] } as CallerSession), lookup, { fresh: true });
+  await lookup();
+  expect(read).toHaveBeenCalledTimes(2);
+  warn.mockRestore();
 });

@@ -1,8 +1,9 @@
 'use server';
 
+import { CallerRefused } from '@/auth0-hooks/server/callerSession';
 import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import { runSaveDraft } from './draftOps';
-import { failure, gateEdit } from './operations';
+import { failure, gateEdit, writeRefusal } from './operations';
 import { SaveDraftInputSchema } from './schemas';
 
 /**
@@ -17,10 +18,13 @@ export async function saveDraft(input: SaveDraftInput): Promise<SaveDraftResult>
 
   const gate = await gateEdit(parsed.data.channelId);
   if (!gate.ok) return gate.failure;
+  const refused = writeRefusal({ method: 'PATCH', path: '/ContentChannelItems' });
+  if (refused) return refused;
 
   try {
     return await runSaveDraft(gate.ctx, parsed.data);
   } catch (error) {
+    if (error instanceof CallerRefused) return failure('unauthorized', error.message);
     console.error('[v3-plan] save failed:', error instanceof Error ? error.message : error);
     return failure('rock-error', 'Failed to save changes to Rock.');
   }

@@ -1,9 +1,11 @@
 'use server';
 
+import { CallerRefused } from '@/auth0-hooks/server/callerSession';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet, rockPost } from '@/server-actions/internal/rockFetch';
 import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheetItems';
 import { assertRunsheetEditAccess } from '@/server-actions/runsheetAuthorization';
+import { callerRefusal } from '@/server-actions/v3/plan/callerRefusal';
 import { RUNSHEET_CAMPUS_CODES, type RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { buildDefaultTemplateItems, masterTemplateName } from '@/lib/runsheetTemplate';
 
@@ -41,6 +43,9 @@ export async function rockEnsureRunsheetTemplate(
       return { success: true, id: existing[0].Id };
     }
 
+    const refused = callerRefusal({ method: 'POST', path: '/ContentChannels' });
+    if (refused) return { success: false, error: refused };
+
     const result = await rockPost('/ContentChannels', {
       Name: name,
       ContentChannelTypeId: RUNSHEET_CONTENT_CHANNEL_TYPE_ID,
@@ -60,6 +65,7 @@ export async function rockEnsureRunsheetTemplate(
 
     return { success: true, id: channelId };
   } catch (err) {
+    if (err instanceof CallerRefused) return { success: false, error: err.message };
     console.error('Error ensuring runsheet master template:', err);
     return { success: false, error: 'Failed to find or create master template.' };
   }

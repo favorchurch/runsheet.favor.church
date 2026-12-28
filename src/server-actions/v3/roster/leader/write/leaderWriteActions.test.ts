@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { revalidatePath } from 'next/cache';
+import { runAsCaller, type CallerSession } from '@/auth0-hooks/server/callerSession';
+import { approval } from '@/auth0-hooks/server/callerSession.testkit';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet, rockPost, rockPut } from '@/server-actions/internal/rockFetch';
+import { WRITE_LOCK_BUSY_MESSAGE, WRITE_LOCK_UNAVAILABLE_MESSAGE, WRITE_LOCK_WAIT_MS } from '@/server-actions/internal/writeLock';
+import { claimLease } from '@/server-actions/v3/services/createLease';
 import { assignmentStatus } from '@/lib/v3/roster/rosterModel';
 import { clearLeaderRefusedLookupsForTests } from '@/server-actions/v3/roster/leader/read/leaderRockReads';
 import { ANA, BEN, CARA, ME, attendance, leaderSession, leaderWorld } from '@/server-actions/v3/roster/leader/read/leaderWorld.testkit';
@@ -41,10 +45,12 @@ jest.mock('@/server-actions/internal/rockFetch', () => ({
     }
   },
 }));
+jest.mock('@/server-actions/v3/services/createLease', () => ({ claimLease: jest.fn() }));
 jest.mock('next/cache', () => ({ revalidatePath: jest.fn(), revalidateTag: jest.fn() }));
 
 const mockSession = jest.mocked(getRockSession);
 const mocks = { get: jest.mocked(rockGet), put: jest.mocked(rockPut), post: jest.mocked(rockPost) };
+const mockClaimLease = jest.mocked(claimLease);
 const revalidate = jest.mocked(revalidatePath);
 
 let db: FakeDb;
@@ -71,6 +77,10 @@ beforeEach(() => {
   db = leaderWorld();
   install();
   mockSession.mockResolvedValue(leaderSession(ME));
+  mockClaimLease.mockResolvedValue({
+    status: 'held',
+    lease: { renew: jest.fn(async () => 'ok' as const), release: jest.fn(async () => undefined) },
+  });
 });
 
 afterEach(() => {
@@ -85,6 +95,455 @@ const audioLead = { groupId: 5001, locationId: 1001, scheduleId: 557, date: '202
 
 const assign = (extra: Record<string, unknown> = {}) =>
   assignLeaderPerson({ clientRequestId: newRequestId(), ...audioLead, personId: BOBBY, ...extra } as any);
+
+/** The requests that went to Rock, in order, as `<METHOD> <path>`. */
+function rockRequests(release?: jest.Mock) {
+  return [
+    ...(['get', 'put', 'post'] as const).flatMap((verb) =>
+      mocks[verb].mock.calls.map((call, i) => ({ at: mocks[verb].mock.invocationCallOrder[i], line: `${verb.toUpperCase()} ${call[0]}` })),
+    ),
+    ...mockClaimLease.mock.calls.map((call, i) => ({ at: mockClaimLease.mock.invocationCallOrder[i], line: `LOCK ${call[0]}` })),
+    ...(release ? release.mock.calls.map((_call, i) => ({ at: release.mock.invocationCallOrder[i], line: 'UNLOCK' })) : []),
+  ]
+    .sort((a, b) => a.at - b.at)
+    .map((request) => request.line);
+}
+
+const ASSIGN_REQUESTS = [
+  'GET /GroupTypeRoles',
+  'GET /GroupMembers',
+  'GET /Groups',
+  'LOCK roster:5001:2026-12-06',
+  'GET /GroupLocations',
+  'GET /People',
+  'GET /PersonAlias',
+  'GET /AttendanceOccurrences',
+  'GET /Locations',
+  'GET /Schedules',
+  'GET /Attendances',
+  'GET /PersonScheduleExclusions',
+  'GET /Attendances',
+  'PUT /Attendances/ScheduledPersonAddPending',
+  'GET /AttendanceOccurrences',
+  'GET /Attendances',
+  'PUT /Attendances/ScheduledPersonSendConfirmationCommunication',
+];
+
+const MARK_ACCEPTED_REQUESTS = [
+  'GET /GroupTypeRoles',
+  'GET /GroupMembers',
+  'GET /Groups',
+  'GET /Attendances',
+  'GET /AttendanceOccurrences',
+  'LOCK roster:5001:2026-12-06',
+  'GET /Attendances',
+  'GET /GroupLocations',
+  'GET /Locations',
+  'GET /Schedules',
+  'GET /AttendanceOccurrences',
+  'GET /PersonAlias',
+  'GET /PersonAlias',
+  'GET /PersonScheduleExclusions',
+  'GET /Attendances',
+  'PUT /Attendances/ScheduledPersonConfirm',
+  'GET /Attendances',
+];
+
+const REMOVE_REQUESTS = [
+  'GET /GroupTypeRoles',
+  'GET /GroupMembers',
+  'GET /Groups',
+  'GET /Attendances',
+  'GET /AttendanceOccurrences',
+  'LOCK roster:5001:2026-12-06',
+  'GET /Attendances',
+  'GET /GroupLocations',
+  'GET /Locations',
+  'GET /Schedules',
+  'GET /AttendanceOccurrences',
+  'GET /PersonAlias',
+  'PUT /Attendances/ScheduledPersonRemove',
+  'GET /Attendances',
+];
+
+const MOVE_REQUESTS = [
+  'GET /GroupTypeRoles',
+  'GET /GroupMembers',
+  'GET /Groups',
+  'GET /Attendances',
+  'GET /AttendanceOccurrences',
+  'LOCK roster:5001:2026-12-06',
+  'GET /Attendances',
+  'GET /GroupLocations',
+  'GET /Locations',
+  'GET /Schedules',
+  'GET /AttendanceOccurrences',
+  'GET /PersonAlias',
+  'GET /PersonAlias',
+  'GET /AttendanceOccurrences',
+  'GET /Attendances',
+  'GET /PersonScheduleExclusions',
+  'GET /Attendances',
+  'PUT /Attendances/ScheduledPersonAddPending',
+  'GET /AttendanceOccurrences',
+  'GET /Attendances',
+  'PUT /Attendances/ScheduledPersonRemove',
+  'GET /Attendances',
+  'PUT /Attendances/ScheduledPersonSendConfirmationCommunication',
+];
+
+const RESEND_REQUESTS = [
+  'GET /GroupTypeRoles',
+  'GET /GroupMembers',
+  'GET /Groups',
+  'GET /Attendances',
+  'GET /AttendanceOccurrences',
+  'LOCK roster:5001:2026-12-06',
+  'GET /Attendances',
+  'GET /GroupLocations',
+  'GET /Locations',
+  'GET /Schedules',
+  'GET /AttendanceOccurrences',
+  'GET /PersonAlias',
+  'GET /PersonAlias',
+  'GET /PersonScheduleExclusions',
+  'GET /Attendances',
+  'PUT /Attendances/ScheduledPersonSendConfirmationCommunication',
+];
+
+describe('the leader writes for the website, request by request', () => {
+  it('assigns with exactly these requests', async () => {
+    const release = jest.fn(async () => undefined);
+    mockClaimLease.mockResolvedValue({ status: 'held', lease: { renew: jest.fn(async () => 'ok' as const), release } });
+
+    await assignLeaderPerson({ clientRequestId: newRequestId(), ...audioLead, personId: BOBBY });
+
+    expect(mockClaimLease).toHaveBeenCalledWith('roster:5001:2026-12-06');
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(rockRequests(release)).toEqual([...ASSIGN_REQUESTS, 'UNLOCK']);
+  });
+
+  it('marks accepted with exactly these requests', async () => {
+    const release = jest.fn(async () => undefined);
+    mockClaimLease.mockResolvedValue({ status: 'held', lease: { renew: jest.fn(async () => 'ok' as const), release } });
+    const row = seedBobby(db, 'pending');
+    await markLeaderAssignmentAccepted({ clientRequestId: newRequestId(), groupId: 5001, attendanceId: row.Id });
+    expect(mockClaimLease).toHaveBeenCalledWith('roster:5001:2026-12-06');
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(rockRequests(release)).toEqual([...MARK_ACCEPTED_REQUESTS, 'UNLOCK']);
+    const occReads = mocks.get.mock.calls.filter(([path]) => path === '/AttendanceOccurrences');
+    expect(occReads.every((call) => call[2] === true)).toBe(true);
+  });
+
+  it.each<[string, (rowId: number) => Promise<unknown>, string[]]>([
+    ['assign', () => assignLeaderPerson({ clientRequestId: newRequestId(), ...audioLead, personId: BOBBY }), ASSIGN_REQUESTS],
+    ['remove', (rowId) => removeLeaderAssignment({ clientRequestId: newRequestId(), groupId: 5001, attendanceId: rowId }), REMOVE_REQUESTS],
+    ['move', (rowId) => moveLeaderAssignment({ clientRequestId: newRequestId(), groupId: 5001, attendanceId: rowId, date: '2026-12-06', toLocationId: 1002, toScheduleId: 557 }), MOVE_REQUESTS],
+    ['resend', (rowId) => resendLeaderConfirmation({ clientRequestId: newRequestId(), groupId: 5001, attendanceId: rowId }), RESEND_REQUESTS],
+    ['mark-accepted', (rowId) => markLeaderAssignmentAccepted({ clientRequestId: newRequestId(), groupId: 5001, attendanceId: rowId }), MARK_ACCEPTED_REQUESTS],
+  ])('%s runs with exact requests when lock is free and when Redis is unavailable on the website', async (name, run, expected) => {
+    const release = jest.fn(async () => undefined);
+    mockClaimLease.mockResolvedValue({ status: 'held', lease: { renew: jest.fn(async () => 'ok' as const), release } });
+    const row = name === 'assign' ? { Id: 0 } : seedBobby(db, 'pending');
+    const freeRes = await run(row.Id);
+    expect(freeRes).toMatchObject({ ok: true });
+    expect(mockClaimLease).toHaveBeenCalledWith('roster:5001:2026-12-06');
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(rockRequests(release)).toEqual([...expected, 'UNLOCK']);
+
+    db = leaderWorld();
+    install();
+    jest.clearAllMocks();
+    mockSession.mockResolvedValue(leaderSession(ME));
+    mockClaimLease.mockResolvedValue({ status: 'unavailable' });
+    const again = name === 'assign' ? { Id: 0 } : seedBobby(db, 'pending');
+    const downRes = await run(again.Id);
+    expect(downRes).toMatchObject({ ok: true });
+    expect(rockRequests()).toEqual(expected);
+  });
+
+  it.each<[string, (rowId: number) => Promise<unknown>]>([
+    ['assign', () => assignLeaderPerson({ clientRequestId: newRequestId(), ...audioLead, personId: BOBBY })],
+    ['remove', (rowId) => removeLeaderAssignment({ clientRequestId: newRequestId(), groupId: 5001, attendanceId: rowId })],
+    ['move', (rowId) => moveLeaderAssignment({ clientRequestId: newRequestId(), groupId: 5001, attendanceId: rowId, date: '2026-12-06', toLocationId: 1002, toScheduleId: 557 })],
+    ['resend', (rowId) => resendLeaderConfirmation({ clientRequestId: newRequestId(), groupId: 5001, attendanceId: rowId })],
+    ['mark-accepted', (rowId) => markLeaderAssignmentAccepted({ clientRequestId: newRequestId(), groupId: 5001, attendanceId: rowId })],
+  ])('%s writes nothing when the lock stays busy', async (_name, run) => {
+    jest.useFakeTimers({ ...DATE_ONLY_TIMERS, doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
+    try {
+      const row = seedBobby(db, 'pending');
+      mockClaimLease.mockResolvedValue({ status: 'busy' });
+
+      let settled = false;
+      const pending = run(row.Id).finally(() => {
+        settled = true;
+      });
+      await jest.advanceTimersByTimeAsync(WRITE_LOCK_WAIT_MS - 100);
+      expect(settled).toBe(false);
+      expect(mockClaimLease.mock.calls.length).toBeGreaterThan(1);
+      await jest.advanceTimersByTimeAsync(200);
+      const result = await pending;
+
+      expect(result).toEqual({ ok: false, kind: 'write-failed', error: WRITE_LOCK_BUSY_MESSAGE });
+      expect(rock.writes.calls).toEqual([]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it.each<[string, (rowId: number) => Promise<unknown>]>([
+    ['remove', (rowId) => removeLeaderAssignment({ clientRequestId: newRequestId(), groupId: 5001, attendanceId: rowId })],
+    ['move', (rowId) => moveLeaderAssignment({ clientRequestId: newRequestId(), groupId: 5001, attendanceId: rowId, date: '2026-12-06', toLocationId: 1002, toScheduleId: 557 })],
+    ['resend', (rowId) => resendLeaderConfirmation({ clientRequestId: newRequestId(), groupId: 5001, attendanceId: rowId })],
+    ['mark-accepted', (rowId) => markLeaderAssignmentAccepted({ clientRequestId: newRequestId(), groupId: 5001, attendanceId: rowId })],
+  ])('%s refuses as changed when the assignment team, date, or row changes between reads', async (_name, run) => {
+    const cases: Array<[string, (rowId: number) => void, string | null]> = [
+      ['team', () => { db.AttendanceOccurrences.find((o) => o.Id === 9001)!.GroupId = 5002; }, null],
+      ['date', () => { db.AttendanceOccurrences.find((o) => o.Id === 9001)!.OccurrenceDate = '2026-12-13T00:00:00'; }, 'needs-response'],
+      ['deleted', (rowId) => { db.Attendances = db.Attendances.filter((a) => a.Id !== rowId); }, null],
+    ];
+    for (const [_kind, mutate, expectedStatus] of cases) {
+      db = leaderWorld();
+      install();
+      const row = seedBobby(db, 'pending');
+      let attReads = 0;
+      mocks.get.mockImplementation((async (path: string, params: any, noCache?: boolean) => {
+        if (path === '/Attendances' && String(params?.$filter || '').includes(`Id eq ${row.Id}`) && ++attReads === 2) {
+          mutate(row.Id);
+        }
+        return (rock.reads.get as any)(path, params, noCache);
+      }) as any);
+
+      const result = await run(row.Id);
+
+      expect(result).toMatchObject({ ok: false, kind: 'stale', status: expectedStatus, error: expect.stringMatching(/already changed/) });
+      expect(rock.writes.calls).toEqual([]);
+    }
+  });
+
+  it('acquires the lock only once when the same clientRequestId is replayed', async () => {
+    const req = { clientRequestId: newRequestId(), ...audioLead, personId: BOBBY };
+
+    const first = await assignLeaderPerson(req);
+    const second = await assignLeaderPerson(req);
+
+    expect(first).toMatchObject({ ok: true, replayed: false });
+    expect(second).toMatchObject({ ok: true, replayed: true });
+    expect(mockClaimLease).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries under the same clientRequestId after a busy lock failure', async () => {
+    jest.useFakeTimers({ ...DATE_ONLY_TIMERS, doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
+    try {
+      const req = { clientRequestId: newRequestId(), ...audioLead, personId: BOBBY };
+      mockClaimLease.mockResolvedValue({ status: 'busy' });
+
+      const pending = assignLeaderPerson(req);
+      await jest.advanceTimersByTimeAsync(WRITE_LOCK_WAIT_MS + 100);
+      expect(await pending).toEqual({ ok: false, kind: 'write-failed', error: WRITE_LOCK_BUSY_MESSAGE });
+
+      const callsAfterBusy = mockClaimLease.mock.calls.length;
+      mockClaimLease.mockResolvedValue({
+        status: 'held',
+        lease: { renew: jest.fn(async () => 'ok' as const), release: jest.fn(async () => undefined) },
+      });
+      const retry = await assignLeaderPerson(req);
+      expect(retry).toMatchObject({ ok: true, replayed: false });
+      expect(mockClaimLease.mock.calls.length).toBe(callsAfterBusy + 1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
+
+describe('the leader writes for a connected assistant', () => {
+  type Opts = Parameters<typeof runAsCaller>[2];
+  const asCaller = <T>(opts: Opts, work: () => Promise<T>) =>
+    runAsCaller({ personId: ME, personIds: [ME] } as CallerSession, work, opts);
+  const approving = (...recipients: number[]) => ({ writes: true, change: approval(...recipients) });
+  const ids = () => ({ clientRequestId: newRequestId(), groupId: 5001 });
+
+  it('writes nothing in the read lane, even where a colleague has already made the change', async () => {
+    const gone = seedBobby(db, 'removed');
+    const pending = rowOf(db, 9001, BEN);
+
+    const writes: (() => Promise<unknown>)[] = [
+      () => assignLeaderPerson({ clientRequestId: newRequestId(), ...audioLead, personId: BOBBY }),
+      () => removeLeaderAssignment({ ...ids(), attendanceId: gone.Id }),
+      () => moveLeaderAssignment({ ...ids(), attendanceId: pending.Id, date: '2026-12-06', toLocationId: 1002, toScheduleId: 557 }),
+      () => resendLeaderConfirmation({ ...ids(), attendanceId: pending.Id }),
+      () => markLeaderAssignmentAccepted({ ...ids(), attendanceId: pending.Id }),
+    ];
+
+    for (const work of writes) {
+      await expect(asCaller({ change: approval(BOBBY, BEN) }, work)).resolves.toEqual({
+        ok: false,
+        kind: 'write-failed',
+        error: 'Rock writes are not available on this path.',
+      });
+      expect(mockClaimLease).not.toHaveBeenCalled();
+      expect(rock.writes.calls).toEqual([]);
+    }
+  });
+
+  it.each<[string, (rowId: number) => Promise<unknown>]>([
+    ['assign', () => assign()],
+    ['remove', (rowId) => removeLeaderAssignment({ ...ids(), attendanceId: rowId })],
+    ['move', (rowId) => moveLeaderAssignment({ ...ids(), attendanceId: rowId, date: '2026-12-06', toLocationId: 1002, toScheduleId: 557 })],
+    ['resend', (rowId) => resendLeaderConfirmation({ ...ids(), attendanceId: rowId })],
+    ['mark-accepted', (rowId) => markLeaderAssignmentAccepted({ ...ids(), attendanceId: rowId })],
+  ])('%s refuses an assistant and writes nothing when Redis is unavailable', async (_name, run) => {
+    const row = seedBobby(db, 'pending');
+    mockClaimLease.mockResolvedValue({ status: 'unavailable' });
+
+    const result = await asCaller(approving(BOBBY), () => run(row.Id));
+
+    expect(result).toEqual({ ok: false, kind: 'write-failed', error: WRITE_LOCK_UNAVAILABLE_MESSAGE });
+    expect(rock.writes.calls).toEqual([]);
+  });
+
+  it('assigns and asks the approved person', async () => {
+    const result = await asCaller(approving(BOBBY), () => assign());
+
+    expect(result).toMatchObject({ ok: true, data: { confirmation: 'sent' } });
+    expect(rock.writes.order()).toEqual([ADD, SEND]);
+  });
+
+  it.each<[string, Opts]>([
+    ['no approved list', { writes: true }],
+    ['another person approved', approving(ANA)],
+    ['one person more approved', approving(BOBBY, ANA)],
+  ])('makes no write at all when assigning with %s', async (_case, lane) => {
+    const result = await asCaller(lane, () => assign());
+
+    expect(result).toMatchObject({ ok: false, kind: 'write-failed', error: expect.stringMatching(/nothing was sent/) });
+    expect(rock.writes.calls).toEqual([]);
+  });
+
+  it('opens no occurrence when assigning without approval to an empty slot', async () => {
+    const result = await asCaller({ writes: true }, () => assign({ date: '2026-12-27' }));
+
+    expect(result).toMatchObject({ ok: false, kind: 'write-failed', error: expect.stringMatching(/nothing was sent/) });
+    expect(rock.writes.calls).toEqual([]);
+  });
+
+  it('still reports saved and not sent when the assignment changes between write and send', async () => {
+    let addedId = 0;
+    mocks.get.mockImplementation((async (path: string, params: any, noCache?: boolean) => {
+      if (path === '/Attendances' && addedId && params.$filter === `Id eq ${addedId}`) {
+        const row = db.Attendances.find((a) => a.Id === addedId);
+        if (row) row.PersonAliasId = ANA * 10;
+      }
+      return (rock.reads.get as any)(path, params, noCache);
+    }) as any);
+    mocks.put.mockImplementation((async (path: string, params: any) => {
+      const answer = await (rock.writes.put as any)(path, params);
+      if (path === '/Attendances/ScheduledPersonAddPending') {
+        addedId = rowOf(db, 9001, BOBBY).Id;
+      }
+      return answer;
+    }) as any);
+
+    const result = await asCaller(approving(BOBBY), () => assign());
+
+    expect(result).toMatchObject({ ok: false, kind: 'confirmation-not-sent', saved: { action: 'assign', personId: BOBBY } });
+    expect(rock.writes.order()).toEqual([ADD]);
+  });
+
+  it.each<[string, Opts]>([
+    ['no approved list', { writes: true }],
+    ['another person approved', approving(ANA)],
+    ['one person more approved', approving(BOBBY, ANA)],
+  ])('makes no write at all when moving with %s', async (_case, lane) => {
+    const row = seedBobby(db, 'pending');
+    const result = await asCaller(lane, () =>
+      moveLeaderAssignment({ ...ids(), attendanceId: row.Id, date: '2026-12-06', toLocationId: 1002, toScheduleId: 557 }),
+    );
+    expect(result).toMatchObject({ ok: false, kind: 'write-failed', error: expect.stringMatching(/nothing was sent/) });
+    expect(rock.writes.calls).toEqual([]);
+  });
+
+  it('opens no occurrence when moving without approval to an empty target slot', async () => {
+    const row = seedBobby(db, 'pending');
+    const result = await asCaller({ writes: true }, () =>
+      moveLeaderAssignment({ ...ids(), attendanceId: row.Id, date: '2026-12-06', toLocationId: 1002, toScheduleId: 559 }),
+    );
+    expect(result).toMatchObject({ ok: false, kind: 'write-failed', error: expect.stringMatching(/nothing was sent/) });
+    expect(rock.writes.calls).toEqual([]);
+  });
+
+  it('moves and asks the approved person with approval', async () => {
+    const row = seedBobby(db, 'pending');
+    const move = (attendanceId: number) =>
+      moveLeaderAssignment({ ...ids(), attendanceId, date: '2026-12-06', toLocationId: 1002, toScheduleId: 557 });
+
+    await expect(asCaller(approving(BOBBY), () => move(row.Id))).resolves.toMatchObject({ ok: true });
+    expect(rock.writes.order()).toEqual([ADD, REMOVE, SEND]);
+  });
+
+  describe('resend', () => {
+    const resend = (attendanceId: number) => resendLeaderConfirmation({ ...ids(), attendanceId });
+
+    it('asks the approved person, having read the assignment again without cache', async () => {
+      const row = seedBobby(db, 'pending');
+
+      await expect(asCaller(approving(BOBBY), () => resend(row.Id))).resolves.toMatchObject({ ok: true });
+
+      const reads = mocks.get.mock.calls.filter(([path, params]) => path === '/Attendances' && (params as any).$filter === `Id eq ${row.Id}`);
+      expect(reads.map((call) => call[2])).toEqual([true, true, true]);
+      expect(rock.writes.order()).toEqual([SEND]);
+    });
+
+    it.each<[string, (row: any) => void]>([
+      ['no longer waits for an answer', (row) => Object.assign(row, { RSVP: 1, ScheduledToAttend: true })],
+      ['is another person\'s now', (row) => Object.assign(row, { PersonAliasId: ANA * 10 })],
+      ['is gone', (row) => Object.assign(row, { Id: -1 })],
+      ['cannot be read', () => { throw new Error('Rock is away'); }],
+    ])('sends nothing when the assignment %s just before the request', async (_case, change) => {
+      const row = seedBobby(db, 'pending');
+      const id = row.Id;
+      let reads = 0;
+      mocks.get.mockImplementation((async (path: string, params: any, noCache?: boolean) => {
+        if (path === '/Attendances' && params.$filter === `Id eq ${id}` && ++reads === 3) change(row);
+        return (rock.reads.get as any)(path, params, noCache);
+      }) as any);
+
+      const result = await asCaller(approving(BOBBY), () => resend(id));
+
+      expect(reads).toBe(3);
+      expect(result).toMatchObject({ ok: false, kind: 'confirmation-not-sent', reason: 'failed' });
+      expect(rock.writes.calls).toEqual([]);
+    });
+  });
+
+  describe('mark accepted', () => {
+    const accept = (attendanceId: number) => markLeaderAssignmentAccepted({ ...ids(), attendanceId });
+
+    it('needs the person approved', async () => {
+      const row = seedBobby(db, 'pending');
+
+      for (const lane of [{ writes: true }, approving(ANA)]) {
+        await expect(asCaller(lane, () => accept(row.Id))).resolves.toMatchObject({
+          ok: false,
+          kind: 'write-failed',
+          error: expect.stringMatching(/nothing was sent/),
+        });
+      }
+      expect(rock.writes.calls).toEqual([]);
+
+      await expect(asCaller(approving(BOBBY), () => accept(row.Id))).resolves.toMatchObject({ ok: true });
+      expect(rock.writes.order()).toEqual([CONFIRM]);
+    });
+
+    it('needs no approved list for the caller\'s own assignment', async () => {
+      const mine = attendance(9001, ME, 'pending');
+      db.Attendances.push(mine);
+
+      await expect(asCaller({ writes: true }, () => accept(mine.Id))).resolves.toMatchObject({ ok: true });
+      expect(rock.writes.order()).toEqual([CONFIRM]);
+    });
+  });
+});
 
 describe('assignLeaderPerson', () => {
   it('asks the person through Rock\'s pending path, appends to an occupied cell, and reports pending', async () => {

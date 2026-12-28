@@ -212,6 +212,22 @@ describe('createService with a new schedule', () => {
     expect(post).toHaveBeenCalledTimes(1);
   });
 
+  it('refuses a caller who may not write before the create lock, also for a service that already exists', async () => {
+    asEditor();
+    jest.mocked(isRedisEnabled).mockReturnValue(true);
+    create.mockResolvedValue({ success: true, id: 7001, existed: true } as never);
+    const { runAsCaller } = await import('@/auth0-hooks/server/callerSession');
+
+    const result = await runAsCaller({ ...editorOf('MNL'), personId: 1, personIds: [1] } as never, () =>
+      createService({ campus: 'MNL', type: 'events', date: '2026-12-24', newSchedule: once }),
+    );
+
+    expect(result).toEqual({ ok: false, code: 'forbidden', message: 'Rock writes are not available on this path.' });
+    expect(redisCommand).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it('lets only one of two simultaneous submits write to Rock', async () => {
     asEditor();
     const request = { campus: 'MNL', type: 'events', date: '2026-12-24', newSchedule: once };

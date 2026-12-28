@@ -13,6 +13,7 @@ import {
 import { htmlToPlainText } from '@/lib/richText';
 import { extractChannelTime } from '@/lib/runsheetDate';
 import { serverLog } from '@/lib/serverLog';
+import { CallerRefused } from '@/auth0-hooks/server/callerSession';
 import { acquireFieldLock, type FieldLock } from '@/lib/v3/fieldLock';
 import { canonicalFieldKey, fieldValuesEqual } from '@/lib/v3/plan/fields';
 import { parseSection, SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
@@ -20,6 +21,7 @@ import { DURATION_FIELD_KEY } from '@/lib/v3/plan/types';
 import type { DeleteActivityResult, SaveFieldResult } from '@/lib/v3/plan/types';
 import type { V3ApplyPointSnapshot } from '@/lib/v3/store/types';
 import { getV3StoreConfig } from '@/server-actions/v3/internal/postgrestClient';
+import { callerRefusal } from '@/server-actions/v3/plan/callerRefusal';
 import { appendChannelChanges, fetchActiveChannelPresence, storeWouldAlter } from '@/server-actions/v3/internal/storeRepository';
 import {
   FIELD_BUSY_ERROR,
@@ -257,6 +259,8 @@ export async function applyToTarget(input: ApplyToTargetInput): Promise<ApplyToT
   try {
     const pair = await gateApplyPair(sourceChannelId, targetChannelId);
     if (!pair) return { success: false, error: NOT_A_TARGET };
+    const refused = callerRefusal({ method: 'PATCH', path: '/ContentChannelItems' });
+    if (refused) return { success: false, error: refused };
     const { sourceRows, target, matches } = await readPair(sourceChannelId, targetChannelId, changes);
     const time = extractChannelTime(pair.target.name) || 'that service';
 
@@ -335,12 +339,17 @@ export async function applyToTarget(input: ApplyToTargetInput): Promise<ApplyToT
         else if (headingMinutes(change) && !activity.section && !became(change.itemId)) results[index] = left(`Not applied, because this did not become a section in ${time}.`);
         else results[index] = await writeField(run, change, selection, activity);
       } catch (error) {
-        log.warn('Applying a change failed:', reasonOf(error));
-        results[index] = left(`Could not apply this in ${time}. Try again.`);
+        if (error instanceof CallerRefused) {
+          results[index] = left(error.message);
+        } else {
+          log.warn('Applying a change failed:', reasonOf(error));
+          results[index] = left(`Could not apply this in ${time}. Try again.`);
+        }
       }
     }
     return { success: true, outcomes: selected.map(({ id }, index) => ({ id, ...results[index] })) };
   } catch (error) {
+    if (error instanceof CallerRefused) return { success: false, error: error.message };
     log.warn('Could not apply changes:', reasonOf(error));
     return { success: false, error: 'Could not read this service. Nothing was changed.' };
   }

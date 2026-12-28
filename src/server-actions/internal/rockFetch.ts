@@ -4,7 +4,7 @@ import 'server-only';
 
 import { revalidateTag } from 'next/cache';
 import { assertAuthenticated } from '@/auth0-hooks/server/assertAuthenticated';
-import { callerSession } from '@/auth0-hooks/server/callerSession';
+import { assertCallerMayWrite, callerWantsFreshReads } from '@/auth0-hooks/server/callerSession';
 import { ROCK_API_KEY, ROCK_API_URL, ROCK_FETCH_REVALIDATE_SECONDS } from '@/constants/server';
 import { redactRockUrl, serverLog, truncateForLog } from '@/lib/serverLog';
 import { bustRockObjectCache, readRockObjectCache, writeRockObjectCache } from '@/server-actions/internal/rockObjectCache';
@@ -77,8 +77,7 @@ export async function rockFetch(
   ignoreStatuses?: number[],
   skipAuthentication = false,
 ): Promise<any> {
-  // A person known only by their own token is here to read (see runAsCaller).
-  if (method !== 'GET' && callerSession()) throw new Error('Rock writes are not available on this path.');
+  if (method !== 'GET') assertCallerMayWrite({ method, path: url });
   if (!skipAuthentication) {
     await assertAuthenticated();
   }
@@ -106,7 +105,9 @@ export async function rockFetch(
     headers['Content-Length'] = '0';
   }
 
-  if (method === 'GET' && !noCache) {
+  const bypassCache = Boolean(noCache) || (method === 'GET' && callerWantsFreshReads());
+
+  if (method === 'GET' && !bypassCache) {
     const cached = await readRockObjectCache(url, method, params);
     if (cached.hit) {
       return cached.value;
@@ -122,18 +123,13 @@ export async function rockFetch(
   if (body && (method === 'POST' || method === 'PATCH' || method === 'PUT')) {
     fetchOptions.body = JSON.stringify(body);
     fetchOptions.cache = 'no-store';
-  } else if (method === 'DELETE' || method === 'PUT' || noCache) {
+  } else if (method === 'DELETE' || method === 'PUT' || bypassCache) {
     fetchOptions.cache = 'no-store';
   } else {
     fetchOptions.next = {
       revalidate: ROCK_FETCH_REVALIDATE_SECONDS,
       tags: [deriveRockTag(url), ROCK_ALL_TAG],
     };
-  }
-
-  if (noCache) {
-    fetchOptions.cache = 'no-store';
-    delete (fetchOptions.next as any)?.revalidate;
   }
 
   // Trace GET URLs (helps debug Rock 400s from malformed OData). Gated behind
@@ -155,7 +151,7 @@ export async function rockFetch(
       parsed = text;
     }
 
-    if (method === 'GET' && !noCache) {
+    if (method === 'GET' && !bypassCache) {
       await writeRockObjectCache(url, method, params, parsed);
     } else if (method !== 'GET') {
       await bustRockObjectCache();

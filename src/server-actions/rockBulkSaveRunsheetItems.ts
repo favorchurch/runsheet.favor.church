@@ -2,10 +2,12 @@
 
 import { SECTION_ATTRIBUTE_KEY, readRunsheetCellValue } from '@/constants/runsheetColumns';
 import { htmlToPlainText } from '@/lib/richText';
+import { CallerRefused } from '@/auth0-hooks/server/callerSession';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { SIGNED_OUT_SAVE_MESSAGE, SIGNED_OUT_STATUS, sessionOrSignedOut } from '@/lib/signedOut';
 import { rockDelete, rockGet, rockPatch, rockPost } from '@/server-actions/internal/rockFetch';
 import { assertRunsheetEditAccess } from '@/server-actions/runsheetAuthorization';
+import { callerRefusal } from '@/server-actions/v3/plan/callerRefusal';
 import { invalidatePlanCache } from '@/server-actions/v3/internal/planCache';
 import type { BulkSaveResult, DynamicAttributeColumn, ItemResult, RunsheetColumnMetadata, RunsheetItemRow } from '@/types/Runsheet';
 
@@ -228,6 +230,8 @@ export async function rockBulkSaveRunsheetItems(
     if (!access.allowed) {
       return { success: false, error: access.error };
     }
+    const refused = callerRefusal({ method: 'PATCH', path: '/ContentChannelItems' });
+    if (refused) return { success: false, error: refused };
 
     const existingItemIds = await fetchChannelItemIds(channelId, guard);
     const numericDeletedIds = deletedItemIds.filter(
@@ -481,6 +485,7 @@ export async function rockBulkSaveRunsheetItems(
       ...(hasErrors ? { error: 'Some items failed to save' } : {}),
     };
   } catch (err: any) {
+    if (err instanceof CallerRefused) return { success: false, error: err.message };
     console.error('Error bulk-saving runsheet items:', err);
     return { success: false, error: 'Failed to save changes to Rock' };
   } finally {

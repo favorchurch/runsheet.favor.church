@@ -1,6 +1,7 @@
 'use server';
 
 import { randomUUID } from 'crypto';
+import { CallerRefused, type CallerWrite } from '@/auth0-hooks/server/callerSession';
 import type { SectionTiming } from '@/lib/v3/plan/sections';
 
 import type {
@@ -22,6 +23,7 @@ import {
   runMoveActivity,
   runRestoreActivity,
   type PlanWriteContext,
+  writeRefusal,
 } from './operations';
 import {
   AddActivityInputSchema,
@@ -34,6 +36,7 @@ import { runSectionChange } from './sectionOps';
 async function guarded<T extends { channelId: number }, R>(
   schema: { safeParse(input: unknown): { success: true; data: T } | { success: false } },
   input: unknown,
+  write: CallerWrite,
   run: (ctx: PlanWriteContext, data: T) => Promise<R>,
 ): Promise<R | PlanActionFailure> {
   const parsed = schema.safeParse(input);
@@ -41,10 +44,13 @@ async function guarded<T extends { channelId: number }, R>(
 
   const gate = await gateEdit(parsed.data.channelId);
   if (!gate.ok) return gate.failure;
+  const refused = writeRefusal(write);
+  if (refused) return refused;
 
   try {
     return await run(gate.ctx, parsed.data);
   } catch (error) {
+    if (error instanceof CallerRefused) return failure('unauthorized', error.message);
     console.error('[v3-plan] activity change failed:', error instanceof Error ? error.message : error);
     return failure('rock-error', 'Failed to save changes to Rock.');
   }
@@ -75,7 +81,7 @@ export async function addActivity(input: {
   durationMinutes?: number;
   section?: SectionTiming;
 }): Promise<ActivityActionResult> {
-  return guarded(AddActivityInputSchema, input, (ctx, { section, ...data }) =>
+  return guarded(AddActivityInputSchema, input, { method: 'POST', path: '/ContentChannelItems' }, (ctx, { section, ...data }) =>
     section ? addSection(ctx, { ...data, section }) : runAddActivity(ctx, data),
   );
 }
@@ -90,17 +96,17 @@ export async function moveActivity(input: {
   direction: MoveDirection;
   passing?: number[];
 }): Promise<ActivityActionResult> {
-  return guarded(MoveActivityInputSchema, input, runMoveActivity);
+  return guarded(MoveActivityInputSchema, input, { method: 'PATCH', path: '/ContentChannelItems' }, runMoveActivity);
 }
 
 /** Copies an activity, with its people, notes and song, directly below it. */
 export async function duplicateActivity(input: { channelId: number; itemId: number }): Promise<ActivityActionResult> {
-  return guarded(ItemActionInputSchema, input, runDuplicateActivity);
+  return guarded(ItemActionInputSchema, input, { method: 'POST', path: '/ContentChannelItems' }, runDuplicateActivity);
 }
 
 /** Deletes an activity and returns the snapshot restoreActivity needs for Undo. */
 export async function deleteActivity(input: { channelId: number; itemId: number }): Promise<DeleteActivityResult> {
-  return guarded(ItemActionInputSchema, input, runDeleteActivity);
+  return guarded(ItemActionInputSchema, input, { method: 'DELETE', path: '/ContentChannelItems' }, runDeleteActivity);
 }
 
 /**
@@ -113,7 +119,7 @@ export async function restoreActivity(input: {
   snapshot: ActivitySnapshot;
   requestKey?: string;
 }): Promise<ActivityActionResult> {
-  return guarded(RestoreActivityInputSchema, input, (ctx, data) =>
+  return guarded(RestoreActivityInputSchema, input, { method: 'POST', path: '/ContentChannelItems' }, (ctx, data) =>
     runRestoreActivity(ctx, data.snapshot, data.requestKey === undefined ? undefined : opMarker(data.requestKey)),
   );
 }

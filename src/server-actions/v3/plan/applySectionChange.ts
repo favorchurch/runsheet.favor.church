@@ -1,7 +1,8 @@
 'use server';
 
+import { CallerRefused } from '@/auth0-hooks/server/callerSession';
 import type { ApplySectionChangeInput, ApplySectionChangeResult } from '@/lib/v3/sections/change/types';
-import { failure, gateEdit } from './operations';
+import { failure, gateEdit, writeRefusal } from './operations';
 import { ApplySectionChangeInputSchema } from './schemas';
 import { runSectionChange } from './sectionOps';
 
@@ -16,10 +17,13 @@ export async function applySectionChange(input: ApplySectionChangeInput): Promis
 
   const gate = await gateEdit(parsed.data.channelId);
   if (!gate.ok) return gate.failure;
+  const refused = writeRefusal({ method: 'PATCH', path: '/ContentChannelItems' });
+  if (refused) return refused;
 
   try {
     return await runSectionChange(gate.ctx, parsed.data);
   } catch (error) {
+    if (error instanceof CallerRefused) return failure('unauthorized', error.message);
     console.error('[v3-plan] section change failed:', error instanceof Error ? error.message : error);
     return failure('rock-error', 'Failed to save changes to Rock.');
   }

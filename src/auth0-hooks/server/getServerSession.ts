@@ -6,6 +6,8 @@ import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { NextRequest, NextResponse } from 'next/server';
 import { REQUEST_PATH_HEADER, signInHref } from '@/v3/signin/returnTo';
+import { callerSession, type CallerSession } from './callerSession';
+import { ROCK_PERSON_FOUND_CLAIM, ROCK_PERSON_IDS_CLAIM, ROCK_PERSON_ID_CLAIM } from './claims';
 
 function getRequestPath(requestHeaders: Headers): string {
   const pathname = requestHeaders.get('x-invoke-path') || '/';
@@ -37,8 +39,31 @@ async function readServerSession(): Promise<Session | null | undefined> {
   return getSession(request, new NextResponse());
 }
 
-/** Memoized per request (React `cache()`): the gate, the page and `getRockSession` share one Auth0 read. */
-export const getServerSession = cache(readServerSession);
+/** The session of a person who arrived with their own token, in the shape a signed-in browser has. */
+function sessionOfCaller({ contact, sub, personId, personIds }: CallerSession): Session {
+  const nameParts = [contact.nickName || contact.firstName, contact.lastName].filter(Boolean).join(' ');
+  return {
+    user: {
+      name: contact.fullName || nameParts,
+      email: contact.email,
+      ...(sub ? { sub } : {}),
+      [ROCK_PERSON_ID_CLAIM]: personId,
+      [ROCK_PERSON_FOUND_CLAIM]: true,
+      [ROCK_PERSON_IDS_CLAIM]: personIds,
+    },
+  };
+}
+
+const readServerSessionOncePerRequest = cache(readServerSession);
+
+/**
+ * A caller (runAsCaller) is answered as themselves, ahead of the memo, and no cookie is read. Otherwise memoized per
+ * request (React `cache()`): the gate, the page and `getRockSession` share one Auth0 read.
+ */
+export function getServerSession(): Promise<Session | null | undefined> {
+  const caller = callerSession();
+  return caller ? Promise.resolve(sessionOfCaller(caller)) : readServerSessionOncePerRequest();
+}
 
 export async function requireServerSession(): Promise<Session> {
   const session = await getServerSession();

@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { revalidatePath, revalidateTag, unstable_cache } from 'next/cache';
+import { callerWantsFreshReads } from '@/auth0-hooks/server/callerSession';
 import { serverLog } from '@/lib/serverLog';
 import type { V3ChannelAccessResult } from './channelAccess';
 import { loadSharedPlanDetails, type SharedPlanEntry } from './sharedPlanSource';
@@ -29,6 +30,7 @@ export type AllowedChannelAccess = Extract<V3ChannelAccessResult, { allowed: tru
  * Writes and conflict checks never read this: they go straight to Rock.
  */
 export function readSharedPlanDetails(channelId: number, _access: AllowedChannelAccess): Promise<SharedPlanEntry> {
+  if (callerWantsFreshReads()) return loadSharedPlanDetails(channelId);
   return unstable_cache(loadSharedPlanDetails, ['v3-plan-shared'], {
     tags: [planCacheTag(channelId)],
     revalidate: PLAN_CACHE_REVALIDATE_SECONDS,

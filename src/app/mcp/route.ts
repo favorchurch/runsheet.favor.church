@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { connectPage, connectPageCsp, isPageRequest } from '@/connect-ai/connect-page';
 import { handleMcp } from '@/mcp/app';
 import { mcpEnabled } from '@/mcp/enabled';
+import { laneOf } from '@/mcp/lane';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -27,5 +28,18 @@ export function GET(request: Request): Response {
   });
 }
 
+/**
+ * The app lane is not open yet. Its request goes on without the bearer, so it is answered as an unusable one is and the
+ * key is read by nothing behind this.
+ */
+function withoutBearer(request: Request): Request {
+  const headers = new Headers(request.headers);
+  headers.delete('authorization');
+  return new Request(request.url, { method: request.method, headers });
+}
+
 /** The protocol: one message in, one answer out. The caller's own bearer token is the only identity it takes. */
-export const POST = (request: Request): Response | Promise<Response> => (mcpEnabled() ? handleMcp(request) : off());
+export const POST = (request: Request): Response | Promise<Response> => {
+  if (!mcpEnabled()) return off();
+  return handleMcp(laneOf(request) === 'app' ? withoutBearer(request) : request);
+};

@@ -1,5 +1,6 @@
 'use server';
 
+import { CallerRefused } from '@/auth0-hooks/server/callerSession';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
 import { extractRunsheetCampuses } from '@/lib/runsheetCampus';
@@ -21,6 +22,7 @@ import { rockDelete, rockGet, rockPatch, rockPost } from '@/server-actions/inter
 import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheetItems';
 import { rockGetRunsheetDetails } from '@/server-actions/rockGetRunsheetDetails';
 import { assertRunsheetEditAccess } from '@/server-actions/runsheetAuthorization';
+import { callerRefusal } from '@/server-actions/v3/plan/callerRefusal';
 import { extractActorFromSession } from '@/server-actions/v3/internal/channelAccess';
 import type { RunsheetItemRow } from '@/types/Runsheet';
 import {
@@ -344,6 +346,9 @@ export async function createGlobalRunsheet(
       };
     }
 
+    const refused = callerRefusal({ method: 'POST', path: '/ContentChannels' });
+    if (refused) return { ok: false, code: 'forbidden', error: refused };
+
     // 4. Existence check on deterministic Guid (with canonical title fallback) before POSTing.
     // The title omits the schedule id, so it only stands in for identity when no other
     // Global schedule produces the same title on this date.
@@ -499,6 +504,7 @@ export async function createGlobalRunsheet(
       createdBy: actor.displayName,
     };
   } catch (error) {
+    if (error instanceof CallerRefused) return { ok: false, code: 'forbidden', error: error.message };
     console.error('[v3/global] createGlobalRunsheet failed', error instanceof Error ? error.message : error);
     return {
       ok: false,

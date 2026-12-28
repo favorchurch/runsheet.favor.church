@@ -1,5 +1,7 @@
 import 'server-only';
 
+import type { CallerWrite } from '@/auth0-hooks/server/callerSession';
+import { callerRefusal } from './callerRefusal';
 import { acquireFieldLock, type FieldLock } from '@/lib/v3/fieldLock';
 import { htmlToPlainText } from '@/lib/richText';
 import { SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
@@ -108,6 +110,15 @@ export function opMarker(opId: string): string {
 
 export function failure(reason: PlanActionFailure['reason'], error: string): PlanActionFailure {
   return { status: 'failed', reason, error };
+}
+
+/**
+ * The failure a caller who may not write is answered with, or null for one who may and for the website. Asked before
+ * anything is locked or compared, so a refusal is never answered as saved.
+ */
+export function writeRefusal(write: CallerWrite): PlanActionFailure | null {
+  const message = callerRefusal(write);
+  return message === null ? null : failure('unauthorized', message);
 }
 
 /**
@@ -470,6 +481,8 @@ export interface SaveFieldOptions {
 /** Field-level optimistic concurrency: writes only when Rock still holds the value the client loaded. */
 /** Cross-service copies also re-check the unique title before saving to the reviewed item. */
 export async function runSaveField(ctx: PlanWriteContext, input: Omit<SaveFieldInput, 'channelId'>, expectedCopyIdentity?: CopyRowIdentity, trace?: SaveTrace, options?: SaveFieldOptions): Promise<SaveFieldResult> {
+  const refused = writeRefusal({ method: 'PATCH', path: `/ContentChannelItems/${input.itemId}` });
+  if (refused) return refused;
   const key = canonicalFieldKey(input.field);
   const release = await acquireFieldLock(ctx.channelId, input.itemId, key);
   if (!release) return failure('rock-error', FIELD_BUSY_ERROR);
@@ -935,6 +948,8 @@ export async function appendCopiedActivity(
   identity: CopyRowIdentity,
   checkLease: () => Promise<void>,
 ): Promise<ActivityActionResult> {
+  const refused = writeRefusal({ method: 'POST', path: '/ContentChannelItems' });
+  if (refused) return refused;
   const title = fields.find((field) => field.key === TITLE_FIELD_KEY)?.raw ?? '';
   const label = htmlToPlainText(title);
   if (isRosterRow({ title: label })) return failure('rejected', 'Roster rows cannot be copied.');
