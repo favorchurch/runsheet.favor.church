@@ -6,11 +6,14 @@ import { useNavTrail } from './navTrail';
 import { usePathname } from 'next/navigation';
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 import { useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
+import { ConnectAi as OwnConnectAi } from '@/connect-ai/own/react';
 import { ConnectAi } from '@/connect-ai/react';
 import { guardRouter } from '@/v3/draft/leave/guardRouter';
 import { Avatar, cx, RunsheetIcon, SidebarIcon, SkipLink } from '@/v3/ui';
 import { Welcome } from '@/v3/welcome/Welcome';
 import { AccountDialog } from './AccountDialog';
+import { AssistantDotContext, useConnectedAssistantsDot } from './ConnectedAssistantsSection';
+import type { ConnectedAssistants } from './connectedAssistants';
 import { DESTINATIONS, destinationFor, type DestinationId } from './destinations';
 import { usePageTransition } from './pageTransition';
 import { railCookie } from './railPreference';
@@ -36,6 +39,10 @@ export interface AppShellProps {
   readLiveNav?: ReadLiveNav;
   /** Offers Connect AI: in the rail at 900 and up, on the account sheet under it. */
   connectAi?: boolean;
+  /** Uses the app's own sign-in button (1.2.0) instead of 1.1.0. */
+  ownButton?: boolean;
+  /** Server actions for listing and ending connected assistants. */
+  assistants?: ConnectedAssistants;
   /** The one-time welcome for look and text size (issue 521). Only the app's layout asks for it. */
   welcome?: boolean;
 }
@@ -140,7 +147,20 @@ function NavLinks({ current, rosterCount, runsheet }: { current: ActiveNavigatio
  * 72), the bottom tab bar under 900, and one main landmark for the page. Pages render their own
  * header (PageHeader) and the only h1.
  */
-export function AppShell({ user, children, rosterCount = 0, initialCollapsed = false, current, homeCampus = null, readLiveNav, connectAi = false, welcome = false }: AppShellProps) {
+export function AppShell({ user, children, rosterCount = 0, initialCollapsed = false, current, homeCampus = null, readLiveNav, connectAi = false, ownButton = false, assistants, welcome = false }: AppShellProps) {
+  // Both button versions register the same custom element name, so latch the first chosen version for this mount.
+  const requestedButton: 'own' | 'legacy' | null = ownButton ? 'own' : connectAi ? 'legacy' : null;
+  const [latchedButton, setLatchedButton] = useState<'own' | 'legacy' | null>(requestedButton);
+  if (latchedButton === null && requestedButton !== null) setLatchedButton(requestedButton);
+  const buttonMode = latchedButton ?? requestedButton;
+  const { config: assistantDotConfig, refresh: refreshAssistantDot } = useConnectedAssistantsDot(
+    buttonMode === 'own',
+    assistants,
+  );
+  const assistantDot = useMemo(
+    () => ({ config: assistantDotConfig, refresh: refreshAssistantDot }),
+    [assistantDotConfig, refreshAssistantDot],
+  );
   const pathname = usePathname();
   // Every useRouter() under the shell asks before it loses unsaved changes (issue 542, D5).
   const router = useContext(AppRouterContext);
@@ -218,7 +238,11 @@ export function AppShell({ user, children, rosterCount = 0, initialCollapsed = f
               <NavLinks current={railActive} rosterCount={rosterCount} runsheet={railRunsheet} />
               <NavMark current={railActive} live={railRunsheet.live} />
             </nav>
-            {connectAi ? <ConnectAi className="v3-connect-ai" variant={collapsed ? 'icon' : 'nav'} placement="right-start" /> : null}
+            {buttonMode === 'own' ? (
+              <OwnConnectAi className="v3-connect-ai" variant={collapsed ? 'icon' : 'nav'} placement="right-start" config={assistantDotConfig} />
+            ) : buttonMode === 'legacy' ? (
+              <ConnectAi className="v3-connect-ai" variant={collapsed ? 'icon' : 'nav'} placement="right-start" />
+            ) : null}
             <button
               type="button"
               className="v3-me"
@@ -243,7 +267,9 @@ export function AppShell({ user, children, rosterCount = 0, initialCollapsed = f
             <NavMark current={active} live={runsheet?.live === true} />
           </nav>
         </div>
-        <AccountDialog open={accountOpen} onClose={() => setAccountOpen(false)} user={user} connectAi={connectAi} />
+        <AssistantDotContext.Provider value={assistantDot}>
+          <AccountDialog open={accountOpen} onClose={() => setAccountOpen(false)} user={user} connectAi={buttonMode === 'legacy'} ownButton={buttonMode === 'own'} assistants={assistants} />
+        </AssistantDotContext.Provider>
         {welcome ? <Welcome path={pathname} live={campusKnown ? answer : 'unknown'} /> : null}
       </ShellContext.Provider>
     </AppRouterContext.Provider>

@@ -1,4 +1,4 @@
-/* favor-app-mcp 0.5.0 sha256:a6a54de3bf26b39b2a7fa96d0b3ffedf2f07b3676241df61053e822e410ccaa8. Generated: do not edit. */
+/* favor-app-mcp 0.5.2 sha256:e191293c77e3db71f8cf22a7ec8d163014a37ec7964d81c8ef3bda7be70608fd. Generated: do not edit. */
 export declare const CONFIRM_PATH: string;
 declare const confirmAddress: (origin: string, id: string) => string;
 declare const statusToolName: (app: string) => string;
@@ -76,6 +76,8 @@ declare const SENTENCE: {
     'not shown': string;
     'too many': string;
     twice: string;
+    unanswered: string;
+    late: string;
     held: string;
     heldThisRun: string;
     someHeld: string;
@@ -85,7 +87,7 @@ declare const SENTENCE: {
     stillOn: string;
     notClean: string;
 };
-export type Claimer = (changeId: string, people: Recipient[]) => Promise<'claimed' | 'unavailable' | {
+export type Claimer = (changeId: string, people: Recipient[]) => Promise<'claimed' | 'unavailable' | 'unanswered' | {
     state: 'already';
     people: Recipient[];
 }>;
@@ -105,6 +107,7 @@ export type Hold = {
     claimTimeoutMs?: number;
     over?: 'ended' | 'abandoned';
     returning?: true;
+    closed?: true;
     stop?: Stop;
     tried?: true;
     twice?: true;
@@ -118,10 +121,13 @@ export type Hold = {
     done: Set<string>;
     reads: Map<string, Promise<Stop | undefined>>;
     notSent?: Recipient[];
+    heldUnshown?: true;
+    turnedAway?: Recipient[];
     sent?: Set<string>;
     delivered: Set<string>;
     alreadyClaimed: Set<string>;
     claiming: Set<Promise<void>>;
+    unanswered?: Set<Recipient[]>;
 };
 declare const holdOf: (kind: Hold["kind"], heldLocks?: string[], recipients?: Recipient[], shown?: Shown, approved?: {
     changeId: string;
@@ -132,10 +138,12 @@ declare const behind: <T>(hold: Hold, work: () => Promise<T>) => Promise<T>;
 declare const reading: <T>(work: () => Promise<T>) => Promise<T>;
 export declare function heldLocks(): string[];
 export declare function assertCallerMayWrite(write: Write): Promise<(made?: string) => void>;
+declare const unansweredOf: (hold: Hold) => Set<string>;
 declare const untoldOf: (hold: Hold) => Recipient[];
 declare const deliveredOf: (hold: Hold) => Recipient[];
 declare function waitForClaims(hold: Hold, timeoutMs?: number): Promise<boolean>;
-declare const onlyClaimed: (hold: Hold) => boolean;
+declare const arrivalUnknown: (hold: Hold) => boolean;
+declare const toCheck: (hold: Hold) => string;
 declare const heldSentence: (hold: Hold) => string;
 export declare function assertCallerMaySend(people: Recipient[], send?: string): Promise<string[]>;
 declare function runWithApproval<T>(approval: Approval, work: () => Promise<T>, claim: Claimer): Promise<ApprovedRun<T>>;
@@ -326,6 +334,7 @@ export type WriteRun<Session> = {
     args: unknown;
     change?: ApprovedChange;
     hold?: Hold;
+    deadline?: number;
 };
 declare function lockKeys(tool: object, args: unknown, seen: Seen[]): string[];
 export type Locked<T> = {
@@ -527,6 +536,8 @@ export declare const unauthorizedChallenge: (origin: string) => string;
 export declare function createMcpHandler<Session>(options: McpHandlerOptions<Session>): (request: Request) => Promise<Response>;
 
 
+declare class TimedOut extends Error {
+}
 declare function within<T>(work: Promise<T>, ms: number): Promise<T>;
 declare function timed(redis: RedisPort, ms: number): RedisPort;
 export type RateLimit = {
