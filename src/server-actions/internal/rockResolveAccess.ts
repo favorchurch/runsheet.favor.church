@@ -76,7 +76,7 @@ async function rawRockGet(
   const noCache = options.noCache === true || callerWantsFreshReads();
   if (!noCache) {
     const cached = await readRockObjectCache(path, 'GET', params);
-    if (cached.hit) {
+    if (cached.hit && Array.isArray(cached.value)) {
       return cached.value;
     }
   }
@@ -92,26 +92,29 @@ async function rawRockGet(
   const queryString = searchParams.toString();
   const fullUrl = `${ROCK_API_URL}${path}${queryString ? `?${queryString}` : ''}`;
 
-  const response = await fetch(fullUrl, {
-    method: 'GET',
-    headers: {
-      'Authorization-Token': ROCK_API_KEY,
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-      'User-Agent': 'RockRoster/1.0',
-    },
-    signal: AbortSignal.timeout(ROCK_ACCESS_TIMEOUT_MS),
-    ...(noCache
-      ? { cache: 'no-store' as const }
-      : {
-          next: {
-            revalidate: ROCK_FETCH_REVALIDATE_SECONDS,
-            tags: ['rock'],
-          },
-        }),
-  });
-
-  const text = await response.text();
+  const read = async (fresh: boolean) => {
+    const response = await fetch(fullUrl, {
+      method: 'GET',
+      headers: {
+        'Authorization-Token': ROCK_API_KEY,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'User-Agent': 'RockRoster/1.0',
+      },
+      signal: AbortSignal.timeout(ROCK_ACCESS_TIMEOUT_MS),
+      ...(noCache || fresh
+        ? { cache: 'no-store' as const }
+        : { next: { revalidate: ROCK_FETCH_REVALIDATE_SECONDS, tags: ['rock'] } }),
+    });
+    const text = await response.text();
+    let value: unknown;
+    try { value = JSON.parse(text); } catch { value = undefined; }
+    return { response, text, value };
+  };
+  let { response, text, value } = await read(false);
+  if (response.ok && !Array.isArray(value) && !noCache) {
+    ({ response, text, value } = await read(true));
+  }
 
   if (!response.ok) {
     if (isCloudflareChallenge(response, text)) {
@@ -120,13 +123,7 @@ async function rawRockGet(
     throw new Error(`Rock API error ${response.status}: ${text}`);
   }
 
-  if (!text || text.trim() === '') return null;
-  let value: unknown;
-  try {
-    value = JSON.parse(text);
-  } catch {
-    value = text;
-  }
+  if (!Array.isArray(value)) throw new Error(`Rock API returned an invalid list for ${path}`);
   if (!noCache) await writeRockObjectCache(path, 'GET', params, value);
   return value;
 }
