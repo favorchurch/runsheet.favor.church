@@ -158,4 +158,132 @@ describe('listServices filters and flags', () => {
         items: id === 1 ? [{ id: 9, title: 'Roster: Service Director', order: 1, duration: 0, attributeValues: { PLATFORM: '' } }] : [],
       },
     })) as never);
-... (+129 lines) [see remaining: rtk proxy git -C /Users/rico/Git/runsheet-543-c show HEAD:src/server-actions/v3/services/listServices.test.ts | tail -n +161]
+    const result = await listServices({ archived: true });
+    const flagged = result.ok ? result.groups.flatMap((g) => g.services).filter((s) => s.flags.keyRolesUnfilled).map((s) => s.id) : [];
+    expect(flagged).toEqual([1]);
+    expect(details.mock.calls.map(([id]) => id).sort()).toEqual([1, 2, 3, 7]);
+  });
+
+  it('does not read runsheets for key roles when the person cannot edit', async () => {
+    session.mockResolvedValue(viewerOf('MNL') as never);
+    await listServices();
+    expect(details).not.toHaveBeenCalled();
+  });
+});
+
+describe('listServices channel list cache', () => {
+  it('uses the cached whole list and pages through Rock not at all', async () => {
+    session.mockResolvedValue(editorOf('MNL') as never);
+    jest.mocked(readRockObjectCache).mockResolvedValue({ hit: true, value: CHANNELS });
+    expect(ids(await listServices())).toEqual([1, 2, 7, 3]);
+    expect(jest.mocked(rockGet).mock.calls.filter(([url]) => url === '/ContentChannels')).toEqual([]);
+    expect(writeRockObjectCache).not.toHaveBeenCalled();
+  });
+
+  it('on a miss reads every page fresh, then stores the whole list as one entry', async () => {
+    session.mockResolvedValue(editorOf('MNL') as never);
+    await listServices();
+    expect(jest.mocked(rockGet).mock.calls.every(([, , noCache]) => noCache === true)).toBe(true);
+    expect(writeRockObjectCache).toHaveBeenCalledTimes(1);
+    const [path, method, , value] = jest.mocked(writeRockObjectCache).mock.calls[0];
+    expect([path, method]).toEqual(['/ContentChannels#all-runsheets', 'GET']);
+    expect(value).toEqual(CHANNELS);
+    // The cached list and the read are keyed the same way.
+    expect(jest.mocked(readRockObjectCache).mock.calls[0].slice(0, 3)).toEqual(jest.mocked(writeRockObjectCache).mock.calls[0].slice(0, 3));
+  });
+
+  it('the cached list is the same for everyone: a volunteer still sees only their own service', async () => {
+    jest.mocked(readRockObjectCache).mockResolvedValue({ hit: true, value: CHANNELS });
+    session.mockResolvedValue(rosteredVolunteer(['MNL:2026-12-13:09:00:00']) as never);
+    expect(ids(await listServices())).toEqual([1]);
+  });
+});
+
+describe('listServices special event ids', () => {
+  const EVENT = '5b1f7c52-8a43-8e10-9d2b-0c6a4f3e1a77';
+  const EVENT_CHANNELS = [
+    { Id: 20, Name: 'MNL Prayer Night // December 18, 2026 // 9AM', ForeignGuid: EVENT },
+    { Id: 21, Name: 'MNL Prayer Night // December 18, 2026 // 7PM', ForeignGuid: EVENT },
+    { Id: 22, Name: 'MNL Kids Prayer Night // December 18, 2026 // 9AM', ForeignGuid: EVENT },
+    { Id: 23, Name: 'MNL Crowne // December 20, 2026 // 9AM', ForeignGuid: null },
+    { Id: 24, Name: 'MNL Crowne // December 20, 2026 // 11AM' },
+  ];
+  const rows = (result: ListServicesResult) => (result.ok ? result.groups.flatMap((g) => g.services) : []);
+
+  it('reads the event id in the same Rock request as Id and Name, with no added call', async () => {
+    session.mockResolvedValue(editorOf('MNL') as never);
+    jest.mocked(rockGet).mockResolvedValue(EVENT_CHANNELS as never);
+    await listServices();
+    const channelReads = jest.mocked(rockGet).mock.calls.filter(([url]) => url === '/ContentChannels');
+    expect(channelReads).toHaveLength(1);
+    expect((channelReads[0][1] as { $select: string }).$select).toBe('Id,Name,ForeignGuid,ForeignId');
+    expect(jest.mocked(readRockObjectCache).mock.calls[0][2]).toMatchObject({ $select: 'Id,Name,ForeignGuid,ForeignId' });
+  });
+
+  it('carries the event id on each row; a runsheet with none has null', async () => {
+    session.mockResolvedValue(editorOf('MNL') as never);
+    jest.mocked(rockGet).mockResolvedValue(EVENT_CHANNELS as never);
+    const found = Object.fromEntries(rows(await listServices()).map((r) => [r.id, r.eventId]));
+    expect(found).toMatchObject({ 20: EVENT, 21: EVENT, 23: null, 24: null });
+  });
+
+  it('treats a cached entry without the id as ungrouped', async () => {
+    session.mockResolvedValue(editorOf('MNL') as never);
+    jest.mocked(readRockObjectCache).mockResolvedValue({
+      hit: true,
+      value: EVENT_CHANNELS.map(({ Id, Name }) => ({ Id, Name })),
+    });
+    const listed = rows(await listServices());
+    expect(listed.every((r) => r.eventId === null)).toBe(true);
+    expect(groupEventCards(listed).every((e) => e.kind === 'row')).toBe(true);
+  });
+
+  it('decides access per runsheet before any grouping: a viewer gets only the sessions they may open', async () => {
+    session.mockResolvedValue(viewerOf('MNL') as never);
+    jest.mocked(rockGet).mockResolvedValue(EVENT_CHANNELS as never);
+    const listed = rows(await listServices());
+    // The Kids session of the same event is not theirs, so it is not in the list at all.
+    expect(listed.map((r) => r.id).sort()).not.toContain(22);
+    expect(listed.filter((r) => r.eventId === EVENT).map((r) => r.id).sort()).toEqual([20, 21]);
+  });
+
+  it('leaves two regular Sunday services without an id as separate rows', async () => {
+    session.mockResolvedValue(editorOf('MNL') as never);
+    jest.mocked(rockGet).mockResolvedValue(EVENT_CHANNELS as never);
+    const sundays = rows(await listServices()).filter((r) => r.id === 23 || r.id === 24);
+    expect(groupEventCards(sundays).map((e) => e.kind)).toEqual(['row', 'row']);
+  });
+});
+
+describe('listServices Global runsheets (543 C3)', () => {
+  const WITH_GLOBAL = [
+    ...CHANNELS,
+    { Id: 90, Name: 'Global Prayer Night // December 20, 2026 // 6PM' },
+    { Id: 91, Name: 'GLB Leaders Night // December 21, 2026 // 7PM' },
+    { Id: 92, Name: 'Global Half Made // December 22, 2026 // 7PM', ForeignId: 424242 },
+  ];
+  const globals = (result: ListServicesResult) => ids(result)?.filter((id) => id >= 90);
+
+  beforeEach(() => {
+    jest.mocked(rockGet).mockResolvedValue(WITH_GLOBAL as never);
+  });
+
+  it('lists them for a campus viewer, an editor and an ALL editor, with and without a campus', async () => {
+    const allEditor = {
+      rolesMap: { editor: ['2'], viewer: ['2'] },
+      access: { campusIds: [], runsheetCampuses: ['ALL'], runsheetEditCampuses: ['ALL'], teamRunsheetCampuses: ['ALL'] },
+    };
+    for (const who of [viewerOf('BNE'), editorOf('MNL'), allEditor]) {
+      session.mockResolvedValue(who as never);
+      expect(globals(await listServices({ keyRoles: false }))).toEqual([90, 91]);
+      expect(globals(await listServices({ campus: 'BNE', keyRoles: false }))).toEqual([90, 91]);
+    }
+  });
+
+  it('keeps them off a volunteer’s list, rostered on a Sunday service or on a Global event', async () => {
+    for (const key of ['MNL:2026-12-13:09:00:00', 'global:801:2026-12-20']) {
+      session.mockResolvedValue(rosteredVolunteer([key]) as never);
+      expect(globals(await listServices())).toEqual([]);
+    }
+  });
+});

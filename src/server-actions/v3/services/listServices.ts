@@ -7,8 +7,13 @@ import { rockGetRunsheetDetails } from '@/server-actions/rockGetRunsheetDetails'
 import { assertRunsheetViewAccess } from '@/server-actions/runsheetAuthorization';
 import { hasGrowRole } from '@/lib/permissions';
 import { timed } from '@/lib/perfTiming';
-import { isGlobalRunsheetTitle, RUNSHEET_CAMPUS_CODES, type RunsheetCampusCode } from '@/lib/runsheetCampus';
-import { canEditRunsheetChannel, canViewRunsheetChannel } from '@/lib/runsheetChannelAccess';
+import { RUNSHEET_CAMPUS_CODES, type RunsheetCampusCode } from '@/lib/runsheetCampus';
+import {
+  canEditRunsheetChannel,
+  canViewRunsheetChannel,
+  runsheetHomeCampus,
+  runsheetViewCampusScope,
+} from '@/lib/runsheetChannelAccess';
 import { RUNSHEET_KIND_ORDER, type RunsheetKind } from '@/lib/runsheetKind';
 import { isMasterTemplateName } from '@/lib/runsheetTemplate';
 import { isCampusCode } from '@/lib/v3/services/createServiceInput';
@@ -51,7 +56,8 @@ const KEY_ROLE_CHECK_LIMIT = 12;
 /**
  * The Services list. Access is the same per-runsheet check the rest of the
  * app uses, so Kids and Grow runsheets reach only their teams and other
- * campuses never appear.
+ * campuses never appear. A Global runsheet shows in every campus's list, on
+ * the clock of the campus asked for, or else the person's own.
  */
 export async function listServices(input: ListServicesInput = {}): Promise<ListServicesResult> {
   return timed('services-list', () => loadServices(input));
@@ -69,10 +75,12 @@ async function loadServices(input: ListServicesInput): Promise<ListServicesResul
     ]);
 
     const now = new Date();
+    const asked = isCampusCode(input.campus) ? input.campus : null;
+    const clockCampus = asked ?? runsheetHomeCampus(session) ?? 'MNL';
     const rows: ServiceRow[] = [];
     for (const channel of channels) {
       const title = channel.Name;
-      if (!title || isMasterTemplateName(title) || isGlobalRunsheetTitle(title) || !canViewRunsheetChannel(session, title, growSchedules)) continue;
+      if (!title || isMasterTemplateName(title) || !canViewRunsheetChannel(session, title, growSchedules)) continue;
       const canEdit = canEditRunsheetChannel(session, title, growSchedules);
       const row = buildServiceRow({
         id: Number(channel.Id),
@@ -82,6 +90,7 @@ async function loadServices(input: ListServicesInput): Promise<ListServicesResul
         growSchedules,
         now,
         eventId: typeof channel.ForeignGuid === 'string' ? channel.ForeignGuid : null,
+        clockCampus,
       });
       // Finished services are listed only when asked for, and only to people who may edit them.
       if (row.group === 'archived' && !(input.archived && canEdit)) continue;
@@ -89,13 +98,15 @@ async function loadServices(input: ListServicesInput): Promise<ListServicesResul
     }
 
     const planning = plannerCampuses(session);
+    // A Global service is on every campus, so it keeps the viewer's own campus listed.
+    const sharedScope = rows.some((row) => row.global) ? runsheetViewCampusScope(session) : [];
     const campuses = RUNSHEET_CAMPUS_CODES.filter(
-      (code) => planning.includes(code) || rows.some((row) => row.campus === code),
+      (code) => planning.includes(code) || sharedScope.includes(code) || rows.some((row) => row.campus === code),
     );
 
     const unseen = new Set(input.unseenChannelIds || []);
     const filter = {
-      campus: isCampusCode(input.campus) ? input.campus : null,
+      campus: asked,
       type: input.type && RUNSHEET_KIND_ORDER.includes(input.type) ? input.type : null,
       query: typeof input.query === 'string' ? input.query : null,
     };
