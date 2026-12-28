@@ -1,3 +1,4 @@
+import { runAsCaller, type CallerSession } from '@/auth0-hooks/server/callerSession';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockDelete, rockGet, rockPatch, rockPost, rockPut } from '@/server-actions/internal/rockFetch';
@@ -164,6 +165,16 @@ describe('rockCreateEventRunsheets', () => {
     } finally {
       jest.restoreAllMocks();
     }
+  });
+
+  it('refuses a read caller before checking existing sessions', async () => {
+    seedChannel(TITLE_7PM);
+    seedChannel(TITLE_9PM);
+    const result = await runAsCaller(({ personId: 1, personIds: [1] } as CallerSession), () => rockCreateEventRunsheets(EVENT));
+    expect(result).toEqual({ success: false, sessions: [], error: 'Rock writes are not available on this path.' });
+    expect(mockEditGate).toHaveBeenCalledTimes(2);
+    expect(mockGet).not.toHaveBeenCalled();
+    expect(writeUrls()).toEqual([]);
   });
 
   it('rejects a viewer before any Rock read or write', async () => {

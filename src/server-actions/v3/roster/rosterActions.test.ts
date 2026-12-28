@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { runAsCaller, type CallerSession } from '@/auth0-hooks/server/callerSession';
+import { approval } from '@/auth0-hooks/server/callerSession.testkit';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { REASON_REQUIRED_MESSAGE, READ_BACK_FAILED, WRITE_FAILED } from '@/v3/roster/responseMessages';
 import { RockHttpError, rockGet, rockPut } from '@/server-actions/internal/rockFetch';
+import { WRITE_LOCK_BUSY_MESSAGE, WRITE_LOCK_UNAVAILABLE_MESSAGE, WRITE_LOCK_WAIT_MS } from '@/server-actions/internal/writeLock';
 import { fetchGrowSchedules } from '@/server-actions/internal/rockGrowSchedules';
 import { fetchKidsScheduleIds } from '@/server-actions/internal/rockKidsSchedules';
+import { claimLease } from '@/server-actions/v3/services/createLease';
 import { revalidatePath } from 'next/cache';
 import { clearRefusedLookupsForTests, REFUSED_LOOKUP_TTL_MS } from './rockMyRoster';
 import { getMyAssignments, getRosterCounts, respondToAssignment } from './rosterActions';
@@ -12,11 +16,13 @@ jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.f
 jest.mock('@/server-actions/internal/rockFetch', () => ({ rockGet: jest.fn(), rockPut: jest.fn(), RockHttpError: class RockHttpError extends Error { constructor(public status: number, message: string) { super(message); } } }));
 jest.mock('@/server-actions/internal/rockGrowSchedules', () => ({ fetchGrowSchedules: jest.fn() }));
 jest.mock('@/server-actions/internal/rockKidsSchedules', () => ({ fetchKidsScheduleIds: jest.fn() }));
+jest.mock('@/server-actions/v3/services/createLease', () => ({ claimLease: jest.fn() }));
 jest.mock('next/cache', () => ({ revalidatePath: jest.fn(), revalidateTag: jest.fn() }));
 
 const mockSession = jest.mocked(getRockSession);
 const mockGet = jest.mocked(rockGet);
 const mockPut = jest.mocked(rockPut);
+const mockClaimLease = jest.mocked(claimLease);
 const revalidate = jest.mocked(revalidatePath);
 
 const ME = 100;
@@ -138,6 +144,10 @@ beforeEach(() => {
   mockSession.mockResolvedValue(SESSION);
   mockGet.mockImplementation(fakeGet as any);
   mockPut.mockImplementation(fakePut as any);
+  mockClaimLease.mockResolvedValue({
+    status: 'held',
+    lease: { renew: jest.fn(async () => 'ok' as const), release: jest.fn(async () => undefined) },
+  });
   jest.mocked(fetchGrowSchedules).mockResolvedValue([]);
   jest.mocked(fetchKidsScheduleIds).mockResolvedValue(new Set());
 });
@@ -243,6 +253,21 @@ describe('getMyAssignments', () => {
 
     beforeEach(() => {
       jest.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+
+    it('fresh calls bypass and do not fill lookup memory', async () => {
+      failLookups('Rock API error: 401 ');
+      await getMyAssignments(window);
+      mockGet.mockClear();
+      await runAsCaller(({ personId: 1, personIds: [1] } as CallerSession), () => getMyAssignments(window), { fresh: true });
+      expect(lookups()).toBe(2);
+      clearRefusedLookupsForTests();
+      mockGet.mockClear();
+      await runAsCaller(({ personId: 1, personIds: [1] } as CallerSession), () => getMyAssignments(window), { fresh: true });
+      expect(lookups()).toBe(2);
+      mockGet.mockClear();
+      await getMyAssignments(window);
+      expect(lookups()).toBe(2);
     });
 
     it('is not asked again until the time is up, then fills in once Rock allows it', async () => {
@@ -473,7 +498,7 @@ describe('respondToAssignment', () => {
   it('says it could not confirm when the write went through but the read-back failed', async () => {
     let attendanceReads = 0;
     mockGet.mockImplementation(((url: string, params?: any) => {
-      if (url === '/Attendances' && ++attendanceReads > 1) return Promise.reject(new Error('Rock API error: 503'));
+      if (url === '/Attendances' && ++attendanceReads > 2) return Promise.reject(new Error('Rock API error: 503'));
       return fakeGet(url, params);
     }) as any);
     const res = await respondToAssignment({ attendanceId: 501, response: 'accept' });
@@ -514,7 +539,7 @@ describe('respondToAssignment', () => {
     mockPut.mockRejectedValue(new RockHttpError(code, 'private'));
     let reads = 0;
     mockGet.mockImplementation(((url: string, params?: any) => {
-      if (url === '/Attendances' && ++reads > 1) return Promise.reject(new Error('offline'));
+      if (url === '/Attendances' && ++reads > 2) return Promise.reject(new Error('offline'));
       return fakeGet(url, params);
     }) as any);
     const result = await respondToAssignment({ attendanceId: 501, response: 'accept' });
@@ -543,7 +568,7 @@ describe('respondToAssignment', () => {
     mockPut.mockRejectedValue(new Error('Rock API error: 503'));
     let attendanceReads = 0;
     mockGet.mockImplementation(((url: string, params?: any) => {
-      if (url === '/Attendances' && ++attendanceReads > 1) return Promise.reject(new Error('Rock API error: 503'));
+      if (url === '/Attendances' && ++attendanceReads > 2) return Promise.reject(new Error('Rock API error: 503'));
       return fakeGet(url, params);
     }) as any);
     const res = await respondToAssignment({ attendanceId: 501, response: 'accept' });
@@ -569,6 +594,226 @@ describe('respondToAssignment', () => {
     expect(res).toMatchObject({ success: false, status: null });
     expect(mockPut).not.toHaveBeenCalled();
   });
+});
+
+/** The requests that go to Rock, in order, as `<METHOD> <path>`, with a write's arguments. */
+function rockRequests(release?: jest.Mock) {
+  return [
+    ...mockGet.mock.calls.map((call, i) => ({ at: mockGet.mock.invocationCallOrder[i], line: `GET ${call[0]}` })),
+    ...mockPut.mock.calls.map((call, i) => ({ at: mockPut.mock.invocationCallOrder[i], line: `PUT ${call[0]} ${JSON.stringify(call[1])}` })),
+    ...mockClaimLease.mock.calls.map((call, i) => ({ at: mockClaimLease.mock.invocationCallOrder[i], line: `LOCK ${call[0]}` })),
+    ...(release ? release.mock.calls.map((_call, i) => ({ at: release.mock.invocationCallOrder[i], line: 'UNLOCK' })) : []),
+  ]
+    .sort((a, b) => a.at - b.at)
+    .map((request) => request.line);
+}
+
+const ACCEPT_REQUESTS = [
+  'GET /PersonAlias',
+  'GET /Attendances',
+  'GET /AttendanceOccurrences',
+  'LOCK roster:19095:2099-01-04',
+  'GET /PersonAlias',
+  'GET /Attendances',
+  'GET /AttendanceOccurrences',
+  'GET /AttendanceOccurrences',
+  'GET /Groups',
+  'GET /Locations',
+  'GET /Schedules',
+  'GET /DefinedValues',
+  'GET /GroupTypes',
+  'GET /Locations',
+  'PUT /Attendances/ScheduledPersonConfirm {"attendanceId":501}',
+  'GET /Attendances',
+];
+
+const DECLINE_REQUESTS = [
+  'GET /PersonAlias',
+  'GET /Attendances',
+  'GET /AttendanceOccurrences',
+  'LOCK roster:19095:2099-01-04',
+  'GET /PersonAlias',
+  'GET /Attendances',
+  'GET /AttendanceOccurrences',
+  'GET /AttendanceOccurrences',
+  'GET /Groups',
+  'GET /Locations',
+  'GET /Schedules',
+  'GET /DefinedValues',
+  'GET /GroupTypes',
+  'GET /Locations',
+  'PUT /Attendances/ScheduledPersonDecline {"attendanceId":501,"declineReasonValueId":728}',
+  'GET /Attendances',
+];
+
+describe('respondToAssignment for the website, request by request', () => {
+  it('accepts with exactly these requests under the roster lock', async () => {
+    const release = jest.fn(async () => undefined);
+    mockClaimLease.mockResolvedValue({ status: 'held', lease: { renew: jest.fn(async () => 'ok' as const), release } });
+
+    await respondToAssignment({ attendanceId: 501, response: 'accept' });
+
+    expect(mockClaimLease).toHaveBeenCalledWith('roster:19095:2099-01-04');
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(rockRequests(release)).toEqual([...ACCEPT_REQUESTS, 'UNLOCK']);
+    const occReads = mockGet.mock.calls.filter(([path]) => path === '/AttendanceOccurrences');
+    expect(occReads.every((call) => call[2] === true)).toBe(true);
+  });
+
+  it('declines with exactly these requests under the roster lock', async () => {
+    const release = jest.fn(async () => undefined);
+    mockClaimLease.mockResolvedValue({ status: 'held', lease: { renew: jest.fn(async () => 'ok' as const), release } });
+
+    await respondToAssignment({ attendanceId: 501, response: 'decline', reasonValueId: 728 });
+    expect(mockClaimLease).toHaveBeenCalledWith('roster:19095:2099-01-04');
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(rockRequests(release)).toEqual([...DECLINE_REQUESTS, 'UNLOCK']);
+  });
+
+  it('writes nothing when the roster lock stays busy', async () => {
+    jest.useFakeTimers();
+    try {
+      mockClaimLease.mockResolvedValue({ status: 'busy' });
+
+      let settled = false;
+      const pending = respondToAssignment({ attendanceId: 501, response: 'accept' }).finally(() => {
+        settled = true;
+      });
+      await jest.advanceTimersByTimeAsync(WRITE_LOCK_WAIT_MS - 100);
+      expect(settled).toBe(false);
+      expect(mockClaimLease.mock.calls.length).toBeGreaterThan(1);
+      await jest.advanceTimersByTimeAsync(200);
+      const res = await pending;
+
+      expect(res).toEqual({
+        success: false,
+        status: 'needs-response',
+        declineReasonId: null,
+        failureKind: 'temporary',
+        error: WRITE_LOCK_BUSY_MESSAGE,
+      });
+      expect(mockPut).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('saves on the website with the exact request sequence when Redis is unavailable', async () => {
+    mockClaimLease.mockResolvedValue({ status: 'unavailable' });
+
+    const res = await respondToAssignment({ attendanceId: 501, response: 'accept' });
+
+    expect(res).toEqual({ success: true, status: 'confirmed', declineReasonId: null });
+    expect(rockRequests()).toEqual(ACCEPT_REQUESTS);
+  });
+
+  it.each<[string, (occ: any) => void]>([
+    ['team', (occ) => { occ.GroupId = 19109; }],
+    ['date', (occ) => { occ.OccurrenceDate = '2099-01-11T00:00:00'; }],
+  ])('refuses as changed when the row %s changes between first and second read', async (_field, mutate) => {
+    let occReads = 0;
+    mockGet.mockImplementation(((url: string, params?: any) => {
+      if (url === '/AttendanceOccurrences' && ++occReads === 2) {
+        mutate(db.AttendanceOccurrences.find((o) => o.Id === 901));
+      }
+      return fakeGet(url, params);
+    }) as any);
+
+    const res = await respondToAssignment({ attendanceId: 501, response: 'accept' });
+
+    expect(res).toMatchObject({ success: false, failureKind: 'other', error: expect.stringMatching(/changed/i) });
+    expect(mockPut).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, (occ: any) => void]>([
+    ['team', (occ) => { occ.GroupId = 19109; }],
+    ['date', (occ) => { occ.OccurrenceDate = '2099-01-11T00:00:00'; }],
+  ])('refuses as changed when the row %s changes between the locked read and the read the decision is made from', async (_field, mutate) => {
+    let occReads = 0;
+    mockGet.mockImplementation(((url: string, params?: any) => {
+      if (url === '/AttendanceOccurrences' && ++occReads === 3) {
+        mutate(db.AttendanceOccurrences.find((o) => o.Id === 901));
+      }
+      return fakeGet(url, params);
+    }) as any);
+
+    const res = await respondToAssignment({ attendanceId: 501, response: 'accept' });
+
+    expect(res).toMatchObject({ success: false, failureKind: 'other', error: expect.stringMatching(/changed/i) });
+    expect(mockPut).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, () => void, RegExp]>([
+    ['row disappears', () => { db.Attendances = db.Attendances.filter((a) => a.Id !== 501); }, /not found/i],
+    ['alias moves to another person', () => { db.Attendances.find((a) => a.Id === 501)!.PersonAliasId = 2001; }, /not found/i],
+    ['occurrence disappears', () => { db.AttendanceOccurrences = db.AttendanceOccurrences.filter((o) => o.Id !== 901); }, /changed/i],
+  ])('writes nothing when the %s between first and second read', async (_case, mutate, message) => {
+    let attReads = 0;
+    mockGet.mockImplementation(((url: string, params?: any) => {
+      if (url === '/Attendances' && ++attReads === 2) mutate();
+      return fakeGet(url, params);
+    }) as any);
+
+    const res = await respondToAssignment({ attendanceId: 501, response: 'accept' });
+
+    expect(res).toMatchObject({ success: false, failureKind: 'other', error: expect.stringMatching(message) });
+    expect(mockPut).not.toHaveBeenCalled();
+  });
+});
+
+describe('respondToAssignment for a connected assistant', () => {
+  const asCaller = <T>(opts: Parameters<typeof runAsCaller>[2], work: () => Promise<T>) =>
+    runAsCaller({ personId: ME, personIds: [ME] } as CallerSession, work, opts);
+  const accept = (attendanceId: number) => respondToAssignment({ attendanceId, response: 'accept' });
+
+  it('accepts the caller\'s own assignment in the write lane, with no approved list', async () => {
+    await expect(asCaller({ writes: true }, () => accept(501))).resolves.toMatchObject({ success: true, status: 'confirmed' });
+    expect(mockPut.mock.calls).toEqual([['/Attendances/ScheduledPersonConfirm', { attendanceId: 501 }]]);
+  });
+
+  it('writes nothing for someone else\'s assignment', async () => {
+    await expect(asCaller({ writes: true }, () => accept(601))).resolves.toMatchObject({ success: false, status: null });
+    expect(mockPut).not.toHaveBeenCalled();
+  });
+
+  it('writes nothing in the read lane and never asks for the lock', async () => {
+    await expect(asCaller({}, () => accept(501))).resolves.toMatchObject({
+      success: false,
+      status: 'needs-response',
+      error: 'Rock writes are not available on this path.',
+    });
+    expect(mockClaimLease).not.toHaveBeenCalled();
+    expect(mockPut).not.toHaveBeenCalled();
+  });
+
+  it('refuses an assistant and writes nothing when Redis is unavailable', async () => {
+    mockClaimLease.mockResolvedValue({ status: 'unavailable' });
+
+    const result = await asCaller({ writes: true }, () => accept(501));
+
+    expect(result).toEqual({
+      success: false,
+      status: 'needs-response',
+      declineReasonId: null,
+      failureKind: 'temporary',
+      error: WRITE_LOCK_UNAVAILABLE_MESSAGE,
+    });
+    expect(mockPut).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, approval(ME), approval()])(
+    'never declines and never asks for the lock (approved: %j)',
+    async (change) => {
+      mockClaimLease.mockResolvedValue({ status: 'unavailable' });
+      const result = await asCaller({ writes: true, change }, () =>
+        respondToAssignment({ attendanceId: 501, response: 'decline', reasonValueId: 728 }),
+      );
+      expect(result).toMatchObject({ success: false, status: 'needs-response', failureKind: 'refused' });
+      expect(result.error).toMatch(/nothing was sent/);
+      expect(mockClaimLease).not.toHaveBeenCalled();
+      expect(mockPut).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('getRosterCounts', () => {

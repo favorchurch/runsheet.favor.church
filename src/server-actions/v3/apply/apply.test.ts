@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
+import { runAsCaller } from '@/auth0-hooks/server/callerSession';
+import * as fieldLock from '@/lib/v3/fieldLock';
 import type { ApplyChange, ApplyFit, ApplyOutcome, ApplySelection } from '@/lib/v3/apply/types';
 import { acquireFieldLock } from '@/lib/v3/fieldLock';
 import { requireV3ChannelEditAccess } from '@/server-actions/v3/internal/channelAccess';
@@ -1142,5 +1144,31 @@ describe('who is editing, checked again as part of each write', () => {
       presence = [{ ...BEA, person: ME, item: itemId }];
     });
     expect(await apply(selected, [change])).toEqual([{ id: change.id, status: 'saved' }]);
+  });
+});
+
+describe('applyToTarget by a caller who may not write', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('is refused even for a target that already holds the value, without locks or writes', async () => {
+    fakeRock.setValue(101, 'AUDIO', '<p>Mics off</p>');
+    fakeRock.writes = [];
+    fakeRock.reads = [];
+    const lock = jest.spyOn(fieldLock, 'acquireFieldLock');
+    const result = await runAsCaller({ ...editorSession('MNL'), personId: 1, personIds: [1] } as never, () =>
+      applyToTarget({
+        sourceChannelId: NINE,
+        targetChannelId: FOUR,
+        changes: [AUDIO],
+        selected: [{ id: 'audio', targetItemId: 101, seen: '<p>Mics off</p>' }],
+      }),
+    );
+    expect(result).toEqual({ success: false, error: 'Rock writes are not available on this path.' });
+    expect(lock).not.toHaveBeenCalled();
+    expect(fakeRock.reads.filter((url) => url.startsWith('/ContentChannelItems'))).toEqual([]);
+    expect(fakeRock.writes).toEqual([]);
+    expect(store.appended).toEqual([]);
   });
 });

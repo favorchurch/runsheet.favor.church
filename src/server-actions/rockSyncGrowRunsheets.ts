@@ -1,9 +1,11 @@
 'use server';
 
+import { CallerRefused } from '@/auth0-hooks/server/callerSession';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { canUserEditRunsheet } from '@/lib/permissions';
 import { GROW_CONTENT_CHANNEL_CATEGORY_ID, planMissingGrowRunsheets } from '@/lib/growRunsheets';
 import { rockGet } from '@/server-actions/internal/rockFetch';
+import { callerRefusal } from '@/server-actions/v3/plan/callerRefusal';
 import { fetchGrowSchedules } from '@/server-actions/internal/rockGrowSchedules';
 import { isRedisEnabled, redisCommand } from '@/server-actions/internal/redisClient';
 import { rockCreateServiceRunsheet } from './rockCreateServiceRunsheet';
@@ -43,6 +45,8 @@ export async function rockSyncGrowRunsheets(): Promise<{ success: boolean; creat
   try {
     const session = await getRockSession();
     if (!canUserEditRunsheet(session)) return { success: true, created: 0 };
+    const refused = callerRefusal({ method: 'POST', path: '/ContentChannels' });
+    if (refused) return { success: false, created: 0, error: refused };
     if (!(await acquireLock())) return { success: true, created: 0 };
 
     const [schedules, channels] = await Promise.all([
@@ -63,11 +67,13 @@ export async function rockSyncGrowRunsheets(): Promise<{ success: boolean; creat
         if (res.success) created++;
         else console.warn(`[grow-sync] could not create "${title}": ${res.error}`);
       } catch (error) {
+        if (error instanceof CallerRefused) throw error;
         console.warn(`[grow-sync] could not create "${title}"`, error);
       }
     }
     return { success: true, created };
   } catch (error) {
+    if (error instanceof CallerRefused) return { success: false, created: 0, error: error.message };
     console.error('[grow-sync] failed', error);
     return { success: false, created: 0, error: 'Grow runsheet sync failed.' };
   }

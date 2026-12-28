@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { CallerRefused, runAsCaller, type CallerSession } from '@/auth0-hooks/server/callerSession';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet } from '@/server-actions/internal/rockFetch';
 import { redisCommand, isRedisEnabled } from '@/server-actions/internal/redisClient';
@@ -55,5 +56,31 @@ describe('rockSyncGrowRunsheets', () => {
     jest.mocked(redisCommand).mockResolvedValue(null as any);
     mockSession.mockResolvedValue({ rolesMap: { growEditor: ['19108'] } } as any);
     expect(await rockSyncGrowRunsheets()).toEqual({ success: true, created: 0 });
+  });
+});
+
+describe('rockSyncGrowRunsheets for a caller in the read lane', () => {
+  it('refuses before taking the sync lock or reading schedules, and a later sync still creates the missing runsheet', async () => {
+    mockSession.mockResolvedValue({ rolesMap: { growEditor: ['19108'] } } as any);
+    mockRedisEnabled.mockReturnValue(true);
+
+    const refused = await runAsCaller({ personId: 1, personIds: [1] } as CallerSession, () => rockSyncGrowRunsheets());
+
+    expect(refused).toEqual({ success: false, created: 0, error: 'Rock writes are not available on this path.' });
+    expect(redisCommand).not.toHaveBeenCalled();
+    expect(mockGet).not.toHaveBeenCalled();
+    expect(mockCreate).not.toHaveBeenCalled();
+
+    mockRedisEnabled.mockReturnValue(false);
+    expect(await rockSyncGrowRunsheets()).toEqual({ success: true, created: 1 });
+  });
+
+  it('answers a refusal raised while creating a title with its own message', async () => {
+    mockSession.mockResolvedValue({ rolesMap: { growEditor: ['19108'] } } as any);
+    mockCreate.mockRejectedValueOnce(new CallerRefused('Rock writes are not available on this path.'));
+
+    const res = await runAsCaller({ personId: 1, personIds: [1] } as CallerSession, () => rockSyncGrowRunsheets(), { writes: true });
+
+    expect(res).toEqual({ success: false, created: 0, error: 'Rock writes are not available on this path.' });
   });
 });

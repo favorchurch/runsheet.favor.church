@@ -2,12 +2,14 @@
 
 import { createHash } from 'crypto';
 import { z } from 'zod';
+import { CallerRefused } from '@/auth0-hooks/server/callerSession';
 import { acquireFieldLock } from '@/lib/v3/fieldLock';
 import { buildServicePlan } from '@/lib/v3/plan/planModel';
 import { SONG_FIELD_KEY } from '@/lib/v3/plan/types';
 import { requireV3ChannelEditAccess } from '@/server-actions/v3/internal/channelAccess';
 import { loadSharedPlanDetails } from '@/server-actions/v3/internal/sharedPlanSource';
 import { appendCopiedActivity, rollbackCopiedField, runSaveField, type CopiedFieldWrite, type PlanWriteContext, type RollbackOutcome, type SaveTrace } from '@/server-actions/v3/plan/operations';
+import { callerRefusal } from '@/server-actions/v3/plan/callerRefusal';
 import { ChannelIdSchema, ItemIdSchema } from '@/server-actions/v3/plan/schemas';
 import { COPY_ROWS_LIMIT, planCopyRows, selectedCopyUpdates, type CopyRowsApplyInput, type CopyRowsApplyResult, type CopyRowsInput, type CopyRowsPreviewResult } from '../copyRows';
 import { copyTargets } from '../services';
@@ -126,6 +128,8 @@ export async function applyCopyRows(input: CopyRowsApplyInput): Promise<CopyRows
   try {
     const access = await accessPair(selection);
     if (!access) return stop('You cannot copy to this service.');
+    const refused = callerRefusal({ method: 'POST', path: '/ContentChannelItems' });
+    if (refused) return stop(refused);
     const lock = await acquireFieldLock(selection.targetId, 0, 'copy-rows');
     if (!lock) return stop('Another copy is running for this service. Preview again in a moment.');
     const checkLease = async () => { if (!(await lock.renew())) throw new Error('Copy lease expired.'); };
@@ -199,7 +203,7 @@ export async function applyCopyRows(input: CopyRowsApplyInput): Promise<CopyRows
     } finally {
       await lock();
     }
-  } catch {
-    return stop(failed);
+  } catch (error) {
+    return stop(error instanceof CallerRefused ? error.message : failed);
   }
 }

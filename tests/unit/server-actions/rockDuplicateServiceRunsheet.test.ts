@@ -1,3 +1,4 @@
+import { runAsCaller, type CallerSession } from '@/auth0-hooks/server/callerSession';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockPatch, rockPost } from '@/server-actions/internal/rockFetch';
 import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheetItems';
@@ -34,5 +35,25 @@ describe('rockDuplicateServiceRunsheet channel identity', () => {
     expect(url).toBe('/ContentChannels');
     for (const key of ['Guid', 'ForeignGuid', 'ForeignId', 'Description']) expect(body).not.toHaveProperty(key);
     expect(rockPatch).not.toHaveBeenCalled();
+  });
+});
+
+describe('rockDuplicateServiceRunsheet for a caller in the read lane', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.mocked(getRockSession).mockResolvedValue({
+      rolesMap: { editor: ['editor-1'] },
+      access: { runsheetCampuses: ['MNL'], runsheetEditCampuses: ['MNL'] },
+    } as any);
+  });
+
+  it('refuses before the channel is made, with the refusal message and no copy', async () => {
+    const res = await runAsCaller({ personId: 1, personIds: [1] } as CallerSession, () =>
+      rockDuplicateServiceRunsheet(TITLE, 13, undefined, [{ id: 1, title: 'Welcome', order: 1 } as any], undefined, 'Main Hall'),
+    );
+
+    expect(res).toEqual({ success: false, error: 'Rock writes are not available on this path.' });
+    expect(rockPost).not.toHaveBeenCalled();
+    expect(rockBulkSaveRunsheetItems).not.toHaveBeenCalled();
   });
 });

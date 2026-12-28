@@ -33,9 +33,9 @@ export function relativeTime(iso: string, nowMs: number): string {
   return `${Math.floor(hours / 24)} d ago`;
 }
 
-/** "Paolo Reyes" -> "PR", "Hannah" -> "HA". */
+/** "Paolo Reyes" -> "PR", "Hannah" -> "HA". A closing " (with <assistant>)" is not part of the person's name. */
 export function initials(name: string): string {
-  const words = name.trim().split(/\s+/).filter(Boolean);
+  const words = name.trim().replace(/ \(with [^()]*\)$/, '').split(/\s+/).filter(Boolean);
   if (words.length === 0) return '?';
   if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
   return (words[0][0] + words[words.length - 1][0]).toUpperCase();

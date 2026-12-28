@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
+import { runAsCaller } from '@/auth0-hooks/server/callerSession';
+import * as fieldLock from '@/lib/v3/fieldLock';
 import { fakeDataCache } from './__fixtures__/fakeDataCache';
 import {
   configureStore,
@@ -397,5 +399,38 @@ describe('an offline add or duplicate that only half finished, sent again', () =
     expect(fakeRock.channelItems(MNL_CHANNEL).map((item) => item.Id)).toEqual([1, first.Id, 3]);
     expect(fakeRock.items.get(first.Id)).toMatchObject({ ForeignKey: 'v3pend:op-dup' });
     expect(fakeRock.dataWrites()).toEqual([]);
+  });
+});
+
+describe('applyOfflineBatch by a caller who may not write', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('answers each change with the refusal, asks for no lock and writes nothing', async () => {
+    const lock = jest.spyOn(fieldLock, 'acquireFieldLock');
+    const result = await runAsCaller({ ...editorSession('MNL'), personId: 1, personIds: [1] } as never, () =>
+      applyOfflineBatch({
+        channelId: MNL_CHANNEL,
+        ops: [
+          { opId: 'a', kind: 'saveField', itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p>Offline edit</p>' },
+          { opId: 'b', kind: 'add', clientId: 'tmp-1', afterItemId: 1, title: '<p>Offline new</p>' },
+          { opId: 'c', kind: 'delete', itemId: 3 },
+        ],
+      }),
+    );
+    const refusal = { status: 'failed', reason: 'unauthorized', error: 'Rock writes are not available on this path.' };
+    expect(result).toEqual({
+      success: false,
+      error: 'Rock writes are not available on this path.',
+      results: [
+        { opId: 'a', result: refusal },
+        { opId: 'b', result: refusal },
+        { opId: 'c', result: refusal },
+      ],
+    });
+    expect(lock).not.toHaveBeenCalled();
+    expect(fakeRock.dataWrites()).toEqual([]);
+    expect(fakeRock.value(1, 'AUDIO')).toBe('<p>Mics on</p>');
   });
 });

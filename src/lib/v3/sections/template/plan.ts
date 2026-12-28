@@ -13,11 +13,11 @@ export const TEMPLATE_DISPLAY_NAME = 'Sunday with sections';
 
 /** Fast Songs ends this many minutes after the start: 9:15 AM on a sheet that starts at 8:00 AM. */
 const FAST_SONGS_END: SectionTiming = { kind: 'end', minutes: 75 };
-const SLOW_SONGS_LENGTH: SectionTiming = { kind: 'length', minutes: 20 };
 const FAST_SONGS = [
   { title: 'Angels Medley', minutes: 5 },
   { title: 'The Joy', minutes: 10 },
 ];
+/** Slow Songs takes this many minutes for each song under it. */
 const SLOW_SONG_MINUTES = 10;
 
 /** The source template cannot be turned into the new one. Nothing may be written. */
@@ -118,6 +118,7 @@ export function planSundayTemplate(source: readonly SourceRow[], clock: (minutes
   const slowRows = songsUnder(source, slow, mc2);
   requireSongs('Slow Songs', slowRows, 1, slow, mc2);
   const slowSongs = new Set(slowRows);
+  const slowSongsLength: SectionTiming = { kind: 'length', minutes: slowRows.length * SLOW_SONG_MINUTES };
 
   const rows: PlannedRow[] = [heading('Pre-service')];
   source.forEach((row, index) => {
@@ -126,7 +127,7 @@ export function planSundayTemplate(source: readonly SourceRow[], clock: (minutes
     const planned: PlannedRow = { title: row.title, values: { ...row.values }, sourceId: row.id, song: false };
     if (index === fast || index === slow) {
       planned.values[DURATION_FIELD_KEY] = '0';
-      planned.values[SECTION_FIELD_KEY] = sectionToStored(index === fast ? FAST_SONGS_END : SLOW_SONGS_LENGTH);
+      planned.values[SECTION_FIELD_KEY] = sectionToStored(index === fast ? FAST_SONGS_END : slowSongsLength);
     }
     const named = FAST_SONGS[fastSongs.indexOf(index)];
     if (named) {

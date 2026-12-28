@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { runAsCaller, type CallerSession } from '@/auth0-hooks/server/callerSession';
 import { CloudflareBlockError, rockResolveAccess } from './rockResolveAccess';
 import { canEditRunsheetChannel, runsheetHomeCampus } from '@/lib/runsheetChannelAccess';
 import { readRockObjectCache, writeRockObjectCache } from './rockObjectCache';
@@ -980,5 +981,58 @@ describe('rockResolveAccess', () => {
       expect(result.rosterLookupFailed).toBe(true);
       expect(result.partial).toBe(true);
     });
+  });
+});
+
+describe('rockResolveAccess with fresh reads', () => {
+  const mockFetch = jest.fn<typeof fetch>();
+  const caller = { personId: 101, personIds: [101] } as CallerSession;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockReadRockObjectCache.mockResolvedValue({ hit: false });
+    mockFetchKidsScheduleIds.mockResolvedValue(new Set<number>());
+    global.fetch = mockFetch;
+  });
+
+  it('reads the person from Rock on a fresh read, and leaves the cached record as it was', async () => {
+    const cache = new Map<string, unknown>();
+    mockReadRockObjectCache.mockImplementation(async (url) =>
+      cache.has(url) ? { hit: true, value: cache.get(url) } : { hit: false },
+    );
+    mockWriteRockObjectCache.mockImplementation(async (url, _method, _params, value) => {
+      cache.set(url, value);
+    });
+
+    let firstName = 'Old';
+    mockFetch.mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      const path = url.pathname.replace(/^\/api/, '');
+      if (path === '/People') {
+        return rockResponse([{ Id: 101, FirstName: firstName, LastName: 'Editor', Email: 'editor@example.com', PrimaryCampusId: 1 }]);
+      }
+      return rockResponse(responseFor(path, url));
+    });
+
+    const first = await rockResolveAccess([101]);
+    expect(first.contact.firstName).toBe('Old');
+
+    firstName = 'New';
+    mockReadRockObjectCache.mockClear();
+    mockWriteRockObjectCache.mockClear();
+    const callsBeforeFresh = mockFetch.mock.calls.length;
+    const fresh = await runAsCaller(caller, () => rockResolveAccess([101]), { fresh: true });
+    expect(fresh.contact.firstName).toBe('New');
+    expect(mockReadRockObjectCache).not.toHaveBeenCalled();
+    expect(mockWriteRockObjectCache).not.toHaveBeenCalled();
+    const freshRequests = mockFetch.mock.calls.slice(callsBeforeFresh);
+    expect(freshRequests.length).toBeGreaterThan(0);
+    for (const [, init] of freshRequests) {
+      expect(init?.cache).toBe('no-store');
+      expect(init && 'next' in init).toBe(false);
+    }
+
+    const after = await rockResolveAccess([101]);
+    expect(after.contact.firstName).toBe('Old');
   });
 });

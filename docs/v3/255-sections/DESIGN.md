@@ -49,7 +49,7 @@ Note on this copy: the gold stamp (STAMP.md, 2026-12-22) is rico-mode's, given u
 
 ## A6 Sunday template
 - A new template, "Sunday with sections", beside the current one in Templates. The current Sunday Service template keeps its name, content and default.
-- Its songs: Angels Medley 5 min, The Joy 10 min, 10 min for each slow song. Fast Songs ends 9:15 AM. Slow Songs is 20 min.
+- Its songs: Angels Medley 5 min, The Joy 10 min, 10 min for each slow song. Fast Songs ends 9:15 AM. Slow Songs takes the time of its songs: 20 min for two, 30 min for three.
 - Existing runsheets are not touched. It becomes the default only when a person ticks that in Template settings.
 
 ## v1 parity (W4)

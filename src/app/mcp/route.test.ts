@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { handleMcp } from '@/mcp/app';
 import { config as middlewareConfig } from '@/middleware';
 import { GET, POST } from './route';
 
@@ -37,6 +38,21 @@ describe('/mcp', () => {
     delete process.env.RUNSHEET_MCP_ENABLED;
     expect(get(BROWSER).status).toBe(404);
     expect((await POST(new Request('https://runsheet.example.test/mcp', { method: 'POST' }))).status).toBe(404);
+  });
+
+  it('hands on every request unchanged, except that an app key is taken off first', async () => {
+    const post = (authorization: string) =>
+      new Request('https://runsheet.example.test/mcp', { method: 'POST', headers: { authorization } });
+    const handled = jest.mocked(handleMcp);
+
+    for (const authorization of ['Bearer aaa.bbb.ccc', 'Bearer opaque']) {
+      const request = post(authorization);
+      await POST(request);
+      expect(handled.mock.lastCall?.[0]).toBe(request);
+    }
+
+    await POST(post('Bearer favor_runsheet_abc'));
+    expect(handled.mock.lastCall?.[0].headers.get('authorization')).toBeNull();
   });
 
   it('is left alone by the middleware, which redirects; its neighbours are not', () => {

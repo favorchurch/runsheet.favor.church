@@ -110,13 +110,20 @@ describe('dry run', () => {
     inspect(rock, undefined, []);
   });
 
-  it('prints what does not fit and which rows move', async () => {
+  it('moves no row of a template with three slow songs in 30 minutes', async () => {
     const rock = new FakeRock(sourceSpec(30, 3));
     expect(await run(rock, ...CREATE)).toBe(0);
+    expect(out(rock)).toContain(' 9:18 AM  [Slow Songs]  30 min');
+    expect(out(rock)).toContain('times fit: no row moves');
+    expect(out(rock)).not.toContain('--accept-times');
+  });
+
+  it('prints what does not fit and which rows move', async () => {
+    const rock = new FakeRock(sourceSpec(20, 3));
+    expect(await run(rock, ...CREATE)).toBe(0);
     expect(out(rock)).toContain('MISMATCH');
-    expect(out(rock)).toContain('Slow Songs: its songs run past its end at 9:38 AM by 10 min.');
-    expect(out(rock)).toContain('Moves: MC2 from 9:48 AM to 9:38 AM.');
-    expect(out(rock)).toContain('Moves: Wrap-up & Announcements from 10:54 AM to 10:44 AM.');
+    expect(out(rock)).toContain('Moves: MC2 from 9:38 AM to 9:48 AM.');
+    expect(out(rock)).toContain('Moves: Wrap-up & Announcements from 10:44 AM to 10:54 AM.');
     expect(out(rock)).not.toContain('Moves: MC1');
     expect(out(rock)).toContain('--apply will also need --accept-times');
     inspect(rock, undefined, []);
@@ -131,8 +138,16 @@ describe('dry run', () => {
 });
 
 describe('--apply', () => {
-  it('refuses times that do not fit until --accept-times', async () => {
+  it('creates a template with three slow songs in 30 minutes without --accept-times', async () => {
     const rock = new FakeRock(sourceSpec(30, 3));
+    expect(await run(rock, ...APPLY)).toBe(0);
+    const rows = rock.rows(made(rock).Id);
+    expect(rows.find((row) => row.Title === 'Slow Songs')!.values.SECTION).toBe('length:30');
+    expect(rows.filter((row) => row.values.DURATION === '10' && !row.Title)).toHaveLength(3);
+  });
+
+  it('refuses times that do not fit until --accept-times', async () => {
+    const rock = new FakeRock(sourceSpec(20, 3));
     expect(await run(rock, ...APPLY)).toBe(2);
     expect(out(rock)).toContain('--accept-times');
     expect(rock.writes()).toEqual([]);

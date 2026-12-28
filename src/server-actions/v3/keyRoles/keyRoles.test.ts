@@ -4,6 +4,9 @@ import { clearRosterScheduleMapCache } from '@/server-actions/internal/rockRoste
 import { RockHttpError, rockGet, rockPost, rockPut } from '@/server-actions/internal/rockFetch';
 import { KEY_ROLE_REFUSAL, KEY_ROLE_TEAM_UNREADABLE, ROLE_UNCONFIRMED } from '@/lib/v3/keyRoles';
 import { SIGNED_OUT_MESSAGE, SIGNED_OUT_SAVE_MESSAGE } from '@/lib/signedOut';
+import { runAsCaller, type CallerSession } from '@/auth0-hooks/server/callerSession';
+import { claimLease } from '@/server-actions/v3/services/createLease';
+import { WRITE_LOCK_BUSY_MESSAGE, WRITE_LOCK_WAIT_MS, rosterLockKey } from '@/server-actions/internal/writeLock';
 import { changeKeyRole } from './changeKeyRole';
 import { getKeyRoleTeam } from './getKeyRoleTeam';
 
@@ -586,6 +589,53 @@ describe('changeKeyRole', () => {
     const res = await changeKeyRole({ channelId: MNL_CHANNEL, roleTitle: DIRECTOR, op: 'add', personId: 20 });
     expect(res).toEqual({ status: 'failed', reason: 'rock-error', error: KEY_ROLE_REFUSAL });
     expect(mockPut).not.toHaveBeenCalled();
+  });
+
+  it('refuses a caller who may not write before any Rock read, even when the person already holds the role', async () => {
+    const res = await runAsCaller({ personId: 1, personIds: [1] } as CallerSession, () =>
+      changeKeyRole({ channelId: MNL_CHANNEL, roleTitle: DIRECTOR, op: 'add', personId: 10 }),
+    );
+
+    expect(res).toEqual({ status: 'failed', reason: 'unauthorized', error: 'Rock writes are not available on this path.' });
+    expect(mockGet.mock.calls.filter(([path]) => !String(path).startsWith('/ContentChannels/'))).toEqual([]);
+    expect(mockPut).not.toHaveBeenCalled();
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  it('passes on the refusal for a send, unchanged, as unauthorized, with nothing written', async () => {
+    // No occurrence is open for the role yet, so the add would have to open one.
+    mockGet.mockImplementation(async (path: string, params?: any) => (path === '/AttendanceOccurrences' ? [] : fakeRockGet(path, params)));
+    const res = await runAsCaller({ personId: 1, personIds: [1] } as CallerSession, () =>
+      changeKeyRole({ channelId: MNL_CHANNEL, roleTitle: DIRECTOR, op: 'add', personId: 20 }),
+      { writes: true },
+    );
+
+    expect(res).toEqual({
+      status: 'failed',
+      reason: 'unauthorized',
+      error: 'The approved change does not name exactly who this would message, so nothing was sent.',
+    });
+    expect(mockPut).not.toHaveBeenCalled();
+    expect(mockPost).not.toHaveBeenCalled();
+    expect(rosteredIds()).toEqual([10]);
+  });
+
+  it('says the roster is being changed by someone else, not that Rock did not save, and writes nothing', async () => {
+    jest.useFakeTimers();
+    const held = await claimLease(rosterLockKey(DIRECTOR_GROUP, '2099-12-27'));
+    try {
+      const pending = changeKeyRole({ channelId: MNL_CHANNEL, roleTitle: DIRECTOR, op: 'add', personId: 20 });
+      await jest.advanceTimersByTimeAsync(WRITE_LOCK_WAIT_MS + 1000);
+      const res = await pending;
+
+      expect(res).toEqual({ status: 'failed', reason: 'rock-error', error: WRITE_LOCK_BUSY_MESSAGE });
+      expect(mockPut).not.toHaveBeenCalled();
+      expect(mockPost).not.toHaveBeenCalled();
+      expect(rosteredIds()).toEqual([10]);
+    } finally {
+      if (held.status === 'held') await held.lease.release();
+      jest.useRealTimers();
+    }
   });
 
   it('refuses a viewer before any Rock read or write', async () => {

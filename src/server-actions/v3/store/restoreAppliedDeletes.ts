@@ -1,6 +1,7 @@
 'use server';
 
 import { z } from 'zod';
+import { CallerRefused } from '@/auth0-hooks/server/callerSession';
 import { htmlToPlainText } from '@/lib/richText';
 import { serverLog } from '@/lib/serverLog';
 import { acquireFieldLock } from '@/lib/v3/fieldLock';
@@ -16,6 +17,7 @@ import {
 } from '@/server-actions/v3/plan/operations';
 import type { ActivitySnapshot } from '@/lib/v3/plan/types';
 import { ChannelIdSchema } from '@/server-actions/v3/plan/schemas';
+import { callerRefusal } from '@/server-actions/v3/plan/callerRefusal';
 import type { PreviewAppliedDeletesResult, RestoreAppliedDeletesResult } from '@/v3/history/types';
 import { changedSinceDelete, findAppliedDeletes, isCopyOf, isHalfMade, type AppliedDelete } from './appliedDeletes';
 
@@ -25,12 +27,17 @@ const InputSchema = z.object({ channelId: ChannelIdSchema, revision: z.number().
 
 type Input = z.input<typeof InputSchema>;
 
-/** The edit gate comes first: a viewer never gets as far as the snapshots. */
-async function read(input: Input) {
+/**
+ * The edit gate comes first: a viewer never gets as far as the snapshots. A restore also asks the write check before it
+ * reads them, so a caller who may not write is refused without any snapshot being read.
+ */
+async function read(input: Input, { writes = false }: { writes?: boolean } = {}) {
   const parsed = InputSchema.safeParse(input);
   if (!parsed.success) return { ok: false as const, error: 'Invalid restore request.' };
   const gate = await gateEdit(parsed.data.channelId);
   if (!gate.ok) return { ok: false as const, error: gate.failure.error };
+  const refused = writes ? callerRefusal({ method: 'POST', path: '/ContentChannelItems' }) : null;
+  if (refused) return { ok: false as const, error: refused };
   const config = getV3StoreConfig();
   if (!config) return { ok: false as const, error: 'Version history is not available.' };
   try {
@@ -88,6 +95,7 @@ async function remake(ctx: PlanWriteContext, item: AppliedDelete, afterItemId: n
     const error = await overwrite(ctx, result.itemId, held, item.snapshot);
     return error ? { error } : { itemId: result.itemId };
   } catch (error) {
+    if (error instanceof CallerRefused) return { error: error.message };
     log.warn('Recreating a deleted activity failed:', error instanceof Error ? error.message : error);
     return { error: 'Rock could not be reached.' };
   } finally {
@@ -97,7 +105,7 @@ async function remake(ctx: PlanWriteContext, item: AppliedDelete, afterItemId: n
 
 /** Recreates, at its old place, each activity an apply deleted after `revision` that is still gone. */
 export async function restoreAppliedDeletes(input: Input): Promise<RestoreAppliedDeletesResult> {
-  const found = await read(input);
+  const found = await read(input, { writes: true });
   if (!found.ok) return { success: false, error: found.error };
 
   const newIds = new Map(Object.entries(found.back).map(([oldId, newId]) => [Number(oldId), newId]));

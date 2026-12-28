@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { unstable_cache } from 'next/cache';
+import { callerWantsFreshReads } from '@/auth0-hooks/server/callerSession';
 import { extractRunsheetCampus, type RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { parseStartTimeFromRunsheetName, parseTimeToMinutes } from '@/lib/runsheetTime';
 import { isRosterRow } from '@/lib/v3/plan/planModel';
@@ -60,6 +61,7 @@ export function readLiveWindow(
   access: AllowedChannelAccess,
 ): Promise<ServiceWindow | null> {
   if (extractRunsheetCampus(access.channelName) !== campus) return Promise.resolve(null);
+  if (callerWantsFreshReads()) return loadWindow(channelId, campus, access.channelName);
   return unstable_cache(loadWindow, ['v3-live-window'], {
     tags: [planCacheTag(channelId)],
     revalidate: PLAN_CACHE_REVALIDATE_SECONDS,

@@ -5,6 +5,7 @@ const bulkSave = jest.fn<(...args: any[]) => Promise<any>>();
 jest.mock('@/lib/v3/fieldLock', () => ({ acquireFieldLock: (...args: [number, number, string]) => acquire(...args) }));
 jest.mock('@/server-actions/rockBulkSaveRunsheetItems', () => ({ rockBulkSaveRunsheetItems: (...args: any[]) => bulkSave(...args) }));
 
+import { runAsCaller } from '@/auth0-hooks/server/callerSession';
 import { classicSaveLockCells } from '@/lib/v3/plan/classicSaveLocks';
 import { rockSaveRunsheetItemsFromTable } from './rockSaveRunsheetItemsFromTable';
 
@@ -89,5 +90,16 @@ describe('rockSaveRunsheetItemsFromTable', () => {
     await rockSaveRunsheetItemsFromTable(12, [row('tmp-1', ['AUDIO'])], []);
     expect(acquire).not.toHaveBeenCalled();
     expect(bulkSave).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a caller who may not write', () => {
+  it('is refused before any cell lock is asked for or the save runs', async () => {
+    const result = await runAsCaller({ personId: 42, personIds: [42] } as never, () =>
+      rockSaveRunsheetItemsFromTable(12, [row(7, ['title', 'AUDIO'])], []),
+    );
+    expect(result).toEqual({ success: false, error: 'Rock writes are not available on this path.' });
+    expect(acquire).not.toHaveBeenCalled();
+    expect(bulkSave).not.toHaveBeenCalled();
   });
 });

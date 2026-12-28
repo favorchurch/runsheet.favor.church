@@ -1,7 +1,9 @@
 'use server';
 
+import { CallerRefused } from '@/auth0-hooks/server/callerSession';
 import { acquireFieldLock, type FieldLock } from '@/lib/v3/fieldLock';
 import { classicSaveLockCells } from '@/lib/v3/plan/classicSaveLocks';
+import { callerRefusal } from '@/server-actions/v3/plan/callerRefusal';
 import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheetItems';
 import type { BulkSaveResult, DynamicAttributeColumn, RunsheetColumnMetadata, RunsheetItemRow } from '@/types/Runsheet';
 
@@ -22,6 +24,8 @@ export async function rockSaveRunsheetItemsFromTable(
   startTime?: string,
   columnMetadata?: RunsheetColumnMetadata,
 ): Promise<BulkSaveResult> {
+  const refused = callerRefusal({ method: 'PUT', path: '/ContentChannelItems' });
+  if (refused) return { success: false, error: refused };
   const held: FieldLock[] = [];
   const releaseAll = async () => {
     await Promise.allSettled(held.map((release) => release()));
@@ -40,6 +44,9 @@ export async function rockSaveRunsheetItemsFromTable(
       renewedAt = Date.now();
     };
     return await rockBulkSaveRunsheetItems(channelId, items, deletedItemIds, columns, subtitle, startTime, columnMetadata, checkLease);
+  } catch (error) {
+    if (error instanceof CallerRefused) return { success: false, error: error.message };
+    throw error;
   } finally {
     await releaseAll();
   }

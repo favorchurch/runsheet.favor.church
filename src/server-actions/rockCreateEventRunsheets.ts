@@ -1,5 +1,6 @@
 'use server';
 
+import { callerRefusal } from '@/server-actions/v3/plan/callerRefusal';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { SIGNED_OUT_SAVE_MESSAGE, sessionOrSignedOut } from '@/lib/signedOut';
 import { rockGet } from '@/server-actions/internal/rockFetch';
@@ -144,6 +145,9 @@ export async function rockCreateEventRunsheets(
     }
     const editScope = runsheetEditCampuses(session);
     if (!editScope.includes(ALL_CAMPUSES) && !editScope.includes(campus)) return fail(CAMPUS_DENIAL);
+
+    const refused = callerRefusal({ method: 'POST', path: '/ContentChannels' });
+    if (refused) return fail(refused);
 
     const existing = await fetchCandidateChannels(isoDate);
     const indexed = planned.map((item, index) => ({

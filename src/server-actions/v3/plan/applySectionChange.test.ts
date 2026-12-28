@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
+import { runAsCaller } from '@/auth0-hooks/server/callerSession';
+import * as fieldLock from '@/lib/v3/fieldLock';
 import { fakeDataCache } from './__fixtures__/fakeDataCache';
 import {
   ATTRIBUTES,
@@ -757,5 +759,21 @@ describe('when Rock fails part way', () => {
     expect(result).toMatchObject({ status: 'failed', reason: 'rock-error' });
     expect((result as { error: string }).error).toMatch(/not everything could be put back\..*still holds the new value/);
     expect((result as { error: string }).error).not.toContain('Nothing was changed');
+  });
+});
+
+describe('applySectionChange by a caller who may not write', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('is refused before any lock is asked for or any row changes', async () => {
+    const lock = jest.spyOn(fieldLock, 'acquireFieldLock');
+    const before = sheet();
+    const result = await runAsCaller({ ...editorSession('MNL'), personId: 1, personIds: [1] } as never, () => send(convert()));
+    expect(result).toEqual({ status: 'failed', reason: 'unauthorized', error: 'Rock writes are not available on this path.' });
+    expect(lock).not.toHaveBeenCalled();
+    expect(fakeRock.dataWrites()).toEqual([]);
+    expect(sheet()).toEqual(before);
   });
 });
