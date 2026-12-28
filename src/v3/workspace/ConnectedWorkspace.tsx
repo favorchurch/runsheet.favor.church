@@ -13,7 +13,6 @@ import {
   moveActivity,
   restoreActivity,
 } from '@/server-actions/v3/plan/activities';
-import { getServicePlan } from '@/server-actions/v3/plan/getServicePlan';
 import type { CopyUndoClient } from '@/v3/draft/copyUndo';
 import { ServiceActionsHost } from '@/v3/actions/ServiceActions';
 import { connectServiceActions } from '@/v3/actions/connected';
@@ -312,6 +311,7 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
   const copyUndo = useMemo<CopyUndoClient>(
     () => ({
       read: async () => {
+        const { getServicePlan } = await import('@/server-actions/v3/plan/getServicePlan');
         const result = await getServicePlan(channelId);
         return result.success ? result.plan : null;
       },
