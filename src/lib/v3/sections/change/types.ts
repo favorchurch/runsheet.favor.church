@@ -26,12 +26,19 @@ export interface SectionInsert {
   section: SectionTiming;
 }
 
+export interface SectionRemoval {
+  itemId: number;
+  title: string;
+  /** The set time as Rock stores it, so a value this version does not know compares as it is. */
+  section: string;
+}
+
 /** One change, saved as one version. Its inverse has the same shape. */
 export interface SectionChange {
   fields: SectionFieldChange[];
   insert?: SectionInsert;
-  /** Takes out a heading that holds only its title and set time. */
-  remove?: { itemId: number };
+  /** Takes out a heading that holds only its title and set time, and only while both still read as given here. */
+  remove?: SectionRemoval;
 }
 
 export interface ApplySectionChangeInput extends SectionChange {

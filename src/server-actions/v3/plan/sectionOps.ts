@@ -108,7 +108,7 @@ export function invalidChange(change: SectionChange): PlanActionFailure | null {
 }
 
 /** Every cell this change writes, or could lose: a removed row's are all of them. In one order for all callers. */
-export function cellsOf(change: SectionChange, columns: readonly DynamicAttributeColumn[]): Array<{ itemId: number; key: string }> {
+export function cellsOf(change: Pick<SectionChange, 'fields'> & { remove?: { itemId: number } }, columns: readonly DynamicAttributeColumn[]): Array<{ itemId: number; key: string }> {
   const cells = change.fields.map(({ itemId, field }) => ({ itemId, key: field }));
   if (change.remove) {
     const { itemId } = change.remove;
@@ -198,9 +198,18 @@ async function check(
     if (!removing) {
       const gone = await resolveOwnedItem(ctx.channelId, input.remove.itemId);
       if (isFailure(gone) && gone.reason !== 'not-found') return gone;
-    } else if (!parseSection(storedRaw(removing, SECTION_FIELD_KEY))) {
-      return failure('invalid', NOT_A_SECTION_ERROR);
-    } else if (holdsContent(removing, columns)) {
+    }
+    // Renamed or retimed since: taking it out would lose what someone else did (runsheet 564).
+    const expected = [
+      { kind: 'title', field: TITLE_FIELD_KEY, value: input.remove.title },
+      { kind: 'section', field: SECTION_FIELD_KEY, value: input.remove.section },
+    ] as const;
+    for (const { kind, field, value } of removing ? expected : []) {
+      const stored = storedValue(removing!, kind, field);
+      if (!fieldValuesEqual(kind, stored.display, value)) return (await fieldConflict(ctx, removing!.Id, kind, field, stored)) as Extract<SaveFieldResult, { status: 'conflict' }>;
+    }
+    if (removing && !parseSection(storedRaw(removing, SECTION_FIELD_KEY))) return failure('invalid', NOT_A_SECTION_ERROR);
+    if (removing && holdsContent(removing, columns)) {
       return failure('rejected', SECTION_HOLDS_ERROR);
     }
   }
@@ -442,7 +451,8 @@ function inverseOf(input: ApplySectionChangeInput, plan: Plan, insertedItemId: n
       section: parseSection(storedRaw(plan.removing, SECTION_FIELD_KEY))!,
     };
   }
-  return { fields, ...(insert ? { insert } : {}), ...(insertedItemId === null ? {} : { remove: { itemId: insertedItemId } }) };
+  const remove = input.insert && insertedItemId !== null ? { itemId: insertedItemId, title: input.insert.title, section: sectionToStored(input.insert.section) } : undefined;
+  return { fields, ...(insert ? { insert } : {}), ...(remove ? { remove } : {}) };
 }
 
 async function record(

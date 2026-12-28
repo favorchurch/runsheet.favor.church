@@ -9,6 +9,7 @@ import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types'
 import type { SaveFieldResult, ServicePlan } from '@/lib/v3/plan/types';
 import type { ApplySectionChangeResult, SectionChange } from '@/lib/v3/sections/change/types';
 import { useActivityEditing } from '@/v3/editor/useActivityEditing';
+import { sectionToStored } from '@/lib/v3/plan/sections';
 import { DURATION_FIELD_KEY } from '@/lib/v3/plan/types';
 import { sectionPlan, SECTION_ROW, type SectionScene } from '@/v3/sections/fixtures/rows';
 import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
@@ -32,7 +33,7 @@ type Send = SectionChange & { requestKey: string };
 function answer(input: Send, made = 900): ApplySectionChangeResult {
   const inverse: SectionChange = {
     fields: input.fields.map(({ itemId, field, baseValue, value }) => ({ itemId, field, baseValue: value, value: baseValue ?? '' })),
-    ...(input.insert ? { remove: { itemId: made } } : {}),
+    ...(input.insert ? { remove: { itemId: made, title: input.insert.title, section: sectionToStored(input.insert.section) } } : {}),
     ...(input.remove ? { insert: { beforeItemId: ACT.mc1, title: 'After Fast Songs', section: { kind: 'none' } } } : {}),
   };
   return {
@@ -318,7 +319,7 @@ describe('Convert to section and Section timing (M2)', () => {
         { itemId: SECTION_ROW.theJoy, field: 'DURATION', baseValue: '7', value: '0' },
         { itemId: ACT.mc1, field: 'DURATION', baseValue: '3', value: '3' },
       ],
-      remove: { itemId: 900 },
+      remove: { itemId: 900, title: 'After Fast Songs', section: 'none' },
     };
     w.applySection.mockImplementationOnce(async (input: Send) => ({ ...(answer(input) as Extract<ApplySectionChangeResult, { status: 'saved' }>), inverse: given }));
     await show(w);

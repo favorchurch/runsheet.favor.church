@@ -195,7 +195,7 @@ describe('the rows once a change is stored', () => {
     const change = open(served.activities, ACT.fastSongs, 'convert').result.change!;
     const next = rowsAfter(served, served.activities, change, change.fields, 900);
     const back = change.fields.map(({ itemId, field }) => ({ itemId, field, value: field === 'SECTION' ? '' : itemId === ACT.fastSongs ? '15' : '0' }));
-    const undone = rowsAfter(served, next, { fields: [], remove: { itemId: 900 } }, back, null);
+    const undone = rowsAfter(served, next, { fields: [], remove: { itemId: 900, title: 'After Fast Songs', section: 'none' } }, back, null);
     expect(undone.map((row) => [row.id, row.durationMinutes, row.section, row.plannedStartMinutes])).toEqual(
       served.activities.map((row) => [row.id, row.durationMinutes, row.section, row.plannedStartMinutes]),
     );

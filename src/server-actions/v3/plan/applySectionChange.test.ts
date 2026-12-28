@@ -191,6 +191,65 @@ describe('a convert', () => {
   });
 });
 
+describe('a heading a convert added that someone changed since (issue 564)', () => {
+  const RENAME = ['ACTIVITYTITLE', '<p>Ben was here</p>'] as const;
+  const RETIME = ['SECTION', 'length:9'] as const;
+
+  it.each([
+    ['renamed', ...RENAME],
+    ['given a set time', ...RETIME],
+    ['turned into an activity', 'SECTION', ''],
+  ])('%s: the inverse is a conflict on that field and writes nothing', async (_name, key, value) => {
+    const store = configureStore();
+    const made = saved(await send(convert()));
+    fakeRock.setValue(made.insertedItemId!, key, value);
+    const theirs = sheet();
+    const writes = fakeRock.dataWrites().length;
+
+    expect(await send(made.inverse!)).toMatchObject({ status: 'conflict', itemId: made.insertedItemId, field: key, theirs: value });
+
+    expect(sheet()).toEqual(theirs);
+    expect(fakeRock.dataWrites()).toHaveLength(writes);
+    expect(store.appended).toHaveLength(1);
+  });
+
+  it.each([
+    ['renamed', ...RENAME],
+    ['given a set time', ...RETIME],
+  ])('%s after Redo made it again: the second inverse is refused too', async (_name, key, value) => {
+    const made = saved(await send(convert()));
+    const undone = saved(await send(made.inverse!));
+    const again = saved(await send(undone.inverse!));
+    expect(again.insertedItemId).not.toBe(made.insertedItemId);
+    fakeRock.setValue(again.insertedItemId!, key, value);
+    const theirs = sheet();
+
+    expect(await send(again.inverse!)).toMatchObject({ status: 'conflict', itemId: again.insertedItemId, field: key });
+
+    expect(sheet()).toEqual(theirs);
+  });
+
+  it('left alone, is taken out by Undo, made again by Redo and taken out by the next Undo', async () => {
+    const before = sheet();
+    const made = saved(await send(convert()));
+    const undone = saved(await send(made.inverse!));
+    const again = saved(await send(undone.inverse!));
+
+    saved(await send(again.inverse!));
+
+    expect(sheet()).toEqual(before);
+  });
+
+  it('is not taken out by a request that does not say how it should read', async () => {
+    const made = saved(await send(convert()));
+    const theirs = sheet();
+
+    expect(await send({ ...made.inverse!, remove: { itemId: made.insertedItemId! } as SectionChange['remove'] })).toMatchObject({ status: 'failed', reason: 'invalid' });
+
+    expect(sheet()).toEqual(theirs);
+  });
+});
+
 describe('a timing change and a convert back', () => {
   beforeEach(async () => {
     saved(await send(convert()));
@@ -244,7 +303,7 @@ describe('adding a section', () => {
     expect(store.appended).toHaveLength(1);
     expect(store.appended[0].p_entries).toHaveLength(1);
 
-    saved(await send({ fields: [], remove: { itemId } }));
+    saved(await send({ fields: [], remove: { itemId, title: '<p>Worship</p>', section: 'length:20' } }));
     expect(sheet()).toEqual(before);
     expect(store.appended).toHaveLength(2);
     expect(store.appended[1].p_entries[0].summary).toBe('Removed section "Worship"');
@@ -254,8 +313,8 @@ describe('adding a section', () => {
     const { insertedItemId } = saved(await send({ fields: [], insert: { beforeItemId: null, title: '<p>Close</p>', section: { kind: 'none' } } }));
     fakeRock.setValue(insertedItemId!, 'DESCRIPTION', '<p>Lights down</p>');
 
-    expect(await send({ fields: [], remove: { itemId: insertedItemId! } })).toMatchObject({ status: 'failed', reason: 'rejected' });
-    expect(await send({ fields: [], remove: { itemId: 5 } })).toMatchObject({ status: 'failed', reason: 'invalid' });
+    expect(await send({ fields: [], remove: { itemId: insertedItemId!, title: '<p>Close</p>', section: 'none' } })).toMatchObject({ status: 'failed', reason: 'rejected' });
+    expect(await send({ fields: [], remove: { itemId: 5, title: '<p>MC1</p>', section: '' } })).toMatchObject({ status: 'failed', reason: 'invalid' });
     expect(titles()).toEqual(['Pre-service', 'Fast Songs', 'Angels Medley', 'The Joy', 'MC1', 'Close']);
   });
 });
@@ -291,7 +350,7 @@ describe('who may change a section', () => {
   it.each([
     ['a field', { fields: [field(50, 'DURATION', '5', '9')] }],
     ['the insert anchor', { fields: [field(3, 'DURATION', '0', '5')], insert: { beforeItemId: 50, title: '<p>X</p>', section: { kind: 'none' as const } } }],
-    ['the removed row', { fields: [field(3, 'DURATION', '0', '5')], remove: { itemId: 50 } }],
+    ['the removed row', { fields: [field(3, 'DURATION', '0', '5')], remove: { itemId: 50, title: '<p>Elsewhere</p>', section: '' } }],
   ])('refuses an item of another runsheet as %s and writes nothing', async (_name, change) => {
     expect(await send(change)).toMatchObject({ status: 'failed', reason: 'invalid' });
     expect(fakeRock.dataWrites()).toEqual([]);
@@ -523,7 +582,7 @@ describe('requests that meet', () => {
     const { insertedItemId } = saved(await send({ fields: [], insert: { beforeItemId: null, title: '<p>Close</p>', section: { kind: 'none' } } }));
     const release = await acquireFieldLock(MNL_CHANNEL, insertedItemId!, 'DESCRIPTION');
 
-    expect(await send({ fields: [], remove: { itemId: insertedItemId! } })).toMatchObject({ status: 'failed' });
+    expect(await send({ fields: [], remove: { itemId: insertedItemId!, title: '<p>Close</p>', section: 'none' } })).toMatchObject({ status: 'failed' });
     expect(titles()).toContain('Close');
     await release!();
   });
