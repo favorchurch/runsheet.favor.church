@@ -58,7 +58,7 @@ export function LeaveDialog({
         </>
       }
     >
-      <p className="v3-dr-p">{copy.body}</p>
+      <p className={said ? undefined : 'v3-dr-p'}>{copy.body}</p>
     </Dialog>
   );
 }

@@ -86,8 +86,8 @@ function activities(empty: boolean): PlanActivity[] {
   );
 }
 
-function globalPlan(canEdit: boolean, empty: boolean, keyRoles: PlanKeyRole[]): ServicePlan {
-  const base = fixturePlan({ canEdit, entitled: true, empty, channelId: 2400 });
+function globalPlan(canEdit: boolean, empty: boolean, keyRoles: PlanKeyRole[], entitled = true): ServicePlan {
+  const base = fixturePlan({ canEdit, entitled, empty, channelId: 2400 });
   const rows = activities(empty);
   return {
     ...base,
@@ -119,7 +119,7 @@ const save = async (request: { itemId: number; field: string; value: string }): 
 export function GlobalRundown({ who, empty = false, unlinked = false, prep }: { who: Who; empty?: boolean; unlinked?: boolean; prep?: { sheet?: PrepSheetStart } }) {
   const { user, rosterCount, viewer, canEdit } = PEOPLE[who];
   const [start, setStart] = useState(START);
-  const plan = useMemo(() => withStart(globalPlan(canEdit, empty, unlinked ? UNLINKED_ROLES : ROLES), start), [canEdit, empty, unlinked, start]);
+  const plan = useMemo(() => withStart(globalPlan(canEdit, empty, unlinked ? UNLINKED_ROLES : ROLES, prep ? canEdit : true), start), [canEdit, empty, unlinked, prep, start]);
   const [roles, setRoles] = useState(plan.keyRoles);
   const actions = useMemo(() => (canEdit ? fixtureActions(plan) : undefined), [canEdit, plan]);
   const editing = useActivityEditing({ plan, save, savedAt: '9:46 AM' });
@@ -147,7 +147,7 @@ export function GlobalRundown({ who, empty = false, unlinked = false, prep }: { 
         // The stamped editor renders show the key-role pickers; a view-only person gets plain names.
         onChangeRole={canEdit ? (role, value) => setRoles((prev) => prev.map((r) => (r.role === role ? { ...r, value } : r))) : undefined}
         // An editor's rundown here is the plain timeline (no edit bar), as the stamped renders show it.
-        {...(canEdit ? {} : editing)}
+        {...(canEdit && !prep ? {} : editing)}
         prep={host}
       />
     </AppShell>

@@ -27,7 +27,7 @@ export function PrepLine({ start, times, onPress, bar = false }: { start: number
       )}
       {lead ? (
         <span className="v3-prep-r">
-          {day ? `on ${day}` : ''}
+          {day ? <span className="v3-prep-day">on {day}</span> : null}
           <span className="v3-prep-lead">
             {day ? ', ' : ''}
             {lead}

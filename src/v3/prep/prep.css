@@ -60,10 +60,14 @@
   .v3 .v3-prep.v3-prep-bar {
     display: flex;
     flex-wrap: nowrap;
+    gap: 0;
     min-height: 0;
     padding: 0;
     border: 0;
     white-space: nowrap;
+  }
+  .v3 .v3-prep-bar .v3-prep-day {
+    margin-left: var(--s2);
   }
   /* The bar has room for the time, and for the date where that is another one. The rest is still read out. */
   .v3 .v3-prep-bar .v3-prep-lead {
@@ -81,7 +85,7 @@
   pointer-events: none;
 }
 .v3 .v3-prep-note {
-  margin-bottom: var(--s2);
+  margin-bottom: var(--s3);
 }
 .v3 .v3-prep-pick {
   display: flex;
