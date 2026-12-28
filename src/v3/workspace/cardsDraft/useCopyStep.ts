@@ -55,6 +55,7 @@ export function useCopyStep(options: CopyStepOptions) {
     if (!client || receipt.addedItemIds.length + receipt.updatedRows.length === 0) return;
     const state = createCopyState(receipt, client);
     const restored = (from: number, to: number) => history.alias(history.resolve(from), to);
+    const resolve = (id: number) => history.resolve(id);
     const run = async (way: 'undo' | 'redo', own: HistoryStep): Promise<StepResult> => {
       const atOnce = pressed.current === own;
       pressed.current = null;
@@ -72,7 +73,7 @@ export function useCopyStep(options: CopyStepOptions) {
         now.busyRef.current = true;
         now.setBusy(true);
         try {
-          walk = way === 'undo' ? await undoAtOnce(state, client) : await redoAtOnce(state, client, restored);
+          walk = way === 'undo' ? await undoAtOnce(state, client, resolve) : await redoAtOnce(state, client, restored, resolve);
         } catch {
           return refused('It may not have finished. Reloading from Rock.');
         } finally {

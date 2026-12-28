@@ -20,7 +20,12 @@ export interface CopyHarnessProps {
 
 export function CopyHarness({ server, offline = false, send }: CopyHarnessProps) {
   const [plan, setPlan] = useState(server.plan);
-  const actions = useMemo(() => ({ ...fixtureActions(plan), refresh: () => setPlan(server.plan()) }), [plan, server]);
+  const actions = useMemo(() => ({
+    ...fixtureActions(plan),
+    deleteActivity: ({ itemId }: { itemId: number }) => server.client.remove(itemId),
+    restoreActivity: server.client.restore,
+    refresh: () => setPlan(server.plan()),
+  }), [plan, server]);
   const editing = useActivityEditing({ plan, save: async (request) => server.client.save({ ...request, baseValue: request.baseValue ?? '', restoring: true }), initial: { layout: 'timeline' }, offline, debounceMs: 10 });
   const draft = useMemo(() => ({ identity: null, tabs: null, send: send ?? draftSend() }), [send]);
   const [unsaved, setUnsaved] = useState(false);

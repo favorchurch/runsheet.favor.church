@@ -37,7 +37,7 @@ export interface CopyTable {
   /** Every row of the draft in its order, deleted ones too. */
   rows: () => PlanActivity[];
   deleted: (id: number) => boolean;
-  /** A row the draft added has its Rock id once it is saved. */
+  /** A row the draft added has its Rock id once it is saved, and one brought back since has a new one. */
   resolve: (id: number) => number;
   /** One change; those of one `step` are one Undo of the draft. Null when not applied, else the id of a row added. */
   apply: (op: DraftOp, step: string) => number | null;
@@ -148,12 +148,14 @@ async function writeCells(
   way: 'undo' | 'redo',
   left: string[],
   moved: (cell: Cell) => void,
+  resolve: (id: number) => number,
 ): Promise<{ done: number; stopped?: string }> {
   let done = 0;
   for (const cell of inOrder(cells)) {
     const [from, to] = way === 'undo' ? [cell.is, cell.was] : [cell.was, cell.is];
     const [held, stored] = way === 'undo' ? [cell.now, cell.before] : [cell.before, cell.now];
-    const row = plan.activities.find((one) => one.id === cell.itemId);
+    const itemId = resolve(cell.itemId);
+    const row = plan.activities.find((one) => one.id === itemId);
     const value = row && valueOf(plan, row, cell.key);
     if (value !== undefined && same(plan, cell.key, value, to)) continue;
     if (value === undefined || !same(plan, cell.key, value, from)) {
@@ -161,7 +163,7 @@ async function writeCells(
       continue;
     }
     const result = await client.save({
-      itemId: cell.itemId,
+      itemId,
       field: cell.key,
       // Rock takes no empty length back: none is 0.
       value: cell.key === DURATION_FIELD_KEY && !stored ? '0' : stored,
@@ -178,13 +180,15 @@ async function writeCells(
   return { done };
 }
 
-export async function undoAtOnce(state: CopyState, client: CopyUndoClient): Promise<CopyWalk> {
+/** `resolve` finds a row that was deleted and brought back since: Rock gave it a new id. */
+export async function undoAtOnce(state: CopyState, client: CopyUndoClient, resolve: (id: number) => number): Promise<CopyWalk> {
   let plan = await client.read();
   const left: string[] = [];
   if (!plan) return later(left, 'Could not read this service.');
   let done = 0;
   // The lowest first, so that Redo, going back, finds the row each one stood under.
-  for (const id of [...state.added].reverse()) {
+  for (const known of [...state.added].reverse()) {
+    const id = resolve(known);
     // Read again after a removal: those take long enough for someone to edit the next row.
     if (done > 0) plan = await client.read();
     if (!plan) return later(left, 'Could not read this service.');
@@ -199,21 +203,36 @@ export async function undoAtOnce(state: CopyState, client: CopyUndoClient): Prom
       state.removed.push({ id, snapshot: result.restore, values: valuesOf(plan, row), requestKey: newOpId() });
       done += 1;
     }
-    state.added = without(state.added, id);
+    state.added = without(state.added, known);
   }
   const cells = await writeCells(plan, client, state.fields, 'undo', left, (cell) => {
     state.fields = without(state.fields, cell);
     state.reverted.push(cell);
-  });
+  }, resolve);
   return cells.stopped === undefined ? walked(done + cells.done, left) : later(left, cells.stopped);
 }
 
-export async function redoAtOnce(state: CopyState, client: CopyUndoClient, restored: (from: number, to: number) => void): Promise<CopyWalk> {
+export async function redoAtOnce(
+  state: CopyState,
+  client: CopyUndoClient,
+  restored: (from: number, to: number) => void,
+  resolve: (id: number) => number,
+): Promise<CopyWalk> {
   const left: string[] = [];
+  const held = state.removed.length > 0 ? await client.read() : null;
+  if (state.removed.length > 0 && !held) return later(left, 'Could not read this service.');
   const ids = new Map<number, number>();
   for (const entry of [...state.removed].reverse()) {
+    const there = resolve(entry.id);
+    if (held?.activities.some((row) => row.id === there)) {
+      // It never left Rock, or came back another way: a second one is not made.
+      ids.set(entry.id, there);
+      state.added.push(there);
+      state.removed = without(state.removed, entry);
+      continue;
+    }
     const { afterItemId } = entry.snapshot;
-    const snapshot = { ...entry.snapshot, afterItemId: afterItemId === null ? null : (ids.get(afterItemId) ?? afterItemId) };
+    const snapshot = { ...entry.snapshot, afterItemId: afterItemId === null ? null : (ids.get(afterItemId) ?? resolve(afterItemId)) };
     const result = await client.restore({ snapshot, requestKey: entry.requestKey });
     if (result.status !== 'saved') return later(left, result.error);
     ids.set(entry.id, result.itemId);
@@ -227,7 +246,7 @@ export async function redoAtOnce(state: CopyState, client: CopyUndoClient, resto
   const cells = await writeCells(plan, client, state.reverted, 'redo', left, (cell) => {
     state.reverted = without(state.reverted, cell);
     state.fields.push(cell);
-  });
+  }, resolve);
   return cells.stopped === undefined ? walked(ids.size + cells.done, left) : later(left, cells.stopped);
 }
 
@@ -309,7 +328,7 @@ export async function walkInDraft(
     let id: number | null = table.resolve(entry.id);
     if (table.deleted(id)) {
       if (table.apply({ kind: 'restore', id }, step) === null) return later(left);
-    } else {
+    } else if (!table.rows().some((row) => row.id === id)) {
       // Gone from Rock: it comes back as a new row of the draft, under the row it stood under.
       const after = snapshot.afterItemId;
       const all = table.rows();

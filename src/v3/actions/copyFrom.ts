@@ -1,3 +1,4 @@
+import { extractChannelDate } from '@/lib/runsheetDate';
 import { normalizeDuration } from '@/lib/v3/plan/duration';
 import { parseSection, SECTION_FIELD_KEY, walkRows, type TimingRow } from '@/lib/v3/plan/sections';
 import { DURATION_FIELD_KEY, type ServicePlan } from '@/lib/v3/plan/types';
@@ -116,8 +117,9 @@ export function planCopyFrom(
     startMinutes: target.serviceStartMinutes,
     rows: target.activities.map(({ id, durationMinutes, section }) => ({ id, durationMinutes, ...(section ? { section } : {}) })),
   };
+  const otherDay = extractChannelDate(source.name)?.getTime() !== extractChannelDate(target.name)?.getTime();
   const headings = new Set(source.activities.filter((activity) => activity.section).map((activity) => activity.id));
-  const planned = planCopyRows(source, target, itemIds, includePeople, targetHasSong, lineage, false).map((row): CopyPreviewRow =>
+  const planned = planCopyRows(source, target, itemIds, includePeople, targetHasSong, lineage, false, otherDay).map((row): CopyPreviewRow =>
     !target.sectionsEnabled && headings.has(row.sourceId)
       ? { ...row, kind: 'conflict', addFields: [], updates: [], notes: [SECTION_UNAVAILABLE_NOTE] }
       : row);

@@ -246,6 +246,24 @@ describe('section headings and where rows land', () => {
   });
 });
 
+it('refuses a replacement the preview did not offer, and writes nothing', async () => {
+  add(SOURCE, 1, 'Sermon', '45', { DESCRIPTION: 'New detail' });
+  add(HERE, 101, 'Sermon', '40');
+  const { fingerprint } = await preview([1]);
+  const result = await applyCopyFrom({ ...selection([1]), fingerprint, replaceFields: ['1:PREACHERNOTES'] });
+  expect(result).toMatchObject({ added: 0, updated: 0, addedItemIds: [], updatedRows: [] });
+  expect(result.error).toBeTruthy();
+  expect(fakeRock.value(101, 'DESCRIPTION') ?? '').toBe('');
+});
+
+describe('rows linked within their own day', () => {
+  it('matches a same-title row of another day although each has its own link', async () => {
+    add(SOURCE, 1, 'Sermon', '45', { DESCRIPTION: 'New detail', SIBLINGKEY: 'last-week' });
+    add(HERE, 101, 'Sermon', '45', { SIBLINGKEY: 'this-week' });
+    expect((await preview([1])).rows[0]).toMatchObject({ kind: 'update', targetId: 101, notes: [] });
+  });
+});
+
 describe('a copy that finishes only partly', () => {
   beforeEach(() => {
     add(SOURCE, 1, 'Huddle', '5');

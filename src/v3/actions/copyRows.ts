@@ -108,6 +108,8 @@ export function planCopyRows(
   lineage: { source?: Partial<Record<number, string>>; target?: Partial<Record<number, string>> } = {},
   /** Off when copying in, which checks a new heading against the ticked replacements instead. */
   checkEnds = true,
+  /** Links are made between the services of one day: on two days, two rows with different ones say nothing. */
+  otherDay = false,
 ): CopyPreviewRow[] {
   const sourceByTitle = indexRows(source.activities, (row) => pairKey(row));
   const targetByTitle = indexRows(target.activities, (row) => pairKey(row));
@@ -142,7 +144,7 @@ export function planCopyRows(
     // backfill lineage, or let the title fallback override contradictory or duplicated keys.
     const duplicatedLineage = sourceLineage && (sourceByLineage.get(sourceLineage)?.length !== 1 || related.length > 1);
     const conflictingTitle = !viaLineage && (sourceByTitle.get(key)?.length !== 1 || matches.length > 1 || (
-      targetLineage && (sourceLineage || sourceByLineage.has(targetLineage) || (targetByLineage.get(targetLineage)?.length ?? 0) > 1)
+      targetLineage && ((sourceLineage && !otherDay) || sourceByLineage.has(targetLineage) || (targetByLineage.get(targetLineage)?.length ?? 0) > 1)
     ));
     if (!title || isRosterRow({ title: preview.title }) || duplicatedLineage || conflictingTitle) {
       preview.kind = 'conflict';

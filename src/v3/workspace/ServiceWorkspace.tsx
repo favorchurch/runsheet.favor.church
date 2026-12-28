@@ -783,7 +783,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     busyRef,
     setBusy,
     table: () =>
-      inTableDraft.current ? { rows: draft.tableRowsNow, deleted: draft.deleted, resolve: draft.resolve, apply: draft.stepped } : undefined,
+      inTableDraft.current ? { rows: draft.tableRowsNow, deleted: draft.deleted, resolve: (id) => draft.resolve(history.resolve(id)), apply: draft.stepped } : undefined,
     refresh: () => {
       draft.clearSaved();
       actions?.refresh?.();
@@ -1420,7 +1420,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     const { fieldSync } = cells.current;
     const snapshot = fieldSync?.getSnapshot() ?? NO_EDITS;
     apply(() => merged);
-    history.keepLent();
+    // A Save that stored nothing leaves the step only lent: a Cancel then gives it back (issue 543).
+    if (result.changes.length > 0 || Object.keys(result.newIds).length > 0 || result.items.some((item) => item.state !== 'not-stored' && item.state !== 'review')) history.keepLent();
     history.seal();
     // Runsheet 255: each section change is one step, sent back and again through applySectionChange as Cards' own.
     const changed = storedSections(before, result, held, merged);
