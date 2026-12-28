@@ -1,6 +1,6 @@
 /** How the source template's rows become the rows of "Sunday with sections". */
 import { describe, expect, it } from '@jest/globals';
-import { TemplateShapeError, planSundayTemplate, type SourceRow } from './plan';
+import { TemplateShapeError, describeRows, planSundayTemplate, type SourceRow } from './plan';
 
 type Spec = [title: string, minutes: number, extra?: Record<string, string>];
 
@@ -49,9 +49,57 @@ describe('planSundayTemplate', () => {
   });
 
   it('reports a section its songs do not fill although no row moves', () => {
-    const result = plan(without(7));
+    const result = plan([['Doors Open', 55], ['Fast Songs', 20], ...SPEC.slice(2)]);
     expect(result.moved).toEqual([]);
-    expect(result.mismatches).toEqual(['Slow Songs: its songs stop short of its end at +98 by 10 min.']);
+    expect(result.mismatches).toEqual(['Fast Songs: its songs stop short of its end at +75 by 5 min.']);
+  });
+
+  it.each([1, 2, 3])('gives Slow Songs 10 minutes for each of its songs: %i', (songs) => {
+    const slow = Array.from({ length: songs }, (): Spec => ['', 0]);
+    const result = plan([...SPEC.slice(0, 5), ['Slow Songs', songs * 10], ...slow, ...SPEC.slice(8)]);
+    expect(result.rows.find((row) => row.title === 'Slow Songs')!.values).toMatchObject({ DURATION: '0', SECTION: `length:${songs * 10}` });
+    expect(result.mismatches).toEqual([]);
+    expect(result.moved).toEqual([]);
+  });
+
+  it('moves no row of the live Manila template, read 2026-12-28', () => {
+    const live: Array<[start: string, title: string, minutes: number]> = [
+      ['8:00', 'Runsheet Huddle', 10],
+      ['8:10', 'All-In Huddle', 15],
+      ['8:25', 'All Teams Prep Doors Open', 5],
+      ['8:30', 'Doors Open', 26],
+      ['8:56', 'Pre-roll Starts', 4],
+      ['9:00', 'Fast Songs', 15],
+      ['9:15', 'New Segment', 0],
+      ['9:15', 'New Segment', 0],
+      ['9:15', 'MC1', 3],
+      ['9:18', 'Slow Songs', 30],
+      ['9:48', 'New Segment', 0],
+      ['9:48', 'New Segment', 0],
+      ['9:48', 'New Segment', 0],
+      ['9:48', 'MC2', 5],
+      ['9:53', 'Just A Minute', 1],
+      ['9:54', 'Sermon', 45],
+      ['10:39', 'Ministry Time / Salvation Altar Call', 15],
+      ['10:54', 'Wrap-up & Announcements', 2],
+    ];
+    const at = (minutes: number) => `${8 + Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
+    const result = planSundayTemplate(rows(live.map(([, title, minutes]): Spec => [title, minutes])), at);
+
+    expect(result.mismatches).toEqual([]);
+    expect(result.moved).toEqual([]);
+    const lines = describeRows(result.rows, at).map((line) => line.trim());
+    expect(lines.filter((_, i) => result.rows[i].sourceId !== null && !result.rows[i].song).map((line) => line.split(' ')[0])).toEqual(
+      live.filter(([, title]) => title !== 'New Segment').map(([start]) => start),
+    );
+    expect(lines).toContain('9:18  [Slow Songs]  30 min');
+    expect(lines.at(-1)).toBe('10:54  Wrap-up & Announcements  2 min');
+  });
+
+  it('reports the rows that move when Slow Songs had another time than its songs need', () => {
+    const result = plan(withRow(5, ['Slow Songs', 30]));
+    expect(result.mismatches).toEqual(['1 row(s) start at another time than in the source template.']);
+    expect(result.moved).toEqual([{ title: 'MC2 and Offering', from: 108, to: 98 }]);
   });
 
   it('counts a timed row before MC1 as part of Fast Songs', () => {
