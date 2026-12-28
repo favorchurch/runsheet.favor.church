@@ -1,9 +1,11 @@
-/* favor-app-mcp 0.5.0 sha256:260c901e9d0951f99bc40b0918d96b76e8bc843ff31a436893b096fbcb4b163c. Generated: do not edit. */
+/* favor-app-mcp 0.5.2 sha256:71cbfeaa1c1150acbd6ac4fc4397528bde9900661d7d5f3d1df2e6ee7dcc85ab. Generated: do not edit. */
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+var TimedOut = class extends Error {
+};
 function within(work, ms) {
   let timer;
   const late = new Promise((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error("timed out")), ms);
+    timer = setTimeout(() => reject(new TimedOut("timed out")), ms);
   });
   return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }
@@ -818,6 +820,8 @@ var SENTENCE = {
   "not shown": "This needed a change that was not shown, so it stopped there.",
   "too many": `At most ${MAX_RECORDS} records can be changed at once. Ask for fewer.`,
   twice: "That message was asked for a second time, so it was not sent again. Check whether it arrived.",
+  unanswered: "The app could not find out in time whether a message had already gone out. Check whether it arrived.",
+  late: "A message was first asked for after the work had returned, so it was not sent.",
   held: "No message was sent, because who would get it changed.",
   heldThisRun: "This run sent no message, because who would get it changed.",
   someHeld: "Some messages were sent and the rest were not, because who would get them changed.",
@@ -862,8 +866,8 @@ function createClaimer(redis, redisPrefix, env = process.env, redisTimeoutMs = 3
         return { state: "already", people: reply.flatMap((n) => keyEntries.get(keys[n - 1]) ?? []) };
       }
       return "unavailable";
-    } catch {
-      return "unavailable";
+    } catch (error) {
+      return error instanceof TimedOut ? "unanswered" : "unavailable";
     }
   };
   claimTimeouts.set(claim, redisTimeoutMs);
@@ -963,11 +967,14 @@ async function assertCallerMayWrite(write) {
 var reached = (one) => JSON.stringify([one.id, one.how, one.when]);
 var moment = (one) => `${one.how} ${one.when}`;
 var addressed = (one) => JSON.stringify([one.send ?? "", reached(one)]);
+var unansweredOf = (hold) => new Set([...hold.unanswered ?? []].flat().map(addressed).filter((one) => !hold.delivered.has(one) && !hold.alreadyClaimed.has(one)));
 var untoldOf = (hold) => {
   const approved = hold.recipients.filter((one) => one.when === "now");
-  const unreached = [...hold.notSent ?? [], ...approved].filter(
-    (one) => !hold.delivered.has(addressed(one)) && !hold.alreadyClaimed.has(addressed(one))
-  );
+  const unanswered2 = unansweredOf(hold);
+  const unreached = [...hold.notSent ?? [], ...hold.turnedAway ?? [], ...approved].filter((one) => {
+    const who = addressed(one);
+    return !hold.delivered.has(who) && !hold.alreadyClaimed.has(who) && !unanswered2.has(who);
+  });
   return [...new Map(unreached.map((one) => [addressed(one), one])).values()];
 };
 var deliveredOf = (hold) => [...new Map(hold.recipients.filter((one) => hold.delivered.has(addressed(one))).map((one) => [addressed(one), one])).values()];
@@ -988,15 +995,16 @@ async function waitForClaims(hold, timeoutMs = CLAIM_WAIT_MS) {
     if (timer) clearTimeout(timer);
   }
 }
-var onlyClaimed = (hold) => !hold.sent?.size && hold.alreadyClaimed.size > 0;
+var arrivalUnknown = (hold) => !hold.sent?.size && (hold.alreadyClaimed.size > 0 || unansweredOf(hold).size > 0);
+var toCheck = (hold) => [hold.twice && SENTENCE.twice, unansweredOf(hold).size > 0 && SENTENCE.unanswered].filter(Boolean).join(" ");
 var heldSentence = (hold) => {
   const unclaimed = Boolean(hold.unclaimed && !hold.heldChange);
   if (hold.sent?.size) return SENTENCE[unclaimed ? "someUnclaimed" : "someHeld"];
-  if (hold.alreadyClaimed.size) return SENTENCE[unclaimed ? "unclaimedThisRun" : "heldThisRun"];
+  if (arrivalUnknown(hold)) return SENTENCE[unclaimed ? "unclaimedThisRun" : "heldThisRun"];
   return SENTENCE[unclaimed ? "unclaimed" : "held"];
 };
-var heldError = (hold) => SENTENCE[onlyClaimed(hold) ? "heldThisRun" : "held"];
-var unclaimedError = (hold) => SENTENCE[onlyClaimed(hold) ? "unclaimedThisRun" : "unclaimed"];
+var heldError = (hold) => SENTENCE[arrivalUnknown(hold) ? "heldThisRun" : "held"];
+var unclaimedError = (hold) => SENTENCE[arrivalUnknown(hold) ? "unclaimedThisRun" : "unclaimed"];
 async function assertCallerMaySend(people, send) {
   const hold = holds.getStore();
   const ids = (list2) => [...new Set(list2.map((one) => one.id))];
@@ -1013,10 +1021,16 @@ async function assertCallerMaySend(people, send) {
     throw refusal(hold, heldError(hold));
   }
   const isOpen2 = () => !hold.stop && !hold.notSent && hold.over !== "abandoned" && (hold.over !== "ended" || !people.length);
+  const abandoned = () => hold.kind === "change" && hold.over === "abandoned";
+  const notReached = (list2) => {
+    if (abandoned()) hold.turnedAway = [...hold.turnedAway ?? [], ...list2];
+    else hold.notSent = [...hold.notSent ?? [], ...list2];
+  };
   if (!same || !isOpen2()) {
     if (hold.kind === "read") hold.tried = true;
-    if (!same || !hold.unclaimed) hold.heldChange = true;
-    hold.notSent = [...hold.notSent ?? [], ...approved.length ? approved : people];
+    if (!abandoned() && (!same || !hold.unclaimed)) hold.heldChange = true;
+    if (!abandoned() && !approved.length && people.length) hold.heldUnshown = true;
+    notReached(approved);
     throw refusal(hold, !same || !hold.unclaimed ? heldError(hold) : heldSentence(hold));
   }
   if (mine.some((one) => hold.delivered.has(addressed(one)))) {
@@ -1029,6 +1043,7 @@ async function assertCallerMaySend(people, send) {
       claimDone = resolve;
     });
     hold.claiming.add(pending);
+    if (hold.kind === "change") (hold.unanswered ??= new Set()).add(mine);
     try {
       let claimed;
       try {
@@ -1036,6 +1051,8 @@ async function assertCallerMaySend(people, send) {
       } catch {
         claimed = "unavailable";
       }
+      if (hold.closed) throw refusal(hold, SENTENCE.lost);
+      if (claimed !== "unanswered") hold.unanswered?.delete(mine);
       if (typeof claimed === "object" && claimed.state === "already") {
         for (const one of claimed.people) hold.alreadyClaimed.add(addressed(one));
         hold.twice = true;
@@ -1043,12 +1060,13 @@ async function assertCallerMaySend(people, send) {
       }
       if (claimed !== "claimed") {
         hold.unclaimed = true;
-        hold.notSent = [...hold.notSent ?? [], ...mine];
+        if (claimed === "unanswered") hold.notSent = [...hold.notSent ?? [], ...mine];
+        else notReached(mine);
         throw refusal(hold, unclaimedError(hold));
       }
       if (!isOpen2()) {
-        if (!hold.unclaimed) hold.heldChange = true;
-        hold.notSent = [...hold.notSent ?? [], ...mine];
+        if (!abandoned() && !hold.unclaimed) hold.heldChange = true;
+        notReached(mine);
         throw refusal(hold, !hold.unclaimed ? heldError(hold) : heldSentence(hold));
       }
       if (mine.some((one) => hold.delivered.has(addressed(one)))) {
@@ -1068,8 +1086,10 @@ async function assertCallerMaySend(people, send) {
   return ids(mine);
 }
 var jobProblem = (hold) => {
-  if (!hold.notSent && !hold.unclaimed) return hold.twice ? SENTENCE.twice : void 0;
-  return hold.alreadyClaimed.size ? `${heldSentence(hold)} ${SENTENCE.twice}` : heldSentence(hold);
+  const held = hold.notSent || hold.unclaimed ? heldSentence(hold) : void 0;
+  const twice = (held ? hold.alreadyClaimed.size > 0 : hold.twice) ? SENTENCE.twice : void 0;
+  const late = hold.tried ? SENTENCE.late : void 0;
+  return [held, twice, late].filter(Boolean).join(" ") || void 0;
 };
 var runningRefusal = (running) => {
   if (!running) return void 0;
@@ -1859,10 +1879,7 @@ async function runWrite(write, work) {
     },
     (error) => {
       hold.over ??= "abandoned";
-      const rethrow = () => {
-        throw error;
-      };
-      return hold.notSent ? waitForClaims(hold, hold.claimTimeoutMs).then(rethrow) : rethrow();
+      throw error;
     }
   );
   try {
@@ -1872,6 +1889,8 @@ async function runWrite(write, work) {
     throw new ToolRefusal(taken.state === "busy" ? BUSY : NO_LOCKS);
   } catch (error) {
     hold.over ??= "abandoned";
+    const left = (write.deadline ?? Infinity) - Date.now();
+    await waitForClaims(hold, Math.min(hold.claimTimeoutMs ?? CLAIM_WAIT_MS, left));
     if (hold.asked && isAppRefusal(error)) throw new Error("refused after a write", { cause: error });
     throw error;
   }
@@ -1882,7 +1901,7 @@ var untold = (hold) => {
   const left = untoldOf(hold);
   return {
     ...left.length ? { notSent: left } : {},
-    ...hold.notSent && hold.sent?.size ? { someSent: true } : hold.notSent && onlyClaimed(hold) ? { maybeSent: true } : {}
+    ...hold.sent?.size ? { someSent: true } : arrivalUnknown(hold) ? { maybeSent: true } : {}
   };
 };
 function listed(preview, hold) {
@@ -1891,18 +1910,24 @@ function listed(preview, hold) {
   return { done: [...hold.done].map(item2), notDone: left.map(item2) };
 }
 function stoppedEnd(hold) {
-  if (!hold.stop && hold.notSent && !untoldOf(hold).length) {
-    return { state: "unsure", ...hold.twice ? { message: SENTENCE.twice } : {} };
+  const check = toCheck(hold);
+  if (!hold.stop && hold.notSent && !hold.heldUnshown && !untoldOf(hold).length && !unansweredOf(hold).size) {
+    return { state: "unsure", ...check ? { message: check } : {} };
   }
-  const why = [hold.stop && SENTENCE[hold.stop], hold.notSent && heldSentence(hold), hold.twice && SENTENCE.twice].filter(Boolean).join(" ");
+  const why = [hold.stop && SENTENCE[hold.stop], hold.notSent && heldSentence(hold), check].filter(Boolean).join(" ");
   if (!hold.asked && !hold.sent?.size) {
-    if (hold.alreadyClaimed.size) return { state: "unsure", message: why };
+    if (arrivalUnknown(hold)) return { state: "unsure", message: why };
     if (hold.stop === "unread") return { state: "unread" };
     if (hold.stop === "not shown" || hold.stop === "too many") return { state: "refused", message: SENTENCE[hold.stop] };
     if (hold.unclaimed && !hold.heldChange && !hold.stop) return { state: "unsure", message: heldSentence(hold) };
     return { state: "stale" };
   }
   return { state: hold.landed < hold.asked ? "unsure" : "partly", message: why };
+}
+function unfinishedEnd(hold) {
+  hold.closed = true;
+  const message = toCheck(hold) || (hold.unclaimed ? heldSentence(hold) : "");
+  return { state: "unsure", ...message ? { message } : {} };
 }
 var sentenceOf = (error) => {
   if (error instanceof ToolRefusal || error instanceof ToolInputError) return { message: error.message };
@@ -2151,8 +2176,8 @@ function createConfirmPage(options) {
     if (!verdict) {
       if (hold) {
         hold.over ??= "abandoned";
-        const message = hold.twice ? SENTENCE.twice : hold.unclaimed ? heldSentence(hold) : void 0;
-        return finish(running, open, loaded.change.preview, { state: "unsure", ...message ? { message } : {} }, hold, deadline, started);
+        await waitForClaims(hold, Math.min(hold.claimTimeoutMs ?? CLAIM_WAIT_MS, deadline - Date.now()));
+        return finish(running, open, loaded.change.preview, unfinishedEnd(hold), hold, deadline, started);
       }
       return putBack(running, loaded, visit, { ok: false, why: "outage" }, started);
     }
@@ -2196,19 +2221,21 @@ function createConfirmPage(options) {
     try {
       const context = { session, personId: change.personId };
       result = await within(
-        runWrite({ ports, session, tool, args, change: approved, hold }, () => tool.apply(args, context, approved)),
+        runWrite({ ports, session, tool, args, change: approved, hold, deadline }, () => tool.apply(args, context, approved)),
         deadline - Date.now()
       );
     } catch (error) {
       if (!hold.over) {
         hold.over = "abandoned";
-        return { state: "unsure" };
+        return unfinishedEnd(hold);
       }
       failed = { error };
     }
+    hold.closed = true;
     if (hold.stop || hold.notSent) return stoppedEnd(hold);
-    if (hold.twice) return { state: "unsure", message: SENTENCE.twice };
-    if (hold.unclaimed) return { state: "unsure", message: heldSentence(hold) };
+    const check = toCheck(hold);
+    if (check) return { state: "unsure", message: check };
+    if (hold.unclaimed && !failed) return { state: "unsure", message: heldSentence(hold) };
     if (failed) {
       const own = sentenceOf(failed.error);
       return own && !hold.sent?.size && !hold.alreadyClaimed.size ? { state: "refused", ...own } : { state: "unsure" };
@@ -2248,17 +2275,17 @@ function createConfirmPage(options) {
         ...listed(preview, hold),
         ...untold(hold),
         sent: deliveredOf(hold),
-        ...!hold.notSent ? { held: false } : {},
+        ...!hold.notSent ? { held: false } : hold.heldUnshown ? { held: true } : {},
         ...rest ? { rest } : {}
       };
     } else if (state === "unsure") {
       const extra = untold(hold);
-      if (Object.keys(extra).length || hold.delivered.size || hold.alreadyClaimed.size) {
+      if (Object.keys(extra).length) {
         outcome2 = { ...outcome2, ...extra, sent: deliveredOf(hold) };
       }
     } else if (state === "done") {
       const left = untoldOf(hold);
-      if (left.length) outcome2 = { ...outcome2, notSent: left, sent: deliveredOf(hold) };
+      if (left.length) outcome2 = { ...outcome2, ...untold(hold), sent: deliveredOf(hold) };
     }
     const next = { ...change, state, ...outcome2 ? { outcome: outcome2 } : {} };
     const saved = await store.save(running, next).catch(() => void 0);
@@ -3285,8 +3312,9 @@ function outcome(look, view) {
     case "partly": {
       const { done = [], notDone = [], notSent = [], someSent, maybeSent, rest, message } = change.outcome ?? {};
       const rows = (list2, icon) => list2.map((one) => ({ icon, ...one }));
-      const unsent = notSent.length > 0 && !notDone.length && done.length > 0 && change.outcome?.held !== false;
-      const why = message ?? (someSent ? SENTENCE.someHeld : maybeSent ? `${SENTENCE.heldThisRun} ${SENTENCE.twice}` : void 0);
+      const held = change.outcome?.held !== false;
+      const unsent = (notSent.length > 0 || change.outcome?.held === true) && !notDone.length && done.length > 0 && held;
+      const why = message ?? (!held ? void 0 : someSent ? SENTENCE.someHeld : maybeSent ? `${SENTENCE.heldThisRun} ${SENTENCE.twice}` : void 0);
       const lead = !unsent ? "Stopped part way." : someSent || maybeSent ? "Saved." : "Saved, but no message was sent.";
       const after = unsent ? why ? "" : "The people who would get it changed while this ran, so nobody was told." : done.length || notDone.length ? "What was done stays done. The rest was not touched." : why ? `Check in ${look.app} before you ask again.` : `What ${look.app} holds is not what you confirmed. Check there before you ask again.`;
       const note = [`<b data-say>${lead}</b>`, why ? asHtml(why) : "", after].filter(Boolean).join(" ");
@@ -3723,6 +3751,11 @@ var VIEW_SCRIPT = String.raw`(function () {
     var guests = typeof data.calendarGuestsTold === 'number'
       ? data.calendarGuestsTold
       : Math.max(0, (data.calendarGuests || 0) - guestsLeft);
+    // A done run leaves nobody out but those not sent: whoever it has not told yet is due a later message.
+    if (hasTold && data.state === 'done') {
+      kept = kept.concat(data.recipients.filter(function (one) { return !isNotTold(one, left); }));
+      guests = Math.max(guests, (data.calendarGuests || 0) - guestsLeft);
+    }
     var names = nameList(kept, guests);
     if (!names.length) return hasLeft || hasTold ? null : { text: 'Nobody gets a message', icon: 'none' };
     return { text: summaryText('Messages: ', names), icon: 'envelope' };

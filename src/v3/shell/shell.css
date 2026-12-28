@@ -598,3 +598,51 @@
     display: none;
   }
 }
+
+/* ---------- connected assistants in the Account sheet ---------- */
+.v3 .ai-conn {
+  margin-bottom: var(--s4);
+}
+.v3 .ai-conn-h {
+  font-size: var(--t-s);
+  font-weight: 700;
+  line-height: 1.45;
+  margin-bottom: var(--s1);
+}
+.v3 .ai-conn-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: var(--s2) 0;
+  min-height: var(--row-min);
+}
+.v3 .ai-conn-row .v3-row-t,
+.v3 .ai-conn-row .v3-row-m {
+  overflow-wrap: anywhere;
+}
+.v3 .ai-conn .v3-tag {
+  white-space: normal;
+  font-weight: 400;
+  font-size: var(--t-s);
+}
+.v3 .ai-conn .v3-err {
+  margin: 0 0 var(--s2);
+  overflow-wrap: anywhere;
+}
+.v3 .ai-conn .v3-pg-sk {
+  padding-top: 0;
+}
+.v3 .ai-conn .v3-pg-sk li {
+  min-height: var(--row-min);
+}
+.v3 .v3-acct-out-wide {
+  width: 100%;
+}
+.v3 .ai-conn-ok {
+  margin-bottom: var(--s3);
+  overflow-wrap: anywhere;
+}
+.v3 .ai-conn-ok > div {
+  min-width: 0;
+}
+.v3 .ai-conn-ok .v3-ic {
+  color: var(--ok);
+}
