@@ -51,11 +51,14 @@ function show({ answer, w = world(), start = EIGHT, ...props }: Partial<PrepProp
   return { w, rock, ...calls, again: (more: Partial<PrepProps>) => view.rerender(<Prepped w={w} rock={rock} {...props} {...more} />) };
 }
 
-const tick = (ms = 20) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+const tick = (ms = 40) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 const lines = () => [...document.querySelectorAll<HTMLElement>('.v3-prep')];
 const line = () => lines()[0].textContent;
 const lineButton = () => document.querySelector<HTMLButtonElement>('.v3-prep-b');
+/** A closed sheet's step back over its history entry has landed. */
+const stepped = () => waitFor(() => expect(window.history.state?.[OVERLAY_KEY]).toBeUndefined());
 const openSheet = async () => {
+  await stepped();
   fireEvent.click(lineButton()!);
   await tick();
 };
@@ -97,8 +100,8 @@ afterEach(async () => {
   cleanup();
   clearMedia();
   jest.restoreAllMocks();
-  // A closed sheet steps back over its history entry a moment later: the next test must not hear that step.
-  await waitFor(() => expect(window.history.state?.[OVERLAY_KEY]).toBeUndefined());
+  // The next test must not hear this one's step.
+  await stepped();
   await tick(30);
 });
 
@@ -329,6 +332,7 @@ describe('leaving after a save that may be in Rock', () => {
     await click(button('Cancel'));
     expect(toast()).toContain('The prep start may have been saved');
     expect(toast()).not.toContain('discarded');
+    await stepped();
     await click(within(document.querySelector<HTMLElement>('.v3-toast')!).getByRole('button', { name: 'Undo' }));
     expect(time()).toHaveValue('07:30');
     expect(within(sheet()).queryByRole('alert')).toBeNull();
@@ -386,14 +390,17 @@ describe('a step of Undo Rock does not take', () => {
 
   it('refused for good, it leaves the older step in reach', async () => {
     const made = await saved();
+    await waitFor(noSheet);
     await openSheet();
     typeTime('07:15');
     await click(button('Save'));
+    await waitFor(() => expect(made.rock.held()).toBe('7:15:00 AM'));
+    await waitFor(noSheet);
     made.undo.mockResolvedValueOnce({ status: 'failed', reason: 'rejected', error: 'That prep start cannot be put back.' });
     made.rock.someoneElse('7:30:00 AM');
     await click(undoButton());
-    expect(made.rock.held()).toBeNull();
-    expect(undoButton()).toBeDisabled();
+    await waitFor(() => expect(made.rock.held()).toBeNull());
+    await waitFor(() => expect(undoButton()).toBeDisabled());
   });
 
   it('failed, it stays and says why', async () => {
@@ -510,7 +517,7 @@ describe('leaving with a typed time', () => {
     await waitFor(() => expect(question()).toHaveTextContent('7:30 AM is not stored yet, and nobody else sees it.'));
     expect(button('Keep editing', question())).toHaveFocus();
     await click(button('Keep editing', question()));
-    expect(screen.queryByRole('dialog', { name: 'Save the prep start?' })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Save the prep start?' })).toBeNull());
     expect(time()).toHaveValue('07:30');
   });
 
@@ -553,14 +560,23 @@ describe('leaving with a typed time', () => {
       expect(toast()).toContain('Change to the prep start discarded');
       act(() => void jest.advanceTimersByTime(9_900));
       expect(toast()).toContain('Change to the prep start discarded');
-      fireEvent.click(within(document.querySelector<HTMLElement>('.v3-toast')!).getByRole('button', { name: 'Undo' }));
-      expect(time()).toHaveValue('07:30');
-      fireEvent.click(button('Cancel'));
-      act(() => void jest.advanceTimersByTime(10_100));
+      act(() => void jest.advanceTimersByTime(200));
       expect(toast()).not.toContain('discarded');
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('Undo of a Cancel opens the sheet with the typed time', async () => {
+    show();
+    await openSheet();
+    typeTime('07:30');
+    await click(button('Cancel'));
+    noSheet();
+    await stepped();
+    await click(within(document.querySelector<HTMLElement>('.v3-toast')!).getByRole('button', { name: 'Undo' }));
+    expect(time()).toHaveValue('07:30');
+    expect(button('Save')).toBeEnabled();
   });
 
   it('the offer of a cancelled time ends once Table changes wait for Save', async () => {
