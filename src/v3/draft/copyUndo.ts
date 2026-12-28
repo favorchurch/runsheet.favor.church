@@ -56,8 +56,8 @@ export interface CopyState {
   /** The replaced values that still stand, and those Undo has put back. */
   fields: Cell[];
   reverted: Cell[];
-  /** The rows Undo took out, in the order taken. */
-  removed: Array<{ id: number; snapshot: ActivitySnapshot; requestKey: string }>;
+  /** The rows Undo took out, in the order taken: Rock's snapshot, and each field as the runsheet showed it. */
+  removed: Array<{ id: number; snapshot: ActivitySnapshot; values: Values; requestKey: string }>;
   /** What each added row held as it arrived: the measure of "changed since". Null when it could not be read. */
   held: Promise<{ rows: Map<number, Values>; readAt: string } | null>;
 }
@@ -158,7 +158,7 @@ export async function undoAtOnce(state: CopyState, client: CopyUndoClient): Prom
     if (row) {
       const result = await client.remove(id);
       if (result.status !== 'saved') return later(left, result.error);
-      state.removed.push({ id, snapshot: result.restore, requestKey: newOpId() });
+      state.removed.push({ id, snapshot: result.restore, values: valuesOf(plan, row), requestKey: newOpId() });
       done += 1;
     }
     state.added = without(state.added, id);
@@ -235,16 +235,17 @@ export async function walkInDraft(state: CopyState, way: 'undo' | 'redo', table:
       if (row) {
         const all = table.rows();
         const position = all.findIndex((one) => one.id === row.id);
+        const values = valuesOf(plan, row);
         const snapshot: ActivitySnapshot = {
           title: row.titleText,
           durationMinutes: row.durationMinutes,
           songItemId: row.songItemId,
-          attributeValues: valuesOf(plan, row),
+          attributeValues: values,
           afterItemId: all[position - 1]?.id ?? null,
           position,
         };
         if (table.apply({ kind: 'delete', id: row.id }, step) === null) return later(left);
-        state.removed.push({ id, snapshot, requestKey: newOpId() });
+        state.removed.push({ id, snapshot, values, requestKey: newOpId() });
         done += 1;
       }
       state.added = without(state.added, id);
@@ -267,10 +268,11 @@ export async function walkInDraft(state: CopyState, way: 'undo' | 'redo', table:
       const after = snapshot.afterItemId;
       const all = table.rows();
       const anchor = after === null ? null : (ids.get(after) ?? (all.some((row) => row.id === table.resolve(after)) ? table.resolve(after) : (all[all.length - 1]?.id ?? null)));
-      const values = Object.fromEntries(Object.entries(snapshot.attributeValues).filter(([, value]) => value !== ''));
-      id = table.apply({ kind: 'add', after: anchor, values: { [TITLE_FIELD_KEY]: snapshot.title, ...values } }, step);
+      // What the runsheet showed, not Rock's snapshot: that keeps length and song apart and a person as a key.
+      const values = Object.fromEntries(Object.entries(entry.values).filter(([, value]) => value !== ''));
+      id = table.apply({ kind: 'add', after: anchor, values }, step);
       if (id === null) return later(left);
-      held?.rows.set(id, snapshot.attributeValues);
+      held?.rows.set(id, entry.values);
     }
     ids.set(entry.id, id);
     restored(entry.id, id);
