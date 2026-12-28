@@ -268,7 +268,7 @@ describe('a save', () => {
     await openSheet();
     typeTime('07:30');
     await click(button('Save'));
-    expect(within(sheet()).getByRole('alert')).toHaveTextContent('It could not be confirmed. Try again to check.');
+    expect(within(sheet()).getByRole('alert').textContent).toBe('The prep start may have been saved. Try again to check.');
     expect(time()).toHaveValue('07:30');
     expect(loadPrep(key)?.typed).toBe('07:30');
     await click(button('Try again'));
@@ -278,6 +278,26 @@ describe('a save', () => {
     await click(undoButton());
     expect(rock.held()).toBeNull();
   });
+});
+
+it('a save Rock took and could not read back is never called not saved, and nor is its Undo', async () => {
+  const { save, undo } = show();
+  const unread = { status: 'failed' as const, reason: 'rock-error' as const, error: 'The prep start may have been saved. Reload to check.' };
+  save.mockResolvedValueOnce(unread);
+  await openSheet();
+  typeTime('07:30');
+  await click(button('Save'));
+  expect(within(sheet()).getByRole('alert').textContent).toBe('The prep start may have been saved. Try again to check.');
+  expect(time()).toHaveValue('07:30');
+  await click(button('Try again'));
+  noSheet();
+  undo.mockResolvedValueOnce(unread);
+  await click(undoButton());
+  expect(toast()).toContain('The prep start may have changed. Reloading from Rock.');
+  expect(toast()).not.toContain('Could not');
+  // The step is still there to be pressed again.
+  await click(undoButton());
+  expect(line()).toContain('8:00 AM');
 });
 
 describe('someone else changed it meanwhile', () => {

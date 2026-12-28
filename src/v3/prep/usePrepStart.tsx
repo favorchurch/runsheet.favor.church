@@ -16,7 +16,7 @@ import { forgetPrep, keepPrep, keptPrepKey, loadPrep, type KeptPrep } from './ke
 import { shownClock, spanWords, toInput, type PrepTimes } from './model';
 import { PrepLine } from './PrepLine';
 import { PrepSheet } from './PrepSheet';
-import type { PrepHost, PrepSheetStart } from './types';
+import { isUnconfirmed, type PrepHost, type PrepSheetStart } from './types';
 
 /** What the shared undo calls a step of prep. Rock numbers its activities from 1. */
 export const PREP_STEP = { id: 0, title: 'Prep start' } as const;
@@ -138,9 +138,13 @@ export function usePrepStart(options: PrepStartOptions) {
         now.refused(`Could not ${way} the prep start. ${why}`);
         return 'later';
       };
+      const unconfirmed = (): StepResult => {
+        now.refused('The prep start may have changed. Reloading from Rock.');
+        return 'later';
+      };
       if (now.offline) return refused('It needs a connection.');
       const result = await send(() => now.host!.client!.undo({ baseValue, restore }));
-      if (!result) return refused('It could not be confirmed. Reloading from Rock.');
+      if (!result || (result.status === 'failed' && isUnconfirmed(result.error))) return unconfirmed();
       if (result.status === 'saved') {
         latest.current.host?.onStart?.(result.startMinutes);
         return true;

@@ -190,7 +190,7 @@ test('a clash and an unconfirmed save keep the typed time', async ({ page }) => 
   await pressLine(page);
   await time(page).fill('07:30');
   await saveButton(page).click();
-  await expect(sheet(page).getByRole('alert')).toContainText('It could not be confirmed.');
+  await expect(sheet(page).getByRole('alert')).toHaveText('The prep start may have been saved. Try again to check.');
   await expect(time(page)).toHaveValue('07:30');
   await sheet(page).getByRole('button', { name: 'Try again' }).click();
   await expect(line(page)).toContainText('7:30 AM');

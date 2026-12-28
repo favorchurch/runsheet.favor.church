@@ -7,6 +7,14 @@ export interface PrepClient {
   undo(input: Omit<UndoPrepStartInput, 'channelId'>): Promise<ChangePrepStartResult>;
 }
 
+/**
+ * What is said where Rock may hold the change: no answer came, or Rock took it and could not read it back. It is
+ * never called not saved then.
+ */
+export const MAY_BE_SAVED = 'The prep start may have been saved. Try again to check.';
+/** The server action says the second case in words alone. */
+export const isUnconfirmed = (error: string) => /\bmay have been saved\b/.test(error);
+
 /** What someone else saved meanwhile. */
 export interface PrepClash {
   /** Their name, or null when it is not known. */
