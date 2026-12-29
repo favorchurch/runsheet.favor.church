@@ -13,7 +13,10 @@ export interface OfflineIdentity {
 
 /** A plan as it may be kept on the device: never restricted preacher notes. */
 export type CachedServicePlan = Omit<ServicePlan, 'preacherNotes'> & {
-  /** A preacher notes section was shown. Nothing about what it held is kept. */
+  /**
+   * A preacher notes section was shown. Nothing about what it held is kept. The name must not contain
+   * "preacherNote": the storage redaction drops every such key.
+   */
   notesSectionShown?: true;
 };
 
