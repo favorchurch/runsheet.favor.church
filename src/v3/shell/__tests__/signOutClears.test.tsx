@@ -283,6 +283,30 @@ describe('Sign out with a stuck device store and no service worker', () => {
   });
 });
 
+/* Only a pressed Sign out may ask the browser: its header also deletes unsaved drafts and edits. */
+describe('A clear that nobody pressed Sign out for', () => {
+  it.each([
+    ['refuses the clear', () => jest.spyOn(mockStore, 'clear').mockRejectedValue(new Error('QuotaExceededError'))],
+    ['never answers', () => jest.spyOn(mockStore, 'clear').mockReturnValue(new Promise<boolean>(() => undefined))],
+  ])('makes no request to clear the site on /signin or with nobody signed in, when the device store %s', async (_name, broken) => {
+    const clear = broken();
+    mockCookies = { runsheet_signed_out: '1' };
+    jest.mocked(resolveV3Gate).mockResolvedValue({ state: 'signedOut' });
+    const signIn = (await SignInPage({ searchParams: Promise.resolve({}) })) as ReactElement;
+    jest.useFakeTimers();
+    render(
+      <>
+        {signIn}
+        <OfflineSupport personId={null} />
+      </>,
+    );
+    await act(async () => jest.advanceTimersByTimeAsync(5_000));
+    expect(clear).toHaveBeenCalledTimes(2);
+    expect(request).not.toHaveBeenCalled();
+    expect(window.localStorage.getItem(CLEAR_OWED_KEY)).not.toBeNull();
+  });
+});
+
 /*
  * A browser that ignores the header still has the clear owed: nothing is read or saved until a later load has
  * done it.
