@@ -52,12 +52,18 @@ export function SavedRunsheet({ copy, entry, running = false, failed = false, re
       if (place === 'bar' && !running && !plan.canEdit) return null;
       const editing = plan.canEdit ? ' You can edit after that.' : '';
       return (
-        <div className={`v3-rs-note v3-rs-note-${place}`} data-running={running || undefined} role="status">
+        <div className={`v3-rs-note v3-rs-note-${place}`} data-running={running || undefined} data-editor={plan.canEdit || undefined} role="status">
           {running ? <SignalIcon aria-hidden="true" className="v3-ic" /> : <Spinner />}
           <span>
-            {running
-              ? `Service is running. This copy is from ${time}. ${!couldNot ? 'Getting the latest.' : offline ? 'You are offline.' : 'Could not get the latest.'}`
-              : `${place === 'float' ? `From ${time}. ` : ''}Getting the latest.${editing}`}
+            {running ? (
+              `Service is running. This copy is from ${time}. ${!couldNot ? 'Getting the latest.' : offline ? 'You are offline.' : 'Could not get the latest.'}`
+            ) : (
+              <>
+                {/* From 900 the header chip has the time, and the bar's line leaves it out. */}
+                <span className={place === 'bar' ? 'v3-rs-from' : undefined}>From {time}. </span>
+                Getting the latest.{editing}
+              </>
+            )}
           </span>
           {running && failed ? (
             <Button icon={<ArrowPathIcon aria-hidden="true" className="v3-ic" />} busy={retrying} busyLabel="Trying" onClick={onRetry}>
@@ -67,6 +73,7 @@ export function SavedRunsheet({ copy, entry, running = false, failed = false, re
         </div>
       );
     },
+    editor: plan.canEdit,
     notesSectionShown: Boolean(plan.notesSectionShown),
     notesFailed: couldNot,
     global: Boolean(schedule.global),

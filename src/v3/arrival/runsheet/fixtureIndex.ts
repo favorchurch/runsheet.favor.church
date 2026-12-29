@@ -11,6 +11,8 @@ export const arrivalRunsheetFixtures: Record<string, ComponentType> = {
   'ar-b-runsheet-viewer': dynamic(() => runsheet().then((m) => m.SavedViewerRunsheetView)),
   'ar-b-runsheet-earlier': dynamic(() => runsheet().then((m) => m.SavedEarlierRunsheetView)),
   'ar-b-runsheet-fresh': dynamic(() => runsheet().then((m) => m.FreshRunsheetView)),
+  'ar-b-runsheet-fresh-running': dynamic(() => runsheet().then((m) => m.FreshRunningRunsheetView)),
+  'ar-b-runsheet-fresh-viewer': dynamic(() => runsheet().then((m) => m.FreshViewerRunsheetView)),
   'ar-b-runsheet-no-access': dynamic(() => runsheet().then((m) => m.NoAccessRunsheetView)),
   'ar-b-runsheet-deleted': dynamic(() => runsheet().then((m) => m.DeletedRunsheetView)),
   'ar-b-runsheet-rock-error': dynamic(() => runsheet().then((m) => m.RockErrorRunsheetView)),

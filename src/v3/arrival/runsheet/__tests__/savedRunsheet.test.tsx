@@ -1,5 +1,7 @@
 /** @jest-environment jsdom */
 import '@testing-library/jest-dom';
+import fs from 'fs';
+import path from 'path';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { Suspense, lazy, type ComponentType, type ReactElement, type ReactNode } from 'react';
 import { hydrateRoot } from 'react-dom/client';
@@ -247,7 +249,9 @@ describe('the saved runsheet of a service link', () => {
     expect(document.querySelector('.v3-ws-sub')).toHaveTextContent('Sun 13 Dec · Manila · Main Auditorium');
     expect(chip()).toHaveTextContent(`From ${formatConfirmed(READ_AT)}`);
     expect(chip()!.querySelector('.v3-spin')).not.toBeNull();
-    expect(barNote()).toHaveTextContent(/^Getting the latest\. You can edit after that\.$/);
+    // The time is said here under 900 only, where the header chip has no room for it.
+    expect(barNote()!.querySelector('.v3-rs-from')).toHaveTextContent(`From ${formatConfirmed(READ_AT)}.`);
+    expect(barNote()!.textContent).toBe(`From ${formatConfirmed(READ_AT)}. Getting the latest. You can edit after that.`);
     expect(barNote()!.closest('.v3-wsbar[data-saved]')).not.toBeNull();
     expect(floatNote()).toHaveTextContent(`From ${formatConfirmed(READ_AT)}. Getting the latest. You can edit after that.`);
     expect(floatNote()).not.toHaveAttribute('data-running');
@@ -657,6 +661,54 @@ describe('access that changed since this load began', () => {
     await view.show(await link());
     expect(screen.queryByText('Doors Open')).not.toBeInTheDocument();
     expect(skeleton()).toBeInTheDocument();
+  });
+});
+
+// Under 900 the fresh runsheet of someone who may edit has a second header bar. The saved one has it from its
+// first frame, so the rows do not move when the fresh one arrives.
+describe('the second header bar under 900', () => {
+  const bar = () => document.querySelector<HTMLElement>('.v3-ws-top .v3-wsbar');
+
+  it('is there for an editor in the saved and the fresh state, with no editing control while saved', async () => {
+    await keep();
+    const view = await open(await link());
+    expect(bar()).toHaveAttribute('data-saved');
+    expect(bar()).toHaveAttribute('data-editor', 'true');
+    expect(bar()).toHaveTextContent(`From ${formatConfirmed(READ_AT)}. Getting the latest. You can edit after that.`);
+    // The details toggle changes nothing, and the stylesheet shows it from 1180 only.
+    expect(bar()!.querySelectorAll('button:not(.v3-wsbar-det), a[href], input, select')).toHaveLength(0);
+    // Its line stands for the floating one, which the stylesheet takes away there.
+    expect(floatNote()).toHaveAttribute('data-editor', 'true');
+
+    await view.show(await link(await page()));
+    expect(bar()).not.toHaveAttribute('data-saved');
+    expect(within(bar()!).getByRole('button', { name: 'Undo' })).toBeInTheDocument();
+  });
+
+  it('holds the running line, with Try again after a failed read', async () => {
+    jest.setSystemTime(DURING);
+    await keep();
+    const view = await open(await link());
+    expect(bar()).toHaveTextContent(`Service is running. This copy is from ${formatConfirmed(READ_AT)}. Getting the latest.`);
+    await view.show(await link(await failedPage('Could not load this service plan right now.')));
+    expect(bar()).toHaveTextContent('Could not get the latest.');
+    expect(Array.from(bar()!.querySelectorAll('button:not(.v3-wsbar-det)')).map((button) => button.textContent)).toEqual(['Try again']);
+  });
+
+  it('is not there for a viewer, who keeps the floating line', async () => {
+    await keep(planOf({ canEdit: false, notes: false }));
+    await open(await link());
+    expect(bar()).not.toHaveAttribute('data-editor');
+    expect(floatNote()).not.toHaveAttribute('data-editor');
+  });
+
+  it('is hidden by the stylesheet for a viewer only, and an editor has no floating line beside it', () => {
+    const css = fs.readFileSync(path.join(__dirname, '../saved.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const narrow = css.slice(css.indexOf('@media (max-width: 899px)'), css.indexOf('@media (min-width: 900px)'));
+    const hidden = [...narrow.matchAll(/([^{}]+)\{[^{}]*display:\s*none[^{}]*\}/g)].map((match) => match[1].trim());
+    expect(hidden).toContain('.v3 .v3-ws-top .v3-wsbar[data-saved]:not([data-editor])');
+    expect(hidden).toContain('.v3 .v3-rs-note-float[data-editor]');
+    expect(hidden).not.toContain('.v3 .v3-ws-top .v3-wsbar[data-saved]');
   });
 });
 

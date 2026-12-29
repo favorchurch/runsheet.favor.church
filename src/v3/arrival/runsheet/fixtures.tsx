@@ -5,7 +5,9 @@ import '@/v3/workspace/workspace.css';
 import '@/v3/actions/actions.css';
 import '@/v3/arrival/runsheet/saved.css';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { serviceSchedule } from '@/v3/live-edit/lifecycle';
+import { readCampusClock } from '@/lib/runsheetLiveProgress';
+import { serviceSchedule, serviceWindow } from '@/v3/live-edit/lifecycle';
+import { useLiveService } from '@/v3/live-edit/useLiveService';
 import { fixtureServer } from '@/v3/offline/fixtures/data';
 import { OfflineSupport, whenDeviceClaimed } from '@/v3/offline/OfflineSupport';
 import { OfflineWorkspace } from '@/v3/offline/OfflineWorkspace';
@@ -61,20 +63,41 @@ export const SavedEarlierRunsheetView = () => <Frame readAt={new Date(2026, 11, 
 export const SavedRunningRunsheetView = () => <Frame running />;
 export const SavedFailedRunsheetView = () => <Frame running failed />;
 
+// 7:00 in Manila the day before the service (on the day itself the fresh runsheet adds the campus time line,
+// which no saved copy works out), and 9:47 during it.
+const BEFORE = new Date('2026-12-11T23:00:00.000Z');
+const DURING = new Date('2026-12-13T01:47:00.000Z');
+
+export const FreshRunningRunsheetView = () => <FreshRunsheetView running />;
+export const FreshViewerRunsheetView = () => <FreshRunsheetView viewer />;
+
 /** The fresh runsheet that takes the saved one's place, for comparing where things sit. */
-export function FreshRunsheetView() {
-  const plan = useMemo(() => fixturePlan({ canEdit: true, name: NAME }), []);
-  const actions = useMemo(() => fixtureActions(plan), [plan]);
+export function FreshRunsheetView({ running, viewer }: { running?: boolean; viewer?: boolean }) {
+  const plan = useMemo(() => fixturePlan({ canEdit: !viewer, name: NAME }), [viewer]);
+  const actions = useMemo(() => (plan.canEdit ? fixtureActions(plan) : undefined), [plan]);
   const schedule = serviceSchedule(plan.name);
+  const live = useLiveService({
+    serviceId: plan.channelId,
+    canEdit: plan.canEdit,
+    schedule,
+    window: serviceWindow(plan.activities, plan.serviceStartMinutes),
+    clock: readCampusClock(running ? DURING : BEFORE, schedule.timeZone),
+    frozenClock: true,
+  });
   return (
     <Shell>
       <ServiceWorkspace
+        live={live}
         plan={plan}
         {...workspaceHeading(plan.name, plan.subtitle, schedule)}
         campus={schedule.campusName}
         songs={FIXTURE_SONGS}
         actions={actions}
         prep={prepEvent(plan.name, schedule)}
+        // The Cards and Table switch, as the real route gives everyone.
+        layout="timeline"
+        onLayoutChange={() => undefined}
+        renderBulk={() => null}
       />
     </Shell>
   );
