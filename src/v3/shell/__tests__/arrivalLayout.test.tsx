@@ -129,6 +129,7 @@ describe('opening a V3 page', () => {
 
   it.each([
     ['Home', '/', () => <HomePage />],
+    ['the offline shell', '/offline', () => <OfflineShellPage />],
     ['a service', '/services/42', () => <ServicePage params={Promise.resolve({ channelId: '42' })} />],
   ])('%s asks for access once, shared by the layout and the page', async (_name, path, page) => {
     const rock = holdRock();
@@ -165,6 +166,27 @@ describe('opening a V3 page', () => {
     mockSession.mockResolvedValue(null as never);
     await expect(open('/services/42?view=Band', <p>secret</p>)).rejects.toThrow('NEXT_REDIRECT: /signin?returnTo=%2Fservices%2F42%3Fview%3DBand');
     expect(mockRock).not.toHaveBeenCalled();
+  });
+
+  describe('the /offline page itself, which Next runs beside the layout', () => {
+    const page = () => {
+      mockOpens += 1;
+      return OfflineShellPage();
+    };
+
+    it.each([
+      ['signed out', () => mockSession.mockResolvedValue(null as never)],
+      ['with no access', () => mockRock.mockResolvedValue(NOT_ON_A_TEAM as never)],
+      ['when the lookup failed', () => mockRock.mockRejectedValue(new Error('down'))],
+    ])('never renders the marker %s', async (_name, given) => {
+      given();
+      await expect(page()).rejects.toThrow('NEXT_REDIRECT: /signin?returnTo=%2Foffline');
+    });
+
+    it('renders it for an allowed person', async () => {
+      mockRock.mockResolvedValue(ALLOWED as never);
+      expect(renderToString(await page())).toContain('data-v3-offline-shell');
+    });
   });
 
   it('gives the offline shell marker to a signed-in person only, and never in the skeleton', async () => {

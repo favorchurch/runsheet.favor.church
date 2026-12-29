@@ -7,6 +7,7 @@ import '@/v3/editor/editor.css';
 import '@/v3/bulk/bulk.css';
 import '@/v3/sync/sync.css';
 import { OfflinePage } from '@/v3/offline/OfflinePage';
+import { requireV3User } from '@/v3/signin/gate';
 
 export const metadata: Metadata = {
   title: 'Offline',
@@ -17,8 +18,12 @@ export const metadata: Metadata = {
  * The app shell the service worker keeps for when a page cannot load (src/v3/offline/serviceWorkerSource.ts caches this
  * page only, identified by data-v3-offline-shell). It holds no runsheet data: the client reads the
  * last confirmed plans this person kept on the device.
+ *
+ * The page asks the gate itself, as every (v3) page does: Next sends a page's content beside the layout's answer,
+ * so without it the marker would reach someone who is not let in.
  */
-export default function OfflineShellPage() {
+export default async function OfflineShellPage() {
+  await requireV3User('/offline');
   return (
     <div data-v3-offline-shell="">
       <OfflinePage />
