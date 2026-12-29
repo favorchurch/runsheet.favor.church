@@ -60,6 +60,10 @@
   gap: var(--s2);
   margin-top: var(--s4);
 }
+/* A long date with its clock takes a second line on a small phone. */
+.v3 .v3-aw-earlier .v3-btn {
+  white-space: normal;
+}
 
 /* The switch: one line of touch height, under the filter and the buttons. */
 .v3 .v3-aw-sw {

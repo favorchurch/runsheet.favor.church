@@ -43,7 +43,8 @@ export type AwaitingScope = 'global' | 'all';
 
 export interface AwaitingSchedules {
   global: GlobalSchedule[];
-  campus: Array<{ schedule: GlobalSchedule; campus: RunsheetCampusCode; type: ServiceType; daysAhead: number }>;
+  /** `daysAhead` is null for a schedule whose events are not listed: only its dates are known. */
+  campus: Array<{ schedule: GlobalSchedule; campus: RunsheetCampusCode; type: ServiceType; daysAhead: number | null }>;
 }
 
 /** Runsheets named at most when an event may have been moved. */
@@ -88,8 +89,7 @@ async function readSchedules(kinds: Kinds): Promise<AwaitingSchedules> {
   ]);
   const campus = campusSchedules.flatMap((schedule) => {
     const place = home.get(schedule.categoryId);
-    const daysAhead = place ? awaitingDaysAhead(schedule, place.type, place.campus) : null;
-    return place && daysAhead !== null ? [{ schedule, ...place, daysAhead }] : [];
+    return place ? [{ schedule, ...place, daysAhead: awaitingDaysAhead(schedule, place.type, place.campus) }] : [];
   });
   return { global, campus };
 }
@@ -147,13 +147,13 @@ interface DatedRunsheet extends EarlierRunsheet {
   title: string;
 }
 
-/** The runsheets from `today` on, by a name that `nameOf` gives, or that it leaves out with null. */
-function datedByName(channels: readonly ChannelRow[], today: string, nameOf: (channel: ChannelRow) => string | null): Map<string, DatedRunsheet[]> {
+/** The dated runsheets by a name that `nameOf` gives, or that it leaves out with null. */
+function datedByName(channels: readonly ChannelRow[], nameOf: (channel: ChannelRow, date: string) => string | null): Map<string, DatedRunsheet[]> {
   const found = new Map<string, DatedRunsheet[]>();
   for (const channel of channels) {
     const title = channel.Name;
     const date = title && !isMasterTemplateName(title) ? getRunsheetDateKey(title) : null;
-    const name = date && date >= today ? nameOf(channel) : null;
+    const name = date ? nameOf(channel, date) : null;
     if (!title || !date || name === null) continue;
     found.set(name, [...(found.get(name) ?? []), { id: Number(channel.Id), title, date, time: extractChannelTime(title) }]);
   }
@@ -183,9 +183,10 @@ interface AwaitingInput {
 }
 
 function globalRows({ session, schedules, channels, now, clockCampus }: AwaitingInput): ServiceRow[] {
+  const today = campusToday('MNL', now);
   const byGuid = new Map<string, GlobalScheduleDate>();
   for (const schedule of schedules.global) {
-    const from = effectiveScheduleFromDate(schedule, campusToday('MNL', now));
+    const from = effectiveScheduleFromDate(schedule, today);
     for (const occ of expandIcalOccurrences(schedule.iCalendarContent, from, schedule.effectiveEndDate, DATES_PER_SCHEDULE)) {
       const date = globalScheduleDate(schedule, occ);
       if (!byGuid.has(date.guid)) byGuid.set(date.guid, date);
@@ -197,8 +198,8 @@ function globalRows({ session, schedules, channels, now, clockCampus }: Awaiting
   // A runsheet of one schedule's name on a date that schedule does not have.
   const known = new Set(dates.flatMap((date) => [date.guid, globalOccurrenceKey(date.scheduleId, date.manilaDate)]));
   const moved = canEdit
-    ? datedByName(channels, campusToday('MNL', now), ({ Name, Guid }) => {
-        const match = Name ? matchGlobalRunsheetTitle(Name, schedules.global) : null;
+    ? datedByName(channels, ({ Name, Guid }, date) => {
+        const match = Name && date >= today ? matchGlobalRunsheetTitle(Name, schedules.global) : null;
         const taken = !match || known.has(globalOccurrenceKey(match.scheduleId, match.date)) || known.has(Guid?.trim().toLowerCase() ?? '');
         return taken ? null : String(match.scheduleId);
       })
@@ -229,13 +230,13 @@ function campusRows({ session, growSchedules, schedules, channels, now }: Awaiti
     taken.add(slotOf(Name));
     daysTaken.add(dayOf(Name));
   }
-  /** Every date and start Rock has now, listed or not. */
+  /** The dates and starts Rock has from today on in the folders read, also of schedules that are not listed. */
   const inRock = new Set<string>();
   const found: Array<{ row: ServiceRow; awaiting: Extract<ServiceRow['awaiting'], { kind: 'campus' }>; within: number }> = [];
   for (const { schedule, campus, type, daysAhead } of schedules.campus) {
     const today = campusToday(campus, now);
     const from = effectiveScheduleFromDate(schedule, today);
-    const last = Number.isFinite(daysAhead) ? addDays(today, daysAhead) : null;
+    const last = daysAhead !== null && Number.isFinite(daysAhead) ? addDays(today, daysAhead) : null;
     const mayCreate = creatableServiceTypes(session, campus).includes(type);
     for (const { date, time } of expandIcalOccurrences(schedule.iCalendarContent, from, schedule.effectiveEndDate, DATES_PER_SCHEDULE)) {
       // The title its runsheet will get, so that who may see and make it is asked as for the runsheet.
@@ -243,7 +244,7 @@ function campusRows({ session, growSchedules, schedules, channels, now }: Awaiti
       if (!built.ok) continue;
       const slot = slotOf(built.title);
       inRock.add(slot);
-      if ((last && date > last) || !canViewRunsheetChannel(session, built.title, growSchedules)) continue;
+      if (daysAhead === null || (last && date > last) || !canViewRunsheetChannel(session, built.title, growSchedules)) continue;
       // Rock keeps an event without a start time as one at midnight.
       const noTime = parseTimeToSortSignature(time) === MIDNIGHT;
       if (taken.has(slot) || (noTime && daysTaken.has(dayOf(built.title)))) continue;
@@ -259,11 +260,12 @@ function campusRows({ session, growSchedules, schedules, channels, now }: Awaiti
     }
   }
   if (!found.some(({ row }) => row.canEdit)) return found.map(({ row, awaiting }) => ({ ...row, awaiting }));
-  const names = new Set(found.map(({ row }) => nameIn(row.title)));
-  const yesterday = addDays(campusToday('MNL', now), -1);
-  const moved = datedByName(channels, yesterday, ({ Name }) => {
+  // Rock's dates are known from the campus's own today on, so an older runsheet says nothing about a move.
+  const since = new Map(found.map(({ row }) => [nameIn(row.title), campusToday(row.campus ?? 'MNL', now)]));
+  const moved = datedByName(channels, ({ Name }, date) => {
     const name = Name ? nameIn(Name) : '';
-    const mine = names.has(name) && !inRock.has(slotOf(Name!)) && canViewRunsheetChannel(session, Name!, growSchedules);
+    const today = since.get(name);
+    const mine = today !== undefined && date >= today && !inRock.has(slotOf(Name!)) && canViewRunsheetChannel(session, Name!, growSchedules);
     return mine ? name : null;
   });
   return found.map(({ row, awaiting, within }) => ({
