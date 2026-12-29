@@ -1,0 +1,30 @@
+diff --git a/dist/client/components/app-router-instance.js b/dist/client/components/app-router-instance.js
+index 9742dfaec8d4a4250b0634e2c7683cd04b59b281..33bc9f388cd010c8842b4f5a6665d6aff25ee510 100644
+--- a/dist/client/components/app-router-instance.js
++++ b/dist/client/components/app-router-instance.js
+@@ -135,6 +135,10 @@ function dispatchAction(actionQueue, payload, setState) {
+         // The rest of the current queue should still execute after this navigation.
+         // (Note that it can't contain any earlier navigations, because we always put those into `actionQueue.pending` by calling `runAction`)
+         newAction.next = actionQueue.pending.next;
++        // Runsheet #604, as in Next 16: this action takes the pending one's place, so what is added later goes behind it, not behind the discarded one.
++        if (actionQueue.last === actionQueue.pending) {
++            actionQueue.last = newAction;
++        }
+         // if the pending action was a server action, mark the queue as needing a refresh once events are processed
+         if (actionQueue.pending.payload.type === _routerreducertypes.ACTION_SERVER_ACTION) {
+             actionQueue.needsRefresh = true;
+diff --git a/dist/esm/client/components/app-router-instance.js b/dist/esm/client/components/app-router-instance.js
+index c6e1ee7ffcbea1a31215929ad56917849791c196..4381212b9080c652b80931e72eafcda21b379b3f 100644
+--- a/dist/esm/client/components/app-router-instance.js
++++ b/dist/esm/client/components/app-router-instance.js
+@@ -101,6 +101,10 @@ function dispatchAction(actionQueue, payload, setState) {
+         // The rest of the current queue should still execute after this navigation.
+         // (Note that it can't contain any earlier navigations, because we always put those into `actionQueue.pending` by calling `runAction`)
+         newAction.next = actionQueue.pending.next;
++        // Runsheet #604, as in Next 16: this action takes the pending one's place, so what is added later goes behind it, not behind the discarded one.
++        if (actionQueue.last === actionQueue.pending) {
++            actionQueue.last = newAction;
++        }
+         // if the pending action was a server action, mark the queue as needing a refresh once events are processed
+         if (actionQueue.pending.payload.type === ACTION_SERVER_ACTION) {
+             actionQueue.needsRefresh = true;
