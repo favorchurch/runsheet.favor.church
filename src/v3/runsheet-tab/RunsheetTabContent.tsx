@@ -2,7 +2,7 @@ import { rockGetAvailableRunsheetChannels } from '@/server-actions/rockGetAvaila
 import { getServicePlan } from '@/server-actions/v3/plan/getServicePlan';
 import { extractRunsheetCampus } from '@/lib/runsheetCampus';
 import { runsheetHomeCampus } from '@/lib/runsheetChannelAccess';
-import { minutesSince, readCampusClock } from '@/lib/runsheetLiveProgress';
+import { readCampusClock } from '@/lib/runsheetLiveProgress';
 import { prepDayOffset, prepWindow } from '@/lib/v3/prep/model';
 import { serviceSchedule, serviceWindow } from '@/v3/live-edit/lifecycle';
 import type { AuthUser } from '@/types/AuthUser';
@@ -10,7 +10,7 @@ import { ConnectedWorkspace } from '@/v3/workspace/ConnectedWorkspace';
 import { planLoadState, titleStartMinutes, workspaceHeading } from '@/v3/workspace/heading';
 import { loadWorkspaceSongs } from '@/v3/workspace/loadSongs';
 import { WorkspaceNoAccess } from '@/v3/workspace/states';
-import { chooseService, isCurrent, nextService, parseServiceParam, servicesNear, servicesToday } from './schedule';
+import { chooseService, isCurrent, nextService, parseServiceParam, servicesNear, servicesToday, shiftOnto } from './schedule';
 import { NoServiceToday, RunsheetTabError } from './states';
 
 export interface RunsheetTabSearchParams {
@@ -93,10 +93,9 @@ export async function RunsheetTabContent({
       explicitSelection={explicitId === plan.channelId}
       // The picker reads every phase against the open service's date and clock, so each window is
       // given on that scale.
-      services={open.map(({ id, title, time, dateKey, window }) => {
-        const shift =
-          minutesSince(chosen.dateKey, { dateKey, minutes: 0 }) -
-          prepDayOffset(plan.serviceStartMinutes, schedule.eventMinutes);
+      services={open.map((service) => {
+        const { id, title, time, window } = service;
+        const shift = shiftOnto(service, chosen) - prepDayOffset(plan.serviceStartMinutes, schedule.eventMinutes);
         return { id, title, time, window: { start: window.start + shift, end: window.end + shift } };
       })}
     />

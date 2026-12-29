@@ -67,21 +67,25 @@ function momentOf(service: TabService, minutes: number): number {
   return wall - Math.round(shown - wall);
 }
 
-/** Earliest first by the real moment, whatever clock each is on. One with no time counts as the end of its day. */
-function byStart(a: TabService, b: TabService): number {
-  return (
-    momentOf(a, a.startMinutes ?? DAY) - momentOf(b, b.startMinutes ?? DAY) ||
-    a.dateKey.localeCompare(b.dateKey) ||
-    a.title.localeCompare(b.title) ||
-    a.id - b.id
-  );
+/**
+ * Earliest first by the real moment, whatever clock each is on. One with no time counts as the end of
+ * its day. Each moment is worked out once, not at every comparison.
+ */
+function sortByStart(services: TabService[]): TabService[] {
+  return services
+    .map((service) => ({ service, at: momentOf(service, service.startMinutes ?? DAY) }))
+    .sort(
+      ({ service: a, at: atA }, { service: b, at: atB }) =>
+        atA - atB || a.dateKey.localeCompare(b.dateKey) || a.title.localeCompare(b.title) || a.id - b.id,
+    )
+    .map(({ service }) => service);
 }
 
 /** Services dated today on their own campus's calendar, earliest first. */
 export function servicesToday(channels: readonly TabChannel[], now: Date, campus: RunsheetCampusCode | null): TabService[] {
-  return ofCampus(channels, campus)
-    .filter((service) => service.dateKey === readCampusClock(now, service.timeZone).dateKey)
-    .sort(byStart);
+  return sortByStart(
+    ofCampus(channels, campus).filter((service) => service.dateKey === readCampusClock(now, service.timeZone).dateKey),
+  );
 }
 
 const NOON = 12 * 60;
@@ -92,23 +96,23 @@ const NOON = 12 * 60;
  * event before noon once it is 12 hours away (its prep may be this evening).
  */
 export function servicesNear(channels: readonly TabChannel[], now: Date, campus: RunsheetCampusCode | null): TabService[] {
-  return ofCampus(channels, campus)
-    .filter((service) => {
+  return sortByStart(
+    ofCampus(channels, campus).filter((service) => {
       const clock = readCampusClock(now, service.timeZone);
       const fromToday = minutesSince(clock.dateKey, { dateKey: service.dateKey, minutes: 0 });
       if (fromToday === -24 * 60) return clock.minutes < NOON;
       const event = titleStartMinutes(service.name);
       return fromToday === 24 * 60 && event !== null && event < NOON && clock.minutes >= event + NOON;
-    })
-    .sort(byStart);
+    }),
+  );
 }
 
 /** The next service after today, for the empty state. */
 export function nextService(channels: readonly TabChannel[], now: Date, campus: RunsheetCampusCode | null): TabService | null {
-  const upcoming = ofCampus(channels, campus)
-    .filter((service) => service.dateKey > readCampusClock(now, service.timeZone).dateKey)
-    .sort(byStart);
-  return upcoming[0] ?? null;
+  const upcoming = ofCampus(channels, campus).filter(
+    (service) => service.dateKey > readCampusClock(now, service.timeZone).dateKey,
+  );
+  return sortByStart(upcoming)[0] ?? null;
 }
 
 /** A positive Rock id: no leading zero, at most nine digits. Anything else is not a choice. */
@@ -133,12 +137,16 @@ export function startMoment(service: TodayService): number {
   return momentOf(service, service.window.start);
 }
 
+/** What to add to a time on `service`'s own date and clock to read it on the date and clock of `onto`. */
+export const shiftOnto = (service: TabService, onto: TabService): number => momentOf(service, 0) - momentOf(onto, 0);
+
 /**
  * The service the Runsheet tab opens (SPEC 13.1, R10): the one asked for when it is one of today's,
  * otherwise the one running now (first activity start to planned end, campus time), otherwise the
  * next one today, otherwise the last one. Order comes from each plan's window, never the row order
  * or the time in a channel name, and compares real moments, as the services may be on different
- * clocks: when two run at once the one whose window starts last wins, and a tie keeps the earlier row. Only the services passed in can be chosen: today's and those running.
+ * clocks: when two run at once the one whose window starts last wins, and a tie keeps the earlier row.
+ * Only the services passed in can be chosen: today's and those running.
  */
 export function chooseService<T extends TodayService>(today: readonly T[], requestedId: number | null, now: Date): T | null {
   if (today.length === 0) return null;

@@ -34,6 +34,8 @@ jest.mock('@/v3/history', () => ({ VersionHistory: () => null }));
 jest.mock('@/v3/history/client', () => ({ historyClient: {} }));
 
 const USER = { contact: { id: 7, campusId: 1 } } as never;
+/** Someone with no known home campus, who sees the services of every campus they may open. */
+const NO_HOME = { contact: { id: 8 } } as never;
 
 /** Each service: its name and the stored prep start its plan is timed from. Every plan runs 2 h 46 min. */
 function channels(...services: Array<{ id: number; name: string; start: number }>) {
@@ -45,14 +47,14 @@ function channels(...services: Array<{ id: number; name: string; start: number }
   });
 }
 
-async function contentAt(iso: string) {
+async function contentAt(iso: string, user = USER) {
   jest.setSystemTime(new Date(iso));
-  return (await RunsheetTabContent({ user: USER, searchParams: Promise.resolve({}) })) as ReactElement<ConnectedWorkspaceProps>;
+  return (await RunsheetTabContent({ user, searchParams: Promise.resolve({}) })) as ReactElement<ConnectedWorkspaceProps>;
 }
 
 /** What the tab opens at `iso`, with each picker row's phase as the workspace works it out, also `later`. */
-async function tabAt(iso: string, later?: string) {
-  const element = await contentAt(iso);
+async function tabAt(iso: string, later?: string, user = USER) {
+  const element = await contentAt(iso, user);
   if (element.type === NoServiceToday) return null;
   if (element.type === RunsheetTabError) return 'error';
   expect(element.type).toBe(ConnectedWorkspace);
@@ -141,4 +143,36 @@ it('reads a neighbouring day only when a midnight can reach it', async () => {
   );
   expect(await tabAt('2027-01-01T12:00:00+08:00')).toBeNull();
   expect(getServicePlan).not.toHaveBeenCalled();
+});
+
+describe('the picker with services on different clocks', () => {
+  // Brisbane is two hours ahead of Manila and Seoul one. Times below are Manila's.
+  it.each([
+    // Brisbane runs 4:00 to 6:46PM, Manila 5:00 to 7:46PM.
+    ['BNE', '17:30', { opened: 2, picker: { 1: 'running', 2: 'running' } }],
+    ['BNE', '19:00', { opened: 2, picker: { 1: 'past', 2: 'running' } }],
+    ['BNE', '15:00', { opened: 1, picker: { 1: 'upcoming', 2: 'upcoming' } }],
+    ['BNE', '16:30', { opened: 1, picker: { 1: 'running', 2: 'upcoming' } }],
+    // Seoul runs 5:00 to 7:46PM, Manila 5:30 to 8:16PM.
+    ['SEL', '17:45', { opened: 2, picker: { 1: 'running', 2: 'running' } }],
+    ['SEL', '19:50', { opened: 2, picker: { 1: 'past', 2: 'running' } }],
+    ['SEL', '16:45', { opened: 1, picker: { 1: 'upcoming', 2: 'upcoming' } }],
+    ['SEL', '17:15', { opened: 1, picker: { 1: 'running', 2: 'upcoming' } }],
+  ])('%s at 6PM beside Manila, at %s', async (campus, at, expected) => {
+    const manila = campus === 'BNE' ? { time: '5PM', start: 17 * 60 } : { time: '5:30PM', start: 17 * 60 + 30 };
+    channels(
+      { id: 1, name: `${campus} Dusk // December 31, 2026 // 6PM`, start: 18 * 60 },
+      { id: 2, name: `MNL Dusk // December 31, 2026 // ${manila.time}`, start: manila.start },
+    );
+    expect(await tabAt(`2026-12-31T${at}:00+08:00`, undefined, NO_HOME)).toEqual(expected);
+  });
+
+  it('across a midnight that only one clock has passed', async () => {
+    // Brisbane from 12:30AM on January 1 is 10:30PM on December 31 in Manila.
+    channels(
+      { id: 1, name: 'BNE Vigil // January 1, 2027 // 12:30AM', start: 30 },
+      { id: 2, name: 'MNL Vigil // December 31, 2026 // 10PM', start: 22 * 60 },
+    );
+    expect(await tabAt('2026-12-31T22:50:00+08:00', undefined, NO_HOME)).toEqual({ opened: 1, picker: { 1: 'running', 2: 'running' } });
+  });
 });
