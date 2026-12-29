@@ -4,6 +4,7 @@ import { useLayoutEffect, useState } from 'react';
 import { HomeSkeleton } from '@/v3/arrival/skeleton/HomeSkeleton';
 import { HomeDayScreen } from '@/v3/home/HomeDayScreen';
 import { isPending, useAnswer, useHomeStage, type HomeRead } from './HomeStage';
+import { useAccessCheck } from './useSavedCopy';
 
 /**
  * What the Home page renders. A day already in hand, with no saved Home on screen, is rendered here,
@@ -12,6 +13,9 @@ import { isPending, useAnswer, useHomeStage, type HomeRead } from './HomeStage';
  */
 export function HomeArrival({ day, loadedAt, campus, readAt, stamp }: HomeRead) {
   const { deliver, staged } = useHomeStage();
+  // Checked here, where the read arrives in the same commit as the access its load confirmed. The stage
+  // still holds the read before it for a moment after a refresh, which would look like a change.
+  useAccessCheck(stamp);
   const [own] = useState(() => !isPending(day) && !staged);
   useLayoutEffect(() => deliver?.({ day, loadedAt, campus, readAt, stamp, own }), [deliver, day, loadedAt, campus, readAt, stamp, own]);
 

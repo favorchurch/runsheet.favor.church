@@ -13,17 +13,16 @@ export function useConfirmedViewer(): ConfirmedPerson | null {
 }
 
 /**
- * Takes a read's stamp: true when it is not the one this load confirmed, which takes every saved copy
- * away until the app is loaded again. `stamp` undefined says no read was made.
+ * Takes a read's stamp: one that is not what this load confirmed takes every saved copy away until the app
+ * is loaded again. `stamp` undefined says no read was made. Call it where the read arrives, so that both
+ * are from the same commit.
  */
-export function useAccessCheck(stamp: string | null | undefined): boolean {
+export function useAccessCheck(stamp: string | null | undefined): void {
   const viewer = useConfirmedViewer();
   const revoke = useShell()?.revoke;
-  const changed = Boolean(viewer) && stamp !== undefined && stamp !== viewer!.accessStamp;
   useLayoutEffect(() => {
-    if (changed) revoke?.(stamp!);
-  }, [changed, stamp, revoke]);
-  return changed;
+    if (viewer && stamp !== undefined && stamp !== viewer.accessStamp) revoke?.(stamp);
+  }, [viewer, stamp, revoke]);
 }
 
 /**

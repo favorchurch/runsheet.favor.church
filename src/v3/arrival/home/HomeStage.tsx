@@ -11,7 +11,7 @@ import { loadHome, saveHome } from '@/v3/offline/savedCopies';
 import { formatConfirmed } from '@/v3/offline/time';
 import type { ConfirmedPerson, SavedHome } from '@/v3/offline/types';
 import { useShell } from '@/v3/shell/ShellContext';
-import { useAccessCheck, useConfirmedViewer, useSavedCopy } from './useSavedCopy';
+import { useConfirmedViewer, useSavedCopy } from './useSavedCopy';
 
 /** One read of Home, as the page hands it over: already answered, or still on its way. */
 export interface HomeRead {
@@ -128,10 +128,8 @@ export function HomeStage({ children }: { children: ReactNode }) {
   const fresh = onHome ? (arrived ?? (last?.day.state === 'error' ? null : last)) : null;
 
   const saved = useSavedCopy(loadUsableHome, { enabled: onHome, revision: delivery });
-  // A copy saved under access that no longer stands goes at once, and the shell keeps every copy away after.
-  const changed = useAccessCheck(delivery?.stamp);
+  // Set once a read was made with other access (HomeArrival): every saved copy is gone for this load.
   const revoked = useShell()?.revokedBy !== undefined;
-  const copy = changed ? null : saved;
 
   useEffect(() => {
     if (revoked || !viewer || !delivery || !answer || answer.state === 'error' || delivery.stamp !== viewer.accessStamp) return;
@@ -141,11 +139,11 @@ export function HomeStage({ children }: { children: ReactNode }) {
 
   let view: View | null = null;
   if (onHome && !delivery?.own) {
-    if (fresh && (fresh.day.state !== 'error' || !copy)) {
+    if (fresh && (fresh.day.state !== 'error' || !saved)) {
       view = { day: fresh.day, campus: fresh.campus, loadedAt: fresh.loadedAt };
-    } else if (copy) {
-      const time = formatConfirmed(copy.readAt);
-      view = { day: copy.day, campus: copy.campus, loadedAt: time, saved: { time, failed: Boolean(fresh) } };
+    } else if (saved) {
+      const time = formatConfirmed(saved.readAt);
+      view = { day: saved.day, campus: saved.campus, loadedAt: time, saved: { time, failed: Boolean(fresh) } };
     }
   }
 

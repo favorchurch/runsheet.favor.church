@@ -13,7 +13,8 @@ import { OfflineSupport, whenDeviceClaimed } from '@/v3/offline/OfflineSupport';
 import { saveHome } from '@/v3/offline/savedCopies';
 import { formatConfirmed } from '@/v3/offline/time';
 import { AppShell } from '@/v3/shell/AppShell';
-import { HomeStage, useHomeStage } from './HomeStage';
+import { HomeArrival } from './HomeArrival';
+import { HomeStage } from './HomeStage';
 
 const USER = { name: 'Rina Torres', initials: 'RT', campus: 'Manila', email: 'rina.torres@example.org' };
 
@@ -42,14 +43,10 @@ export const SavedHomeEarlierView = () => <Frame saved={{ time: formatConfirmed(
 
 const PERSON = { personId: 1, accessStamp: 'fixture' };
 
-/** The page's read, made with other access than this load confirmed. */
+/** The page's read, still on its way, made with other access than this load confirmed. */
 function ReadWithOtherAccess() {
-  const { deliver } = useHomeStage();
-  useEffect(
-    () => deliver?.({ day: new Promise(() => undefined), campus: 'MNL', readAt: new Date().toISOString(), stamp: 'changed', own: false }),
-    [deliver],
-  );
-  return null;
+  const [day] = useState(() => new Promise<never>(() => undefined));
+  return <HomeArrival day={day} campus="MNL" readAt={READ_YESTERDAY} stamp="changed" />;
 }
 
 /** The real stage over this browser's device store: the copy shows, then a read says access has changed. */
@@ -72,8 +69,7 @@ export function SavedHomeAccessLostView() {
       <OfflineSupport personId={PERSON.personId} />
       {kept ? (
         <HomeStage>
-          {lost ? <ReadWithOtherAccess /> : null}
-          <HomeSkeleton />
+          {lost ? <ReadWithOtherAccess /> : <HomeSkeleton />}
         </HomeStage>
       ) : null}
     </AppShell>

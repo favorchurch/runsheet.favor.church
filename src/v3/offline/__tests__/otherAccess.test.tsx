@@ -1,7 +1,9 @@
 /** @jest-environment jsdom */
 import '@testing-library/jest-dom';
 import { act, render } from '@testing-library/react';
+import { useEffect } from 'react';
 import { AppShell } from '@/v3/shell/AppShell';
+import { useShell } from '@/v3/shell/ShellContext';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
 import { OfflineSupport } from '../OfflineSupport';
 import { OfflineWorkspace, type OfflineServer } from '../OfflineWorkspace';
@@ -63,6 +65,24 @@ describe('copies saved under other access', () => {
   });
 });
 
+describe('the next person on the device', () => {
+  function Revoke() {
+    const revoke = useShell()?.revoke;
+    useEffect(() => revoke?.('changed'), [revoke]);
+    return null;
+  }
+
+  it('keeps their copies when an old tab learns that its own access changed', async () => {
+    const view = render(shell(4021, 'now'));
+    await settle();
+    await mockStore.ensureIdentity(5150);
+    await area.put('plans', '5150|MNL|7', { personId: 5150, stamp: 'theirs' });
+    view.rerender(shell(4021, 'now', <Revoke />));
+    await settle();
+    expect(await area.keys('plans')).toEqual(['5150|MNL|7']);
+  });
+});
+
 describe('a workspace in a tab left open', () => {
   const PLAN = fixturePlan({ canEdit: false, channelId: 2291 });
   const server = { saveField: jest.fn(), actions: {}, applyBatch: jest.fn(), loadPlan: jest.fn() } as unknown as OfflineServer;
@@ -94,8 +114,18 @@ describe('a workspace in a tab left open', () => {
     expect(await area.keys('plans')).toEqual(['5150|MNL|7']);
   });
 
-  it('keeps its copy once the load has claimed the device, in either order', async () => {
+  it('waits for a slow claim of this load, then keeps its copy', async () => {
+    const claim = mockStore.ensureIdentity.bind(mockStore);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    jest.spyOn(mockStore, 'ensureIdentity').mockImplementation(async (id) => {
+      await held;
+      return claim(id);
+    });
     render(shell(4022, 'now', <OfflineWorkspace plan={PLAN} title="Sunday Service" sub="" identity={{ personId: 4022, campus: 'MNL' }} server={server} offline={false} />));
+    await settle();
+    expect(await area.keys('plans')).toEqual([]);
+    release();
     await settle();
     expect(await area.keys('plans')).toEqual(['4022|MNL|2291']);
   });

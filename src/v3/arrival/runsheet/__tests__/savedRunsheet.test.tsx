@@ -1,7 +1,7 @@
 /** @jest-environment jsdom */
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { Suspense, lazy, useEffect, type ComponentType, type ReactElement, type ReactNode } from 'react';
+import { Suspense, lazy, type ComponentType, type ReactElement, type ReactNode } from 'react';
 import { hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server.node';
 import RunsheetTabLayout from '@/app/(v3)/runsheet/layout';
@@ -25,7 +25,8 @@ import type { ServiceWorkspaceProps } from '@/v3/workspace/ServiceWorkspace';
 import { loadWorkspaceSongs } from '@/v3/workspace/loadSongs';
 import type { ServicePlan } from '@/lib/v3/plan/types';
 import type { AuthUser } from '@/types/AuthUser';
-import { HomeStage, useHomeStage } from '../../home/HomeStage';
+import { HomeArrival } from '../../home/HomeArrival';
+import { HomeStage } from '../../home/HomeStage';
 import { RunsheetArrived, RunsheetStage } from '../RunsheetStage';
 import { SavedRunsheet } from '../SavedRunsheet';
 
@@ -627,12 +628,7 @@ describe('a tab that is not being looked at', () => {
 });
 
 describe('access that changed since this load began', () => {
-  /** Home, handed a read made under this stamp. */
-  function Read({ stamp }: { stamp: string }) {
-    const { deliver } = useHomeStage();
-    useEffect(() => deliver?.({ day: new Promise(() => undefined), campus: 'MNL', readAt: READ_AT, stamp, own: false }), [deliver, stamp]);
-    return null;
-  }
+  const unanswered = new Promise<never>(() => undefined);
 
   it('takes the saved runsheet away too once Home saw it', async () => {
     await keep();
@@ -640,7 +636,7 @@ describe('access that changed since this load began', () => {
     const view = await open(
       shell(
         <HomeStage>
-          <Read stamp={viewerStamp(RINA_NARROWED)!} />
+          <HomeArrival day={unanswered} campus="MNL" readAt={READ_AT} stamp={viewerStamp(RINA_NARROWED)} />
         </HomeStage>,
       ),
     );

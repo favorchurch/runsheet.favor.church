@@ -456,6 +456,19 @@ describe('what Home keeps and renders', () => {
     // Nothing is kept under either access, and what was saved under the old one is deleted, so nothing lists it.
     expect(await kept(RINA)).toBeNull();
     expect(await kept(RINA_NARROWED)).toBeNull();
+    // Nor is a later read of this load, whatever access it was made with.
+    await show(await page(ready('Again')));
+    expect(await kept(RINA)).toBeNull();
+  });
+
+  it('does not take a refreshed load, page and access together, for changed access', async () => {
+    await mockStore.ensureIdentity(RINA.contact!.id);
+    const view = render(await app(await page(ready('First'))));
+    await settle();
+    // router.refresh(): the layout and the page arrive with the new access in one commit.
+    view.rerender(await app(await page(ready('Narrowed'), RINA_NARROWED), RINA_NARROWED));
+    await settle();
+    expect(await kept(RINA_NARROWED)).toMatchObject({ day: ready('Narrowed') });
   });
 
   it('adds no read of its own to an open of Home', async () => {

@@ -6,6 +6,7 @@ import { render, screen } from '@testing-library/react';
 import fs from 'fs';
 import path from 'path';
 import { AppShell } from '@/v3/shell/AppShell';
+import { WorkspaceSkeleton } from '@/v3/workspace/states';
 import { ArrivalShell } from '../ArrivalShell';
 
 const mockPathname = jest.fn(() => '/');
@@ -98,6 +99,17 @@ describe('the shell before anybody is confirmed', () => {
     // Key roles, the prep start and the column names, in that order, so the rows start where they will.
     const above = Array.from(container.querySelector('.v3-ws-tl')!.children).map((el) => el.className);
     expect(above).toEqual(['v3-ws-inline v3-ws-sk-disc', 'v3-prep', 'v3-ws-cols', 'v3-ws-sk-list']);
+  });
+
+  it('keeps the layout icons for someone let in, while their runsheet loads', () => {
+    const { container } = render(
+      <AppShell user={{ name: 'Mara Santos', initials: 'MS', campus: '' }}>
+        <WorkspaceSkeleton />
+      </AppShell>,
+    );
+    const bar = container.querySelector('.v3-ws-sk-bar')!;
+    expect(bar.querySelectorAll('svg')).toHaveLength(2);
+    expect(bar.querySelector('.v3-ws-sk-ic')).toBeNull();
   });
 
   it('draws placeholders that neither move nor change colour', () => {
