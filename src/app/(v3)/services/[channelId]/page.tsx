@@ -3,8 +3,10 @@ import '@/v3/actions/actions.css';
 import { runsheetHomeCampus } from '@/lib/runsheetChannelAccess';
 import { extractRunsheetCampus } from '@/lib/runsheetCampus';
 import { readCampusClock } from '@/lib/runsheetLiveProgress';
-import { isValidChannelId } from '@/server-actions/v3/internal/channelAccess';
+import { viewerStamp } from '@/lib/v3/offline/accessStamp';
 import { getServicePlan } from '@/server-actions/v3/plan/getServicePlan';
+import { CHANNEL_ID, isChannelId } from '@/v3/arrival/runsheet/channelId';
+import { RunsheetArrived, RunsheetReadFailed } from '@/v3/arrival/runsheet/RunsheetStage';
 import { openedFromHome } from '@/v3/home/homeReturn';
 import { serviceSchedule } from '@/v3/live-edit/lifecycle';
 import { ConnectedOfflineWorkspace } from '@/v3/offline/ConnectedOfflineWorkspace';
@@ -19,13 +21,6 @@ import { WorkspaceError, WorkspaceNoAccess } from '@/v3/workspace/states';
 export const dynamic = 'force-dynamic';
 // A draft's Save stops itself after 40 seconds (runsheet 542): the host must not cut it off first.
 export const maxDuration = 60;
-
-/** Channel and activity ids are written as plain digits with no leading zero; the value is a Rock int4 id (1 to 2147483647). */
-const CHANNEL_ID = /^[1-9]\d{0,9}$/;
-
-function isChannelId(value: string): boolean {
-  return CHANNEL_ID.test(value) && isValidChannelId(Number(value));
-}
 
 /**
  * The service workspace for one runsheet, opened from Services, Home, Roster, a batch result or a
@@ -59,7 +54,16 @@ export default async function ServiceWorkspacePage({
 
   const result = await getServicePlan(Number(channelId));
   if (!result.success) {
-    return planLoadState(result) === 'no-access' ? <WorkspaceNoAccess fromHome={fromHome} /> : <WorkspaceError fromHome={fromHome} />;
+    // Issue 624: no access, or a runsheet that is gone, also takes the copy kept on this device with it.
+    return planLoadState(result) === 'no-access' ? (
+      <RunsheetArrived refused={[Number(channelId)]}>
+        <WorkspaceNoAccess fromHome={fromHome} />
+      </RunsheetArrived>
+    ) : (
+      <RunsheetReadFailed>
+        <WorkspaceError fromHome={fromHome} />
+      </RunsheetReadFailed>
+    );
   }
 
   const { plan } = result;
@@ -85,6 +89,13 @@ export default async function ServiceWorkspacePage({
   const campus = extractRunsheetCampus(plan.name) ?? runsheetHomeCampus(user);
   // The device copy belongs to one person and campus; without both the workspace stays online-only.
   // Keyed by service: moving from one service to another in the app (compare's links) starts afresh.
-  if (typeof personId !== 'number' || !campus) return <ConnectedWorkspace key={plan.channelId} {...props} />;
-  return <ConnectedOfflineWorkspace key={plan.channelId} {...props} identity={{ personId, campus }} />;
+  return (
+    <RunsheetArrived stamp={viewerStamp(user)}>
+      {typeof personId !== 'number' || !campus ? (
+        <ConnectedWorkspace key={plan.channelId} {...props} />
+      ) : (
+        <ConnectedOfflineWorkspace key={plan.channelId} {...props} identity={{ personId, campus }} />
+      )}
+    </RunsheetArrived>
+  );
 }

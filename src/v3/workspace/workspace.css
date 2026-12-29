@@ -409,13 +409,14 @@
   display: block;
   background: var(--sunk);
   border-radius: var(--s1);
-  animation: v3-ws-pulse var(--d-flash) var(--ease) infinite alternate;
 }
 .v3 .v3-ws-sk-title {
   display: inline-block;
   width: calc(var(--side) / 2);
   max-width: 100%;
-  height: var(--s5);
+  /* Inside the line's own height, so the header is as tall as with its title. */
+  height: var(--s4);
+  vertical-align: middle;
 }
 .v3 .v3-ws-sk-time {
   width: calc(var(--s7) + var(--s5));
@@ -450,15 +451,45 @@
 .v3 .v3-ws-sk-s[data-row='2'] {
   width: 44%;
 }
-@keyframes v3-ws-pulse {
-  to {
-    opacity: 0.55;
-  }
+.v3 .v3-ws-sk-sub {
+  display: inline-block;
+  width: calc(var(--side) / 2 - var(--s6));
+  max-width: 100%;
+  height: var(--s3);
+  vertical-align: middle;
+}
+.v3 .v3-ws-sk-ic {
+  width: var(--ic);
+  height: var(--ic);
+}
+/* One disclosure row high. */
+.v3 .v3-ws-sk-disc {
+  box-sizing: content-box;
+  height: var(--ic);
+  padding-block: var(--s4);
+  padding-inline: var(--s4);
+  border-bottom: 1px solid var(--rule);
+}
+.v3 .v3-ws-sk-line {
+  width: calc(var(--side) / 2);
+  height: var(--s3);
+}
+.v3 .v3-ws-sk-col {
+  display: inline-block;
+  width: var(--s7);
 }
 
 /* the activity editor (owned by the editor feature) replaces the context column */
 .v3 .v3-ws-editor {
   display: block;
+}
+
+/* Under 900 the header is one button high with or without one, so the skeleton, the saved copy and the fresh
+   runsheet give the rows the same start (issue 624). */
+@media (max-width: 899px) {
+  .v3 .v3-ws-top > .v3-svc-bar {
+    min-height: calc(var(--touch) + var(--s4));
+  }
 }
 
 /* ---------- under 600: 16px gutters, expanded content full width ---------- */

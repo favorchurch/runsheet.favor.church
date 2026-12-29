@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowRightIcon, UserGroupIcon } from '@heroicons/react/24/outline';
+import { ArrowPathIcon, ArrowRightIcon, ExclamationTriangleIcon, UserGroupIcon } from '@heroicons/react/24/outline';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef } from 'react';
@@ -12,6 +12,7 @@ import { GlobalMark } from '@/v3/global-mark/GlobalMark';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { PageHeader } from '@/v3/shell/PageHeader';
 import { useLiveServiceIds, useShellLiveNavScope } from '@/v3/shell/ShellContext';
+import { Button, Spinner, VisuallyHidden } from '@/v3/ui';
 import { takeHistoryStep } from './homeReturn';
 
 export { markHistoryStep } from './homeReturn';
@@ -74,7 +75,41 @@ function Rundown({ card }: { card: HomeServiceCard }) {
   );
 }
 
-function ServiceCard({ card, live }: { card: HomeServiceCard; live: boolean }) {
+/** What shows is the copy kept on this device (issue 624). */
+export interface SavedMarks {
+  /** When the copy was read, e.g. "9:41 AM". */
+  time: string;
+  /** The read of the current day failed. */
+  failed?: boolean;
+  retrying?: boolean;
+  onRetry?: () => void;
+}
+
+/** A saved copy that is not being replaced: says so, and offers another read. */
+function NotCurrent({ saved, offline }: { saved: SavedMarks; offline: boolean }) {
+  return (
+    <div className="v3-note v3-note-warn v3-hd-stale" role="status">
+      <ExclamationTriangleIcon aria-hidden="true" className="v3-ic" />
+      <div>
+        <b>This copy is not current.</b>
+        <p>
+          {offline ? 'You are offline.' : 'The latest could not be loaded.'} It is from {saved.time}.
+        </p>
+        <Button
+          className="v3-asg-gap-s"
+          busy={saved.retrying}
+          busyLabel="Trying again"
+          icon={<ArrowPathIcon aria-hidden="true" className="v3-ic" />}
+          onClick={saved.onRetry}
+        >
+          Try again
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function ServiceCard({ card, live, updating }: { card: HomeServiceCard; live: boolean; updating: boolean }) {
   const liveId = `v3-hd-live-${card.id}`;
   const titleId = `v3-hd-title-${card.id}`;
   const metaId = `v3-hd-meta-${card.id}`;
@@ -118,7 +153,16 @@ function ServiceCard({ card, live }: { card: HomeServiceCard; live: boolean }) {
       <div className="v3-hd-sec">
         <p className="v3-hd-sub">
           <span>Rundown</span>
-          {count ? <span className="v3-hd-count">{count === 1 ? '1 cue' : `${count} cues`}</span> : null}
+          {count || updating ? (
+            <span className="v3-hd-count">
+              {count ? (count === 1 ? '1 cue' : `${count} cues`) : null}
+              {updating ? (
+                <span className="v3-hd-busy">
+                  <Spinner />
+                </span>
+              ) : null}
+            </span>
+          ) : null}
         </p>
         <Rundown card={card} />
       </div>
@@ -150,8 +194,11 @@ export function HomeDayScreen({
   online: forcedOnline,
   campus = null,
   liveIds: forcedLive,
+  saved,
 }: {
   day: HomeDay;
+  /** Set while the day shown is the copy kept on this device. */
+  saved?: SavedMarks;
   /** Campus-local clock of this read, for the offline strip. */
   loadedAt?: string;
   onReload?: () => void;
@@ -169,6 +216,8 @@ export function HomeDayScreen({
   const router = useRouter();
   const online = useOnline(forcedOnline);
   const grid = useRef<HTMLDivElement>(null);
+  // While the current day is on its way the saved copy carries small marks; when it is not coming, a line says so.
+  const updating = Boolean(saved) && !saved?.failed && online;
 
   useEffect(() => {
     const viaHistory = takeHistoryStep() || loadedByHistory();
@@ -185,9 +234,21 @@ export function HomeDayScreen({
       {online ? null : <OfflineStrip loadedAt={loadedAt} />}
       <PageHeader title="Home" />
       <div className="v3-page v3-hd-page">
+        {saved && !updating ? <NotCurrent saved={saved} offline={!online} /> : null}
         <section aria-labelledby="v3-hd-day">
           <p className="v3-hd-eyebrow" aria-hidden={day.state === 'error' ? true : undefined}>
             {anyLive ? 'Today' : 'Next service day'}
+            {saved ? (
+              <span className="v3-hd-from" role="status">
+                From {saved.time}
+                {updating ? (
+                  <>
+                    <Spinner />
+                    <VisuallyHidden>Getting the latest</VisuallyHidden>
+                  </>
+                ) : null}
+              </span>
+            ) : null}
           </p>
           {day.state === 'ready' ? (
             <>
@@ -201,7 +262,7 @@ export function HomeDayScreen({
               </p>
               <div className="v3-hd-grid" ref={grid}>
                 {day.cards.map((card) => (
-                  <ServiceCard key={card.id} card={card} live={liveIds.includes(card.id)} />
+                  <ServiceCard key={card.id} card={card} live={liveIds.includes(card.id)} updating={updating} />
                 ))}
               </div>
             </>

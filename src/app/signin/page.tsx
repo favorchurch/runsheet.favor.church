@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
+import { RAIL_COOKIE, isRailCollapsed } from '@/v3/shell/railPreference';
 import { V3Root } from '@/v3/shell/V3Root';
 import { resolveV3Gate } from '@/v3/signin/gate';
 import { safeReturnTo } from '@/v3/signin/returnTo';
@@ -37,14 +38,18 @@ export default async function SignInPage({ searchParams }: SignInPageProps) {
     attempted: jar.has(ATTEMPT_COOKIE),
   };
 
+  const autoStart = shouldAutoStart(arrival);
+
   return (
     <V3Root>
       <SignInScreen
         state={gate.state}
         email={gate.state === 'signedOut' ? undefined : gate.email}
         returnTo={target}
-        autoStart={shouldAutoStart(arrival)}
+        autoStart={autoStart}
         problem={signInProblem(arrival)}
+        signedOut={gate.state === 'signedOut' && arrival.signedOut}
+        railCollapsed={autoStart && isRailCollapsed(jar.get(RAIL_COOKIE)?.value)}
       />
     </V3Root>
   );

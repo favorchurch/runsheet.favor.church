@@ -5,6 +5,7 @@ import { useContext } from 'react';
 import { ArrowRightStartOnRectangleIcon } from '@heroicons/react/24/outline';
 import { ConnectAi as OwnConnectAi } from '@/connect-ai/own/react';
 import { ConnectAi } from '@/connect-ai/react';
+import { clearThenSignOut } from '@/v3/offline/OfflineSupport';
 import { Avatar, cx, Dialog } from '@/v3/ui';
 import { AssistantDotContext, ConnectedAssistantsSection } from './ConnectedAssistantsSection';
 import type { ConnectedAssistants } from './connectedAssistants';
@@ -42,7 +43,7 @@ export function AccountDialog({ open, onClose, user, connectAi = false, ownButto
       {assistants ? (
         <ConnectedAssistantsSection open={open} assistants={assistants} onChanged={dot?.refresh} />
       ) : null}
-      <a className={cx('v3-btn v3-acct-out', assistants && 'v3-acct-out-wide')} href="/api/auth/logout">
+      <a className={cx('v3-btn v3-acct-out', assistants && 'v3-acct-out-wide')} href="/api/auth/logout" onClick={clearThenSignOut}>
         <ArrowRightStartOnRectangleIcon aria-hidden="true" className="v3-ic" />
         Sign out
       </a>
