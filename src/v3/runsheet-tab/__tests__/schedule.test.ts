@@ -56,7 +56,8 @@ describe('servicesToday', () => {
   });
 
   it('shows everything the access check let through when the home campus is unknown', () => {
-    expect(servicesToday(CHANNELS, SUNDAY_947, null).map((s) => s.id)).toEqual([1, 5, 2]);
+    // 9:30AM in Brisbane is 7:30AM in Manila, before the 9AM there.
+    expect(servicesToday(CHANNELS, SUNDAY_947, null).map((s) => s.id)).toEqual([5, 1, 2]);
   });
 });
 
@@ -173,6 +174,59 @@ describe('chooseService (R10)', () => {
     it('still honors a request for one of today', () => {
       expect(chooseService(disagreeing, 2, TEN_FIFTEEN)?.id).toBe(2);
     });
+  });
+});
+
+describe('with no home campus, across clocks', () => {
+  const HOUR = 60;
+  const named = (id: number, campus: string, time: string, day = 'December 13, 2026') => ({ id, name: `${campus} Sunday Service // ${day} // ${time}` });
+  /** Each runs for three hours from the time in its name. */
+  const open = (rows: { id: number; name: string }[], now: Date) =>
+    servicesToday(rows, now, null).map((s) => ({ ...s, window: { start: s.startMinutes!, end: s.startMinutes! + 3 * HOUR } }));
+
+  // Manila is UTC+8, Seoul UTC+9 and Brisbane UTC+10. Each Manila one looks earlier and starts later.
+  describe.each([
+    ['BNE', '6PM', '5PM', '2026-12-13T09:30:00Z', '2026-12-13T07:00:00Z', '2026-12-13T13:00:00Z'],
+    ['SEL', '6PM', '5:30PM', '2026-12-13T09:45:00Z', '2026-12-13T08:00:00Z', '2026-12-13T13:00:00Z'],
+  ])('%s at %s beside Manila at %s', (campus, own, manila, running, before, after) => {
+    const rows = [named(1, campus, own), named(2, 'MNL', manila)];
+    it.each([
+      ['the one that started last while both run', running, 2],
+      ['the one that starts next before both', before, 1],
+      ['the one that started last when both have ended', after, 2],
+    ])('opens %s', (_what, when, id) => {
+      const now = new Date(when);
+      const services = open(rows, now);
+      expect(services).toHaveLength(2);
+      for (const order of [services, [...services].reverse()]) expect(chooseService(order, null, now)?.id).toBe(id);
+      // The one named in the address still wins.
+      for (const asked of [1, 2]) expect(chooseService(services, asked, now)?.id).toBe(asked);
+    });
+
+    it('lists them, and names the next one, by the real moment', () => {
+      const now = new Date(running);
+      expect(servicesToday([...rows].reverse(), now, null).map((s) => s.id)).toEqual([1, 2]);
+      expect(nextService([...rows].reverse(), new Date('2026-12-12T03:00:00Z'), null)?.id).toBe(1);
+    });
+  });
+
+  it('names the next one across a midnight between the clocks', () => {
+    // 12:30AM on the 14th in Brisbane is 10:30PM on the 13th in Manila, before 11PM there.
+    const rows = [named(1, 'MNL', '11PM'), named(2, 'BNE', '12:30AM', 'December 14, 2026')];
+    expect(nextService(rows, new Date('2026-12-12T03:00:00Z'), null)?.id).toBe(2);
+  });
+
+  it('keeps one with no time after the timed ones of its day and before the next day', () => {
+    const rows = [
+      { id: 1, name: 'MNL Midnight // December 21, 2026 // 12AM' },
+      { id: 2, name: 'MNL Untimed // December 20, 2026' },
+      { id: 3, name: 'MNL Late // December 20, 2026 // 11:59PM' },
+    ];
+    const next = (list: typeof rows) => nextService(list, SUNDAY_947, 'MNL')?.id;
+    for (const list of [rows, [...rows].reverse()]) {
+      expect(next(list)).toBe(3);
+      expect(next(list.filter((row) => row.id !== 3))).toBe(2);
+    }
   });
 });
 

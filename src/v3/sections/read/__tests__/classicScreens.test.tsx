@@ -26,7 +26,7 @@ jest.mock('@/server-actions/rockSaveRunsheetItemsFromTable');
 /** Runsheet 255: the Classic fixture screens draw their made-up rows and call no server action. */
 import '@testing-library/jest-dom';
 import React from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { STORAGE_KEY_VIEW_MODE } from '@/lib/userPreferences';
 import { rockGetAvailableRunsheetChannels } from '@/server-actions/rockGetAvailableRunsheetChannels';
 import { rockGetRosterAssignments } from '@/server-actions/rockGetRosterAssignments';
@@ -172,6 +172,26 @@ describe('runsheet 255: Classic fixture screens', () => {
     // The same click on a song's duration does open one, so none here means the heading refused it.
     fireEvent.click(document.querySelector('tbody td[title="Click to edit duration"]')!);
     expect(document.querySelector('tbody input')).not.toBeNull();
+  });
+
+  it('HeadingEdit clicks once when its timer runs again before the click is drawn', async () => {
+    const { default: Screen } = await import('../screens/HeadingEdit');
+    const clicks = jest.fn();
+    document.addEventListener('click', clicks, true);
+    jest.useFakeTimers();
+    try {
+      render(<Screen />);
+      // Inside one act nothing is drawn until it ends, so every run sees the screen as it was.
+      act(() => void jest.advanceTimersByTime(350));
+      expect(clicks).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId('fixture-note')).toBeNull();
+      act(() => void jest.advanceTimersByTime(100));
+      expect(clicks).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('fixture-note')).toHaveTextContent('Inputs opened in the table: 0.');
+    } finally {
+      jest.useRealTimers();
+      document.removeEventListener('click', clicks, true);
+    }
   });
 
   it('HeadingEdit opens the card editor of Fast Songs on a phone', async () => {
