@@ -740,6 +740,13 @@ textarea.v3-inp {
   text-transform: uppercase;
   letter-spacing: var(--track-caps);
 }
+/* Issue 625: Saturday and Sunday by their word alone. */
+.v3 .v3-dt-w.v3-dt-sat {
+  color: var(--day-sat);
+}
+.v3 .v3-dt-w.v3-dt-sun {
+  color: var(--day-sun);
+}
 .v3-dt .v3-date-num {
   display: block;
 }

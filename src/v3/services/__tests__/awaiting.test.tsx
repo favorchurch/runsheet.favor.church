@@ -22,6 +22,7 @@ const rows = () => [...document.querySelectorAll<HTMLElement>('.v3-svcs-grp li')
 const titled = (title: string) => rows().filter((row) => row.querySelector('.v3-row-t')?.textContent === title);
 const waiting = () => rows().filter((row) => row.querySelector('.v3-aw-mark'));
 const toggle = () => screen.getByRole('switch', { name: /Show without a runsheet/ });
+const pill = (row: HTMLElement) => row.querySelector('.v3-pill');
 
 beforeEach(() => {
   document.cookie = awaitingCookie(true);
@@ -152,5 +153,30 @@ describe('starting a runsheet from its row', () => {
     );
     expect(screen.queryByRole('button', { name: /^Create runsheet for/ })).not.toBeInTheDocument();
     expect(waiting().length).toBeGreaterThan(0);
+  });
+});
+
+describe('the pill of a row', () => {
+  it('says the word of its filter button, in the same colour', () => {
+    show();
+    const buttons = within(screen.getByRole('group', { name: 'Show only' }));
+    for (const [title, word] of [['MNL Metrotent · 10AM', 'Metrotent'], ['MNL Prayer Night · 7PM', 'Prayer'], ['MNL Crowne · 9AM', 'Crowne'], ['Global Prayer Night · 6PM', 'Prayer']]) {
+      const mark = pill(titled(title)[0])!;
+      expect(mark).toHaveTextContent(word);
+      const tone = [...mark.classList].find((name) => name.startsWith('v3-tone-'))!;
+      expect(buttons.getByRole('button', { name: word })).toHaveClass(tone);
+    }
+  });
+
+  it('is part of the link to the runsheet, not a control', () => {
+    show();
+    const row = titled('MNL Metrotent · 10AM')[0];
+    expect(pill(row)!.closest('a')).toHaveAttribute('href', '/services/700');
+    expect(within(row).queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('is left out where no filter word finds the row', () => {
+    show({ campus: 'SEL' });
+    expect(document.querySelector('.v3-pill')).toBeNull();
   });
 });

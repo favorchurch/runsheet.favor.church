@@ -26,7 +26,7 @@ export function DateTile({
 }) {
   return (
     <span className="v3-dt" aria-label={label} role="img">
-      <span className="v3-dt-w" aria-hidden="true">
+      <span className={cx('v3-dt-w', /^sat/i.test(weekday) && 'v3-dt-sat', /^sun/i.test(weekday) && 'v3-dt-sun')} aria-hidden="true">
         {weekday}
       </span>
       <span className="v3-date-num" aria-hidden="true">

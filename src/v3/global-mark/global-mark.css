@@ -32,6 +32,8 @@
   --accent-text: var(--accent-on-dark);
   --warn: var(--warn-on-dark);
   --focus: var(--focus-on-dark);
+  --day-sat: var(--day-sat-on-dark);
+  --day-sun: var(--day-sun-on-dark);
   background: var(--nav-bg);
   color: var(--nav-ink);
 }

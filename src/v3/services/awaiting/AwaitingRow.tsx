@@ -14,11 +14,13 @@ import { NoRunsheetMark } from './NoRunsheetMark';
 export function AwaitingRow({
   row,
   today,
+  pill,
   flags,
   onCreate,
 }: {
   row: ServiceRowView;
   today: boolean;
+  pill?: ReactNode;
   flags?: ReactNode;
   onCreate?: () => void;
 }) {
@@ -34,6 +36,7 @@ export function AwaitingRow({
         <span className="v3-row-t">{serviceRowTitle(row)}</span>
         <span className="v3-glb-line">
           {row.global ? <GlobalMark /> : null}
+          {pill}
           <NoRunsheetMark />
           {manila ? (
             <span className="v3-glb-mnl">

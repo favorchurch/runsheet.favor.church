@@ -11,7 +11,7 @@ import {
 } from '@heroicons/react/24/outline';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useId, useMemo, useState } from 'react';
+import { useId, useMemo, useState, type ReactNode } from 'react';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { OfflineStrip } from '@/v3/roster/OfflineStrip';
 import { PageHeader } from '@/v3/shell/PageHeader';
@@ -34,7 +34,8 @@ import {
   servicesSubLine,
   type ServiceRowView,
 } from './model';
-import { ARCHIVED_CHIP, filterChips, filterRows } from './filter';
+import { ARCHIVED_CHIP, filterChips, filterRows, pillFinder } from './filter';
+import { FilterPill } from './filter/FilterPill';
 import { FilterLine, FilterLineWaiting, filterEmptyMessage, useFilterAddress } from './filter/FilterLine';
 import { NewServiceSheet, defaultStartFrom, type NewServiceSheetProps } from './NewServiceSheet';
 import type { ScreenEvents } from '@/v3/events/types';
@@ -172,6 +173,7 @@ function ServicesLoaded({
   );
   const campusRows = useMemo(() => campusGroups.flatMap((group) => group.services), [campusGroups]);
   const chips = useMemo(() => filterChips(campusRows), [campusRows]);
+  const pillOf = useMemo(() => pillFinder(campusRows, chips), [campusRows, chips]);
   const archived = data.canPlan && filter.show === ARCHIVED_CHIP;
   const activeChip = archived ? null : chips.find((chip) => chip.key === filter.show) ?? null;
   const filtering = Boolean(activeChip || filter.q.trim() || archived);
@@ -325,13 +327,14 @@ function ServicesLoaded({
               <ul className="v3-list">
                 {groupEventCards(group.services).map((entry) =>
                   entry.kind !== 'row' ? (
-                    <ServiceEventCard key={entry.key} card={entry} today={group.key === 'today' && !entry.sessions[0].fromYesterday} />
+                    <ServiceEventCard key={entry.key} card={entry} pill={<FilterPill chip={pillOf(entry.sessions[0])} />} today={group.key === 'today' && !entry.sessions[0].fromYesterday} />
                   ) : entry.row.awaiting ? (
                     // Its title, with the date and the time, is the runsheet's it will be: no other row has it.
                     <AwaitingRow
                       key={entry.row.title}
                       row={entry.row}
                       today={group.key === 'today'}
+                      pill={<FilterPill chip={pillOf(entry.row)} />}
                       flags={<RowFlags row={entry.row} />}
                       onCreate={starts(entry.row)}
                     />
@@ -340,10 +343,11 @@ function ServicesLoaded({
                       key={entry.row.id}
                       row={entry.row}
                       today={group.key === 'today' && !entry.row.fromYesterday}
+                      pill={<FilterPill chip={pillOf(entry.row)} />}
                       flags={<RowFlags row={entry.row} />}
                     />
                   ) : (
-                    <ServiceListRow key={entry.row.id} row={entry.row} today={group.key === 'today' && !entry.row.fromYesterday} />
+                    <ServiceListRow key={entry.row.id} row={entry.row} today={group.key === 'today' && !entry.row.fromYesterday} pill={<FilterPill chip={pillOf(entry.row)} />} />
                   ),
                 )}
               </ul>
@@ -503,7 +507,7 @@ function RowFlags({ row }: { row: ServiceRowView }) {
 }
 
 /** One service: date tile, title, meta line and flags; opens the service workspace. */
-export function ServiceListRow({ row, today }: { row: ServiceRowView; today: boolean }) {
+export function ServiceListRow({ row, today, pill }: { row: ServiceRowView; today: boolean; pill?: ReactNode }) {
   const tile = dateTileParts(row.date, today);
   return (
     <li>
@@ -513,7 +517,10 @@ export function ServiceListRow({ row, today }: { row: ServiceRowView; today: boo
         </span>
         <span className="v3-lrow-main">
           <span className="v3-row-t">{serviceRowTitle(row)}</span>
-          <span className="v3-row-m">{serviceRowMeta(row)}</span>
+          <span className="v3-row-m">
+            {pill}
+            {serviceRowMeta(row)}
+          </span>
           <RowFlags row={row} />
         </span>
         <ChevronRightIcon aria-hidden="true" className="v3-ic v3-lrow-chev" />
@@ -526,7 +533,7 @@ export function ServiceListRow({ row, today }: { row: ServiceRowView; today: boo
  * One explicitly created special event: date tile and name once, then each session's time as its
  * own link to that session, with that session's flags.
  */
-export function ServiceEventCard({ card, today }: { card: EventCard<ServiceRowView>; today: boolean }) {
+export function ServiceEventCard({ card, today, pill }: { card: EventCard<ServiceRowView>; today: boolean; pill?: ReactNode }) {
   const first = card.sessions[0];
   const tile = dateTileParts(card.date, today);
   const name = first.name || first.title;
@@ -538,7 +545,10 @@ export function ServiceEventCard({ card, today }: { card: EventCard<ServiceRowVi
         </span>
         <span className="v3-lrow-main">
           <span className="v3-row-t">{name}</span>
-          <span className="v3-row-m">{serviceRowMeta({ ...first, meta: undefined })}</span>
+          <span className="v3-row-m">
+            {pill}
+            {serviceRowMeta({ ...first, meta: undefined })}
+          </span>
           <ul className="v3-evt-sessions">
             {card.sessions.map((row) => (
               <li key={row.id}>
