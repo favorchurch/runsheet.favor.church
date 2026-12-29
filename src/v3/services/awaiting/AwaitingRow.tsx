@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { manilaReference } from '@/lib/v3/home/nextServiceDay';
 import { GlobalMark } from '@/v3/global-mark/GlobalMark';
 import { DateTile, cx } from '@/v3/ui';
-import { dateTileParts, formatShortDate, serviceRowTitle, type ServiceRowView } from '../model';
+import { dateTileParts, formatShortDate, lacksTime, serviceRowTitle, type ServiceRowView } from '../model';
 import { NoRunsheetMark } from './NoRunsheetMark';
 
 /**
@@ -44,6 +44,7 @@ export function AwaitingRow({
               {manila}
             </span>
           ) : null}
+          {lacksTime(row) ? <span className="v3-aw-note">Time not set in Rock</span> : null}
           {flags}
         </span>
       </span>

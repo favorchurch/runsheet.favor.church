@@ -44,6 +44,7 @@ import { groupEventCards, type EventCard } from '@/lib/v3/services/eventCards';
 import type { ServiceActions, ServicesListData, ServicesTemplates } from './types';
 import { useOnline } from './useOnline';
 import { AwaitingRow } from './awaiting/AwaitingRow';
+import { EarlierRunsheet } from './awaiting/EarlierRunsheet';
 import { AwaitingToggle, useAwaitingShown } from './awaiting/AwaitingToggle';
 import { StartGlobalRunsheet, StartWaiting } from './awaiting/StartRunsheet';
 import { GlobalList, type GlobalListProps } from './global/GlobalList';
@@ -154,6 +155,8 @@ function ServicesLoaded({
   const [showAwaiting, setShowAwaiting] = useAwaitingShown(awaitingShown);
   /** The event whose runsheet is being started from its row. */
   const [starting, setStarting] = useState<ServiceRowView | null>(null);
+  /** An event that may have been moved, whose earlier runsheet is named before anything is started. */
+  const [asking, setAsking] = useState<ServiceRowView | null>(null);
   // A person with Global access and no campus list has nothing else to open on.
   const [inGlobal, setInGlobal] = useState(Boolean(global && (global.initialGlobal || !campus)));
 
@@ -192,7 +195,7 @@ function ServicesLoaded({
       awaiting.kind === 'global'
         ? Boolean(global)
         : canCreate && data.planning.some((p) => p.campus === row.campus && p.types.includes(awaiting.type));
-    return offered ? () => setStarting(row) : undefined;
+    return offered ? () => (awaiting.earlier?.length ? setAsking(row) : setStarting(row)) : undefined;
   };
   const eventUi = events?.ui;
   const perms = events?.permissions;
@@ -370,6 +373,16 @@ function ServicesLoaded({
         ) : null}
       </div>
 
+      {asking ? (
+        <EarlierRunsheet
+          row={asking}
+          onNew={() => {
+            setStarting(asking);
+            setAsking(null);
+          }}
+          onClose={() => setAsking(null)}
+        />
+      ) : null}
       {starting?.awaiting?.kind === 'global' && global ? (
         <StartGlobalRunsheet
           row={starting}

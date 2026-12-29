@@ -8,8 +8,9 @@ import { AWAITING_NOW, AwaitingServices, awaitingData, type AwaitingScene } from
 import { fixtureServiceActions, fixtureTemplateActions } from '../fixtures/data';
 import { ServicesScreen } from '../ServicesScreen';
 
+const mockPush = jest.fn();
 jest.mock('next/navigation', () => ({
-  useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }),
+  useRouter: () => ({ push: mockPush, refresh: jest.fn() }),
   usePathname: () => '/services',
 }));
 jest.mock('@/v3/shell/shell.css', () => ({}));
@@ -189,6 +190,34 @@ describe('starting a runsheet from its row', () => {
     );
     expect(screen.queryByRole('button', { name: /^Create runsheet for/ })).not.toBeInTheDocument();
     expect(waiting().length).toBeGreaterThan(0);
+  });
+});
+
+describe('an event Rock has no time for, or has moved', () => {
+  it('shows no time and cannot be started', () => {
+    show({ editor: true, odd: true });
+    const [row] = titled('MNL Day Away');
+    expect(row).toHaveTextContent('Time not set in Rock');
+    expect(row).not.toHaveTextContent('12AM');
+    expect(within(row).queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  const ask = async () => {
+    show({ editor: true, odd: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Create runsheet for MNL Prayer Night · 7:30PM, Mon 18 Jan' }));
+    return screen.findByRole('dialog', { name: 'Was this event moved?' });
+  };
+
+  it('names the runsheet that is there and opens it', async () => {
+    fireEvent.click(within(await ask()).getByRole('button', { name: 'Open the runsheet of Mon 18 Jan, 7PM' }));
+    expect(mockPush).toHaveBeenCalledWith('/services/702');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('still lets a new one be created', async () => {
+    fireEvent.click(within(await ask()).getByRole('button', { name: 'Create a new runsheet' }));
+    expect(await screen.findByRole('dialog', { name: 'New service' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Was this event moved?' })).not.toBeInTheDocument();
   });
 });
 
