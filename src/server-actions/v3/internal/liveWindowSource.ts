@@ -3,6 +3,7 @@ import 'server-only';
 import { unstable_cache } from 'next/cache';
 import { callerWantsFreshReads } from '@/auth0-hooks/server/callerSession';
 import { extractRunsheetCampus, type RunsheetCampusCode } from '@/lib/runsheetCampus';
+import { assertAskedChannel } from '@/lib/rockChannelAnswer';
 import { parseStartTimeFromRunsheetName, parseTimeToMinutes } from '@/lib/runsheetTime';
 import { isRosterRow } from '@/lib/v3/plan/planModel';
 import { prepWindow } from '@/lib/v3/prep/model';
@@ -42,9 +43,10 @@ export function serviceWindowFromTimingRows(
 export async function loadChannelWindow(channelId: number, authorizedName: string): Promise<ServiceWindow | null> {
   const channel = await rockGetPublic(
     '/ContentChannels/' + channelId,
-    { $select: 'Name,ForeignKey,ContentChannelTypeId' },
+    { $select: 'Id,Name,ForeignKey,ContentChannelTypeId' },
     true,
   ) as TimingChannel | null;
+  assertAskedChannel(channel, channelId);
   if (channel?.ContentChannelTypeId !== 13 || channel.Name?.trim() !== authorizedName) return null;
   // Rock returns item attributes as a group. Use only TITLE (to exclude Roster rows), DURATION and
   // SECTION; never resolve names or retain the item payload in the shared cache.

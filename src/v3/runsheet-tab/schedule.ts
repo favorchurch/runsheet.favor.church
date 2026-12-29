@@ -122,6 +122,13 @@ export function isCurrent(service: TodayService, now: Date): boolean {
 export const startsAt = (service: TodayService): number =>
   minutesSince('1970-01-01', { dateKey: service.dateKey, minutes: service.window.start });
 
+/** The moment a window starts, in minutes, comparable between services on different clocks. */
+export function startMoment(service: TodayService): number {
+  const wall = startsAt(service);
+  const shown = minutesSince('1970-01-01', readCampusClock(new Date(wall * 60_000), service.timeZone));
+  return wall - Math.round(shown - wall);
+}
+
 /**
  * The service the Runsheet tab opens (SPEC 13.1, R10): the one asked for when it is one of today's,
  * otherwise the one running now (first activity start to planned end, campus time), otherwise the

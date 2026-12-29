@@ -3,6 +3,7 @@
  * same code runs in server actions (through rockFetch) and in the migration
  * scripts (through a plain fetch client). Pure: relative imports only.
  */
+import { assertAskedChannel } from '../../rockChannelAnswer';
 import {
   RUNSHEET_CONTENT_CHANNEL_TYPE_ID,
   TEMPLATE_ATTRIBUTE_LIST,
@@ -181,6 +182,7 @@ export async function getTemplateChannel(rock: TemplateRock, channelId: number):
   if (!Number.isSafeInteger(channelId) || channelId <= 0) return null;
   try {
     const channel = (await rock.get(`/ContentChannels/${channelId}`, { loadAttributes: 'simple' })) as TemplateChannel | null;
+    assertAskedChannel(channel, channelId);
     if (!channel || channel.ContentChannelTypeId !== RUNSHEET_CONTENT_CHANNEL_TYPE_ID) return null;
     return channel;
   } catch (error) {

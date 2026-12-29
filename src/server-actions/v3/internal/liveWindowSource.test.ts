@@ -41,6 +41,17 @@ it('reads the window of a runsheet with no campus, uncached, only under the auth
   await expect(loadChannelWindow(42, name)).resolves.toBeNull();
 });
 
+it('fails on an answer with another Id, and asks Rock for the Id to compare', async () => {
+  rock.mockResolvedValueOnce({ Id: 43, Name: name, ContentChannelTypeId: 13 });
+  await expect(loadChannelWindow(42, name)).rejects.toThrow('Invalid Rock response: /ContentChannels/42');
+  expect(rock).toHaveBeenCalledTimes(1);
+  expect((rock.mock.calls[0][1] as { $select: string }).$select.split(',')).toContain('Id');
+  rock.mockResolvedValueOnce({ Id: 42, Name: name, ContentChannelTypeId: 13 }).mockResolvedValueOnce([]);
+  await expect(loadChannelWindow(42, name)).resolves.not.toBeNull();
+  rock.mockResolvedValueOnce(null);
+  await expect(loadChannelWindow(42, name)).resolves.toBeNull();
+});
+
 it('does not give empty sheets a running period', () => {
   expect(serviceWindowFromTimingRows({ Name: name }, [])).toEqual({ start: 540, end: 540 });
 });

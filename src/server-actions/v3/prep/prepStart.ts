@@ -7,6 +7,7 @@
 import { z } from 'zod';
 import { CallerRefused } from '@/auth0-hooks/server/callerSession';
 import { isGlobalRunsheetTitle } from '@/lib/runsheetCampus';
+import { assertAskedChannel } from '@/lib/rockChannelAnswer';
 import { formatMinutesToTimeWithSeconds, parseStartTimeFromRunsheetName, parseTimeToMinutes } from '@/lib/runsheetTime';
 import { prepRefusal } from '@/lib/v3/prep/model';
 import type { V3ChangeLogEntry } from '@/lib/v3/store/types';
@@ -57,10 +58,11 @@ const channelPath = (channelId: number) => `/ContentChannels/${channelId}`;
 
 /** Straight from Rock: a clash is judged against what it holds now. */
 async function readChannel(channelId: number): Promise<Channel> {
-  const channel = (await rockGet(channelPath(channelId), { $select: 'Name,ForeignKey' }, true)) as
+  const channel = (await rockGet(channelPath(channelId), { $select: 'Id,Name,ForeignKey' }, true)) as
     | { Name?: string; ForeignKey?: string | null }
     | null;
   if (!channel) throw new Error('Rock returned no runsheet channel');
+  assertAskedChannel(channel, channelId);
   return { name: channel.Name?.trim() ?? '', stored: channel.ForeignKey ?? null };
 }
 
