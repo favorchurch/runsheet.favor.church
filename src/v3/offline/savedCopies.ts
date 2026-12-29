@@ -163,6 +163,16 @@ export async function deleteSavedPlan(person: ConfirmedPerson, channelId: number
 }
 
 /**
+ * Deletes the copies saved under other access than this person has now, so that nothing lists them. A copy
+ * without a stamp is for offline reading only and stays, as does every draft.
+ */
+export async function dropOtherAccess(person: ConfirmedPerson, store?: StoreSource): Promise<void> {
+  await onDevice(store, (device) =>
+    device.deleteCopies(person.personId, ({ stamp }) => typeof stamp === 'string' && stamp !== person.accessStamp),
+  );
+}
+
+/**
  * The saved copy of one runsheet, to show before the fresh one. A direct link knows only the channel,
  * so it is found under any campus; the newest confirmation wins. Saving is OfflineStore.savePlan
  * with a `stamp`.

@@ -23,8 +23,9 @@ import { whenDeviceClaimed } from '@/v3/offline/OfflineSupport';
 import { deleteSavedPlan, keepTabRunsheet, loadSavedPlan, loadTabService, type TabRunsheet } from '@/v3/offline/savedCopies';
 import type { CachedPlan, ConfirmedPerson } from '@/v3/offline/types';
 import { parseServiceParam } from '@/v3/runsheet-tab/schedule';
-import { CarryContext, type Carry } from '@/v3/workspace/savedView';
-import { useConfirmedViewer, useSavedCopy } from '../home/useSavedCopy';
+import { useShell } from '@/v3/shell/ShellContext';
+import { CarryContext, HeldContext, type Carry } from '@/v3/workspace/savedView';
+import { useAccessCheck, useConfirmedViewer, useSavedCopy } from '../home/useSavedCopy';
 import { SavedRunsheet } from './SavedRunsheet';
 
 /** 'failed': the fresh read did not answer with the runsheet. 'arrived': it did, for good. */
@@ -94,10 +95,18 @@ export function RunsheetStage({ channelId, children }: { /** None on the Runshee
   }, []);
   const stage = useMemo(() => ({ showing, arrive, fail }), [showing, arrive, fail]);
 
-  // Offline, a refresh would leave the app for the offline page and take the copy with it.
+  // Offline, a refresh would leave the app for the offline page and take the copy with it, so it says why.
+  const [offline, setOffline] = useState(false);
   const retry = () => {
     if (navigator.onLine) startRetry(() => router.refresh());
+    else setOffline(true);
   };
+  useEffect(() => {
+    if (!offline) return;
+    const back = () => setOffline(false);
+    window.addEventListener('online', back);
+    return () => window.removeEventListener('online', back);
+  }, [offline]);
 
   return (
     <StageContext.Provider value={stage}>
@@ -110,6 +119,7 @@ export function RunsheetStage({ channelId, children }: { /** None on the Runshee
               running={running}
               failed={phase === 'failed'}
               retrying={retrying}
+              offline={offline}
               onRetry={retry}
             />
             <span className="v3-rs-next" hidden />
@@ -147,8 +157,11 @@ export function RunsheetArrived({ stamp, keep, refused, listed, children }: Runs
   }, [arrive]);
 
   const viewer = useConfirmedViewer();
-  // Read with other access than this load confirmed: nothing of it may be shown before fresh data later.
-  const copyStamp = viewer && stamp === viewer.accessStamp ? viewer.accessStamp : undefined;
+  // Read with other access than this load confirmed: nothing of it, nor of anything saved before, may be
+  // shown ahead of fresh data.
+  useAccessCheck(stamp);
+  const revoked = useShell()?.revokedBy !== undefined;
+  const copyStamp = !revoked && viewer && stamp === viewer.accessStamp ? viewer.accessStamp : undefined;
   useEffect(() => {
     if (!viewer) return;
     void whenDeviceClaimed(viewer.personId).then(async () => {
@@ -166,7 +179,10 @@ export function RunsheetArrived({ stamp, keep, refused, listed, children }: Runs
   if (mounted && stage?.showing) return null;
   return (
     <CopyStampContext.Provider value={copyStamp}>
-      <Fragment key={taken}>{children}</Fragment>
+      {/* Hydrating behind the copy: what is mounted now is started again below, so it starts nothing yet. */}
+      <HeldContext.Provider value={!mounted && Boolean(stage?.showing)}>
+        <Fragment key={taken}>{children}</Fragment>
+      </HeldContext.Provider>
     </CopyStampContext.Provider>
   );
 }

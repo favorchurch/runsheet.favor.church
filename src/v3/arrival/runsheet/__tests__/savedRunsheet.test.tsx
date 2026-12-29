@@ -1,7 +1,7 @@
 /** @jest-environment jsdom */
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { Suspense, lazy, type ComponentType, type ReactElement, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, type ComponentType, type ReactElement, type ReactNode } from 'react';
 import { hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server.node';
 import RunsheetTabLayout from '@/app/(v3)/runsheet/layout';
@@ -25,7 +25,9 @@ import type { ServiceWorkspaceProps } from '@/v3/workspace/ServiceWorkspace';
 import { loadWorkspaceSongs } from '@/v3/workspace/loadSongs';
 import type { ServicePlan } from '@/lib/v3/plan/types';
 import type { AuthUser } from '@/types/AuthUser';
+import { HomeStage, useHomeStage } from '../../home/HomeStage';
 import { RunsheetArrived, RunsheetStage } from '../RunsheetStage';
+import { SavedRunsheet } from '../SavedRunsheet';
 
 /*
  * The saved runsheet as the app puts it together: the route's layout, its loading state and its page,
@@ -98,6 +100,8 @@ jest.mock('@/v3/offline/store', () => ({
 jest.mock('@/v3/workspace/workspace.css', () => ({}));
 jest.mock('@/v3/actions/actions.css', () => ({}));
 jest.mock('@/v3/arrival/runsheet/saved.css', () => ({}));
+jest.mock('@/v3/home/home-day.css', () => ({}));
+jest.mock('@/v3/roster/roster.css', () => ({}));
 jest.mock('@/v3/editor/styles', () => ({}));
 jest.mock('@/v3/draft/ui/styles', () => ({}));
 jest.mock('@/v3/apply/styles', () => ({}));
@@ -536,6 +540,127 @@ describe('the saved runsheet of a service link', () => {
     expect(container.querySelector('.v3-wsbar[data-saved]')).toBeNull();
     expect(row('Doors Open')).toHaveAttribute('aria-expanded', 'true');
     expect(recovered).not.toHaveBeenCalled();
+  });
+});
+
+describe('a failed read during a running service', () => {
+  const failRead = async () => {
+    jest.setSystemTime(DURING);
+    await keep();
+    const view = await open(await link());
+    await view.show(await link(await failedPage('Could not load this service plan right now.')));
+    return view;
+  };
+  const rows = () => [...screen.getAllByRole('region', { name: 'Preacher notes' }), screen.getByRole('button', { name: /^Preacher notes/ })];
+  const spinning = () => Array.from(document.querySelectorAll('.v3-rs-chip, .v3-ws-loading, .v3-rs-note')).filter((el) => el.querySelector('.v3-spin'));
+
+  it('spins nowhere, and says the preacher notes could not load', async () => {
+    await failRead();
+    expect(floatNote()).toHaveTextContent('Could not get the latest.');
+    expect(spinning()).toEqual([]);
+    for (const row of rows()) {
+      expect(row).toHaveTextContent('Could not load');
+      expect(row).not.toHaveTextContent('Loading');
+    }
+    // What the spinner took stays taken, so nothing moves.
+    expect(chip()!.querySelector('.v3-rs-nospin')).not.toBeNull();
+    expect(document.querySelector('.v3-ws-loading .v3-rs-nospin')).not.toBeNull();
+  });
+
+  it('goes back to loading while it retries', async () => {
+    await keep();
+    const copy = (await kept())!;
+    const frame = (retrying: boolean) => shell(<SavedRunsheet copy={copy} entry="link" running failed retrying={retrying} />);
+    const view = await open(frame(false));
+    expect(spinning()).toEqual([]);
+    await view.show(frame(true));
+    expect(chip()!.querySelector('.v3-spin')).not.toBeNull();
+    for (const row of rows()) expect(row).toHaveTextContent('Loading');
+    expect(document.querySelector('.v3-ws-loading .v3-spin')).not.toBeNull();
+  });
+
+  it('says it is offline when Try again cannot go, and returns to the usual line once online', async () => {
+    await failRead();
+    const online = jest.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
+    fireEvent.click(within(floatNote()!).getByRole('button', { name: 'Try again' }));
+    expect(mockRefresh).not.toHaveBeenCalled();
+    for (const note of [floatNote()!, barNote() as HTMLElement]) {
+      expect(note).toHaveAttribute('role', 'status');
+      expect(note).toHaveTextContent('You are offline.');
+      expect(note).not.toHaveTextContent('Could not get the latest.');
+    }
+    online.mockReturnValue(true);
+    act(() => void window.dispatchEvent(new Event('online')));
+    expect(floatNote()).toHaveTextContent('Could not get the latest.');
+    expect(floatNote()).not.toHaveTextContent('offline');
+    fireEvent.click(within(floatNote()!).getByRole('button', { name: 'Try again' }));
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a tab that is not being looked at', () => {
+  const look = (state: 'hidden' | 'visible') => {
+    jest.spyOn(document, 'visibilityState', 'get').mockReturnValue(state);
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+  };
+
+  it.each([
+    ['is hidden', () => look('hidden'), () => look('visible')],
+    ['is left for another page', () => act(() => void window.dispatchEvent(new Event('pagehide'))), () => act(() => void window.dispatchEvent(new Event('pageshow')))],
+  ])('holds no saved copy once it %s, and reads the device again on return', async (_name, away, back) => {
+    await keep();
+    await open(await link());
+    expect(screen.getByText('Doors Open')).toBeInTheDocument();
+    away();
+    // At once: nothing is left on screen for whoever looks at the tab next.
+    expect(screen.queryByText('Doors Open')).not.toBeInTheDocument();
+    back();
+    await settle();
+    expect(screen.getByText('Doors Open')).toBeInTheDocument();
+
+    away();
+    await act(async () => mockStore.clear());
+    back();
+    await settle();
+    expect(screen.queryByText('Doors Open')).not.toBeInTheDocument();
+  });
+});
+
+describe('access that changed since this load began', () => {
+  /** Home, handed a read made under this stamp. */
+  function Read({ stamp }: { stamp: string }) {
+    const { deliver } = useHomeStage();
+    useEffect(() => deliver?.({ day: new Promise(() => undefined), campus: 'MNL', readAt: READ_AT, stamp, own: false }), [deliver, stamp]);
+    return null;
+  }
+
+  it('takes the saved runsheet away too once Home saw it', async () => {
+    await keep();
+    mockPath = '/';
+    const view = await open(
+      shell(
+        <HomeStage>
+          <Read stamp={viewerStamp(RINA_NARROWED)!} />
+        </HomeStage>,
+      ),
+    );
+    mockPath = '/services/2291';
+    // Saved again by another tab under the old access: still not for this load.
+    await act(async () => keep());
+    await view.show(await link());
+    expect(screen.queryByText('Doors Open')).not.toBeInTheDocument();
+    expect(skeleton()).toBeInTheDocument();
+  });
+
+  it('takes it away once another runsheet was read with it', async () => {
+    await keep();
+    const view = await open(await link(await page(planOf({ channelId: 2293 }), RINA_NARROWED), 2293));
+    await act(async () => keep());
+    // Away and back, so the next runsheet's stage is a new one, as between two routes.
+    await view.show(shell(<p>Elsewhere</p>));
+    await view.show(await link());
+    expect(screen.queryByText('Doors Open')).not.toBeInTheDocument();
+    expect(skeleton()).toBeInTheDocument();
   });
 });
 

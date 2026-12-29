@@ -14,6 +14,13 @@ export interface ShellContextValue {
   user: ShellUser;
   /** Who the gate let in on this load, or null while that is not known (and in fixtures). */
   confirmed?: ShellPerson | null;
+  /**
+   * Set once a read of this load was made with other access than the gate confirmed, to the stamp of that
+   * read: what was saved on the device before no longer stands, until the app is loaded again.
+   */
+  revokedBy?: string;
+  /** Takes a read's stamp that is not the confirmed one. */
+  revoke?: (stamp: string | null) => void;
   /** Opens the Account sheet. Focus returns to whatever opened it. */
   openAccount: () => void;
   /** A page that knows better than its path which destination is current (a template). Null clears it. */
@@ -42,13 +49,13 @@ export function useShellDestination(id: DestinationId | undefined): void {
 }
 
 /** Scope the shortcut without changing routes or affecting service access. */
-export function useShellLiveNavScope(path: string, campus: RunsheetCampusCode | null, serviceId?: number, discover?: boolean): void {
+export function useShellLiveNavScope(path: string, campus: RunsheetCampusCode | null, serviceId?: number, discover?: boolean, held?: boolean): void {
   const setScope = useShell()?.setLiveNavScope;
   useEffect(() => {
-    if (!setScope) return;
+    if (!setScope || held) return;
     setScope({ path, campus, serviceId, ...(discover ? { discover: true } : {}) });
     return () => setScope(null);
-  }, [setScope, path, campus, serviceId, discover]);
+  }, [setScope, path, campus, serviceId, discover, held]);
 }
 
 const NO_LIVE: readonly number[] = [];

@@ -24,6 +24,8 @@ import type { AuthUser } from '@/types/AuthUser';
  * gate, Rock's reads and the device store stood in for.
  */
 let mockPath = '/';
+/** The address the server was asked for, as the middleware passes it to the layout. */
+let mockAsked = '/';
 const mockRefresh = jest.fn();
 let mockStore: OfflineStore;
 jest.mock('next/navigation', () => ({
@@ -32,7 +34,7 @@ jest.mock('next/navigation', () => ({
   redirect: jest.fn(),
   unstable_rethrow: jest.fn(),
 }));
-jest.mock('next/headers', () => ({ headers: async () => new Headers(), cookies: async () => ({ get: () => undefined }) }));
+jest.mock('next/headers', () => ({ headers: async () => new Headers({ 'x-runsheet-path': mockAsked }), cookies: async () => ({ get: () => undefined }) }));
 jest.mock('@/v3/offline/store', () => ({
   ...jest.requireActual('@/v3/offline/store'),
   getOfflineStore: async () => mockStore,
@@ -142,6 +144,7 @@ beforeEach(() => {
     doNotFake: ['nextTick', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'queueMicrotask', 'performance', 'requestAnimationFrame', 'cancelAnimationFrame'],
   });
   mockPath = '/';
+  mockAsked = '/';
   mockStore = new OfflineStore(createMemoryArea());
   jest.clearAllMocks();
   window.sessionStorage.clear();
@@ -450,7 +453,9 @@ describe('what Home keeps and renders', () => {
     await show(await page(read.promise, RINA_NARROWED));
     await act(async () => read.resolve(ready('Narrowed')));
     await settle();
-    expect(await kept(RINA)).toMatchObject({ day: ready('Saved') });
+    // Nothing is kept under either access, and what was saved under the old one is deleted, so nothing lists it.
+    expect(await kept(RINA)).toBeNull();
+    expect(await kept(RINA_NARROWED)).toBeNull();
   });
 
   it('adds no read of its own to an open of Home', async () => {
@@ -507,5 +512,20 @@ describe('an account switch in another tab (issue 595)', () => {
     await show(await page(ready('Bea new'), BEA));
     expect(await kept(BEA)).toMatchObject({ day: ready('Bea') });
     expect(await mockStore.currentPersonId()).toBe(BEA.contact!.id);
+  });
+});
+
+describe('the /offline shell the service worker keeps', () => {
+  // Offline, the worker answers "/" with the HTML it fetched for /offline: nobody was asked about this load.
+  it('shows no saved Home when it is opened at "/"', async () => {
+    await keep(RINA, ready('Saved'));
+    const read = jest.spyOn(mockStore, 'readAs');
+    mockAsked = '/offline';
+    const view = await open(<p>Runsheets kept on this device</p>);
+    expect(view.container).not.toHaveTextContent('Saved 5101');
+    expect(screen.getByText('Runsheets kept on this device')).toBeInTheDocument();
+    expect(read).not.toHaveBeenCalled();
+    // What it was cached with stays: nothing was deleted on the strength of an old answer.
+    expect(await kept(RINA)).toMatchObject({ day: ready('Saved') });
   });
 });

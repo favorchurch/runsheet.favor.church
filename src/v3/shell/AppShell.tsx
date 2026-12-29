@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useNavTrail } from './navTrail';
 import { usePathname } from 'next/navigation';
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
-import { useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import { ConnectAi as OwnConnectAi } from '@/connect-ai/own/react';
 import { ConnectAi } from '@/connect-ai/react';
 import { guardRouter } from '@/v3/draft/leave/guardRouter';
@@ -205,6 +205,9 @@ export function AppShell({ user, confirmed = null, children, path, rosterCount =
   const railActive = current === undefined && override === null && !runsheet && isRunsheetTab(pathname) ? 'runsheet' : active;
   const [collapsed, setCollapsed] = useState(initialCollapsed);
   const [accountOpen, setAccountOpen] = useState(false);
+  // Held here, above every page, so what one of them learns takes the saved copies away from all.
+  const [revokedBy, setRevokedBy] = useState<string>();
+  const revoke = useCallback((stamp: string | null) => setRevokedBy(stamp ?? ''), []);
 
   const toggleRail = () => {
     const next = !collapsed;
@@ -212,7 +215,7 @@ export function AppShell({ user, confirmed = null, children, path, rosterCount =
     setCollapsed(next);
   };
 
-  const shell = useMemo<ShellContextValue>(() => ({ user, confirmed, openAccount: () => setAccountOpen(true), setDestination: setOverride, setLiveNavScope }), [user, confirmed]);
+  const shell = useMemo<ShellContextValue>(() => ({ user, confirmed, revokedBy, revoke, openAccount: () => setAccountOpen(true), setDestination: setOverride, setLiveNavScope }), [user, confirmed, revokedBy, revoke]);
   const railLabel = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
 
   return (

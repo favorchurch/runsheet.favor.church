@@ -21,6 +21,8 @@ export interface SavedRunsheetProps {
   /** The fresh read did not answer with the runsheet. */
   failed?: boolean;
   retrying?: boolean;
+  /** Try again was pressed with no connection. */
+  offline?: boolean;
   onRetry?: () => void;
 }
 
@@ -29,7 +31,7 @@ export interface SavedRunsheetProps {
  * 624). It is read-only at the source: the plan says it cannot be edited and no save, edit, live,
  * roster, delete, apply or start action is given, so no control has one to send.
  */
-export function SavedRunsheet({ copy, entry, running = false, failed = false, retrying = false, onRetry }: SavedRunsheetProps) {
+export function SavedRunsheet({ copy, entry, running = false, failed = false, retrying = false, offline = false, onRetry }: SavedRunsheetProps) {
   const { plan, globalTime } = copy;
   const readOnly = useMemo(() => ({ ...plan, canEdit: false }), [plan]);
   const schedule = serviceSchedule(plan.name);
@@ -41,7 +43,7 @@ export function SavedRunsheet({ copy, entry, running = false, failed = false, re
   const marks: SavedCopyMarks = {
     chip: (
       <span className="v3-sync v3-rs-chip" role="status">
-        <Spinner />
+        {couldNot ? <span className="v3-ic-s v3-rs-nospin" aria-hidden="true" /> : <Spinner />}
         <span className="v3-rs-chip-t">From {time}</span>
       </span>
     ),
@@ -54,7 +56,7 @@ export function SavedRunsheet({ copy, entry, running = false, failed = false, re
           {running ? <SignalIcon aria-hidden="true" className="v3-ic" /> : <Spinner />}
           <span>
             {running
-              ? `Service is running. This copy is from ${time}. ${couldNot ? 'Could not get the latest.' : 'Getting the latest.'}`
+              ? `Service is running. This copy is from ${time}. ${!couldNot ? 'Getting the latest.' : offline ? 'You are offline.' : 'Could not get the latest.'}`
               : `${place === 'float' ? `From ${time}. ` : ''}Getting the latest.${editing}`}
           </span>
           {running && failed ? (
@@ -66,6 +68,7 @@ export function SavedRunsheet({ copy, entry, running = false, failed = false, re
       );
     },
     notesSectionShown: Boolean(plan.notesSectionShown),
+    notesFailed: couldNot,
     global: Boolean(schedule.global),
   };
 

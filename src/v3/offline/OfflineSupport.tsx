@@ -1,6 +1,8 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, type MouseEvent } from 'react';
+import { useShell } from '@/v3/shell/ShellContext';
+import { dropOtherAccess } from './savedCopies';
 import { getOfflineStore } from './store';
 
 export const SERVICE_WORKER_URL = '/v3-sw.js';
@@ -24,6 +26,21 @@ export async function clearOfflineData(): Promise<void> {
     .then((store) => store.clear())
     .catch(() => undefined);
   navigator.serviceWorker?.controller?.postMessage({ type: 'clear' });
+}
+
+/** A stuck device store must never stop anyone signing out. */
+const SIGN_OUT_WAIT_MS = 1_500;
+
+/**
+ * For a Sign out link: empties the device, then leaves. A service worker clears it too, but none may control
+ * the page. The link stays a link, so it signs out without JavaScript and in a new tab.
+ */
+export function clearThenSignOut(event: MouseEvent<HTMLAnchorElement>): void {
+  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  const href = event.currentTarget.getAttribute('href')!;
+  const waited = new Promise((resolve) => setTimeout(resolve, SIGN_OUT_WAIT_MS));
+  void Promise.race([clearOfflineData(), waited]).then(() => window.location.assign(href));
 }
 
 const claims = new Map<number, { done: Promise<void>; settle: () => void }>();
@@ -52,8 +69,19 @@ export function whenDeviceClaimed(personId: number): Promise<void> {
  * Mount once inside the signed-in shell. Makes the device copy belong to this person (a different
  * person's cached plans and offline changes are deleted first) and registers the service worker,
  * refreshing the cached shell when the person changed. `personId` null means nobody is signed in.
+ * Once the device is theirs, copies saved under other access than this load's are deleted, so that the
+ * offline page cannot list them either.
  */
 export function OfflineSupport({ personId }: { personId: number | null }) {
+  const shell = useShell();
+  const confirmed = shell?.confirmed;
+  // A later read made with other access knows better than the load's answer.
+  const access = confirmed && confirmed.personId === personId ? (shell.revokedBy ?? confirmed.accessStamp) : null;
+  useEffect(() => {
+    if (personId === null || access === null || access === undefined) return;
+    void whenDeviceClaimed(personId).then(() => dropOtherAccess({ personId, accessStamp: access }));
+  }, [personId, access]);
+
   useEffect(() => {
     if (personId === null) {
       void clearOfflineData();

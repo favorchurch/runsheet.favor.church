@@ -48,6 +48,7 @@ export default async function SignInPage({ searchParams }: SignInPageProps) {
         returnTo={target}
         autoStart={autoStart}
         problem={signInProblem(arrival)}
+        signedOut={gate.state === 'signedOut' && arrival.signedOut}
         railCollapsed={autoStart && isRailCollapsed(jar.get(RAIL_COOKIE)?.value)}
       />
     </V3Root>

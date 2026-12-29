@@ -214,6 +214,15 @@ export class OfflineStore {
     await Promise.all(keys.map((key) => this.area.delete('plans', key)));
   }
 
+  /** Removes this person's copies that `stale` picks. Drafts are not copies and stay. */
+  async deleteCopies(personId: number, stale: (copy: { stamp?: unknown }) => boolean): Promise<void> {
+    if ((await this.currentPersonId()) !== personId) return;
+    for (const key of await this.area.keys('plans')) {
+      const copy = await this.area.get<{ stamp?: unknown }>('plans', key);
+      if (copy && stale(copy)) await this.area.delete('plans', key);
+    }
+  }
+
   async loadPlan(identity: OfflineIdentity, channelId: number): Promise<CachedPlan | null> {
     if ((await this.currentPersonId()) !== identity.personId) return null;
     return (await this.area.get<CachedPlan>('plans', offlineKey(identity, channelId))) ?? null;

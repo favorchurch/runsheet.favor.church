@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import type { ConfirmedPerson } from '@/v3/offline/types';
 import { useShell } from '@/v3/shell/ShellContext';
 
@@ -13,9 +13,24 @@ export function useConfirmedViewer(): ConfirmedPerson | null {
 }
 
 /**
+ * Takes a read's stamp: true when it is not the one this load confirmed, which takes every saved copy
+ * away until the app is loaded again. `stamp` undefined says no read was made.
+ */
+export function useAccessCheck(stamp: string | null | undefined): boolean {
+  const viewer = useConfirmedViewer();
+  const revoke = useShell()?.revoke;
+  const changed = Boolean(viewer) && stamp !== undefined && stamp !== viewer!.accessStamp;
+  useLayoutEffect(() => {
+    if (changed) revoke?.(stamp!);
+  }, [changed, stamp, revoke]);
+  return changed;
+}
+
+/**
  * The copy kept on this device for the person the shell confirmed, or null. Nothing is read before
  * that, nothing is carried from one mount to the next, and it is read again when `revision` changes
- * or the tab is looked at again, so a sign-in as someone else in another tab takes it away.
+ * or the tab is looked at again, so a sign-in as someone else in another tab takes it away. A tab that
+ * is hidden or left holds no copy, so none is on screen when it comes back.
  * `load` must keep its identity between renders.
  */
 export function useSavedCopy<T>(
@@ -23,18 +38,27 @@ export function useSavedCopy<T>(
   { enabled = true, revision }: { enabled?: boolean; revision?: unknown } = {},
 ): T | null {
   const viewer = useConfirmedViewer();
-  const person = enabled ? viewer : null;
+  const revoked = useShell()?.revokedBy !== undefined;
+  const [away, setAway] = useState(false);
+  const person = enabled && !away && !revoked ? viewer : null;
   const [read, setRead] = useState<{ person: ConfirmedPerson; load: typeof load; copy: T | null } | null>(null);
   const [looks, setLooks] = useState(0);
 
   useEffect(() => {
+    const leave = () => setAway(true);
     const look = () => {
-      if (document.visibilityState !== 'hidden') setLooks((n) => n + 1);
+      if (document.visibilityState === 'hidden') return leave();
+      setAway(false);
+      setLooks((n) => n + 1);
     };
     window.addEventListener('focus', look);
+    window.addEventListener('pageshow', look);
+    window.addEventListener('pagehide', leave);
     document.addEventListener('visibilitychange', look);
     return () => {
       window.removeEventListener('focus', look);
+      window.removeEventListener('pageshow', look);
+      window.removeEventListener('pagehide', leave);
       document.removeEventListener('visibilitychange', look);
     };
   }, []);

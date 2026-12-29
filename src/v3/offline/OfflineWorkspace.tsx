@@ -18,6 +18,7 @@ import { ServiceWorkspace, type ServiceWorkspaceProps, type WorkspaceLayout } fr
 import type { WorkspaceActions, WorkspaceSong } from '@/v3/workspace/types';
 import { useOnline } from '@/v3/workspace/useOnline';
 import { CopyStampContext } from './copyStamp';
+import { whenDeviceClaimed } from './OfflineSupport';
 import type { OfflineTransport, PrepareValue } from './reconcile';
 import { getOfflineStore, toCachedServicePlan, type OfflineStore } from './store';
 import { OfflineStrip } from './Strips';
@@ -162,14 +163,7 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
   // ---- device store -------------------------------------------------------------------------
   const storeSource = props.store;
   const personId = identity.personId;
-  const storePromise = useMemo(
-    () =>
-      Promise.resolve(storeSource ?? getOfflineStore()).then(async (store) => {
-        await store.ensureIdentity(personId);
-        return store;
-      }),
-    [storeSource, personId],
-  );
+  const storePromise = useMemo(() => Promise.resolve(storeSource ?? getOfflineStore()), [storeSource]);
 
   const identityRef = useRef(identity);
   identityRef.current = identity;
@@ -202,8 +196,11 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
       () => {
         cachedOnce.current = true;
         void storePromise
-          .then((store) =>
-            store.savePlan(identityRef.current, {
+          .then(async (store) => {
+            // It never claims the device (OfflineSupport does), so a tab left open cannot take it back after a
+            // sign-out, or from the next person. A first save waits for this load's claim.
+            if ((await store.currentPersonId()) !== personId) await whenDeviceClaimed(personId);
+            await store.savePlan(identityRef.current, {
               channelId,
               plan: basePlan,
               title,
@@ -213,14 +210,14 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
               confirmedAt,
               stamp,
               globalTime,
-            }),
-          )
+            });
+          })
           .catch(() => undefined);
       },
       cachedOnce.current ? CACHE_PAUSE_MS : 0,
     );
     return () => window.clearTimeout(timer);
-  }, [cachePlan, online, storePromise, channelId, basePlan, title, time, sub, baseSongs, confirmedAt, stamp, globalTime]);
+  }, [cachePlan, online, storePromise, personId, channelId, basePlan, title, time, sub, baseSongs, confirmedAt, stamp, globalTime]);
 
   // ---- workspace props -------------------------------------------------------------------------
   const rowsRef = useRef<readonly PlanActivity[]>(plan.activities);

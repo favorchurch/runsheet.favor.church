@@ -29,40 +29,40 @@ export function HomeSkeleton() {
         </span>
         <div aria-hidden="true" className="v3-ar-home">
           <p className="v3-hd-eyebrow">
-            <Bar width="8rem" />
+            <Bar width="calc(var(--s6) * 4)" />
           </p>
           <p className="v3-page-title v3-hd-date">
-            <Bar width="min(16rem, 70%)" />
+            <Bar width="min(calc(var(--s6) * 8), 70%)" />
           </p>
           <p className="v3-hd-daymeta">
-            <Bar width="11rem" />
+            <Bar width="calc(var(--s2) * 22)" />
           </p>
           <div className="v3-hd-grid">
             {CARDS.map((card) => (
               <div className="v3-hd-card" key={card}>
                 <div className="v3-hd-top">
                   <p className="v3-hd-when v3-date-num">
-                    <Bar width="5.25rem" />
+                    <Bar width="calc(var(--s3) * 7)" />
                   </p>
                   <p className="v3-hd-meta">
-                    <Bar width="9.5rem" />
+                    <Bar width="calc(var(--s2) * 19)" />
                   </p>
                 </div>
                 <div className="v3-hd-sec">
                   <p className="v3-hd-sub">
-                    <Bar width="4.5rem" />
+                    <Bar width="calc(var(--s5) * 3)" />
                   </p>
                   <ul className="v3-hd-cues">
                     {CUES.map((width) => (
                       <li className="v3-hd-cue" key={width}>
-                        <Bar width="2.25rem" />
+                        <Bar width="calc(var(--s3) * 3)" />
                         <Bar width={`${width}%`} />
                       </li>
                     ))}
                   </ul>
                 </div>
                 <div className="v3-hd-go">
-                  <Bar width="8rem" />
+                  <Bar width="calc(var(--s6) * 4)" />
                 </div>
               </div>
             ))}

@@ -218,18 +218,20 @@ function NotesBody({ channelId, notes, onNotesChange, canEdit = false, offline =
 }
 
 /**
- * Issue 624: the section of a saved copy. The notes are never kept on the device, so it only says they are on their way:
- * in the context column, or as its row under 1180 when `open` and `onToggle` are given.
+ * Issue 624: the section of a saved copy. The notes are never kept on the device, so it only says they are on their way,
+ * or that they could not load: in the context column, or as its row under 1180 when `open` and `onToggle` are given.
  */
-export function PreacherNotesLoading(row: { open?: boolean; onToggle?: () => void }) {
+export function PreacherNotesLoading(row: { failed?: boolean; open?: boolean; onToggle?: () => void }) {
+  const words = row.failed ? 'Could not load' : 'Loading';
   const loading = (
     <p className="v3-small v3-muted v3-ws-loading">
-      <Spinner /> Loading
+      {/* The spinner's place stays when it goes, so nothing moves. */}
+      {row.failed ? <span className="v3-ic-s v3-rs-nospin" aria-hidden="true" /> : <Spinner />} {words}
     </p>
   );
   if (row.onToggle) {
     return (
-      <Disclosure icon={<LockClosedIcon aria-hidden="true" className="v3-ic" />} title="Preacher notes" summary="Loading" open={Boolean(row.open)} onToggle={row.onToggle}>
+      <Disclosure icon={<LockClosedIcon aria-hidden="true" className="v3-ic" />} title="Preacher notes" summary={words} open={Boolean(row.open)} onToggle={row.onToggle}>
         {loading}
       </Disclosure>
     );

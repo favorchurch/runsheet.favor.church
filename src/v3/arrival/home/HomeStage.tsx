@@ -10,7 +10,8 @@ import { whenDeviceClaimed } from '@/v3/offline/OfflineSupport';
 import { loadHome, saveHome } from '@/v3/offline/savedCopies';
 import { formatConfirmed } from '@/v3/offline/time';
 import type { ConfirmedPerson, SavedHome } from '@/v3/offline/types';
-import { useConfirmedViewer, useSavedCopy } from './useSavedCopy';
+import { useShell } from '@/v3/shell/ShellContext';
+import { useAccessCheck, useConfirmedViewer, useSavedCopy } from './useSavedCopy';
 
 /** One read of Home, as the page hands it over: already answered, or still on its way. */
 export interface HomeRead {
@@ -127,17 +128,16 @@ export function HomeStage({ children }: { children: ReactNode }) {
   const fresh = onHome ? (arrived ?? (last?.day.state === 'error' ? null : last)) : null;
 
   const saved = useSavedCopy(loadUsableHome, { enabled: onHome, revision: delivery });
-  // A read made with other access than this load confirmed takes the copy away until the app is loaded
-  // again: it was saved under access that no longer stands.
-  const [revoked, setRevoked] = useState(false);
-  if (!revoked && delivery && viewer && delivery.stamp !== viewer.accessStamp) setRevoked(true);
-  const copy = revoked ? null : saved;
+  // A copy saved under access that no longer stands goes at once, and the shell keeps every copy away after.
+  const changed = useAccessCheck(delivery?.stamp);
+  const revoked = useShell()?.revokedBy !== undefined;
+  const copy = changed ? null : saved;
 
   useEffect(() => {
-    if (!viewer || !delivery || !answer || answer.state === 'error' || delivery.stamp !== viewer.accessStamp) return;
+    if (revoked || !viewer || !delivery || !answer || answer.state === 'error' || delivery.stamp !== viewer.accessStamp) return;
     const home = { day: answer, campus: delivery.campus, readAt: delivery.readAt };
     void whenDeviceClaimed(viewer.personId).then(() => saveHome(viewer, home));
-  }, [viewer, delivery, answer]);
+  }, [viewer, delivery, answer, revoked]);
 
   let view: View | null = null;
   if (onHome && !delivery?.own) {

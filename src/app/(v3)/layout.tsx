@@ -10,6 +10,7 @@ import { appMcpOpen, mcpEnabled } from '@/mcp/enabled';
 import { ownButtonOpen } from '@/mcp/ownButton';
 import { HomeStage } from '@/v3/arrival/home/HomeStage';
 import { ArrivalShell } from '@/v3/arrival/skeleton/ArrivalShell';
+import { arrivalPage } from '@/v3/arrival/skeleton/page';
 import { RsvpLinkProvider } from '@/v3/bridge/RsvpLinkContext';
 import { OfflineSupport } from '@/v3/offline/OfflineSupport';
 import { UpdatePrompt } from '@/v3/recovery/UpdatePrompt';
@@ -40,7 +41,9 @@ async function Admitted({ gate: answer, requestPath, collapsed, children }: Admi
 
   const ownButton = await ownButtonOpen();
   const assistants = appMcpOpen() ? { read: readConnectedAssistants, end: endConnectedAssistant } : undefined;
-  const person = toConfirmedPerson(gate.user);
+  // The service worker keeps /offline and shows it later for any address, "/" too: that HTML confirms nobody,
+  // so nothing saved on the device is shown or deleted on the strength of it.
+  const person = arrivalPage(requestPath) === '/offline' ? null : toConfirmedPerson(gate.user);
   return (
     <AppShell
       user={toShellUser(gate.user)}

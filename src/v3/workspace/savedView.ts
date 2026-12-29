@@ -13,6 +13,8 @@ export interface SavedCopyMarks {
   note: (place: 'bar' | 'float') => ReactNode;
   /** A preacher notes section was shown when the copy was made. The notes are not in it. */
   notesSectionShown: boolean;
+  /** The fresh read did not answer and is not being tried: the notes are not on their way. */
+  notesFailed: boolean;
   /** A Global runsheet, which the header marks even when no viewer clock comes with the copy. */
   global: boolean;
 }
@@ -37,3 +39,9 @@ export interface Carry {
 }
 
 export const CarryContext = createContext<Carry | null>(null);
+
+/**
+ * True while a workspace is mounted out of sight behind the saved copy, to be started again once the copy
+ * goes: it asks the server for nothing in the background (no presence, no service list, no live scope).
+ */
+export const HeldContext = createContext(false);

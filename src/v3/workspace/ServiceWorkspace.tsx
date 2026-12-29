@@ -2122,7 +2122,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
             {entitledNotes ? (
               <PreacherNotesDisclosure {...noteProps} notes={entitledNotes} open={disclosures.has('notes')} onToggle={() => toggleDisclosure('notes')} />
             ) : null}
-            {props.saved?.notesSectionShown ? <PreacherNotesLoading open={disclosures.has('notes')} onToggle={() => toggleDisclosure('notes')} /> : null}
+            {props.saved?.notesSectionShown ? <PreacherNotesLoading failed={props.saved.notesFailed} open={disclosures.has('notes')} onToggle={() => toggleDisclosure('notes')} /> : null}
           </div>
           {prep.line()}
           <div className="v3-ws-empty">
@@ -2140,7 +2140,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
           <aside className="v3-svc-side v3-ws-side" aria-label="Service context">
             <KeyRolesSection {...roleProps} />
             {entitledNotes ? <PreacherNotesSection {...noteProps} notes={entitledNotes} /> : null}
-            {props.saved?.notesSectionShown ? <PreacherNotesLoading /> : null}
+            {props.saved?.notesSectionShown ? <PreacherNotesLoading failed={props.saved.notesFailed} /> : null}
           </aside>
         </div>
         {props.saved?.note('float')}
@@ -2400,7 +2400,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
                 onToggle={() => toggleDisclosure('notes')}
               />
             ) : null}
-            {props.saved?.notesSectionShown ? <PreacherNotesLoading open={disclosures.has('notes')} onToggle={() => toggleDisclosure('notes')} /> : null}
+            {props.saved?.notesSectionShown ? <PreacherNotesLoading failed={props.saved.notesFailed} open={disclosures.has('notes')} onToggle={() => toggleDisclosure('notes')} /> : null}
           </div>
           {changes ? <ChangeBar changes={changes} /> : null}
           {showTip ? (
@@ -2458,7 +2458,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
           <aside className="v3-svc-side v3-ws-side" aria-label="Service context">
             <KeyRolesSection {...roleProps} />
             {entitledNotes ? <PreacherNotesSection {...noteProps} notes={entitledNotes} /> : null}
-            {props.saved?.notesSectionShown ? <PreacherNotesLoading /> : null}
+            {props.saved?.notesSectionShown ? <PreacherNotesLoading failed={props.saved.notesFailed} /> : null}
             {changes ? <RecentChangesSection changes={changes} /> : null}
           </aside>
         )}

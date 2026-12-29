@@ -21,6 +21,11 @@
 .v3 .v3-rs-note > .v3-btn {
   flex: none;
 }
+/* Where a spinner was: the same room, with nothing turning in it. */
+.v3 .v3-rs-nospin {
+  display: inline-block;
+  flex: none;
+}
 .v3 .v3-rs-note[data-running] {
   border: 1px solid var(--accent-text);
   border-radius: var(--r1);
@@ -44,7 +49,7 @@
     right: var(--s4);
     bottom: calc(var(--tab-h) + env(safe-area-inset-bottom) + var(--touch) + var(--s5));
     width: fit-content;
-    max-width: 560px;
+    max-width: calc(12 * var(--s7));
     margin: 0 auto;
     padding: var(--s2) var(--s4);
     border: 1px solid var(--rule);

@@ -16,7 +16,7 @@
   position: absolute;
   inset: 0;
   margin: auto 0;
-  height: 0.85em;
+  height: 60%;
   border-radius: var(--s1);
   background: var(--sunk);
 }
