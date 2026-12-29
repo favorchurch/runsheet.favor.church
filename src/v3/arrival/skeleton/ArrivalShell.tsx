@@ -2,9 +2,11 @@
 
 import { usePathname } from 'next/navigation';
 import type { MouseEvent } from 'react';
+import { openedFromHome } from '@/v3/home/homeReturn';
 import { AppShell } from '@/v3/shell/AppShell';
 import type { ShellUser } from '@/v3/shell/shellUser';
 import { ArrivalSkeleton } from './ArrivalSkeleton';
+import { arrivalPage } from './page';
 
 /** The shell's person while the sign-in or the access check runs. */
 const NOBODY_YET: ShellUser = { name: '', initials: '', campus: '', pending: true };
@@ -21,7 +23,9 @@ function pressedPath(event: MouseEvent): string | null {
 export interface ArrivalShellProps {
   /** Collapsed rail state read from the cookie on the server. */
   initialCollapsed?: boolean;
-  /** The page that was asked for, when it is not the browser's address (/signin). */
+  /** The address asked for, with its query: a service opened from Home goes Back to Home. */
+  asked?: string;
+  /** The page to show, when it is not the browser's address (/signin). */
   path?: string;
   /** Takes a pressed tab instead of opening it: during the automatic sign-in, leaving would cut that off. */
   onPress?: (path: string) => void;
@@ -31,13 +35,13 @@ export interface ArrivalShellProps {
  * The app before anybody is confirmed (issue 624): the real shell with working tabs, the asked page as grey
  * shapes, and "Signing in" where the person goes. It is given no person, no counts and no server action.
  */
-export function ArrivalShell({ initialCollapsed, path, onPress }: ArrivalShellProps) {
+export function ArrivalShell({ initialCollapsed, asked, path, onPress }: ArrivalShellProps) {
   const address = usePathname();
-  // Without the query, as usePathname gives it. A legacy link /123 opens the service.
-  const shown = (path ?? address ?? '/').split(/[?#]/)[0].replace(/(.)\/+$/, '$1').replace(/^\/(?=\d+$)/, '/services/');
+  const shown = arrivalPage(path ?? address ?? '/');
+  const fromHome = openedFromHome(new URLSearchParams((path ?? asked ?? '').split('?')[1]).get('from'));
   const shell = (
     <AppShell user={NOBODY_YET} initialCollapsed={initialCollapsed} path={shown}>
-      <ArrivalSkeleton path={shown} />
+      <ArrivalSkeleton path={shown} backHref={fromHome ? '/' : undefined} />
     </AppShell>
   );
   if (!onPress) return shell;

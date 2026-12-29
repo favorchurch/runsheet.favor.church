@@ -11,6 +11,7 @@ import {
 import Image from 'next/image';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ArrivalShell } from '@/v3/arrival/skeleton/ArrivalShell';
+import { isV3Page } from '@/v3/arrival/skeleton/page';
 import { Button, LiveRegion, Note, PageTitle, RunsheetIcon, RunsheetLockup, SkipLink } from '@/v3/ui';
 import { dropKeptTab, keepTab } from './keptTab';
 import { loginHref, safeReturnTo } from './returnTo';
@@ -79,7 +80,8 @@ function SignedInAs({ email }: { email?: string }) {
  *
  * Issue 624: an automatic start shows the asked page's skeleton instead of the card. The card comes back when
  * the start is offline, takes too long, or is returned to with Back. A tab pressed meanwhile is kept: it opens
- * when that sign-in comes back, or is where the card's own button goes.
+ * when that sign-in comes back, or is where the card's own button goes. A page outside V3 (the classic editor)
+ * has no skeleton and keeps the card, busy.
  */
 export function SignInScreen({
   state,
@@ -93,9 +95,10 @@ export function SignInScreen({
   forceOffline = false,
 }: SignInScreenProps) {
   const online = useOnline() && !forceOffline;
-  const [starting, setStarting] = useState(autoStart && state === 'signedOut');
+  const early = autoStart && state === 'signedOut';
+  const [starting, setStarting] = useState(early && isV3Page(safeReturnTo(returnTo)));
   const [pressed, setPressed] = useState<string | null>(null);
-  const [opening, setOpening] = useState(initialOpening);
+  const [opening, setOpening] = useState(initialOpening || (early && !starting));
   const [checking, setChecking] = useState(initialChecking);
   const cardRef = useRef<HTMLDivElement>(null);
   const view = starting ? 'starting' : state;
@@ -114,11 +117,15 @@ export function SignInScreen({
       autoStarted.current = true;
       if (!navigator.onLine) {
         setStarting(false);
+        setOpening(false);
         return;
       }
       window.location.replace(loginHref(returnTo));
     }
-    const timer = window.setTimeout(() => setStarting(false), AUTO_START_WAIT_MS);
+    const timer = window.setTimeout(() => {
+      setStarting(false);
+      setOpening(false);
+    }, AUTO_START_WAIT_MS);
     return () => window.clearTimeout(timer);
   }, [autoStart, returnTo]);
 

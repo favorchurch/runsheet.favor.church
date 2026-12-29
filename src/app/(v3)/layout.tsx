@@ -83,7 +83,7 @@ export default async function V3Layout({ children }: { children: ReactNode }) {
   if (answer) return <V3Root>{await Admitted({ gate: answer, requestPath, collapsed, children })}</V3Root>;
   return (
     <V3Root>
-      <Suspense fallback={<ArrivalShell initialCollapsed={collapsed} />}>
+      <Suspense fallback={<ArrivalShell initialCollapsed={collapsed} asked={requestPath} />}>
         <Admitted gate={gate} requestPath={requestPath} collapsed={collapsed}>
           {children}
         </Admitted>

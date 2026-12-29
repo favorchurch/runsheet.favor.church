@@ -59,6 +59,14 @@ describe('a tab kept while signing in', () => {
     expect(open('/services/248?view=Band')).toBe(`${ORIGIN}/roster`);
   });
 
+  it.each([
+    ['/248?view=Morning%20Set', '/services/248?view=Morning+Set'],
+    ['/248?x', '/services/248?x='],
+  ])('knows the page when its query was written anew: %s', (asked, landed) => {
+    keepTab(asked, '/roster');
+    expect(open(landed)).toBe(`${ORIGIN}/roster`);
+  });
+
   it('is dropped after its time', () => {
     keepTab('/', '/roster');
     const now = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + KEPT_TAB_MS);

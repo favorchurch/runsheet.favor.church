@@ -5,10 +5,18 @@ import '@testing-library/jest-dom';
 import { render, screen } from '@testing-library/react';
 import fs from 'fs';
 import path from 'path';
+import { AppShell } from '@/v3/shell/AppShell';
 import { ArrivalShell } from '../ArrivalShell';
 
 const mockPathname = jest.fn(() => '/');
 jest.mock('next/navigation', () => ({ usePathname: () => mockPathname() }));
+
+// Marks what the shell mounts: a closed account sheet draws nothing, and a link's prefetch is not in the HTML.
+jest.mock('@/v3/shell/AccountDialog', () => ({ AccountDialog: () => <i data-testid="account" /> }));
+jest.mock('next/link', () => ({
+  __esModule: true,
+  default: ({ prefetch, children, ...rest }: { prefetch?: boolean; children: React.ReactNode }) => <a data-prefetch={String(prefetch)} {...rest}>{children}</a>,
+}));
 
 const PAGES = ['/', '/services', '/roster', '/runsheet', '/services/42'];
 /** Every word the page part may hold: the app's own titles and states. Nothing from a person or a service. */
@@ -44,6 +52,17 @@ describe('the shell before anybody is confirmed', () => {
     expect(container.querySelector('.v3-rail [role="status"] .v3-lbl')).toHaveTextContent('Signing in');
   });
 
+  it('mounts no account sheet and loads no tab ahead, unlike for a signed-in person', () => {
+    const tabs = () => screen.getAllByRole('link', { name: /^(Home|Roster|Services)$/ }).map((link) => link.getAttribute('data-prefetch'));
+    const { unmount } = render(<ArrivalShell path="/" />);
+    expect(screen.queryByTestId('account')).toBeNull();
+    expect(new Set(tabs())).toEqual(new Set(['false']));
+    unmount();
+    render(<AppShell user={{ name: 'Mara Santos', initials: 'MS', campus: '' }}>page</AppShell>);
+    expect(screen.getByTestId('account')).toBeInTheDocument();
+    expect(new Set(tabs())).toEqual(new Set(['undefined']));
+  });
+
   it('has working tabs, with the asked page current', () => {
     render(<ArrivalShell path="/services/42" />);
     expect(screen.getAllByRole('link', { name: 'Home' }).map((link) => link.getAttribute('href'))).toEqual(['/', '/']);
@@ -51,16 +70,17 @@ describe('the shell before anybody is confirmed', () => {
   });
 
   it.each([
-    ['/', '.v3-hd-grid'],
-    ['/services', '.v3-pg-sk'],
-    ['/roster/', '.v3-pg-sk'],
-    ['/runsheet', '.v3-ws-tab'],
-    ['/services/42?view=Band', '.v3-ws-sk-list'],
-    ['/42', '.v3-ws-sk-list'],
-    ['/create', '.v3-pg-sk'],
-  ])('shows the skeleton of %s', (page, shape) => {
+    ['/', '.v3-hd-grid', 'Home'],
+    ['/services', '.v3-pg-sk', 'Services'],
+    ['/roster/', '.v3-pg-sk', 'Roster'],
+    ['/runsheet', '.v3-ws-tab', 'Loading the runsheet'],
+    ['/services/42?view=Band', '.v3-ws-sk-list', 'Loading the runsheet'],
+    ['/42', '.v3-ws-sk-list', 'Loading the runsheet'],
+    ['/create', '.v3-pg-sk', 'Runsheet Studio'],
+  ])('shows the skeleton of %s', (page, shape, title) => {
     const { container } = render(<ArrivalShell path={page} />);
     expect(container.querySelector(shape)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: title })).toBeInTheDocument();
   });
 
   it("follows the browser's address when it is not told a page", () => {

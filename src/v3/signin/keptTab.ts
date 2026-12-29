@@ -29,6 +29,6 @@ export function dropKeptTab(): void {
 /**
  * Runs inline in the V3 root, before the page paints. The first V3 page after /signin takes the choice off the
  * device, whatever it does with it, and goes there only when it is the page the sign-in was to return to (a
- * legacy link /123 has become /services/123 by then). The full address is opened, so it stays on this site.
+ * legacy link /123 has become /services/123 by then, with its query written anew). The full address is opened, so it stays on this site.
  */
-export const KEPT_TAB_BOOT = `(function(){try{var l=location;if(l.pathname==='/signin')return;var s=sessionStorage.getItem('${KEPT_TAB_KEY}');if(!s)return;sessionStorage.removeItem('${KEPT_TAB_KEY}');var v=JSON.parse(s),age=Date.now()-v.at,from=new URL(v.from,l.origin),to=new URL(v.to,l.origin);var asked=from.pathname.replace(/^\\/([0-9]+)$/,'/services/$1')+from.search;if(age>=0&&age<${KEPT_TAB_MS}&&to.origin===l.origin&&asked===l.pathname+l.search&&to.href!==l.origin+asked)l.replace(to.href);}catch(e){}})();`;
+export const KEPT_TAB_BOOT = `(function(){try{var l=location;if(l.pathname==='/signin')return;var s=sessionStorage.getItem('${KEPT_TAB_KEY}');if(!s)return;sessionStorage.removeItem('${KEPT_TAB_KEY}');var v=JSON.parse(s),age=Date.now()-v.at,from=new URL(v.from,l.origin),to=new URL(v.to,l.origin);var at=function(u){return u.pathname.replace(/^\\/([0-9]+)$/,'/services/$1')+'?'+new URLSearchParams(u.search)};if(age>=0&&age<${KEPT_TAB_MS}&&to.origin===l.origin&&at(from)===at(l)&&at(to)!==at(l))l.replace(to.href);}catch(e){}})();`;

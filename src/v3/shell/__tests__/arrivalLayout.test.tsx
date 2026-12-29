@@ -27,9 +27,10 @@ jest.mock('react', () => ({
 }));
 let mockOpens = 0;
 let mockPath = '/';
+let mockRail = '';
 jest.mock('next/headers', () => ({
   headers: async () => new Headers({ 'x-runsheet-path': mockPath }),
-  cookies: async () => ({ get: () => undefined }),
+  cookies: async () => ({ get: (name: string) => (name === 'runsheet-v3-rail' && mockRail ? { value: mockRail } : undefined) }),
 }));
 jest.mock('next/navigation', () => ({
   usePathname: () => mockPath.split('?')[0],
@@ -97,6 +98,7 @@ async function open(path: string, page: ReactNode) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockRail = '';
   mockSession.mockResolvedValue(SESSION as never);
   jest.spyOn(console, 'warn').mockImplementation(() => undefined);
 });
@@ -113,6 +115,15 @@ describe('opening a V3 page', () => {
     const rest = (await all).slice(first.length);
     expect(rest).toContain('the real page');
     expect(rest).toContain('Account: Mara Santos');
+  });
+
+  it('keeps the saved rail width in the skeleton and after the answer', async () => {
+    mockRail = 'collapsed';
+    const rock = holdRock();
+    const { first, all } = await open('/', <HomePage />);
+    expect(first).toContain('v3-shell v3-rail-min');
+    rock.answer(ALLOWED);
+    expect((await all).slice(first.length)).toContain('v3-shell v3-rail-min');
   });
 
   it.each([
@@ -139,6 +150,14 @@ describe('opening a V3 page', () => {
     expect(rest).toContain(heading);
     expect(rest).not.toContain('the real page');
     expect(rest).not.toMatch(/class="v3-(shell|rail|tabbar)/);
+  });
+
+  it('gives a service opened from Home its Back to Home before Rock answers', async () => {
+    const rock = holdRock();
+    const { first, all } = await open('/services/42?from=home', <p>the real page</p>);
+    expect(first).toMatch(/aria-label="Back to Home"/);
+    rock.answer(ALLOWED);
+    await all;
   });
 
   it('answers signed out with a redirect before anything is sent, without asking Rock', async () => {

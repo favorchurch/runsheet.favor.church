@@ -177,6 +177,23 @@ describe('SignInScreen automatic start', () => {
     expect(skeleton()).toBeNull();
   });
 
+  it('keeps the busy card for a page outside V3, which has no shell to show and would not open a kept tab', () => {
+    jest.useFakeTimers();
+    render(<SignInScreen state="signedOut" returnTo="/create" autoStart />);
+    expect(skeleton()).toBeNull();
+    expect(screen.getByRole('button', { name: 'Opening sign-in' })).toHaveAttribute('aria-busy', 'true');
+    act(() => {
+      jest.advanceTimersByTime(10_000);
+    });
+    expect(screen.getByRole('button', { name: 'Sign in with Rock' })).toBeEnabled();
+  });
+
+  it('sends Back to Home for a service opened from Home', () => {
+    render(<SignInScreen state="signedOut" returnTo="/services/42?from=home" autoStart />);
+    fireEvent.click(screen.getByRole('link', { name: /^Back to Home/ }));
+    expect(kept()).toMatchObject({ to: '/' });
+  });
+
   it('keeps the tab pressed last, shows it, and leaves the one sign-in alone', () => {
     render(<SignInScreen state="signedOut" returnTo="/services/42" autoStart />);
     expect(fireEvent.click(tab('Roster'))).toBe(false);

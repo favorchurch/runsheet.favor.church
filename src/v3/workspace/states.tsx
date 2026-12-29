@@ -117,13 +117,13 @@ export function BackLink({ href, channelId }: { href?: string; channelId?: numbe
  * shows a skeleton block (unless this device keeps it collapsed). Issue 624: while nobody is confirmed yet the
  * header says "Signing in" under 900.
  */
-export function WorkspaceSkeleton({ title, sub, back = true }: { title?: ReactNode; sub?: ReactNode; back?: boolean }) {
+export function WorkspaceSkeleton({ title, sub, back = true, backHref }: { title?: ReactNode; sub?: ReactNode; back?: boolean; backHref?: string }) {
   const pending = useShell()?.user.pending;
   return (
     <div className="v3-ws" aria-busy="true">
       <header className="v3-svc-top v3-ws-top">
         <div className={back ? 'v3-svc-bar' : 'v3-svc-bar v3-ws-tab'}>
-          {back ? <BackLink /> : null}
+          {back ? <BackLink href={backHref} /> : null}
           <div className="v3-svc-ttl">
             {title ? (
               <h1>{title}</h1>
