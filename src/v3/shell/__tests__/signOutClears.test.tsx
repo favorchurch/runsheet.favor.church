@@ -87,7 +87,7 @@ describe('Sign out in the account sheet', () => {
     expect(assign).toHaveBeenCalledWith('/api/auth/logout');
   });
 
-  it('still leaves when the device store never answers', async () => {
+  it('leaves through the route that clears it when the device store never answers', async () => {
     jest.spyOn(mockStore, 'clear').mockReturnValue(new Promise<boolean>(() => undefined));
     render(dialog());
     jest.useFakeTimers();
@@ -95,7 +95,18 @@ describe('Sign out in the account sheet', () => {
     await act(async () => jest.advanceTimersByTimeAsync(500));
     expect(assign).not.toHaveBeenCalled();
     await act(async () => jest.advanceTimersByTimeAsync(5000));
-    expect(assign).toHaveBeenCalledWith('/api/auth/logout');
+    expect(assign.mock.calls).toEqual([['/api/device-clear']]);
+  });
+
+  it.each([
+    ['refuses the clear', () => jest.spyOn(mockStore, 'clear').mockRejectedValue(new Error('QuotaExceededError'))],
+    ['cannot be opened, so only memory was cleared', () => void (mockStore = new OfflineStore(createMemoryArea(), false))],
+  ])('leaves through the route that clears it when the device store %s', async (_name, broken) => {
+    broken();
+    render(dialog());
+    fireEvent.click(signOut());
+    await settle();
+    expect(assign.mock.calls).toEqual([['/api/device-clear']]);
   });
 
   it('stays a plain link, left to the browser for a new tab', async () => {
@@ -124,7 +135,8 @@ describe('Sign out with a device store that is stuck', () => {
     expect(posted).toHaveBeenCalledWith({ type: 'clear' });
     expect(assign).not.toHaveBeenCalled();
     await act(async () => jest.advanceTimersByTimeAsync(1_500));
-    expect(assign).toHaveBeenCalledWith('/api/auth/logout');
+    // Not straight to the sign-out: the copies are still there.
+    expect(assign.mock.calls).toEqual([['/api/device-clear']]);
     expect(posted.mock.invocationCallOrder[0]).toBeLessThan(assign.mock.invocationCallOrder[0]);
   });
 
@@ -184,8 +196,8 @@ describe('/signin', () => {
 });
 
 /*
- * With no service worker and a store that does not answer, sign-out can only leave the clear owed: nothing is
- * read or saved until a later load has done it.
+ * A store that does not answer leaves through /api/device-clear. A browser that ignores its header still has
+ * the clear owed: nothing is read or saved until a later load has done it.
  */
 describe('Sign out that leaves before the device is cleared', () => {
   const CHANNEL = 2291;
@@ -251,7 +263,7 @@ describe('Sign out that leaves before the device is cleared', () => {
     fireEvent.click(signOut());
     await act(async () => jest.advanceTimersByTimeAsync(1_500));
     jest.useRealTimers();
-    expect(assign).toHaveBeenCalledWith('/api/auth/logout');
+    expect(assign).toHaveBeenCalledWith('/api/device-clear');
     view.unmount();
   }
 

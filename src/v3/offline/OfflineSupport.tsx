@@ -23,14 +23,19 @@ export async function registerServiceWorker(options: { refreshShell: boolean }):
 /**
  * Deletes every runsheet kept on this device and the cached shell (sign-out, or nobody signed in). The clear is
  * first marked as owed, so that a device store that never answers leaves nothing readable and is emptied by a
- * later load. The service worker is asked too, without waiting for the store.
+ * later load. The service worker is asked too, without waiting for the store. Resolves true only when the
+ * device's own store was emptied.
  */
-export async function clearOfflineData(): Promise<void> {
+export async function clearOfflineData(): Promise<boolean> {
   const owed = oweClear();
   navigator.serviceWorker?.controller?.postMessage({ type: 'clear' });
-  await getOfflineStore()
-    .then((store) => store.clear(owed))
-    .catch(() => undefined);
+  return getOfflineStore()
+    .then(async (store) => {
+      await store.clear(owed);
+      // The memory fallback has removed nothing that is on the device.
+      return store.onDevice;
+    })
+    .catch(() => false);
 }
 
 /** Finishes the clear a sign-out still owes, if any. A claim of the device does the same first. */
@@ -44,17 +49,20 @@ export async function finishOwedClear(): Promise<void> {
 /** A stuck device store must never stop anyone signing out. */
 const SIGN_OUT_WAIT_MS = 1_500;
 
+/** Has the browser delete everything it keeps for this site, then signs out (src/app/api/device-clear). */
+const DEVICE_CLEAR_PATH = '/api/device-clear';
+
 /**
- * For a Sign out link: empties the device, then leaves. A service worker clears it too, but none may control
- * the page, and the clear stays owed until one has really happened. The link stays a link, so it signs out
- * without JavaScript and in a new tab.
+ * For a Sign out link: empties the device, then leaves. When the page could not empty it in time, it leaves
+ * through the route that has the browser do it before the sign-out. A browser that ignores that still owes the
+ * clear. The link stays a link, so it signs out without JavaScript and in a new tab.
  */
 export function clearThenSignOut(event: MouseEvent<HTMLAnchorElement>): void {
   if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
   const href = event.currentTarget.getAttribute('href')!;
-  const waited = new Promise((resolve) => setTimeout(resolve, SIGN_OUT_WAIT_MS));
-  void Promise.race([clearOfflineData(), waited]).then(() => window.location.assign(href));
+  const waited = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), SIGN_OUT_WAIT_MS));
+  void Promise.race([clearOfflineData(), waited]).then((emptied) => window.location.assign(emptied ? href : DEVICE_CLEAR_PATH));
 }
 
 const claims = new Map<number, { done: Promise<void>; settle: () => void }>();

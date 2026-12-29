@@ -6,6 +6,7 @@ import '@/v3/workspace/workspace.css';
 import './skeleton.css';
 import '@/v3/signin/signin.css';
 import { V3Root } from '@/v3/shell/V3Root';
+import { Suspense, use, useState } from 'react';
 import { SignInScreen } from '@/v3/signin/SignInScreen';
 import { ArrivalShell } from './ArrivalShell';
 
@@ -36,6 +37,23 @@ export const ArrivalSigningIn = () => (
     <SignInScreen state="signedOut" returnTo="/" initialStarting />
   </>
 );
+function Refused({ answer }: { answer: Promise<void> }) {
+  use(answer);
+  return <SignInScreen state="ineligible" email="rina.torres@example.org" />;
+}
+
+/** A refusal that arrives after the shell was streamed, swapped in as the app's layout does it. */
+export function ArrivalLateRefused() {
+  const [answer] = useState(() => new Promise<void>((resolve) => setTimeout(resolve, 3_000)));
+  return (
+    <>
+      <style>{HIDE_DEV_BADGE}</style>
+      <Suspense fallback={<ArrivalShell path="/" />}>
+        <Refused answer={answer} />
+      </Suspense>
+    </>
+  );
+}
 /**
  * A page inside the app's own root, as the sign-in comes back to: its boot script opens a tab kept while
  * signing in. The gallery's layout does not run that script.
