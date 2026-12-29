@@ -99,7 +99,12 @@ async function page(day: HomeDay | Promise<HomeDay>, user: AuthUser = RINA): Pro
   jest.mocked(requireV3User).mockResolvedValue(user);
   if (day instanceof Promise) jest.mocked(loadHomeDay).mockReturnValue(day);
   else jest.mocked(loadHomeDay).mockResolvedValue(day);
-  return HomePage();
+  // The page must not wait for a slow day: fail at once if it does.
+  let timer: ReturnType<typeof setTimeout>;
+  const waited = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('the page waited for the day')), 1000);
+  });
+  return Promise.race([HomePage(), waited]).finally(() => clearTimeout(timer));
 }
 
 /** The layout of a load on which the gate let `user` in, around `children`. */
