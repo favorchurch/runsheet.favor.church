@@ -3,6 +3,7 @@
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { fetchAllRunsheetChannels } from '@/server-actions/v3/internal/runsheetChannelList';
 import { fetchGrowSchedules } from '@/server-actions/internal/rockGrowSchedules';
+import { markRunningPastMidnight } from '@/server-actions/v3/internal/runningPastMidnight';
 import { rockGetRunsheetDetails } from '@/server-actions/rockGetRunsheetDetails';
 import { assertRunsheetViewAccess } from '@/server-actions/runsheetAuthorization';
 import { hasGrowRole } from '@/lib/permissions';
@@ -77,12 +78,12 @@ async function loadServices(input: ListServicesInput): Promise<ListServicesResul
     const now = new Date();
     const asked = isCampusCode(input.campus) ? input.campus : null;
     const clockCampus = asked ?? runsheetHomeCampus(session) ?? 'MNL';
-    const rows: ServiceRow[] = [];
+    const viewable: ServiceRow[] = [];
     for (const channel of channels) {
       const title = channel.Name;
       if (!title || isMasterTemplateName(title) || !canViewRunsheetChannel(session, title, growSchedules)) continue;
       const canEdit = canEditRunsheetChannel(session, title, growSchedules);
-      const row = buildServiceRow({
+      viewable.push(buildServiceRow({
         id: Number(channel.Id),
         title,
         canEdit,
@@ -91,11 +92,11 @@ async function loadServices(input: ListServicesInput): Promise<ListServicesResul
         now,
         eventId: typeof channel.ForeignGuid === 'string' ? channel.ForeignGuid : null,
         clockCampus,
-      });
-      // Finished services are listed only when asked for, and only to people who may edit them.
-      if (row.group === 'archived' && !(input.archived && canEdit)) continue;
-      rows.push(row);
+      }));
     }
+    await markRunningPastMidnight(viewable, now, asked);
+    // Finished services are listed only when asked for, and only to people who may edit them.
+    const rows = viewable.filter((row) => row.group !== 'archived' || (input.archived && row.canEdit));
 
     const planning = plannerCampuses(session);
     // A Global service is on every campus, so it keeps the viewer's own campus listed.

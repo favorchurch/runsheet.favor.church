@@ -22,6 +22,12 @@ describe('service filters', () => {
     expect(filterRows([group(services)], null, false, query)[0].services.map((item) => item.id)).toEqual([1]);
   });
 
+  it('does not find a service of the day before by "today" while it runs past midnight', () => {
+    const services = [row(1, 'Late', { group: 'today', runsPastMidnight: true, fromYesterday: true }), row(2, 'Morning', { group: 'today', date: '2026-12-25' })];
+    expect(filterRows([group(services, 'today')], null, false, 'today')[0].services.map((item) => item.id)).toEqual([2]);
+    expect(filterRows([group(services, 'today')], null, false, '24 december')[0].services.map((item) => item.id)).toEqual([1]);
+  });
+
   it('finds every Global row by global, including names without that word', () => {
     const global = (key: string, name: string): GlobalRowView => ({ key, name, scheduleId: 1, manilaDate: '2026-12-24', date: '2026-12-24', time: '7PM', manilaTime: '7PM', group: 'later', runsheetId: null, createdBy: null, youServe: false, away: false });
     const groups = [{ key: 'later' as const, label: 'Later', rows: [global('1', 'Prayer'), global('2', 'Worship')] }];

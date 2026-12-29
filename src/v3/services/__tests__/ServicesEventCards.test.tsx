@@ -57,6 +57,13 @@ describe('Services: one card for a special event', () => {
     for (const link of within(cards()[0] as HTMLElement).getAllByRole('link')) expect(link).not.toHaveAttribute('tabindex', '-1');
   });
 
+  it('names the own day of an event that runs past midnight, under Today', () => {
+    const late = { group: 'today', date: '2026-12-12', runsPastMidnight: true, fromYesterday: true } as const;
+    renderScreen([{ ...today, services: [{ ...first, ...late }, { ...second, ...late }] }]);
+    expect(cards()).toHaveLength(1);
+    expect(within(cards()[0] as HTMLElement).getByRole('img', { name: 'Saturday 12 December' })).toBeInTheDocument();
+  });
+
   it('keeps each flag on the session it belongs to', () => {
     renderScreen();
     const morning = sessionLink(/Harvest Prayer Night, 9AM/);

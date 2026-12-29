@@ -66,6 +66,11 @@ describe('a Global row in the Services list', () => {
     expect(within(link(1)).getByText('6PM MNL')).toBeInTheDocument();
   });
 
+  it('names its own day, under Today, while it runs past midnight', () => {
+    renderList('MNL', [row(1, 'Global Watch Night // December 12, 2026 // 11PM', 'MNL', { group: 'today', runsPastMidnight: true, fromYesterday: true })]);
+    expect(within(link(1)).getByRole('img', { name: 'Saturday 12 December' })).toBeInTheDocument();
+  });
+
   it('keeps the flags of the row', () => {
     const base = row(1, PRAYER, 'MNL');
     renderList('MNL', [{ ...base, flags: { ...base.flags, youServe: true }, youServeRole: 'Prayer Team' }]);

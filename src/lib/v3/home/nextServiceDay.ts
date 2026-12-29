@@ -58,17 +58,19 @@ function sortKey(row: ServiceRow): string {
 
 /**
  * The earliest dated service day on or after the campus-local `today`, with every visible service on
- * it in time order (then name, then id). Undated runsheets are never a service day. Null when nothing
- * is upcoming.
+ * it in time order (then name, then id). Undated runsheets are never a service day. A service of the day
+ * before that still runs comes first, with today's after it, or on its own day when today has none. Null
+ * when nothing is running or upcoming.
  */
 export function nextServiceDay(rows: ServiceRow[], today: string): { date: string; rows: ServiceRow[] } | null {
-  const upcoming = rows.filter((row): row is ServiceRow & { date: string } => row.date !== null && row.date >= today);
-  if (upcoming.length === 0) return null;
-  const date = upcoming.reduce((min, row) => (row.date < min ? row.date : min), upcoming[0].date);
-  const day = upcoming
-    .filter((row) => row.date === date)
-    .sort((a, b) => sortKey(a).localeCompare(sortKey(b)) || a.name.localeCompare(b.name) || a.id - b.id);
-  return { date, rows: day };
+  const dated = rows
+    .filter((row): row is ServiceRow & { date: string } => row.date !== null)
+    .sort((a, b) => a.date.localeCompare(b.date) || sortKey(a).localeCompare(sortKey(b)) || a.name.localeCompare(b.name) || a.id - b.id);
+  const running = dated.filter((row) => row.date < today && row.runsPastMidnight);
+  const next = dated.find((row) => row.date >= today)?.date;
+  if (running.length > 0 && next !== today) return { date: running[0].date, rows: running };
+  if (next === undefined) return null;
+  return { date: next, rows: [...running, ...dated.filter((row) => row.date === next)] };
 }
 
 /** "Sunday, Dec 20" for a `YYYY-MM-DD` calendar date (no time zone shift). */

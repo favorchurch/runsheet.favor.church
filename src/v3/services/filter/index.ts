@@ -46,7 +46,7 @@ export function filterChips(rows: readonly Row[]): FilterChip[] {
 }
 
 function haystack(row: Row): string {
-  const date = dateTileParts(row.date, row.group === 'today')?.label ?? '';
+  const date = dateTileParts(row.date, row.group === 'today' && !('fromYesterday' in row && row.fromYesterday))?.label ?? '';
   if ('scheduleId' in row) return [row.name, row.time, date, 'global', globalRowMeta(row), row.categoryName, row.manilaTime].join(' ').toLowerCase();
   return [row.title, serviceRowTitle(row), row.time, date, RUNSHEET_KIND_LABELS[row.kind], serviceRowMeta(row)].join(' ').toLowerCase();
 }

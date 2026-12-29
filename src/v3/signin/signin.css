@@ -74,6 +74,16 @@
   color: var(--muted);
   text-wrap: pretty;
 }
+/* The steps of the in-app browser page (issue 581). */
+.v3 .v3-signin-steps {
+  display: grid;
+  gap: var(--s2);
+  padding-left: var(--s5);
+  font-size: var(--t-b);
+  line-height: 1.45;
+  list-style: decimal;
+  text-align: left;
+}
 .v3 .v3-signin-actions {
   display: grid;
   gap: var(--s2);

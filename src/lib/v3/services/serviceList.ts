@@ -63,6 +63,10 @@ export interface ServiceRow {
    * `campus`'s clock; these are Manila's, where the event is planned.
    */
   global?: { campus: RunsheetCampusCode; manilaDate: string | null; manilaTime: string };
+  /** Set when the service runs now and its date is over on some campus's clock: it stays under Today on each. */
+  runsPastMidnight?: true;
+  /** Set with it where the row's own date is before today, so that the row names its day, not "Today". */
+  fromYesterday?: true;
 }
 
 export interface ServiceGroup {
@@ -152,6 +156,15 @@ export function buildServiceRow(input: {
       teamOnly: shared ? null : kind === 'kids' ? 'Kids' : kind === 'grow' ? 'Grow' : null,
     },
   };
+}
+
+/** A Global row's date and time on `campus`'s clock; any other row's as they are. */
+export function rowOnClock(row: Pick<ServiceRow, 'date' | 'time' | 'global'>, campus: RunsheetCampusCode): { date: string | null; time: string } {
+  if (!row.global) return { date: row.date, time: row.time };
+  const { manilaDate, manilaTime } = row.global;
+  const time24 = parseTimeToSortSignature(manilaTime);
+  const local = manilaDate && time24 ? convertManilaTimeToZone(manilaDate, time24, CAMPUS_TIME_ZONES[campus]) : null;
+  return { date: local?.date ?? manilaDate, time: local?.time ?? manilaTime };
 }
 
 export function matchesServiceFilter(row: ServiceRow, filter: ServiceFilter): boolean {

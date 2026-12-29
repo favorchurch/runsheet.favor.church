@@ -294,11 +294,11 @@ function ServicesLoaded({
               <ul className="v3-list">
                 {groupEventCards(group.services).map((entry) =>
                   entry.kind !== 'row' ? (
-                    <ServiceEventCard key={entry.key} card={entry} today={group.key === 'today'} />
+                    <ServiceEventCard key={entry.key} card={entry} today={group.key === 'today' && !entry.sessions[0].fromYesterday} />
                   ) : entry.row.global ? (
-                    <GlobalServiceRow key={entry.row.id} row={entry.row} today={group.key === 'today'} flags={<RowFlags row={entry.row} />} />
+                    <GlobalServiceRow key={entry.row.id} row={entry.row} today={group.key === 'today' && !entry.row.fromYesterday} flags={<RowFlags row={entry.row} />} />
                   ) : (
-                    <ServiceListRow key={entry.row.id} row={entry.row} today={group.key === 'today'} />
+                    <ServiceListRow key={entry.row.id} row={entry.row} today={group.key === 'today' && !entry.row.fromYesterday} />
                   ),
                 )}
               </ul>

@@ -1,22 +1,22 @@
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
-import { parseTimeToSortSignature } from '@/lib/runsheetDate';
-import { convertManilaTimeToZone } from '@/lib/v3/global/time';
-import { CAMPUS_TIME_ZONES, campusToday } from '@/lib/v3/schedule/campusTime';
-import { groupServices, serviceGroup } from '@/lib/v3/services/serviceList';
+import { campusToday } from '@/lib/v3/schedule/campusTime';
+import { groupServices, rowOnClock, serviceGroup } from '@/lib/v3/services/serviceList';
 import type { ServiceGroupView, ServiceRowView } from '../model';
 
 /** A Global row on `campus`'s clock: its date, time and group there. Any other row as it is. */
 function onClock(row: ServiceRowView, campus: RunsheetCampusCode, now: Date): ServiceRowView {
   if (!row.global || row.global.campus === campus) return row;
-  const { manilaDate, manilaTime } = row.global;
-  const time24 = parseTimeToSortSignature(manilaTime);
-  const local = manilaDate && time24 ? convertManilaTimeToZone(manilaDate, time24, CAMPUS_TIME_ZONES[campus]) : null;
-  const date = local?.date ?? manilaDate;
+  const { date, time } = rowOnClock(row, campus);
+  const group = serviceGroup(date, campusToday(campus, now));
+  // One that runs past midnight stays under Today on every clock.
+  const fromYesterday = group === 'archived' && row.runsPastMidnight === true;
+  const { fromYesterday: _there, ...rest } = row;
   return {
-    ...row,
+    ...rest,
     date,
-    time: local?.time ?? manilaTime,
-    group: serviceGroup(date, campusToday(campus, now)),
+    time,
+    group: fromYesterday ? 'today' : group,
+    ...(fromYesterday ? { fromYesterday } : {}),
     global: { ...row.global, campus },
   };
 }

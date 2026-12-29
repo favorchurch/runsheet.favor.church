@@ -6,14 +6,17 @@ import {
   setCurrentMajorVersionCookie,
 } from '@/lib/appVersionCookie';
 import { CLEAR_ALL_COOKIES_QUERY_PARAM } from '@/lib/logoutCookies';
-import { REQUEST_PATH_HEADER } from '@/v3/signin/returnTo';
+import { OPEN_IN_BROWSER_PATH } from '@/v3/browser-link/openPath';
+import { REQUEST_PATH_HEADER, safeReturnTo } from '@/v3/signin/returnTo';
+import { MAX_ENCODED_RETURN_TO, VERSION_RETURN_COOKIE, VERSION_RETURN_COOKIE_SECONDS } from '@/v3/signin/signInFlow';
 import { NextRequest, NextResponse } from 'next/server';
 
 export const config = {
   // `.well-known` is excluded so the Favor App association files are always served
   // as plain 200s: Apple and Google reject any redirect (canonical host, version cookie).
+  // `v3/logo` holds pictures: a redirect would break them on the page Facebook's in-app browser is sent to.
   // `mcp` is excluded because assistants post to it: a redirect would drop the message, and it uses no cookie.
-  matcher: ['/((?!_next|api|images|img|icon\\.png|favicon\\.ico|redirect|\\.well-known|mcp$).*)'],
+  matcher: ['/((?!_next|api|images|img|v3/logo/|icon\\.png|favicon\\.ico|redirect|\\.well-known|mcp$).*)'],
 };
 
 function getExpectedUrl(): URL | null {
@@ -23,9 +26,29 @@ function getExpectedUrl(): URL | null {
 function buildLogoutUrl(req: NextRequest, expectedUrl: URL | null): URL {
   const logoutUrl = new URL('/api/auth/logout', expectedUrl?.origin ?? req.nextUrl.origin);
   logoutUrl.searchParams.set(CLEAR_ALL_COOKIES_QUERY_PARAM, '1');
-  logoutUrl.searchParams.set('returnTo', `${req.nextUrl.pathname}${req.nextUrl.search}`);
 
   return logoutUrl;
+}
+
+const requestedPath = (req: NextRequest) => `${req.nextUrl.pathname}${req.nextUrl.search}`;
+
+/**
+ * Keeps the open page for the sign-in that follows the version sign-out. Only a page being opened: one
+ * loaded ahead, or the data of a page, is not where the person is. The mode tells them apart, not the
+ * destination: a page opened through the offline worker arrives with an empty destination.
+ */
+function rememberOpenPage(req: NextRequest, response: NextResponse): void {
+  const mode = req.headers.get('sec-fetch-mode');
+  if (req.method !== 'GET' || (mode && mode !== 'navigate')) return;
+  const path = safeReturnTo(requestedPath(req));
+  if (path === '/' || encodeURIComponent(path).length > MAX_ENCODED_RETURN_TO) return;
+  response.cookies.set(VERSION_RETURN_COOKIE, path, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    path: '/',
+    maxAge: VERSION_RETURN_COOKIE_SECONDS,
+  });
 }
 
 function maybeRedirectToCanonicalHost(req: NextRequest, expectedUrl: URL | null): NextResponse | null {
@@ -44,8 +67,8 @@ function maybeRedirectFacebookApp(req: NextRequest, expectedUrl: URL | null): Ne
   const isFacebookApp = ua.includes('FBAN') && ua.includes('FBAV');
   if (!isFacebookApp) return null;
 
-  const redirectUrl = new URL(expectedUrl.origin + '/redirect');
-  redirectUrl.searchParams.set('to', req.nextUrl.href);
+  const redirectUrl = new URL(expectedUrl.origin + OPEN_IN_BROWSER_PATH);
+  redirectUrl.searchParams.set('to', requestedPath(req));
 
   return NextResponse.redirect(redirectUrl, 307);
 }
@@ -106,13 +129,14 @@ export function middleware(req: NextRequest) {
     // still carries the stale value and redirects to logout again, forever.
     const logout = NextResponse.redirect(buildLogoutUrl(req, expectedUrl), 307);
     setCurrentMajorVersionCookie(logout);
+    rememberOpenPage(req, logout);
     return logout;
   }
 
   // Server layouts cannot read the URL, so pass the requested path on for the sign-in return path.
   // Always overwritten here: a client-sent value is never trusted.
   const requestHeaders = new Headers(req.headers);
-  requestHeaders.set(REQUEST_PATH_HEADER, `${req.nextUrl.pathname}${req.nextUrl.search}`);
+  requestHeaders.set(REQUEST_PATH_HEADER, requestedPath(req));
 
   // Legacy runsheet links are rewritten, not redirected, so the address in the browser stays the one the
   // person typed: a one-part channel id goes to the page that sends it on to /services/[channelId], and any
