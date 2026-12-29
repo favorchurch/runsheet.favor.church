@@ -20,9 +20,9 @@ describe('generated files', () => {
     expect(banner).toContain(`sha256:${createHash('sha256').update(body).digest('hex')}.`);
   });
 
-  it.each(['app-mcp.js', 'app-mcp.d.ts', 'app-mcp-proof.js', 'app-mcp-proof.d.ts'])('%s is of shared version 0.5.2', (name) => {
+  it.each(['app-mcp.js', 'app-mcp.d.ts', 'app-mcp-proof.js', 'app-mcp-proof.d.ts'])('%s is of shared version 0.5.3', (name) => {
     const [banner] = readFileSync(path.join(process.cwd(), 'src/mcp/kernel', name), 'utf8').split('\n', 1);
-    expect(banner).toContain('favor-app-mcp 0.5.2 ');
+    expect(banner).toContain('favor-app-mcp 0.5.3 ');
   });
 
   it.each([

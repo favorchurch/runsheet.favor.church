@@ -1,4 +1,4 @@
-/* favor-app-mcp 0.5.2 sha256:7907b3fb455cdb28913ef62c517557b1103b8770683c1e5db88a0a316c4d677e. Generated: do not edit. */
+/* favor-app-mcp 0.5.3 sha256:7907b3fb455cdb28913ef62c517557b1103b8770683c1e5db88a0a316c4d677e. Generated: do not edit. */
 export type ChangeRig = ProofApp & {
     rock: MadeUpRock;
     advance(ms: number): void;

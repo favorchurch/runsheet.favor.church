@@ -1,4 +1,4 @@
-/* favor-app-mcp 0.5.2 sha256:e191293c77e3db71f8cf22a7ec8d163014a37ec7964d81c8ef3bda7be70608fd. Generated: do not edit. */
+/* favor-app-mcp 0.5.3 sha256:813424a7aaaa9612d30b3300ad985e9c80d3fe84472fabaaff49aa48be1fd619. Generated: do not edit. */
 export declare const CONFIRM_PATH: string;
 declare const confirmAddress: (origin: string, id: string) => string;
 declare const statusToolName: (app: string) => string;
@@ -972,12 +972,14 @@ export type StoredGrant = Omit<Grant, 'caps' | 'lastUsedAt'> & {
 };
 export declare const grantKey: (id: string) => string;
 export declare const endedKey: (id: string) => string;
-export declare const personKey: (personId: number) => string;
 export declare const accessKey: (pass: string) => string;
 export declare const refreshKey: (pass: string) => string;
 export declare const newPass: (context: SignInContext, kind: "at" | "rt") => string;
 export declare function hasPassShape(context: SignInContext, kind: 'at' | 'rt', value: string): boolean;
 export declare const hasAnyAppPassShape: (value: string) => boolean;
+export declare const ownerKeys: ({ personId, sub }: Pick<Grant, "personId" | "sub">) => string[];
+export declare const isOwnGrant: (person: Pick<Grant, "personId" | "sub">, grant: Pick<Grant, "personId" | "sub">) => boolean;
+export declare const listGrant: (grant: Pick<Grant, "id" | "personId" | "sub">) => StoreWrite[];
 export declare const grantEnd: (grant: StoredGrant) => number;
 export declare const secondsUntil: (context: SignInContext, time: number) => number;
 export declare function readStoredGrant(context: SignInContext, id: string): Promise<{

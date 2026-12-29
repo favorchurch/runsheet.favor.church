@@ -361,6 +361,27 @@ redisSuite('connectedAssistants with Redis', (stop) => {
     expect(await after.json()).toMatchObject({ error: 'invalid_grant' });
   });
 
+  it('still lists and ends a connection made before the main Rock record of the same sign-in changed', async () => {
+    const { accessToken } = await createConnection(FIRST_ROLE, 'Before The Change');
+    const names = async () => {
+      const listed = await readConnectedAssistants();
+      if (!listed.ok) throw new Error('not listed');
+      return listed.assistants.map((item) => item.name);
+    };
+    // The new main record, reached through another sign-in: not theirs, also when both records are named.
+    signedIn.user = { ...sessionFor(SECOND_ROLE), [ROCK_PERSON_IDS_CLAIM]: [SECOND.id, FIRST.id] };
+    expect(await names()).not.toContain('Before The Change');
+
+    signedIn.user = { ...sessionFor(SECOND_ROLE), sub: sessionFor(FIRST_ROLE).sub };
+    const listed = await readConnectedAssistants();
+    if (!listed.ok) throw new Error('not listed');
+    expect(listed.person).toBe(SECOND.id);
+    const { id } = listed.assistants.find((item) => item.name === 'Before The Change')!;
+    await expect(endConnectedAssistant(id, SECOND.id)).resolves.toEqual({ ok: true });
+    expect((await callListTools(accessToken)).status).toBe(401);
+    expect(await names()).not.toContain('Before The Change');
+  });
+
   it('catches Redis outages and answers { ok: false } with no detail', async () => {
     signedIn.user = sessionFor(FIRST_ROLE);
     await stop();

@@ -1,4 +1,4 @@
-/* favor-app-mcp 0.5.2 sha256:f7c13fa22902ac3d1d3138afb57c992579a1e376ce5a737d38e57933e922a5c6. Generated: do not edit. */
+/* favor-app-mcp 0.5.3 sha256:f7c13fa22902ac3d1d3138afb57c992579a1e376ce5a737d38e57933e922a5c6. Generated: do not edit. */
 import { isDeepStrictEqual } from "node:util";
 
 import { createHash, randomBytes } from "node:crypto";
