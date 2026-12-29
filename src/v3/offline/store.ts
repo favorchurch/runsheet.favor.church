@@ -127,6 +127,7 @@ export async function openArea<S extends string>(
 /** A plan as it may be kept on the device: preacher notes, restricted fields and key role people lists removed. */
 export function toCachedServicePlan(plan: ServicePlan | CachedServicePlan): CachedServicePlan {
   const rest: CachedServicePlan & { preacherNotes?: unknown } = { ...plan };
+  if (rest.preacherNotes !== undefined) rest.notesSectionShown = true;
   delete rest.preacherNotes;
   rest.keyRoles = (plan.keyRoles ?? []).map(({ people: _people, ...role }) => role);
   return sanitizeSnapshotForStorage(rest);
@@ -137,7 +138,7 @@ export function offlineKey(identity: OfflineIdentity, channelId: number): string
   return [identity.personId, encodeURIComponent(identity.campus), channelId].join('|');
 }
 
-function ownedBy(key: string, personId: number): boolean {
+export function ownedBy(key: string, personId: number): boolean {
   return key.startsWith(`${personId}|`);
 }
 
@@ -146,7 +147,11 @@ interface IdentityRecord {
 }
 
 export class OfflineStore {
-  constructor(private readonly area: KeyValueArea) {}
+  constructor(
+    private readonly area: KeyValueArea,
+    /** False for the in-memory fallback, which keeps nothing from one visit to the next. */
+    readonly onDevice = true,
+  ) {}
 
   /**
    * Makes the device copy belong to this person. When it held someone else's (or nobody's), every
@@ -155,6 +160,8 @@ export class OfflineStore {
   async ensureIdentity(personId: number): Promise<boolean> {
     const current = await this.area.get<IdentityRecord>('meta', 'identity');
     if (current?.personId === personId) return false;
+    // Nobody owns the copy while it is emptied, so a write still under way for the last person is undone.
+    await this.area.delete('meta', 'identity');
     await this.clearData();
     await this.area.put('meta', 'identity', {
       personId,
@@ -180,7 +187,24 @@ export class OfflineStore {
       campus: identity.campus,
       plan: toCachedServicePlan(entry.plan),
     };
-    await this.area.put('plans', offlineKey(identity, entry.channelId), cached);
+    await this.writeCopy(identity.personId, offlineKey(identity, entry.channelId), cached);
+  }
+
+  /**
+   * Keeps a copy in `plans`, only while the device copy is this person's. A sign-out or account switch
+   * in another tab can land between that check and the write, so it is checked again and undone.
+   */
+  async writeCopy(personId: number, key: string, value: unknown): Promise<void> {
+    if ((await this.currentPersonId()) !== personId) return;
+    await this.area.put('plans', key, value);
+    if ((await this.currentPersonId()) !== personId) await this.area.delete('plans', key);
+  }
+
+  /** What `read` answers, or null unless the device copy is this person's both before and after it. */
+  async readAs<T>(personId: number, read: (area: KeyValueArea) => Promise<T>): Promise<T | null> {
+    if ((await this.currentPersonId()) !== personId) return null;
+    const value = await read(this.area);
+    return (await this.currentPersonId()) === personId ? value : null;
   }
 
   async loadPlan(identity: OfflineIdentity, channelId: number): Promise<CachedPlan | null> {
@@ -218,8 +242,8 @@ export class OfflineStore {
 
   /** Removes everything, including whose copy it was (sign-out). */
   async clear(): Promise<void> {
-    await this.clearData();
     await this.area.clear('meta');
+    await this.clearData();
   }
 
   private async clearData(): Promise<void> {
@@ -232,6 +256,6 @@ let shared: Promise<OfflineStore> | null = null;
 
 /** The device store for this page: IndexedDB when the browser allows it, memory otherwise. */
 export function getOfflineStore(): Promise<OfflineStore> {
-  shared ??= openIndexedDbArea().then((area) => new OfflineStore(area ?? createMemoryArea()));
+  shared ??= openIndexedDbArea().then((area) => new OfflineStore(area ?? createMemoryArea(), area !== null));
   return shared;
 }
