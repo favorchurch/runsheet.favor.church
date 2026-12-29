@@ -1,9 +1,9 @@
-/** The "Sunday with sections" script against a fake Rock. No request leaves the process. */
+/** The "Sunday Template" script against a fake Rock. No request leaves the process. */
 import { describe, expect, it } from '@jest/globals';
 import { runSundaySectionsCli } from './cli';
 import { FakeRock, PREVIEW, PROD, SOURCE_ID, sourceSpec, type FakeChannel, type Sent } from './testing/fakeRock';
 
-const NAME = 'MNL // Sunday with sections // Runsheet Master Template';
+const NAME = 'MNL // Sunday Template // Runsheet Master Template';
 const CREATE = ['--env', 'preview', '--campus', 'MNL'];
 const APPLY = [...CREATE, '--apply'];
 
@@ -66,7 +66,7 @@ describe('refusals', () => {
     ['a channel has the name', (r) => r.addChannel(60, NAME.toLowerCase(), {}), 'already exists (channel 60)'],
     [
       'another channel is shown under the name',
-      (r) => r.addChannel(61, 'MNL // Old // Runsheet Master Template', { RunsheetTemplateName: 'sunday WITH sections' }),
+      (r) => r.addChannel(61, 'MNL // Old // Runsheet Master Template', { RunsheetTemplateName: 'sunday TEMPLATE' }),
       'already exists (channel 61)',
     ],
     [
@@ -92,7 +92,7 @@ describe('refusals', () => {
 
   it('lets another campus have a template of that name', async () => {
     const rock = new FakeRock();
-    rock.addChannel(62, 'BNE // Sunday with sections // Runsheet Master Template', {});
+    rock.addChannel(62, 'BNE // Sunday Template // Runsheet Master Template', {});
     expect(await run(rock, ...CREATE)).toBe(0);
   });
 });
@@ -101,7 +101,7 @@ describe('dry run', () => {
   it('prints the rows and sends only reads', async () => {
     const rock = new FakeRock();
     expect(await run(rock, ...CREATE)).toBe(0);
-    expect(out(rock)).toContain(' 9:00 AM  [Fast Songs]  ends 9:15 AM\n 9:00 AM    Angels Medley  5 min\n 9:05 AM    The Joy  10 min');
+    expect(out(rock)).toContain(' 9:00 AM  [Fast Songs]  ends 9:15 AM\n 9:00 AM    Song 1  5 min\n 9:05 AM    Song 2  10 min');
     expect(out(rock)).toContain("times fit: no row moves");
     expect(out(rock)).toContain('Nothing was written.');
     expect(out(rock)).not.toContain('MISMATCH');
@@ -143,7 +143,7 @@ describe('--apply', () => {
     expect(await run(rock, ...APPLY)).toBe(0);
     const rows = rock.rows(made(rock).Id);
     expect(rows.find((row) => row.Title === 'Slow Songs')!.values.SECTION).toBe('length:30');
-    expect(rows.filter((row) => row.values.DURATION === '10' && !row.Title)).toHaveLength(3);
+    expect(rows.filter((row) => row.values.DURATION === '10' && /^Song [345]$/.test(row.Title))).toHaveLength(3);
   });
 
   it('refuses times that do not fit until --accept-times', async () => {
@@ -154,7 +154,7 @@ describe('--apply', () => {
     expect(rock.files.size).toBe(0);
 
     expect(await run(rock, ...APPLY, '--accept-times')).toBe(0);
-    expect(rock.rows(made(rock).Id).filter((row) => row.values.DURATION === '10' && !row.Title)).toHaveLength(3);
+    expect(rock.rows(made(rock).Id).filter((row) => row.values.DURATION === '10' && /^Song [345]$/.test(row.Title))).toHaveLength(3);
   });
 
   it('creates the template with the same rows, notes and order, and the sections', async () => {
@@ -165,7 +165,7 @@ describe('--apply', () => {
 
     const channel = made(rock);
     expect(channel).toMatchObject({ ContentChannelTypeId: 13, ForeignKey: '8:00:00 AM', ChannelUrl: '{"order":["LIGHTING"]}' });
-    expect(channel.values).toEqual({ RunsheetTemplateType: 'sunday', RunsheetTemplateName: 'Sunday with sections' });
+    expect(channel.values).toEqual({ RunsheetTemplateType: 'sunday', RunsheetTemplateName: 'Sunday Template' });
     const rows = rock.rows(channel.Id);
     expect(rows.map((row) => [row.Title, row.values.DURATION, row.values.SECTION ?? ''])).toEqual([
       ['Pre-service', '0', 'none'],
@@ -175,13 +175,13 @@ describe('--apply', () => {
       ['Doors Open', '26', ''],
       ['Pre-roll Starts', '4', ''],
       ['Fast Songs', '0', 'end:75'],
-      ['Angels Medley', '5', ''],
-      ['The Joy', '10', ''],
+      ['Song 1', '5', ''],
+      ['Song 2', '10', ''],
       ['Welcome', '0', 'none'],
       ['MC1', '3', ''],
       ['Slow Songs', '0', 'length:20'],
-      ['', '10', ''],
-      ['', '10', ''],
+      ['Song 3', '10', ''],
+      ['Song 4', '10', ''],
       ['Message', '0', 'none'],
       ['MC2', '5', ''],
       ['Just A Minute', '1', ''],
@@ -193,7 +193,7 @@ describe('--apply', () => {
     expect(rows[1].values).toEqual({ ACTIVITYTITLE: '<p><strong>Runsheet Huddle</strong></p>', DURATION: '10', LIGHTING: '<p>House lights up</p>' });
     expect(rows[6].values).toMatchObject({ PLATFORM: '11111111-2222-4333-8444-555555555555', LIGHTING: '<p>Haze on</p>' });
     // The first song had a library song linked; renamed, it is a music slot with its notes.
-    expect(rows[7].values).toEqual({ ACTIVITYTITLE: 'Angels Medley', DURATION: '5', SONGITEMID: '0', DESCRIPTION: '<p>Click from the top</p>' });
+    expect(rows[7].values).toEqual({ ACTIVITYTITLE: 'Song 1', DURATION: '5', SONGITEMID: '0', DESCRIPTION: '<p>Click from the top</p>' });
     expect(rows.every((row) => !row.values.SIBLINGKEY)).toBe(true);
 
     expect(rock.untouched()).toBe(before);

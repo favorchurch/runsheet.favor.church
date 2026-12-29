@@ -192,6 +192,7 @@ export function buildServicePlan(input: BuildServicePlanInput): ServicePlan {
   return {
     channelId: details.channelId,
     name: details.name,
+    ...(details.templateName ? { templateName: details.templateName } : {}),
     subtitle: details.subtitle || '',
     serviceStart,
     serviceStartMinutes,

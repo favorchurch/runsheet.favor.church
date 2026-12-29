@@ -4,6 +4,7 @@ import { HIDDEN_ATTRIBUTE_KEYS, isPersonColumn, SECTION_ATTRIBUTE_KEY, SIBLINGKE
 import { assertChannelAnswer } from '@/lib/rockChannelAnswer';
 import { isRestrictedColumn } from '@/lib/v3/plan/planModel';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY } from '@/lib/v3/plan/types';
+import { isTemplateChannelName, toTemplateRecord, type TemplateChannel } from '@/lib/v3/templates/model';
 import { rockGetPublic } from '@/server-actions/internal/rockFetch';
 import { isRockNotFound } from '@/server-actions/runsheetAuthorization';
 import type { DynamicAttributeColumn, RunsheetColumnMetadata, RunsheetDetails, RunsheetItemRow } from '@/types/Runsheet';
@@ -173,7 +174,7 @@ export async function loadSharedPlanDetails(channelId: number, forCopy = false):
   if (channel.ContentChannelTypeId !== RUNSHEET_CONTENT_CHANNEL_TYPE_ID) throw new SharedPlanNotFoundError();
 
   const typeId = channel.ContentChannelTypeId;
-  const [attributes, items] = (await Promise.all([
+  const [attributes, items, template] = (await Promise.all([
     rockGetPublic(
       '/Attributes',
       {
@@ -192,9 +193,18 @@ export async function loadSharedPlanDetails(channelId: number, forCopy = false):
       true,
       { mustBeList: true },
     ),
-  ])) as [Array<{ Id: number; Key: string; Name: string; FieldTypeId?: number }>, RockItem[]];
+    // A template's own name is a channel attribute. A service's attributes are never read here: the preacher notes are among them.
+    // Without it the template still opens, under its channel's name.
+    isTemplateChannelName(channel.Name)
+      ? rockGetPublic(`/ContentChannels/${channelId}`, { loadAttributes: 'simple' }, true).catch((error: unknown) => {
+          console.error('[v3-plan] template name read failed:', error instanceof Error ? error.message : error);
+          return null;
+        })
+      : null,
+  ])) as [Array<{ Id: number; Key: string; Name: string; FieldTypeId?: number }>, RockItem[], TemplateChannel | null];
 
   const columnMetadata = parseColumnMetadata(channel.ChannelUrl);
+  const templateName = toTemplateRecord(template)?.name;
   const columns: DynamicAttributeColumn[] = attributes
     .filter((attr) => !HIDDEN_ATTRIBUTE_KEYS.includes(attr.Key))
     .map((attr) => ({
@@ -267,6 +277,7 @@ export async function loadSharedPlanDetails(channelId: number, forCopy = false):
     details: {
       channelId,
       name: channel.Name,
+      ...(templateName ? { templateName } : {}),
       subtitle: channel.Description || '',
       startTime: channel.ForeignKey || '',
       columnMetadata,

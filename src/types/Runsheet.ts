@@ -76,6 +76,8 @@ export interface RunsheetDetails {
   contentChannelTypeId: number;
   columns: DynamicAttributeColumn[];
   items: RunsheetItemRow[];
+  /** A template's own name ("Sunday Template"), which its channel name may not carry. */
+  templateName?: string;
   /** Set when Rock has the SECTION item attribute. Its value is on each row, never in `columns`. */
   sectionsEnabled?: true;
 }
