@@ -307,9 +307,6 @@
 }
 
 /* A Global runsheet's card (issue 543 C): its top is the dark ground of global-mark.css, with the mark at the end. */
-.v3 .v3-hd-card.v3-hd-global {
-  border-color: var(--nav-bg);
-}
 .v3 .v3-hd-whenrow .v3-gm {
   margin-left: auto;
 }

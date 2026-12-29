@@ -190,6 +190,16 @@ test('Home reads a Global card on the campus clock', async ({ page }) => {
   await expect(card.locator('.v3-hd-top')).toHaveCSS('background-color', await tokenColour(page, '--nav-bg'));
 });
 
+for (const [scene, look] of [['c-home', 'green'], ['c-home-live', 'green'], ['c-home-offline', 'green'], ['c-home-classic', 'classic']] as const) {
+  test(`the Global card on Home keeps the light edge of every card, ${scene}`, async ({ page }) => {
+    await open(page, `/dev/v3/F543-${scene}`, 390, look);
+    const edge = await tokenColour(page, '--rule');
+    expect(edge).not.toBe(await tokenColour(page, '--nav-bg'));
+    const card = page.locator('.v3-hd-global');
+    for (const side of ['top', 'right', 'bottom', 'left']) await expect(card).toHaveCSS(`border-${side}-color`, edge);
+  });
+}
+
 const SCENES: Array<{ name: string; waitFor: string; look?: Look }> = [
   { name: 'c', waitFor: '.v3-glb-row' },
   { name: 'c-viewer', waitFor: '.v3-glb-row' },
