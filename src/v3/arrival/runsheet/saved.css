@@ -39,6 +39,11 @@
   gap: var(--s2);
 }
 
+/* The reload offer (issue 623) is fixed where the round buttons are: while the copy shows it lies above them. */
+.v3:has(.v3-wsbar[data-saved]) .v3-update .v3-toast {
+  bottom: calc(var(--s5) + var(--touch) + var(--s3));
+}
+
 /* The floating line is for phone landscape only, below. */
 .v3 .v3-rs-note-float {
   display: none;
@@ -68,6 +73,9 @@
   .v3 .v3-rs-note-bar > .v3-btn > svg:not(.v3-spin) {
     display: none;
   }
+  .v3:has(.v3-wsbar[data-saved]) .v3-update .v3-toast {
+    bottom: calc(var(--tab-h) + env(safe-area-inset-bottom) + var(--touch) + var(--s5));
+  }
   /* The time is in the note, so the service details keep the header line to themselves. */
   .v3 .v3-rs-chip-t {
     display: none;
@@ -87,6 +95,10 @@
 /* Phone landscape: the fresh header is one row, with its bar in it. The saved one keeps that bar, empty, for the
    same height, and the line floats above the round buttons, over the page. */
 @media (min-width: 600px) and (max-width: 899px) and (max-height: 560px) {
+  /* Above the floating line too, which may carry Try again. */
+  .v3:has(.v3-wsbar[data-saved]) .v3-update .v3-toast {
+    bottom: calc(var(--tab-h) + env(safe-area-inset-bottom) + var(--touch) + var(--s5) + var(--s7) * 2);
+  }
   .v3 .v3-wsbar[data-saved] > .v3-rs-note-bar {
     display: none;
   }

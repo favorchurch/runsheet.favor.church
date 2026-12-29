@@ -4,6 +4,7 @@ import '@/v3/shell/shell.css';
 import '@/v3/workspace/workspace.css';
 import '@/v3/actions/actions.css';
 import '@/v3/arrival/runsheet/saved.css';
+import '@/v3/recovery/recovery.css';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { readCampusClock } from '@/lib/runsheetLiveProgress';
 import { serviceSchedule, serviceWindow } from '@/v3/live-edit/lifecycle';
@@ -14,6 +15,7 @@ import { OfflineWorkspace } from '@/v3/offline/OfflineWorkspace';
 import { getOfflineStore, toCachedServicePlan } from '@/v3/offline/store';
 import type { CachedPlan } from '@/v3/offline/types';
 import { prepEvent } from '@/v3/prep/model';
+import { UpdateToast } from '@/v3/recovery/UpdatePrompt';
 import { AppShell } from '@/v3/shell/AppShell';
 import { saveUnsaved, siteStorage, unsavedKey } from '@/v3/sync/unsavedStore';
 import type { DraftHost } from '@/v3/workspace/cardsDraft/useCardsDraft';
@@ -47,17 +49,21 @@ function Shell({ children, confirmed }: { children: ReactNode; confirmed?: { per
   );
 }
 
-function Frame({ running, failed, viewer, readAt }: { running?: boolean; failed?: boolean; viewer?: boolean; readAt?: Date }) {
+function Frame({ running, failed, viewer, readAt, outdated }: { running?: boolean; failed?: boolean; viewer?: boolean; readAt?: Date; outdated?: boolean }) {
   const [copy] = useState(() => ({ ...savedCopy(!viewer), ...(readAt ? { confirmedAt: readAt.toISOString() } : {}) }));
   return (
     <Shell>
       <SavedRunsheet copy={copy} entry="link" running={running} failed={failed} />
+      {outdated ? <UpdateToast onReload={() => undefined} /> : null}
     </Shell>
   );
 }
 
 export const SavedRunsheetView = () => <Frame />;
 export const SavedViewerRunsheetView = () => <Frame viewer />;
+/** The saved copy in a tab from an older version, with its reload offer (issue 623). */
+export const SavedOutdatedRunsheetView = () => <Frame outdated />;
+export const SavedFailedOutdatedRunsheetView = () => <Frame running failed outdated />;
 /** A copy read the day before the service, so its label says which day. */
 export const SavedEarlierRunsheetView = () => <Frame readAt={new Date(2026, 11, 12, 9, 41)} />;
 export const SavedRunningRunsheetView = () => <Frame running />;

@@ -14,7 +14,10 @@ import ServiceWorkspacePage from '@/app/(v3)/services/[channelId]/page';
 import { viewerStamp } from '@/lib/v3/offline/accessStamp';
 import { rockGetAvailableRunsheetChannels } from '@/server-actions/rockGetAvailableRunsheetChannels';
 import { getServicePlan } from '@/server-actions/v3/plan/getServicePlan';
+import { UnrecognizedActionError } from 'next/dist/client/components/unrecognized-action-error';
 import { OfflineSupport } from '@/v3/offline/OfflineSupport';
+import { reportActionError, resetAppUpdateForTests } from '@/v3/recovery/appUpdate';
+import { UpdatePrompt } from '@/v3/recovery/UpdatePrompt';
 import { loadSavedPlan, loadTabService, saveTabService } from '@/v3/offline/savedCopies';
 import { OfflineStore, createMemoryArea, toCachedServicePlan, type KeyValueArea } from '@/v3/offline/store';
 import { formatConfirmed } from '@/v3/offline/time';
@@ -475,6 +478,24 @@ describe('the saved runsheet of a service link', () => {
     expect(window.location.search).toBe('?view=bulk');
   });
 
+  it('shows the reload offer of a tab from an older version outside what the copy hides', async () => {
+    await keep();
+    resetAppUpdateForTests();
+    cleanups.push(resetAppUpdateForTests);
+    await open(await link());
+    // As in the app's layout: the offer comes after the page, in the same main.
+    const view = render(<UpdatePrompt />, { container: screen.getByRole('main').appendChild(document.createElement('div')) });
+    act(() => void reportActionError(new UnrecognizedActionError('Server Action "abc" was not found on the server.')));
+    await settle();
+
+    expect(chip()).not.toBeNull();
+    const reload = screen.getByRole('button', { name: 'Reload' });
+    expect(reload).toBeEnabled();
+    const end = document.querySelector('.v3-rs-end')!;
+    // After the end mark, which the rule that hides the loading state stops at.
+    expect(end.compareDocumentPosition(view.container) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   const TEMPLATE = 'MNL // Runsheet Master Template';
   // By name: the loading state behind the copy has a heading too, which jsdom does not hide.
   const titled = (name: string) => screen.getByRole('heading', { level: 1, name });
@@ -759,6 +780,16 @@ describe('the second header bar under 900', () => {
 
   it('gives the warning the icon\'s room on the narrowest phones, so it stays inside the bar', () => {
     expect(shownAs('(max-width: 379px)', 'none')).toEqual(['.v3 .v3-rs-note-bar[data-running] > svg']);
+  });
+
+  it('lifts the reload offer above the round buttons while the copy shows, and above the floating line in landscape', () => {
+    const css = fs.readFileSync(path.join(__dirname, '../saved.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const lifts = [...css.matchAll(/\.v3:has\(\.v3-wsbar\[data-saved\]\) \.v3-update \.v3-toast \{\s*bottom: ([^;]+);/g)].map((m) => m[1]);
+    expect(lifts).toEqual([
+      'calc(var(--s5) + var(--touch) + var(--s3))',
+      'calc(var(--tab-h) + env(safe-area-inset-bottom) + var(--touch) + var(--s5))',
+      'calc(var(--tab-h) + env(safe-area-inset-bottom) + var(--touch) + var(--s5) + var(--s7) * 2)',
+    ]);
   });
 
   it('leaves the time to the header chip from 900, and gives a viewer no line there', async () => {
