@@ -192,9 +192,10 @@ async function rollbackCreatedChannel(channelId: number): Promise<boolean> {
       { mustBeList: true },
     )) as Array<{ Id?: number }> | null;
 
-    const itemIds = (items || [])
-      .map((item) => Number(item?.Id))
-      .filter((id) => Number.isSafeInteger(id) && id > 0);
+    if (!items || items.some((item) => !item || typeof item.Id !== 'number' || !Number.isSafeInteger(item.Id) || item.Id <= 0)) {
+      throw new Error('Invalid Rock response: /ContentChannelItems');
+    }
+    const itemIds = items.map((item) => item.Id as number);
 
     for (const batch of chunk(itemIds, ITEM_DELETE_BATCH_SIZE)) {
       await Promise.all(

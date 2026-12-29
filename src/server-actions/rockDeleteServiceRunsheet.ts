@@ -58,7 +58,10 @@ export async function rockDeleteServiceRunsheet(channelId: number): Promise<{
       )) as Array<{ Id: number }> | null;
 
       // 2. Delete item rows first to prevent FK constraint issues
-      const itemIds = (items || []).map((item) => item.Id);
+      if (!items || items.some((item) => !item || typeof item.Id !== 'number' || !Number.isSafeInteger(item.Id) || item.Id <= 0)) {
+        throw new Error('Invalid Rock response: /ContentChannelItems');
+      }
+      const itemIds = items.map((item) => item.Id);
       for (let i = 0; i < itemIds.length; i += ITEM_DELETE_BATCH_SIZE) {
         await Promise.all(
           itemIds

@@ -56,7 +56,11 @@ beforeEach(() => {
   jest.mocked(fetchGrowSchedules).mockResolvedValue(GROW_SCHEDULES);
   jest.mocked(rockGet).mockImplementation((async (path: string) => {
     const one = /^\/ContentChannels\/(\d+)$/.exec(path);
-    if (one) return CHANNELS.find((c) => c.Id === Number(one[1])) ?? null;
+    if (one) {
+      const channel = CHANNELS.find((c) => c.Id === Number(one[1]));
+      if (!channel) throw new Error('Rock API error: 404 Not Found');
+      return channel;
+    }
     if (path === '/ContentChannels') return CHANNELS;
     return [];
   }) as never);
