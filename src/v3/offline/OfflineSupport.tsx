@@ -3,7 +3,7 @@
 import { useEffect, type MouseEvent } from 'react';
 import { useShell } from '@/v3/shell/ShellContext';
 import { dropOtherAccess } from './savedCopies';
-import { getOfflineStore } from './store';
+import { clearIsOwed, getOfflineStore, oweClear } from './store';
 
 export const SERVICE_WORKER_URL = '/v3-sw.js';
 
@@ -21,13 +21,23 @@ export async function registerServiceWorker(options: { refreshShell: boolean }):
 }
 
 /**
- * Deletes every runsheet kept on this device and the cached shell (sign-out, or nobody signed in). The service
- * worker is asked first, so a device store that never answers cannot keep it from clearing too.
+ * Deletes every runsheet kept on this device and the cached shell (sign-out, or nobody signed in). The clear is
+ * first marked as owed, so that a device store that never answers leaves nothing readable and is emptied by a
+ * later load. The service worker is asked too, without waiting for the store.
  */
 export async function clearOfflineData(): Promise<void> {
+  const owed = oweClear();
   navigator.serviceWorker?.controller?.postMessage({ type: 'clear' });
   await getOfflineStore()
-    .then((store) => store.clear())
+    .then((store) => store.clear(owed))
+    .catch(() => undefined);
+}
+
+/** Finishes the clear a sign-out still owes, if any. A claim of the device does the same first. */
+export async function finishOwedClear(): Promise<void> {
+  if (!clearIsOwed()) return;
+  await getOfflineStore()
+    .then((store) => store.clear(true))
     .catch(() => undefined);
 }
 
@@ -36,7 +46,7 @@ const SIGN_OUT_WAIT_MS = 1_500;
 
 /**
  * For a Sign out link: empties the device, then leaves. A service worker clears it too, but none may control
- * the page. The link stays a link, so it signs out without JavaScript and in a new tab.
+ * the page, and the clear stays owed until one has really happened. The link stays a link, so it signs out without JavaScript and in a new tab.
  */
 export function clearThenSignOut(event: MouseEvent<HTMLAnchorElement>): void {
   if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;

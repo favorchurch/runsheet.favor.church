@@ -12,7 +12,7 @@ import Image from 'next/image';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ArrivalShell } from '@/v3/arrival/skeleton/ArrivalShell';
 import { isV3Page } from '@/v3/arrival/skeleton/page';
-import { clearOfflineData, clearThenSignOut } from '@/v3/offline/OfflineSupport';
+import { clearOfflineData, clearThenSignOut, finishOwedClear } from '@/v3/offline/OfflineSupport';
 import { Button, LiveRegion, Note, PageTitle, RunsheetIcon, RunsheetLockup, SkipLink } from '@/v3/ui';
 import { dropKeptTab, keepTab } from './keptTab';
 import { loginHref, safeReturnTo } from './returnTo';
@@ -136,7 +136,7 @@ export function SignInScreen({
   }, [autoStart, initialStarting, returnTo]);
 
   useEffect(() => {
-    if (signedOut) void clearOfflineData();
+    void (signedOut ? clearOfflineData() : finishOwedClear());
   }, [signedOut]);
 
   // The connection went while the sign-in was opening: the card says so, and stays when it is back.

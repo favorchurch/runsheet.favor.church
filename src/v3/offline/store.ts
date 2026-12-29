@@ -20,7 +20,8 @@ export interface KeyValueArea<S extends string = OfflineStoreName> {
   get<T>(store: S, key: string): Promise<T | undefined>;
   put(store: S, key: string, value: unknown): Promise<void>;
   delete(store: S, key: string): Promise<void>;
-  clear(store: S): Promise<void>;
+  /** Empties the store, unless `onlyIf` says no at the moment the work would start. */
+  clear(store: S, onlyIf?: () => boolean): Promise<void>;
   keys(store: S): Promise<string[]>;
 }
 
@@ -36,8 +37,8 @@ export function createMemoryArea(): KeyValueArea {
     delete: async (store, key) => {
       data.get(store)!.delete(key);
     },
-    clear: async (store) => {
-      data.get(store)!.clear();
+    clear: async (store, onlyIf) => {
+      if (!onlyIf || onlyIf()) data.get(store)!.clear();
     },
     keys: async (store) => [...data.get(store)!.keys()],
   };
@@ -103,8 +104,11 @@ export async function openArea<S extends string>(
     return null;
   }
 
-  const run = async <T>(store: S, mode: IDBTransactionMode, work: (os: IDBObjectStore) => IDBRequest<T>) => {
-    const transaction = (await connect()).transaction(store, mode);
+  const run = async <T>(store: S, mode: IDBTransactionMode, work: (os: IDBObjectStore) => IDBRequest<T>, onlyIf?: () => boolean) => {
+    const db = await connect();
+    // Nothing may come between this and the transaction, which the browser then orders before any later one.
+    if (onlyIf && !onlyIf()) return undefined as T;
+    const transaction = db.transaction(store, mode);
     const done = mode === 'readwrite' ? committed(transaction) : null;
     const [result] = await Promise.all([request(work(transaction.objectStore(store))), done]);
     return result;
@@ -117,8 +121,8 @@ export async function openArea<S extends string>(
     delete: async (store, key) => {
       await run(store, 'readwrite', (os) => os.delete(key));
     },
-    clear: async (store) => {
-      await run(store, 'readwrite', (os) => os.clear());
+    clear: async (store, onlyIf) => {
+      await run(store, 'readwrite', (os) => os.clear(), onlyIf);
     },
     keys: async (store) => (await run(store, 'readonly', (os) => os.getAllKeys())).map(String),
   };
@@ -142,6 +146,39 @@ export function ownedBy(key: string, personId: number): boolean {
   return key.startsWith(`${personId}|`);
 }
 
+/**
+ * The localStorage key saying that a sign-out still owes this device a clear. It is written before the clear
+ * starts, so it outlives a page that leaves while the store is stuck. While it is there, no copy is read or
+ * written. It holds no name, id or data.
+ */
+export const CLEAR_OWED_KEY = 'runsheet-v3-clear-owed';
+
+export function clearIsOwed(): boolean {
+  try {
+    return globalThis.localStorage.getItem(CLEAR_OWED_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** False when the browser refuses storage: the clear is then only tried, never owed. */
+export function oweClear(): boolean {
+  try {
+    globalThis.localStorage.setItem(CLEAR_OWED_KEY, '1');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function forgetOwedClear(): void {
+  try {
+    globalThis.localStorage.removeItem(CLEAR_OWED_KEY);
+  } catch {
+    // Left there, the next load only clears again.
+  }
+}
+
 interface IdentityRecord {
   personId: number;
 }
@@ -158,6 +195,9 @@ export class OfflineStore {
    * cached plan and offline change is removed first. Resolves true when something was cleared.
    */
   async ensureIdentity(personId: number): Promise<boolean> {
+    // What a sign-out left goes before anyone claims the device. When another tab finished it while this one
+    // waited, the device may already be the next sign-in's: this load claims nothing.
+    if (clearIsOwed() && !(await this.clear(true))) return false;
     const current = await this.area.get<IdentityRecord>('meta', 'identity');
     if (current?.personId === personId) return false;
     // Nobody owns the copy while it is emptied, so a write still under way for the last person is undone.
@@ -169,8 +209,9 @@ export class OfflineStore {
     return Boolean(current);
   }
 
-  /** The person the device copy belongs to, or null. */
+  /** The person the device copy belongs to, or null. Nobody's while a clear is owed: every read and save asks here. */
   async currentPersonId(): Promise<number | null> {
+    if (clearIsOwed()) return null;
     return (await this.area.get<IdentityRecord>('meta', 'identity'))?.personId ?? null;
   }
 
@@ -256,15 +297,28 @@ export class OfflineStore {
     await this.area.delete('drafts', offlineKey(identity, channelId));
   }
 
-  /** Removes everything, including whose copy it was (sign-out). */
-  async clear(): Promise<void> {
-    await this.area.clear('meta');
-    await this.clearData();
+  /**
+   * Removes everything, including whose copy it was (sign-out). `owed`: the mark asks for it, so each part is
+   * removed only while the mark is still there, and the mark goes once all of them are. Resolves false when
+   * another clear got there first: what is on the device by then may be the next sign-in's.
+   */
+  async clear(owed: boolean = clearIsOwed()): Promise<boolean> {
+    let overtaken = false;
+    const stillOwed = () => {
+      const there = !owed || clearIsOwed();
+      if (!there) overtaken = true;
+      return there;
+    };
+    await this.area.clear('meta', stillOwed);
+    await this.clearData(stillOwed);
+    // The memory fallback has removed nothing that is on the device.
+    if (owed && !overtaken && this.onDevice) forgetOwedClear();
+    return !overtaken;
   }
 
-  private async clearData(): Promise<void> {
-    await this.area.clear('plans');
-    await this.area.clear('drafts');
+  private async clearData(onlyIf?: () => boolean): Promise<void> {
+    await this.area.clear('plans', onlyIf);
+    await this.area.clear('drafts', onlyIf);
   }
 }
 

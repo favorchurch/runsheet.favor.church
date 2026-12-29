@@ -225,6 +225,19 @@ describe('IndexedDB area', () => {
     expect(await area.get('plans', 'a')).toBeUndefined();
   });
 
+  it('asks whether a clear is still wanted just before it starts, not when it was asked for', async () => {
+    const factory = createFakeIndexedDb();
+    const area = (await openIndexedDbArea(factory))!;
+    // The connection has to be opened again first, as after another tab's sign-out.
+    factory.versionChange();
+    let wanted = true;
+    const clear = area.clear('plans', () => wanted);
+    await area.put('plans', 'next', { n: 1 });
+    wanted = false;
+    await clear;
+    expect(await area.keys('plans')).toEqual(['next']);
+  });
+
   it('resolves null when IndexedDB is missing or refuses to open', async () => {
     expect(await openIndexedDbArea(undefined)).toBeNull();
     expect(await openIndexedDbArea(createFakeIndexedDb({ refuse: true }))).toBeNull();
