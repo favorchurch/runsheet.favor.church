@@ -207,12 +207,12 @@ export async function createRunsheetChannel(rock: TemplateRock, name: string): P
 }
 
 export async function attributeHasValues(rock: TemplateRock, attributeId: number): Promise<boolean> {
-  const rows = asArray<{ Id: number }>(
-    await rock.get('/AttributeValues', {
-      $filter: `AttributeId eq ${attributeId} and Value ne ''`,
-      $select: 'Id',
-      $top: 1,
-    }),
-  );
+  const rows = await rock.get('/AttributeValues', {
+    $filter: `AttributeId eq ${attributeId} and Value ne ''`,
+    $select: 'Id',
+    $top: 1,
+  });
+  // The caller deletes an attribute with no values: an answer that is not a list says nothing about them.
+  if (!Array.isArray(rows)) throw new Error(`Rock returned an invalid list of values for attribute ${attributeId}.`);
   return rows.length > 0;
 }

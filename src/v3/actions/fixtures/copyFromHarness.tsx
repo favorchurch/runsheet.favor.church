@@ -26,7 +26,7 @@ export function CopyHarness({ server, offline = false, send, reload = atOnce }: 
   const [plan, setPlan] = useState(server.plan);
   const actions = useMemo(() => ({
     ...fixtureActions(plan),
-    deleteActivity: ({ itemId }: { itemId: number }) => server.client.remove(itemId),
+    deleteActivity: ({ itemId, baseFields }: { itemId: number; baseFields?: Record<string, string> }) => server.client.remove(itemId, baseFields),
     restoreActivity: server.client.restore,
     refresh: () => reload(() => setPlan(server.plan())),
   }), [plan, server, reload]);

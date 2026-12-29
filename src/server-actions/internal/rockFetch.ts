@@ -212,7 +212,8 @@ export const rockGetPublic = (
   url: string,
   params?: RockQueryParams,
   noCache?: boolean,
-) => rockFetch(url, 'GET', params, undefined, noCache, undefined, true);
+  options?: { mustBeList: true },
+) => rockFetch(url, 'GET', params, undefined, noCache, undefined, true, options);
 
 export const rockPost = (url: string, body: any, params?: RockQueryParams, noCache: boolean = true) =>
   rockFetch(url, 'POST', params, body, noCache);

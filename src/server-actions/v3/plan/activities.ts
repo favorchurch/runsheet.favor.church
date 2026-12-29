@@ -27,6 +27,7 @@ import {
 } from './operations';
 import {
   AddActivityInputSchema,
+  DeleteActivityInputSchema,
   ItemActionInputSchema,
   MoveActivityInputSchema,
   RestoreActivityInputSchema,
@@ -104,9 +105,12 @@ export async function duplicateActivity(input: { channelId: number; itemId: numb
   return guarded(ItemActionInputSchema, input, { method: 'POST', path: '/ContentChannelItems' }, runDuplicateActivity);
 }
 
-/** Deletes an activity and returns the snapshot restoreActivity needs for Undo. */
-export async function deleteActivity(input: { channelId: number; itemId: number }): Promise<DeleteActivityResult> {
-  return guarded(ItemActionInputSchema, input, { method: 'DELETE', path: '/ContentChannelItems' }, runDeleteActivity);
+/**
+ * Deletes an activity and returns the snapshot restoreActivity needs for Undo. With `baseFields`, the activity as
+ * the person had it, one that was changed since stays and the answer is a conflict.
+ */
+export async function deleteActivity(input: { channelId: number; itemId: number; baseFields?: Record<string, string> }): Promise<DeleteActivityResult> {
+  return guarded(DeleteActivityInputSchema, input, { method: 'DELETE', path: '/ContentChannelItems' }, (ctx, data) => runDeleteActivity(ctx, data));
 }
 
 /**

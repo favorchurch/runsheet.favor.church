@@ -79,7 +79,7 @@ function chunk<T>(values: T[], size: number): T[][] {
 }
 
 /** Resolves stored person keys (alias GUIDs or ids) to display names in at most two batched passes. */
-async function resolvePersonNames(keys: string[]): Promise<Map<string, string>> {
+export async function resolvePersonNames(keys: string[]): Promise<Map<string, string>> {
   const names = new Map<string, string>();
   const byId = new Map<string, string[]>();
 
@@ -173,7 +173,7 @@ export async function loadSharedPlanDetails(channelId: number, forCopy = false):
   if (channel.ContentChannelTypeId !== RUNSHEET_CONTENT_CHANNEL_TYPE_ID) throw new SharedPlanNotFoundError();
 
   const typeId = channel.ContentChannelTypeId;
-  const [attributes, rawItems] = (await Promise.all([
+  const [attributes, items] = (await Promise.all([
     rockGetPublic(
       '/Attributes',
       {
@@ -184,16 +184,18 @@ export async function loadSharedPlanDetails(channelId: number, forCopy = false):
         $orderby: 'Order asc,Id asc',
       },
       true,
+      { mustBeList: true },
     ),
     rockGetPublic(
       '/ContentChannelItems',
       { $filter: `ContentChannelId eq ${channelId}`, $orderby: 'Order asc', loadAttributes: 'simple' },
       true,
+      { mustBeList: true },
     ),
-  ])) as [Array<{ Id: number; Key: string; Name: string; FieldTypeId?: number }> | null, RockItem[] | null];
+  ])) as [Array<{ Id: number; Key: string; Name: string; FieldTypeId?: number }>, RockItem[]];
 
   const columnMetadata = parseColumnMetadata(channel.ChannelUrl);
-  const columns: DynamicAttributeColumn[] = (attributes ?? [])
+  const columns: DynamicAttributeColumn[] = attributes
     .filter((attr) => !HIDDEN_ATTRIBUTE_KEYS.includes(attr.Key))
     .map((attr) => ({
       id: attr.Id,
@@ -208,7 +210,6 @@ export async function loadSharedPlanDetails(channelId: number, forCopy = false):
   // but their values are never read.
   const restrictedKeys = new Set(columns.filter(isRestrictedColumn).map((col) => col.key));
   const valueColumns = columns.filter((col) => !restrictedKeys.has(col.key));
-  const items = rawItems ?? [];
   const personKeys = items.flatMap((item) =>
     valueColumns.filter(isPersonColumn).flatMap((col) => {
       const raw = readCellValue(item.AttributeValues?.[col.key], true).trim();

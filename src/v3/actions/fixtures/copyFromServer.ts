@@ -1,7 +1,7 @@
 import { durationToStored, normalizeDuration } from '@/lib/v3/plan/duration';
 import { fieldValuesEqual, resolveFieldKind, validateFieldValue } from '@/lib/v3/plan/fields';
 import { parseSection, SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
-import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type ActivitySnapshot, type PlanActivity, type PlanFieldKind, type ServicePlan } from '@/lib/v3/plan/types';
+import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type ActivitySnapshot, type DeleteActivityResult, type PlanActivity, type PlanFieldKind, type ServicePlan } from '@/lib/v3/plan/types';
 import { blankRow } from '@/v3/draft/model';
 import type { CopyUndoClient } from '@/v3/draft/copyUndo';
 import { detailColumnKey, storedValue } from '@/v3/sync/overlay';
@@ -24,6 +24,7 @@ export const SONG_TITLES: Readonly<Record<number, string>> = { 4: 'Steadfast', 7
 export const OUTDATED = 'This plan changed since preview. Review it again before copying.';
 export const ROWS_CHANGED = 'The selected rows or services changed. Reload and try again.';
 const UNANSWERED = 'Rock did not answer.';
+export const ROW_CHANGED = 'It was changed since, so it was left as it is. Check it and try again.';
 /** A person cell stores a person's key, not the name: the one key of the made-up Rock. */
 export const PERSON_KEY = '0f8fad5b-d9cb-469f-a165-70867728950e';
 const PERSON_NAMES: Readonly<Record<string, string>> = { [PERSON_KEY]: 'Liza Ramos' };
@@ -225,7 +226,7 @@ export function copyFromServer({ here = herePlan(), sources = COPY_SOURCES, from
     },
   };
 
-  const client: CopyUndoClient = {
+  const client: Omit<CopyUndoClient, 'remove'> & { remove: (itemId: number, baseFields?: Record<string, string>) => Promise<DeleteActivityResult> } = {
     read: async () => (drops('read') ? null : plan),
     save: async ({ itemId, field, value: next, baseValue, restoring }) => {
       const row = rowOf(itemId);
@@ -244,11 +245,12 @@ export function copyFromServer({ here = herePlan(), sources = COPY_SOURCES, from
       set(itemId, { [field]: storedForm(kind, next) });
       return { status: 'saved', itemId, field, value: next, history };
     },
-    remove: async (itemId) => {
+    remove: async (itemId, baseFields = {}) => {
       const position = plan.activities.findIndex((row) => row.id === itemId);
       const row = plan.activities[position];
       if (!row) return { status: 'failed', reason: 'not-found', error: 'That activity is gone.' };
       if (drops('remove')) return { status: 'failed', reason: 'rock-error', error: UNANSWERED };
+      if (Object.entries(baseFields).some(([key, base]) => !fieldValuesEqual(kindOf(key), base, value(row, key)))) return { status: 'failed', reason: 'conflict', error: ROW_CHANGED };
       writes.push(`remove ${row.titleText}`);
       const restore = snapshotOf(row, position);
       change(plan.activities.filter((one) => one.id !== itemId));

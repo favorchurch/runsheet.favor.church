@@ -9,9 +9,11 @@ import type { CopyRowIdentity } from '@/v3/actions/copyRows';
 import { assertAskedChannel } from '@/lib/rockChannelAnswer';
 import { serverLog } from '@/lib/serverLog';
 import { APPLY_DELETE_FIELD_KEY } from '@/lib/v3/apply/types';
+import { durationToStored } from '@/lib/v3/plan/duration';
 import { isStoredSection, parseSection, SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
 import { endsTooEarly, endTooEarlyError } from '@/lib/v3/sections/change/timing';
 import { invalidatePlanCache } from '@/server-actions/v3/internal/planCache';
+import { resolvePersonNames } from '@/server-actions/v3/internal/sharedPlanSource';
 import {
   canonicalFieldKey,
   fieldValuesEqual,
@@ -57,6 +59,8 @@ const NO_CACHE = true;
 /** Same wording as rockBulkSaveRunsheetItems so both write paths deny alike. */
 export const INVALID_ITEM_ERROR = 'One or more runsheet items are not part of this runsheet.';
 const DELETED_ITEM_ERROR = 'This activity was deleted.';
+/** What a delete says when the row no longer reads as it did for the person who asked. */
+export const CHANGED_ITEM_ERROR = 'It was changed since, so it was left as it is. Check it and try again.';
 export const SAVE_FAILED_ERROR = 'Failed to save changes to Rock.';
 /** What a save says when another one holds the field's lock, or took it over. */
 export const FIELD_BUSY_ERROR = 'This field is being saved. Please try again.';
@@ -145,17 +149,20 @@ async function readItem(itemId: number): Promise<RockItem | null> {
     '/ContentChannelItems',
     { $filter: `Id eq ${itemId}`, $top: 1, loadAttributes: 'simple' },
     NO_CACHE,
-  )) as RockItem[] | null;
-  return rows?.find((row) => row?.Id === itemId) ?? null;
+    { mustBeList: true },
+  )) as RockItem[];
+  return rows.find((row) => row?.Id === itemId) ?? null;
 }
 
+/** Every row of the runsheet. An answer that is not a list is an error, never an empty runsheet. */
 export async function readChannelRows(channelId: number): Promise<RockItem[]> {
   const rows = (await rockGet(
     '/ContentChannelItems',
     { $filter: `ContentChannelId eq ${channelId}`, $orderby: 'Order asc', $top: 5000, loadAttributes: 'simple' },
     NO_CACHE,
-  )) as RockItem[] | null;
-  return (rows || []).filter((row) => Number.isSafeInteger(row?.Id) && row.Id > 0);
+    { mustBeList: true },
+  )) as RockItem[];
+  return rows.filter((row) => Number.isSafeInteger(row?.Id) && row.Id > 0);
 }
 
 export async function readItemColumns(channelId: number, contentChannelTypeId: number | undefined): Promise<DynamicAttributeColumn[]> {
@@ -169,8 +176,9 @@ export async function readItemColumns(channelId: number, contentChannelTypeId: n
     '/Attributes',
     { $filter: `EntityTypeId eq ${CONTENT_CHANNEL_ITEM_ENTITY_TYPE_ID} and (${qualifiers.join(' or ')})` },
     NO_CACHE,
-  )) as Array<{ Id: number; Key: string; Name: string; FieldTypeId?: number }> | null;
-  return (attrs || []).map((attr) => ({ id: attr.Id, key: attr.Key, name: attr.Name, fieldTypeId: attr.FieldTypeId }));
+    { mustBeList: true },
+  )) as Array<{ Id: number; Key: string; Name: string; FieldTypeId?: number }>;
+  return attrs.map((attr) => ({ id: attr.Id, key: attr.Key, name: attr.Name, fieldTypeId: attr.FieldTypeId }));
 }
 
 /**
@@ -225,6 +233,52 @@ export function storedValue(item: RockItem, kind: PlanFieldKind, key: string): {
   }
   const value = rawValue(item, key);
   return { display: value, candidates: [value] };
+}
+
+/** A stored length or song as a plan shows it (Rock's "0", music with no song yet, is empty there); others as they are. */
+function planForm(kind: PlanFieldKind, value: string): string {
+  if (kind === 'duration') return durationToStored(normalizeDuration(parseFloat(value)));
+  if (kind !== 'song') return value;
+  const id = parseInt(value, 10);
+  return id > 0 ? String(id) : '';
+}
+
+/** What Rock gives as a person's readable text, which can still be their key. */
+const personText = (entry: { Value?: string | null; PersistedTextValue?: string | null } | undefined) => (entry?.PersistedTextValue || entry?.Value || '').trim();
+
+/** The names a plan shows for the people of a row that Rock keeps no readable text for, by their key. */
+function unreadPeople(item: RockItem, columns: readonly DynamicAttributeColumn[]): Promise<Map<string, string>> | Map<string, string> {
+  const keys = columns.flatMap(({ key }) => {
+    const text = personText(item.AttributeValues?.[key]);
+    return resolveFieldKind(key, columns) === 'person' && looksLikePersonKey(text) ? [text] : [];
+  });
+  return keys.length > 0 ? resolvePersonNames(keys) : new Map();
+}
+
+/** The row with those names beside their keys, as Rock would keep them. */
+function withPeople(item: RockItem, names: ReadonlyMap<string, string>): RockItem {
+  if (names.size === 0) return item;
+  const values = Object.entries(item.AttributeValues ?? {}).map(([key, entry]) => {
+    const name = names.get(personText(entry));
+    return [key, name ? { ...entry, PersistedTextValue: name } : entry];
+  });
+  return { ...item, AttributeValues: Object.fromEntries(values) };
+}
+
+/** What a row holds now that differs from `baseFields`, the row as the person had it. */
+export function changedSince(row: RockItem, baseFields: Record<string, string>, columns: readonly DynamicAttributeColumn[]) {
+  // A plan's fields name every column it shows: one it does not show is not compared.
+  const keys = new Set([TITLE_FIELD_KEY, DURATION_FIELD_KEY, SONG_FIELD_KEY, SECTION_FIELD_KEY, ...Object.keys(baseFields)]);
+  return [...keys].flatMap((key) => {
+    const kind = resolveFieldKind(key, columns);
+    if (!kind || key === SIBLINGKEY_ATTRIBUTE_KEY) return [];
+    const stored = storedValue(row, kind, key);
+    const base = baseFields[key] ?? '';
+    // A stored length or song also counts as what a plan shows for it: 0 or none where it cannot be read as one.
+    return [...stored.candidates, planForm(kind, stored.display)].some((candidate) => fieldValuesEqual(kind, planForm(kind, base), candidate))
+      ? []
+      : [{ field: key, base, theirs: stored.display }];
+  });
 }
 
 function rowFor(item: RockItem): Pick<RunsheetItemRow, 'id' | 'title' | 'order' | 'duration' | 'attributeValues'> {
@@ -1095,16 +1149,29 @@ export function recordDeleted(
 
 export async function runDeleteActivity(
   ctx: PlanWriteContext,
-  input: { itemId: number },
+  /** `baseFields`: the row as the person had it. One that reads otherwise in Rock by now stays. */
+  input: { itemId: number; baseFields?: Record<string, string> },
   checkLease?: () => Promise<void>,
   applyPoint?: number,
   /** Runs right before the Rock delete. A returned reason refuses it. */
   beforeDelete?: () => Promise<string | null>,
 ): Promise<DeleteActivityResult> {
-  const owned = await resolveOwnedItem(ctx.channelId, input.itemId);
+  let owned = await resolveOwnedItem(ctx.channelId, input.itemId);
   if (isFailure(owned)) return owned;
 
   const rows = await readChannelRows(ctx.channelId);
+  if (input.baseFields) {
+    const columns = await readItemColumns(ctx.channelId, owned.ContentChannelTypeId);
+    const names = await unreadPeople(owned, columns);
+    // Read again, last of all, so that as little as possible can come between the check and the delete.
+    owned = await resolveOwnedItem(ctx.channelId, input.itemId);
+    if (isFailure(owned)) return owned;
+    if (changedSince(withPeople(owned, names), input.baseFields, columns).length > 0) {
+      // An edit made in Rock itself leaves the cached plan as it was: the reload must show it.
+      invalidatePlanCache(ctx.channelId);
+      return failure('conflict', CHANGED_ITEM_ERROR);
+    }
+  }
   const restore = snapshotOf(owned, rows);
   const refused = await beforeDelete?.();
   if (refused) return failure('rejected', refused);

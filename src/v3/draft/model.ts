@@ -163,7 +163,7 @@ function currentValue(plan: Plan, row: PlanActivity, field: string): string {
 }
 
 /** Every editable value a row holds, as the server compares a row that is being deleted. */
-function fieldsOf(plan: Plan, row: PlanActivity): Record<string, string> {
+export function fieldsOf(plan: Plan, row: PlanActivity): Record<string, string> {
   const keys = [TITLE_FIELD_KEY, DURATION_FIELD_KEY, SONG_FIELD_KEY, ...plan.columns.map((c) => c.key), ...(row.section ? [SECTION_FIELD_KEY] : [])];
   const all = new Set([...keys, ...Object.keys(row.fields)]);
   return Object.fromEntries([...all].filter((key) => !isRestrictedPreacherNoteField(key)).map((key) => [key, currentValue(plan, row, key)]));

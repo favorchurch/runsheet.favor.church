@@ -52,6 +52,15 @@ describe('rockFetch for a caller', () => {
     expect(writeRockObjectCache).not.toHaveBeenCalled();
   });
 
+  it.each(['', 'not json', 'null', '{}', '"text"'])('validates public list responses without caching %j', async (body) => {
+    jest.mocked(readRockObjectCache).mockResolvedValue({ hit: false });
+    global.fetch = jest.fn(async () => new Response(body)) as any;
+    await expect(rockGetPublic('/Things', undefined, true, { mustBeList: true })).rejects.toThrow('invalid list for /Things');
+    expect(writeRockObjectCache).not.toHaveBeenCalled();
+    global.fetch = jest.fn(async () => new Response('[]')) as any;
+    await expect(rockGetPublic('/Things', undefined, true, { mustBeList: true })).resolves.toEqual([]);
+  });
+
   it('retries an invalid stored answer without Next cache and uses the fresh list', async () => {
     global.fetch = jest.fn()
       .mockResolvedValueOnce(new Response('null') as never)
