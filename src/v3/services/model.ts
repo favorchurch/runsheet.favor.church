@@ -76,10 +76,13 @@ export function formatClock(label: string): string {
   return `${Number(m[1])}${m[2] && m[2] !== '00' ? ':' + m[2] : ''}${m[3].toUpperCase()}`;
 }
 
+/** An event without a runsheet that has a date in Rock and no start time (issue 637). */
+export const lacksTime = (row: Pick<ServiceRow, 'awaiting'>): boolean => row.awaiting?.kind === 'campus' && Boolean(row.awaiting.noTime);
+
 /** "Sunday Service · 9:00 AM". */
-export function serviceRowTitle(row: Pick<ServiceRow, 'name' | 'time' | 'title'>): string {
+export function serviceRowTitle(row: Pick<ServiceRow, 'name' | 'time' | 'title' | 'awaiting'>): string {
   const name = row.name || row.title;
-  const time = formatClock(row.time);
+  const time = lacksTime(row) ? '' : formatClock(row.time);
   return time ? `${name} · ${time}` : name;
 }
 

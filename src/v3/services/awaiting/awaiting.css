@@ -50,6 +50,17 @@
   white-space: nowrap;
 }
 
+.v3 .v3-aw-note {
+  color: var(--muted);
+  font-size: var(--t-s);
+}
+
+.v3 .v3-aw-earlier {
+  display: grid;
+  gap: var(--s2);
+  margin-top: var(--s4);
+}
+
 /* The switch: one line of touch height, under the filter and the buttons. */
 .v3 .v3-aw-sw {
   grid-column: 1 / -1;

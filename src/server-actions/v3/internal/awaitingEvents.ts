@@ -20,7 +20,7 @@ import { campusToday } from '@/lib/v3/schedule/campusTime';
 import { SERVICE_TYPES, scheduleSearchRoot, type ServiceType } from '@/lib/v3/schedule/scheduleCategory';
 import { addDays } from '@/lib/v3/schedule/scheduleRule';
 import { AWAITING_TYPES, LEFT_OUT_FOLDERS, awaitingDaysAhead } from '@/lib/v3/services/awaitingRule';
-import { buildServiceRow, type ServiceRow } from '@/lib/v3/services/serviceList';
+import { buildServiceRow, type EarlierRunsheet, type ServiceRow } from '@/lib/v3/services/serviceList';
 import { creatableServiceTypes } from '@/lib/v3/services/servicePermissions';
 import { buildServiceTitle } from '@/lib/v3/services/serviceTitle';
 import {
@@ -45,6 +45,12 @@ export interface AwaitingSchedules {
   global: GlobalSchedule[];
   campus: Array<{ schedule: GlobalSchedule; campus: RunsheetCampusCode; type: ServiceType; daysAhead: number }>;
 }
+
+/** Runsheets named at most when an event may have been moved. */
+const EARLIER_LIMIT = 2;
+/** How near in days a repeating service's earlier runsheet is. Further off it is another week's. */
+const SAME_WEEK_DAYS = 6;
+const MIDNIGHT = '00:00:00';
 
 const NONE: AwaitingSchedules = { global: [], campus: [] };
 
@@ -137,6 +143,35 @@ function globalRunsheets(dates: readonly GlobalScheduleDate[], schedules: readon
   };
 }
 
+interface DatedRunsheet extends EarlierRunsheet {
+  title: string;
+}
+
+/** The runsheets from `today` on, by a name that `nameOf` gives, or that it leaves out with null. */
+function datedByName(channels: readonly ChannelRow[], today: string, nameOf: (channel: ChannelRow) => string | null): Map<string, DatedRunsheet[]> {
+  const found = new Map<string, DatedRunsheet[]>();
+  for (const channel of channels) {
+    const title = channel.Name;
+    const date = title && !isMasterTemplateName(title) ? getRunsheetDateKey(title) : null;
+    const name = date && date >= today ? nameOf(channel) : null;
+    if (!title || !date || name === null) continue;
+    found.set(name, [...(found.get(name) ?? []), { id: Number(channel.Id), title, date, time: extractChannelTime(title) }]);
+  }
+  return found;
+}
+
+const daysApart = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 86_400_000;
+
+/** The nearest runsheets to a date, as the row carries them, or nothing when there are none. */
+function earlierOf(runsheets: readonly DatedRunsheet[] | undefined, date: string, within = Infinity): { earlier?: EarlierRunsheet[] } {
+  const near = (runsheets ?? [])
+    .filter((runsheet) => daysApart(runsheet.date, date) <= within)
+    .sort((a, b) => daysApart(a.date, date) - daysApart(b.date, date) || a.id - b.id)
+    .slice(0, EARLIER_LIMIT)
+    .map(({ id, date: on, time }) => ({ id, date: on, time }));
+  return near.length ? { earlier: near } : {};
+}
+
 interface AwaitingInput {
   session: ChannelAccessSession;
   growSchedules: GrowSchedule[];
@@ -159,44 +194,82 @@ function globalRows({ session, schedules, channels, now, clockCampus }: Awaiting
   const dates = [...byGuid.values()];
   const hasRunsheet = globalRunsheets(dates, schedules.global, channels);
   const canEdit = canEditGlobalRunsheet(session);
+  // A runsheet of one schedule's name on a date that schedule does not have.
+  const known = new Set(dates.flatMap((date) => [date.guid, globalOccurrenceKey(date.scheduleId, date.manilaDate)]));
+  const moved = canEdit
+    ? datedByName(channels, campusToday('MNL', now), ({ Name, Guid }) => {
+        const match = Name ? matchGlobalRunsheetTitle(Name, schedules.global) : null;
+        const taken = !match || known.has(globalOccurrenceKey(match.scheduleId, match.date)) || known.has(Guid?.trim().toLowerCase() ?? '');
+        return taken ? null : String(match.scheduleId);
+      })
+    : new Map<string, DatedRunsheet[]>();
   return dates.flatMap(({ scheduleId, manilaDate, manilaTime24, canonicalTitle, ...date }) => {
     // Without a title no runsheet can be made for it.
     if (!canonicalTitle || hasRunsheet({ scheduleId, manilaDate, manilaTime24, canonicalTitle, ...date })) return [];
     const row = buildServiceRow({ id: -scheduleId, title: canonicalTitle, canEdit, session, growSchedules: [], now, clockCampus });
-    return [{ ...row, awaiting: { kind: 'global' as const, scheduleId, manilaDate, manilaTime24 } }];
+    const earlier = earlierOf(moved.get(String(scheduleId)), manilaDate);
+    return [{ ...row, awaiting: { kind: 'global' as const, scheduleId, manilaDate, manilaTime24, ...earlier } }];
   });
 }
 
-/** What one runsheet of a campus is known by, however its title is spaced: its name, date and start. */
-function slotOf(title: string): string {
-  const name = title.split('//')[0].replace(/\s+/g, ' ').trim().toLowerCase();
-  return [name, getRunsheetDateKey(title), parseTimeToSortSignature(extractChannelTime(title))].join('|');
-}
+/** The name in a campus runsheet's title, however it is spaced. */
+const nameIn = (title: string) => title.split('//')[0].replace(/\s+/g, ' ').trim().toLowerCase();
+/** What an event is known by when Rock has no start time for it: its name and date. */
+const dayOf = (title: string) => [nameIn(title), getRunsheetDateKey(title)].join('|');
+/** What one runsheet of a campus is known by: its name, date and start. */
+const slotOf = (title: string) => [dayOf(title), parseTimeToSortSignature(extractChannelTime(title))].join('|');
 
 function campusRows({ session, growSchedules, schedules, channels, now }: AwaitingInput): ServiceRow[] {
   if (schedules.campus.length === 0) return [];
   // A slot that has a runsheet, or that an earlier schedule already gave a row.
-  const taken = new Set(channels.flatMap(({ Name }) => (Name && !isMasterTemplateName(Name) ? [slotOf(Name)] : [])));
-  const rows: ServiceRow[] = [];
+  const taken = new Set<string>();
+  const daysTaken = new Set<string>();
+  for (const { Name } of channels) {
+    if (!Name || isMasterTemplateName(Name)) continue;
+    taken.add(slotOf(Name));
+    daysTaken.add(dayOf(Name));
+  }
+  /** Every date and start Rock has now, listed or not. */
+  const inRock = new Set<string>();
+  const found: Array<{ row: ServiceRow; awaiting: Extract<ServiceRow['awaiting'], { kind: 'campus' }>; within: number }> = [];
   for (const { schedule, campus, type, daysAhead } of schedules.campus) {
     const today = campusToday(campus, now);
     const from = effectiveScheduleFromDate(schedule, today);
     const last = Number.isFinite(daysAhead) ? addDays(today, daysAhead) : null;
     const mayCreate = creatableServiceTypes(session, campus).includes(type);
     for (const { date, time } of expandIcalOccurrences(schedule.iCalendarContent, from, schedule.effectiveEndDate, DATES_PER_SCHEDULE)) {
-      if (last && date > last) break;
       // The title its runsheet will get, so that who may see and make it is asked as for the runsheet.
       const built = buildServiceTitle({ scheduleName: schedule.name, campus, type, date, timeLabel: time });
-      if (!built.ok || !canViewRunsheetChannel(session, built.title, growSchedules)) continue;
+      if (!built.ok) continue;
       const slot = slotOf(built.title);
-      if (taken.has(slot)) continue;
+      inRock.add(slot);
+      if ((last && date > last) || !canViewRunsheetChannel(session, built.title, growSchedules)) continue;
+      // Rock keeps an event without a start time as one at midnight.
+      const noTime = parseTimeToSortSignature(time) === MIDNIGHT;
+      if (taken.has(slot) || (noTime && daysTaken.has(dayOf(built.title)))) continue;
       taken.add(slot);
-      const canEdit = mayCreate && canEditRunsheetChannel(session, built.title, growSchedules);
+      // Its runsheet would be titled with a time that is not the event's.
+      const canEdit = mayCreate && !noTime && canEditRunsheetChannel(session, built.title, growSchedules);
       const row = buildServiceRow({ id: -schedule.id, title: built.title, canEdit, session, growSchedules, now });
-      rows.push({ ...row, awaiting: { kind: 'campus', scheduleId: schedule.id, type } });
+      found.push({
+        row,
+        awaiting: { kind: 'campus', scheduleId: schedule.id, type, ...(noTime ? { noTime } : {}) },
+        within: last ? SAME_WEEK_DAYS : Infinity,
+      });
     }
   }
-  return rows;
+  if (!found.some(({ row }) => row.canEdit)) return found.map(({ row, awaiting }) => ({ ...row, awaiting }));
+  const names = new Set(found.map(({ row }) => nameIn(row.title)));
+  const yesterday = addDays(campusToday('MNL', now), -1);
+  const moved = datedByName(channels, yesterday, ({ Name }) => {
+    const name = Name ? nameIn(Name) : '';
+    const mine = names.has(name) && !inRock.has(slotOf(Name!)) && canViewRunsheetChannel(session, Name!, growSchedules);
+    return mine ? name : null;
+  });
+  return found.map(({ row, awaiting, within }) => ({
+    ...row,
+    awaiting: { ...awaiting, ...(row.canEdit && row.date ? earlierOf(moved.get(nameIn(row.title)), row.date, within) : {}) },
+  }));
 }
 
 /**

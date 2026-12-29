@@ -78,9 +78,11 @@ export interface AwaitingScene {
   editor?: boolean;
   /** Only the Global event is coming up. */
   bare?: boolean;
+  /** Issues 637 and 638: an event with no start time, and one that Rock now has at another time than its runsheet. */
+  odd?: boolean;
 }
 
-export function awaitingData({ campus = 'MNL', editor = false, bare = false }: AwaitingScene): ServicesListData {
+export function awaitingData({ campus = 'MNL', editor = false, bare = false, odd = false }: AwaitingScene): ServicesListData {
   const build = (id: number, [name, date, time]: Slot): ServiceRowView =>
     buildServiceRow({
       id,
@@ -104,6 +106,15 @@ export function awaitingData({ campus = 'MNL', editor = false, bare = false }: A
           return { ...build(-scheduleId, slot), awaiting: { kind: 'campus', scheduleId, type } };
         }),
       );
+  if (odd) {
+    own.push(
+      { ...build(-9101, ['MNL Day Away', '2027-01-06', '12AM']), canEdit: false, awaiting: { kind: 'campus', scheduleId: 9101, type: 'events', noTime: true } },
+      {
+        ...build(-9102, ['MNL Prayer Night', '2027-01-18', '7:30PM']),
+        awaiting: { kind: 'campus', scheduleId: 9102, type: 'events', earlier: [{ id: 702, date: '2027-01-18', time: '7PM' }] },
+      },
+    );
+  }
   const made = bare ? [] : MADE[campus].map((slot, i) => build(700 + i, slot));
   if (made[0]) made[0] = { ...made[0], flags: { ...made[0].flags, youServe: true } };
   return {
@@ -141,6 +152,7 @@ export function AwaitingServices(scene: AwaitingScene) {
 }
 
 export const AwaitingEditor = () => <AwaitingServices editor />;
+export const AwaitingOdd = () => <AwaitingServices editor odd />;
 export const AwaitingEditorBrisbane = () => <AwaitingServices editor campus="BNE" />;
 export const AwaitingEditorSeoul = () => <AwaitingServices editor campus="SEL" />;
 export const AwaitingViewer = () => <AwaitingServices />;
