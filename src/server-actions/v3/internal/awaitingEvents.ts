@@ -8,6 +8,7 @@ import {
   canViewRunsheetChannel,
   type ChannelAccessSession,
 } from '@/lib/runsheetChannelAccess';
+import { GROW_EDITOR_ROLE } from '@/lib/permissions';
 import { RUNSHEET_CAMPUS_CODES, isGlobalRunsheetTitle, type RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { extractChannelTime, parseTimeToSortSignature } from '@/lib/runsheetDate';
 import { getRunsheetDateKey } from '@/lib/runsheetLiveProgress';
@@ -47,23 +48,35 @@ export interface AwaitingSchedules {
 
 const NONE: AwaitingSchedules = { global: [], campus: [] };
 
+/** The kinds of events a person is asked for: whether the Global ones, and which of the campuses' own. */
+interface Kinds {
+  global: boolean;
+  campus: readonly ServiceType[];
+}
+
+/**
+ * A person who sees their campus's services is listed all kinds: the same people who find a Global runsheet
+ * there. A Grow-only editor is listed Grow classes alone, and a person who sees one service only is listed none.
+ */
+function kindsFor(session: ChannelAccessSession, scope: AwaitingScope): Kinds | null {
+  if (canViewGlobalRunsheet(session)) return { global: true, campus: scope === 'all' ? AWAITING_TYPES : [] };
+  return scope === 'all' && session?.rolesMap?.[GROW_EDITOR_ROLE]?.length ? { global: false, campus: ['grow'] } : null;
+}
+
 /** The Rock reads: the category tree, then the schedules in it. The same for every person, so the cache is shared. */
-async function readSchedules(scope: AwaitingScope): Promise<AwaitingSchedules> {
+async function readSchedules(kinds: Kinds): Promise<AwaitingSchedules> {
   const tree = await fetchScheduleCategoryTree();
-  const globalIds = new Set(globalScheduleCategoryIds(tree));
   const home = new Map<number, { campus: RunsheetCampusCode; type: ServiceType }>();
-  if (scope === 'all') {
-    // Grow comes last: its folder sits inside Manila's events and is a kind of its own.
-    for (const type of SERVICE_TYPES.filter((kind) => AWAITING_TYPES.includes(kind))) {
-      for (const campus of RUNSHEET_CAMPUS_CODES) {
-        const root = scheduleSearchRoot(campus, type);
-        if (root !== null) for (const id of descendantCategoryIds(tree, root)) home.set(id, { campus, type });
-      }
+  // Grow comes last: its folder sits inside Manila's events and is a kind of its own.
+  for (const type of SERVICE_TYPES.filter((kind) => kinds.campus.includes(kind))) {
+    for (const campus of RUNSHEET_CAMPUS_CODES) {
+      const root = scheduleSearchRoot(campus, type);
+      if (root !== null) for (const id of descendantCategoryIds(tree, root)) home.set(id, { campus, type });
     }
   }
   // Global alone reads what the Global list reads, so the two share one cache entry.
   const [global, campusSchedules] = await Promise.all([
-    fetchSchedulesInCategories([...globalIds], { activeOnly: true }),
+    kinds.global ? fetchSchedulesInCategories(globalScheduleCategoryIds(tree), { activeOnly: true }) : [],
     fetchSchedulesInCategories([...home.keys()], { activeOnly: true }),
   ]);
   const campus = campusSchedules.flatMap((schedule) => {
@@ -75,16 +88,17 @@ async function readSchedules(scope: AwaitingScope): Promise<AwaitingSchedules> {
 }
 
 /**
- * The schedules whose events may be listed before they have a runsheet, for a person who sees their campus's
- * services: the same people who find a Global runsheet there. Nothing is read for anyone else. The list does
- * not depend on it: a read that fails or is slow gives none.
+ * The schedules whose events may be listed before they have a runsheet, of the kinds this person is listed.
+ * Nothing is read for a person who is listed none. The list does not depend on it: a read that fails or is
+ * slow gives none.
  */
 export async function readAwaitingSchedules(session: ChannelAccessSession, scope: AwaitingScope): Promise<AwaitingSchedules> {
-  if (!canViewGlobalRunsheet(session)) return NONE;
+  const kinds = kindsFor(session, scope);
+  if (!kinds) return NONE;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
-      readSchedules(scope),
+      readSchedules(kinds),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error('The schedules took too long.')), WAIT_MS);
       }),

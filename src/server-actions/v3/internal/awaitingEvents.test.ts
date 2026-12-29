@@ -18,6 +18,8 @@ const SCHEDULES = [
   { Id: 559, Name: 'MNL Crowne 9AM - Kids', CategoryId: 472, iCalendarContent: event('DTSTART:20270103T090000\r\nRRULE:FREQ=WEEKLY;BYDAY=SU') },
 ];
 const NOW = new Date('2026-12-29T16:00:00+08:00');
+const GROW = [{ id: 477, name: 'MNL Grow - Bible Essentials', iCalendarContent: event('DTSTART:20270112T190000'), effectiveEndDate: null }];
+const growViewer = { rolesMap: { growViewer: ['477:2027-01-12'] }, access: { campusIds: [], runsheetCampuses: ['MNL'] } };
 
 let schedules = SCHEDULES;
 beforeEach(() => {
@@ -32,7 +34,7 @@ beforeEach(() => {
 
 async function list(session: unknown, channels: Array<Partial<ChannelRow>> = [], scope: AwaitingScope = 'all', clockCampus: 'MNL' | 'BNE' = 'MNL') {
   const found = await readAwaitingSchedules(session as never, scope);
-  return eventsAwaiting({ session: session as never, growSchedules: [], schedules: found, channels: channels as ChannelRow[], now: NOW, clockCampus });
+  return eventsAwaiting({ session: session as never, growSchedules: GROW, schedules: found, channels: channels as ChannelRow[], now: NOW, clockCampus });
 }
 const names = (rows: Awaited<ReturnType<typeof list>>) => [...new Set(rows.map((r) => r.name))];
 
@@ -66,9 +68,10 @@ describe('a Global event with no runsheet', () => {
   });
 
   it('is read for nobody who sees one service only, nor for a Grow-only editor', async () => {
-    for (const session of [rosteredVolunteer(['MNL:2027-01-03:09:00:00']), rosteredVolunteer(['global:1119:2027-01-20']), growEditor]) {
+    for (const session of [rosteredVolunteer(['MNL:2027-01-03:09:00:00']), rosteredVolunteer(['global:1119:2027-01-20']), growViewer]) {
       expect(await list(session)).toEqual([]);
     }
+    expect(await list(growEditor, [], 'global')).toEqual([]);
     expect(rock).not.toHaveBeenCalled();
   });
 });
@@ -102,6 +105,14 @@ describe('campus events with no runsheet', () => {
   it('keeps Grow for the Grow team', async () => {
     expect(names(await list(viewerOf('MNL')))).not.toContain('MNL Grow - Bible Essentials');
     expect(names(await list(growTeamOf('MNL')))).toContain('MNL Grow - Bible Essentials');
+  });
+
+  it('lists a Grow-only editor the Grow classes to start, and reads nothing else', async () => {
+    const rows = await list(growEditor);
+    expect(names(rows)).toEqual(['MNL Grow - Bible Essentials']);
+    expect(rows.every((row) => row.canEdit && row.awaiting?.kind === 'campus' && row.awaiting.type === 'grow')).toBe(true);
+    const asked = rock.mock.calls.filter(([url]) => url === '/Schedules').map(([, params]) => (params as { $filter: string }).$filter).join(' ');
+    expect(asked.match(/CategoryId eq \d+/g)).toEqual(['CategoryId eq 483']);
   });
 });
 
