@@ -90,6 +90,16 @@ describe('the shell before anybody is confirmed', () => {
     mockPathname.mockReturnValue('/');
   });
 
+  it.each(['/runsheet', '/services/42'])('%s has grey shapes where the layout icons and the lines above the rows will be', (page) => {
+    const { container } = render(<ArrivalShell path={page} />);
+    const bar = container.querySelector('.v3-ws-sk-bar')!;
+    expect(bar.querySelectorAll('.v3-ws-sk-ic')).toHaveLength(2);
+    expect(bar.querySelector('svg')).toBeNull();
+    // Key roles, the prep start and the column names, in that order, so the rows start where they will.
+    const above = Array.from(container.querySelector('.v3-ws-tl')!.children).map((el) => el.className);
+    expect(above).toEqual(['v3-ws-inline v3-ws-sk-disc', 'v3-prep', 'v3-ws-cols', 'v3-ws-sk-list']);
+  });
+
   it('draws placeholders that neither move nor change colour', () => {
     const read = (name: string) => fs.readFileSync(path.join(__dirname, name), 'utf8');
     expect(read('../skeleton.css')).not.toMatch(/animation:|transition:|@keyframes/);

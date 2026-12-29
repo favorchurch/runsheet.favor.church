@@ -46,6 +46,8 @@ export interface SignInScreenProps {
   /** Fixtures only: show the busy, checking or offline state without a click or a real network change. */
   initialOpening?: boolean;
   initialChecking?: boolean;
+  /** Fixtures only: the automatic start's skeleton and its time limit, without leaving for the sign-in. */
+  initialStarting?: boolean;
   forceOffline?: boolean;
 }
 
@@ -96,11 +98,12 @@ export function SignInScreen({
   railCollapsed = false,
   initialOpening = false,
   initialChecking = false,
+  initialStarting = false,
   forceOffline = false,
 }: SignInScreenProps) {
   const online = useOnline() && !forceOffline;
   const early = autoStart && state === 'signedOut';
-  const [starting, setStarting] = useState(early && isV3Page(safeReturnTo(returnTo)));
+  const [starting, setStarting] = useState(initialStarting || (early && isV3Page(safeReturnTo(returnTo))));
   const [pressed, setPressed] = useState<string | null>(null);
   const [opening, setOpening] = useState(initialOpening || (early && !starting));
   const [checking, setChecking] = useState(initialChecking);
@@ -116,7 +119,7 @@ export function SignInScreen({
   useEffect(() => {
     // A tab kept for an earlier sign-in is not for the one that starts here.
     if (!autoStarted.current) dropKeptTab();
-    if (!autoStart) return;
+    if (!autoStart && !initialStarting) return;
     if (!autoStarted.current) {
       autoStarted.current = true;
       if (!navigator.onLine) {
@@ -124,14 +127,14 @@ export function SignInScreen({
         setOpening(false);
         return;
       }
-      window.location.replace(loginHref(returnTo));
+      if (autoStart) window.location.replace(loginHref(returnTo));
     }
     const timer = window.setTimeout(() => {
       setStarting(false);
       setOpening(false);
     }, AUTO_START_WAIT_MS);
     return () => window.clearTimeout(timer);
-  }, [autoStart, returnTo]);
+  }, [autoStart, initialStarting, returnTo]);
 
   useEffect(() => {
     if (signedOut) void clearOfflineData();

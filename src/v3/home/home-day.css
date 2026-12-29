@@ -62,13 +62,13 @@
 .v3 .v3-hd-count {
   position: relative;
 }
-/* In the card's padding, beside the count. */
+/* Before the count, so it stays inside the card's padding and the count keeps its place. */
 .v3 .v3-hd-busy {
   position: absolute;
   top: 50%;
-  left: 100%;
+  right: 100%;
   display: flex;
-  margin-left: var(--s1);
+  margin-right: var(--s1);
   translate: 0 -50%;
 }
 .v3 .v3-hd-busy .v3-ic-s {

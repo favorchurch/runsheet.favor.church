@@ -58,11 +58,20 @@
     box-shadow: var(--shadow);
   }
   .v3 .v3-rs-note-float[data-running] {
-    padding: var(--s3) var(--s4);
+    /* Wider than the plain note, with a narrow Try again beside the words, so it stands fewer lines high. */
+    left: var(--s2);
+    right: var(--s2);
+    padding: var(--s2) var(--s3);
     border-color: var(--accent-text);
     border-radius: var(--r1);
     background: var(--accent-soft);
     font-size: var(--t-m);
+  }
+  .v3 .v3-rs-note-float > .v3-btn {
+    padding: 0 var(--s3);
+  }
+  .v3 .v3-rs-note-float > .v3-btn > svg:not(.v3-spin) {
+    display: none;
   }
   .v3 .v3-ws-top .v3-wsbar[data-saved] {
     display: none;

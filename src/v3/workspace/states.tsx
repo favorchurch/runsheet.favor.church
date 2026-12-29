@@ -115,7 +115,9 @@ export function BackLink({ href, channelId }: { href?: string; channelId?: numbe
  * tab has no Back (SPEC 13.1). Issue 330: at 900 and up the second header bar keeps its height and shows
  * only the layout icons, wide rows get a third bar for the notes column, and from 1180 the right column
  * shows a skeleton block (unless this device keeps it collapsed). Issue 624: while nobody is confirmed yet the
- * header says "Signing in" under 900.
+ * header says "Signing in" under 900 and the layout icons are grey shapes. Above the rows are shapes of what
+ * everyone's runsheet has there (Key roles under 1180, the prep start, the wide rows' column names), so the
+ * rows start where they will.
  */
 export function WorkspaceSkeleton({ title, sub, back = true, backHref }: { title?: ReactNode; sub?: ReactNode; back?: boolean; backHref?: string }) {
   const pending = useShell()?.user.pending;
@@ -145,18 +147,31 @@ export function WorkspaceSkeleton({ title, sub, back = true, backHref }: { title
           <div className="v3-wsbar v3-ws-sk-bar" aria-hidden="true">
             <span className="v3-wsbar-gap" />
             <span className="v3-wsbar-lay">
-              <span className="v3-wsbar-li">
-                <ListBulletIcon className="v3-ic" />
-              </span>
-              <span className="v3-wsbar-li">
-                <TableCellsIcon className="v3-ic" />
-              </span>
+              {[ListBulletIcon, TableCellsIcon].map((Icon, index) => (
+                <span className="v3-wsbar-li" key={index}>
+                  {pending ? <span className="v3-ws-sk v3-ws-sk-ic" /> : <Icon className="v3-ic" />}
+                </span>
+              ))}
             </span>
           </div>
         </div>
       </header>
       <div className="v3-svc-body v3-ws-body v3-ws-sk-body">
         <section className="v3-ws-tl">
+          <div className="v3-ws-inline v3-ws-sk-disc" aria-hidden="true">
+            <span className="v3-ws-sk v3-ws-sk-line" />
+          </div>
+          <div className="v3-prep" aria-hidden="true">
+            <span className="v3-ws-sk v3-ws-sk-line" />
+          </div>
+          <div className="v3-ws-cols" aria-hidden="true">
+            {[0, 1, 2].map((column) => (
+              <span key={column}>
+                {/* The space keeps the line's own height. */}
+                <span className="v3-ws-sk v3-ws-sk-col">&nbsp;</span>
+              </span>
+            ))}
+          </div>
           <ul className="v3-ws-sk-list" aria-hidden="true">
             {Array.from({ length: SKELETON_ROWS }, (_, index) => (
               <li key={index}>

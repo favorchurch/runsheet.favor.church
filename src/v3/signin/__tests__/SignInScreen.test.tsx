@@ -457,3 +457,16 @@ describe('SignInScreen focus', () => {
     expect(order).toEqual(['Skip to content', 'Try again', 'Sign out']);
   });
 });
+
+describe('the automatic start held for the fixture gallery', () => {
+  it('shows the skeleton without leaving, then today\'s card after the same time limit', () => {
+    jest.useFakeTimers();
+    render(<SignInScreen state="signedOut" initialStarting />);
+    expect(screen.getByText('Loading home')).toBeInTheDocument();
+    act(() => jest.advanceTimersByTime(10_000));
+    expect(screen.getByRole('button', { name: 'Sign in with Rock' })).toBeInTheDocument();
+    expect(replace).not.toHaveBeenCalled();
+    expect(assign).not.toHaveBeenCalled();
+    jest.useRealTimers();
+  });
+});
