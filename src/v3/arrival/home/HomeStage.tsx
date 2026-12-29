@@ -50,10 +50,11 @@ const READ_FAILED: HomeDay = { state: 'error', campusName: '' };
 /** Answers by the read that gave them, so a page restored from the router's memory shows at once. */
 const answers = new WeakMap<Promise<HomeDay>, HomeDay>();
 
-function useAnswer(read: HomeRead['day'] | undefined): HomeDay | null {
+/** The day a read gave, or null while it is still on its way. */
+export function useAnswer(read: HomeRead['day'] | undefined): HomeDay | null {
   const [, setAnswered] = useState(0);
   useEffect(() => {
-    if (!read || !isPending(read) || answers.has(read)) return;
+    if (!read || !isPending(read)) return;
     let live = true;
     const answer = (day: HomeDay) => {
       answers.set(read, day);
@@ -86,7 +87,10 @@ interface View {
 function StagedHome({ day, campus, loadedAt, saved }: View) {
   const router = useRouter();
   const [retrying, startRetry] = useTransition();
-  const retry = () => startRetry(() => router.refresh());
+  // Offline, a refresh would leave the app for the offline page and take the saved Home with it.
+  const retry = () => {
+    if (navigator.onLine) startRetry(() => router.refresh());
+  };
   return (
     <HomeDayScreen
       day={day}
@@ -114,17 +118,20 @@ export function HomeStage({ children }: { children: ReactNode }) {
   }, []);
 
   const answer = useAnswer(delivery?.day);
-  // The last day that arrived stays while the next read is under way, until Home is left.
+  // The last day that arrived stays while the next read is under way, until Home is left. An error does
+  // not: a new read after it shows the saved copy loading again.
   const [last, setLast] = useState<(Delivery & { day: HomeDay }) | null>(null);
   const arrived = onHome && delivery && answer ? { ...delivery, day: answer } : null;
   if (arrived && (last?.day !== arrived.day || last.stamp !== arrived.stamp)) setLast(arrived);
   if (!onHome && last) setLast(null);
-  const fresh = onHome ? (arrived ?? last) : null;
+  const fresh = onHome ? (arrived ?? (last?.day.state === 'error' ? null : last)) : null;
 
   const saved = useSavedCopy(loadUsableHome, { enabled: onHome, revision: delivery });
-  // A read made with other access than this load confirmed takes the copy off the screen.
-  const stamp = (delivery ?? fresh)?.stamp;
-  const copy = stamp === undefined || stamp === viewer?.accessStamp ? saved : null;
+  // A read made with other access than this load confirmed takes the copy away until the app is loaded
+  // again: it was saved under access that no longer stands.
+  const [revoked, setRevoked] = useState(false);
+  if (!revoked && delivery && viewer && delivery.stamp !== viewer.accessStamp) setRevoked(true);
+  const copy = revoked ? null : saved;
 
   useEffect(() => {
     if (!viewer || !delivery || !answer || answer.state === 'error' || delivery.stamp !== viewer.accessStamp) return;

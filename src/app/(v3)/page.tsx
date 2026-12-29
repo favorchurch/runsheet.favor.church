@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
+import { unstable_rethrow } from 'next/navigation';
 import '@/v3/home/home-day.css';
 import '@/v3/roster/roster.css';
+import type { HomeDay } from '@/lib/v3/home/nextServiceDay';
 import { viewerStamp } from '@/lib/v3/offline/accessStamp';
 import { HomeArrival } from '@/v3/arrival/home/HomeArrival';
 import { inHand } from '@/v3/arrival/home/inHand';
@@ -28,7 +30,13 @@ export default async function HomePage() {
     (data) => (data.state === 'ready' ? data.assignments : null),
     () => null,
   );
-  const read = loadHomeDay({ campus: frame.campus, campusName: frame.campusName, today: frame.today, assignments });
+  const read = loadHomeDay({ campus: frame.campus, campusName: frame.campusName, today: frame.today, assignments }).catch(
+    (error: unknown): HomeDay => {
+      unstable_rethrow(error);
+      // Home's own error, so a saved Home on screen says it is not current.
+      return { state: 'error', campusName: frame.campusName };
+    },
+  );
   const day = (await inHand(read)) ?? read;
   return <HomeArrival day={day} loadedAt={frame.loadedAt} campus={frame.campus} readAt={frame.version} stamp={viewerStamp(user)} />;
 }

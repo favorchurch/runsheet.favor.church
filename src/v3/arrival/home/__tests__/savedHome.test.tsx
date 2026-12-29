@@ -1,41 +1,53 @@
 /** @jest-environment jsdom */
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import type { ReactNode } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { renderToString } from 'react-dom/server.node';
+import V3Layout from '@/app/(v3)/layout';
 import HomeLoading from '@/app/(v3)/loading';
 import HomePage from '@/app/(v3)/page';
 import { viewerStamp } from '@/lib/v3/offline/accessStamp';
 import type { HomeDay } from '@/lib/v3/home/nextServiceDay';
-import { ArrivalShell } from '@/v3/arrival/skeleton/ArrivalShell';
 import { loadHomeDay } from '@/v3/home/loadHomeDay';
 import { HOME_RETURN_KEY } from '@/v3/home/HomeDayScreen';
 import { markHistoryStep } from '@/v3/home/homeReturn';
-import { OfflineSupport } from '@/v3/offline/OfflineSupport';
 import { loadHome, saveHome } from '@/v3/offline/savedCopies';
 import { OfflineStore, createMemoryArea } from '@/v3/offline/store';
 import { formatConfirmed } from '@/v3/offline/time';
 import { loadRosterData } from '@/v3/roster/loadRoster';
-import { AppShell } from '@/v3/shell/AppShell';
-import type { ShellPerson } from '@/v3/shell/ShellContext';
-import { requireV3User } from '@/v3/signin/gate';
-import { HomeArrival } from '../HomeArrival';
-import { HomeStage } from '../HomeStage';
+import { requireV3User, resolveV3Gate } from '@/v3/signin/gate';
+import { WELCOME_KEY } from '@/v3/welcome/seen';
+import type { AuthUser } from '@/types/AuthUser';
 
+/*
+ * Home as the app puts it together: the (v3) layout, its page and its loading state, with only the
+ * gate, Rock's reads and the device store stood in for.
+ */
 let mockPath = '/';
 const mockRefresh = jest.fn();
 let mockStore: OfflineStore;
-jest.mock('next/navigation', () => ({ usePathname: () => mockPath, useRouter: () => ({ refresh: mockRefresh }) }));
+jest.mock('next/navigation', () => ({
+  usePathname: () => mockPath,
+  useRouter: () => ({ refresh: mockRefresh }),
+  redirect: jest.fn(),
+  unstable_rethrow: jest.fn(),
+}));
+jest.mock('next/headers', () => ({ headers: async () => new Headers(), cookies: async () => ({ get: () => undefined }) }));
 jest.mock('@/v3/offline/store', () => ({
   ...jest.requireActual('@/v3/offline/store'),
   getOfflineStore: async () => mockStore,
 }));
-jest.mock('@/v3/signin/gate', () => ({ requireV3User: jest.fn() }));
+jest.mock('@/v3/signin/gate', () => ({ requireV3User: jest.fn(), resolveV3Gate: jest.fn() }));
 jest.mock('@/v3/home/loadHomeDay', () => ({ loadHomeDay: jest.fn() }));
 jest.mock('@/v3/roster/loadRoster', () => ({
-  rosterFrame: () => ({ today: '2026-12-20', campus: 'MNL', campusName: 'Manila', loadedAt: '10:00 AM', version: '2026-12-20T02:00:00.000Z' }),
+  rosterFrame: () => ({ today: '2026-12-20', campus: 'MNL', campusName: 'Manila', loadedAt: '10:00 AM', version: new Date().toISOString() }),
   loadRosterData: jest.fn(async () => ({ state: 'ready', assignments: [] })),
 }));
+jest.mock('@/mcp/ownButton', () => ({ ownButtonOpen: async () => false }));
+jest.mock('@/server-actions/v3/shell/connectedAssistants', () => ({ readConnectedAssistants: jest.fn(), endConnectedAssistant: jest.fn() }));
+jest.mock('@/server-actions/v3/shell/readLiveNavigation', () => ({ readLiveNavigation: jest.fn(async () => []) }));
+jest.mock('@/v3/recovery/UpdatePrompt', () => ({ UpdatePrompt: () => null }));
+jest.mock('@/v3/shell/V3Root', () => ({ V3Root: ({ children }: { children: unknown }) => children }));
 jest.mock('@/v3/home/home-day.css', () => ({}));
 jest.mock('@/v3/roster/roster.css', () => ({}));
 
@@ -43,9 +55,12 @@ jest.mock('@/v3/roster/roster.css', () => ({}));
 const NOW = new Date('2026-12-20T02:00:00.000Z');
 const READ_AT = '2026-12-20T01:41:00.000Z';
 
-const RINA: ShellPerson = { personId: 4021, campuses: ['MNL'], accessStamp: 'rina-access' };
-const BEA: ShellPerson = { personId: 5150, campuses: ['MNL'], accessStamp: 'bea-access' };
-const USER = { name: 'Rina Torres', initials: 'RT', campus: 'Manila' };
+const member = (id: number, campuses: string[] = ['MNL']) =>
+  ({ contact: { id, fullName: 'Rina Torres', campusId: 1 }, rolesMap: {}, access: { runsheetCampuses: campuses } }) as unknown as AuthUser;
+const RINA = member(4021);
+const RINA_NARROWED = member(4021, []);
+const BEA = member(5150);
+const personOf = (user: AuthUser) => ({ personId: user.contact!.id, accessStamp: viewerStamp(user)! });
 
 function ready(cue: string, date = '2026-12-20'): Extract<HomeDay, { state: 'ready' }> {
   return {
@@ -63,6 +78,7 @@ function ready(cue: string, date = '2026-12-20'): Extract<HomeDay, { state: 'rea
     })),
   };
 }
+const FAILED: HomeDay = { state: 'error', campusName: 'Manila' };
 
 const settle = () => act(async () => {
   for (let i = 0; i < 4; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
@@ -78,29 +94,42 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-const page = (day: HomeDay | Promise<HomeDay>, stamp = 'rina-access') => (
-  <HomeArrival day={day} campus="MNL" loadedAt="10:00 AM" readAt={NOW.toISOString()} stamp={stamp} />
-);
-
-function app(children: ReactNode, { confirmed = RINA }: { confirmed?: ShellPerson | null } = {}) {
-  return (
-    <AppShell user={USER} confirmed={confirmed}>
-      {confirmed ? <OfflineSupport personId={confirmed.personId} /> : null}
-      <HomeStage>{children}</HomeStage>
-    </AppShell>
-  );
+/** The page as the server answers it for this session, with its day in hand or still on its way. */
+async function page(day: HomeDay | Promise<HomeDay>, user: AuthUser = RINA): Promise<ReactElement> {
+  jest.mocked(requireV3User).mockResolvedValue(user);
+  if (day instanceof Promise) jest.mocked(loadHomeDay).mockReturnValue(day);
+  else jest.mocked(loadHomeDay).mockResolvedValue(day);
+  return HomePage();
 }
 
-async function keep(person: ShellPerson, day: HomeDay, readAt = READ_AT) {
-  await mockStore.ensureIdentity(person.personId);
-  await saveHome({ personId: person.personId, accessStamp: person.accessStamp! }, { day: day as never, campus: 'MNL', readAt }, mockStore);
+/** The layout of a load on which the gate let `user` in, around `children`. */
+async function app(children: ReactNode, user: AuthUser = RINA): Promise<ReactElement> {
+  jest.mocked(resolveV3Gate).mockResolvedValue({ state: 'allowed', user });
+  return (await V3Layout({ children })) as ReactElement;
 }
-const kept = (person: ShellPerson) => loadHome({ personId: person.personId, accessStamp: person.accessStamp! }, mockStore);
+
+async function open(children: ReactNode, user: AuthUser = RINA) {
+  const view = render(await app(children, user));
+  await settle();
+  const show = async (next: ReactNode) => {
+    view.rerender(await app(next, user));
+    await settle();
+  };
+  return { ...view, show };
+}
+
+async function keep(user: AuthUser, day: HomeDay, readAt = READ_AT) {
+  await mockStore.ensureIdentity(user.contact!.id);
+  await saveHome(personOf(user), { day: day as never, campus: 'MNL', readAt }, mockStore);
+}
+const kept = (user: AuthUser) => loadHome(personOf(user), mockStore);
 
 const skeleton = () => screen.queryByText('Loading home');
 const spinners = () => document.querySelectorAll('.v3-spin').length;
 const from = () => screen.queryByText(/^From /);
+const notCurrent = () => screen.queryByText('This copy is not current.');
 const cardLink = (time: string) => screen.getByRole('link', { name: new RegExp(`^${time} .*Open full runsheet$`) });
+const bodies = () => Array.from(screen.getByRole('main').children);
 
 beforeEach(() => {
   jest.useFakeTimers({
@@ -109,8 +138,10 @@ beforeEach(() => {
   });
   mockPath = '/';
   mockStore = new OfflineStore(createMemoryArea());
-  mockRefresh.mockReset();
+  jest.clearAllMocks();
   window.sessionStorage.clear();
+  // Someone who has been here before: no one-time welcome takes the focus.
+  window.localStorage.setItem(WELCOME_KEY, '1');
   window.scrollTo = jest.fn();
 });
 afterEach(() => {
@@ -123,27 +154,35 @@ describe('the saved Home', () => {
     await keep(RINA, ready('Saved'));
     const read = jest.spyOn(mockStore, 'readAs');
 
-    const held = render(<ArrivalShell path="/" />);
+    // The gate is held open: the session is there, Rock has not answered.
+    jest.mocked(resolveV3Gate).mockImplementation(({ onSignedIn } = {}) => {
+      onSignedIn?.();
+      return new Promise(() => undefined);
+    });
+    const tree = (await V3Layout({ children: <HomeLoading /> })) as ReactElement<{ children: ReactElement<{ fallback: ReactNode }> }>;
+    const held = render(<>{tree.props.children.props.fallback}</>);
     await settle();
+    expect(screen.getByText('Signing in', { selector: '.v3-me-c' })).toBeInTheDocument();
     expect(held.container).not.toHaveTextContent('Saved 5101');
+    expect(read).not.toHaveBeenCalled();
     held.unmount();
 
-    const view = render(app(<HomeLoading />, { confirmed: null }));
-    await settle();
-    expect(skeleton()).toBeInTheDocument();
-    expect(view.container).not.toHaveTextContent('Saved 5101');
-    expect(read).not.toHaveBeenCalled();
-
-    view.rerender(app(<HomeLoading />));
-    await settle();
+    await open(<HomeLoading />);
     expect(screen.getByText('Saved 5101')).toBeInTheDocument();
     expect(skeleton()).not.toBeInTheDocument();
   });
 
+  it('reads nothing for a session that names no Rock person', async () => {
+    await keep(RINA, ready('Saved'));
+    const read = jest.spyOn(mockStore, 'readAs');
+    await open(<HomeLoading />, { rolesMap: {} } as unknown as AuthUser);
+    expect(skeleton()).toBeInTheDocument();
+    expect(read).not.toHaveBeenCalled();
+  });
+
   it('shows the copy with its time and a spinner there and at each cue count, with working links', async () => {
     await keep(RINA, ready('Saved'));
-    render(app(<HomeLoading />));
-    await settle();
+    await open(<HomeLoading />);
     expect(from()).toHaveTextContent(`From ${formatConfirmed(READ_AT)}`);
     expect(from()).not.toHaveTextContent('Dec');
     expect(from()!.querySelector('.v3-spin')).not.toBeNull();
@@ -155,37 +194,45 @@ describe('the saved Home', () => {
   it('says the day of a copy that is not from today', async () => {
     const yesterday = '2026-12-19T01:41:00.000Z';
     await keep(RINA, ready('Saved'), yesterday);
-    render(app(<HomeLoading />));
-    await settle();
+    await open(<HomeLoading />);
     expect(from()).toHaveTextContent(`From ${formatConfirmed(yesterday)}`);
     expect(from()).toHaveTextContent('Dec');
   });
 
+  it('drops a service day once the campus is past it, whatever the date is elsewhere', async () => {
+    await keep(RINA, ready('Saved', '2026-12-19'));
+    // 23:00 on the 19th in Manila.
+    jest.setSystemTime(new Date('2026-12-19T15:00:00.000Z'));
+    const before = await open(<HomeLoading />);
+    expect(screen.getByText('Saved 5101')).toBeInTheDocument();
+    before.unmount();
+
+    // 01:00 on the 20th in Manila, still the 19th in UTC.
+    jest.setSystemTime(new Date('2026-12-19T17:00:00.000Z'));
+    await open(<HomeLoading />);
+    expect(skeleton()).toBeInTheDocument();
+    expect(screen.queryByText('Saved 5101')).not.toBeInTheDocument();
+  });
+
   it.each<[string, () => Promise<unknown>]>([
-    ['nothing is saved', async () => mockStore.ensureIdentity(RINA.personId!)],
-    ['the service day is before today', () => keep(RINA, ready('Saved', '2026-12-19'))],
-    ['the copy was saved with other access', () => keep({ ...RINA, accessStamp: 'before' }, ready('Saved'))],
+    ['nothing is saved', () => mockStore.ensureIdentity(RINA.contact!.id)],
+    ['the copy was saved with other access', () => keep(RINA_NARROWED, ready('Saved'))],
   ])('shows the skeleton when %s', async (_name, given) => {
     await given();
-    const view = render(app(<HomeLoading />));
-    await settle();
+    const view = await open(<HomeLoading />);
     expect(skeleton()).toBeInTheDocument();
     expect(view.container).not.toHaveTextContent('Saved 5101');
   });
 
   it('puts the fresh day into the same elements: focus and scroll stay, the marks go, nothing is replaced', async () => {
     await keep(RINA, ready('Saved'));
-    const view = render(app(<HomeLoading />));
-    await settle();
+    const { show } = await open(<HomeLoading />);
     const link = cardLink('4PM');
-    const main = screen.getByRole('main');
-    const bodies = () => Array.from(main.children);
     const before = bodies();
     link.focus();
 
     const read = deferred();
-    view.rerender(app(page(read.promise)));
-    await settle();
+    await show(await page(read.promise));
     expect(cardLink('4PM')).toBe(link);
     expect(from()).toBeInTheDocument();
 
@@ -202,97 +249,161 @@ describe('the saved Home', () => {
     expect(window.scrollTo).not.toHaveBeenCalled();
   });
 
+  it('keeps the same elements when the fresh day comes with the page', async () => {
+    await keep(RINA, ready('Saved'));
+    const { show } = await open(<HomeLoading />);
+    const link = cardLink('4PM');
+    link.focus();
+    await show(await page(ready('Fresh')));
+    expect(screen.getByText('Fresh 5102')).toBeInTheDocument();
+    expect(cardLink('4PM')).toBe(link);
+    expect(document.activeElement).toBe(link);
+    expect(from()).not.toBeInTheDocument();
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
+    ['showed the saved copy first', async () => keep(RINA, ready('Saved'))],
+    ['came with the page', () => mockStore.ensureIdentity(RINA.contact!.id)],
+  ])('keeps a fresh day on screen while it is read again, when it %s', async (_name, given) => {
+    await given();
+    const fromCopy = Boolean(await kept(RINA));
+    const view = fromCopy ? await open(<HomeLoading />) : await open(await page(ready('Fresh')));
+    if (fromCopy) await view.show(await page(ready('Fresh')));
+    const link = cardLink('4PM');
+    link.focus();
+
+    const again = deferred();
+    await view.show(await page(again.promise));
+    expect(screen.getByText('Fresh 5102')).toBeInTheDocument();
+    expect(cardLink('4PM')).toBe(link);
+    expect(document.activeElement).toBe(link);
+    expect(from()).not.toBeInTheDocument();
+    expect(skeleton()).not.toBeInTheDocument();
+
+    await act(async () => again.resolve(ready('Newest')));
+    await settle();
+    expect(screen.getByText('Newest 5102')).toBeInTheDocument();
+    expect(document.activeElement).toBe(link);
+  });
+
   it('keeps the return to the opened card', async () => {
     await keep(RINA, ready('Saved'));
     window.sessionStorage.setItem(HOME_RETURN_KEY, JSON.stringify({ id: 5102, y: 300 }));
     markHistoryStep();
     const read = deferred();
-    render(app(page(read.promise)));
-    await settle();
+    await open(await page(read.promise));
     expect(window.scrollTo).toHaveBeenCalledWith(0, 300);
     expect(document.activeElement).toBe(cardLink('4PM'));
     await act(async () => read.resolve(ready('Fresh')));
     await settle();
+    expect(screen.getByText('Fresh 5102')).toBeInTheDocument();
     expect(document.activeElement).toBe(cardLink('4PM'));
   });
 
   it.each<[string, (read: ReturnType<typeof deferred>) => void]>([
-    ['answers with an error', (read) => read.resolve({ state: 'error', campusName: 'Manila' })],
-    ['is cut off', (read) => read.reject(new Error('network'))],
-  ])('stays under a line saying it is not current when the fresh read %s', async (_name, fail) => {
+    ['answers with an error', (read) => read.resolve(FAILED)],
+    ['throws', (read) => read.reject(new Error('down'))],
+  ])('stays under a line saying it is not current when the fresh read %s, and loads again on a new read', async (_name, fail) => {
     await keep(RINA, ready('Saved'));
     const read = deferred();
-    const view = render(app(page(read.promise)));
-    await settle();
+    const { show } = await open(await page(read.promise));
     await act(async () => fail(read));
     await settle();
-    expect(screen.getByText('This copy is not current.')).toBeInTheDocument();
+    expect(notCurrent()).toBeInTheDocument();
     expect(screen.getByText(new RegExp(`The latest could not be loaded\\. It is from ${formatConfirmed(READ_AT)}\\.`))).toBeInTheDocument();
     expect(screen.getByText('Saved 5101')).toBeInTheDocument();
     expect(spinners()).toBe(0);
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(mockRefresh).toHaveBeenCalledTimes(1);
 
-    view.rerender(app(page(Promise.resolve(ready('Fresh')))));
+    const again = deferred();
+    await show(await page(again.promise));
+    expect(notCurrent()).not.toBeInTheDocument();
+    expect(spinners()).toBe(3);
+    await act(async () => again.resolve(ready('Fresh')));
     await settle();
-    expect(screen.queryByText('This copy is not current.')).not.toBeInTheDocument();
     expect(screen.getByText('Fresh 5101')).toBeInTheDocument();
-  });
-
-  it('says it is not current while the device is offline', async () => {
-    await keep(RINA, ready('Saved'));
-    jest.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
-    render(app(page(deferred().promise)));
-    await settle();
-    expect(screen.getByText(new RegExp(`You are offline\\. It is from ${formatConfirmed(READ_AT)}\\.`))).toBeInTheDocument();
-    expect(screen.getByText(new RegExp(`Offline\\. Showing what was last confirmed at ${formatConfirmed(READ_AT)}\\.`))).toBeInTheDocument();
     expect(spinners()).toBe(0);
   });
 
+  it('keeps the copy under the not current line when the page’s read throws at once', async () => {
+    await keep(RINA, ready('Saved'));
+    jest.mocked(requireV3User).mockResolvedValue(RINA);
+    jest.mocked(loadHomeDay).mockRejectedValue(new Error('down'));
+    const { show } = await open(<HomeLoading />);
+    await show(await HomePage());
+    expect(notCurrent()).toBeInTheDocument();
+    expect(screen.getByText('Saved 5101')).toBeInTheDocument();
+  });
+
+  it('says it is not current while the device is offline, and does not leave the app to try again', async () => {
+    await keep(RINA, ready('Saved'));
+    jest.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
+    await open(await page(deferred().promise));
+    expect(screen.getByText(new RegExp(`You are offline\\. It is from ${formatConfirmed(READ_AT)}\\.`))).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`Offline\\. Showing what was last confirmed at ${formatConfirmed(READ_AT)}\\.`))).toBeInTheDocument();
+    expect(spinners()).toBe(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(mockRefresh).not.toHaveBeenCalled();
+  });
+
   it('shows today’s error when the read fails and nothing is saved', async () => {
-    await mockStore.ensureIdentity(RINA.personId!);
+    await mockStore.ensureIdentity(RINA.contact!.id);
     const read = deferred();
-    render(app(page(read.promise)));
-    await settle();
+    await open(await page(read.promise));
     expect(skeleton()).toBeInTheDocument();
-    await act(async () => read.resolve({ state: 'error', campusName: 'Manila' }));
+    await act(async () => read.resolve(FAILED));
     await settle();
     expect(screen.getByText('Your next service day could not be loaded.')).toBeInTheDocument();
     expect(skeleton()).not.toBeInTheDocument();
   });
 
-  it('leaves no Home on another page, and reads the copy again on the way back', async () => {
-    await keep(RINA, ready('Saved'));
-    const view = render(app(<HomeLoading />));
+  it('leaves no Home on another page, and comes back to the copy as it is now', async () => {
+    await mockStore.ensureIdentity(RINA.contact!.id);
+    const read = deferred();
+    const { show } = await open(await page(read.promise));
+    await act(async () => read.resolve(ready('Earlier')));
     await settle();
+    expect(screen.getByText('Earlier 5101')).toBeInTheDocument();
+
     mockPath = '/roster';
-    view.rerender(app(<p>Roster page</p>));
-    await settle();
-    expect(screen.queryByText('Saved 5101')).not.toBeInTheDocument();
+    await show(<p>Roster page</p>);
+    expect(screen.queryByText('Earlier 5101')).not.toBeInTheDocument();
 
     await keep(RINA, ready('Newer'));
     mockPath = '/';
-    view.rerender(app(<HomeLoading />));
-    expect(screen.queryByText('Saved 5101')).not.toBeInTheDocument();
-    await settle();
+    await show(<HomeLoading />);
     expect(screen.getByText('Newer 5101')).toBeInTheDocument();
+    expect(screen.queryByText('Earlier 5101')).not.toBeInTheDocument();
+    expect(from()).toBeInTheDocument();
+
+    // Left while the read is still on its way: nothing of Home follows.
+    const slow = deferred();
+    await show(await page(slow.promise));
+    mockPath = '/roster';
+    await show(<p>Roster page</p>);
+    await act(async () => slow.resolve(ready('Late')));
+    await settle();
+    expect(screen.getByText('Roster page')).toBeInTheDocument();
+    expect(screen.queryByText(/Late 5101|Newer 5101/)).not.toBeInTheDocument();
   });
 });
 
 describe('what Home keeps and renders', () => {
   it('keeps each fresh day, whether it came with the page or after it', async () => {
-    await mockStore.ensureIdentity(RINA.personId!);
-    const view = render(app(page(ready('First'))));
-    await settle();
+    await mockStore.ensureIdentity(RINA.contact!.id);
+    const { show } = await open(await page(ready('First')));
     expect(await kept(RINA)).toMatchObject({ day: ready('First'), campus: 'MNL', readAt: NOW.toISOString() });
 
-    view.rerender(app(page(Promise.resolve(ready('Second')))));
+    const read = deferred();
+    await show(await page(read.promise));
+    await act(async () => read.resolve(ready('Second')));
     await settle();
     expect(await kept(RINA)).toMatchObject({ day: ready('Second') });
   });
 
   it('keeps a first day that is in before the device has become this person’s', async () => {
-    const dana: ShellPerson = { personId: 9001, campuses: ['MNL'], accessStamp: 'dana-access' };
+    const dana = member(9001);
     const claim = mockStore.ensureIdentity.bind(mockStore);
     let release!: () => void;
     const held = new Promise<void>((resolve) => {
@@ -302,56 +413,58 @@ describe('what Home keeps and renders', () => {
       await held;
       return claim(id);
     });
-    render(app(page(ready('First'), 'dana-access'), { confirmed: dana }));
-    await settle();
+    await open(await page(ready('First'), dana), dana);
     expect(await kept(dana)).toBeNull();
     release();
     await settle();
     expect(await kept(dana)).toMatchObject({ day: ready('First') });
   });
 
-  it('does not keep a failed read, or one made with other access than was confirmed', async () => {
+  it('does not keep a failed read', async () => {
     await keep(RINA, ready('Saved'));
-    const view = render(app(page({ state: 'error', campusName: 'Manila' })));
-    await settle();
-    view.rerender(app(page(ready('Widened'), 'other-access')));
+    await open(await page(FAILED));
+    expect(await kept(RINA)).toMatchObject({ day: ready('Saved') });
+  });
+
+  it('takes the copy away for the rest of the load once a read is made with other access, and keeps nothing', async () => {
+    await keep(RINA, ready('Saved'));
+    const { show, container } = await open(<HomeLoading />);
+    expect(screen.getByText('Saved 5101')).toBeInTheDocument();
+
+    await show(await page(deferred().promise, RINA_NARROWED));
+    expect(container).not.toHaveTextContent('Saved 5101');
+    expect(skeleton()).toBeInTheDocument();
+
+    mockPath = '/roster';
+    await show(<p>Roster page</p>);
+    mockPath = '/';
+    await show(<HomeLoading />);
+    expect(container).not.toHaveTextContent('Saved 5101');
+
+    const read = deferred();
+    await show(await page(read.promise, RINA_NARROWED));
+    await act(async () => read.resolve(ready('Narrowed')));
     await settle();
     expect(await kept(RINA)).toMatchObject({ day: ready('Saved') });
   });
 
-  it('takes the copy off the screen when the read in flight was made with other access', async () => {
-    await keep(RINA, ready('Saved'));
-    const view = render(app(<HomeLoading />));
-    await settle();
-    view.rerender(app(page(deferred().promise, 'narrower-access')));
-    await settle();
-    expect(view.container).not.toHaveTextContent('Saved 5101');
-    expect(skeleton()).toBeInTheDocument();
-  });
-
   it('adds no read of its own to an open of Home', async () => {
-    const user = { contact: { id: 4021 }, rolesMap: {} };
-    jest.mocked(requireV3User).mockResolvedValue(user as never);
-    jest.mocked(loadHomeDay).mockResolvedValue(ready('Fresh'));
     const fetched = jest.fn();
     global.fetch = fetched;
-    await mockStore.ensureIdentity(4021);
-    const confirmed: ShellPerson = { personId: 4021, campuses: [], accessStamp: viewerStamp(user as never) };
-
-    render(app(await HomePage(), { confirmed }));
-    await settle();
-    expect(await kept(confirmed)).toMatchObject({ day: ready('Fresh') });
+    await mockStore.ensureIdentity(RINA.contact!.id);
+    await open(await page(ready('Fresh')));
+    expect(await kept(RINA)).toMatchObject({ day: ready('Fresh') });
     expect(requireV3User).toHaveBeenCalledTimes(1);
+    expect(resolveV3Gate).toHaveBeenCalledTimes(1);
     expect(loadHomeDay).toHaveBeenCalledTimes(1);
     expect(loadRosterData).toHaveBeenCalledTimes(1);
     expect(mockRefresh).not.toHaveBeenCalled();
     expect(fetched).not.toHaveBeenCalled();
   });
 
-  it('renders a day already in hand with the page, and the skeleton for one still on its way', () => {
-    expect(renderToString(app(page(ready('Fresh'))))).toContain('Fresh 5101');
-    const waiting = renderToString(app(page(deferred().promise)));
-    expect(waiting).toContain('Loading home');
+  it('renders a day already in hand with the page, and the skeleton for one still on its way', async () => {
+    expect(renderToString(await app(await page(ready('Fresh'))))).toContain('Fresh 5101');
+    expect(renderToString(await app(await page(deferred().promise)))).toContain('Loading home');
   });
 });
 
@@ -362,8 +475,7 @@ describe('an account switch in another tab (issue 595)', () => {
 
   it('takes the first person’s copy off the open tab, and off every view after', async () => {
     await keep(RINA, ready('Saved'));
-    const view = render(app(<HomeLoading />));
-    await settle();
+    const view = await open(<HomeLoading />);
     expect(screen.getByText('Saved 5101')).toBeInTheDocument();
 
     await switchToBea();
@@ -373,25 +485,22 @@ describe('an account switch in another tab (issue 595)', () => {
     expect(skeleton()).toBeInTheDocument();
 
     view.unmount();
-    const again = render(app(<HomeLoading />));
-    await settle();
+    const again = await open(<HomeLoading />);
     expect(again.container).not.toHaveTextContent(/Saved 5101|Bea 5101/);
   });
 
   it('reads the device again for a new read, and keeps nothing under the first person', async () => {
     await keep(RINA, ready('Saved'));
-    const view = render(app(<HomeLoading />));
-    await settle();
+    const { show, container } = await open(<HomeLoading />);
+    expect(screen.getByText('Saved 5101')).toBeInTheDocument();
 
     await switchToBea();
-    view.rerender(app(page(deferred().promise)));
-    await settle();
-    expect(view.container).not.toHaveTextContent('Saved 5101');
+    await show(await page(deferred().promise));
+    expect(container).not.toHaveTextContent('Saved 5101');
 
     // The next read is made with the other session.
-    view.rerender(app(page(ready('Bea new'), 'bea-access')));
-    await settle();
+    await show(await page(ready('Bea new'), BEA));
     expect(await kept(BEA)).toMatchObject({ day: ready('Bea') });
-    expect(await mockStore.currentPersonId()).toBe(BEA.personId);
+    expect(await mockStore.currentPersonId()).toBe(BEA.contact!.id);
   });
 });
