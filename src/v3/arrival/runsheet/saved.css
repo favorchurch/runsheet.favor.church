@@ -44,6 +44,13 @@
   bottom: calc(var(--s5) + var(--touch) + var(--s3));
 }
 
+/* From 1180 the side panel is on the right: the offer stays in the timeline's column, clear of its links. */
+@media (min-width: 1180px) {
+  .v3:has(.v3-wsbar[data-saved]) .v3-update .v3-toast {
+    right: calc(var(--side) + var(--s5));
+  }
+}
+
 /* The floating line is for phone landscape only, below. */
 .v3 .v3-rs-note-float {
   display: none;

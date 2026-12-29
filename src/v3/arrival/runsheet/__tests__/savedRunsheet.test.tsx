@@ -790,6 +790,8 @@ describe('the second header bar under 900', () => {
       'calc(var(--tab-h) + env(safe-area-inset-bottom) + var(--touch) + var(--s5))',
       'calc(var(--tab-h) + env(safe-area-inset-bottom) + var(--touch) + var(--s5) + var(--s7) * 2)',
     ]);
+    // From 1180 it also keeps left of the side panel.
+    expect(css).toMatch(/@media \(min-width: 1180px\) \{\s*\.v3:has\(\.v3-wsbar\[data-saved\]\) \.v3-update \.v3-toast \{\s*right: calc\(var\(--side\) \+ var\(--s5\)\);/);
   });
 
   it('leaves the time to the header chip from 900, and gives a viewer no line there', async () => {
