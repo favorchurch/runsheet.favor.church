@@ -247,7 +247,7 @@ describe('SignInScreen automatic start', () => {
     });
     expect(skeleton()).toBeNull();
     expect(screen.getByText('You are offline. Sign in when you are back online.')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 1, name: 'Sign in' })).toHaveFocus();
+    expect(document.body).toHaveFocus();
     setOnline(true);
     act(() => {
       window.dispatchEvent(new Event('online'));
@@ -467,6 +467,22 @@ describe('the automatic start held for the fixture gallery', () => {
     expect(screen.getByRole('button', { name: 'Sign in with Rock' })).toBeInTheDocument();
     expect(replace).not.toHaveBeenCalled();
     expect(assign).not.toHaveBeenCalled();
+    jest.useRealTimers();
+  });
+});
+
+// The live card shows from the start, so when its start is given up nothing takes focus. The card that
+// follows the skeleton does the same.
+describe('focus on the card that follows the skeleton', () => {
+  it.each([
+    ['the time limit', () => act(() => jest.advanceTimersByTime(10_000))],
+    ['a return from the back cache', () => act(() => void window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true })))],
+  ])('stays where the browser has it after %s', (_name, giveUp) => {
+    jest.useFakeTimers();
+    render(<SignInScreen state="signedOut" autoStart />);
+    giveUp();
+    expect(screen.getByRole('button', { name: 'Sign in with Rock' })).toBeEnabled();
+    expect(document.body).toHaveFocus();
     jest.useRealTimers();
   });
 });

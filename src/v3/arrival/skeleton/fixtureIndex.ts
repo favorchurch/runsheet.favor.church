@@ -11,4 +11,5 @@ export const arrivalSkeletonFixtures: Record<string, ComponentType> = {
   'ar-a-runsheet': dynamic(() => skeleton().then((m) => m.ArrivalRunsheet)),
   'ar-a-roster': dynamic(() => skeleton().then((m) => m.ArrivalRoster)),
   'ar-a-signing-in': dynamic(() => skeleton().then((m) => m.ArrivalSigningIn)),
+  'ar-a-signed-in': dynamic(() => skeleton().then((m) => m.ArrivalSignedIn)),
 };

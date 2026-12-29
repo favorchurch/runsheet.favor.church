@@ -86,6 +86,46 @@ describe('Sign out in the account sheet', () => {
   });
 });
 
+describe('Sign out with a device store that is stuck', () => {
+  const posted = jest.fn();
+  beforeEach(() => {
+    Object.defineProperty(window.navigator, 'serviceWorker', { configurable: true, value: { controller: { postMessage: posted } } });
+  });
+  afterEach(() => {
+    delete (window.navigator as { serviceWorker?: unknown }).serviceWorker;
+  });
+
+  it('asks the service worker to clear before leaving, without waiting for the store, and leaves within the limit', async () => {
+    jest.spyOn(mockStore, 'clear').mockReturnValue(new Promise<void>(() => undefined));
+    render(dialog());
+    jest.useFakeTimers();
+    fireEvent.click(signOut());
+    expect(posted).toHaveBeenCalledWith({ type: 'clear' });
+    expect(assign).not.toHaveBeenCalled();
+    await act(async () => jest.advanceTimersByTimeAsync(1_500));
+    expect(assign).toHaveBeenCalledWith('/api/auth/logout');
+    expect(posted.mock.invocationCallOrder[0]).toBeLessThan(assign.mock.invocationCallOrder[0]);
+  });
+
+  it('ends with an empty store once /signin clears again', async () => {
+    jest.spyOn(mockStore, 'clear').mockReturnValueOnce(new Promise<void>(() => undefined));
+    const view = render(dialog());
+    jest.useFakeTimers();
+    fireEvent.click(signOut());
+    await act(async () => jest.advanceTimersByTimeAsync(1_500));
+    jest.useRealTimers();
+    expect(await kept()).toEqual([4021, ['4021|MNL|2291', 'view|home']]);
+    view.unmount();
+
+    mockCookies = { runsheet_signed_out: '1' };
+    jest.mocked(resolveV3Gate).mockResolvedValue({ state: 'signedOut' });
+    render((await SignInPage({ searchParams: Promise.resolve({}) })) as ReactElement);
+    await settle();
+    expect(await kept()).toEqual([null, []]);
+    expect(posted).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('Sign out from the sign-in screen states', () => {
   it.each([
     ['failed', 'Sign out'],

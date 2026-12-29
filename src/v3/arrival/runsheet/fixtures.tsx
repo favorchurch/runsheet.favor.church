@@ -45,8 +45,8 @@ function Shell({ children, confirmed }: { children: ReactNode; confirmed?: { per
   );
 }
 
-function Frame({ running, failed, viewer }: { running?: boolean; failed?: boolean; viewer?: boolean }) {
-  const [copy] = useState(() => savedCopy(!viewer));
+function Frame({ running, failed, viewer, readAt }: { running?: boolean; failed?: boolean; viewer?: boolean; readAt?: Date }) {
+  const [copy] = useState(() => ({ ...savedCopy(!viewer), ...(readAt ? { confirmedAt: readAt.toISOString() } : {}) }));
   return (
     <Shell>
       <SavedRunsheet copy={copy} entry="link" running={running} failed={failed} />
@@ -56,6 +56,8 @@ function Frame({ running, failed, viewer }: { running?: boolean; failed?: boolea
 
 export const SavedRunsheetView = () => <Frame />;
 export const SavedViewerRunsheetView = () => <Frame viewer />;
+/** A copy read the day before the service, so its label says which day. */
+export const SavedEarlierRunsheetView = () => <Frame readAt={new Date(2026, 11, 12, 9, 41)} />;
 export const SavedRunningRunsheetView = () => <Frame running />;
 export const SavedFailedRunsheetView = () => <Frame running failed />;
 

@@ -108,8 +108,7 @@ export function SignInScreen({
   const [opening, setOpening] = useState(initialOpening || (early && !starting));
   const [checking, setChecking] = useState(initialChecking);
   const cardRef = useRef<HTMLDivElement>(null);
-  const view = starting ? 'starting' : state;
-  const shownView = useRef<string>(view);
+  const shownState = useRef(state);
   const autoStarted = useRef(false);
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
@@ -156,15 +155,16 @@ export function SignInScreen({
     return () => window.removeEventListener('pageshow', reset);
   }, []);
 
-  // A new state, or the card after the skeleton, replaces the content: drop any busy flag from the old one and
-  // put keyboard and screen reader users on the heading. The first render keeps the browser's own focus start.
+  // A new state replaces the content: drop any busy flag from the old one and put keyboard and screen
+  // reader users on the heading. The first render keeps the browser's own focus start, and so does the card
+  // that follows the skeleton: the same state, as when the card was there from the start.
   useEffect(() => {
-    if (shownView.current === view) return;
-    shownView.current = view;
+    if (shownState.current === state) return;
+    shownState.current = state;
     setOpening(false);
     setChecking(false);
     cardRef.current?.querySelector('h1')?.focus();
-  }, [view]);
+  }, [state]);
 
   const signIn = () => {
     setOpening(true);

@@ -5,6 +5,7 @@ import '@/v3/home/home-day.css';
 import '@/v3/workspace/workspace.css';
 import './skeleton.css';
 import '@/v3/signin/signin.css';
+import { V3Root } from '@/v3/shell/V3Root';
 import { SignInScreen } from '@/v3/signin/SignInScreen';
 import { ArrivalShell } from './ArrivalShell';
 
@@ -34,4 +35,13 @@ export const ArrivalSigningIn = () => (
     <style>{HIDE_DEV_BADGE}</style>
     <SignInScreen state="signedOut" returnTo="/" initialStarting />
   </>
+);
+/**
+ * A page inside the app's own root, as the sign-in comes back to: its boot script opens a tab kept while
+ * signing in. The gallery's layout does not run that script.
+ */
+export const ArrivalSignedIn = () => (
+  <V3Root>
+    <Arrival path="/" />
+  </V3Root>
 );

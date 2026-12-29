@@ -20,12 +20,15 @@ export async function registerServiceWorker(options: { refreshShell: boolean }):
   }
 }
 
-/** Deletes every runsheet kept on this device and the cached shell (sign-out, or nobody signed in). */
+/**
+ * Deletes every runsheet kept on this device and the cached shell (sign-out, or nobody signed in). The service
+ * worker is asked first, so a device store that never answers cannot keep it from clearing too.
+ */
 export async function clearOfflineData(): Promise<void> {
+  navigator.serviceWorker?.controller?.postMessage({ type: 'clear' });
   await getOfflineStore()
     .then((store) => store.clear())
     .catch(() => undefined);
-  navigator.serviceWorker?.controller?.postMessage({ type: 'clear' });
 }
 
 /** A stuck device store must never stop anyone signing out. */
