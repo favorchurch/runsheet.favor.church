@@ -429,9 +429,9 @@ describe('J17 to J19: entries and lifecycle', () => {
     expect(screen.queryByRole('button', { name: 'Finish editing and return to reading' })).not.toBeInTheDocument();
   });
 
-  it('a template reads "Template · campus" with no live marks', () => {
+  it('a template reads "Template · campus", with no live marks and no claim to be the default', () => {
     render(<Harness entry="link" schedule={{ ...MANILA, dateKey: null, template: true }} />);
-    expect(document.querySelector('.v3-ws-sub')).toHaveTextContent('Template · Manila. New services start from this.');
+    expect(document.querySelector('.v3-ws-sub')).toHaveTextContent(/^Template · Manila$/);
     expect(screen.getByRole('button', { name: 'Add activity' })).toBeInTheDocument();
   });
 });

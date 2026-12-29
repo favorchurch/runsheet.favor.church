@@ -190,7 +190,7 @@ function TemplateWorkspace({ dialog, openMenu }: { dialog?: 'settings' | 'delete
           <IconButton label="Back to Services" icon={<ArrowLeftIcon aria-hidden="true" className="v3-ic" />} />
           <div className="v3-svc-ttl">
             <h1>{template.name}</h1>
-            <p className="v3-svc-sub">Template · Manila. New services start from this.</p>
+            <p className="v3-svc-sub">Template · Manila</p>
           </div>
           <div className="v3-svc-tools">
             <span className="v3-sync" role="status">
