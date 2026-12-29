@@ -113,6 +113,32 @@ describe('date and time on the campus clock', () => {
   });
 });
 
+describe('limit: a finished Global runsheet is not listed to a viewer', () => {
+  const classic = async (archived: boolean) => (await rockGetAvailableRunsheetChannels(archived)).channels.map(({ id }) => id);
+
+  it('never to a campus viewer, in Services or the classic list, also when past ones are asked for', async () => {
+    for (const campus of ['MNL', 'BNE', 'SEL'] as const) {
+      as(campusViewer(campus));
+      for (const archived of [false, true]) {
+        const services = await ids({ archived });
+        expect(services).toContain(500);
+        expect(services).not.toContain(505);
+        const listed = await classic(archived);
+        expect(listed).toContain(500);
+        expect(listed).not.toContain(505);
+      }
+    }
+  });
+
+  it('to an editor only when past ones are asked for, as before', async () => {
+    as(campusEditor('MNL'));
+    expect(await ids()).not.toContain(505);
+    expect(await classic(false)).not.toContain(505);
+    expect(await ids({ archived: true })).toContain(505);
+    expect(await classic(true)).toContain(505);
+  });
+});
+
 describe('C5: a Global runsheet is live on Manila time', () => {
   // 6:10PM on 27 December in Manila, which is 8:10PM in Brisbane, after the event on that clock.
   beforeEach(() => {

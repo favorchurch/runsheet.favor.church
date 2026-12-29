@@ -8,6 +8,8 @@ import { globalRunsheetGuid } from '@/lib/v3/global/identity';
 
 export const SCHEDULE_ID = 801;
 export const SECRET = 'SECRET sermon outline';
+/** Notes kept as item columns, one known by its key and one by its name. */
+export const ITEM_SECRET = 'SECRET column outline';
 export const SPEAKER = 'Ana Madeup';
 export const DIRECTOR = 'Dana Madeup';
 
@@ -33,6 +35,7 @@ export const GLOBAL_TITLE = 'Global Prayer Night // December 27, 2026 // 6PM';
 export const NEXT_GLOBAL_TITLE = 'Global Prayer Night // January 3, 2027 // 6PM';
 export const HALF_TITLE = 'Global Prayer Night // January 10, 2027 // 6PM';
 export const HALF_TODAY_TITLE = 'Global Half Made // December 27, 2026 // 6PM';
+export const PAST_TITLE = 'Global Old Night // December 20, 2026 // 6PM';
 export const LATE_TITLE = 'Global Watch Night // December 31, 2026 // 11PM';
 
 export const CHANNELS: Channel[] = [
@@ -41,6 +44,7 @@ export const CHANNELS: Channel[] = [
   global(502, '2027-01-10', HALF_TITLE, { ForeignId: 424242 }),
   channel(503, HALF_TODAY_TITLE, { ForeignId: 424243 }),
   channel(504, LATE_TITLE),
+  channel(505, PAST_TITLE),
   channel(510, 'MNL Crowne // December 27, 2026 // 10AM'),
   channel(520, 'BNE Central // December 27, 2026 // 9AM'),
   channel(530, 'MNL Kids Crowne // December 27, 2026 // 10AM'),
@@ -55,6 +59,8 @@ const item = (Id: number, Order: number, title: string, minutes: string, person:
     DURATION: { Value: minutes },
     PLATFORM: { Value: person },
     DESCRIPTION: { Value: 'Team detail' },
+    PREACHERNOTES: { Value: ITEM_SECRET },
+    SERMON: { Value: ITEM_SECRET },
   },
 });
 
@@ -68,6 +74,8 @@ const ATTRIBUTES = [
   { Id: 1, Key: 'ACTIVITYTITLE', Name: 'Activity', FieldTypeId: 1 },
   { Id: 2, Key: 'PLATFORM', Name: 'Anchor / Preacher', FieldTypeId: 18 },
   { Id: 3, Key: 'DESCRIPTION', Name: 'Detail', FieldTypeId: 1 },
+  { Id: 4, Key: 'PREACHERNOTES', Name: 'Outline', FieldTypeId: 1 },
+  { Id: 5, Key: 'SERMON', Name: 'Preacher Notes', FieldTypeId: 1 },
 ];
 
 const SCHEDULES = [

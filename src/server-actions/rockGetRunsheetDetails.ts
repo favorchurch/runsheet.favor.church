@@ -8,7 +8,8 @@ import { isPersonColumn, HIDDEN_ATTRIBUTE_KEYS, SECTION_ATTRIBUTE_KEY } from '@/
 import { hasGrowRole } from '@/lib/permissions';
 import { isGlobalRunsheetTitle } from '@/lib/runsheetCampus';
 import { hasActiveFillToken } from '@/lib/v3/global/fillToken';
-import { canViewRunsheetChannel, globalRosteredOccurrences } from '@/lib/runsheetChannelAccess';
+import { canEditRunsheetChannel, canViewRunsheetChannel, globalRosteredOccurrences } from '@/lib/runsheetChannelAccess';
+import { isRestrictedPreacherNoteField } from '@/lib/v3/store/redaction';
 import { fetchGrowSchedules } from '@/server-actions/internal/rockGrowSchedules';
 import { fetchGlobalSchedules } from '@/server-actions/v3/global/rockGlobalSchedules';
 import { assertRunsheetViewAccess, isRockNotFound } from '@/server-actions/runsheetAuthorization';
@@ -315,8 +316,11 @@ export async function rockGetRunsheetDetails(channelId: number) {
 
     // DURATION drives the dedicated Start/End/Duration columns, SONGITEMID
     // is an internal reference to the linked Song, and SIBLINGKEY is the shared row key.
+    // Preacher notes are for people who may edit this runsheet, also when they are an item column.
+    const readsNotes = canEditRunsheetChannel(session, channel.Name, growSchedules);
     const columns: DynamicAttributeColumn[] = (rawAttrs || [])
       .filter((attr) => !HIDDEN_ATTRIBUTE_KEYS.includes(attr.Key))
+      .filter((attr) => readsNotes || !(isRestrictedPreacherNoteField(attr.Key) || isRestrictedPreacherNoteField(attr.Name)))
       .map((attr) => ({
         id: attr.Id,
         key: attr.Key,

@@ -27,6 +27,7 @@ import {
   DIRECTOR,
   GLOBAL_KEY,
   GLOBAL_TITLE,
+  ITEM_SECRET,
   rockFetchMock,
   rosteredCampusViewer,
   rosteredOnly,
@@ -170,6 +171,35 @@ describe('limit: preacher notes stay closed', () => {
     expect((await exportOf(500)).status).toBe(200);
     expect(JSON.stringify(pdf.mock.calls[0][0])).not.toContain(SECRET);
     expect(noteReads()).toEqual([]);
+  });
+
+  it('kept as an item column: not in the classic read nor the plan of a viewer, on a Global or a campus runsheet', async () => {
+    for (const id of [500, 510]) {
+      const classic = await rockGetRunsheetDetails(id);
+      expect(classic).toMatchObject({ success: true });
+      expect(JSON.stringify(classic)).toContain('Team detail');
+      expect(JSON.stringify(classic)).not.toContain(ITEM_SECRET);
+      expect(classic.data?.columns.map(({ key }) => key)).toEqual(['ACTIVITYTITLE', 'PLATFORM', 'DESCRIPTION']);
+      const plan = await getServicePlan(id);
+      expect(plan).toMatchObject({ success: true });
+      expect(JSON.stringify(plan)).not.toContain(ITEM_SECRET);
+    }
+    const batch = await rockGetRunsheetDetailsBatch([500]);
+    expect(batch[0]).toMatchObject({ success: true });
+    expect(JSON.stringify(batch)).not.toContain(ITEM_SECRET);
+  });
+
+  it('kept as an item column: an editor still reads it in the classic view, and no PDF prints it', async () => {
+    as(campusEditor('MNL'));
+    expect(JSON.stringify(await rockGetRunsheetDetails(500))).toContain(ITEM_SECRET);
+    for (const who of [campusEditor('MNL'), campusViewer('MNL')]) {
+      pdf.mockClear();
+      as(who);
+      expect((await exportOf(500)).status).toBe(200);
+      const printed = JSON.stringify(pdf.mock.calls[0][0]);
+      expect(printed).toContain('Team detail');
+      expect(printed).not.toContain(ITEM_SECRET);
+    }
   });
 });
 

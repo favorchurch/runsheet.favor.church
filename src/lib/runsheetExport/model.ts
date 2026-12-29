@@ -18,6 +18,7 @@ import {
   extractChannelTitleDisplay,
   formatChannelDateDisplay,
 } from '@/lib/runsheetDate';
+import { isRestrictedPreacherNoteField } from '@/lib/v3/store/redaction';
 import {
   formatDurationToHMS,
   formatMinutesToTimeWithSeconds,
@@ -95,8 +96,9 @@ export interface RunsheetExportModel {
 }
 
 /**
- * Computes dynamic column list and order, exactly mirroring RunsheetTableEditor.
+ * Computes dynamic column list and order, mirroring RunsheetTableEditor.
  * - Filters out reserved columns (ACTIVITYTITLE, TITLE)
+ * - Leaves preacher notes out for everyone: a PDF is passed on.
  * - If columnMetadata.order is provided, stored order wins, and unlisted keys go last.
  * - Without a stored order, the editor's default rule applies: person/platform column
  *   is moved ahead of the description/detail column if it appears after it.
@@ -106,7 +108,12 @@ export function computeDynamicColumns(
   columnMetadata?: RunsheetColumnMetadata,
 ): DynamicAttributeColumn[] {
   const list = columns && columns.length > 0 ? columns : FALLBACK_RUNSHEET_COLUMNS;
-  const filtered = list.filter((col) => !RESERVED_RUNSHEET_COLUMN_KEYS.includes(col.key));
+  const filtered = list.filter(
+    (col) =>
+      !RESERVED_RUNSHEET_COLUMN_KEYS.includes(col.key) &&
+      !isRestrictedPreacherNoteField(col.key) &&
+      !isRestrictedPreacherNoteField(col.name),
+  );
 
   if (columnMetadata?.order && columnMetadata.order.length > 0) {
     const orderMap = new Map<string, number>();
