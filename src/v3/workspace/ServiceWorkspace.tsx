@@ -1862,9 +1862,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const layoutSwitch = props.renderBulk && props.onLayoutChange ? changeLayout : undefined;
   const bar = props.saved ? (
     // Issue 624: the saved copy's second bar holds the line on what is being done, and the details toggle
-    // where the fresh bar has it. It is as tall as the fresh bar, so the rows below do not move. Under 900
-    // only someone who may edit has it.
-    <div className="v3-wsbar" data-state="view" data-saved="" data-editor={props.saved.editor || undefined}>
+    // where the fresh bar has it. It is as tall as the fresh bar, so the rows below do not move.
+    <div className="v3-wsbar" data-state="view" data-saved="">
       {props.saved.note('bar')}
       <span className="v3-wsbar-gap" />
       {details ? (

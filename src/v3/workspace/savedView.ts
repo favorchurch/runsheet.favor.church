@@ -11,8 +11,6 @@ export interface SavedCopyMarks {
   chip: ReactNode;
   /** The line saying what is being done, in the second header bar and floating above the round buttons. */
   note: (place: 'bar' | 'float') => ReactNode;
-  /** The person may edit this runsheet: under 900 the second header bar is theirs from the first frame. */
-  editor: boolean;
   /** A preacher notes section was shown when the copy was made. The notes are not in it. */
   notesSectionShown: boolean;
   /** The fresh read did not answer and is not being tried: the notes are not on their way. */

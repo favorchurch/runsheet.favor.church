@@ -1909,13 +1909,45 @@ html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
     padding: var(--s2) var(--s4);
   }
 }
-.v3 .v3-ws-sk-bar,
 .v3 .v3-ws-sk-side {
   display: none;
 }
-@media (min-width: 900px) {
-  .v3 .v3-ws-sk-bar {
+/* Under 900 the bar's one shape, from 900 the layout icons at its end. */
+@media (max-width: 899px) {
+  /* The Runsheet tab has no Back to make the title's row a button high. */
+  .v3 .v3-ws-sk-ttl {
     display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-height: var(--touch);
+  }
+  .v3 .v3-ws-sk-bar > .v3-wsbar-gap,
+  .v3 .v3-ws-sk-bar > .v3-wsbar-lay {
+    display: none;
+  }
+  .v3 .v3-ws-sk-tools {
+    width: calc(var(--side) / 2);
+    max-width: 100%;
+    height: var(--s4);
+  }
+}
+/* Phone landscape: in the header row, as the fresh bar is. */
+@media (min-width: 600px) and (max-width: 899px) and (max-height: 560px) {
+  .v3 .v3-ws-top .v3-svc-bar {
+    flex-wrap: nowrap;
+  }
+  .v3 .v3-ws-top .v3-ws-sk-bar {
+    order: 0;
+    flex: none;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+}
+@media (min-width: 900px) {
+  .v3 .v3-ws-sk-tools {
+    display: none;
   }
   .v3 .v3-ws-sk-bar .v3-wsbar-li {
     color: var(--muted);

@@ -261,12 +261,10 @@ describe('the saved runsheet of a service link', () => {
     expect(next.nextElementSibling!.nextElementSibling).toHaveClass('v3-rs-end');
   });
 
-  it('gives a viewer the floating line only, with nothing about editing', async () => {
+  it('tells a viewer nothing about editing', async () => {
     await keep(planOf({ canEdit: false, notes: false }));
     await open(await link());
-    expect(barNote()).toBeNull();
-    expect(floatNote()!.textContent).toBe(`From ${formatConfirmed(READ_AT)}. Getting the latest.`);
-    expect(document.querySelector('.v3-wsbar[data-saved]')).not.toBeNull();
+    for (const note of [barNote()!, floatNote()!]) expect(note.textContent).toBe(`From ${formatConfirmed(READ_AT)}. Getting the latest.`);
   });
 
   it.each<[string, () => Promise<unknown>]>([
@@ -664,71 +662,81 @@ describe('access that changed since this load began', () => {
   });
 });
 
-// Under 900 the fresh runsheet of someone who may edit has a second header bar. The saved one has it from its
-// first frame, so the rows do not move when the fresh one arrives.
+// Under 900 the fresh runsheet has a second header bar. The saved one has it from its first frame, for editors
+// and viewers alike, so the rows do not move when the fresh one arrives.
 describe('the second header bar under 900', () => {
   const bar = () => document.querySelector<HTMLElement>('.v3-ws-top .v3-wsbar');
+  const editorPlan = () => planOf();
+  const viewerPlan = () => planOf({ canEdit: false, notes: false });
 
-  it('is there for an editor in the saved and the fresh state, with no editing control while saved', async () => {
-    await keep();
+  it.each([
+    ['an editor', editorPlan, ' You can edit after that.'],
+    ['a viewer', viewerPlan, ''],
+  ])('is there for %s in the saved and the fresh state, with no control while saved', async (_name, plan, after) => {
+    await keep(plan());
     const view = await open(await link());
     expect(bar()).toHaveAttribute('data-saved');
-    expect(bar()).toHaveAttribute('data-editor', 'true');
-    expect(bar()).toHaveTextContent(`From ${formatConfirmed(READ_AT)}. Getting the latest. You can edit after that.`);
+    expect(bar()!.querySelector('.v3-rs-note-bar')!.textContent).toBe(`From ${formatConfirmed(READ_AT)}. Getting the latest.${after}`);
     // The details toggle changes nothing, and the stylesheet shows it from 1180 only.
     expect(bar()!.querySelectorAll('button:not(.v3-wsbar-det), a[href], input, select')).toHaveLength(0);
-    // Its line stands for the floating one, which the stylesheet takes away there.
-    expect(floatNote()).toHaveAttribute('data-editor', 'true');
 
-    await view.show(await link(await page()));
+    await view.show(await link(await page(plan())));
     expect(bar()).not.toHaveAttribute('data-saved');
-    expect(within(bar()!).getByRole('button', { name: 'Undo' })).toBeInTheDocument();
+    expect(bar()).not.toBeNull();
   });
 
-  it('holds the running line, with Try again after a failed read', async () => {
+  it.each([
+    ['an editor', editorPlan],
+    ['a viewer', viewerPlan],
+  ])('holds the running line for %s, with Try again after a failed read and the offline line', async (_name, plan) => {
     jest.setSystemTime(DURING);
-    await keep();
+    await keep(plan());
     const view = await open(await link());
     expect(bar()).toHaveTextContent(`Service is running. This copy is from ${formatConfirmed(READ_AT)}. Getting the latest.`);
-    expect(bar()).toHaveAttribute('data-editor', 'true');
+    // Shown from 900 too.
+    expect(barNote()).not.toHaveAttribute('data-narrow');
     await view.show(await link(await failedPage('Could not load this service plan right now.')));
     expect(bar()).toHaveTextContent('Could not get the latest.');
     expect(Array.from(bar()!.querySelectorAll('button:not(.v3-wsbar-det)')).map((button) => button.textContent)).toEqual(['Try again']);
+    jest.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
+    fireEvent.click(within(bar()!).getByRole('button', { name: 'Try again' }));
+    expect(bar()).toHaveTextContent('You are offline.');
   });
 
-  it('is not there for a viewer, who keeps the floating line', async () => {
-    await keep(planOf({ canEdit: false, notes: false }));
-    await open(await link());
-    expect(bar()).not.toHaveAttribute('data-editor');
-    expect(floatNote()).not.toHaveAttribute('data-editor');
-  });
-
-  /** The selectors that the rules of this `@media` block give this display. */
-  function shownAs(query: string, display: string): string[] {
+  /** The selectors that the rules of this `@media` block (or, with none, of the rules outside one) give this display. */
+  function shownAs(query: string | null, display: string): string[] {
     const css = fs.readFileSync(path.join(__dirname, '../saved.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-    const start = css.indexOf(`@media ${query} {`);
-    expect(start).toBeGreaterThanOrEqual(0);
-    const block = css.slice(css.indexOf('{', start) + 1, css.indexOf('\n}', start));
+    let block: string;
+    if (query === null) block = css.slice(0, css.indexOf('@media'));
+    else {
+      const start = css.indexOf(`@media ${query} {`);
+      expect(start).toBeGreaterThanOrEqual(0);
+      block = css.slice(css.indexOf('{', start) + 1, css.indexOf('\n}', start));
+    }
     return [...block.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
       .filter((rule) => new RegExp(`display:\\s*${display}\\b`).test(rule[2]))
       .flatMap((rule) => rule[1].split(',').map((selector) => selector.trim()));
   }
+  const landscape = '(min-width: 600px) and (max-width: 899px) and (max-height: 560px)';
 
-  it('is hidden by the stylesheet for a viewer only, and an editor has no floating line beside it', () => {
-    const hidden = shownAs('(max-width: 899px)', 'none');
-    expect(hidden).toContain('.v3 .v3-ws-top .v3-wsbar[data-saved]:not([data-editor])');
-    expect(hidden).toContain('.v3 .v3-rs-note-float[data-editor]');
-    expect(hidden).not.toContain('.v3 .v3-ws-top .v3-wsbar[data-saved]');
+  it('is never hidden by the stylesheet, and has no floating line beside it', () => {
+    for (const query of [null, '(max-width: 899px)', landscape, '(min-width: 900px)']) {
+      expect(shownAs(query, 'none').filter((selector) => /\.v3-wsbar\[data-saved\][^>]*$/.test(selector))).toEqual([]);
+    }
+    expect(shownAs(null, 'none')).toContain('.v3 .v3-rs-note-float');
+    expect(shownAs('(max-width: 899px)', 'flex')).toEqual([]);
   });
 
-  it('gives way to the floating line in phone landscape, where the fresh header is one row', () => {
-    const landscape = '(min-width: 600px) and (max-width: 899px) and (max-height: 560px)';
-    expect(shownAs(landscape, 'none')).toContain('.v3 .v3-ws-top .v3-wsbar[data-saved][data-editor]');
-    expect(shownAs(landscape, 'flex')).toContain('.v3 .v3-rs-note-float[data-editor]');
+  it('stays, empty, in phone landscape, where the fresh header is one row and the line floats', () => {
+    expect(shownAs(landscape, 'none')).toContain('.v3 .v3-wsbar[data-saved] > .v3-rs-note-bar');
+    expect(shownAs(landscape, 'flex')).toContain('.v3 .v3-rs-note-float');
   });
 
-  it('leaves the time to the header chip from 900', () => {
-    expect(shownAs('(min-width: 900px)', 'none')).toContain('.v3 .v3-rs-from');
+  it('leaves the time to the header chip from 900, and gives a viewer no line there', async () => {
+    expect(shownAs('(min-width: 900px)', 'none')).toEqual(expect.arrayContaining(['.v3 .v3-rs-from', '.v3 .v3-rs-note[data-narrow]']));
+    await keep(viewerPlan());
+    await open(await link());
+    expect(barNote()).toHaveAttribute('data-narrow', 'true');
   });
 });
 

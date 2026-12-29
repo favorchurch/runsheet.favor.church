@@ -114,8 +114,9 @@ export function BackLink({ href, channelId }: { href?: string; channelId?: numbe
  * Loading: the service header and a timeline skeleton in its final shape (M33, R6-P19). The Runsheet
  * tab has no Back (SPEC 13.1). Issue 330: at 900 and up the second header bar keeps its height and shows
  * only the layout icons, wide rows get a third bar for the notes column, and from 1180 the right column
- * shows a skeleton block (unless this device keeps it collapsed). Issue 624: while nobody is confirmed yet the
- * header says "Signing in" under 900 and the layout icons are grey shapes. Above the rows are shapes of what
+ * shows a skeleton block (unless this device keeps it collapsed). Issue 624: under 900 the second header bar is
+ * there too, as the fresh and the saved runsheet have it. While nobody is confirmed yet the header says
+ * "Signing in" under 900 and the layout icons are grey shapes. Above the rows are shapes of what
  * everyone's runsheet has there (Key roles under 1180, the prep start, the wide rows' column names), so the
  * rows start where they will.
  */
@@ -126,7 +127,7 @@ export function WorkspaceSkeleton({ title, sub, back = true, backHref }: { title
       <header className="v3-svc-top v3-ws-top">
         <div className={back ? 'v3-svc-bar' : 'v3-svc-bar v3-ws-tab'}>
           {back ? <BackLink href={backHref} /> : null}
-          <div className="v3-svc-ttl">
+          <div className="v3-svc-ttl v3-ws-sk-ttl">
             {title ? (
               <h1>{title}</h1>
             ) : (
@@ -145,6 +146,8 @@ export function WorkspaceSkeleton({ title, sub, back = true, backHref }: { title
           </div>
           {pending ? <SigningIn /> : null}
           <div className="v3-wsbar v3-ws-sk-bar" aria-hidden="true">
+            {/* Under 900 the bar holds one shape: what it will hold depends on who is let in. */}
+            <span className="v3-ws-sk v3-ws-sk-tools" />
             <span className="v3-wsbar-gap" />
             <span className="v3-wsbar-lay">
               {[ListBulletIcon, TableCellsIcon].map((Icon, index) => (

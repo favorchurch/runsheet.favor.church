@@ -48,11 +48,11 @@ export function SavedRunsheet({ copy, entry, running = false, failed = false, re
       </span>
     ),
     note: (place) => {
-      // From 900 the bar's line is about editing, so a viewer has none there until the service runs.
-      if (place === 'bar' && !running && !plan.canEdit) return null;
+      // From 900 the bar's line is about editing: a viewer's is for narrower screens, until the service runs.
+      const narrow = place === 'bar' && !running && !plan.canEdit;
       const editing = plan.canEdit ? ' You can edit after that.' : '';
       return (
-        <div className={`v3-rs-note v3-rs-note-${place}`} data-running={running || undefined} data-editor={plan.canEdit || undefined} role="status">
+        <div className={`v3-rs-note v3-rs-note-${place}`} data-running={running || undefined} data-narrow={narrow || undefined} role="status">
           {running ? <SignalIcon aria-hidden="true" className="v3-ic" /> : <Spinner />}
           <span>
             {running ? (
@@ -73,7 +73,6 @@ export function SavedRunsheet({ copy, entry, running = false, failed = false, re
         </div>
       );
     },
-    editor: plan.canEdit,
     notesSectionShown: Boolean(plan.notesSectionShown),
     notesFailed: couldNot,
     global: Boolean(schedule.global),

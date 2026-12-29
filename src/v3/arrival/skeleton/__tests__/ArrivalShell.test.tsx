@@ -101,6 +101,17 @@ describe('the shell before anybody is confirmed', () => {
     expect(above).toEqual(['v3-ws-inline v3-ws-sk-disc', 'v3-prep', 'v3-ws-cols', 'v3-ws-sk-list']);
   });
 
+  // As high as the saved and the fresh runsheet's header, or the rows move when they take its place.
+  it('has the second header bar under 900, as a shape, in the header row in phone landscape', () => {
+    const { container } = render(<ArrivalShell path="/runsheet" />);
+    expect(container.querySelector('.v3-ws-sk-bar > .v3-ws-sk-tools')).toBeInTheDocument();
+    expect(container.querySelector('.v3-ws-sk-ttl')).toBeInTheDocument();
+    const css = fs.readFileSync(path.join(__dirname, '../../../workspace/workspace.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const hidden = [...css.matchAll(/([^{}]+)\{[^{}]*display:\s*none[^{}]*\}/g)].flatMap((rule) => rule[1].split(',').map((selector) => selector.trim()));
+    expect(hidden.filter((selector) => /\.v3-ws-sk-bar$/.test(selector))).toEqual([]);
+    expect(css).toMatch(/max-height: 560px\) \{[^@]*\.v3-ws-sk-bar \{[^}]*order: 0;/);
+  });
+
   it('keeps the layout icons for someone let in, while their runsheet loads', () => {
     const { container } = render(
       <AppShell user={{ name: 'Mara Santos', initials: 'MS', campus: '' }}>

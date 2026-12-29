@@ -62,6 +62,8 @@ export const SavedViewerRunsheetView = () => <Frame viewer />;
 export const SavedEarlierRunsheetView = () => <Frame readAt={new Date(2026, 11, 12, 9, 41)} />;
 export const SavedRunningRunsheetView = () => <Frame running />;
 export const SavedFailedRunsheetView = () => <Frame running failed />;
+export const SavedViewerRunningRunsheetView = () => <Frame viewer running />;
+export const SavedViewerFailedRunsheetView = () => <Frame viewer running failed />;
 
 // 7:00 in Manila the day before the service (on the day itself the fresh runsheet adds the campus time line,
 // which no saved copy works out), and 9:47 during it.
