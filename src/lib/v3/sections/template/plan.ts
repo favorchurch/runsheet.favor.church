@@ -1,7 +1,7 @@
 /**
- * The rows of "Sunday with sections" (runsheet 255), worked out from the rows of a campus's current
+ * The rows of "Sunday Template" (runsheet 255), worked out from the rows of a campus's current
  * default Sunday template: the same rows, notes and order, with Fast Songs and Slow Songs turned into
- * section headings, their songs timed, and the headings Pre-service, Welcome and Message added. Pure:
+ * section headings, their songs timed and named Song 1, Song 2 and so on, and the headings Pre-service, Welcome and Message added. Pure:
  * no Rock. Relative imports only (ts-node).
  */
 import { htmlToPlainText } from '../../../richText';
@@ -9,14 +9,12 @@ import { durationSeconds, durationToStored, formatDuration, normalizeDuration } 
 import { SECTION_FIELD_KEY, parseSection, sectionState, sectionToStored, walkRows, type SectionTiming } from '../../plan/sections';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY } from '../../plan/types';
 
-export const TEMPLATE_DISPLAY_NAME = 'Sunday with sections';
+export const TEMPLATE_DISPLAY_NAME = 'Sunday Template';
 
 /** Fast Songs ends this many minutes after the start: 9:15 AM on a sheet that starts at 8:00 AM. */
 const FAST_SONGS_END: SectionTiming = { kind: 'end', minutes: 75 };
-const FAST_SONGS = [
-  { title: 'Angels Medley', minutes: 5 },
-  { title: 'The Joy', minutes: 10 },
-];
+/** Minutes of the first and second fast song. */
+const FAST_SONG_MINUTES = [5, 10];
 /** Slow Songs takes this many minutes for each song under it. */
 const SLOW_SONG_MINUTES = 10;
 
@@ -114,10 +112,14 @@ export function planSundayTemplate(source: readonly SourceRow[], clock: (minutes
     );
   };
   const fastSongs = songsUnder(source, fast, mc1);
-  requireSongs('Fast Songs', fastSongs, FAST_SONGS.length, fast, mc1);
+  requireSongs('Fast Songs', fastSongs, FAST_SONG_MINUTES.length, fast, mc1);
   const slowRows = songsUnder(source, slow, mc2);
   requireSongs('Slow Songs', slowRows, 1, slow, mc2);
-  const slowSongs = new Set(slowRows);
+  // A template names no real song: the timed ones read Song 1, Song 2 and so on, through Slow Songs.
+  const songs = [
+    ...FAST_SONG_MINUTES.map((minutes, i) => ({ index: fastSongs[i], minutes })),
+    ...slowRows.map((index) => ({ index, minutes: SLOW_SONG_MINUTES })),
+  ].map((song, i) => ({ ...song, title: `Song ${i + 1}` }));
   const slowSongsLength: SectionTiming = { kind: 'length', minutes: slowRows.length * SLOW_SONG_MINUTES };
 
   const rows: PlannedRow[] = [heading('Pre-service')];
@@ -129,22 +131,21 @@ export function planSundayTemplate(source: readonly SourceRow[], clock: (minutes
       planned.values[DURATION_FIELD_KEY] = '0';
       planned.values[SECTION_FIELD_KEY] = sectionToStored(index === fast ? FAST_SONGS_END : slowSongsLength);
     }
-    const named = FAST_SONGS[fastSongs.indexOf(index)];
+    const named = songs.find((song) => song.index === index);
     if (named) {
       planned.song = true;
       planned.values[DURATION_FIELD_KEY] = durationToStored(named.minutes);
       const was = titleOf(row);
-      if (was.toLowerCase() !== named.title.toLowerCase()) {
+      const renamed = was.toLowerCase() !== named.title.toLowerCase();
+      if (renamed) {
         planned.title = named.title;
         planned.values[TITLE_FIELD_KEY] = named.title;
-        const linked = Number(row.values[SONG_FIELD_KEY]) > 0;
-        // A linked song belongs to the old title; the row stays a music slot.
-        if (linked) planned.values[SONG_FIELD_KEY] = '0';
-        if (was || linked) notes.push(`"${was || '(no title)'}" becomes ${named.title}${linked ? ' and loses its linked song' : ''}.`);
       }
-    } else if (slowSongs.has(index)) {
-      planned.song = true;
-      planned.values[DURATION_FIELD_KEY] = durationToStored(SLOW_SONG_MINUTES);
+      const linked = Number(row.values[SONG_FIELD_KEY]) > 0;
+      // A template links no song; the row stays a music slot.
+      if (linked) planned.values[SONG_FIELD_KEY] = '0';
+      const changes = [renamed && (was || linked) ? `becomes ${named.title}` : '', linked ? 'loses its linked song' : ''].filter(Boolean);
+      if (changes.length) notes.push(`"${was || '(no title)'}" ${changes.join(' and ')}.`);
     }
     rows.push(planned);
   });

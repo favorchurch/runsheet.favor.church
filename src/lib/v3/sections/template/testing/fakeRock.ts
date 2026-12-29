@@ -1,5 +1,5 @@
 /**
- * In-memory Rock for the "Sunday with sections" tests, behind a fetch so every request the script sends
+ * In-memory Rock for the "Sunday Template" tests, behind a fetch so every request the script sends
  * is seen as it goes over the wire. Test-only. A request it does not model is an error. All data is made up.
  */
 import type { CliDeps } from '../../../templates/cli';
@@ -131,7 +131,7 @@ export class FakeRock {
 
   /** The channel the script made, if any. */
   made(): FakeChannel | undefined {
-    return [...this.channels.values()].find((c) => c.Name === 'MNL // Sunday with sections // Runsheet Master Template');
+    return [...this.channels.values()].find((c) => c.Name === 'MNL // Sunday Template // Runsheet Master Template');
   }
 
   writes(): Sent[] {

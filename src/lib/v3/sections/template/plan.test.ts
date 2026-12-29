@@ -1,4 +1,4 @@
-/** How the source template's rows become the rows of "Sunday with sections". */
+/** How the source template's rows become the rows of "Sunday Template". */
 import { describe, expect, it } from '@jest/globals';
 import { TemplateShapeError, describeRows, planSundayTemplate, type SourceRow } from './plan';
 
@@ -30,7 +30,7 @@ describe('planSundayTemplate', () => {
     expect(result.mismatches).toEqual([]);
     expect(result.moved).toEqual([]);
     expect(result.rows.map((row) => row.title)).toEqual([
-      'Pre-service', 'Doors Open', 'Fast Songs', 'Angels Medley', 'The Joy', 'Welcome', 'MC 1', 'Slow Songs', '', '',
+      'Pre-service', 'Doors Open', 'Fast Songs', 'Song 1', 'Song 2', 'Welcome', 'MC 1', 'Slow Songs', 'Song 3', 'Song 4',
       'Message', 'MC2 and Offering',
     ]);
   });
@@ -108,16 +108,22 @@ describe('planSundayTemplate', () => {
     expect(result.moved[0]).toEqual({ title: 'MC 1', from: 77, to: 75 });
   });
 
-  it('keeps a song row that already has the right title, with its linked song', () => {
-    const result = plan(withRow(3, ['The Joy', 0, { ACTIVITYTITLE: '<p>The Joy</p>', SONGITEMID: '9' }]));
-    expect(result.notes).toEqual([]);
-    expect(result.rows[4].values).toEqual({ ACTIVITYTITLE: '<p>The Joy</p>', SONGITEMID: '9', DURATION: '10' });
+  it('keeps the title of a song row that already has it, without its linked song', () => {
+    const result = plan(withRow(3, ['Song 2', 0, { ACTIVITYTITLE: '<p>Song 2</p>', SONGITEMID: '9' }]));
+    expect(result.notes).toEqual(['"Song 2" loses its linked song.']);
+    expect(result.rows[4].values).toEqual({ ACTIVITYTITLE: '<p>Song 2</p>', SONGITEMID: '0', DURATION: '10' });
   });
 
   it('notes a title and a linked song it replaces', () => {
-    const result = plan(withRow(2, ['Song 1', 0, { SONGITEMID: '9' }]));
-    expect(result.notes).toEqual(['"Song 1" becomes Angels Medley and loses its linked song.']);
-    expect(result.rows[3].values).toMatchObject({ ACTIVITYTITLE: 'Angels Medley', SONGITEMID: '0' });
+    const result = plan(withRow(2, ['Way Maker', 0, { SONGITEMID: '9' }]));
+    expect(result.notes).toEqual(['"Way Maker" becomes Song 1 and loses its linked song.']);
+    expect(result.rows[3].values).toMatchObject({ ACTIVITYTITLE: 'Song 1', SONGITEMID: '0' });
+  });
+
+  it('names slow songs on from the fast ones, whatever they were called', () => {
+    const result = plan(withRow(7, ['Goodness of God', 0, { SONGITEMID: '9' }]));
+    expect(result.notes).toEqual(['"Goodness of God" becomes Song 4 and loses its linked song.']);
+    expect(result.rows[9]).toMatchObject({ title: 'Song 4', values: { ACTIVITYTITLE: 'Song 4', SONGITEMID: '0', DURATION: '10' } });
   });
 
   it('leaves a third untimed row under Fast Songs as it is', () => {

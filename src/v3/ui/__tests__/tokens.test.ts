@@ -225,7 +225,7 @@ describe('brand assets', () => {
     }
     expect(favicon).toContain('<rect width="320" height="320" rx="64" fill="#173C25"/>');
     expect(favicon).toContain('fill="#829B78"');
-    expect(favicon).toContain('fill="#FC6C04"');
+    expect(favicon).toContain('transform="translate(6 -6)" fill="#FC6C04"');
 
     const onDark = fs.readFileSync(path.join(LOGO_DIR, 'runsheet-icon-on-dark.svg'), 'utf8');
     expect(onDark).not.toContain('<rect');
