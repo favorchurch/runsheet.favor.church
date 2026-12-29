@@ -55,11 +55,18 @@ export interface WorkspaceHeading extends ServiceHeading {
  * T21: the workspace header of a dated service reads time, date, campus and venue (SPEC 13.2), the
  * same from Services and the Runsheet tab. Other runsheets keep the heading split from their name.
  * A Global runsheet reads "<name> · 6PM" over "Wed 20 Jan · Global", in Favor time and in the viewer's
- * zone (`viewer`; Manila's own when it is not given).
+ * zone (`viewer`; Manila's own when it is not given). A template reads its own name (`templateName`),
+ * as in the Templates list, not its channel's.
  */
-export function workspaceHeading(name: string, subtitle: string, schedule: ServiceSchedule, viewer?: GlobalViewerTime): WorkspaceHeading {
+export function workspaceHeading(
+  name: string,
+  subtitle: string,
+  schedule: ServiceSchedule,
+  viewer?: GlobalViewerTime,
+  templateName?: string,
+): WorkspaceHeading {
   const heading = serviceHeading(name, subtitle);
-  if (!schedule.dateKey) return schedule.template ? { ...heading, sub: '' } : heading;
+  if (!schedule.dateKey) return schedule.template ? { ...heading, title: templateName || heading.title, sub: '' } : heading;
   if (schedule.global) {
     const start = titleStartMinutes(name);
     return {

@@ -4,6 +4,7 @@ import { HIDDEN_ATTRIBUTE_KEYS, isPersonColumn, SECTION_ATTRIBUTE_KEY, SIBLINGKE
 import { assertChannelAnswer } from '@/lib/rockChannelAnswer';
 import { isRestrictedColumn } from '@/lib/v3/plan/planModel';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY } from '@/lib/v3/plan/types';
+import { toTemplateRecord } from '@/lib/v3/templates/model';
 import { rockGetPublic } from '@/server-actions/internal/rockFetch';
 import { isRockNotFound } from '@/server-actions/runsheetAuthorization';
 import type { DynamicAttributeColumn, RunsheetColumnMetadata, RunsheetDetails, RunsheetItemRow } from '@/types/Runsheet';
@@ -41,6 +42,7 @@ interface RockChannel {
   ForeignKey?: string;
   ChannelUrl?: string;
   ContentChannelTypeId: number;
+  AttributeValues?: Record<string, RockAttributeValueEntry | null> | null;
 }
 
 interface RockAttributeValueEntry {
@@ -164,7 +166,7 @@ function sortColumns(columns: DynamicAttributeColumn[], order: string[] | undefi
  */
 export async function loadSharedPlanDetails(channelId: number, forCopy = false): Promise<SharedPlanEntry> {
   const loadedAt = new Date().toISOString();
-  const channel = (await rockGetPublic(`/ContentChannels/${channelId}`, undefined, true).catch((error: unknown) => {
+  const channel = (await rockGetPublic(`/ContentChannels/${channelId}`, { loadAttributes: 'simple' }, true).catch((error: unknown) => {
     if (isRockNotFound(error)) return null;
     throw error;
   })) as RockChannel | null;
@@ -195,6 +197,7 @@ export async function loadSharedPlanDetails(channelId: number, forCopy = false):
   ])) as [Array<{ Id: number; Key: string; Name: string; FieldTypeId?: number }>, RockItem[]];
 
   const columnMetadata = parseColumnMetadata(channel.ChannelUrl);
+  const templateName = toTemplateRecord(channel)?.name;
   const columns: DynamicAttributeColumn[] = attributes
     .filter((attr) => !HIDDEN_ATTRIBUTE_KEYS.includes(attr.Key))
     .map((attr) => ({
@@ -267,6 +270,7 @@ export async function loadSharedPlanDetails(channelId: number, forCopy = false):
     details: {
       channelId,
       name: channel.Name,
+      ...(templateName ? { templateName } : {}),
       subtitle: channel.Description || '',
       startTime: channel.ForeignKey || '',
       columnMetadata,

@@ -1,5 +1,5 @@
 /**
- * Creates the template "Sunday with sections" (runsheet 255) for one campus from that campus's current
+ * Creates the template "Sunday Template" (runsheet 255) for one campus from that campus's current
  * default Sunday template: the same rows, notes and order, with Fast Songs (ends 75 minutes after the
  * start) and Slow Songs (10 min for each of its songs) as sections. The current template is left as it is and stays the default.
  *

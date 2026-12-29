@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { fakeDataCache } from '../plan/__fixtures__/fakeDataCache';
-import { editorSession, MNL_CHANNEL, seedRunsheets, unconfigureStore } from '../plan/__fixtures__/fakeRock';
+import { editorSession, fakeRock, MNL_CHANNEL, seedRunsheets, unconfigureStore } from '../plan/__fixtures__/fakeRock';
 
 jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn() }));
 jest.mock('next/cache', () => jest.requireActual<any>('../plan/__fixtures__/fakeDataCache').nextCacheMock);
@@ -44,5 +44,34 @@ describe('the song field in the shared plan', () => {
     expect(columnKeys(cached)).toEqual(['ACTIVITYTITLE', 'PLATFORM', 'DESCRIPTION', 'AUDIO']);
     expect(result.plan.columns.map((column) => column.key)).toEqual(['PLATFORM', 'DESCRIPTION', 'AUDIO']);
     expect(JSON.stringify([cached, result])).not.toMatch(/hasSongField|rowLineage/);
+  });
+});
+
+describe('the name of a template', () => {
+  const template = (values: Record<string, { Value: string }>) => {
+    fakeRock.addChannel(900, 'MNL // Runsheet Master Template');
+    // Rock sends attribute values only when they are asked for.
+    const get = fakeRock.get.bind(fakeRock);
+    jest.spyOn(fakeRock, 'get').mockImplementation(async (url: string, params?: any) => {
+      const answer = await get(url, params);
+      return url === '/ContentChannels/900' && params?.loadAttributes === 'simple' ? { ...(answer as object), AttributeValues: values } : answer;
+    });
+  };
+
+  it('is its own name, not its channel name', async () => {
+    template({ RunsheetTemplateName: { Value: 'Sunday Template' } });
+    expect((await loadSharedPlanDetails(900)).details).toMatchObject({ name: 'MNL // Runsheet Master Template', templateName: 'Sunday Template' });
+
+    const result = await getServicePlan(900);
+    expect(result).toMatchObject({ success: true, plan: { templateName: 'Sunday Template' } });
+  });
+
+  it('is what the Templates list shows for one with no name of its own', async () => {
+    template({});
+    expect((await loadSharedPlanDetails(900)).details.templateName).toBe('Master template');
+  });
+
+  it('is left out for a service', async () => {
+    expect((await loadSharedPlanDetails(MNL_CHANNEL)).details).not.toHaveProperty('templateName');
   });
 });
