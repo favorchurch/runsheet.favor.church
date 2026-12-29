@@ -140,6 +140,15 @@ describe('Sign out with a device store that is stuck', () => {
     expect(posted.mock.invocationCallOrder[0]).toBeLessThan(assign.mock.invocationCallOrder[0]);
   });
 
+  it('leaves through the clearing route when the device database never opens', async () => {
+    mockStore = new Promise<OfflineStore>(() => undefined) as unknown as OfflineStore;
+    render(dialog());
+    jest.useFakeTimers();
+    fireEvent.click(signOut());
+    await act(async () => jest.advanceTimersByTimeAsync(1_500));
+    expect(assign.mock.calls).toEqual([['/api/device-clear']]);
+  });
+
   it('ends with an empty store once /signin clears again', async () => {
     jest.spyOn(mockStore, 'clear').mockReturnValueOnce(new Promise<boolean>(() => undefined));
     const view = render(dialog());
