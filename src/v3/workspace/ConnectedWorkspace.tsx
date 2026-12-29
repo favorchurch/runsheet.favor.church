@@ -2,7 +2,7 @@
 
 import { ClockIcon } from '@heroicons/react/24/outline';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import type { CampusClock } from '@/lib/runsheetLiveProgress';
 import { prepareSaveFieldInput } from '@/lib/v3/plan/clientSave';
 import type { PlanKeyRole, ServicePlan } from '@/lib/v3/plan/types';
@@ -39,11 +39,13 @@ import type { GlobalViewerTime } from './globalTime';
 import { connectKeyRoleSource } from './rolePicker/connected';
 import { KeyRoleSourceContext } from './rolePicker/source';
 import type { OnRoleSaved } from './rolePicker/useRolePicker';
+import { HeldContext } from './savedView';
 import type { WorkspaceActions, WorkspaceSong } from './types';
 import { PersonContext, ReorderingContext } from './workspaceContext';
 // T12: change awareness, presence and version history on the real route.
 import { PresenceAvatars, useServiceUpdates } from '@/v3/awareness';
 import { awarenessClient } from '@/v3/awareness/client';
+import type { AwarenessClient } from '@/v3/awareness/types';
 import { VersionHistory } from '@/v3/history';
 import { historyClient } from '@/v3/history/client';
 import { Toast, type MenuItem } from '@/v3/ui';
@@ -77,6 +79,14 @@ const EDITOR_SERVICES: EditorServices = {
     return result.songs.map((song) => ({ id: song.id, title: song.cleanTitle }));
   },
 };
+
+/** For a workspace mounted out of sight: the store "is not there", so nothing is joined, polled or left. */
+const HELD_AWARENESS: AwarenessClient = {
+  ...awarenessClient,
+  heartbeat: async () => ({ success: true, available: false }),
+  leave: async () => ({ success: true, available: false }),
+};
+const NEVER = new Promise<never>(() => undefined);
 
 // T21: the service just chosen in the Runsheet tab's picker. The tab remounts the workspace for the
 // new service (nothing of the old one's edit visit or save queue carries over), so the choice is
@@ -162,7 +172,8 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
   const savedAt = useLocalTime(plan.loadedAt);
   const channelId = plan.channelId;
   const workspacePath = entry === 'tab' ? '/runsheet' : '/services/' + channelId;
-  useShellLiveNavScope(workspacePath, extractRunsheetCampus(plan.name), schedule.dateKey && !schedule.template && (entry === 'link' || explicitSelection) ? channelId : undefined);
+  const held = useContext(HeldContext);
+  useShellLiveNavScope(workspacePath, extractRunsheetCampus(plan.name), schedule.dateKey && !schedule.template && (entry === 'link' || explicitSelection) ? channelId : undefined, false, held);
   // Issue 308: every confirmed save and activity action goes through this, whatever view made it.
   const apply = useApplyController(channelId, serverApplyClient);
   apply.setSource(plan, songs);
@@ -332,7 +343,7 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
   const awareness = useServiceUpdates({
     channelId,
     activities: plan.activities,
-    client: awarenessClient,
+    client: held ? HELD_AWARENESS : awarenessClient,
     onRemoteChange: reload,
     editingItemId,
     loadedAt: plan.loadedAt,
@@ -365,7 +376,10 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
 
   // T21: Share, Export PDF and the rest of the service actions (each server action authorizes
   // the caller); while reading a running service the menu keeps only what does not edit.
-  const api = useMemo(() => connectServiceActions(), []);
+  const api = useMemo(() => {
+    const connected = connectServiceActions();
+    return held ? { ...connected, listServices: () => NEVER } : connected;
+  }, [held]);
   const navigate = useCallback((href: string) => router.push(href), [router]);
 
   return (

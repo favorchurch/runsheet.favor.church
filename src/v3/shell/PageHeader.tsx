@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react';
 import { AvatarPhoto, cx, PageTitle, RunsheetIcon } from '@/v3/ui';
 import { useShell } from './ShellContext';
+import { SigningIn } from './SigningIn';
 
 /**
  * Page header for Home, Roster, Services and the Runsheet tab. Under 900 it is the deep green top
@@ -20,7 +21,9 @@ export function PageHeader({ title, sub, actions }: { title: ReactNode; sub?: Re
         </div>
         <div className="v3-top-r">
           {actions}
-          {shell ? (
+          {shell?.user.pending ? (
+            <SigningIn avatar />
+          ) : shell ? (
             <button
               type="button"
               className={cx('v3-top-av', shell.user.photo && 'v3-photo-host')}

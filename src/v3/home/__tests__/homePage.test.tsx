@@ -1,4 +1,5 @@
 import HomePage from '@/app/(v3)/page';
+import { viewerStamp } from '@/lib/v3/offline/accessStamp';
 import { loadHomeDay } from '@/v3/home/loadHomeDay';
 import { loadRosterData, rosterFrame } from '@/v3/roster/loadRoster';
 import { requireV3User } from '@/v3/signin/gate';
@@ -37,7 +38,7 @@ describe('/ (Home) page', () => {
     expect(loadHomeDay).toHaveBeenCalledWith(
       expect.objectContaining({ campus: 'MNL', campusName: 'Manila', today: '2026-12-13' }),
     );
-    expect(element.props).toEqual({ day: DAY, loadedAt: '9:46 AM', campus: 'MNL' });
+    expect(element.props).toEqual({ day: DAY, loadedAt: '9:46 AM', campus: 'MNL', readAt: 'v1', stamp: viewerStamp(user as never) });
   });
 
   it('passes the person’s own assignments, or null when the roster failed', async () => {
@@ -54,6 +55,15 @@ describe('/ (Home) page', () => {
     jest.mocked(loadRosterData).mockRejectedValue(new Error('Rock'));
     await HomePage();
     await expect(jest.mocked(loadHomeDay).mock.calls[2][0].assignments).resolves.toBeNull();
+  });
+
+  it('does not wait for a slow day: the page goes with the read still under way', async () => {
+    jest.mocked(requireV3User).mockResolvedValue({ contact: { id: 7 }, rolesMap: {} } as never);
+    let answer!: (day: typeof DAY) => void;
+    jest.mocked(loadHomeDay).mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    const element = await HomePage();
+    answer(DAY);
+    await expect(element.props.day).resolves.toBe(DAY);
   });
 
   it('reads nothing when the gate turns the visitor away', async () => {

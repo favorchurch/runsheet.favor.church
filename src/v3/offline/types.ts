@@ -1,4 +1,7 @@
+import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
+import type { HomeDay } from '@/lib/v3/home/nextServiceDay';
 import type { MoveDirection, ServicePlan } from '@/lib/v3/plan/types';
+import type { GlobalViewerTime } from '@/v3/workspace/globalTime';
 import type { WorkspaceSong } from '@/v3/workspace/types';
 
 /** Who the device is holding data for. Cached plans and offline changes belong to one person. */
@@ -10,7 +13,20 @@ export interface OfflineIdentity {
 }
 
 /** A plan as it may be kept on the device: never restricted preacher notes. */
-export type CachedServicePlan = Omit<ServicePlan, 'preacherNotes'>;
+export type CachedServicePlan = Omit<ServicePlan, 'preacherNotes'> & {
+  /**
+   * A preacher notes section was shown. Nothing about what it held is kept. The name must not contain
+   * "preacherNote": the storage redaction drops every such key.
+   */
+  notesSectionShown?: true;
+};
+
+/** The person the server confirmed on this load. A saved copy is shown only to exactly this. */
+export interface ConfirmedPerson {
+  personId: number;
+  /** viewerStamp of what they may see (src/lib/v3/offline/accessStamp.ts). */
+  accessStamp: string;
+}
 
 /** The last confirmed plan of one runsheet, for reading offline (SPEC "Offline and reconciliation"). */
 export interface CachedPlan {
@@ -24,6 +40,33 @@ export interface CachedPlan {
   songs: Record<number, WorkspaceSong[]>;
   /** When the server last confirmed this plan (the plan's loadedAt). */
   confirmedAt: string;
+  /** The person's accessStamp when saved. Without one the copy is for offline reading only. */
+  stamp?: string;
+  /** A Global runsheet as it was read for this person (#286), so the saved view shows the same times. */
+  globalTime?: GlobalViewerTime;
+}
+
+/** What Home showed, as last read. A failed read is never kept. */
+export interface HomeCopy {
+  day: Exclude<HomeDay, { state: 'error' }>;
+  campus: RunsheetCampusCode | null;
+  /** ISO time the server read it. */
+  readAt: string;
+}
+
+export interface SavedHome extends HomeCopy {
+  personId: number;
+  stamp: string;
+}
+
+/** The service the Runsheet tab opened, good for that campus-local day only. */
+export interface SavedTabService {
+  personId: number;
+  stamp: string;
+  channelId: number;
+  /** `YYYY-MM-DD` in `timeZone` when it was opened. */
+  date: string;
+  timeZone: string;
 }
 
 /** One field typed while offline: the value the server held when it was typed, and the new value. */
