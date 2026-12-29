@@ -732,6 +732,10 @@ describe('the second header bar under 900', () => {
     expect(shownAs(landscape, 'flex')).toContain('.v3 .v3-rs-note-float');
   });
 
+  it('gives the warning the icon\'s room on the narrowest phones, so it stays inside the bar', () => {
+    expect(shownAs('(max-width: 359px)', 'none')).toEqual(['.v3 .v3-rs-note-bar[data-running] > svg']);
+  });
+
   it('leaves the time to the header chip from 900, and gives a viewer no line there', async () => {
     expect(shownAs('(min-width: 900px)', 'none')).toEqual(expect.arrayContaining(['.v3 .v3-rs-from', '.v3 .v3-rs-note[data-narrow]']));
     await keep(viewerPlan());
