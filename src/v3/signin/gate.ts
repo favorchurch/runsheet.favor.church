@@ -30,7 +30,11 @@ function errorName(err: unknown): string {
   return 'Error';
 }
 
-export async function resolveV3Gate(): Promise<V3Gate> {
+/**
+ * `onSignedIn` is called once the session is known to be there and before Rock is asked, so a caller can
+ * put something on screen while the access lookup runs. It is never called for a signed-out visitor.
+ */
+export async function resolveV3Gate({ onSignedIn }: { onSignedIn?: () => void } = {}): Promise<V3Gate> {
   let session = null;
   try {
     session = await getServerSession();
@@ -38,6 +42,7 @@ export async function resolveV3Gate(): Promise<V3Gate> {
     console.warn(`[v3 gate] Auth0 session check failed: ${errorName(err)}`);
   }
   if (!session?.user) return { state: 'signedOut' };
+  onSignedIn?.();
 
   const user = await resolvePageUser(session.user);
   const gate = getAccessGateState(user);

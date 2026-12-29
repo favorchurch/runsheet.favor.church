@@ -152,6 +152,16 @@ describe('/signin page', () => {
     else expect(container.querySelector('.v3-note')).toBeNull();
   });
 
+  it.each([
+    ['collapsed', true],
+    ['', false],
+  ])('shows the skeleton with the saved rail (%p) while it starts', async (rail, collapsed) => {
+    mockCookies.mockResolvedValue({ has: () => false, get: (name: string) => (name === RAIL_COOKIE && rail ? { value: rail } : undefined) } as any);
+    const { container } = await land({ returnTo: '/roster' });
+    expect(container.querySelector('.v3-shell')?.classList.contains('v3-rail-min')).toBe(collapsed);
+    expect(screen.getByRole('heading', { level: 1, name: 'Roster' })).toBeInTheDocument();
+  });
+
   it.each(['failed', 'ineligible'] as const)('never starts from the %s state', async (state) => {
     mockGate.mockResolvedValueOnce({ state });
     render(await SignInPage({ searchParams: Promise.resolve({}) }));

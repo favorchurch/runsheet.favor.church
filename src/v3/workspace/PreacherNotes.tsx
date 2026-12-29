@@ -217,6 +217,35 @@ function NotesBody({ channelId, notes, onNotesChange, canEdit = false, offline =
   );
 }
 
+/**
+ * Issue 624: the section of a saved copy. The notes are never kept on the device, so it only says they are on their way,
+ * or that they could not load: in the context column, or as its row under 1180 when `open` and `onToggle` are given.
+ */
+export function PreacherNotesLoading(row: { failed?: boolean; open?: boolean; onToggle?: () => void }) {
+  const words = row.failed ? 'Could not load' : 'Loading';
+  const loading = (
+    <p className="v3-small v3-muted v3-ws-loading">
+      {/* The spinner's place stays when it goes, so nothing moves. */}
+      {row.failed ? <span className="v3-ic-s v3-rs-nospin" aria-hidden="true" /> : <Spinner />} {words}
+    </p>
+  );
+  if (row.onToggle) {
+    return (
+      <Disclosure icon={<LockClosedIcon aria-hidden="true" className="v3-ic" />} title="Preacher notes" summary={words} open={Boolean(row.open)} onToggle={row.onToggle}>
+        {loading}
+      </Disclosure>
+    );
+  }
+  return (
+    <section className="v3-ctx" aria-label="Preacher notes">
+      <h2>
+        <LockClosedIcon aria-hidden="true" className="v3-ic" /> Preacher notes <span className="v3-n">Restricted</span>
+      </h2>
+      {loading}
+    </section>
+  );
+}
+
 /** Preacher notes in the 1180+ context column. Never part of a share or PDF. */
 export function PreacherNotesSection(props: PreacherNotesProps) {
   return (
