@@ -35,6 +35,8 @@ export interface UseViewParamOptions {
    * when it puts compare back itself: compare is then shown even without a service list to offer it.
    */
   onStep: () => boolean;
+  /** Leaves the address alone: a saved copy offers no views, and must not rewrite the one asked for. */
+  frozen?: boolean;
 }
 
 function here(): ViewState {
@@ -55,7 +57,7 @@ function rewrite(method: 'pushState' | 'replaceState', state: ViewState) {
  * view opens it. Nothing navigates: the page, its scroll position and unsaved edits stay as they are.
  * With unsaved changes a change of view asks first (issue 542): the view is put back until it is answered.
  */
-export function useViewParam({ current, bulkAvailable, compareAvailable, apply, settling, onStep }: UseViewParamOptions): UseViewParamResult {
+export function useViewParam({ current, bulkAvailable, compareAvailable, apply, settling, onStep, frozen = false }: UseViewParamOptions): UseViewParamResult {
   /** A view the address named is being put in place: where it ends up replaces the address rather than adding to it. */
   const restoring = useRef<ViewState | null>(null);
   const applyRef = useRef(apply);
@@ -90,6 +92,7 @@ export function useViewParam({ current, bulkAvailable, compareAvailable, apply, 
 
   // The address a page opens with, and Back and Forward.
   useEffect(() => {
+    if (frozen) return;
     if (here().view !== 'timeline') open();
     // A page that opens in a view of its own (its layout was set before the address was read) names it.
     else if (latest.current.current.view !== 'timeline') rewrite('replaceState', latest.current.current);
@@ -97,7 +100,7 @@ export function useViewParam({ current, bulkAvailable, compareAvailable, apply, 
     const onPop = () => open(onStepRef.current());
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
-  }, [open]);
+  }, [open, frozen]);
 
   const { view } = current;
   const withKey = current.with.join(',');
@@ -110,7 +113,7 @@ export function useViewParam({ current, bulkAvailable, compareAvailable, apply, 
       first.current = false;
       return;
     }
-    if (settling) return;
+    if (settling || frozen) return;
     const named = here();
     const target = restoring.current;
     restoring.current = null;

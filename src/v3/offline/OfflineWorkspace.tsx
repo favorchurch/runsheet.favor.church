@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { type PlanActionFailure, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
 import { BulkGrid } from '@/v3/bulk/BulkGrid';
@@ -17,6 +17,7 @@ import type { MenuItem, RowSyncState } from '@/v3/ui';
 import { ServiceWorkspace, type ServiceWorkspaceProps, type WorkspaceLayout } from '@/v3/workspace/ServiceWorkspace';
 import type { WorkspaceActions, WorkspaceSong } from '@/v3/workspace/types';
 import { useOnline } from '@/v3/workspace/useOnline';
+import { CopyStampContext } from './copyStamp';
 import type { OfflineTransport, PrepareValue } from './reconcile';
 import { getOfflineStore, toCachedServicePlan, type OfflineStore } from './store';
 import { OfflineStrip } from './Strips';
@@ -191,7 +192,8 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
   }, [props.confirmedAt, plan.loadedAt, liveSnapshot.lastSavedAt]);
 
   const cachePlan = props.cachePlan ?? true;
-  const { title, time, sub, songs: baseSongs } = props;
+  const stamp = useContext(CopyStampContext);
+  const { title, time, sub, songs: baseSongs, globalTime } = props;
   // The first copy is written at once; later ones (each confirmed save) wait a moment.
   const cachedOnce = useRef(false);
   useEffect(() => {
@@ -209,6 +211,8 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
               sub,
               songs: Object.fromEntries(Object.entries(baseSongs ?? {}).map(([id, list]) => [id, [...list]])),
               confirmedAt,
+              stamp,
+              globalTime,
             }),
           )
           .catch(() => undefined);
@@ -216,7 +220,7 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
       cachedOnce.current ? CACHE_PAUSE_MS : 0,
     );
     return () => window.clearTimeout(timer);
-  }, [cachePlan, online, storePromise, channelId, basePlan, title, time, sub, baseSongs, confirmedAt]);
+  }, [cachePlan, online, storePromise, channelId, basePlan, title, time, sub, baseSongs, confirmedAt, stamp, globalTime]);
 
   // ---- workspace props -------------------------------------------------------------------------
   const rowsRef = useRef<readonly PlanActivity[]>(plan.activities);

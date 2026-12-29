@@ -10,6 +10,7 @@ import { getServicePlan } from '@/server-actions/v3/plan/getServicePlan';
 import { readCampusClock } from '@/lib/runsheetLiveProgress';
 import { servicePhase, serviceWindow } from '@/v3/live-edit/lifecycle';
 import { useLiveService } from '@/v3/live-edit/useLiveService';
+import { RunsheetArrived, RunsheetReadFailed } from '@/v3/arrival/runsheet/RunsheetStage';
 import { ConnectedWorkspace, type ConnectedWorkspaceProps } from '@/v3/workspace/ConnectedWorkspace';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
 import { loadWorkspaceSongs } from '@/v3/workspace/loadSongs';
@@ -49,7 +50,10 @@ function channels(...services: Array<{ id: number; name: string; start: number }
 
 async function contentAt(iso: string, user = USER) {
   jest.setSystemTime(new Date(iso));
-  return (await RunsheetTabContent({ user, searchParams: Promise.resolve({}) })) as ReactElement<ConnectedWorkspaceProps>;
+  const content = (await RunsheetTabContent({ user, searchParams: Promise.resolve({}) })) as ReactElement<{ children: ReactElement }>;
+  // What takes the saved copy's place (issue 624) is wrapped round today's screen.
+  const screen = content.type === RunsheetArrived || content.type === RunsheetReadFailed ? content.props.children : content;
+  return screen as ReactElement<ConnectedWorkspaceProps>;
 }
 
 /** What the tab opens at `iso`, with each picker row's phase as the workspace works it out, also `later`. */

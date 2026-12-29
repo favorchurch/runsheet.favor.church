@@ -1,0 +1,83 @@
+/* The saved copy of a runsheet (issue 624). Every value comes from tokens.css. */
+
+/* While the copy is on screen, the page's own loading state (or a failed read's screen) waits out of
+   sight: everything between the two marks the stage puts around it. */
+.v3 .v3-rs-next ~ :not(.v3-rs-end, .v3-rs-end ~ *) {
+  display: none !important;
+}
+
+.v3 .v3-rs-note {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  font-size: var(--t-s);
+  line-height: 1.4;
+  color: var(--muted);
+}
+.v3 .v3-rs-note > svg,
+.v3 .v3-rs-note > .v3-spin {
+  flex: none;
+}
+.v3 .v3-rs-note > .v3-btn {
+  flex: none;
+}
+.v3 .v3-rs-note[data-running] {
+  border: 1px solid var(--accent-text);
+  border-radius: var(--r1);
+  background: var(--accent-soft);
+  color: var(--accent-text-on-soft);
+  font-weight: 700;
+}
+.v3 .v3-ws-loading {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+
+/* Under 900: the note floats above the round buttons, over the page, so it coming and going moves nothing.
+   The second header bar is the fresh view's alone there. */
+@media (max-width: 899px) {
+  .v3 .v3-rs-note-float {
+    position: fixed;
+    z-index: var(--z-fab);
+    left: var(--s4);
+    right: var(--s4);
+    bottom: calc(var(--tab-h) + env(safe-area-inset-bottom) + var(--touch) + var(--s5));
+    width: fit-content;
+    max-width: 560px;
+    margin: 0 auto;
+    padding: var(--s2) var(--s4);
+    border: 1px solid var(--rule);
+    border-radius: var(--r-round);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+  }
+  .v3 .v3-rs-note-float[data-running] {
+    padding: var(--s3) var(--s4);
+    border-color: var(--accent-text);
+    border-radius: var(--r1);
+    background: var(--accent-soft);
+    font-size: var(--t-m);
+  }
+  .v3 .v3-ws-top .v3-wsbar[data-saved] {
+    display: none;
+  }
+  /* The time is in the note, so the service details keep the header line to themselves. */
+  .v3 .v3-rs-chip-t {
+    display: none;
+  }
+}
+
+/* From 900: in the second header bar, over nothing. The bar keeps its height with or without it. */
+@media (min-width: 900px) {
+  .v3 .v3-rs-note-float {
+    display: none;
+  }
+  .v3 .v3-rs-note-bar {
+    min-width: 0;
+    padding: var(--s1) 0;
+  }
+  .v3 .v3-rs-note-bar[data-running] {
+    padding: var(--s1) var(--s3);
+  }
+}

@@ -1,6 +1,8 @@
 import { rockGetAvailableRunsheetChannels } from '@/server-actions/rockGetAvailableRunsheetChannels';
 import { getServicePlan } from '@/server-actions/v3/plan/getServicePlan';
+import { RunsheetArrived, RunsheetReadFailed } from '@/v3/arrival/runsheet/RunsheetStage';
 import { extractRunsheetCampus } from '@/lib/runsheetCampus';
+import { viewerStamp } from '@/lib/v3/offline/accessStamp';
 import { runsheetHomeCampus } from '@/lib/runsheetChannelAccess';
 import { readCampusClock } from '@/lib/runsheetLiveProgress';
 import { prepDayOffset, prepWindow } from '@/lib/v3/prep/model';
@@ -37,14 +39,25 @@ export async function RunsheetTabContent({
 }) {
   const { service: requested, autoService } = await searchParams;
 
+  // Issue 624: whatever is shown takes the place of the saved copy; a failed read may leave it up.
+  const failed = (
+    <RunsheetReadFailed>
+      <RunsheetTabError />
+    </RunsheetReadFailed>
+  );
   const list = await rockGetAvailableRunsheetChannels();
-  if (!list.success) return <RunsheetTabError />;
+  if (!list.success) return failed;
 
   const now = new Date();
   const campus = runsheetHomeCampus(user);
   const today = servicesToday(list.channels, now, campus);
   const candidates = [...today, ...servicesNear(list.channels, now, campus)];
-  const noService = <NoServiceToday next={nextService(list.channels, now, campus)} />;
+  const listed = list.channels.map((channel) => channel.id);
+  const noService = (
+    <RunsheetArrived listed={listed}>
+      <NoServiceToday next={nextService(list.channels, now, campus)} />
+    </RunsheetArrived>
+  );
   if (candidates.length === 0) return noService;
 
   // A plan that cannot be read, or whose read throws, is left out of the choice and the picker.
@@ -64,13 +77,20 @@ export async function RunsheetTabContent({
   // A requested service that could not be read is an error to retry, never a quiet switch to
   // another service: the address keeps naming it. A refused one is not offered (C14).
   const requestedRead = loaded.find(({ service }) => service.id === requestedId);
-  if (requestedRead && !requestedRead.result?.success && !refused(requestedRead)) return <RunsheetTabError />;
+  if (requestedRead && !requestedRead.result?.success && !refused(requestedRead)) return failed;
+  const gone = loaded.filter(refused).map(({ service }) => service.id);
 
   const chosen = chooseService(open, requestedId, now);
   if (!chosen) {
     // With nothing dated today, a neighbouring read that failed may be a service still running.
-    if (today.length === 0) return loaded.every((read) => read.result?.success || refused(read)) ? noService : <RunsheetTabError />;
-    return loaded.filter(({ service }) => today.includes(service)).every(refused) ? <WorkspaceNoAccess /> : <RunsheetTabError />;
+    if (today.length === 0) return loaded.every((read) => read.result?.success || refused(read)) ? noService : failed;
+    return loaded.filter(({ service }) => today.includes(service)).every(refused) ? (
+      <RunsheetArrived refused={gone} listed={listed}>
+        <WorkspaceNoAccess />
+      </RunsheetArrived>
+    ) : (
+      failed
+    );
   }
 
   const { plan } = chosen;
@@ -79,25 +99,38 @@ export async function RunsheetTabContent({
   // Runsheet 542: the person and campus the draft on this device belongs to, as on a service link.
   const personId = user?.contact?.id;
   const draftCampus = extractRunsheetCampus(plan.name) ?? campus;
+  const heading = workspaceHeading(plan.name, plan.subtitle, schedule);
   return (
-    <ConnectedWorkspace
-      // A new service is a new visit: its edit visit and save queue start fresh.
-      key={plan.channelId}
-      plan={plan}
-      {...workspaceHeading(plan.name, plan.subtitle, schedule)}
-      songs={songs}
-      draftIdentity={typeof personId === 'number' && draftCampus ? { personId, campus: draftCampus } : undefined}
-      schedule={schedule}
-      clock={readCampusClock(now, schedule.timeZone)}
-      entry="tab"
-      explicitSelection={explicitId === plan.channelId}
-      // The picker reads every phase against the open service's date and clock, so each window is
-      // given on that scale.
-      services={open.map((service) => {
-        const { id, title, time, window } = service;
-        const shift = shiftOnto(service, chosen) - prepDayOffset(plan.serviceStartMinutes, schedule.eventMinutes);
-        return { id, title, time, window: { start: window.start + shift, end: window.end + shift } };
-      })}
-    />
+    <RunsheetArrived
+      stamp={viewerStamp(user)}
+      // The tab has no offline workspace to keep a copy, so what it opened is kept for its next open.
+      keep={
+        typeof personId === 'number' && draftCampus
+          ? { campus: draftCampus, plan, title: heading.title, time: heading.time, sub: heading.sub, songs, timeZone: schedule.timeZone }
+          : undefined
+      }
+      refused={gone}
+      listed={listed}
+    >
+      <ConnectedWorkspace
+        // A new service is a new visit: its edit visit and save queue start fresh.
+        key={plan.channelId}
+        plan={plan}
+        {...heading}
+        songs={songs}
+        draftIdentity={typeof personId === 'number' && draftCampus ? { personId, campus: draftCampus } : undefined}
+        schedule={schedule}
+        clock={readCampusClock(now, schedule.timeZone)}
+        entry="tab"
+        explicitSelection={explicitId === plan.channelId}
+        // The picker reads every phase against the open service's date and clock, so each window is
+        // given on that scale.
+        services={open.map((service) => {
+          const { id, title, time, window } = service;
+          const shift = shiftOnto(service, chosen) - prepDayOffset(plan.serviceStartMinutes, schedule.eventMinutes);
+          return { id, title, time, window: { start: window.start + shift, end: window.end + shift } };
+        })}
+      />
+    </RunsheetArrived>
   );
 }

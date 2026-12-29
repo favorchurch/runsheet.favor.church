@@ -100,11 +100,12 @@ import {
   type TeamView,
   type TeamViewId,
 } from './model';
-import { PreacherNotesDisclosure, PreacherNotesSection, usePreacherNotes } from './PreacherNotes';
+import { PreacherNotesDisclosure, PreacherNotesLoading, PreacherNotesSection, usePreacherNotes } from './PreacherNotes';
 import { DROP_TO_CANCEL, RELEASE_TO_CANCEL, movesBetween } from './reorder';
 import type { OnRoleSaved } from './rolePicker/useRolePicker';
 import { BackLink } from './states';
 import { captureReadingAnchor, restoreReadingAnchor, type ReadingAnchor } from './readingPosition';
+import { CarryContext, type SavedCopyMarks } from './savedView';
 import type { BulkControls, BulkRowOperations, WorkspaceActions, WorkspaceChange, WorkspaceChanges, WorkspaceSong } from './types';
 import { useOnline } from './useOnline';
 import { rowFlipKey, useRowMotion, type MarkOptions } from './useRowMotion';
@@ -295,6 +296,8 @@ export interface ServiceWorkspaceProps {
    * whether the service is today's. Defaults to it (fixtures).
    */
   today?: string;
+  /** Issue 624: this is the saved copy of the runsheet, shown read-only while the current one is read. */
+  saved?: SavedCopyMarks;
 }
 
 const activityLabel = (activity: PlanActivity) => activity.titleText || 'Untitled activity';
@@ -509,6 +512,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       onLayoutChange?.(target.view);
     },
     settling: compare?.settling ?? false,
+    frozen: props.saved !== undefined,
   });
   // SPEC 14.4: one swiped row at a time, and while one is open or a finger is down nothing incoming lands (14.9).
   const swipe = useSwipeRows(canEdit, initial?.swiped);
@@ -516,11 +520,14 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const personFromRoute = usePersonId();
   const applyDay = useContext(ApplyContext);
 
+  // Issue 624: what the saved copy of this runsheet had open, for the fresh one in its place.
+  const carry = useContext(CarryContext);
+  const [carried] = useState(() => (!props.saved && carry?.taken?.channelId === plan.channelId ? carry.taken : null));
   const [notes, setNotes] = usePreacherNotes(plan.preacherNotes);
   const [rows, setRows] = useState<PlanActivity[]>(plan.activities);
-  const [expanded, setExpanded] = useState<Set<number>>(() => new Set(initial?.expanded ?? []));
-  const [viewId, setViewId] = useState<TeamViewId>(initial?.view ?? 'all');
-  const [disclosures, setDisclosures] = useState(() => new Set(initial?.disclosures ?? []));
+  const [expanded, setExpanded] = useState<Set<number>>(() => new Set(carried?.expanded ?? initial?.expanded ?? []));
+  const [viewId, setViewId] = useState<TeamViewId>(carried?.view ?? initial?.view ?? 'all');
+  const [disclosures, setDisclosures] = useState(() => new Set(carried?.disclosures ?? initial?.disclosures ?? []));
   const [hideEarlier, setHideEarlier] = useState(initial?.hideEarlier ?? false);
   const [confirmDelete, setConfirmDelete] = useState<PlanActivity | null>(
     () => plan.activities.find((a) => a.id === initial?.confirmDelete) ?? null,
@@ -970,6 +977,15 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   // Earlier row when the band is folded). On open only: Edit, views and layouts never move it.
   const picked = props.picked;
   useLayoutEffect(() => {
+    if (carried) {
+      carry!.taken = null;
+      if (carried.focus !== undefined) rowRefs.current.get(carried.focus)?.focus({ preventScroll: true });
+      // Fresh data in place of the saved copy: someone who was reading stays where they were.
+      if (carried.anchor) {
+        restoreReadingAnchor(carried.anchor, rowRefs.current.get(carried.anchor.id)?.closest('li'), (dy) => window.scrollBy(0, dy));
+        return;
+      }
+    }
     // A link from compare opens at its activity, whatever the phase.
     if (props.focusActivityId !== undefined && scrollToRow(props.focusActivityId)) return;
     const line = running ? (hideEarlier ? earlierRef.current : nowRef.current) : null;
@@ -1070,6 +1086,17 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       rows.map((row) => ({ id: row.id, el: rowRefs.current.get(row.id)?.closest('li') })),
       headerRef.current?.getBoundingClientRect().bottom ?? 0,
     );
+
+  if (props.saved && carry) {
+    carry.read = () => ({
+      channelId: plan.channelId,
+      expanded: [...expanded],
+      disclosures: [...disclosures],
+      view: viewId,
+      anchor: window.scrollY > 0 ? captureAnchor() : null,
+      focus: [...rowRefs.current].find(([, el]) => el === document.activeElement)?.[0],
+    });
+  }
 
   const changeView = (next: TeamViewId) => {
     if (next === viewId) return;
@@ -1690,9 +1717,11 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
 
   // Issue 543 C: the header of a Global runsheet carries the mark and, on a phone, gives it and the whole title
   // their room (S5). A link to one carries the viewer's time; the Runsheet tab only the schedule.
-  const isGlobal = Boolean(globalTime || live?.schedule.global);
+  const isGlobal = Boolean(globalTime || live?.schedule.global || props.saved?.global);
 
-  const syncChip = offline ? (
+  const syncChip = props.saved ? (
+    props.saved.chip
+  ) : offline ? (
     <span className="v3-sync v3-ws-sync-warn" role="status">
       <SignalSlashIcon aria-hidden="true" className="v3-ic-s" />
       Offline
@@ -1830,24 +1859,36 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const readingRow =
     barState === 'read' && readingBelow ? <ReadingRow presence={props.presence} onEdit={startEditing} toggleRef={readingToggleRef} /> : null;
   const layoutSwitch = props.renderBulk && props.onLayoutChange ? changeLayout : undefined;
-  const bar =
-    barState && (barState !== 'edit' || layoutSwitch || props.presence || compareToggles || details || historyShown) && (barState !== 'read' || readingInHeader) ? (
-      <WorkspaceBar
-        state={barState}
-        reorder={reorderBar}
-        presence={props.presence}
-        layout={bulk ? 'bulk' : 'timeline'}
-        tools={historyShown ? <BulkBarTools undo={tableUndo} tools={bulk ? tools : null} label={bulk ? 'Table tools' : 'Undo and redo'} /> : undefined}
-        formatting={bulk && historyShown && tools?.formatting === true}
-        zoom={bulk && !comparing ? <ZoomPills store={zoom} /> : undefined}
-        onLayoutChange={layoutSwitch}
-        compare={barCompare}
-        onEdit={startEditing}
-        onFinish={finishEditing}
-        toggleRef={toggleRef}
-        details={details}
-      />
-    ) : null;
+  const bar = props.saved ? (
+    // Issue 624: the saved copy's second bar holds the line on what is being done, and the details toggle
+    // where the fresh bar has it. It is as tall as the fresh bar, so the rows below do not move.
+    <div className="v3-wsbar" data-state="view" data-saved="">
+      {props.saved.note('bar')}
+      <span className="v3-wsbar-gap" />
+      {details ? (
+        <>
+          <span className="v3-wsbar-div" aria-hidden="true" />
+          {details}
+        </>
+      ) : null}
+    </div>
+  ) : barState && (barState !== 'edit' || layoutSwitch || props.presence || compareToggles || details || historyShown) && (barState !== 'read' || readingInHeader) ? (
+    <WorkspaceBar
+      state={barState}
+      reorder={reorderBar}
+      presence={props.presence}
+      layout={bulk ? 'bulk' : 'timeline'}
+      tools={historyShown ? <BulkBarTools undo={tableUndo} tools={bulk ? tools : null} label={bulk ? 'Table tools' : 'Undo and redo'} /> : undefined}
+      formatting={bulk && historyShown && tools?.formatting === true}
+      zoom={bulk && !comparing ? <ZoomPills store={zoom} /> : undefined}
+      onLayoutChange={layoutSwitch}
+      compare={barCompare}
+      onEdit={startEditing}
+      onFinish={finishEditing}
+      toggleRef={toggleRef}
+      details={details}
+    />
+  ) : null;
 
   // 14.21 T5: a planner reading a running service also finds Edit first in the More menu, at every width.
   // 14.5: Reorder activities, after Export PDF. Planners with editing on, when there is something to reorder.
@@ -2080,6 +2121,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
             {entitledNotes ? (
               <PreacherNotesDisclosure {...noteProps} notes={entitledNotes} open={disclosures.has('notes')} onToggle={() => toggleDisclosure('notes')} />
             ) : null}
+            {props.saved?.notesSectionShown ? <PreacherNotesLoading open={disclosures.has('notes')} onToggle={() => toggleDisclosure('notes')} /> : null}
           </div>
           {prep.line()}
           <div className="v3-ws-empty">
@@ -2097,8 +2139,10 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
           <aside className="v3-svc-side v3-ws-side" aria-label="Service context">
             <KeyRolesSection {...roleProps} />
             {entitledNotes ? <PreacherNotesSection {...noteProps} notes={entitledNotes} /> : null}
+            {props.saved?.notesSectionShown ? <PreacherNotesLoading /> : null}
           </aside>
         </div>
+        {props.saved?.note('float')}
         {toastEl}
         {prep.elements}
         {draft.elements}
@@ -2355,6 +2399,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
                 onToggle={() => toggleDisclosure('notes')}
               />
             ) : null}
+            {props.saved?.notesSectionShown ? <PreacherNotesLoading open={disclosures.has('notes')} onToggle={() => toggleDisclosure('notes')} /> : null}
           </div>
           {changes ? <ChangeBar changes={changes} /> : null}
           {showTip ? (
@@ -2412,6 +2457,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
           <aside className="v3-svc-side v3-ws-side" aria-label="Service context">
             <KeyRolesSection {...roleProps} />
             {entitledNotes ? <PreacherNotesSection {...noteProps} notes={entitledNotes} /> : null}
+            {props.saved?.notesSectionShown ? <PreacherNotesLoading /> : null}
             {changes ? <RecentChangesSection changes={changes} /> : null}
           </aside>
         )}
@@ -2419,6 +2465,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
 
       <ViewSelector value={viewId} onChange={changeView} />
       <TypeControls />
+      {props.saved?.note('float')}
 
       <Dialog
         open={confirmDelete !== null}
