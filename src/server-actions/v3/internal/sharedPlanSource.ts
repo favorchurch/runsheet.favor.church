@@ -4,7 +4,7 @@ import { HIDDEN_ATTRIBUTE_KEYS, isPersonColumn, SECTION_ATTRIBUTE_KEY, SIBLINGKE
 import { assertChannelAnswer } from '@/lib/rockChannelAnswer';
 import { isRestrictedColumn } from '@/lib/v3/plan/planModel';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY } from '@/lib/v3/plan/types';
-import { toTemplateRecord } from '@/lib/v3/templates/model';
+import { isTemplateChannelName, toTemplateRecord, type TemplateChannel } from '@/lib/v3/templates/model';
 import { rockGetPublic } from '@/server-actions/internal/rockFetch';
 import { isRockNotFound } from '@/server-actions/runsheetAuthorization';
 import type { DynamicAttributeColumn, RunsheetColumnMetadata, RunsheetDetails, RunsheetItemRow } from '@/types/Runsheet';
@@ -42,7 +42,6 @@ interface RockChannel {
   ForeignKey?: string;
   ChannelUrl?: string;
   ContentChannelTypeId: number;
-  AttributeValues?: Record<string, RockAttributeValueEntry | null> | null;
 }
 
 interface RockAttributeValueEntry {
@@ -166,7 +165,7 @@ function sortColumns(columns: DynamicAttributeColumn[], order: string[] | undefi
  */
 export async function loadSharedPlanDetails(channelId: number, forCopy = false): Promise<SharedPlanEntry> {
   const loadedAt = new Date().toISOString();
-  const channel = (await rockGetPublic(`/ContentChannels/${channelId}`, { loadAttributes: 'simple' }, true).catch((error: unknown) => {
+  const channel = (await rockGetPublic(`/ContentChannels/${channelId}`, undefined, true).catch((error: unknown) => {
     if (isRockNotFound(error)) return null;
     throw error;
   })) as RockChannel | null;
@@ -175,7 +174,7 @@ export async function loadSharedPlanDetails(channelId: number, forCopy = false):
   if (channel.ContentChannelTypeId !== RUNSHEET_CONTENT_CHANNEL_TYPE_ID) throw new SharedPlanNotFoundError();
 
   const typeId = channel.ContentChannelTypeId;
-  const [attributes, items] = (await Promise.all([
+  const [attributes, items, template] = (await Promise.all([
     rockGetPublic(
       '/Attributes',
       {
@@ -194,10 +193,12 @@ export async function loadSharedPlanDetails(channelId: number, forCopy = false):
       true,
       { mustBeList: true },
     ),
-  ])) as [Array<{ Id: number; Key: string; Name: string; FieldTypeId?: number }>, RockItem[]];
+    // A template's own name is a channel attribute. A service's attributes are never read here: the preacher notes are among them.
+    isTemplateChannelName(channel.Name) ? rockGetPublic(`/ContentChannels/${channelId}`, { loadAttributes: 'simple' }, true) : null,
+  ])) as [Array<{ Id: number; Key: string; Name: string; FieldTypeId?: number }>, RockItem[], TemplateChannel | null];
 
   const columnMetadata = parseColumnMetadata(channel.ChannelUrl);
-  const templateName = toTemplateRecord(channel)?.name;
+  const templateName = toTemplateRecord(template)?.name;
   const columns: DynamicAttributeColumn[] = attributes
     .filter((attr) => !HIDDEN_ATTRIBUTE_KEYS.includes(attr.Key))
     .map((attr) => ({

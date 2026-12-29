@@ -71,7 +71,11 @@ describe('the name of a template', () => {
     expect((await loadSharedPlanDetails(900)).details.templateName).toBe('Master template');
   });
 
-  it('is left out for a service', async () => {
+  it('is left out for a service, whose channel attributes are never read', async () => {
+    const get = jest.spyOn(fakeRock, 'get');
     expect((await loadSharedPlanDetails(MNL_CHANNEL)).details).not.toHaveProperty('templateName');
+    const channelReads = get.mock.calls.filter(([url]) => url === `/ContentChannels/${MNL_CHANNEL}`);
+    expect(channelReads).toHaveLength(1);
+    expect(channelReads[0][1]?.loadAttributes).toBeUndefined();
   });
 });
