@@ -46,7 +46,8 @@ const SIGN_OUT_WAIT_MS = 1_500;
 
 /**
  * For a Sign out link: empties the device, then leaves. A service worker clears it too, but none may control
- * the page, and the clear stays owed until one has really happened. The link stays a link, so it signs out without JavaScript and in a new tab.
+ * the page, and the clear stays owed until one has really happened. The link stays a link, so it signs out
+ * without JavaScript and in a new tab.
  */
 export function clearThenSignOut(event: MouseEvent<HTMLAnchorElement>): void {
   if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
