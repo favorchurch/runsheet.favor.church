@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { minutesSince, readCampusClock } from '@/lib/runsheetLiveProgress';
+import { isAppOutdated, reportActionError } from '@/v3/recovery/appUpdate';
 import type { TodayService } from '@/v3/runsheet-tab/schedule';
 import { discoverNav, runsheetNav, type ReadLiveNav, type RunsheetNav } from './liveNavigation';
 
@@ -73,7 +74,8 @@ export function useLiveNavigation(
       if (canRead()) timer = window.setTimeout(refresh, delay);
     }
     async function refresh() {
-      if (!canRead() || pending) return;
+      // Once a new version is out, this tab's reads cannot work again until it is reloaded.
+      if (!canRead() || pending || isAppOutdated()) return;
       window.clearTimeout(timer);
       pending = true;
       const requestGeneration = generation;
@@ -88,7 +90,9 @@ export function useLiveNavigation(
         // Writes invalidate the server window tag. Re-read on the service day and at either
         // boundary, rather than showing or hiding from an old cached plan's timing.
         schedule(nextRefresh(services, checkedAt));
-      } catch {
+      } catch (error) {
+        // Asks for the reload, also when the page has moved on since: it is about the tab, not the page.
+        reportActionError(error);
         if (!canRead() || requestGeneration !== generation) return;
         // Fail closed while refreshing promptly; an error is not a confirmed empty day.
         setRead(null);
