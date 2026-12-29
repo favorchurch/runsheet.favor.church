@@ -4,12 +4,13 @@ import { usePathname, useRouter } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, useTransition, type ReactNode } from 'react';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import type { HomeDay } from '@/lib/v3/home/nextServiceDay';
-import { campusTimeZone, campusToday } from '@/lib/v3/roster/rosterModel';
+import { campusToday } from '@/lib/v3/roster/rosterModel';
 import { HomeDayScreen } from '@/v3/home/HomeDayScreen';
 import { whenDeviceClaimed } from '@/v3/offline/OfflineSupport';
 import { loadHome, saveHome } from '@/v3/offline/savedCopies';
+import { formatConfirmed } from '@/v3/offline/time';
 import type { ConfirmedPerson, SavedHome } from '@/v3/offline/types';
-import { savedTimeLabel, useConfirmedViewer, useSavedCopy } from './useSavedCopy';
+import { useConfirmedViewer, useSavedCopy } from './useSavedCopy';
 
 /** One read of Home, as the page hands it over: already answered, or still on its way. */
 export interface HomeRead {
@@ -136,7 +137,7 @@ export function HomeStage({ children }: { children: ReactNode }) {
     if (fresh && (fresh.day.state !== 'error' || !copy)) {
       view = { day: fresh.day, campus: fresh.campus, loadedAt: fresh.loadedAt };
     } else if (copy) {
-      const time = savedTimeLabel(copy.readAt, campusTimeZone(copy.campus));
+      const time = formatConfirmed(copy.readAt);
       view = { day: copy.day, campus: copy.campus, loadedAt: time, saved: { time, failed: Boolean(fresh) } };
     }
   }

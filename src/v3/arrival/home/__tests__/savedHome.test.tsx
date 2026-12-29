@@ -14,6 +14,7 @@ import { markHistoryStep } from '@/v3/home/homeReturn';
 import { OfflineSupport } from '@/v3/offline/OfflineSupport';
 import { loadHome, saveHome } from '@/v3/offline/savedCopies';
 import { OfflineStore, createMemoryArea } from '@/v3/offline/store';
+import { formatConfirmed } from '@/v3/offline/time';
 import { loadRosterData } from '@/v3/roster/loadRoster';
 import { AppShell } from '@/v3/shell/AppShell';
 import type { ShellPerson } from '@/v3/shell/ShellContext';
@@ -143,7 +144,8 @@ describe('the saved Home', () => {
     await keep(RINA, ready('Saved'));
     render(app(<HomeLoading />));
     await settle();
-    expect(from()).toHaveTextContent(/^From 9:41\sAM/);
+    expect(from()).toHaveTextContent(`From ${formatConfirmed(READ_AT)}`);
+    expect(from()).not.toHaveTextContent('Dec');
     expect(from()!.querySelector('.v3-spin')).not.toBeNull();
     expect(document.querySelectorAll('.v3-hd-count .v3-spin')).toHaveLength(2);
     expect(spinners()).toBe(3);
@@ -151,10 +153,12 @@ describe('the saved Home', () => {
   });
 
   it('says the day of a copy that is not from today', async () => {
-    await keep(RINA, ready('Saved'), '2026-12-19T01:41:00.000Z');
+    const yesterday = '2026-12-19T01:41:00.000Z';
+    await keep(RINA, ready('Saved'), yesterday);
     render(app(<HomeLoading />));
     await settle();
-    expect(from()).toHaveTextContent(/^From Dec 19, 9:41\sAM/);
+    expect(from()).toHaveTextContent(`From ${formatConfirmed(yesterday)}`);
+    expect(from()).toHaveTextContent('Dec');
   });
 
   it.each<[string, () => Promise<unknown>]>([
@@ -223,7 +227,7 @@ describe('the saved Home', () => {
     await act(async () => fail(read));
     await settle();
     expect(screen.getByText('This copy is not current.')).toBeInTheDocument();
-    expect(screen.getByText(/The latest could not be loaded\. It is from 9:41\sAM\./)).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`The latest could not be loaded\\. It is from ${formatConfirmed(READ_AT)}\\.`))).toBeInTheDocument();
     expect(screen.getByText('Saved 5101')).toBeInTheDocument();
     expect(spinners()).toBe(0);
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
@@ -240,8 +244,8 @@ describe('the saved Home', () => {
     jest.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
     render(app(page(deferred().promise)));
     await settle();
-    expect(screen.getByText(/You are offline\. It is from 9:41\sAM\./)).toBeInTheDocument();
-    expect(screen.getByText(/Offline\. Showing what was last confirmed at 9:41\sAM\./)).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`You are offline\\. It is from ${formatConfirmed(READ_AT)}\\.`))).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`Offline\\. Showing what was last confirmed at ${formatConfirmed(READ_AT)}\\.`))).toBeInTheDocument();
     expect(spinners()).toBe(0);
   });
 

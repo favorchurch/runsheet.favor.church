@@ -56,12 +56,3 @@ export function useSavedCopy<T>(
 
   return person && read?.person === person && read.load === load ? read.copy : null;
 }
-
-/** When a saved copy was read, on that campus's clock: "9:41 AM", or "Dec 19, 9:41 AM" when not today. */
-export function savedTimeLabel(readAt: string, timeZone: string, now: Date = new Date()): string {
-  const format = (options: Intl.DateTimeFormatOptions, date: Date) => new Intl.DateTimeFormat('en-US', { timeZone, ...options }).format(date);
-  const at = new Date(readAt);
-  const day: Intl.DateTimeFormatOptions = { year: 'numeric', month: 'numeric', day: 'numeric' };
-  const time = format({ hour: 'numeric', minute: '2-digit' }, at);
-  return format(day, at) === format(day, now) ? time : `${format({ month: 'short', day: 'numeric' }, at)}, ${time}`;
-}
