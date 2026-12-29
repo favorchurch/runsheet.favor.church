@@ -59,6 +59,16 @@ describe('template attribute storage', () => {
     expect((await listTemplateChannels(fake.client())).map((c) => c.Id)).toEqual([10, 30]);
   });
 
+  it('fails on an answer for another channel', async () => {
+    const answer = (body: unknown) => getTemplateChannel({ ...fake.client(), get: async () => body }, 60);
+    const right = { Id: 60, Name: 'MNL // Runsheet Master Template', ContentChannelTypeId: 13 };
+    const { Id: _id, ...noId } = right;
+    await expect(answer({ ...right, Id: 61 })).rejects.toThrow('Invalid Rock response: /ContentChannels/60');
+    expect(await answer(right)).toEqual(right);
+    expect(await answer(noId)).toEqual(noId);
+    expect(await answer(null)).toBeNull();
+  });
+
   it('reads a missing or non-runsheet channel as null', async () => {
     fake.addChannel('Something else', 60, 9);
     expect(await getTemplateChannel(fake.client(), 999)).toBeNull();

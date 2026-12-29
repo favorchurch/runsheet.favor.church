@@ -68,6 +68,17 @@ describe('rockPreacherNotesAttribute', () => {
     });
   });
 
+  describe('an answer for another runsheet', () => {
+    it('is an error, and no list is written from it', async () => {
+      mockRockGet.mockImplementation(async (url: string) => (url === '/ContentChannels/42' ? { Id: 43, AttributeValues: null } : [{ Id: 1 }]));
+      await expect(getPreacherNotesAttributeValue(42)).rejects.toThrow('Invalid Rock response: /ContentChannels/42');
+      const change = jest.fn((notes: PreacherNote[]) => notes);
+      await expect(mutatePreacherNotesAttribute(42, change)).rejects.toThrow('Invalid Rock response');
+      expect(change).not.toHaveBeenCalled();
+      expect(mockRockPost.mock.calls.filter(([url]) => url.startsWith('/ContentChannels/'))).toEqual([]);
+    });
+  });
+
   describe('read operations (getPreacherNotesAttributeValue)', () => {
     it('reads via rockGet(/ContentChannels/<id>, { loadAttributes: simple }, true) and returns [] when AttributeValues is missing or channel is null', async () => {
       mockRockGet.mockImplementation(async (url: string) => {

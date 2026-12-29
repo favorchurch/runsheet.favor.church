@@ -14,6 +14,7 @@ import {
   parsePreacherNotes,
   serializePreacherNotes,
 } from '@/lib/preacherNotes';
+import { assertAskedChannel } from '@/lib/rockChannelAnswer';
 import { rockGet, rockPost } from '@/server-actions/internal/rockFetch';
 import { withWriteLock } from '@/server-actions/internal/writeLock';
 import type { PreacherNote } from '@/types/PreacherNotes';
@@ -175,6 +176,7 @@ export async function getPreacherNotesAttributeValue(channelId: number): Promise
     { loadAttributes: 'simple' },
     true,
   )) as { AttributeValues?: Record<string, { Value?: string }> } | null;
+  assertAskedChannel(channel, channelId);
 
   const rawValue = channel?.AttributeValues?.[PREACHER_NOTES_ATTRIBUTE_KEY]?.Value;
   if (!rawValue) return [];

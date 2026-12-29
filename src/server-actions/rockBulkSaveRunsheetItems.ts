@@ -4,6 +4,7 @@ import { SECTION_ATTRIBUTE_KEY, readRunsheetCellValue } from '@/constants/runshe
 import { htmlToPlainText } from '@/lib/richText';
 import { CallerRefused } from '@/auth0-hooks/server/callerSession';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
+import { assertAskedChannel } from '@/lib/rockChannelAnswer';
 import { SIGNED_OUT_SAVE_MESSAGE, SIGNED_OUT_STATUS, sessionOrSignedOut } from '@/lib/signedOut';
 import { rockDelete, rockGet, rockPatch, rockPost } from '@/server-actions/internal/rockFetch';
 import { assertRunsheetEditAccess } from '@/server-actions/runsheetAuthorization';
@@ -113,6 +114,7 @@ async function resolveChannel(channelId: number, guard: Guard, writes: RockWrite
   if (!channel?.ContentChannelTypeId) {
     throw new Error(`Content Channel ${channelId} not found`);
   }
+  assertAskedChannel(channel, channelId);
 
   // Without this, Rock's own admin grid ignores our `Order` field and falls
   // back to sorting items by StartDateTime descending — showing the runsheet

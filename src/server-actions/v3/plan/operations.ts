@@ -6,6 +6,7 @@ import { acquireFieldLock, type FieldLock } from '@/lib/v3/fieldLock';
 import { htmlToPlainText } from '@/lib/richText';
 import { SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
 import type { CopyRowIdentity } from '@/v3/actions/copyRows';
+import { assertAskedChannel } from '@/lib/rockChannelAnswer';
 import { serverLog } from '@/lib/serverLog';
 import { APPLY_DELETE_FIELD_KEY } from '@/lib/v3/apply/types';
 import { isStoredSection, parseSection, SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
@@ -1133,6 +1134,7 @@ export async function createPendingRow(
   // Read from the channel, not a sibling row: the runsheet may be empty.
   const channel = (await rockGet(`/ContentChannels/${ctx.channelId}`, undefined, NO_CACHE)) as { ContentChannelTypeId?: number } | null;
   if (!channel?.ContentChannelTypeId) return failure('rock-error', SAVE_FAILED_ERROR);
+  assertAskedChannel(channel, ctx.channelId);
 
   const { order, shifted } = roomAt(rows, index);
   // Run even with nothing to move: as part of a save with a new row, it repeats the edit gate and

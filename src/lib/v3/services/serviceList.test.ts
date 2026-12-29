@@ -115,6 +115,16 @@ describe('a Global runsheet row (543 C3)', () => {
     expect(build(title)).toMatchObject({ date: '2026-12-31', time: '11PM', global: { campus: 'MNL' } });
   });
 
+  it.each([
+    ['Kids', 'kids', 'Global Kids Night // December 31, 2026 // 6PM', 'MNL Kids Church // December 27, 2026 // 9AM'],
+    ['Grow', 'grow', 'Global Grow Night // December 31, 2026 // 6PM', 'MNL Grow - Basics // December 27, 2026 // 2PM'],
+  ])('shows no team label with %s in its name, and a campus one keeps it', (label, kind, shared, own) => {
+    for (const campus of ['MNL', 'BNE', 'SEL'] as const) {
+      expect(build(shared, campus)).toMatchObject({ kind, flags: { teamOnly: null } });
+    }
+    expect(build(own)).toMatchObject({ kind, flags: { teamOnly: label } });
+  });
+
   it('leaves a title with no time as it reads', () => {
     expect(build('Global Prayer Night // December 31, 2026', 'BNE')).toMatchObject({ date: '2026-12-31', time: '' });
   });

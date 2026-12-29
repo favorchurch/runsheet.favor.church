@@ -6,6 +6,7 @@
  * flag. Relative imports only (ts-node).
  */
 import { randomUUID } from 'crypto';
+import { assertAskedChannel } from '../../../rockChannelAnswer';
 import { RUNSHEET_CAMPUS_CODES, type RunsheetCampusCode } from '../../../runsheetCampus';
 import { formatMinutesToTimeWithSeconds, parseStartTimeFromRunsheetName, parseTimeToMinutes } from '../../../runsheetTime';
 import { SECTION_FIELD_KEY } from '../../plan/sections';
@@ -123,7 +124,9 @@ async function getList<T>(rock: TemplateRock, path: string, params: Record<strin
 
 async function getChannel(rock: TemplateRock, channelId: number): Promise<Channel | null> {
   try {
-    return ((await rock.get(`/ContentChannels/${channelId}`, { loadAttributes: 'simple' })) as Channel | null) || null;
+    const channel = (await rock.get(`/ContentChannels/${channelId}`, { loadAttributes: 'simple' })) as Channel | null;
+    assertAskedChannel(channel, channelId);
+    return channel || null;
   } catch (error) {
     if (isRockNotFoundError(error)) return null;
     throw error;

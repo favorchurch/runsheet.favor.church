@@ -1,7 +1,7 @@
 import { readCampusClock } from '@/lib/runsheetLiveProgress';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { servicePhase } from '@/v3/live-edit/lifecycle';
-import { startsAt, type TodayService } from '@/v3/runsheet-tab/schedule';
+import { startMoment, type TodayService } from '@/v3/runsheet-tab/schedule';
 
 export interface LiveNavScope {
   path: string;
@@ -39,13 +39,14 @@ export function runsheetNav(
 
 /**
  * With no service selected (Home) the Runsheet link exists only while a service is running, and then
- * opens it. When two run at once the one whose window starts last wins, as in the Runsheet tab.
+ * opens it. When two run at once the one whose window started last wins, also when
+ * they are on different clocks (a campus service and a Global one).
  */
 export function discoverNav(services: readonly TodayService[], now: Date): RunsheetNav | null {
   const running = services.filter(
     (service) => servicePhase(service.dateKey, service.window, readCampusClock(now, service.timeZone)) === 'running',
   );
   if (running.length === 0) return null;
-  const chosen = running.reduce((kept, service) => (startsAt(service) > startsAt(kept) ? service : kept));
+  const chosen = running.reduce((kept, service) => (startMoment(service) > startMoment(kept) ? service : kept));
   return { href: '/services/' + chosen.id, live: true, liveIds: running.map(({ id }) => id) };
 }

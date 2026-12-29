@@ -34,7 +34,7 @@ export interface ServiceFlags {
   changed: boolean;
   /** Planners only: a key role row on the runsheet is empty. */
   keyRolesUnfilled: boolean;
-  /** Kids and Grow runsheets are shown only to their teams; the row says so. */
+  /** Campus Kids and Grow runsheets are shown only to their teams; the row says so. A Global one is for every campus. */
   teamOnly: 'Kids' | 'Grow' | null;
 }
 
@@ -149,7 +149,7 @@ export function buildServiceRow(input: {
       youServe: youServe(input.session, title, input.growSchedules),
       changed: false,
       keyRolesUnfilled: false,
-      teamOnly: kind === 'kids' ? 'Kids' : kind === 'grow' ? 'Grow' : null,
+      teamOnly: shared ? null : kind === 'kids' ? 'Kids' : kind === 'grow' ? 'Grow' : null,
     },
   };
 }

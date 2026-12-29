@@ -375,6 +375,14 @@ describe('--remove', () => {
     expect(rock.writes()).toEqual([]);
   });
 
+  it('deletes nothing when Rock answers with another channel', async () => {
+    const { rock, channelId, record } = await created();
+    made(rock).Id = channelId + 1;
+    expect(await run(rock, ...removal(record), '--apply')).toBe(1);
+    expect(out(rock)).not.toContain('already gone');
+    expect(rock.writes()).toEqual([]);
+  });
+
   it('stops when a row cannot be deleted and keeps the channel', async () => {
     const { rock, record } = await created();
     rock.before = (sent) => {
