@@ -216,6 +216,18 @@ describe('with no home campus, across clocks', () => {
     expect(nextService(rows, new Date('2026-12-12T03:00:00Z'), null)?.id).toBe(2);
   });
 
+  it('works out each start once, however many there are to sort', () => {
+    const rows = Array.from({ length: 60 }, (_, i) => named(i + 1, i % 2 ? 'MNL' : 'BNE', `${(i * 7) % 12 || 12}PM`, `January ${(i % 28) + 1}, 2027`));
+    const format = jest.spyOn(Intl, 'DateTimeFormat');
+    try {
+      nextService(rows, SUNDAY_947, null);
+      // Today's date for each, and its start.
+      expect(format).toHaveBeenCalledTimes(2 * rows.length);
+    } finally {
+      format.mockRestore();
+    }
+  });
+
   it('keeps one with no time after the timed ones of its day and before the next day', () => {
     const rows = [
       { id: 1, name: 'MNL Midnight // December 21, 2026 // 12AM' },
