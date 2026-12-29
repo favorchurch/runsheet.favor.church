@@ -135,16 +135,11 @@ export async function loadTabService(
 }
 
 /** The runsheet the Runsheet tab has open, with the campus it is kept under. */
-export interface TabRunsheet {
-  campus: string;
+export type TabRunsheet = Pick<CachedPlan, 'campus' | 'title' | 'time' | 'sub' | 'songs'> & {
   plan: ServicePlan;
-  title: string;
-  time?: string;
-  sub: string;
-  songs: CachedPlan['songs'];
   /** The clock the service runs on. */
   timeZone: string;
-}
+};
 
 /**
  * Keeps the Runsheet tab's runsheet and which one it was. A service link's workspace keeps its own
