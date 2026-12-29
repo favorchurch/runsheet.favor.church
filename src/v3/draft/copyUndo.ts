@@ -21,14 +21,15 @@ import type { PlanFieldValue } from '@/v3/actions/fieldModel';
 import { newOpId } from '@/v3/offline/draft';
 import { fieldName } from '@/v3/sync/fieldCells';
 import { detailColumnKey, storedValue } from '@/v3/sync/overlay';
-import type { DraftOp } from './model';
+import { fieldsOf, type DraftOp } from './model';
 
 /** The server calls a step needs: the plain ones, so nothing here joins "apply to the day's other services". */
 export interface CopyUndoClient {
   /** The runsheet as Rock holds it now, or null when it cannot be read. */
   read: () => Promise<ServicePlan | null>;
   save: (input: { itemId: number; field: string; value: string; baseValue: string; restoring: true }) => Promise<SaveFieldResult>;
-  remove: (itemId: number) => Promise<DeleteActivityResult>;
+  /** `baseFields`: the row as it was read. One changed since then stays, and the answer is a 'conflict'. */
+  remove: (itemId: number, baseFields: Record<string, string>) => Promise<DeleteActivityResult>;
   restore: (input: { snapshot: ActivitySnapshot; requestKey: string }) => Promise<ActivityActionResult>;
 }
 
@@ -41,6 +42,8 @@ export interface CopyTable {
   deleted: (id: number) => boolean;
   /** A row the draft added has its Rock id once it is saved, and one brought back since has a new one. */
   resolve: (id: number) => number;
+  /** Whether the draft takes no change at all now: another tab holds it, or a Save is running. */
+  busy: () => boolean;
   /** One change; those of one `step` are one Undo of the draft. Null when not applied, else the id of a row added. */
   apply: (op: DraftOp, step: string) => number | null;
 }
@@ -115,12 +118,20 @@ export const readStamp = (client: CopyUndoClient) =>
 
 const titleOf = (row: PlanActivity | undefined) => row?.titleText || 'Untitled activity';
 const cellWords = (plan: Pick<ServicePlan, 'columns'>, row: PlanActivity | undefined, key: string) => `${titleOf(row)} (${fieldName(plan.columns, key)})`;
-/** A set time is checked against the lengths, so it is written after them. */
-const inOrder = (cells: readonly Cell[]) => [...cells].sort((a, b) => Number(a.key === SECTION_FIELD_KEY) - Number(b.key === SECTION_FIELD_KEY));
+/**
+ * A set time is checked against the lengths, so it is written after them. A heading takes no length, so one that
+ * becomes an activity again does so first.
+ */
+const inOrder = (cells: readonly Cell[], way: 'undo' | 'redo') => {
+  const rank = (cell: Cell) => (cell.key !== SECTION_FIELD_KEY ? 0 : (way === 'undo' ? cell.was : cell.is) ? 1 : -1);
+  return [...cells].sort((a, b) => rank(a) - rank(b));
+};
 const without = <T,>(list: readonly T[], item: T) => list.filter((one) => one !== item);
 /** Something was taken back, or there was nothing left to take. */
 const walked = (done: number, left: string[]): CopyWalk => ({ result: done > 0 || left.length === 0 ? true : 'changed', left });
 const later = (left: string[], error?: string): CopyWalk => ({ result: 'later', left, error });
+/** What a step says when the draft took no change of it. */
+const DRAFT_BUSY = 'The Table cannot take changes right now. Try again.';
 /** A refusal that sending again would only repeat. */
 const FINAL = new Set(['rejected', 'invalid', 'not-found']);
 
@@ -154,7 +165,7 @@ async function writeCells(
   resolve: (id: number) => number,
 ): Promise<{ done: number; stopped?: string }> {
   let done = 0;
-  for (const cell of inOrder(cells)) {
+  for (const cell of inOrder(cells, way)) {
     const [from, to] = way === 'undo' ? [cell.is, cell.was] : [cell.was, cell.is];
     const [held, stored] = way === 'undo' ? [cell.now, cell.before] : [cell.before, cell.now];
     const itemId = resolve(cell.itemId);
@@ -201,7 +212,12 @@ export async function undoAtOnce(state: CopyState, client: CopyUndoClient, resol
       continue;
     }
     if (row) {
-      const result = await client.remove(id);
+      const result = await client.remove(id, fieldsOf(plan, row));
+      // Someone saved it after it was read.
+      if (result.status === 'failed' && result.reason === 'conflict') {
+        left.push(titleOf(row));
+        continue;
+      }
       if (result.status !== 'saved') return later(left, result.error);
       state.removed.push({ id, snapshot: result.restore, values: valuesOf(plan, row), requestKey: newOpId() });
       done += 1;
@@ -277,14 +293,16 @@ export async function walkInDraft(
   const live = () => table.rows().filter((row) => !table.deleted(row.id));
   const rowNow = (id: number) => live().find((row) => row.id === table.resolve(id));
   let done = 0;
-  const cells = (list: readonly Cell[], moved: (cell: Cell) => void) => {
-    for (const cell of inOrder(list)) {
+  /** False when the draft takes no change now: what is left of the step stays to be asked again. */
+  const cells = (list: readonly Cell[], moved: (cell: Cell) => void): boolean => {
+    for (const cell of inOrder(list, way)) {
       const [from, to] = way === 'undo' ? [cell.is, cell.was] : [cell.was, cell.is];
       const row = rowNow(cell.itemId);
       const value = row && valueOf(plan, row, cell.key);
       if (value !== undefined && same(plan, cell.key, value, to)) continue;
       // The draft takes what the runsheet shows; only "music, no song yet" has to be kept as Rock holds it.
       const written = way === 'undo' && unpicked(cell.key, cell.before) ? cell.before : to;
+      if (value !== undefined && same(plan, cell.key, value, from) && table.busy()) return false;
       if (value === undefined || !same(plan, cell.key, value, from) || table.apply(cellOp(row!.id, cell.key, written, value), step) === null) {
         left.push(cellWords(plan, row, cell.key));
         continue;
@@ -292,6 +310,7 @@ export async function walkInDraft(
       done += 1;
       moved(cell);
     }
+    return true;
   };
 
   if (way === 'undo') {
@@ -313,17 +332,17 @@ export async function walkInDraft(
           afterItemId: all[position - 1]?.id ?? null,
           position,
         };
-        if (table.apply({ kind: 'delete', id: row.id }, step) === null) return later(left);
+        if (table.apply({ kind: 'delete', id: row.id }, step) === null) return later(left, DRAFT_BUSY);
         state.removed.push({ id, snapshot, values, requestKey: newOpId() });
         done += 1;
       }
       state.added = without(state.added, id);
     }
-    cells(state.fields, (cell) => {
+    const all = cells(state.fields, (cell) => {
       state.fields = without(state.fields, cell);
       state.reverted.push(cell);
     });
-    return walked(done, left);
+    return all ? walked(done, left) : later(left, DRAFT_BUSY);
   }
 
   const ids = new Map<number, number>();
@@ -331,7 +350,7 @@ export async function walkInDraft(
     const { snapshot } = entry;
     let id: number | null = table.resolve(entry.id);
     if (table.deleted(id)) {
-      if (table.apply({ kind: 'restore', id }, step) === null) return later(left);
+      if (table.apply({ kind: 'restore', id }, step) === null) return later(left, DRAFT_BUSY);
     } else if (!table.rows().some((row) => row.id === id)) {
       // Gone from Rock: it comes back as a new row of the draft, under the row it stood under.
       const after = snapshot.afterItemId;
@@ -340,7 +359,7 @@ export async function walkInDraft(
       // What the runsheet showed, not Rock's snapshot: that keeps length and song apart and a person as a key.
       const values = Object.fromEntries(Object.entries(entry.values).filter(([, value]) => value !== ''));
       id = table.apply({ kind: 'add', after: anchor, values }, step);
-      if (id === null) return later(left);
+      if (id === null) return later(left, DRAFT_BUSY);
     }
     ids.set(entry.id, id);
     restored(entry.id, id);
@@ -348,9 +367,9 @@ export async function walkInDraft(
     state.removed = without(state.removed, entry);
     done += 1;
   }
-  cells(state.reverted, (cell) => {
+  const all = cells(state.reverted, (cell) => {
     state.reverted = without(state.reverted, cell);
     state.fields.push(cell);
   });
-  return walked(done, left);
+  return all ? walked(done, left) : later(left, DRAFT_BUSY);
 }

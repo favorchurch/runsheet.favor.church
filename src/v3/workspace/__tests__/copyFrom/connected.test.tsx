@@ -57,7 +57,7 @@ function open() {
   mockServer = copyFromServer();
   jest.mocked(getServicePlan).mockImplementation(async () => ({ success: true, plan: mockServer.plan() }));
   jest.mocked(saveField).mockImplementation(async ({ channelId: _channel, ...request }) => mockServer.client.save({ ...request, baseValue: request.baseValue ?? '', restoring: true }));
-  jest.mocked(deleteActivity).mockImplementation(async ({ itemId }) => mockServer.client.remove(itemId));
+  jest.mocked(deleteActivity).mockImplementation(async ({ itemId, baseFields }) => mockServer.client.remove(itemId, baseFields));
   jest.mocked(restoreActivity).mockImplementation(async ({ snapshot, requestKey }) => mockServer.client.restore({ snapshot, requestKey: requestKey! }));
   const page = () => <ConnectedWorkspace plan={mockServer.plan()} title="Sunday Service" sub="Sun 13 Dec" songs={{}} schedule={SCHEDULE} clock={CLOCK} />;
   const view = render(page());
@@ -71,7 +71,7 @@ it('takes a copy back through the plain server actions, and offers none of it to
   await copyIn(['Fast Songs', 'Baptism Video'], [], 'More actions');
   await toastUndo('1 added at the end, 1 updated.');
   await waitFor(() => expect(contents(server)).toEqual(before));
-  expect(deleteActivity).toHaveBeenCalledWith({ channelId: 2291, itemId: 5000 });
+  expect(deleteActivity).toHaveBeenCalledWith({ channelId: 2291, itemId: 5000, baseFields: expect.objectContaining({ ACTIVITYTITLE: expect.stringContaining('Baptism Video'), DURATION: '4' }) });
   expect(saveField).toHaveBeenCalledWith(expect.objectContaining({ channelId: 2291, field: 'SONGITEMID', value: '', baseValue: '7', restoring: true }));
   // Apply lists what was changed here for the day's other services: taking a copy back is not that.
   expect(mockApplies.at(-1)!.getSnapshot().rows).toEqual([]);

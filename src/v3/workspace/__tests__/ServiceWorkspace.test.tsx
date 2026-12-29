@@ -302,7 +302,7 @@ describe('planner controls', () => {
     fireEvent.click(within(await openActivityMenu('Just A Minute')).getByRole('menuitem', { name: 'Delete' }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
     await waitFor(() => expect(titles()).not.toContain('Just A Minute'));
-    expect(actions!.deleteActivity).toHaveBeenCalledWith({ itemId: ACT.justAMinute });
+    expect(actions!.deleteActivity).toHaveBeenCalledWith({ itemId: ACT.justAMinute, baseFields: expect.objectContaining({ ACTIVITYTITLE: 'Just A Minute', DURATION: '1' }) });
     expect(rowButton('Sermon')).toHaveTextContent('9:43 AM');
     expect(screen.getByText('"Just A Minute" deleted.')).toBeInTheDocument();
     expect(rowButton('Sermon')).toHaveFocus();
@@ -370,6 +370,21 @@ describe('planner controls', () => {
     expect(titles()).toContain('MC1');
     expect(queryToastUndo()).toBeNull();
     expect(actions.refresh).not.toHaveBeenCalled();
+  });
+
+  it('keeps an activity someone else has changed since, says so and reads Rock again', async () => {
+    const plan = fixturePlan({ canEdit: true });
+    const actions = spyActions(plan);
+    const error = 'It was changed since, so it was left as it is. Check it and try again.';
+    (actions.deleteActivity as jest.Mock).mockResolvedValueOnce({ status: 'failed', reason: 'conflict', error });
+    setup({ plan, actions });
+    fireEvent.click(rowButton('MC1'));
+    fireEvent.click(within(await openActivityMenu('MC1')).getByRole('menuitem', { name: 'Delete' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
+    expect(await screen.findByText(`Could not delete "MC1". ${error}`)).toBeInTheDocument();
+    expect(titles()).toContain('MC1');
+    expect(queryToastUndo()).toBeNull();
+    expect(actions.refresh).toHaveBeenCalledTimes(1);
   });
 
   it('keeps Undo when bringing the activity back fails, so the planner can try again', async () => {

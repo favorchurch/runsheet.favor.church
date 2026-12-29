@@ -355,7 +355,7 @@ describe('the open row', () => {
     await act(async () => {
       fireEvent.click(within(dialog).getByRole('button', { name: 'Delete activity' }));
     });
-    expect(actions.deleteActivity).toHaveBeenCalledWith({ itemId: ACT.fastSongs });
+    expect(actions.deleteActivity).toHaveBeenCalledWith({ itemId: ACT.fastSongs, baseFields: expect.objectContaining({ ACTIVITYTITLE: 'Fast Songs', DURATION: '15' }) });
     // The toast's own Undo: the workspace bar has one too (issue 307).
     await waitFor(() => expect(screen.getAllByRole('button', { name: 'Undo' }).some((button) => button.closest('.v3-toast'))).toBe(true));
   });

@@ -187,8 +187,8 @@ describe('rows are read again between removals (R6)', () => {
     const server = copyFromServer();
     const remove = server.client.remove;
     let removals = 0;
-    server.client.remove = async (id) => {
-      const result = await remove(id);
+    server.client.remove = async (id, baseFields) => {
+      const result = await remove(id, baseFields);
       if (++removals === 1) then(server);
       return result;
     };

@@ -48,7 +48,7 @@ import { cellValue, cellWriter, fieldName, readsAsOneOf, recordCellChange, sameF
 import { fieldKey, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
 import { detailColumnKey, storedValue } from '@/v3/sync/overlay';
 import { newOpId } from '@/v3/offline/draft';
-import { takeAnswer, type RunsheetDraft } from '@/v3/draft/model';
+import { fieldsOf, takeAnswer, type RunsheetDraft } from '@/v3/draft/model';
 import { ROW_MARK_CLASS, RowTag } from '@/v3/draft/ui/marks';
 import { EditorDraftContext } from '@/v3/editor/draftContext';
 import { titleToStored } from '@/v3/sync/values';
@@ -108,7 +108,7 @@ import { captureReadingAnchor, restoreReadingAnchor, type ReadingAnchor } from '
 import type { BulkControls, BulkRowOperations, WorkspaceActions, WorkspaceChange, WorkspaceChanges, WorkspaceSong } from './types';
 import { useOnline } from './useOnline';
 import { rowFlipKey, useRowMotion, type MarkOptions } from './useRowMotion';
-import { createVisit, keptValues, skippedMessage, RESTORE_HOLD_MS, type Visit } from './historyVisit';
+import { createVisit, heldValues, keptValues, skippedMessage, RESTORE_HOLD_MS, type Visit } from './historyVisit';
 import { useActivitiesHint } from './useActivitiesHint';
 import { useReorder, type UseReorderParams } from './useReorder';
 import { usePersonId, useReportReordering } from './workspaceContext';
@@ -784,7 +784,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     busyRef,
     setBusy,
     table: () =>
-      inTableDraft.current ? { open: () => inTableDraft.current, rows: draft.tableRowsNow, deleted: draft.deleted, resolve: (id) => draft.resolve(history.resolve(id)), apply: draft.stepped } : undefined,
+      inTableDraft.current ? { open: () => inTableDraft.current, rows: draft.tableRowsNow, deleted: draft.deleted, resolve: (id) => draft.resolve(history.resolve(id)), busy: draft.busy, apply: draft.stepped } : undefined,
     refresh: () => {
       draft.clearSaved();
       actions?.refresh?.();
@@ -1218,7 +1218,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
           fail(`${failText} ${result.error ?? 'Nothing was changed.'}`);
           rowFailure();
         }
-        if (row) actions.refresh?.();
+        if (row || result.reason === 'conflict') actions.refresh?.();
         return null;
       }
       return result;
@@ -1315,6 +1315,9 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     }
   };
 
+  /** An activity as Rock is known to hold it, for its delete: one someone else has changed since stays. */
+  const asKnown = (activity: PlanActivity) => fieldsOf(plan, heldValues(activity, cells.current.fieldSync?.getSnapshot(), plan));
+
   /** Notes how an activity this visit puts in reads, so a step never takes out one someone else has worked on since. */
   const noteAdded = (id: number, ...versions: PlanActivity[]) => visit.added.set(id, { versions, reloaded: false });
   const untouched = (id: number) => {
@@ -1330,7 +1333,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const dropRow = async (id: number): Promise<ActivitySnapshot | null> => {
     const activity = rowsRef.current.find((row) => row.id === id);
     if (!activity) return null;
-    const result = await write(() => actions!.deleteActivity({ itemId: id }), `Could not take out "${label(activity)}".`, { row: true });
+    const result = await write(() => actions!.deleteActivity({ itemId: id, baseFields: asKnown(activity) }), `Could not take out "${label(activity)}".`, { row: true });
     if (!result || !('restore' in result)) return null;
     draft.dropRow(id);
     const snapshot = result.restore as ActivitySnapshot;
@@ -1609,7 +1612,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     setConfirmDelete(null);
     const index = rows.findIndex((row) => row.id === activity.id);
     const result = await write(
-      () => actions!.deleteActivity({ itemId: activity.id }),
+      () => actions!.deleteActivity({ itemId: activity.id, baseFields: asKnown(activity) }),
       `Could not delete "${label(activity)}".`,
     );
     if (!result || !('restore' in result)) return;

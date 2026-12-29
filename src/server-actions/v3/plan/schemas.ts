@@ -61,6 +61,11 @@ export const ItemActionInputSchema = z.object({
   itemId: ItemIdSchema,
 });
 
+const BaseFieldsSchema = z.record(FieldSchema, ValueSchema).refine((v) => Object.keys(v).length <= 100);
+
+/** `baseFields`: the row as the person had it, so one someone else has changed since is not deleted unseen. */
+export const DeleteActivityInputSchema = ItemActionInputSchema.extend({ baseFields: BaseFieldsSchema.optional() });
+
 export const ActivitySnapshotSchema = z.object({
   title: ValueSchema,
   durationMinutes: DurationSchema,
@@ -125,7 +130,6 @@ export const MAX_OFFLINE_OPS = 200;
 const DraftIdSchema = z.string().regex(DRAFT_ID_PATTERN);
 const DraftRefSchema = z.union([ItemIdSchema, DraftIdSchema]);
 const unique = (values: readonly unknown[]) => new Set(values).size === values.length;
-const BaseFieldsSchema = z.record(FieldSchema, ValueSchema).refine((v) => Object.keys(v).length <= 100);
 const DraftRowBaseSchema = z.object({ itemId: ItemIdSchema, baseFields: BaseFieldsSchema });
 
 const DraftSectionGroupSchema = z

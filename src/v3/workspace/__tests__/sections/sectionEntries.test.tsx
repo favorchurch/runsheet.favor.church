@@ -277,7 +277,7 @@ describe('a saved new section', () => {
     await saveEditor();
     expect(titles()).toContain('New section');
     await toolbar('Undo');
-    expect(w.deletes).toHaveBeenCalledWith({ itemId: 600 });
+    expect(w.deletes).toHaveBeenCalledWith({ itemId: 600, baseFields: expect.objectContaining({ ACTIVITYTITLE: 'New section', SECTION: 'none' }) });
     expect(titles()).not.toContain('New section');
     await toolbar('Redo');
     expect(titles()).toContain('New section');
@@ -744,7 +744,7 @@ describe('deleting a heading', () => {
     expect(dialog).toHaveTextContent(/and what follows start 2 min earlier/);
     await act(async () => void fireEvent.click(within(dialog).getByRole('button', { name: 'Delete section' })));
     await settle();
-    expect(w.deletes).toHaveBeenCalledWith({ itemId: SECTION_ROW.fastSongs });
+    expect(w.deletes).toHaveBeenCalledWith({ itemId: SECTION_ROW.fastSongs, baseFields: expect.objectContaining({ ACTIVITYTITLE: 'Fast Songs', SECTION: 'end:75' }) });
     expect(flow()).not.toHaveTextContent('Fast Songs');
     await toastUndo();
     expect(isHeadingRow('Fast Songs')).toBe(true);

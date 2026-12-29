@@ -8,7 +8,7 @@ import { contents, copyIn, renderCopy, settle, toastUndo } from '@/v3/actions/fi
 import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import { barText, pressSave } from '@/v3/bulk/__fixtures__/harness';
 import { createCopyState, redoAtOnce, walkInDraft } from '@/v3/draft/copyUndo';
-import { barButton, menuDelete, press, setupHistoryTests, titles, toBulk, toTimeline } from '@/v3/workspace/__fixtures__/sharedHistory';
+import { barButton, menuDelete, press, setCell, setupHistoryTests, titles, toBulk, toTimeline } from '@/v3/workspace/__fixtures__/sharedHistory';
 
 /* Issue 543 M8, from the independent review: a Save that stores nothing, and rows that come back under a new id. */
 
@@ -208,6 +208,31 @@ describe('a step in the Table that has to wait (third review)', () => {
   });
 });
 
+it('Undo in the Table while a Save of it runs changes nothing and says to try again', async () => {
+  const server = copyFromServer();
+  const read = server.client.read;
+  let slow = true;
+  const waiting: Array<() => void> = [];
+  server.client.read = async () => {
+    if (slow) await new Promise<void>((resolve) => waiting.push(resolve));
+    return read();
+  };
+  const send = jest.fn(() => new Promise<SaveDraftResult>(() => {}));
+  renderCopy({ server, send });
+  toBulk();
+  await copyIn(['Fast Songs']);
+  // The step waits for its read; the Save starts meanwhile.
+  await press('Undo');
+  await setCell('Duration, MC1', '9');
+  await pressSave();
+  expect(send).toHaveBeenCalledTimes(1);
+  slow = false;
+  await act(async () => waiting.forEach((go) => go()));
+  await settle();
+  expect(screen.getByText('Could not undo the copy. The Table cannot take changes right now. Try again.')).toBeInTheDocument();
+  expect(screen.queryByText(/changed since/)).not.toBeInTheDocument();
+});
+
 describe('Redo when a row the copy added is still there (A1)', () => {
   const redo = async (view: 'cards' | 'table') => {
     const server = copyFromServer();
@@ -217,7 +242,7 @@ describe('Redo when a row the copy added is still there (A1)', () => {
     const snapshot = { title: row.titleText, durationMinutes: 1, songItemId: null, attributeValues: {}, afterItemId: null, position: 0 };
     state.removed = [{ id: row.id, snapshot, values: {}, requestKey: 'k' }];
     const apply = jest.fn(() => 1);
-    const table = { open: () => true, rows: () => plan.activities, deleted: () => false, resolve: (id: number) => id, apply };
+    const table = { open: () => true, rows: () => plan.activities, deleted: () => false, resolve: (id: number) => id, busy: () => false, apply };
     const walk = view === 'cards' ? await redoAtOnce(state, server.client, jest.fn(), (id) => id) : await walkInDraft(state, 'redo', table, plan, server.client, jest.fn());
     return { walk, state, row, server, apply };
   };

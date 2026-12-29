@@ -1,7 +1,7 @@
 import type { ActivitySnapshot, PlanActivity, PlanColumn } from '@/lib/v3/plan/types';
 import { createTableHistory, type SkippedStep, type TableHistory } from '@/v3/bulk/history';
 import type { FieldSyncSnapshot } from '@/v3/sync/fieldSync';
-import { applyLocalEdits, detailColumnKey, isLocalValueCurrent } from '@/v3/sync/overlay';
+import { applyLocalEdits, detailColumnKey, isLocalValueCurrent, storedValue } from '@/v3/sync/overlay';
 
 /** How long a restore that got no answer is left alone before it is sent again: it may still be writing. */
 export const RESTORE_HOLD_MS = 10_000;
@@ -58,6 +58,23 @@ export function keptValues(
   }
   const [shown] = applyLocalEdits([activity], snapshot, plan);
   return { activity: { ...shown, fields }, unsaved };
+}
+
+/**
+ * An activity as Rock is known to hold it. A value not saved is measured from what was on screen before it, until
+ * the plan is read again with something else there: from then on the plan's value counts, or a refused save would
+ * keep naming the old one.
+ */
+export function heldValues(activity: PlanActivity, snapshot: FieldSyncSnapshot | undefined, plan: Parameters<typeof keptValues>[2]): PlanActivity {
+  const { activity: kept } = keptValues(activity, snapshot, plan);
+  const detailKey = detailColumnKey(plan.columns);
+  const fields = { ...kept.fields };
+  for (const entry of snapshot?.entries.values() ?? []) {
+    if (entry.itemId !== activity.id || entry.state === 'saved') continue;
+    const now = storedValue(activity, entry.field, detailKey);
+    if (now !== entry.loaded || now === entry.theirs) fields[entry.field] = now;
+  }
+  return { ...kept, fields };
 }
 
 /** What the toast says about a step that no longer matches: what was skipped and why. */

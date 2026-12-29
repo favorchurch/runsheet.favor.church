@@ -853,6 +853,11 @@ export function useCardsDraft(options: CardsDraftOptions) {
       return controller.apply({ kind: 'add', after: after ?? null, values }) ? now.nextId : null;
     },
     move: (id: number, after: number | null) => controller.apply({ kind: 'move', id, after }),
+    /** True when the draft takes no change now, whatever it is: another tab holds it, or it is being read or saved. */
+    busy(): boolean {
+      const { ready: read, found: offered, moved: away, saving: sending } = controller.getSnapshot();
+      return !read || offered !== null || away || sending;
+    },
     /**
      * One change of a step that writes several things (issue 543): those of one `step` are one Undo of the draft.
      * Null when it was not applied, else the draft id of an added row, or the id changed.

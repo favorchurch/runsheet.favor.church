@@ -1097,6 +1097,117 @@ describe('activity actions', () => {
   });
 });
 
+describe('a delete that says what the person saw', () => {
+  const WORSHIP = { ACTIVITYTITLE: '<p>Worship</p>', DURATION: '20', SONGITEMID: '555', PLATFORM: 'Jo Leader', DESCRIPTION: '', AUDIO: '' };
+  const { get } = fakeRock;
+  afterEach(() => {
+    fakeRock.get = get;
+  });
+  const remove = (baseFields: Record<string, string>) => deleteActivity({ channelId: MNL_CHANNEL, itemId: 2, baseFields });
+
+  it('deletes a row that still reads the same', async () => {
+    expect(await remove(WORSHIP)).toMatchObject({ status: 'saved', itemId: 2 });
+    expect(titles()).toEqual(['Welcome', 'Sermon']);
+  });
+
+  it('knows a person by the name shown', async () => {
+    fakeRock.setValue(2, 'PLATFORM', '0b6f1c1e-1111-4222-8333-944445555666', 'Sam Example');
+    expect(await remove({ ...WORSHIP, PLATFORM: 'Sam Example' })).toMatchObject({ status: 'saved' });
+  });
+
+  it('knows a person Rock keeps only the key of by the name a plan looks up, and sees another person', async () => {
+    const [sam, ana] = ['0b6f1c1e-1111-4222-8333-944445555666', '7c9d2e4f-aaaa-4bbb-8ccc-9dddeeeefff0'];
+    fakeRock.get = async (url, params) =>
+      url === '/AttributeValues' && String(params?.$filter).startsWith('Value eq')
+        ? [{ Value: sam, PersistedTextValue: 'Sam Example' }, { Value: ana, PersistedTextValue: 'Ana Example' }].filter(({ Value }) => String(params?.$filter).includes(Value))
+        : get(url, params);
+    fakeRock.setValue(2, 'PLATFORM', ana);
+    expect(await remove({ ...WORSHIP, PLATFORM: 'Sam Example' })).toMatchObject({ status: 'failed', reason: 'conflict' });
+    fakeRock.setValue(2, 'PLATFORM', sam);
+    expect(await remove({ ...WORSHIP, PLATFORM: 'Sam Example' })).toMatchObject({ status: 'saved' });
+  });
+
+  it.each([
+    ['a key', '0b6f1c1e-1111-4222-8333-944445555666'],
+    ['a number', '1234'],
+  ])('knows a person whose readable text in Rock is itself %s', async (_what, key) => {
+    fakeRock.get = async (url, params) =>
+      url === '/AttributeValues' && String(params?.$filter).startsWith('Value eq') ? [{ Value: key, PersistedTextValue: 'Sam Example' }] : get(url, params);
+    fakeRock.setValue(2, 'PLATFORM', key, key);
+    expect(await remove({ ...WORSHIP, PLATFORM: 'Ana Example' })).toMatchObject({ status: 'failed', reason: 'conflict' });
+    expect(await remove({ ...WORSHIP, PLATFORM: 'Sam Example' })).toMatchObject({ status: 'saved' });
+  });
+
+  it.each([
+    ['DURATION', 'abc', '0'],
+    ['DURATION', '-5', '0'],
+    ['DURATION', '5 min', '5'],
+    ['SONGITEMID', '0', ''],
+    ['SONGITEMID', 'x', ''],
+  ])('takes a %s stored as %j as the plan shows it', async (key, stored, shown) => {
+    fakeRock.setValue(2, key, stored);
+    expect(await remove({ ...WORSHIP, [key]: key === 'DURATION' ? '7' : '9' })).toMatchObject({ status: 'failed', reason: 'conflict' });
+    expect(await remove({ ...WORSHIP, [key]: shown })).toMatchObject({ status: 'saved' });
+  });
+
+  it.each([
+    ['ACTIVITYTITLE', '<p>Worship set</p>'],
+    ['DURATION', '25'],
+    ['SONGITEMID', '556'],
+    ['PLATFORM', 'Sam Example'],
+    ['AUDIO', '<p>Two mics</p>'],
+  ])('keeps a row whose %s was changed since', async (key, value) => {
+    fakeRock.setValue(2, key, value);
+    expect(await remove(WORSHIP)).toEqual({ status: 'failed', reason: 'conflict', error: 'It was changed since, so it was left as it is. Check it and try again.' });
+    expect(fakeRock.dataWrites()).toEqual([]);
+    expect(fakeRock.value(2, key)).toBe(value);
+  });
+
+  it('sees an edit that lands while the delete is being prepared', async () => {
+    fakeRock.get = async (url, params) => {
+      const answer = await get(url, params);
+      if (url === '/Attributes') fakeRock.setValue(2, 'AUDIO', '<p>Just now</p>');
+      return answer;
+    };
+    expect(await remove(WORSHIP)).toMatchObject({ status: 'failed', reason: 'conflict' });
+    expect(titles()).toContain('Worship');
+  });
+});
+
+describe('an answer from Rock that is not a list', () => {
+  const { get } = fakeRock;
+  afterEach(() => {
+    fakeRock.get = get;
+  });
+  const snapshot = { title: '<p>X</p>', durationMinutes: 1, songItemId: null, attributeValues: {}, afterItemId: null, position: 0 };
+
+  it.each([
+    ['addActivity', () => addActivity({ channelId: MNL_CHANNEL, title: '<p>New</p>' })],
+    ['moveActivity', () => moveActivity({ channelId: MNL_CHANNEL, itemId: 2, direction: 'up' as const })],
+    ['duplicateActivity', () => duplicateActivity({ channelId: MNL_CHANNEL, itemId: 2 })],
+    ['deleteActivity', () => deleteActivity({ channelId: MNL_CHANNEL, itemId: 2 })],
+    ['restoreActivity', () => restoreActivity({ channelId: MNL_CHANNEL, snapshot, requestKey: 'k' })],
+  ])('stops %s as a Rock error and writes nothing', async (_name, run) => {
+    for (const answer of [null, 'text', {}]) {
+      fakeRock.get = async (url, params) => (url === '/ContentChannelItems' ? answer : get(url, params));
+      expect(await run()).toMatchObject({ status: 'failed', reason: 'rock-error' });
+    }
+    expect(fakeRock.dataWrites()).toEqual([]);
+  });
+
+  it('deletes nothing when the columns to compare cannot be read', async () => {
+    fakeRock.get = async (url, params) => (url === '/Attributes' ? null : get(url, params));
+    expect(await deleteActivity({ channelId: MNL_CHANNEL, itemId: 2, baseFields: {} })).toMatchObject({ status: 'failed', reason: 'rock-error' });
+    expect(fakeRock.dataWrites()).toEqual([]);
+  });
+
+  it('still adds to a runsheet with no activities', async () => {
+    fakeRock.items.clear();
+    expect(await addActivity({ channelId: MNL_CHANNEL, title: '<p>First</p>' })).toMatchObject({ status: 'saved' });
+    expect(titles()).toEqual(['First']);
+  });
+});
+
 describe('activity actions by a caller who may not write', () => {
   const REFUSAL = { status: 'failed', reason: 'unauthorized', error: 'Rock writes are not available on this path.' };
   const reader = { ...editorSession('MNL'), personId: 1, personIds: [1] } as never;

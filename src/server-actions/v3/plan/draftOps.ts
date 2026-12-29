@@ -47,6 +47,7 @@ import { fetchChannelChangeLog, fetchChannelVersionHistory } from '@/server-acti
 import type { DynamicAttributeColumn } from '@/types/Runsheet';
 import {
   bulkWrite,
+  changedSince,
   createPendingRow,
   failure,
   FALLBACK_DURATION_ATTRIBUTE_ID,
@@ -328,23 +329,6 @@ async function assertNotForeign(ctx: PlanWriteContext, itemId: number, target: D
 
 const holds = (row: RockItem, kind: PlanFieldKind, key: string, value: string | null) =>
   storedValue(row, kind, key).candidates.some((candidate) => fieldValuesEqual(kind, value, candidate));
-
-/** What a row holds now that differs from what the draft loaded. */
-function changedSince(row: RockItem, baseFields: Record<string, string>, columns: readonly DynamicAttributeColumn[]) {
-  // A plan's fields name every column it shows: one it does not show is not compared.
-  const keys = new Set([TITLE_FIELD_KEY, DURATION_FIELD_KEY, SONG_FIELD_KEY, SECTION_FIELD_KEY, ...Object.keys(baseFields)]);
-  return [...keys].flatMap((key) => {
-    const kind = resolveFieldKind(key, columns);
-    if (!kind || key === SIBLINGKEY_ATTRIBUTE_KEY) return [];
-    const stored = storedValue(row, kind, key);
-    // Rock's "0", music with no song yet, shows as empty in a plan.
-    const noSong = (value: string) => (kind === 'song' && value === '0' ? '' : value);
-    const base = noSong(baseFields[key] ?? '');
-    return stored.candidates.some((candidate) => fieldValuesEqual(kind, base, noSong(candidate)))
-      ? []
-      : [{ field: key, base, theirs: stored.display }];
-  });
-}
 
 /** The content a new row is created with. A heading takes no time. */
 function contentOf({ title, durationMinutes, songItemId, attributeValues = {} }: DraftNewRow) {

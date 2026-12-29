@@ -319,7 +319,7 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
         const { saveField } = await import('@/server-actions/v3/plan/saveField');
         return saveField(prepareSaveFieldInput({ columns }, { channelId, ...request }));
       },
-      remove: (itemId) => deleteActivity({ channelId, itemId }),
+      remove: (itemId, baseFields) => deleteActivity({ channelId, itemId, baseFields }),
       restore: (input) => restoreActivity({ channelId, ...input }),
     }),
     [channelId, columns],

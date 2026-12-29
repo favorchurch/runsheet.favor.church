@@ -48,7 +48,8 @@ export interface WorkspaceActions {
    */
   moveActivity(input: { itemId: number; direction: MoveDirection; passing?: number[] }): Promise<ActivityActionResult>;
   duplicateActivity(input: { itemId: number }): Promise<ActivityActionResult>;
-  deleteActivity(input: { itemId: number }): Promise<DeleteActivityResult>;
+  /** `baseFields`: the activity as the person had it. One changed since stays, and the answer is a 'conflict'. */
+  deleteActivity(input: { itemId: number; baseFields?: Record<string, string> }): Promise<DeleteActivityResult>;
   /** A repeated `requestKey` answers with the activity the first call made, so a call with no answer can be sent again. */
   restoreActivity(input: { snapshot: ActivitySnapshot; requestKey?: string }): Promise<ActivityActionResult>;
   /** Stores one section change (runsheet 255) as one version. A repeated `requestKey` stores it once. */

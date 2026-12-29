@@ -152,6 +152,29 @@ describe('shared plan cache', () => {
     }
   });
 
+  it.each([
+    ['/ContentChannelItems', null],
+    ['/ContentChannelItems', 'text'],
+    ['/ContentChannelItems', {}],
+    ['/Attributes', null],
+  ])('does not read or cache an answer that is not a list as empty: %s %j', async (path, answer) => {
+    const original = fakeRock.get;
+    fakeRock.get = async (url, params) => (url === path ? answer : original(url, params));
+    try {
+      expect(await getServicePlan(MNL_CHANNEL)).toEqual({ success: false, error: 'Could not load this service plan right now.' });
+      expect(fakeDataCache.entries.size).toBe(0);
+    } finally {
+      fakeRock.get = original;
+    }
+    expect((await plan()).activities).toHaveLength(3);
+  });
+
+  it('still shows and caches a runsheet with no activities', async () => {
+    fakeRock.items.clear();
+    expect((await plan()).activities).toEqual([]);
+    expect(fakeDataCache.entries.size).toBe(1);
+  });
+
   it('does not cache a failed load', async () => {
     const original = fakeRock.get;
     fakeRock.get = async (url, params) => {
@@ -334,6 +357,19 @@ describe('conflict detection never reads the shared cache', () => {
 
     expect(result).toMatchObject({ status: 'conflict', theirs: '<p>Changed elsewhere</p>' });
     expect(fakeRock.value(1, 'AUDIO')).toBe('<p>Changed elsewhere</p>');
+  });
+
+  it('keeps a row changed in Rock itself, and shows the change on the next read', async () => {
+    const seen = (await plan()).activities.find((a) => a.id === 1)!;
+    fakeRock.setValue(1, 'AUDIO', '<p>Changed elsewhere</p>');
+    expect(await audioOf(1)).toBe('<p>Mics on</p>');
+
+    expect(await deleteActivity({ channelId: MNL_CHANNEL, itemId: 1, baseFields: seen.fields })).toMatchObject({ status: 'failed', reason: 'conflict' });
+
+    expect(fakeRock.dataWrites()).toEqual([]);
+    expect(await audioOf(1)).toBe('<p>Changed elsewhere</p>');
+    const now = (await plan()).activities.find((a) => a.id === 1)!;
+    expect(await deleteActivity({ channelId: MNL_CHANNEL, itemId: 1, baseFields: now.fields })).toMatchObject({ status: 'saved' });
   });
 
   it('makes no read of the plan entry while saving', async () => {
