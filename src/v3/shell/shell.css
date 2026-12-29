@@ -118,7 +118,7 @@
   font-size: var(--t-s);
   white-space: nowrap;
 }
-.v3 .v3-top .v3-av-pend,
+.v3 .v3-top .v3-top-av.v3-av-pend,
 .v3 .v3-me .v3-av-pend {
   border-color: transparent;
   background: var(--nav-cur);

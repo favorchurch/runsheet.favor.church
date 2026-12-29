@@ -7,6 +7,7 @@ import HomePage from '@/app/(v3)/page';
 import ServicePage from '@/app/(v3)/services/[channelId]/page';
 import { ROCK_PERSON_ID_CLAIM } from '@/auth0-hooks/server/claims';
 import { rockResolveAccess } from '@/server-actions/internal/rockResolveAccess';
+import { SignInScreen } from '@/v3/signin/SignInScreen';
 import { readLiveNavigation } from '@/server-actions/v3/shell/readLiveNavigation';
 
 /*
@@ -65,7 +66,7 @@ jest.mock('@/v3/sync/sync.css', () => ({}));
 
 const mockSession = jest.mocked(getSession);
 const mockRock = jest.mocked(rockResolveAccess);
-const { renderToPipeableStream } = jest.requireActual<typeof import('react-dom/server')>('react-dom/server.node');
+const { renderToPipeableStream, renderToString } = jest.requireActual<typeof import('react-dom/server')>('react-dom/server.node');
 
 const SESSION = { user: { name: 'Mara Santos', email: 'mara@example.test', email_verified: true, [ROCK_PERSON_ID_CLAIM]: 77 } };
 const access = { campusIds: [1], connectLeaderGroupIds: [], regionalLeaderSections: [], clusterHeadSections: [], departmentHeadSections: [], runsheetCampuses: ['MNL'] };
@@ -174,5 +175,9 @@ describe('opening a V3 page', () => {
     expect(await all).toContain('data-v3-offline-shell');
     mockSession.mockResolvedValue(null as never);
     await expect(open('/offline', <OfflineShellPage />)).rejects.toThrow('NEXT_REDIRECT: /signin?returnTo=%2Foffline');
+    // What the worker's fetch gets by following that redirect, starting by itself or not.
+    for (const autoStart of [true, false]) {
+      expect(renderToString(<SignInScreen state="signedOut" returnTo="/offline" autoStart={autoStart} />)).not.toContain('data-v3-offline-shell');
+    }
   });
 });
