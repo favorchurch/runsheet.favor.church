@@ -62,6 +62,14 @@ describe('Services screen', () => {
     expect(screen.getByText('Grow team only')).toBeInTheDocument();
   });
 
+  it('names the own day of a service that runs past midnight, under Today', () => {
+    const [group] = FIXTURE_GROUPS;
+    renderScreen({ groups: [{ ...group, services: [{ ...group.services[0], date: '2026-12-12', runsPastMidnight: true, fromYesterday: true }, group.services[1]] }] });
+    const names = screen.getAllByRole('img').map((tile) => tile.getAttribute('aria-label')).filter(Boolean);
+    expect(names).toEqual(expect.arrayContaining(['Saturday 12 December', 'Today, Sunday 13 December']));
+    expect(names).not.toContain('Today, Saturday 12 December');
+  });
+
   it('uses the default flag words when no detail is known', () => {
     const base = FIXTURE_GROUPS[0].services[0];
     renderScreen({

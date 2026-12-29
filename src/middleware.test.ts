@@ -1,6 +1,8 @@
 import { NextRequest } from 'next/server';
 import { APP_MAJOR_VERSION_COOKIE, CURRENT_APP_MAJOR_VERSION } from '@/lib/appVersionCookie';
 import { loginHref, REQUEST_PATH_HEADER, safeReturnTo } from '@/v3/signin/returnTo';
+import { VERSION_RETURN_COOKIE } from '@/v3/signin/signInFlow';
+import { openPath } from '@/v3/browser-link/openPath';
 import { config, middleware } from './middleware';
 
 const ORIGINAL_BASE = process.env.AUTH0_BASE_URL;
@@ -68,14 +70,37 @@ describe('middleware', () => {
     expect(res.headers.get('location')).toBe('https://runsheet.example.test/roster?x=1');
   });
 
-  it('keeps the logout redirect on a major version mismatch, returning to the same path', () => {
+  it.each([
+    ['itself', 'document'],
+    ['through the offline worker', 'empty'],
+  ])('signs out once on a major version mismatch and keeps the page the browser opened %s', (_how, dest) => {
     const res = middleware(
-      req('https://runsheet.example.test/services', { headers: { cookie: `${APP_MAJOR_VERSION_COOKIE}=0` } }),
+      req('https://runsheet.example.test/services/42?view=Band', {
+        headers: { cookie: `${APP_MAJOR_VERSION_COOKIE}=0`, 'sec-fetch-dest': dest, 'sec-fetch-mode': 'navigate' },
+      }),
     );
     expect(res.status).toBe(307);
     const location = new URL(res.headers.get('location')!);
     expect(location.pathname).toBe('/api/auth/logout');
-    expect(location.searchParams.get('returnTo')).toBe('/services');
+    expect(res.cookies.get(VERSION_RETURN_COOKIE)?.value).toBe('/services/42?view=Band');
+    const kept = res.headers.getSetCookie().find((cookie) => cookie.startsWith(`${VERSION_RETURN_COOKIE}=`));
+    expect(kept).toMatch(/Path=\/;.*Max-Age=300;.*HttpOnly;.*SameSite=lax/i);
+  });
+
+  it.each([
+    ['Home, where everyone comes back to anyway', '/', {}],
+    ['the sign-in page', '/signin?returnTo=%2Froster', {}],
+    ['a page loaded ahead or the data of one', '/roster', { 'sec-fetch-dest': 'empty', 'sec-fetch-mode': 'cors' }],
+    ['a path too long for a cookie', `/services/1?q=${'%26'.repeat(1500)}`, {}],
+  ])('keeps no page for %s, and still signs out', (_what, path, headers) => {
+    const res = middleware(req(`https://runsheet.example.test${path}`, { headers: { cookie: `${APP_MAJOR_VERSION_COOKIE}=0`, ...headers } }));
+    expect(new URL(res.headers.get('location')!).pathname).toBe('/api/auth/logout');
+    expect(res.cookies.get(VERSION_RETURN_COOKIE)).toBeUndefined();
+  });
+
+  it('keeps no page on any other request', () => {
+    const res = middleware(req('https://runsheet.example.test/roster', { headers: { cookie: `${APP_MAJOR_VERSION_COOKIE}=${CURRENT_APP_MAJOR_VERSION}` } }));
+    expect(res.headers.get('set-cookie')).toBeNull();
   });
 
   it('refreshes the version cookie on the logout redirect so a stale cookie cannot loop', () => {
@@ -109,6 +134,39 @@ describe('middleware', () => {
     expect(matcher.test('/api/auth/login')).toBe(false);
     expect(matcher.test('/signin')).toBe(true);
     expect(matcher.test('/dev/v3/M01')).toBe(true);
+  });
+});
+
+describe("Facebook's in-app browser", () => {
+  const APP = 'https://runsheet.example.test';
+  const FACEBOOK = { 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 [FBAN/FBIOS;FBAV/500.0.0;FBBV/1]' };
+  const matcher = new RegExp(`^${config.matcher[0]}$`);
+
+  beforeEach(() => {
+    process.env.AUTH0_BASE_URL = APP;
+  });
+
+  it('is sent to the page on opening it elsewhere, with a path of this site and signed out or not', () => {
+    const res = middleware(req(`${APP}/services/42?view=Band`, { headers: FACEBOOK }));
+    expect(res.status).toBe(307);
+    const to = new URL(res.headers.get('location')!);
+    expect(to.origin + to.pathname).toBe(`${APP}/redirect`);
+    expect(to.searchParams.get('to')).toBe('/services/42?view=Band');
+    expect(openPath(to.searchParams.get('to')!)).toBe('/services/42?view=Band');
+  });
+
+  it('is not sent on from that page, so it cannot go round', () => {
+    const { pathname } = new URL(middleware(req(`${APP}/roster`, { headers: FACEBOOK })).headers.get('location')!);
+    expect(matcher.test('/roster')).toBe(true);
+    expect(matcher.test(pathname)).toBe(false);
+    // What the page itself shows is served there as well.
+    for (const asset of ['/_next/static/chunks/main.js', '/_next/image', '/img/favorlogo-black-on-transparent.png', '/v3/logo/runsheet-lockup.svg', '/v3/logo/runsheet-icon.svg']) expect(matcher.test(asset)).toBe(false);
+    expect(matcher.test('/v3/other')).toBe(true);
+  });
+
+  it('leaves every other browser alone', () => {
+    const res = middleware(req(`${APP}/roster`, { headers: { 'user-agent': 'Mozilla/5.0 (iPhone) Version/18.0 Mobile/15E148 Safari/604.1' } }));
+    expect(res.headers.get('location')).toBeNull();
   });
 });
 

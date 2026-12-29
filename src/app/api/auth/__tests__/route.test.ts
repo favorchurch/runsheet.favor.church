@@ -10,7 +10,7 @@ import type { AddressInfo } from 'net';
 import { NextRequest, type NextResponse } from 'next/server';
 import { APP_MAJOR_VERSION_COOKIE } from '@/lib/appVersionCookie';
 import { middleware } from '@/middleware';
-import { ATTEMPT_COOKIE, SIGNED_OUT_COOKIE } from '@/v3/signin/signInFlow';
+import { ATTEMPT_COOKIE, SIGNED_OUT_COOKIE, VERSION_RETURN_COOKIE } from '@/v3/signin/signInFlow';
 
 const APP = 'https://runsheet.example.test';
 const CLIENT_ID = 'test-client';
@@ -243,5 +243,16 @@ describe('GET /api/auth/logout', () => {
     expect(res.status).toBe(302);
     expect(setCookie(res, SIGNED_OUT_COOKIE)).toBeUndefined();
     expect(setCookie(res, 'appSession')).toBeDefined();
+    // The page to come back to outlives this sign-out, and is no address the sign-out goes to.
+    expect(redirect.cookies.get(VERSION_RETURN_COOKIE)?.value).toBe('/roster');
+    expect(setCookie(res, VERSION_RETURN_COOKIE)).toBeUndefined();
+    expect(location(res)).not.toContain('roster');
+  });
+
+  it('drops the page to come back to at the next login and when the person signs out', async () => {
+    const held = { [VERSION_RETURN_COOKIE]: '/roster' };
+    expect(setCookie(await get('/api/auth/login?returnTo=%2Froster', held), VERSION_RETURN_COOKIE)).toMatch(/^runsheet_version_return=;.*Max-Age=0/);
+    expect(setCookie(await get('/api/auth/logout', held), VERSION_RETURN_COOKIE)).toMatch(/^runsheet_version_return=;.*Max-Age=0/);
+    expect(setCookie(await get('/api/auth/login'), VERSION_RETURN_COOKIE)).toBeUndefined();
   });
 });

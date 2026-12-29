@@ -6,12 +6,11 @@ import {
   ATTEMPT_COOKIE,
   ATTEMPT_COOKIE_SECONDS,
   FRESH_SIGNIN_PARAM,
+  MAX_ENCODED_RETURN_TO,
   SIGNED_OUT_COOKIE,
   SIGNED_OUT_COOKIE_SECONDS,
+  VERSION_RETURN_COOKIE,
 } from '@/v3/signin/signInFlow';
-
-/** A browser drops a cookie over 4096 bytes, and a dropped attempt cookie would not stop a loop. */
-const MAX_ENCODED_RETURN_TO = 3000;
 
 function setFlowCookie(response: NextResponse, name: string, value: string, maxAge: number): void {
   response.cookies.set(name, value, {
@@ -23,6 +22,7 @@ function setFlowCookie(response: NextResponse, name: string, value: string, maxA
   });
 }
 
+/** A dropped attempt cookie would not stop a loop, so a path too long for one is kept as Home. */
 function rememberAttempt(req: NextRequest, response: NextResponse): void {
   const returnTo = safeReturnTo(req.nextUrl.searchParams.get('returnTo'));
   const kept = encodeURIComponent(returnTo).length > MAX_ENCODED_RETURN_TO ? '/' : returnTo;
@@ -61,7 +61,10 @@ const authHandler = handleAuth({
   logout: async (req: NextRequest, ctx: AppRouteHandlerFnContext) => {
     const response = (await handleLogout(req, ctx)) as NextResponse;
     // The version-change logout comes from the middleware: nobody asked to sign out.
-    if (!shouldClearAllCookies(req)) setFlowCookie(response, SIGNED_OUT_COOKIE, '1', SIGNED_OUT_COOKIE_SECONDS);
+    if (!shouldClearAllCookies(req)) {
+      setFlowCookie(response, SIGNED_OUT_COOKIE, '1', SIGNED_OUT_COOKIE_SECONDS);
+      setFlowCookie(response, VERSION_RETURN_COOKIE, '', 0);
+    }
     return response;
   },
   onError,
@@ -71,6 +74,10 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ auth0: stri
   const params = await ctx.params;
   const response = (await authHandler(req, { params })) as NextResponse;
   // Every login request, failed ones included.
-  if (params.auth0 === 'login') rememberAttempt(req, response);
+  if (params.auth0 === 'login') {
+    rememberAttempt(req, response);
+    // Its page is in this request by now. Left behind, it would also send a later sign-in there.
+    if (req.cookies.has(VERSION_RETURN_COOKIE)) setFlowCookie(response, VERSION_RETURN_COOKIE, '', 0);
+  }
   return response;
 }

@@ -9,7 +9,7 @@ import V3Layout from '@/app/(v3)/layout';
 import SignInPage from '@/app/signin/page';
 import { metadata as rootMetadata } from '@/app/layout';
 import { resolveV3Gate } from '@/v3/signin/gate';
-import { ATTEMPT_COOKIE, SIGNED_OUT_COOKIE } from '@/v3/signin/signInFlow';
+import { ATTEMPT_COOKIE, SIGNED_OUT_COOKIE, VERSION_RETURN_COOKIE } from '@/v3/signin/signInFlow';
 import { RAIL_COOKIE } from '../railPreference';
 
 jest.mock('next/headers', () => ({ headers: jest.fn(), cookies: jest.fn() }));
@@ -34,7 +34,7 @@ const mockRedirect = jest.mocked(redirect);
 
 /** The cookies /signin reads. */
 function signInCookies(...names: string[]) {
-  mockCookies.mockResolvedValue({ has: (name: string) => names.includes(name) } as any);
+  mockCookies.mockResolvedValue({ has: (name: string) => names.includes(name), get: () => undefined } as any);
 }
 
 function requestTo(path: string | null, rail?: string) {
@@ -178,6 +178,25 @@ describe('/signin page', () => {
       SignInPage({ searchParams: Promise.resolve({ returnTo: ['https://evil.example', '/x'] }) }),
     ).rejects.toThrow('NEXT_REDIRECT: /');
     expect(mockRedirect).toHaveBeenCalledWith('/');
+  });
+
+  it.each([
+    ['the page the version sign-out kept', '/services/42?view=Band', {}, '/api/auth/login?returnTo=%2Fservices%2F42%3Fview%3DBand'],
+    ['the page asked for, before the one kept', '/services/42', { returnTo: '/roster' }, '/api/auth/login?returnTo=%2Froster'],
+    ['Home for a kept value that is no page of this site', '//outside.example', {}, '/api/auth/login?returnTo=%2F'],
+  ])('comes back to %s', async (_what, kept, params, href) => {
+    mockCookies.mockResolvedValue({ has: () => false, get: (name: string) => (name === VERSION_RETURN_COOKIE ? { value: kept } : undefined) } as any);
+    mockGate.mockResolvedValueOnce({ state: 'signedOut' });
+    render(await SignInPage({ searchParams: Promise.resolve(params) }));
+    expect(replace).toHaveBeenCalledWith(href);
+  });
+
+  it('leaves the kept page alone for someone signed in whose access could not be checked', async () => {
+    const get = jest.fn(() => ({ value: '/services/42' }));
+    mockCookies.mockResolvedValue({ has: () => false, get } as any);
+    mockGate.mockResolvedValueOnce({ state: 'failed' });
+    render(await SignInPage({ searchParams: Promise.resolve({}) }));
+    expect(get).not.toHaveBeenCalled();
   });
 
   it('shows the signed-out state with one sign-in action', async () => {
