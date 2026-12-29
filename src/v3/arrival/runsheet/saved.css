@@ -77,7 +77,9 @@
     min-width: 0;
     padding: var(--s1) 0;
   }
+  /* The warning is as tall as the bar's buttons, with or without Try again in it. */
   .v3 .v3-rs-note-bar[data-running] {
-    padding: var(--s1) var(--s3);
+    min-height: var(--cell);
+    padding: 0 var(--s3);
   }
 }
