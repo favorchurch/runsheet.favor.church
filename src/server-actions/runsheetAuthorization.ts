@@ -2,6 +2,7 @@ import 'server-only';
 
 import { canUserAccessRunsheet, canUserEditRunsheet, hasGrowRole } from '@/lib/permissions';
 import type { GrowSchedule } from '@/lib/growRunsheets';
+import { assertChannelAnswer } from '@/lib/rockChannelAnswer';
 import { canEditRunsheetChannel, canViewRunsheetChannel } from '@/lib/runsheetChannelAccess';
 import { fetchGrowSchedules } from '@/server-actions/internal/rockGrowSchedules';
 import { rockGet } from '@/server-actions/internal/rockFetch';
@@ -60,15 +61,11 @@ async function resolveChannelName(channelId: number): Promise<ChannelLookup> {
 
   for (let attempt = 1; ; attempt++) {
     try {
-      const path = `/ContentChannels/${channelId}`;
-      const channel = (await rockGet(path, undefined, true)) as {
-        Id?: unknown;
+      const channel = (await rockGet(`/ContentChannels/${channelId}`, undefined, true)) as {
         Name?: string;
         ContentChannelTypeId?: number;
-      } | null;
-      if (!channel || typeof channel !== 'object' || Array.isArray(channel) ||
-          typeof channel.ContentChannelTypeId !== 'number' || !Number.isFinite(channel.ContentChannelTypeId) ||
-          ('Id' in channel && channel.Id !== channelId)) throw new Error(`Invalid Rock response: ${path}`);
+      };
+      assertChannelAnswer(channel, channelId);
       if (channel.ContentChannelTypeId !== RUNSHEET_CONTENT_CHANNEL_TYPE_ID) return { status: 'not-runsheet' };
       return typeof channel.Name === 'string' && channel.Name.trim()
         ? { status: 'found', name: channel.Name }

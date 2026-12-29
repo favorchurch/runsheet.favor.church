@@ -402,14 +402,18 @@ describe('rockCreateEventRunsheets', () => {
   });
 
   it('with copyFromFirst, fails the copy when the first session cannot be read', async () => {
-    mockDetails.mockResolvedValue({ success: false, error: 'x' } as any);
+    const { rockGetRunsheetDetails: read } = jest.requireActual<typeof import('./rockGetRunsheetDetails')>('./rockGetRunsheetDetails');
+    // Only the campus template can be read.
+    mockDetails.mockImplementation(async (id) =>
+      (channels.get(id)?.Name.endsWith('Runsheet Master Template') ? read(id) : { success: false, error: 'x' }) as any);
 
     const result = await rockCreateEventRunsheets({ ...EVENT, copyFromFirst: true });
+    mockDetails.mockImplementation(read);
 
     expect(result.sessions.map((s) => s.status)).toEqual(['failed', 'created']);
     expect(result.sessions[0].error).toBe('The first session could not be read. Try again shortly.');
     expect(result.sessions[0].id).toBeUndefined();
-    expect(result.sessions[1].id).toBe(1000);
+    expect(channels.get(result.sessions[1].id!)?.Name).toBe(TITLE_9PM);
     expect(mockDuplicate).not.toHaveBeenCalled();
     expect(mockCreate).toHaveBeenCalledTimes(1);
   });

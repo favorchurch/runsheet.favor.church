@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { HIDDEN_ATTRIBUTE_KEYS, isPersonColumn, SECTION_ATTRIBUTE_KEY, SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
+import { assertChannelAnswer } from '@/lib/rockChannelAnswer';
 import { isRestrictedColumn } from '@/lib/v3/plan/planModel';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY } from '@/lib/v3/plan/types';
 import { rockGetPublic } from '@/server-actions/internal/rockFetch';
@@ -167,7 +168,9 @@ export async function loadSharedPlanDetails(channelId: number, forCopy = false):
     if (isRockNotFound(error)) return null;
     throw error;
   })) as RockChannel | null;
-  if (!channel || channel.ContentChannelTypeId !== RUNSHEET_CONTENT_CHANNEL_TYPE_ID) throw new SharedPlanNotFoundError();
+  if (!channel) throw new SharedPlanNotFoundError();
+  assertChannelAnswer(channel, channelId);
+  if (channel.ContentChannelTypeId !== RUNSHEET_CONTENT_CHANNEL_TYPE_ID) throw new SharedPlanNotFoundError();
 
   const typeId = channel.ContentChannelTypeId;
   const [attributes, rawItems] = (await Promise.all([
@@ -261,7 +264,7 @@ export async function loadSharedPlanDetails(channelId: number, forCopy = false):
     loadedAt,
     ...copyFacts,
     details: {
-      channelId: channel.Id,
+      channelId,
       name: channel.Name,
       subtitle: channel.Description || '',
       startTime: channel.ForeignKey || '',

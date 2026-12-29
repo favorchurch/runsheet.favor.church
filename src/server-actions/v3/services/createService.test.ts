@@ -522,6 +522,17 @@ describe('createService with an existing schedule', () => {
     ]);
   });
 
+  it.each([
+    ['the campus default', {}, { skipIfExists: true }],
+    ['an empty start', { empty: true }, { skipIfExists: true, templateOptional: true }],
+    ['a chosen template', { templateId: 30 }, { skipIfExists: true, templateOptional: true }],
+  ])('needs the campus template only for %s', async (_label, start, options) => {
+    asEditor();
+    details.mockResolvedValue({ success: true, data: { name: 'MNL // Youth Template', items: [] } } as never);
+    await createService({ campus: 'MNL', type: 'sunday', date: '2026-12-20', scheduleId: 55, ...start });
+    expect(create).toHaveBeenCalledWith(expect.any(String), 13, undefined, options);
+  });
+
   it('refuses a template from another campus before writing', async () => {
     asEditor();
     details.mockResolvedValue({ success: true, data: { name: 'BNE // Template', items: [] } } as never);

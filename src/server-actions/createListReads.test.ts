@@ -33,7 +33,7 @@ describe('template list read', () => {
   });
 });
 
-jest.mock('./rockGetRunsheetDetails', () => ({ rockGetRunsheetDetails: jest.fn(async () => ({ success: false })) }));
+jest.mock('./rockGetRunsheetDetails', () => ({ rockGetRunsheetDetails: jest.fn(async () => ({ success: true, data: { items: [] } })) }));
 jest.mock('./rockGetRosterAssignments', () => ({ rockGetRosterAssignments: jest.fn(async () => ({})) }));
 import { createServiceRunsheetInternal } from './internal/createServiceRunsheet';
 
