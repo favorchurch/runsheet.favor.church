@@ -4,6 +4,12 @@
  * reads these variables (CSS) or the matching Tailwind theme keys (tailwind.config.js, "v3" names).
  * src/v3/ui/__tests__/tokens.test.ts enforces both rules.
  */
+
+/* Issue 543 C: the Global mark and the dark Global row. Loaded here because every V3 page loads this file,
+   and a component cannot import a stylesheet itself: Jest does not parse one. */
+@import '../global-mark/global-mark.css';
+@import '../services/globalRow/globalRow.css';
+
 :root {
   /* colour: SPEC section 3 */
   --bg: #e8eee5;
@@ -67,6 +73,8 @@
   --warn-on-dark: #ffc46b;
   --bad-on-dark: #ffb4a8;
   --link-on-dark: #9fd8ea;
+  /* the Favor orange text where the ground is the navigation colour (issue 543 C) */
+  --accent-on-dark: #ff9a5c;
 
   /* type: Favorvetica Bold for h1 and date numerals only, Favor Sans 400/700 elsewhere.
      Font stacks are set on .v3 below, where next/font defines --font-favor-sans and --font-favorvetica. */
@@ -321,6 +329,8 @@ html[data-tc-size='3'] .v3 { --row-pad: var(--row-pad-p3); }
   --tc-reach-card: 175%;
   --f-display: var(--font-favorvetica), Arial, sans-serif;
   --f-ui: var(--font-favor-sans), Arial, sans-serif;
+  /* The orange text of the light ground, kept for a light badge that sits on a dark one (issue 543 C). */
+  --accent-text-on-soft: var(--accent-text);
 }
 
 /* motion modes (SPEC 14.2): set as data-motion by MotionProvider. Calm runs the spatial springs at

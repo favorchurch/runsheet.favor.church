@@ -1,6 +1,7 @@
 'use server';
 
-import { RUNSHEET_CAMPUS_CODES, type RunsheetCampusCode } from '@/lib/runsheetCampus';
+import { isGlobalRunsheetTitle, RUNSHEET_CAMPUS_CODES, type RunsheetCampusCode } from '@/lib/runsheetCampus';
+import { canViewRunsheetChannel } from '@/lib/runsheetChannelAccess';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { sessionOrSignedOut } from '@/lib/signedOut';
 import { isMasterTemplateName } from '@/lib/runsheetTemplate';
@@ -10,6 +11,7 @@ import { assertRunsheetViewAccess } from '@/server-actions/runsheetAuthorization
 import { fetchAllRunsheetChannels } from '@/server-actions/v3/internal/runsheetChannelList';
 import { POLL_ACCESS, requireV3ChannelViewAccess } from '@/server-actions/v3/internal/channelAccess';
 import { readLiveWindow } from '@/server-actions/v3/internal/liveWindowSource';
+import { readGlobalLiveWindow } from '@/server-actions/v3/internal/globalLiveWindow';
 import { isCurrent, servicesNear, servicesToday, type TodayService } from '@/v3/runsheet-tab/schedule';
 
 const CONCURRENT_WINDOWS = 4;
@@ -29,7 +31,9 @@ async function checkLiveCandidate(service: Omit<TodayService, 'window'>, campus:
     const access = await requireV3ChannelViewAccess(service.id, POLL_ACCESS);
     if (!access.allowed) return { status: access.notFound ? 'absent' : 'retry' };
     if (access.channelName !== service.name) return await checkChangedCandidate(service.id);
-    const window = await readLiveWindow(service.id, campus, access);
+    const window = isGlobalRunsheetTitle(access.channelName)
+      ? await readGlobalLiveWindow(service.id, access)
+      : await readLiveWindow(service.id, campus, access);
     return window ? { status: 'verified', service: { ...service, window } } : await checkChangedCandidate(service.id);
   } catch {
     return { status: 'retry' };
@@ -45,7 +49,15 @@ export async function readLiveNavigation(campus: RunsheetCampusCode): Promise<To
     Number.isSafeInteger(Id) && Id > 0 && Name && !isMasterTemplateName(Name) ? [{ id: Id, name: Name.trim() }] : [],
   );
   const now = new Date();
-  const candidates = [...servicesToday(channels, now, campus), ...servicesNear(channels, now, campus)];
+  // A Global runsheet is every campus's, on Manila's clock. As in the Services list, the title alone
+  // decides who has it as a candidate, so a person rostered on it alone gets no live link for it.
+  const shared = channels.filter(({ name }) => isGlobalRunsheetTitle(name) && canViewRunsheetChannel(session, name, []));
+  const candidates = [
+    ...servicesToday(channels, now, campus),
+    ...servicesToday(shared, now, null),
+    ...servicesNear(channels, now, campus),
+    ...servicesNear(shared, now, null),
+  ];
   const results: TodayService[] = [];
   let unverified = false;
 

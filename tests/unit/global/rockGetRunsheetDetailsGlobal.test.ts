@@ -114,10 +114,16 @@ describe('rockGetRunsheetDetails Global direct-load access (defect 197857)', () 
     }
   });
 
-  it('denies campus-only viewer, Grow-only editor, and unprivileged user on Global channel 500', async () => {
+  it('allows a campus viewer to load Global channel 500 (543 C1)', async () => {
+    mockSession.mockResolvedValue(
+      makeGlobalRosteredSession({ rolesMap: { viewer: ['20001'] }, access: { campusIds: [1], runsheetCampuses: ['MNL'], runsheetEditCampuses: [] } }),
+    );
+    expect((await rockGetRunsheetDetails(500)).success).toBe(true);
+  });
+
+  it('denies a Grow-only editor and an unprivileged user on Global channel 500', async () => {
     jest.spyOn(console, 'warn').mockImplementation(() => {});
     for (const deniedSession of [
-      makeGlobalRosteredSession({ rolesMap: { viewer: ['20001'] }, access: { campusIds: [1], runsheetCampuses: ['MNL'], runsheetEditCampuses: [] } }),
       makeGlobalRosteredSession({ rolesMap: { growEditor: ['19108'] }, access: { campusIds: [1], runsheetCampuses: [], runsheetEditCampuses: [] } }),
       makeGlobalRosteredSession({ rolesMap: {}, access: { campusIds: [], runsheetCampuses: [], runsheetEditCampuses: [] } }),
     ]) {

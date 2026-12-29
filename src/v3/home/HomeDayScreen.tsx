@@ -8,6 +8,7 @@ import type { HomeDay, HomeServiceCard } from '@/lib/v3/home/nextServiceDay';
 import { LoadError } from '@/v3/roster/LoadError';
 import { OfflineStrip } from '@/v3/roster/OfflineStrip';
 import { useOnline } from '@/v3/roster/useOnline';
+import { GlobalMark } from '@/v3/global-mark/GlobalMark';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { PageHeader } from '@/v3/shell/PageHeader';
 import { useLiveServiceIds, useShellLiveNavScope } from '@/v3/shell/ShellContext';
@@ -80,8 +81,11 @@ function ServiceCard({ card, live }: { card: HomeServiceCard; live: boolean }) {
   const openId = `v3-hd-open-${card.id}`;
   const count = card.rundown.state === 'ready' ? card.rundown.cues.length : 0;
   return (
-    <article className="v3-hd-card" aria-labelledby={live ? `${titleId} ${metaId} ${liveId}` : `${titleId} ${metaId}`}>
-      <div className="v3-hd-top">
+    <article
+      className={card.global ? 'v3-hd-card v3-hd-global' : 'v3-hd-card'}
+      aria-labelledby={live ? `${titleId} ${metaId} ${liveId}` : `${titleId} ${metaId}`}
+    >
+      <div className={card.global ? 'v3-hd-top v3-gm-ground' : 'v3-hd-top'}>
         <div className="v3-hd-whenrow">
           <h3 id={titleId} className="v3-hd-when v3-date-num">
             {card.heading}
@@ -92,9 +96,16 @@ function ServiceCard({ card, live }: { card: HomeServiceCard; live: boolean }) {
               Live
             </p>
           ) : null}
+          {card.global ? <GlobalMark /> : null}
         </div>
         <p id={metaId} className="v3-hd-meta">
           {card.meta}
+          {card.global?.manila ? (
+            <span className="v3-hd-mnl">
+              {card.meta ? ' · ' : ''}
+              <b>{card.global.manila}</b>
+            </span>
+          ) : null}
         </p>
       </div>
       {card.serving ? (

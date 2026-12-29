@@ -9,7 +9,7 @@ import { runsheetTabFixtures } from '@/v3/runsheet-tab/fixtures';
 import { liveEditFixtures, workspaceMotionFixtures } from '@/v3/live-edit/fixtures';
 import { offlineFixtures } from '@/v3/offline/fixtures';
 import { bulkFixtures } from '@/v3/bulk/fixtures';
-import { servicesFixtures } from '@/v3/services/fixtures';
+import { globalRowFixtures, servicesFixtures } from '@/v3/services/fixtures';
 import { servicesFilterFixtures } from '@/v3/services/fixtures/filter';
 import { globalServicesFixtures } from '@/v3/services/fixtures/global';
 import { batchFixtures } from '@/v3/batch/fixtures';
@@ -91,6 +91,7 @@ describe('fixture registry', () => {
     sectionTableFixtures,
     servicesFilterFixtures,
     prepFixtures,
+    globalRowFixtures,
   };
 
   it('gives every render id to exactly one fixture map', () => {

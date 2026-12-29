@@ -173,9 +173,19 @@ export function hasBlanketGlobalView(session: ChannelAccessSession): boolean {
 }
 
 /**
+ * A viewer or editor of their own campus's services. A rostered-only or Grow-only person holds
+ * neither role, whatever their campus scope says.
+ */
+function viewsCampusServices(session: ChannelAccessSession): boolean {
+  return (has(session, 'editor') || has(session, 'viewer')) && runsheetViewCampusScope(session).length > 0;
+}
+
+/**
  * View access for a Global runsheet:
  * - Anyone who can edit Global runsheets (runsheet edit on >=1 campus or ALL edit)
  * - Group 46 Global Staff and existing ALL-tier holders
+ * - Anyone who may see their own campus's services (viewing only; no Global menu entry, so this
+ *   stands beside hasBlanketGlobalView and not inside it)
  * - A volunteer rostered on that exact Global schedule and Manila date (viewing only that runsheet)
  * Everyone else is denied; a roster lookup failure denies rostered-only access.
  */
@@ -184,7 +194,7 @@ export function canViewGlobalRunsheet(
   channelName?: string,
   context?: GlobalChannelMatchContext,
 ): boolean {
-  if (hasBlanketGlobalView(session)) return true;
+  if (hasBlanketGlobalView(session) || viewsCampusServices(session)) return true;
 
   const rostered = globalRosteredOccurrences(session);
   if (rostered.length === 0) return false;

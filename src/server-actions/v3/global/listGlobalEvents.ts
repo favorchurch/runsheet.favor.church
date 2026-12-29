@@ -3,7 +3,6 @@
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import {
   canEditGlobalRunsheet,
-  canViewGlobalOccurrence,
   globalRosteredOccurrences,
   hasBlanketGlobalView,
 } from '@/lib/runsheetChannelAccess';
@@ -149,6 +148,8 @@ async function fetchChannelsByTitles(titles: string[]): Promise<Map<string, Glob
  * - Editors on >=1 campus (including ALL edit), Group 46 Global Staff, and ALL-tier holders see all Global events.
  * - Volunteers rostered on a specific Global schedule + Manila date see only that occurrence.
  * - Everyone else (and failed roster lookups without blanket Global access) is refused.
+ * This is the list behind the Global menu entry, so it does not follow canViewGlobalRunsheet: a
+ * campus viewer may open a Global runsheet, and gets no events here that they did not get before.
  */
 export async function listGlobalEvents(
   input: ListGlobalEventsInput = {},
@@ -214,7 +215,7 @@ export async function listGlobalEvents(
 
       let matchedForSchedule = 0;
       for (const occ of occurrences) {
-        if (!canViewGlobalOccurrence(session, schedule.id, occ.date)) continue;
+        if (!blanketView && !rosteredKeys.has(`${schedule.id}:${occ.date}`)) continue;
         if (matchedForSchedule >= limitPerSchedule) break;
         matchedForSchedule += 1;
         const manilaTime24 = resolveGlobalScheduleTime24(schedule, occ.time);

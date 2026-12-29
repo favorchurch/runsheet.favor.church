@@ -4,6 +4,8 @@
  * view-access check.
  */
 import { RUNSHEET_CAMPUS_CODES } from '@/lib/runsheetCampus';
+import { convertManilaTimeToZone } from '@/lib/v3/global/time';
+import { CAMPUS_TIME_ZONES } from '@/lib/v3/schedule/campusTime';
 import { RUNSHEET_KIND_LABELS } from '@/lib/runsheetKind';
 import { parseTimeToSortSignature } from '@/lib/runsheetDate';
 import { roundToMinute } from '@/lib/v3/plan/duration';
@@ -30,6 +32,8 @@ export interface HomeServiceCard {
   meta: string;
   /** Null: not serving. A string: rostered on this exact service, with the role(s) when known. */
   serving: { role: string } | null;
+  /** Set on a Global runsheet's card (issue 543 C). `manila` is "6PM MNL", for a campus outside Manila. */
+  global?: { manila?: string };
   rundown: HomeRundown;
   /** The existing full runsheet route. */
   href: string;
@@ -108,13 +112,16 @@ export function campusVenue(row: ServiceRow): string {
  * time), and the campus code stays on it when the day spans campuses, so cards can be told apart.
  */
 export function cardMeta(row: ServiceRow, opts: { headingIsVenue?: boolean; multiCampus?: boolean } = {}): string {
+  // A Global runsheet (issue 543 C) has no venue or campus: its card names the event alone.
+  if (row.global) return opts.headingIsVenue ? '' : venueName(row);
   const venue = opts.headingIsVenue ? '' : opts.multiCampus ? campusVenue(row) : venueName(row);
   return [venue, kindLabel(row)].filter(Boolean).join(' · ');
 }
 
 /** Day line under the date: campus, the venue when every service shares one, and the count. */
 export function dayMeta(campusName: string, rows: ServiceRow[]): string[] {
-  const venues = [...new Set(rows.map(venueName))];
+  // A Global runsheet has no venue, so a day with one names none.
+  const venues = rows.some((row) => row.global) ? [] : [...new Set(rows.map(venueName))];
   const count = `${rows.length} ${rows.length === 1 ? 'service' : 'services'}`;
   return [campusName, venues.length === 1 ? venues[0] : '', count].filter(Boolean);
 }
@@ -142,11 +149,30 @@ export function cueTimeLabel(minutes: number): string {
   return `${h % 12 || 12}:${String(day % 60).padStart(2, '0')}`;
 }
 
+/** "6PM MNL": a Global runsheet's Manila start, for a campus outside Manila. */
+export function manilaReference(global: ServiceRow['global']): string | undefined {
+  return global && global.campus !== 'MNL' && global.manilaTime ? `${global.manilaTime} MNL` : undefined;
+}
+
+/**
+ * Minutes to add to a Global runsheet's Manila clock to read it on its row's campus clock; 0 for any other
+ * row. The plan itself is kept in Manila time. Read at noon, so no date changes with it.
+ */
+export function campusShiftMinutes(row: ServiceRow): number {
+  const { manilaDate, campus } = row.global ?? {};
+  if (!manilaDate || !campus) return 0;
+  const noon = convertManilaTimeToZone(manilaDate, '12:00', CAMPUS_TIME_ZONES[campus]);
+  if (!noon) return 0;
+  const [hours, minutes] = noon.time24.split(':').map(Number);
+  return noon.dayShift * 1440 + (hours - 12) * 60 + minutes;
+}
+
 /**
  * Every cue the viewer may see, in the plan's order (the plan model already sorts rows, drops roster
- * rows and restricted columns). Section headings are not cues. Times only when the runsheet has a start of its own.
+ * rows and restricted columns). Section headings are not cues. Times only when the runsheet has a start of its own,
+ * moved by `shiftMinutes` onto the campus clock.
  */
-export function compactRundown(activities: PlanActivity[], ownStart: boolean): HomeRundown {
+export function compactRundown(activities: PlanActivity[], ownStart: boolean, shiftMinutes = 0): HomeRundown {
   const cues = activities.filter((a) => !a.section);
   if (cues.length === 0) return { state: 'empty' };
   return {
@@ -154,7 +180,7 @@ export function compactRundown(activities: PlanActivity[], ownStart: boolean): H
     cues: cues.map((a) => ({
       id: a.id,
       title: a.titleText.trim() || 'Untitled',
-      time: ownStart ? cueTimeLabel(a.plannedStartMinutes) : null,
+      time: ownStart ? cueTimeLabel(a.plannedStartMinutes + shiftMinutes) : null,
     })),
   };
 }
@@ -176,4 +202,37 @@ export function servingOn(row: ServiceRow, assignments: MyAssignment[] | null): 
     if (mine.length) return null;
   }
   return row.flags.youServe ? { role: '' } : null;
+}
+
+/** One day's cards and its day line, from the day's rows and each row's rundown, in the same order. */
+export function readyHomeDay(input: {
+  campusName: string;
+  date: string;
+  rows: ServiceRow[];
+  rundowns: HomeRundown[];
+  assignments: MyAssignment[] | null;
+  href: (channelId: number) => string;
+}): Extract<HomeDay, { state: 'ready' }> {
+  const { rows } = input;
+  // A Global runsheet names no campus, which is not a second campus.
+  const multiCampus = new Set(rows.filter((row) => !row.global).map((row) => row.campus)).size > 1;
+  return {
+    state: 'ready',
+    date: input.date,
+    heading: serviceDayHeading(input.date),
+    meta: dayMeta(input.campusName, rows),
+    cards: rows.map((row, i) => {
+      const time = serviceTimeLabel(row.time);
+      const manila = manilaReference(row.global);
+      return {
+        id: row.id,
+        heading: time || (multiCampus ? campusVenue(row) : venueName(row)),
+        meta: cardMeta(row, { headingIsVenue: !time, multiCampus }),
+        serving: servingOn(row, input.assignments),
+        ...(row.global ? { global: manila ? { manila } : {} } : {}),
+        rundown: input.rundowns[i],
+        href: input.href(row.id),
+      };
+    }),
+  };
 }

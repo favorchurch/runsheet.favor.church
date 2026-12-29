@@ -17,14 +17,14 @@
     "campuses": ["MNL"],
     "editCampuses": [],
     "roles": ["viewer"],
-    "view": ["mnl-sunday", "mnl-template", "mnl-past-sunday", "mnl-grow"],
+    "view": ["mnl-sunday", "mnl-template", "mnl-past-sunday", "mnl-grow", "global"],
     "edit": []
   },
   "grow-editor": {
     "campuses": ["MNL"],
     "editCampuses": [],
     "roles": ["growEditor", "viewer"],
-    "view": ["mnl-sunday", "mnl-kids", "mnl-template", "mnl-past-sunday", "mnl-grow"],
+    "view": ["mnl-sunday", "mnl-kids", "mnl-template", "mnl-past-sunday", "mnl-grow", "global"],
     "edit": ["mnl-grow"]
   },
   "rostered-grow-viewer": {
@@ -45,7 +45,7 @@
     "campuses": ["MNL"],
     "editCampuses": [],
     "roles": ["viewer"],
-    "view": ["mnl-sunday", "mnl-kids", "mnl-template", "mnl-past-sunday"],
+    "view": ["mnl-sunday", "mnl-kids", "mnl-template", "mnl-past-sunday", "global"],
     "edit": []
   },
   "global-staff-viewer": {
@@ -59,21 +59,21 @@
     "campuses": ["MNL"],
     "editCampuses": [],
     "roles": ["viewer"],
-    "view": ["mnl-sunday", "mnl-kids", "mnl-template", "mnl-past-sunday", "mnl-grow"],
+    "view": ["mnl-sunday", "mnl-kids", "mnl-template", "mnl-past-sunday", "mnl-grow", "global"],
     "edit": []
   },
   "team-leader": {
     "campuses": ["MNL"],
     "editCampuses": [],
     "roles": ["viewer"],
-    "view": ["mnl-sunday", "mnl-kids", "mnl-template", "mnl-past-sunday", "mnl-grow"],
+    "view": ["mnl-sunday", "mnl-kids", "mnl-template", "mnl-past-sunday", "mnl-grow", "global"],
     "edit": []
   },
   "team-member": {
     "campuses": ["MNL"],
     "editCampuses": [],
     "roles": ["viewer"],
-    "view": ["mnl-sunday", "mnl-template", "mnl-past-sunday"],
+    "view": ["mnl-sunday", "mnl-template", "mnl-past-sunday", "global"],
     "edit": []
   },
   "no-role": null,

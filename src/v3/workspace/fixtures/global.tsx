@@ -115,11 +115,11 @@ const save = async (request: { itemId: number; field: string; value: string }): 
   history: { recorded: false, reason: 'unconfigured' },
 });
 
-/** Issue 543: `prep` shows the prep start line; its `sheet` is open from the start. */
-export function GlobalRundown({ who, empty = false, unlinked = false, prep }: { who: Who; empty?: boolean; unlinked?: boolean; prep?: { sheet?: PrepSheetStart } }) {
+/** Issue 543: `prep` shows the prep start line; its `sheet` is open from the start. `views` adds Cards and Table, for a campus viewer, who is sent no preacher notes. */
+export function GlobalRundown({ who, empty = false, unlinked = false, views = false, prep }: { who: Who; empty?: boolean; unlinked?: boolean; views?: boolean; prep?: { sheet?: PrepSheetStart } }) {
   const { user, rosterCount, viewer, canEdit } = PEOPLE[who];
   const [start, setStart] = useState(START);
-  const plan = useMemo(() => withStart(globalPlan(canEdit, empty, unlinked ? UNLINKED_ROLES : ROLES, prep ? canEdit : true), start), [canEdit, empty, unlinked, prep, start]);
+  const plan = useMemo(() => withStart(globalPlan(canEdit, empty, unlinked ? UNLINKED_ROLES : ROLES, prep || views ? canEdit : true), start), [canEdit, empty, unlinked, views, prep, start]);
   const [roles, setRoles] = useState(plan.keyRoles);
   const actions = useMemo(() => (canEdit ? fixtureActions(plan) : undefined), [canEdit, plan]);
   const editing = useActivityEditing({ plan, save, savedAt: '9:46 AM' });
@@ -149,6 +149,7 @@ export function GlobalRundown({ who, empty = false, unlinked = false, prep }: { 
         // An editor's rundown here is the plain timeline (no edit bar), as the stamped renders show it.
         {...(canEdit && !prep ? {} : editing)}
         prep={host}
+        {...(views ? { renderBulk: () => null, onLayoutChange: () => undefined } : {})}
       />
     </AppShell>
   );
@@ -162,6 +163,10 @@ export const G286EditorEmpty = () => <GlobalRundown who="editor" empty />;
 export const G286Staff = () => <GlobalRundown who="staff" />;
 /** M14, D06, T02: a volunteer in Brisbane, view only, with the Manila strip. */
 export const G286Volunteer = () => <GlobalRundown who="volunteer" />;
+/** Issue 543 C: the runsheet as a campus viewer opens it, in Manila and in Brisbane, and as its editor does. */
+export const F543SheetViewer = () => <GlobalRundown who="staff" views />;
+export const F543SheetBrisbane = () => <GlobalRundown who="volunteer" views />;
+export const F543SheetEditor = () => <GlobalRundown who="editor" />;
 /** Issue 422: the Global Timeline with unlinked key roles, as a Brisbane volunteer reads it. */
 export const R422GlobalTimeline = () => <GlobalRundown who="volunteer" unlinked />;
 /** M15, D07: the shipped No access screen for a copied Global link. */

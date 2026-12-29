@@ -216,8 +216,8 @@ describe('listServices special event ids', () => {
     await listServices();
     const channelReads = jest.mocked(rockGet).mock.calls.filter(([url]) => url === '/ContentChannels');
     expect(channelReads).toHaveLength(1);
-    expect((channelReads[0][1] as { $select: string }).$select).toBe('Id,Name,ForeignGuid');
-    expect(jest.mocked(readRockObjectCache).mock.calls[0][2]).toMatchObject({ $select: 'Id,Name,ForeignGuid' });
+    expect((channelReads[0][1] as { $select: string }).$select).toBe('Id,Name,ForeignGuid,ForeignId');
+    expect(jest.mocked(readRockObjectCache).mock.calls[0][2]).toMatchObject({ $select: 'Id,Name,ForeignGuid,ForeignId' });
   });
 
   it('carries the event id on each row; a runsheet with none has null', async () => {
@@ -255,35 +255,35 @@ describe('listServices special event ids', () => {
   });
 });
 
-describe('listServices Global exclusion', () => {
+describe('listServices Global runsheets (543 C3)', () => {
   const WITH_GLOBAL = [
     ...CHANNELS,
     { Id: 90, Name: 'Global Prayer Night // December 20, 2026 // 6PM' },
     { Id: 91, Name: 'GLB Leaders Night // December 21, 2026 // 7PM' },
+    { Id: 92, Name: 'Global Half Made // December 22, 2026 // 7PM', ForeignId: 424242 },
   ];
+  const globals = (result: ListServicesResult) => ids(result)?.filter((id) => id >= 90);
 
-  it('keeps Global channels out of campus lists for campus editors and ALL-tier editors', async () => {
+  beforeEach(() => {
     jest.mocked(rockGet).mockResolvedValue(WITH_GLOBAL as never);
+  });
 
-    session.mockResolvedValue(editorOf('MNL') as never);
-    const mnlIds = ids(await listServices());
-    expect(mnlIds).toContain(1);
-    expect(mnlIds).not.toContain(90);
-    expect(mnlIds).not.toContain(91);
-
-    session.mockResolvedValue({
+  it('lists them for a campus viewer, an editor and an ALL editor, with and without a campus', async () => {
+    const allEditor = {
       rolesMap: { editor: ['2'], viewer: ['2'] },
-      access: {
-        campusIds: [],
-        runsheetCampuses: ['ALL'],
-        runsheetEditCampuses: ['ALL'],
-        teamRunsheetCampuses: ['ALL'],
-      },
-    } as never);
-    const allIds = ids(await listServices());
-    expect(allIds).not.toContain(90);
-    expect(allIds).not.toContain(91);
-    expect(allIds).toContain(1);
-    expect(allIds).toContain(4);
+      access: { campusIds: [], runsheetCampuses: ['ALL'], runsheetEditCampuses: ['ALL'], teamRunsheetCampuses: ['ALL'] },
+    };
+    for (const who of [viewerOf('BNE'), editorOf('MNL'), allEditor]) {
+      session.mockResolvedValue(who as never);
+      expect(globals(await listServices({ keyRoles: false }))).toEqual([90, 91]);
+      expect(globals(await listServices({ campus: 'BNE', keyRoles: false }))).toEqual([90, 91]);
+    }
+  });
+
+  it('keeps them off a volunteer’s list, rostered on a Sunday service or on a Global event', async () => {
+    for (const key of ['MNL:2026-12-13:09:00:00', 'global:801:2026-12-20']) {
+      session.mockResolvedValue(rosteredVolunteer([key]) as never);
+      expect(globals(await listServices())).toEqual([]);
+    }
   });
 });

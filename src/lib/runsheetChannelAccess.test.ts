@@ -6,6 +6,7 @@ import {
   canViewGlobalOccurrence,
   canViewGlobalRunsheet,
   canViewRunsheetChannel,
+  hasBlanketGlobalView,
   runsheetEditCampuses,
   runsheetHomeCampus,
 } from './runsheetChannelAccess';
@@ -526,8 +527,42 @@ describe('Global runsheet access', () => {
     expect(canViewGlobalOccurrence(globalRosterFailed, 801, '2026-12-20')).toBe(false);
   });
 
-  it('denies campus-only viewers, Grow-only editors, and unprivileged users on Global runsheets', () => {
-    for (const s of [mnlViewerOnly, growOnlyEditor, { rolesMap: {}, access: { runsheetCampuses: [] } }, null]) {
+  it('C1: a viewer of any campus’s services may view a Global runsheet, and never edit it', () => {
+    for (const [campusId, code] of [[1, 'MNL'], [2, 'BNE'], [3, 'SEL']] as const) {
+      const viewer = { ...mnlViewerOnly, contact: { campusId }, access: { runsheetCampuses: [code], runsheetEditCampuses: [] } };
+      expect(canViewRunsheetChannel(viewer, GLOBAL_TITLE, grow)).toBe(true);
+      expect(canViewGlobalOccurrence(viewer, 801, '2026-12-20')).toBe(true);
+      expect(canEditGlobalRunsheet(viewer)).toBe(false);
+      expect(canEditRunsheetChannel(viewer, GLOBAL_TITLE, grow)).toBe(false);
+      expect(canEditRunsheetTitle(viewer, GLOBAL_TITLE)).toBe(false);
+    }
+  });
+
+  it('C2: C1 does not give that viewer the blanket view behind the Global menu entry', () => {
+    expect(hasBlanketGlobalView(mnlViewerOnly)).toBe(false);
+  });
+
+  it('limit: a rostered-only person gains nothing, whatever campus their scope names', () => {
+    const rosteredOnly = {
+      rolesMap: { rosteredViewer: ['MNL:2026-12-20:18:00:00'] },
+      contact: { campusId: 1 },
+      access: { runsheetCampuses: ['MNL'], runsheetEditCampuses: [] },
+    };
+    expect(canViewRunsheetChannel(rosteredOnly, GLOBAL_TITLE, grow, { channelGuid: GLOBAL_GUID })).toBe(false);
+    expect(canViewGlobalOccurrence(rosteredOnly, 801, '2026-12-20')).toBe(false);
+  });
+
+  it('limit: a viewer role with no campus in view scope gains nothing', () => {
+    const noScope = { ...mnlViewerOnly, access: { runsheetCampuses: [], runsheetEditCampuses: [] } };
+    const otherCampusOnly = { ...mnlViewerOnly, access: { runsheetCampuses: ['BNE'], runsheetEditCampuses: [] } };
+    for (const s of [noScope, otherCampusOnly]) {
+      expect(canViewRunsheetChannel(s, GLOBAL_TITLE, grow, { channelGuid: GLOBAL_GUID })).toBe(false);
+    }
+  });
+
+  it('denies Grow-only editors and unprivileged users on Global runsheets', () => {
+    const growOnlyWithScope = { ...growOnlyEditor, access: { runsheetCampuses: ['MNL'], runsheetEditCampuses: [] } };
+    for (const s of [growOnlyEditor, growOnlyWithScope, { rolesMap: {}, access: { runsheetCampuses: ['MNL'] } }, null]) {
       expect(canViewRunsheetChannel(s, GLOBAL_TITLE, grow, { channelGuid: GLOBAL_GUID })).toBe(false);
       expect(canViewGlobalRunsheet(s, GLOBAL_TITLE, { scheduleId: 801, date: '2026-12-20' })).toBe(false);
       expect(canEditRunsheetChannel(s, GLOBAL_TITLE, grow)).toBe(false);

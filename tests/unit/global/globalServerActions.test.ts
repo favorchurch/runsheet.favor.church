@@ -1293,9 +1293,14 @@ describe('listGlobalEvents and direct channel load access', () => {
       expect(await assertRunsheetEditAccess(viewOnlySession, 500)).toMatchObject({ allowed: false });
     }
 
-    // Campus-only viewer, Grow-only editor, and unprivileged user are denied direct load on Global channel 500
+    // A campus viewer may load Global channel 500, view-only (543 C1)
+    const campusViewerSession = makeSession({ rolesMap: { viewer: ['20001'] }, access: { campusIds: [1], runsheetCampuses: ['MNL'], runsheetEditCampuses: [] } });
+    mockSession.mockResolvedValue(campusViewerSession);
+    expect(await requireV3ChannelViewAccess(500)).toMatchObject({ allowed: true, canEdit: false });
+    expect(await assertRunsheetEditAccess(campusViewerSession, 500)).toMatchObject({ allowed: false });
+
+    // Grow-only editor and unprivileged user are denied direct load on Global channel 500
     for (const deniedSession of [
-      makeSession({ rolesMap: { viewer: ['20001'] }, access: { campusIds: [1], runsheetCampuses: ['MNL'], runsheetEditCampuses: [] } }),
       makeSession({ rolesMap: { growEditor: ['19108'] }, access: { campusIds: [1], runsheetCampuses: [], runsheetEditCampuses: [] } }),
       makeSession({ rolesMap: {}, access: { campusIds: [], runsheetCampuses: [], runsheetEditCampuses: [] } }),
     ]) {

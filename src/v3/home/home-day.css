@@ -305,3 +305,15 @@
   align-items: center;
   gap: var(--s2) var(--s3);
 }
+
+/* A Global runsheet's card (issue 543 C): its top is the dark ground of global-mark.css, with the mark at the end. */
+.v3 .v3-hd-whenrow .v3-gm {
+  margin-left: auto;
+}
+.v3 .v3-hd-mnl b {
+  color: var(--accent-text);
+}
+/* Live stays a light badge with its own dark orange text on the dark ground. */
+.v3 .v3-gm-ground .v3-hd-live {
+  color: var(--accent-text-on-soft);
+}

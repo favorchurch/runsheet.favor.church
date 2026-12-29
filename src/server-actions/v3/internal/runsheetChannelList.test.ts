@@ -52,8 +52,37 @@ describe('fetchAllRunsheetChannels with fresh reads', () => {
       '/ContentChannels',
       expect.objectContaining({ $orderby: 'Id desc', $top: 200 }),
       true,
+      { mustBeList: true },
     );
     expect(readRockObjectCache).not.toHaveBeenCalled();
     expect(writeRockObjectCache).not.toHaveBeenCalled();
+  });
+});
+
+describe('fetchAllRunsheetChannels and a half-made Global runsheet (543 C4)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.mocked(readRockObjectCache).mockResolvedValue({ hit: false });
+  });
+
+  it('C4: reads the "still being filled" marker and leaves such a Global runsheet out, of the cache too', async () => {
+    mockRockGet.mockResolvedValue([
+      { Id: 4, Name: 'Global Prayer Night // January 10, 2027 // 6PM', ForeignId: 424242 },
+      { Id: 3, Name: 'Global Prayer Night // January 3, 2027 // 6PM', ForeignId: null },
+      { Id: 2, Name: 'GLB Leaders Night // January 2, 2027 // 6PM', ForeignId: 0 },
+      // A campus runsheet keeps its place: the marker's rule here is for Global runsheets only.
+      { Id: 1, Name: 'MNL Crowne // January 3, 2027 // 10AM', ForeignId: 424243 },
+    ] as any);
+    const listed = await fetchAllRunsheetChannels();
+    expect(listed.map(({ Id }) => Id)).toEqual([3, 2, 1]);
+    expect(mockRockGet.mock.calls[0][1]).toMatchObject({ $select: 'Id,Name,ForeignGuid,ForeignId' });
+    expect(jest.mocked(writeRockObjectCache).mock.calls[0][3]).toEqual(listed);
+  });
+
+  it('does not read a failed or unusable answer as no runsheets', async () => {
+    mockRockGet.mockRejectedValue(new Error('Rock API returned an invalid list for /ContentChannels'));
+    await expect(fetchAllRunsheetChannels()).rejects.toThrow('invalid list');
+    expect(writeRockObjectCache).not.toHaveBeenCalled();
+    expect(mockRockGet.mock.calls[0][3]).toEqual({ mustBeList: true });
   });
 });

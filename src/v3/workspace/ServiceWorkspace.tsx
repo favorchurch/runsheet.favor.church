@@ -73,6 +73,7 @@ import { BulkBarTools } from './BulkBarTools';
 import { ActivityItem, type ItemSwipe, type SwipeSide } from './ActivityItem';
 import { ChangeBar, RecentChangesSection } from './Changes';
 import { formatFavorMinutes, type GlobalViewerTime } from './globalTime';
+import { GlobalMark } from '@/v3/global-mark/GlobalMark';
 import { KeyRolesDisclosure, KeyRolesSection } from './KeyRoles';
 import { KeyRolesStrip } from './KeyRolesStrip';
 import { runsheetRsvpHref } from '@/lib/v3/bridge/rsvpLink';
@@ -1684,6 +1685,10 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     roleOptions: props.roleOptions,
   };
 
+  // Issue 543 C: the header of a Global runsheet carries the mark and, on a phone, gives it and the whole title
+  // their room (S5). A link to one carries the viewer's time; the Runsheet tab only the schedule.
+  const isGlobal = Boolean(globalTime || live?.schedule.global);
+
   const syncChip = offline ? (
     <span className="v3-sync v3-ws-sync-warn" role="status">
       <SignalSlashIcon aria-hidden="true" className="v3-ic-s" />
@@ -1698,7 +1703,15 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   ) : (
     <span className="v3-sync" role="status">
       <CheckIcon aria-hidden="true" className="v3-ic-s" />
-      Updated{props.savedAt ? ` ${props.savedAt}` : ''}
+      {isGlobal && props.savedAt ? (
+        // Under 600 the tick and the time are enough; a screen reader still hears the word.
+        <span>
+          <span className="v3-ws-upd-word">Updated </span>
+          {props.savedAt}
+        </span>
+      ) : (
+        <>Updated{props.savedAt ? ` ${props.savedAt}` : ''}</>
+      )}
     </span>
   );
 
@@ -1726,9 +1739,10 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const word = phaseWord(phase);
   const template = phase === 'template' && Boolean(live?.schedule.template);
   const trail = (more: boolean) => (more ? ' · ' : '');
-  const sub = template ? (
-    <>Template · {campusName}. New services start from this.</>
-  ) : (
+  // A Global heading's "Global" (heading.ts) is said by the mark, so the line does not write it twice. A Global
+  // runsheet keeps its date while it runs: its line may wrap, so nothing has to step aside.
+  const place = isGlobal ? props.sub.replace(/^Global(?: · )?/, '') : props.sub;
+  const line = (
     <>
       {word === 'Live' ? (
         <span className="v3-ws-live">
@@ -1738,11 +1752,25 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       ) : word === 'Ended' ? (
         <span className="v3-ws-ended">Ended</span>
       ) : null}
-      {word ? trail(Boolean(props.time || props.date || props.sub)) : null}
-      {props.time ? <span className="v3-ws-narrow">{props.time}{trail(Boolean(props.date || props.sub))}</span> : null}
-      {props.date ? <span className={running ? 'v3-ws-date-live' : undefined}>{props.date}{trail(Boolean(props.sub))}</span> : null}
-      {props.sub}
+      {word ? trail(Boolean(props.time || props.date || place)) : null}
+      {props.time ? <span className="v3-ws-narrow">{props.time}{trail(Boolean(props.date || place))}</span> : null}
+      {props.date ? <span className={running && !isGlobal ? 'v3-ws-date-live' : undefined}>{props.date}{trail(Boolean(place))}</span> : null}
+      {place}
     </>
+  );
+  const sub = template ? (
+    <>Template · {campusName}. New services start from this.</>
+  ) : isGlobal ? (
+    // The mark is read last and drawn first (workspace.css), so it is whole however long the line is.
+    <>
+      <span>
+        {line}
+        {word || props.date || place ? <VisuallyHidden> · </VisuallyHidden> : null}
+      </span>
+      <GlobalMark />
+    </>
+  ) : (
+    line
   );
 
   const titleText = (
@@ -1840,6 +1868,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       ref={headerRef}
       data-tiny={viewport.tiny || undefined}
       data-landscape={viewport.landscape || undefined}
+      data-global={isGlobal || undefined}
     >
       <div className={tab ? 'v3-svc-bar v3-ws-tab' : 'v3-svc-bar'}>
         {tab ? null : <BackLink href={props.backHref} channelId={plan.channelId} />}
@@ -1853,7 +1882,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
               titleText
             )}
           </h1>
-          <p className="v3-svc-sub v3-ws-sub">{sub}</p>
+          <p className={isGlobal ? 'v3-svc-sub v3-ws-sub v3-ws-sub-global' : 'v3-svc-sub v3-ws-sub'}>{sub}</p>
         </div>
         <div className="v3-svc-tools">
           {draft.chip ?? (plan.canEdit && props.sync !== undefined ? props.sync : syncChip) /* T11: sync, 542: the draft's */}

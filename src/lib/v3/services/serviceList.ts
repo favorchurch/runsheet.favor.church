@@ -4,7 +4,7 @@
  * that already passed the access checks.
  */
 import { GROW_VIEWER_ROLE, ROSTERED_VIEWER_ROLE } from '@/lib/permissions';
-import { extractRunsheetCampus, type RunsheetCampusCode } from '@/lib/runsheetCampus';
+import { extractRunsheetCampus, isGlobalRunsheetTitle, type RunsheetCampusCode } from '@/lib/runsheetCampus';
 import type { ChannelAccessSession } from '@/lib/runsheetChannelAccess';
 import { channelRosterKey } from '@/lib/rosterAccess';
 import { growOccurrenceKey, matchGrowRunsheet, type GrowSchedule } from '@/lib/growRunsheets';
@@ -12,7 +12,8 @@ import { extractChannelTime, extractChannelTitleDisplay, parseTimeToSortSignatur
 import { getRunsheetDateKey } from '@/lib/runsheetLiveProgress';
 import { getRunsheetKind, type RunsheetKind } from '@/lib/runsheetKind';
 import { addDays } from '@/lib/v3/schedule/scheduleRule';
-import { campusToday } from '@/lib/v3/schedule/campusTime';
+import { CAMPUS_TIME_ZONES, campusToday } from '@/lib/v3/schedule/campusTime';
+import { convertManilaTimeToZone, formatFavorTimeString } from '@/lib/v3/global/time';
 import { normalizeEventId } from '@/lib/v3/services/eventCards';
 
 export type ServiceGroupKey = 'today' | 'week' | 'later' | 'archived';
@@ -57,6 +58,11 @@ export interface ServiceRow {
    * stored), which is then never grouped.
    */
   eventId?: string | null;
+  /**
+   * Set only on a Global runsheet, which every campus lists. Its row's `date` and `time` are on
+   * `campus`'s clock; these are Manila's, where the event is planned.
+   */
+  global?: { campus: RunsheetCampusCode; manilaDate: string | null; manilaTime: string };
 }
 
 export interface ServiceGroup {
@@ -93,6 +99,22 @@ function youServe(session: ChannelAccessSession, title: string, growSchedules: G
   return key !== null && (session?.rolesMap?.[ROSTERED_VIEWER_ROLE] || []).includes(key);
 }
 
+/**
+ * A Global title carries Manila's date and time: the same moment on `campus`'s clock. A title with
+ * no date or no time is left as it reads.
+ */
+function globalClock(title: string, campus: RunsheetCampusCode) {
+  const manilaDate = getRunsheetDateKey(title);
+  const raw = extractChannelTime(title);
+  const time24 = parseTimeToSortSignature(raw);
+  const local = manilaDate && time24 ? convertManilaTimeToZone(manilaDate, time24, CAMPUS_TIME_ZONES[campus]) : null;
+  return {
+    date: local?.date ?? manilaDate,
+    time: local?.time ?? raw,
+    global: { campus, manilaDate, manilaTime: formatFavorTimeString(raw) ?? raw },
+  };
+}
+
 export function buildServiceRow(input: {
   id: number;
   title: string;
@@ -101,13 +123,16 @@ export function buildServiceRow(input: {
   growSchedules: GrowSchedule[];
   now: Date;
   eventId?: string | null;
+  /** The campus whose clock a Global runsheet is shown on; Manila's when not given. */
+  clockCampus?: RunsheetCampusCode | null;
 }): ServiceRow {
   const { title } = input;
   const campus = extractRunsheetCampus(title);
   const kind = getRunsheetKind(title);
-  const date = getRunsheetDateKey(title);
-  // Each runsheet's day is read on its own campus's clock.
-  const today = campusToday(campus ?? 'MNL', input.now);
+  const shared = isGlobalRunsheetTitle(title) ? globalClock(title, input.clockCampus ?? 'MNL') : null;
+  const date = shared ? shared.date : getRunsheetDateKey(title);
+  // Each runsheet's day is read on its own campus's clock, a Global one on the clock it is shown on.
+  const today = campusToday(campus ?? shared?.global.campus ?? 'MNL', input.now);
   return {
     id: input.id,
     title,
@@ -115,8 +140,9 @@ export function buildServiceRow(input: {
     campus,
     kind,
     date,
-    time: extractChannelTime(title),
+    time: shared ? shared.time : extractChannelTime(title),
     group: serviceGroup(date, today),
+    ...(shared ? { global: shared.global } : {}),
     canEdit: input.canEdit,
     eventId: normalizeEventId(input.eventId),
     flags: {
@@ -129,7 +155,8 @@ export function buildServiceRow(input: {
 }
 
 export function matchesServiceFilter(row: ServiceRow, filter: ServiceFilter): boolean {
-  if (filter.campus && row.campus !== filter.campus) return false;
+  // A Global runsheet names no campus and belongs to every one.
+  if (filter.campus && row.campus !== filter.campus && !row.global) return false;
   if (filter.type && row.kind !== filter.type) return false;
   const query = filter.query?.trim().toLowerCase();
   return !query || `${row.title} ${row.time}`.toLowerCase().includes(query);
