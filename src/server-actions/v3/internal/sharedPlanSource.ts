@@ -194,7 +194,13 @@ export async function loadSharedPlanDetails(channelId: number, forCopy = false):
       { mustBeList: true },
     ),
     // A template's own name is a channel attribute. A service's attributes are never read here: the preacher notes are among them.
-    isTemplateChannelName(channel.Name) ? rockGetPublic(`/ContentChannels/${channelId}`, { loadAttributes: 'simple' }, true) : null,
+    // Without it the template still opens, under its channel's name.
+    isTemplateChannelName(channel.Name)
+      ? rockGetPublic(`/ContentChannels/${channelId}`, { loadAttributes: 'simple' }, true).catch((error: unknown) => {
+          console.error('[v3-plan] template name read failed:', error instanceof Error ? error.message : error);
+          return null;
+        })
+      : null,
   ])) as [Array<{ Id: number; Key: string; Name: string; FieldTypeId?: number }>, RockItem[], TemplateChannel | null];
 
   const columnMetadata = parseColumnMetadata(channel.ChannelUrl);

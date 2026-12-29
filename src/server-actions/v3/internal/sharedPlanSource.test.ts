@@ -48,13 +48,15 @@ describe('the song field in the shared plan', () => {
 });
 
 describe('the name of a template', () => {
-  const template = (values: Record<string, { Value: string }>) => {
+  const template = (values: Record<string, { Value: string }> | Error) => {
     fakeRock.addChannel(900, 'MNL // Runsheet Master Template');
     // Rock sends attribute values only when they are asked for.
     const get = fakeRock.get.bind(fakeRock);
     jest.spyOn(fakeRock, 'get').mockImplementation(async (url: string, params?: any) => {
       const answer = await get(url, params);
-      return url === '/ContentChannels/900' && params?.loadAttributes === 'simple' ? { ...(answer as object), AttributeValues: values } : answer;
+      if (url !== '/ContentChannels/900' || params?.loadAttributes !== 'simple') return answer;
+      if (values instanceof Error) throw values;
+      return { ...(answer as object), AttributeValues: values };
     });
   };
 
@@ -69,6 +71,16 @@ describe('the name of a template', () => {
   it('is what the Templates list shows for one with no name of its own', async () => {
     template({});
     expect((await loadSharedPlanDetails(900)).details.templateName).toBe('Master template');
+  });
+
+  it('is left out when it cannot be read, and the template still opens', async () => {
+    template(new Error('Rock API error: 500'));
+    const logged = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const { details } = await loadSharedPlanDetails(900);
+    expect(details.name).toBe('MNL // Runsheet Master Template');
+    expect(details).not.toHaveProperty('templateName');
+    expect(logged).toHaveBeenCalledWith('[v3-plan] template name read failed:', 'Rock API error: 500');
   });
 
   it('is left out for a service, whose channel attributes are never read', async () => {
