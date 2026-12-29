@@ -37,6 +37,8 @@ export const homeRosterFixtures: Record<string, ComponentType> = {
   'F543-c-home-brisbane': dynamic(() => globalHome().then((m) => m.GlobalHomeBrisbane)),
   'F543-c-home-live': dynamic(() => globalHome().then((m) => m.GlobalHomeLive)),
   'F543-c-home-offline': dynamic(() => globalHome().then((m) => m.GlobalHomeOffline)),
+  'F625-home': dynamic(() => globalHome().then((m) => m.GlobalHomeAwaiting)),
+  'F625-home-brisbane': dynamic(() => globalHome().then((m) => m.GlobalHomeAwaitingBrisbane)),
   M05: dynamic(() => roster().then((m) => m.RosterDefault)),
   D03: dynamic(() => roster().then((m) => m.RosterDefault)),
   T05: dynamic(() => roster().then((m) => m.RosterDefault)),

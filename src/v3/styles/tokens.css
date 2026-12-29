@@ -9,6 +9,7 @@
    and a component cannot import a stylesheet itself: Jest does not parse one. */
 @import '../global-mark/global-mark.css';
 @import '../services/globalRow/globalRow.css';
+@import '../services/awaiting/awaiting.css';
 
 :root {
   /* colour: SPEC section 3 */
@@ -298,6 +299,12 @@
   --tip-delay: 400ms;
   /* "You were here": the bar on the band compare was left from */
   --cmp-here-bar: 4px;
+
+  /* Services: the switch for events without a runsheet (issue 625) */
+  --aw-track-w: 36px;
+  --aw-track-h: 20px;
+  --aw-knob: 14px;
+  --aw-slide: 16px;
 }
 
 /* Issue 330: row padding and gap step with the Runsheet text size (the size itself is in type-controls.css). */

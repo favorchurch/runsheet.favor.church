@@ -6,7 +6,7 @@ import type { CreateServiceResult } from '@/server-actions/v3/services/createSer
 import type { GetScheduleChoicesResult } from '@/server-actions/v3/services/getScheduleChoices';
 import type { CampusPlanningOptions } from '@/server-actions/v3/services/planningOptions';
 import type { TemplateView } from '@/v3/templates/model';
-import type { ServiceGroupView } from './model';
+import type { ServiceGroupView, ServiceRowView } from './model';
 
 export type { CampusPlanningOptions, CreateServiceResult, GetScheduleChoicesResult };
 
@@ -34,6 +34,8 @@ export interface ServicesPageData {
   /** Set when the list could not be loaded; the screen shows it with Try again. */
   error?: string;
   groups: ServiceGroupView[];
+  /** Events with no runsheet yet: Global ones, and each campus's own. They cannot be opened, so they are not in `groups`. */
+  awaiting?: ServiceRowView[];
   /** Campuses with services or planning rights; the switcher shows when there are several. */
   campuses: RunsheetCampusCode[];
   /** The campus the screen opens on. */

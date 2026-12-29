@@ -29,18 +29,22 @@ import {
   formatClock,
   formatEndTimes,
   serviceRowMeta,
+  scheduleValue,
   serviceRowTitle,
   servicesSubLine,
   type ServiceRowView,
 } from './model';
 import { ARCHIVED_CHIP, filterChips, filterRows } from './filter';
 import { FilterLine, FilterLineWaiting, filterEmptyMessage, useFilterAddress } from './filter/FilterLine';
-import { NewServiceSheet, type NewServiceSheetProps } from './NewServiceSheet';
+import { NewServiceSheet, defaultStartFrom, type NewServiceSheetProps } from './NewServiceSheet';
 import type { ScreenEvents } from '@/v3/events/types';
 import { knownRunsheets } from '@/v3/batch/model';
 import { groupEventCards, type EventCard } from '@/lib/v3/services/eventCards';
 import type { ServiceActions, ServicesListData, ServicesTemplates } from './types';
 import { useOnline } from './useOnline';
+import { AwaitingRow } from './awaiting/AwaitingRow';
+import { AwaitingToggle, useAwaitingShown } from './awaiting/AwaitingToggle';
+import { StartGlobalRunsheet, StartWaiting } from './awaiting/StartRunsheet';
 import { GlobalList, type GlobalListProps } from './global/GlobalList';
 import { GLOBAL_SEARCH_LABEL, GLOBAL_SUB_LINE, type GlobalListData } from './global/model';
 import type { GlobalActions } from './global/types';
@@ -72,6 +76,8 @@ export interface ServicesScreenProps {
    * Global entry and the list below it. Absent, the screen is the campus Services screen unchanged.
    */
   global?: GlobalServices | null;
+  /** Whether this device lists events without a runsheet (awaiting/preference.ts). Shown when not given. */
+  awaitingShown?: boolean;
 }
 
 export interface GlobalServices {
@@ -134,6 +140,7 @@ function ServicesLoaded({
   events = null,
   online,
   global = null,
+  awaitingShown = true,
 }: Omit<ServicesScreenProps, 'data' | 'online'> & { data: ServicesListData; online: boolean }) {
   const router = useRouter();
   const inline = useMemo(() => ({ templates: data.templates ?? [], templatesError: data.templatesError }), [data.templates, data.templatesError]);
@@ -143,13 +150,26 @@ function ServicesLoaded({
   const [campus, setCampus] = useState<RunsheetCampusCode | null>(data.initialCampus ?? data.campuses[0] ?? null);
   const [filter, setFilter] = useFilterAddress();
   const [sheet, setSheet] = useState(initialSheet);
+  const [showAwaiting, setShowAwaiting] = useAwaitingShown(awaitingShown);
+  /** The event whose runsheet is being started from its row. */
+  const [starting, setStarting] = useState<ServiceRowView | null>(null);
   // A person with Global access and no campus list has nothing else to open on.
   const [inGlobal, setInGlobal] = useState(Boolean(global && (global.initialGlobal || !campus)));
 
   useShellLiveNavScope('/services', campus);
   const multiCampus = data.campuses.length > 1;
   // Choose the campus rows first so chips and filtering never leak across campuses.
-  const campusGroups = useMemo(() => filterGroups(onCampusClock(data.groups, campus, now), campus), [data.groups, campus, now]);
+  const everyGroup = useMemo(() => filterGroups(onCampusClock(data.groups, campus, now, data.awaiting), campus), [data.groups, data.awaiting, campus, now]);
+  const awaitingCount = useMemo(() => everyGroup.reduce((n, group) => n + group.services.filter((row) => row.awaiting).length, 0), [everyGroup]);
+  const campusGroups = useMemo(
+    () =>
+      showAwaiting
+        ? everyGroup
+        : everyGroup
+            .map((group) => ({ ...group, services: group.services.filter((row) => !row.awaiting) }))
+            .filter((group) => group.services.length > 0),
+    [everyGroup, showAwaiting],
+  );
   const campusRows = useMemo(() => campusGroups.flatMap((group) => group.services), [campusGroups]);
   const chips = useMemo(() => filterChips(campusRows), [campusRows]);
   const archived = data.canPlan && filter.show === ARCHIVED_CHIP;
@@ -162,14 +182,24 @@ function ServicesLoaded({
   const templateCampuses: TemplateCampusOptions[] = data.planning.map((p) => ({ campus: p.campus, types: p.types }));
   const canCreate = data.canPlan && data.planning.length > 0;
   const known = useMemo(() => knownRunsheets(data.groups), [data.groups]);
+  /** What pressing an event without a runsheet does, or undefined when this person may not start it. */
+  const starts = (row: ServiceRowView) => {
+    const { awaiting } = row;
+    if (!awaiting || !row.canEdit) return undefined;
+    const offered =
+      awaiting.kind === 'global'
+        ? Boolean(global)
+        : canCreate && data.planning.some((p) => p.campus === row.campus && p.types.includes(awaiting.type));
+    return offered ? () => setStarting(row) : undefined;
+  };
   const eventUi = events?.ui;
   const perms = events?.permissions;
   const hasActions = canCreate || Boolean(perms && (perms.canCreateEvent || perms.suggestCampuses.length > 0));
 
   // The second line (SPEC 14.21 T3). With several campuses it counts what the chosen one lists, as
-  // the list does (archived are not counted). Loading, empty and error keep the campus line.
+  // the list does (archived are not counted, nor is an event with no runsheet, which cannot be opened). Loading, empty and error keep the campus line.
   const openable = useMemo(
-    () => campusGroups.filter((g) => g.key !== 'archived').reduce((n, g) => n + g.services.length, 0),
+    () => campusGroups.filter((g) => g.key !== 'archived').reduce((n, g) => n + g.services.filter((row) => !row.awaiting).length, 0),
     [campusGroups],
   );
   const sub = inGlobal ? GLOBAL_SUB_LINE : servicesSubLine({ campus, multiCampus, openable, error: Boolean(data.error) });
@@ -257,6 +287,7 @@ function ServicesLoaded({
               ) : null}
             </div>
           ) : null}
+          {awaitingCount > 0 && !archived ? <AwaitingToggle shown={showAwaiting} count={awaitingCount} onChange={setShowAwaiting} /> : null}
         </div>
         {data.canPlan && data.planningError ? (
           <div role="alert">
@@ -295,8 +326,22 @@ function ServicesLoaded({
                 {groupEventCards(group.services).map((entry) =>
                   entry.kind !== 'row' ? (
                     <ServiceEventCard key={entry.key} card={entry} today={group.key === 'today' && !entry.sessions[0].fromYesterday} />
+                  ) : entry.row.awaiting ? (
+                    // Its title, with the date and the time, is the runsheet's it will be: no other row has it.
+                    <AwaitingRow
+                      key={entry.row.title}
+                      row={entry.row}
+                      today={group.key === 'today'}
+                      flags={<RowFlags row={entry.row} />}
+                      onCreate={starts(entry.row)}
+                    />
                   ) : entry.row.global ? (
-                    <GlobalServiceRow key={entry.row.id} row={entry.row} today={group.key === 'today' && !entry.row.fromYesterday} flags={<RowFlags row={entry.row} />} />
+                    <GlobalServiceRow
+                      key={entry.row.id}
+                      row={entry.row}
+                      today={group.key === 'today' && !entry.row.fromYesterday}
+                      flags={<RowFlags row={entry.row} />}
+                    />
                   ) : (
                     <ServiceListRow key={entry.row.id} row={entry.row} today={group.key === 'today' && !entry.row.fromYesterday} />
                   ),
@@ -321,6 +366,26 @@ function ServicesLoaded({
         ) : null}
       </div>
 
+      {starting?.awaiting?.kind === 'global' && global ? (
+        <StartGlobalRunsheet
+          row={starting}
+          data={global.data}
+          actions={global.actions}
+          now={now}
+          onClose={() => setStarting(null)}
+          sheetProps={global.listProps?.sheetProps}
+        />
+      ) : null}
+      {starting?.awaiting?.kind === 'campus' && starting.campus && starting.date ? (
+        <StartCampusService
+          awaiting={starting.awaiting}
+          campus={starting.campus}
+          date={starting.date}
+          templates={templates}
+          onClose={() => setStarting(null)}
+          sheet={{ planning: data.planning, actions: serviceActions, now, knownRunsheets: known, ...sheetProps }}
+        />
+      ) : null}
       {canCreate ? (
         <Streamed value={templates} fallback={null}>
           {(t) => (
@@ -355,6 +420,38 @@ function ServicesLoaded({
         </Streamed>
       ) : null}
     </>
+  );
+}
+
+/** The New service sheet, filled in with the event whose row was pressed. */
+function StartCampusService({
+  awaiting: { scheduleId, type },
+  campus,
+  date,
+  templates,
+  onClose,
+  sheet,
+}: {
+  awaiting: Extract<NonNullable<ServiceRowView['awaiting']>, { kind: 'campus' }>;
+  campus: RunsheetCampusCode;
+  date: string;
+  templates: Streamable<ServicesTemplates>;
+  onClose: () => void;
+  sheet: Pick<NewServiceSheetProps, 'planning' | 'actions' | 'now' | 'knownRunsheets'>;
+}) {
+  return (
+    <Streamed value={templates} fallback={<StartWaiting title="New service" onClose={onClose} />}>
+      {(t) => (
+        <NewServiceSheet
+          open
+          onClose={onClose}
+          templates={t.templates}
+          initialCampus={campus}
+          initialForm={{ campus, type, date, schedule: scheduleValue(scheduleId), startFrom: defaultStartFrom(t.templates, campus, type) }}
+          {...sheet}
+        />
+      )}
+    </Streamed>
   );
 }
 

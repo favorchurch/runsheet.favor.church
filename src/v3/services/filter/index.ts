@@ -1,6 +1,6 @@
 import { RUNSHEET_KIND_LABELS } from '@/lib/runsheetKind';
 import { dateTileParts, serviceRowMeta, serviceRowTitle, type ServiceGroupView, type ServiceRowView } from '../model';
-import { globalRowMeta, type GlobalGroupView, type GlobalRowView } from '../global/model';
+import { NO_RUNSHEET_YET, globalRowMeta, type GlobalGroupView, type GlobalRowView } from '../global/model';
 
 export const CHIP_LIMIT = 8;
 export const ARCHIVED_CHIP = 'archived';
@@ -48,7 +48,9 @@ export function filterChips(rows: readonly Row[]): FilterChip[] {
 function haystack(row: Row): string {
   const date = dateTileParts(row.date, row.group === 'today' && !('fromYesterday' in row && row.fromYesterday))?.label ?? '';
   if ('scheduleId' in row) return [row.name, row.time, date, 'global', globalRowMeta(row), row.categoryName, row.manilaTime].join(' ').toLowerCase();
-  return [row.title, serviceRowTitle(row), row.time, date, RUNSHEET_KIND_LABELS[row.kind], serviceRowMeta(row)].join(' ').toLowerCase();
+  return [row.title, serviceRowTitle(row), row.time, date, RUNSHEET_KIND_LABELS[row.kind], serviceRowMeta(row), row.awaiting ? NO_RUNSHEET_YET : '']
+    .join(' ')
+    .toLowerCase();
 }
 
 export function filterRows(groups: readonly ServiceGroupView[], chip: FilterChip | null, archived: boolean, query: string): ServiceGroupView[];

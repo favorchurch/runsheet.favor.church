@@ -49,24 +49,28 @@ function rundown(row: ServiceRow, cues: Cue[]): HomeRundown {
   return compactRundown(activities, true, campusShiftMinutes(row));
 }
 
-function day(campus: RunsheetCampusCode, campusName: string, withOwn: boolean) {
+function day(campus: RunsheetCampusCode, campusName: string, withOwn: boolean, awaiting = false) {
   const build = (id: number, title: string) =>
     buildServiceRow({ id, title, canEdit: false, session: null, growSchedules: [], now: NOW, clockCampus: campus });
-  const shared = build(GLOBAL_ID, 'Global Prayer Night // January 20, 2027 // 6PM');
+  const made = build(GLOBAL_ID, 'Global Prayer Night // January 20, 2027 // 6PM');
+  // Issue 625: the same event before it has a runsheet.
+  const shared: ServiceRow = awaiting
+    ? { ...made, awaiting: { kind: 'global', scheduleId: 9001, manilaDate: '2027-01-20', manilaTime24: '18:00:00' } }
+    : made;
   const own = build(OWN_ID, 'MNL Presence // January 20, 2027 // 7:30PM');
   const rows = withOwn ? [shared, own] : [shared];
   return readyHomeDay({
     campusName,
     date: '2027-01-20',
     rows,
-    rundowns: rows.map((row) => rundown(row, row.id === GLOBAL_ID ? PRAYER : PRESENCE)),
+    rundowns: rows.map((row) => (row.awaiting ? { state: 'awaiting' } : rundown(row, row.id === GLOBAL_ID ? PRAYER : PRESENCE))),
     assignments: [{ role: 'Stage Manager', status: 'confirmed', runsheet: { channelId: OWN_ID } } as MyAssignment],
     href: homeServiceHref,
   });
 }
 
-function Frame({ brisbane = false, live = false, offline = false }: { brisbane?: boolean; live?: boolean; offline?: boolean }) {
-  const value = brisbane ? day('BNE', 'Brisbane', false) : day('MNL', 'Manila', true);
+function Frame({ brisbane = false, live = false, offline = false, awaiting = false }: { brisbane?: boolean; live?: boolean; offline?: boolean; awaiting?: boolean }) {
+  const value = brisbane ? day('BNE', 'Brisbane', false, awaiting) : day('MNL', 'Manila', true, awaiting);
   return (
     <AppShell user={brisbane ? BEN : BEA} rosterCount={1} current="home">
       <HomeDayScreen
@@ -84,3 +88,5 @@ export const GlobalHome = () => <Frame />;
 export const GlobalHomeBrisbane = () => <Frame brisbane />;
 export const GlobalHomeLive = () => <Frame live />;
 export const GlobalHomeOffline = () => <Frame offline />;
+export const GlobalHomeAwaiting = () => <Frame awaiting />;
+export const GlobalHomeAwaitingBrisbane = () => <Frame awaiting brisbane />;

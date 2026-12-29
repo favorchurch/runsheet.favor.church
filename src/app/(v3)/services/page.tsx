@@ -18,10 +18,12 @@ import {
   updateTemplateSettings,
 } from '@/server-actions/v3/templates/templateActions';
 import { eventAccess } from '@/v3/events/access';
+import { AWAITING_COOKIE, isAwaitingShown } from '@/v3/services/awaiting/preference';
 import { hasGlobalAccess, loadGlobalList } from '@/v3/services/global/loadGlobalList';
 import { loadServicesList, loadServicesTemplates } from '@/v3/services/loadServicesPage';
 import { ServicesPageClient } from '@/v3/services/ServicesPageClient';
 import { requireV3User } from '@/v3/signin/gate';
+import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 
 export const metadata: Metadata = { title: 'Services' };
@@ -49,8 +51,10 @@ export default async function ServicesPage({ searchParams }: { searchParams: Pro
     if (channelId !== null) redirect(`/services/${channelId}`);
   }
   const templates = plannerCampuses(user).length > 0 ? loadServicesTemplates() : { templates: [] };
+  const awaitingShown = isAwaitingShown((await cookies()).get(AWAITING_COOKIE)?.value);
   return (
     <ServicesPageClient
+      awaitingShown={awaitingShown}
       data={data}
       templates={templates}
       eventAccess={eventAccess(user)}

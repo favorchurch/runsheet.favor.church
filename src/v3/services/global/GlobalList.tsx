@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useId, useMemo, useState } from 'react';
 import { Button, DateTile, Note, cx } from '@/v3/ui';
 import { dateTileParts } from '../model';
+import { NoRunsheetMark } from '../awaiting/NoRunsheetMark';
 import { filterChips, filterRows } from '../filter';
 import { FilterLine, filterEmptyMessage, useFilterAddress } from '../filter/FilterLine';
 import {
@@ -187,7 +188,9 @@ export function GlobalListRow({
   const main = (
     <span className="v3-lrow-main">
       <span className="v3-row-t">{globalRowTitle(row)}</span>
-      <span className="v3-row-m">{globalRowMeta(row)}</span>
+      <span className="v3-row-m">
+        {row.runsheetId === null ? <NoRunsheetMark /> : globalRowMeta(row)}
+      </span>
       {flags}
     </span>
   );
