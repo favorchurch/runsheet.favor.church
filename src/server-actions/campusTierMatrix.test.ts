@@ -122,6 +122,7 @@ function routeRock(campus: RunsheetCampusCode | 'missing') {
       if (campus === 'missing') throw new Error('Rock API error: 404 ');
       return { Id: CHANNEL_ID, Name: channelName(campus), ContentChannelTypeId: 13, ItemsManuallyOrdered: true };
     }
+    if (url === '/ContentChannels/77') return { Id: 77, Name: `${campus} // Runsheet Master Template`, ContentChannelTypeId: 13 };
     // The template lookup finds an existing master template.
     if (url === '/ContentChannels') return [{ Id: 77 }];
     return [];

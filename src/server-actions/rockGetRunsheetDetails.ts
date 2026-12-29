@@ -6,6 +6,7 @@ import { rockGet } from '@/server-actions/internal/rockFetch';
 import type { DynamicAttributeColumn, RunsheetItemRow, RunsheetColumnMetadata } from '@/types/Runsheet';
 import { isPersonColumn, HIDDEN_ATTRIBUTE_KEYS, SECTION_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
 import { hasGrowRole } from '@/lib/permissions';
+import { assertChannelAnswer } from '@/lib/rockChannelAnswer';
 import { isGlobalRunsheetTitle } from '@/lib/runsheetCampus';
 import { hasActiveFillToken } from '@/lib/v3/global/fillToken';
 import { canEditRunsheetChannel, canViewRunsheetChannel, globalRosteredOccurrences } from '@/lib/runsheetChannelAccess';
@@ -248,6 +249,7 @@ export async function rockGetRunsheetDetails(channelId: number) {
     } | null, Awaited<ReturnType<typeof fetchGrowSchedules>>];
 
     if (!channel) return notFound(channelId, 'missing');
+    assertChannelAnswer(channel, channelId);
     if (channel.ContentChannelTypeId !== RUNSHEET_CONTENT_CHANNEL_TYPE_ID) return notFound(channelId, 'not-runsheet');
 
     // A Global channel still carrying its fill token is partially seeded: not found until it clears.
@@ -419,7 +421,7 @@ export async function rockGetRunsheetDetails(channelId: number) {
     return {
       success: true,
       data: {
-        channelId: channel.Id,
+        channelId,
         name: channel.Name,
         subtitle: channel.Description || '',
         // Stored independently of Name/Description so editing Start Time never

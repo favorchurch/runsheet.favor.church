@@ -313,7 +313,11 @@ async function writeService(
   if (renewed !== 'ok') return newSchedule ? runsheetFailed() : leaseLost(renewed);
   let created: Awaited<ReturnType<typeof rockCreateServiceRunsheet>>;
   try {
-    created = await rockCreateServiceRunsheet(title, RUNSHEET_CONTENT_CHANNEL_TYPE_ID, undefined, { skipIfExists: true });
+    created = await rockCreateServiceRunsheet(title, RUNSHEET_CONTENT_CHANNEL_TYPE_ID, undefined, {
+      skipIfExists: true,
+      // The chosen start replaces the campus default below.
+      ...(startRows ? { templateOptional: true } : {}),
+    });
   } catch (error) {
     console.error('[v3/services] runsheet create threw', error instanceof Error ? error.message : error);
     return runsheetFailed();

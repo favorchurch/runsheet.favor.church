@@ -6,9 +6,12 @@ import { rockEnsureRunsheetTemplate } from '@/server-actions/rockEnsureRunsheetT
 import { rockGetRunsheetDetails } from '@/server-actions/rockGetRunsheetDetails';
 import { rockCreateServiceRunsheet } from '@/server-actions/rockCreateServiceRunsheet';
 import { DEFAULT_RUNSHEET_TEMPLATE } from '@/constants/defaultRunsheetTemplate';
+import { globalEditor, growEditor } from '@/lib/v3/services/testSessions';
+import { fetchGrowSchedules } from '@/server-actions/internal/rockGrowSchedules';
 import type { RunsheetItemRow } from '@/types/Runsheet';
 
 jest.mock('server-only', () => ({}));
+jest.mock('@/server-actions/internal/rockGrowSchedules', () => ({ fetchGrowSchedules: jest.fn() }));
 jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn() }));
 jest.mock('@/server-actions/internal/rockFetch', () => ({ rockGet: jest.fn(), rockPost: jest.fn(), rockPatch: jest.fn() }));
 jest.mock('@/server-actions/rockBulkSaveRunsheetItems', () => ({ rockBulkSaveRunsheetItems: jest.fn() }));
@@ -72,23 +75,56 @@ describe('rockCreateServiceRunsheet template population', () => {
     expect(items.map((i) => i.order)).toEqual([1, 2]);
   });
 
-  it.each([
+  const UNREADABLE: Array<[string, () => void]> = [
     ['ensure fails', () => mockEnsure.mockResolvedValue({ success: false, error: 'nope' })],
     ['load fails', () => {
       mockEnsure.mockResolvedValue({ success: true, id: 7 });
       mockDetails.mockResolvedValue({ success: false } as any);
     }],
-    ['template is empty', () => {
-      mockEnsure.mockResolvedValue({ success: true, id: 7 });
-      mockDetails.mockResolvedValue({ success: true, data: { items: [] } } as any);
-    }],
     ['ensure throws', () => mockEnsure.mockRejectedValue(new Error('boom'))],
-  ])('falls back to the hardcoded default when %s', async (_label, arrange) => {
+  ];
+
+  it.each(UNREADABLE)('creates nothing and says so when %s', async (_label, arrange) => {
     arrange();
 
     const res = await rockCreateServiceRunsheet(TITLE, 13);
 
+    expect(res).toEqual({ success: false, error: 'The campus template could not be read, so no runsheet was created. Please try again.' });
+    expect(mockPost).not.toHaveBeenCalled();
+    expect(mockSave).not.toHaveBeenCalled();
+  });
+
+  it.each(UNREADABLE)('uses the built-in activities when the template is optional and %s', async (_label, arrange) => {
+    arrange();
+
+    const res = await rockCreateServiceRunsheet(TITLE, 13, undefined, { templateOptional: true });
+
     expect(res.success).toBe(true);
+    expect(savedItems()).toHaveLength(DEFAULT_RUNSHEET_TEMPLATE.length);
+  });
+
+  it('uses the built-in activities when the template is empty', async () => {
+    mockEnsure.mockResolvedValue({ success: true, id: 7 });
+    mockDetails.mockResolvedValue({ success: true, data: { items: [] } } as any);
+
+    const res = await rockCreateServiceRunsheet(TITLE, 13);
+
+    expect(res.success).toBe(true);
+    expect(savedItems()).toHaveLength(DEFAULT_RUNSHEET_TEMPLATE.length);
+  });
+
+  it.each([
+    ['a Global title', 'Global Prayer Night // October 4, 2026 // 6PM', globalEditor],
+    ['a Grow editor, who has no campus template', 'MNL Grow - Basics // October 3, 2026 // 2PM', growEditor],
+  ])('uses the built-in activities, without looking for a template, for %s', async (_label, title, session) => {
+    jest.mocked(getRockSession).mockResolvedValue(session as any);
+    jest.mocked(fetchGrowSchedules).mockResolvedValue([{ id: 477, name: 'MNL Grow - Basics', iCalendarContent: '', effectiveEndDate: null }]);
+    mockEnsure.mockResolvedValue({ success: false, error: 'You are not authorized for this runsheet campus.' });
+
+    const res = await rockCreateServiceRunsheet(title, 13);
+
+    expect(res.success).toBe(true);
+    expect(mockEnsure).not.toHaveBeenCalled();
     expect(savedItems()).toHaveLength(DEFAULT_RUNSHEET_TEMPLATE.length);
   });
 });

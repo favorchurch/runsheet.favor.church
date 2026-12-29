@@ -65,6 +65,8 @@ describe('server-action access enforcement', () => {
 
   it('create accepts an editor on the title campus', async () => {
     mockGetRockSession.mockResolvedValue(session('MNL', true));
+    mockRockGet.mockImplementation((async (url: string) =>
+      url === '/ContentChannels/123' ? { Id: 123, Name: 'MNL // Runsheet Master Template', ContentChannelTypeId: 13 } : []) as any);
 
     const result = await rockCreateServiceRunsheet('MNL Service // August 16, 2026 // 10AM', 13);
 

@@ -4,6 +4,7 @@ import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import type { GrowSchedule } from '@/lib/growRunsheets';
 import { SIGNED_OUT_SAVE_MESSAGE, isSignedOutError } from '@/lib/signedOut';
 import { canUserEditRunsheet, hasGrowRole } from '@/lib/permissions';
+import { assertChannelAnswer } from '@/lib/rockChannelAnswer';
 import { isGlobalRunsheetTitle } from '@/lib/runsheetCampus';
 import { hasActiveFillToken } from '@/lib/v3/global/fillToken';
 import {
@@ -102,6 +103,7 @@ async function resolveRunsheetChannelName(channelId: number, cached = false): Pr
         ContentChannelTypeId?: number;
       } | null;
       if (!channel) return { status: 'missing' };
+      assertChannelAnswer(channel, channelId);
       if (channel.ContentChannelTypeId !== RUNSHEET_CONTENT_CHANNEL_TYPE_ID) {
         return { status: 'not-runsheet' };
       }
