@@ -296,6 +296,7 @@ export async function rockGetRunsheetDetails(channelId: number) {
         $orderby: 'Order asc,Id asc',
       },
       NO_CACHE,
+      { mustBeList: true },
     );
 
     const rawItemsPromise = rockGet(
@@ -306,6 +307,7 @@ export async function rockGetRunsheetDetails(channelId: number) {
         loadAttributes: 'simple',
       },
       NO_CACHE,
+      { mustBeList: true },
     );
 
     const [resolvedAttrs, resolvedItems] = await Promise.all([rawAttrsPromise, rawItemsPromise]);

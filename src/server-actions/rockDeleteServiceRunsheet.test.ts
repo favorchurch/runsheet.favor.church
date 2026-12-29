@@ -151,7 +151,7 @@ describe('a caller who may not write', () => {
   });
 
   it('is not told a runsheet that is already gone was deleted', async () => {
-    jest.mocked(rockGet).mockResolvedValue(null as never);
+    jest.mocked(rockGet).mockRejectedValue(new Error('Rock API error: 404 Not Found'));
 
     const result = await runAsCaller(assistant, () => rockDeleteServiceRunsheet(CHANNEL));
 

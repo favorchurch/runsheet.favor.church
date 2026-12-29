@@ -17,6 +17,7 @@ jest.mock('@/server-actions/v3/internal/planCache', () => ({ invalidatePlanCache
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock('@/lib/permissions', () => ({
   canUserEditRunsheet: jest.fn(),
+  hasGrowRole: jest.fn().mockReturnValue(false),
   hasFullEditorRole: jest.fn().mockReturnValue(true),
 }));
 jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn() }));

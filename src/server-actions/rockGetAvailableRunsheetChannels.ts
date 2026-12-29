@@ -74,7 +74,7 @@ async function listAvailableRunsheetChannels(includeArchived: boolean): Promise<
         $select: 'Id,Name,ContentChannelTypeId',
         $orderby: 'Id desc',
         $top: 200,
-      }),
+      }, undefined, { mustBeList: true }),
       hasGrowRole(session) ? fetchGrowSchedules() : Promise.resolve([]),
     ]);
     const channels = channelRows as Array<{ Id: number; Name: string }> | null;

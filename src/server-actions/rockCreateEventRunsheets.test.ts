@@ -401,14 +401,17 @@ describe('rockCreateEventRunsheets', () => {
     expect(channelNames().filter((n) => n === TITLE_7PM)).toHaveLength(1);
   });
 
-  it('with copyFromFirst, falls back to the campus template when the first session cannot be read', async () => {
+  it('with copyFromFirst, fails the copy when the first session cannot be read', async () => {
     mockDetails.mockResolvedValue({ success: false, error: 'x' } as any);
 
     const result = await rockCreateEventRunsheets({ ...EVENT, copyFromFirst: true });
 
-    expect(result.sessions.map((s) => s.status)).toEqual(['created', 'created']);
+    expect(result.sessions.map((s) => s.status)).toEqual(['failed', 'created']);
+    expect(result.sessions[0].error).toBe('The first session could not be read. Try again shortly.');
+    expect(result.sessions[0].id).toBeUndefined();
+    expect(result.sessions[1].id).toBe(1000);
     expect(mockDuplicate).not.toHaveBeenCalled();
-    expect(mockCreate).toHaveBeenCalledTimes(2);
+    expect(mockCreate).toHaveBeenCalledTimes(1);
   });
 
   it('reports a failed session without hiding the ones already created', async () => {

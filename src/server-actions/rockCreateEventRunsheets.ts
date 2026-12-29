@@ -50,6 +50,8 @@ const RUNSHEET_CONTENT_CHANNEL_TYPE_ID = 13;
 const MAX_SESSIONS = 12;
 const RECENT_CHANNEL_SCAN = 200;
 const CAMPUS_DENIAL = 'You are not authorized for this runsheet campus.';
+const STILL_FILLING = 'The first session is still being populated. Retry shortly.';
+const NOT_READ = 'The first session could not be read. Try again shortly.';
 
 interface ExistingChannel {
   id: number;
@@ -164,6 +166,7 @@ export async function rockCreateEventRunsheets(
     let eventId: string;
     let source: Awaited<ReturnType<typeof rockGetRunsheetDetails>>['data'] | null = null;
     let sourceLoaded = false;
+    let sourceError: string | null = null;
     let seedId: number | undefined;
     const prioritizeFirst = (current: typeof order[number]) => {
       const currentIndex = order.indexOf(current);
@@ -189,11 +192,12 @@ export async function rockCreateEventRunsheets(
         await new Promise((resolve) => setTimeout(resolve, 500));
         channel = await readChannel();
       }
-      if (pending()) return false;
-      sourceLoaded = true;
+      if (pending()) return STILL_FILLING;
       const details = await rockGetRunsheetDetails(id);
-      source = details.success && details.data ? details.data : null;
-      return true;
+      if (!details.success || !details.data) return NOT_READ;
+      sourceLoaded = true;
+      source = details.data;
+      return null;
     };
     // Candidate scans can miss old channels whose dates were reformatted.
     // Discover every session's identity before choosing the shared event id.
@@ -211,14 +215,19 @@ export async function rockCreateEventRunsheets(
     }
     const existingFirst = input.copyFromFirst ? findDuplicateSession(planned[0].title, existing) : null;
     eventId = indexed.map((item) => findDuplicateSession(item.title, existing)?.eventId).find(Boolean) || randomUUID();
-    if (existingFirst && !(await loadSource(existingFirst.id))) {
+    if (existingFirst) sourceError = await loadSource(existingFirst.id);
+    // With every session already in Rock there is nothing to copy, so an
+    // unreadable first session is no reason to report a failure.
+    const allExist = planned.every(({ title }) => findDuplicateSession(title, existing));
+    if (sourceError && !(allExist && sourceError === NOT_READ)) {
+      const error = sourceError;
       return {
         success: false,
         sessions: planned.map(({ time, title }) => {
           const found = findDuplicateSession(title, existing);
           return found
             ? { time, title, status: 'existing' as const, id: found.id }
-            : { time, title, status: 'failed' as const, error: 'The first session is still being populated. Retry shortly.' };
+            : { time, title, status: 'failed' as const, error };
         }),
       };
     }
@@ -264,21 +273,30 @@ export async function rockCreateEventRunsheets(
         continue;
       }
 
+      if (input.copyFromFirst && sourceError) {
+        results[index] = { time, title, status: 'failed', error: sourceError };
+        continue;
+      }
+
       // Copy only from the first input session. A pending marker means another
       // request is still writing it; never clone its incomplete program.
       const first = results[0];
       if (input.copyFromFirst && index !== 0 && first?.id && !sourceLoaded) {
-        if (!(await loadSource(first.id))) {
-          results[index] = { time, title, status: 'failed', error: 'The first session is still being populated. Retry shortly.' };
+        sourceError ??= await loadSource(first.id);
+        if (sourceError) {
+          results[index] = { time, title, status: 'failed', error: sourceError };
           continue;
         }
       }
       // If a newly created anchor precedes the user's first session, copy its
       // completed template into that first session so both share one program.
       const copyAnchor = input.copyFromFirst && index === 0 && seedId !== undefined;
-      if (copyAnchor && !sourceLoaded && !(await loadSource(seedId!))) {
-        results[index] = { time, title, status: 'failed', error: 'The first session is still being populated. Retry shortly.' };
-        continue;
+      if (copyAnchor && !sourceLoaded) {
+        sourceError ??= await loadSource(seedId!);
+        if (sourceError) {
+          results[index] = { time, title, status: 'failed', error: sourceError };
+          continue;
+        }
       }
       const copySource = source as NonNullable<Awaited<ReturnType<typeof rockGetRunsheetDetails>>['data']> | null;
       let identity = { guid, eventId, fillToken, venue };
