@@ -10,17 +10,17 @@ const CHANNEL_PAGE_SIZE = 200;
 /** A backstop against a Rock that keeps answering full pages; far above today's few thousand runsheets. */
 const CHANNEL_PAGE_LIMIT = 100;
 
-/** ForeignGuid is the special event id; ForeignId the "still being filled" marker of a runsheet being made. */
-type ChannelRow = { Id: number; Name: string; ForeignGuid?: string | null; ForeignId?: number | string | null };
+/** Guid is what a Global runsheet is known by; ForeignGuid is the special event id; ForeignId the "still being filled" marker of a runsheet being made. */
+export type ChannelRow = { Id: number; Name: string; Guid?: string | null; ForeignGuid?: string | null; ForeignId?: number | string | null };
 
-const CHANNEL_SELECT = 'Id,Name,ForeignGuid,ForeignId';
+const CHANNEL_SELECT = 'Id,Name,Guid,ForeignGuid,ForeignId';
 
 /** The whole list's entry in the shared Rock read cache (not a Rock URL: it names one cached value). */
 const CHANNEL_LIST_CACHE_PATH = '/ContentChannels#all-runsheets';
 const CHANNEL_LIST_CACHE_PARAMS = { ContentChannelTypeId: 13, $select: CHANNEL_SELECT };
 
 /**
- * Every runsheet channel (Id, Name and the two Foreign fields only, the same for every person; access is
+ * Every runsheet channel (Id, Name, Guid and the two Foreign fields only, the same for every person; access is
  * decided per request after this). A half-made Global runsheet is left out. The whole list is one entry in the shared Rock read cache, so a Home or
  * Services load does not page through Rock each time. The entry lives ROCK_CACHE_TTL_SECONDS and
  * every Rock write this app makes clears it, so a service created, renamed or deleted here shows

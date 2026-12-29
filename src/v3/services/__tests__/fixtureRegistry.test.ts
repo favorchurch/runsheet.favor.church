@@ -10,6 +10,7 @@ import { liveEditFixtures, workspaceMotionFixtures } from '@/v3/live-edit/fixtur
 import { offlineFixtures } from '@/v3/offline/fixtures';
 import { bulkFixtures } from '@/v3/bulk/fixtures';
 import { globalRowFixtures, servicesFixtures } from '@/v3/services/fixtures';
+import { awaitingFixtures } from '@/v3/services/fixtures/awaiting';
 import { servicesFilterFixtures } from '@/v3/services/fixtures/filter';
 import { globalServicesFixtures } from '@/v3/services/fixtures/global';
 import { batchFixtures } from '@/v3/batch/fixtures';
@@ -93,6 +94,7 @@ describe('fixture registry', () => {
     saveCancelTableFixtures,
     sectionTableFixtures,
     servicesFilterFixtures,
+    awaitingFixtures,
     prepFixtures,
     globalRowFixtures,
     arrivalSkeletonFixtures,

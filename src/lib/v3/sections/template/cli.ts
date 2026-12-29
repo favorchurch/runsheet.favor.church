@@ -1,5 +1,5 @@
 /**
- * Builds the template "Sunday with sections" (runsheet 255) for one campus from that campus's current
+ * Builds the template "Sunday Template" (runsheet 255) for one campus from that campus's current
  * default Sunday template, or with --remove takes it away again. Behind
  * scripts/v3-sunday-sections-template.ts. The environment guard and the client that refuses writes in a
  * dry run are the template scripts'. It writes only to the channel it creates, and never sets its default

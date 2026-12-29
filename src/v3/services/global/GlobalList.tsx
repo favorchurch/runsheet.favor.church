@@ -3,10 +3,12 @@
 import { ChevronRightIcon, ClockIcon, PlusIcon, UserIcon } from '@heroicons/react/24/outline';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useId, useMemo, useState } from 'react';
+import { useId, useMemo, useState, type ReactNode } from 'react';
 import { Button, DateTile, Note, cx } from '@/v3/ui';
 import { dateTileParts } from '../model';
-import { filterChips, filterRows } from '../filter';
+import { NoRunsheetMark } from '../awaiting/NoRunsheetMark';
+import { filterChips, filterRows, pillFinder } from '../filter';
+import { FilterPill } from '../filter/FilterPill';
 import { FilterLine, filterEmptyMessage, useFilterAddress } from '../filter/FilterLine';
 import {
   GLOBAL_EMPTY_EDITOR,
@@ -54,6 +56,7 @@ export function GlobalList({ data, actions, now, initialSheet = null, sheetProps
   const open = useMemo(() => groupGlobalRows(data.events, data.viewerZone, clock), [data.events, data.viewerZone, clock]);
   const everyRow = useMemo(() => open.flatMap((g) => g.rows), [open]);
   const chips = useMemo(() => filterChips(everyRow), [everyRow]);
+  const pillOf = useMemo(() => pillFinder(everyRow, chips), [everyRow, chips]);
   const activeChip = chips.find((chip) => chip.key === filter.show) ?? null;
   const groups = useMemo(() => filterRows(open, activeChip, false, filter.q), [open, activeChip, filter.q]);
   const choices = useMemo(
@@ -120,6 +123,7 @@ export function GlobalList({ data, actions, now, initialSheet = null, sheetProps
                   key={row.key}
                   row={row}
                   today={group.key === 'today'}
+                  pill={<FilterPill chip={pillOf(row)} />}
                   canCreate={data.canCreate}
                   autoFocus={row.key === firstCreate}
                   onCreate={() => setSheet({ eventKey: row.key })}
@@ -151,12 +155,14 @@ export function GlobalList({ data, actions, now, initialSheet = null, sheetProps
 export function GlobalListRow({
   row,
   today,
+  pill,
   canCreate,
   onCreate,
   autoFocus,
 }: {
   row: GlobalRowView;
   today: boolean;
+  pill?: ReactNode;
   canCreate: boolean;
   onCreate: () => void;
   autoFocus?: boolean;
@@ -187,7 +193,10 @@ export function GlobalListRow({
   const main = (
     <span className="v3-lrow-main">
       <span className="v3-row-t">{globalRowTitle(row)}</span>
-      <span className="v3-row-m">{globalRowMeta(row)}</span>
+      <span className="v3-row-m">
+        {pill}
+        {row.runsheetId === null ? <NoRunsheetMark /> : globalRowMeta(row)}
+      </span>
       {flags}
     </span>
   );

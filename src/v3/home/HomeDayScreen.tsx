@@ -9,6 +9,7 @@ import { LoadError } from '@/v3/roster/LoadError';
 import { OfflineStrip } from '@/v3/roster/OfflineStrip';
 import { useOnline } from '@/v3/roster/useOnline';
 import { GlobalMark } from '@/v3/global-mark/GlobalMark';
+import { NoRunsheetMark } from '@/v3/services/awaiting/NoRunsheetMark';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { PageHeader } from '@/v3/shell/PageHeader';
 import { useLiveServiceIds, useShellLiveNavScope } from '@/v3/shell/ShellContext';
@@ -61,6 +62,7 @@ function rememberReturn(id: number) {
 function Rundown({ card }: { card: HomeServiceCard }) {
   const { rundown } = card;
   if (rundown.state === 'error') return <p className="v3-hd-none">Couldn&rsquo;t load this rundown.</p>;
+  if (rundown.state === 'awaiting') return null;
   if (rundown.state === 'empty') return <p className="v3-hd-none">No rundown yet.</p>;
   const timed = rundown.cues.some((cue) => cue.time);
   return (
@@ -152,7 +154,7 @@ function ServiceCard({ card, live, updating }: { card: HomeServiceCard; live: bo
       ) : null}
       <div className="v3-hd-sec">
         <p className="v3-hd-sub">
-          <span>Rundown</span>
+          {card.rundown.state === 'awaiting' ? <NoRunsheetMark /> : <span>Rundown</span>}
           {count || updating ? (
             <span className="v3-hd-count">
               {count ? (count === 1 ? '1 cue' : `${count} cues`) : null}
@@ -166,6 +168,7 @@ function ServiceCard({ card, live, updating }: { card: HomeServiceCard; live: bo
         </p>
         <Rundown card={card} />
       </div>
+      {card.href ? (
       <Link
         id={`v3-hd-go-${card.id}`}
         className="v3-hd-go"
@@ -177,6 +180,7 @@ function ServiceCard({ card, live, updating }: { card: HomeServiceCard; live: bo
         <span id={openId}>Open full runsheet</span>
         <ArrowRightIcon aria-hidden="true" className="v3-ic-s" />
       </Link>
+      ) : null}
     </article>
   );
 }

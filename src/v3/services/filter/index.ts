@@ -1,6 +1,6 @@
 import { RUNSHEET_KIND_LABELS } from '@/lib/runsheetKind';
 import { dateTileParts, serviceRowMeta, serviceRowTitle, type ServiceGroupView, type ServiceRowView } from '../model';
-import { globalRowMeta, type GlobalGroupView, type GlobalRowView } from '../global/model';
+import { NO_RUNSHEET_YET, globalRowMeta, type GlobalGroupView, type GlobalRowView } from '../global/model';
 
 export const CHIP_LIMIT = 8;
 export const ARCHIVED_CHIP = 'archived';
@@ -45,10 +45,30 @@ export function filterChips(rows: readonly Row[]): FilterChip[] {
   return list.length < 2 ? [] : list.map(({ key, label, words }) => ({ key, label, words }));
 }
 
+/**
+ * The word a row carries as its pill: of the words that find it, the one that finds the fewest rows, so a
+ * Kids service says Kids beside the others of its venue. The Global mark already says Global.
+ */
+export function pillFinder(rows: readonly Row[], chips: readonly FilterChip[]): (row: Row) => FilterChip | null {
+  const wordsIn = (row: Row) => new Set(wordsOf(nameOf(row)).map((word) => word.toLowerCase()));
+  const finds = (chip: FilterChip, own: Set<string>) => chip.words.every((word) => own.has(word));
+  const all = rows.map(wordsIn);
+  const ranked = chips
+    .filter((chip) => chip.key !== 'global')
+    .map((chip) => ({ chip, count: all.filter((own) => finds(chip, own)).length }))
+    .sort((a, b) => a.count - b.count);
+  return (row) => {
+    const own = wordsIn(row);
+    return ranked.find(({ chip }) => finds(chip, own))?.chip ?? null;
+  };
+}
+
 function haystack(row: Row): string {
   const date = dateTileParts(row.date, row.group === 'today' && !('fromYesterday' in row && row.fromYesterday))?.label ?? '';
   if ('scheduleId' in row) return [row.name, row.time, date, 'global', globalRowMeta(row), row.categoryName, row.manilaTime].join(' ').toLowerCase();
-  return [row.title, serviceRowTitle(row), row.time, date, RUNSHEET_KIND_LABELS[row.kind], serviceRowMeta(row)].join(' ').toLowerCase();
+  return [row.title, serviceRowTitle(row), row.time, date, RUNSHEET_KIND_LABELS[row.kind], serviceRowMeta(row), row.awaiting ? NO_RUNSHEET_YET : '']
+    .join(' ')
+    .toLowerCase();
 }
 
 export function filterRows(groups: readonly ServiceGroupView[], chip: FilterChip | null, archived: boolean, query: string): ServiceGroupView[];

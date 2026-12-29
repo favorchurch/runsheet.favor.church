@@ -8,9 +8,6 @@ import {
 } from '@/lib/runsheetChannelAccess';
 import { expandIcalOccurrences } from '@/lib/scheduleOccurrences';
 import {
-  buildGlobalRunsheetTitle,
-  formatFavorTimeString,
-  globalRunsheetGuid,
   hasActiveFillToken,
   isValidIsoDate,
   parseGlobalChannelCreator,
@@ -24,8 +21,9 @@ import {
   chunk,
   effectiveScheduleFromDate,
   fetchGlobalSchedules,
+  globalScheduleDate,
   globalTitleOwnersOnDate,
-  resolveGlobalScheduleTime24,
+  type GlobalScheduleDate,
 } from './rockGlobalSchedules';
 
 /** A Global occurrence as listed: with the viewer's rostered role name when Rock names one. */
@@ -192,16 +190,7 @@ export async function listGlobalEvents(
 
     const rosteredKeys = new Set(rostered.map((r) => `${r.scheduleId}:${r.date}`));
     const rosteredScheduleIds = new Set(rostered.map((r) => r.scheduleId));
-    const rawOccurrences: Array<{
-      scheduleId: number;
-      scheduleName: string;
-      manilaDate: string;
-      manilaTime24: string;
-      manilaTimeLabel: string;
-      guid: string;
-      canonicalTitle: string | null;
-      youServe: boolean;
-    }> = [];
+    const rawOccurrences: Array<GlobalScheduleDate & { youServe: boolean }> = [];
 
     for (const schedule of schedules) {
       if (!blanketView && !rosteredScheduleIds.has(schedule.id)) continue;
@@ -218,22 +207,8 @@ export async function listGlobalEvents(
         if (!blanketView && !rosteredKeys.has(`${schedule.id}:${occ.date}`)) continue;
         if (matchedForSchedule >= limitPerSchedule) break;
         matchedForSchedule += 1;
-        const manilaTime24 = resolveGlobalScheduleTime24(schedule, occ.time);
-        const manilaTimeLabel = formatFavorTimeString(manilaTime24) || '6PM';
-        let canonicalTitle: string | null = null;
-        try {
-          canonicalTitle = buildGlobalRunsheetTitle(schedule.name, occ.date, manilaTimeLabel);
-        } catch {
-          canonicalTitle = null;
-        }
         rawOccurrences.push({
-          scheduleId: schedule.id,
-          scheduleName: schedule.name,
-          manilaDate: occ.date,
-          manilaTime24,
-          manilaTimeLabel,
-          guid: globalRunsheetGuid(schedule.id, occ.date),
-          canonicalTitle,
+          ...globalScheduleDate(schedule, occ),
           youServe: rosteredKeys.has(`${schedule.id}:${occ.date}`),
         });
       }

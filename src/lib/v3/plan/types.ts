@@ -76,6 +76,8 @@ export interface PlanKeyRole {
 export interface ServicePlan {
   channelId: number;
   name: string;
+  /** A template's own name, as the Templates list shows it. */
+  templateName?: string;
   subtitle: string;
   /** The start clock as stored (or derived from the title), e.g. `9:00:00 AM`. */
   serviceStart: string;

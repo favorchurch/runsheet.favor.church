@@ -75,7 +75,7 @@ describe('fetchAllRunsheetChannels and a half-made Global runsheet (543 C4)', ()
     ] as any);
     const listed = await fetchAllRunsheetChannels();
     expect(listed.map(({ Id }) => Id)).toEqual([3, 2, 1]);
-    expect(mockRockGet.mock.calls[0][1]).toMatchObject({ $select: 'Id,Name,ForeignGuid,ForeignId' });
+    expect(mockRockGet.mock.calls[0][1]).toMatchObject({ $select: 'Id,Name,Guid,ForeignGuid,ForeignId' });
     expect(jest.mocked(writeRockObjectCache).mock.calls[0][3]).toEqual(listed);
   });
 

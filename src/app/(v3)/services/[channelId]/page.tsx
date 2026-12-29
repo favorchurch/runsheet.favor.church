@@ -73,7 +73,7 @@ export default async function ServiceWorkspacePage({
     schedule.global && schedule.dateKey
       ? globalViewerTime(schedule.dateKey, titleStartMinutes(plan.name) ?? plan.serviceStartMinutes, runsheetHomeCampus(user))
       : undefined;
-  const heading = workspaceHeading(plan.name, plan.subtitle, schedule, globalTime);
+  const heading = workspaceHeading(plan.name, plan.subtitle, schedule, globalTime, plan.templateName);
   const songs = await loadWorkspaceSongs(plan);
   const props = {
     plan,

@@ -21,8 +21,8 @@ export interface HomeCue {
   time: string | null;
 }
 
-/** A card's rundown: the cues, a runsheet with none yet, or a read that failed. */
-export type HomeRundown = { state: 'ready'; cues: HomeCue[] } | { state: 'empty' } | { state: 'error' };
+/** A card's rundown: the cues, a runsheet with none yet, a read that failed, or an event with no runsheet yet. */
+export type HomeRundown = { state: 'ready'; cues: HomeCue[] } | { state: 'empty' } | { state: 'error' } | { state: 'awaiting' };
 
 export interface HomeServiceCard {
   id: number;
@@ -35,8 +35,8 @@ export interface HomeServiceCard {
   /** Set on a Global runsheet's card (issue 543 C). `manila` is "6PM MNL", for a campus outside Manila. */
   global?: { manila?: string };
   rundown: HomeRundown;
-  /** The existing full runsheet route. */
-  href: string;
+  /** The existing full runsheet route; null for a Global event with no runsheet yet. */
+  href: string | null;
 }
 
 export type HomeDay =
@@ -233,7 +233,7 @@ export function readyHomeDay(input: {
         serving: servingOn(row, input.assignments),
         ...(row.global ? { global: manila ? { manila } : {} } : {}),
         rundown: input.rundowns[i],
-        href: input.href(row.id),
+        href: row.awaiting ? null : input.href(row.id),
       };
     }),
   };

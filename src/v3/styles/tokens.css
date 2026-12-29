@@ -9,6 +9,8 @@
    and a component cannot import a stylesheet itself: Jest does not parse one. */
 @import '../global-mark/global-mark.css';
 @import '../services/globalRow/globalRow.css';
+@import '../services/awaiting/awaiting.css';
+@import '../services/filter/pill.css';
 
 :root {
   /* colour: SPEC section 3 */
@@ -298,6 +300,35 @@
   --tip-delay: 400ms;
   /* "You were here": the bar on the band compare was left from */
   --cmp-here-bar: 4px;
+
+  /* Services: the muted colours of the filter words, tint and text (issue 625). No orange, red or blue. */
+  --tone-1-bg: #c9e3e3;
+  --tone-1-ink: #0f4f57;
+  --tone-2-bg: #dcd6ee;
+  --tone-2-ink: #46367a;
+  --tone-3-bg: #e0e4b4;
+  --tone-3-ink: #474e0c;
+  --tone-4-bg: #c5e2cb;
+  --tone-4-ink: #1c5233;
+  --tone-5-bg: #ecd3e4;
+  --tone-5-ink: #6a2858;
+  --tone-6-bg: #e3d9c6;
+  --tone-6-ink: #54421f;
+  --tone-7-bg: #d3dade;
+  --tone-7-ink: #36434b;
+  --tone-8-bg: #efe0a6;
+  --tone-8-ink: #5a4700;
+  /* The date tile: the words SAT and SUN */
+  --day-sat: #005eb8;
+  --day-sun: #b3123a;
+  --day-sat-on-dark: #9cc8ff;
+  --day-sun-on-dark: #ff9fb4;
+
+  /* Services: the switch for events without a runsheet (issue 625) */
+  --aw-track-w: 36px;
+  --aw-track-h: 20px;
+  --aw-knob: 14px;
+  --aw-slide: 16px;
 }
 
 /* Issue 330: row padding and gap step with the Runsheet text size (the size itself is in type-controls.css). */

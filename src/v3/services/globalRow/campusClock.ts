@@ -24,9 +24,17 @@ function onClock(row: ServiceRowView, campus: RunsheetCampusCode, now: Date): Se
 /**
  * Issue 543 C: the Services list is read once, with Global runsheets on the person's own clock. When the
  * page shows another campus, they are read on that campus's clock, and take their place and group there.
+ * Global events with no runsheet yet (`awaiting`) take theirs among them until their day is over.
  */
-export function onCampusClock(groups: ServiceGroupView[], campus: RunsheetCampusCode | null, now: Date = new Date()): ServiceGroupView[] {
-  const rows = groups.flatMap((group) => group.services);
-  if (!campus || rows.every((row) => !row.global || row.global.campus === campus)) return groups;
-  return groupServices(rows.map((row) => onClock(row, campus, now)));
+export function onCampusClock(
+  groups: ServiceGroupView[],
+  campus: RunsheetCampusCode | null,
+  now: Date = new Date(),
+  awaiting: ServiceRowView[] = [],
+): ServiceGroupView[] {
+  const rows = [...groups.flatMap((group) => group.services), ...awaiting];
+  if (awaiting.length === 0 && (!campus || rows.every((row) => !row.global || row.global.campus === campus))) return groups;
+  return groupServices(
+    rows.map((row) => (campus ? onClock(row, campus, now) : row)).filter((row) => !row.awaiting || row.group !== 'archived'),
+  );
 }

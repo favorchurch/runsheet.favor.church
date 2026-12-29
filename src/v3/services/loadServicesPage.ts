@@ -49,7 +49,7 @@ export const PLANNING_ERROR = 'Planning options could not be loaded from Rock. R
  */
 export async function loadServicesList(user: AuthUser, requestedCampus?: string | string[]): Promise<ServicesListData> {
   const [list, planning] = await Promise.all([
-    listServices({ archived: true }),
+    listServices({ archived: true, awaiting: 'all' }),
     getServicePlanningOptions().catch(() => ({ campuses: [], failed: true as const })),
   ]);
   const home = runsheetHomeCampus(user);
@@ -80,6 +80,7 @@ export async function loadServicesList(user: AuthUser, requestedCampus?: string 
   const campuses = list.campuses;
   return {
     groups: list.groups,
+    awaiting: list.awaiting ?? [],
     campuses,
     initialCampus: typeof requestedCampus === 'string' && campuses.includes(requestedCampus as typeof campuses[number])
       ? requestedCampus as typeof campuses[number]

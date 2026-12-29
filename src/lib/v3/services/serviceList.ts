@@ -11,6 +11,7 @@ import { growOccurrenceKey, matchGrowRunsheet, type GrowSchedule } from '@/lib/g
 import { extractChannelTime, extractChannelTitleDisplay, parseTimeToSortSignature } from '@/lib/runsheetDate';
 import { getRunsheetDateKey } from '@/lib/runsheetLiveProgress';
 import { getRunsheetKind, type RunsheetKind } from '@/lib/runsheetKind';
+import type { ServiceType } from '@/lib/v3/schedule/scheduleCategory';
 import { addDays } from '@/lib/v3/schedule/scheduleRule';
 import { CAMPUS_TIME_ZONES, campusToday } from '@/lib/v3/schedule/campusTime';
 import { convertManilaTimeToZone, formatFavorTimeString } from '@/lib/v3/global/time';
@@ -63,6 +64,13 @@ export interface ServiceRow {
    * `campus`'s clock; these are Manila's, where the event is planned.
    */
   global?: { campus: RunsheetCampusCode; manilaDate: string | null; manilaTime: string };
+  /**
+   * Set only on an event that has no runsheet yet: what names it. Its `id` is then no runsheet's, so
+   * nothing may open or read it.
+   */
+  awaiting?:
+    | { kind: 'global'; scheduleId: number; manilaDate: string; manilaTime24: string }
+    | { kind: 'campus'; scheduleId: number; type: ServiceType };
   /** Set when the service runs now and its date is over on some campus's clock: it stays under Today on each. */
   runsPastMidnight?: true;
   /** Set with it where the row's own date is before today, so that the row names its day, not "Today". */

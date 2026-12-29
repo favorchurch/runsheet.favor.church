@@ -7,6 +7,7 @@ import { rockGet } from '@/server-actions/internal/rockFetch';
 import { getAccessGateState } from '@/lib/permissions';
 import ServicesPage from '../../services/page';
 
+jest.mock('next/headers', () => ({ cookies: async () => ({ get: () => undefined }) }));
 jest.mock('@/v3/events/events.css', () => ({}));
 jest.mock('@/v3/services/services.css', () => ({}));
 jest.mock('@/v3/templates/templates.css', () => ({}));

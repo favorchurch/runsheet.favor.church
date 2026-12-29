@@ -3,6 +3,7 @@
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { fetchAllRunsheetChannels } from '@/server-actions/v3/internal/runsheetChannelList';
 import { fetchGrowSchedules } from '@/server-actions/internal/rockGrowSchedules';
+import { eventsAwaiting, readAwaitingSchedules, type AwaitingScope } from '@/server-actions/v3/internal/awaitingEvents';
 import { markRunningPastMidnight } from '@/server-actions/v3/internal/runningPastMidnight';
 import { rockGetRunsheetDetails } from '@/server-actions/rockGetRunsheetDetails';
 import { assertRunsheetViewAccess } from '@/server-actions/runsheetAuthorization';
@@ -38,12 +39,16 @@ export interface ListServicesInput {
   unseenChannelIds?: number[];
   /** False skips the key-role flag, which reads each upcoming runsheet the caller may edit. */
   keyRoles?: boolean;
+  /** Also give the upcoming events that have no runsheet yet, apart from the services: Global ones, or all. */
+  awaiting?: AwaitingScope;
 }
 
 export type ListServicesResult =
   | {
       ok: true;
       groups: ServiceGroup[];
+      /** Only when asked for: events with no runsheet yet. No service, so never among `groups`. */
+      awaiting?: ServiceRow[];
       /** Campuses with services or planning rights; the switcher shows when there are several. */
       campuses: RunsheetCampusCode[];
       /** Show New service and Templates. */
@@ -70,9 +75,11 @@ async function loadServices(input: ListServicesInput): Promise<ListServicesResul
     const access = assertRunsheetViewAccess(session);
     if (!access.allowed) return { ok: false, error: access.error || 'You do not have access to runsheets.' };
 
-    const [channels, growSchedules] = await Promise.all([
+    const awaitingScope = input.awaiting === 'all' || input.awaiting === 'global' ? input.awaiting : null;
+    const [channels, growSchedules, awaitingSchedules] = await Promise.all([
       fetchAllRunsheetChannels(),
       hasGrowRole(session) ? fetchGrowSchedules() : Promise.resolve([]),
+      awaitingScope ? readAwaitingSchedules(session, awaitingScope) : null,
     ]);
 
     const now = new Date();
@@ -98,11 +105,16 @@ async function loadServices(input: ListServicesInput): Promise<ListServicesResul
     // Finished services are listed only when asked for, and only to people who may edit them.
     const rows = viewable.filter((row) => row.group !== 'archived' || (input.archived && row.canEdit));
 
+    const upcoming = awaitingSchedules
+      ? eventsAwaiting({ session, growSchedules, schedules: awaitingSchedules, channels, now, clockCampus })
+      : [];
+
     const planning = plannerCampuses(session);
     // A Global service is on every campus, so it keeps the viewer's own campus listed.
-    const sharedScope = rows.some((row) => row.global) ? runsheetViewCampusScope(session) : [];
+    const listed = [...rows, ...upcoming];
+    const sharedScope = listed.some((row) => row.global) ? runsheetViewCampusScope(session) : [];
     const campuses = RUNSHEET_CAMPUS_CODES.filter(
-      (code) => planning.includes(code) || sharedScope.includes(code) || rows.some((row) => row.campus === code),
+      (code) => planning.includes(code) || sharedScope.includes(code) || listed.some((row) => row.campus === code),
     );
 
     const unseen = new Set(input.unseenChannelIds || []);
@@ -132,7 +144,13 @@ async function loadServices(input: ListServicesInput): Promise<ListServicesResul
       }),
     );
 
-    return { ok: true, groups: grouped, campuses, canPlan: planning.length > 0 };
+    return {
+      ok: true,
+      groups: grouped,
+      ...(awaitingScope ? { awaiting: upcoming.filter((row) => matchesServiceFilter(row, filter)) } : {}),
+      campuses,
+      canPlan: planning.length > 0,
+    };
   } catch (error) {
     console.error('[v3/services] list failed', error instanceof Error ? error.message : error);
     return { ok: false, error: 'Could not load services from Rock. Try again.' };

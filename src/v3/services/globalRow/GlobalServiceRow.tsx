@@ -11,7 +11,7 @@ import { dateTileParts, formatEndTimes, serviceRowTitle, type ServiceRowView } f
  * on the navigation colour, with the Global mark and, outside Manila, the Manila start. Its date and time
  * are already on the listed campus's clock (campusClock.ts).
  */
-export function GlobalServiceRow({ row, today, flags }: { row: ServiceRowView; today: boolean; flags?: ReactNode }) {
+export function GlobalServiceRow({ row, today, pill, flags }: { row: ServiceRowView; today: boolean; pill?: ReactNode; flags?: ReactNode }) {
   const tile = dateTileParts(row.date, today);
   const manila = manilaReference(row.global);
   return (
@@ -25,6 +25,7 @@ export function GlobalServiceRow({ row, today, flags }: { row: ServiceRowView; t
           {row.meta ? <span className="v3-row-m">{formatEndTimes(row.meta)}</span> : null}
           <span className="v3-glb-line">
             <GlobalMark />
+            {pill}
             {manila ? (
               <span className="v3-glb-mnl">
                 <ClockIcon aria-hidden="true" className="v3-ic-s" />
