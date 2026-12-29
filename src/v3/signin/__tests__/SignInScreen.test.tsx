@@ -7,6 +7,7 @@ import { StrictMode } from 'react';
 // The node build: the browser one needs MessageChannel, which jsdom does not have.
 import { renderToString } from 'react-dom/server.node';
 import { getTabbable } from '@/v3/ui';
+import { KEPT_TAB_KEY } from '../keptTab';
 import { SignInScreen } from '../SignInScreen';
 
 const assign = jest.fn();
@@ -157,11 +158,85 @@ describe('SignInScreen signed out', () => {
 describe('SignInScreen automatic start', () => {
   afterEach(() => jest.useRealTimers());
 
-  it('is busy from the first paint, before anything has run', () => {
-    const html = renderToString(<SignInScreen state="signedOut" autoStart />);
-    expect(html).toContain('aria-busy="true"');
-    expect(html).toContain('Opening sign-in');
+  const skeleton = () => document.querySelector('.v3-shell');
+  const tab = (name: string) => screen.getAllByRole('link', { name })[0];
+  const kept = () => JSON.parse(window.sessionStorage.getItem(KEPT_TAB_KEY) ?? 'null');
+  beforeEach(() => window.sessionStorage.clear());
+
+  it("is the asked page's skeleton from the first paint, with no sign-in card and before anything has run", () => {
+    const html = renderToString(<SignInScreen state="signedOut" returnTo="/services?campus=MNL" autoStart />);
+    expect(html).toContain('Signing in');
+    expect(html).toContain('>Services</h1>');
+    expect(html).not.toContain('v3-signin');
+    expect(html).not.toContain('Sign in with Rock');
     expect(replace).not.toHaveBeenCalled();
+  });
+
+  it.each(['failed', 'ineligible'] as const)('shows no skeleton for the %s state', (state) => {
+    render(<SignInScreen state={state} autoStart />);
+    expect(skeleton()).toBeNull();
+  });
+
+  it('keeps the tab pressed last, shows it, and leaves the one sign-in alone', () => {
+    render(<SignInScreen state="signedOut" returnTo="/services/42" autoStart />);
+    expect(fireEvent.click(tab('Roster'))).toBe(false);
+    expect(kept()).toMatchObject({ from: '/services/42', to: '/roster' });
+    expect(screen.getByRole('heading', { level: 1, name: 'Roster' })).toBeInTheDocument();
+    expect(tab('Roster')).toHaveAttribute('aria-current', 'page');
+    fireEvent.click(tab('Services'));
+    expect(kept()).toMatchObject({ from: '/services/42', to: '/services' });
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it('leaves a press for a new tab, and the skip link, to the browser', () => {
+    render(<SignInScreen state="signedOut" autoStart />);
+    const stop = (event: Event) => event.preventDefault();
+    document.addEventListener('click', stop);
+    fireEvent.click(tab('Roster'), { metaKey: true });
+    fireEvent.click(tab('Skip to content'));
+    document.removeEventListener('click', stop);
+    expect(kept()).toBeNull();
+  });
+
+  it('drops a tab kept for an earlier sign-in, with and without an automatic start', () => {
+    for (const autoStart of [true, false]) {
+      window.sessionStorage.setItem(KEPT_TAB_KEY, '{"from":"/","to":"/roster","at":1}');
+      render(<SignInScreen state="signedOut" autoStart={autoStart} />).unmount();
+      expect(kept()).toBeNull();
+    }
+  });
+
+  it("sends the card's button to the pressed tab after the wait, and keeps nothing for later", () => {
+    jest.useFakeTimers();
+    render(<SignInScreen state="signedOut" returnTo="/services/42" autoStart />);
+    fireEvent.click(tab('Roster'));
+    act(() => {
+      jest.advanceTimersByTime(10_000);
+    });
+    // The first sign-in may still come back.
+    expect(kept()).toMatchObject({ to: '/roster' });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with Rock' }));
+    expect(assign).toHaveBeenCalledWith('/api/auth/login?returnTo=%2Froster');
+    expect(kept()).toBeNull();
+    expect(skeleton()).toBeNull();
+  });
+
+  it('gives the card with the offline message when the connection goes while it is starting, and keeps it', () => {
+    render(<SignInScreen state="signedOut" autoStart />);
+    setOnline(false);
+    act(() => {
+      window.dispatchEvent(new Event('offline'));
+    });
+    expect(skeleton()).toBeNull();
+    expect(screen.getByText('You are offline. Sign in when you are back online.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Sign in' })).toHaveFocus();
+    setOnline(true);
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+    expect(skeleton()).toBeNull();
+    expect(replace).toHaveBeenCalledTimes(1);
   });
 
   it('replaces the page with the login route exactly once, also under Strict Mode', () => {
@@ -178,7 +253,7 @@ describe('SignInScreen automatic start', () => {
     expect(replace).toHaveBeenCalledTimes(1);
     expect(replace).toHaveBeenCalledWith('/api/auth/login?returnTo=%2Fservices%2F42%3Fview%3DBand');
     expect(assign).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Opening sign-in' })).toHaveAttribute('aria-busy', 'true');
+    expect(skeleton()).toBeInTheDocument();
   });
 
   it('offline: does not start, shows the offline state, and stays put when the connection returns', () => {
@@ -207,7 +282,7 @@ describe('SignInScreen automatic start', () => {
     act(() => {
       jest.advanceTimersByTime(9_999);
     });
-    expect(screen.getByRole('button', { name: 'Opening sign-in' })).toHaveAttribute('aria-busy', 'true');
+    expect(skeleton()).toBeInTheDocument();
     act(() => {
       jest.advanceTimersByTime(1);
     });

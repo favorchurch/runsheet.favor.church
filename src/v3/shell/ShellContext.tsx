@@ -4,10 +4,13 @@ import { createContext, useContext, useEffect } from 'react';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import type { LiveNavScope } from './liveNavigation';
 import type { DestinationId } from './destinations';
+import type { ConfirmedPerson } from './confirmedPerson';
 import type { ShellUser } from './shellUser';
 
 export interface ShellContextValue {
   user: ShellUser;
+  /** Who the gate let in on this load, or null while that is not known (and in fixtures). */
+  confirmed?: ConfirmedPerson | null;
   /** Opens the Account sheet. Focus returns to whatever opened it. */
   openAccount: () => void;
   /** A page that knows better than its path which destination is current (a template). Null clears it. */

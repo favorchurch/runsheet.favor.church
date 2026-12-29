@@ -10,13 +10,15 @@ import {
 } from '@heroicons/react/24/outline';
 import Image from 'next/image';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { ArrivalShell } from '@/v3/arrival/skeleton/ArrivalShell';
 import { Button, LiveRegion, Note, PageTitle, RunsheetIcon, RunsheetLockup, SkipLink } from '@/v3/ui';
-import { loginHref } from './returnTo';
+import { dropKeptTab, keepTab } from './keptTab';
+import { loginHref, safeReturnTo } from './returnTo';
 import type { SignInProblem } from './signInFlow';
 
 export type SignInState = 'signedOut' | 'failed' | 'ineligible';
 
-/** How long an automatic start may stay busy before the button is usable again. */
+/** How long an automatic start may take before the sign-in card replaces the skeleton. */
 const AUTO_START_WAIT_MS = 10_000;
 
 const PROBLEM_TEXT: Record<SignInProblem, string> = {
@@ -35,6 +37,8 @@ export interface SignInScreenProps {
   autoStart?: boolean;
   /** Signed out: why the last sign-in did not get in. */
   problem?: SignInProblem;
+  /** Collapsed rail state read from the cookie on the server, for the skeleton. */
+  railCollapsed?: boolean;
   /** Fixtures only: show the busy, checking or offline state without a click or a real network change. */
   initialOpening?: boolean;
   initialChecking?: boolean;
@@ -70,9 +74,12 @@ function SignedInAs({ email }: { email?: string }) {
 
 /**
  * Sign-in and access gate (runsheet-login-design-1215 SPEC): one centered column, a white card from 600px,
- * the Favor Church footer alone at the page bottom. States: signed out, opening sign-in (clicked or
- * automatic), sign-in refused or unfinished, offline, access check failed (retry, checking again) and no
- * access.
+ * the Favor Church footer alone at the page bottom. States: signed out, opening sign-in, sign-in refused or
+ * unfinished, offline, access check failed (retry, checking again) and no access.
+ *
+ * Issue 624: an automatic start shows the asked page's skeleton instead of the card. The card comes back when
+ * the start is offline, takes too long, or is returned to with Back. A tab pressed meanwhile is kept: it opens
+ * when that sign-in comes back, or is where the card's own button goes.
  */
 export function SignInScreen({
   state,
@@ -80,15 +87,19 @@ export function SignInScreen({
   returnTo = '/',
   autoStart = false,
   problem,
+  railCollapsed = false,
   initialOpening = false,
   initialChecking = false,
   forceOffline = false,
 }: SignInScreenProps) {
   const online = useOnline() && !forceOffline;
-  const [opening, setOpening] = useState(initialOpening || autoStart);
+  const [starting, setStarting] = useState(autoStart && state === 'signedOut');
+  const [pressed, setPressed] = useState<string | null>(null);
+  const [opening, setOpening] = useState(initialOpening);
   const [checking, setChecking] = useState(initialChecking);
   const cardRef = useRef<HTMLDivElement>(null);
-  const shownState = useRef(state);
+  const view = starting ? 'starting' : state;
+  const shownView = useRef<string>(view);
   const autoStarted = useRef(false);
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
@@ -96,47 +107,71 @@ export function SignInScreen({
   // Replace, not assign: Back must not land on a page that starts again. The ref keeps it to one start
   // when effects run twice (Strict Mode). Offline does not start, and does not start later either.
   useEffect(() => {
+    // A tab kept for an earlier sign-in is not for the one that starts here.
+    if (!autoStarted.current) dropKeptTab();
     if (!autoStart) return;
     if (!autoStarted.current) {
       autoStarted.current = true;
       if (!navigator.onLine) {
-        setOpening(false);
+        setStarting(false);
         return;
       }
       window.location.replace(loginHref(returnTo));
     }
-    const timer = window.setTimeout(() => setOpening(false), AUTO_START_WAIT_MS);
+    const timer = window.setTimeout(() => setStarting(false), AUTO_START_WAIT_MS);
     return () => window.clearTimeout(timer);
   }, [autoStart, returnTo]);
+
+  // The connection went while the sign-in was opening: the card says so, and stays when it is back.
+  useEffect(() => {
+    if (!online) setStarting(false);
+  }, [online]);
 
   // Coming back with the browser's Back button restores this page from the cache: unlock it.
   useEffect(() => {
     const reset = (event: PageTransitionEvent) => {
-      if (event.persisted) setOpening(false);
+      if (!event.persisted) return;
+      setStarting(false);
+      setOpening(false);
     };
     window.addEventListener('pageshow', reset);
     return () => window.removeEventListener('pageshow', reset);
   }, []);
 
-  // A new state replaces the content: drop any busy flag from the old one and put keyboard and screen
-  // reader users on the heading. The first render keeps the browser's own focus start.
+  // A new state, or the card after the skeleton, replaces the content: drop any busy flag from the old one and
+  // put keyboard and screen reader users on the heading. The first render keeps the browser's own focus start.
   useEffect(() => {
-    if (shownState.current === state) return;
-    shownState.current = state;
+    if (shownView.current === view) return;
+    shownView.current = view;
     setOpening(false);
     setChecking(false);
     cardRef.current?.querySelector('h1')?.focus();
-  }, [state]);
+  }, [view]);
 
   const signIn = () => {
     setOpening(true);
-    window.location.assign(loginHref(returnTo, { fresh: problem === 'denied' }));
+    // This sign-in carries the pressed tab itself.
+    dropKeptTab();
+    window.location.assign(loginHref(pressed ?? returnTo, { fresh: problem === 'denied' }));
   };
 
   const retry = () => {
     setChecking(true);
     window.location.reload();
   };
+
+  if (starting && state === 'signedOut') {
+    return (
+      <ArrivalShell
+        path={pressed ?? safeReturnTo(returnTo)}
+        initialCollapsed={railCollapsed}
+        onPress={(path) => {
+          keepTab(returnTo, path);
+          setPressed(path);
+        }}
+      />
+    );
+  }
 
   const reason = state === 'signedOut' && problem ? PROBLEM_TEXT[problem] : undefined;
 

@@ -1,0 +1,32 @@
+/*
+ * The app before anybody is confirmed (issue 624). Home's shapes sit in Home's own boxes (home-day.css);
+ * only what makes them grey is here. Nothing animates or changes colour (SPEC 14.20 S2).
+ */
+.v3 .v3-ar-hold {
+  display: contents;
+}
+/* One line of text high, whatever the font size, with the block drawn inside it. */
+.v3 .v3-ar-bar {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+}
+.v3 .v3-ar-bar::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  margin: auto 0;
+  height: 0.85em;
+  border-radius: var(--s1);
+  background: var(--sunk);
+}
+/* No dot, no press or hover on a card that is not one yet. */
+.v3 .v3-ar-home {
+  pointer-events: none;
+}
+.v3 .v3-ar-home .v3-hd-eyebrow::before {
+  content: none;
+}
+.v3 .v3-ar-home .v3-hd-go {
+  background: transparent;
+}
