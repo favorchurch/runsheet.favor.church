@@ -1,4 +1,4 @@
-/* favor-app-mcp 0.5.2 sha256:71cbfeaa1c1150acbd6ac4fc4397528bde9900661d7d5f3d1df2e6ee7dcc85ab. Generated: do not edit. */
+/* favor-app-mcp 0.5.3 sha256:fea32e0c581f3b30a59e276aa14fa8a2c25719ebdc7f5015318153a94d25a9a2. Generated: do not edit. */
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 var TimedOut = class extends Error {
 };
@@ -537,6 +537,7 @@ var REUSE_GRACE_MS = 10 * 1e3;
 var grantKey = (id) => `grant:${id}`;
 var endedKey = (id) => `ended:${id}`;
 var personKey = (personId) => `person:${personId}`;
+var signInKey = (sub) => `sign-in:${secretHash(sub)}`;
 var accessKey = (pass) => `access:${secretHash(pass)}`;
 var refreshKey = (pass) => `refresh:${secretHash(pass)}`;
 var passPrefix = (context, kind) => `favor_${context.app}_${context.environment}_${kind}_`;
@@ -547,6 +548,12 @@ function hasPassShape(context, kind, value) {
   return value.startsWith(prefix) && /^[A-Za-z0-9_-]{43}$/.test(value.slice(prefix.length));
 }
 var hasAnyAppPassShape = (value) => ANY_APP_ACCESS_PASS.test(value);
+var ownerKeys = ({ personId, sub }) => [
+  personKey(personId),
+  ...sub ? [signInKey(sub)] : []
+];
+var isOwnGrant = (person, grant) => grant.personId === person.personId || !!person.sub && grant.sub === person.sub;
+var listGrant = (grant) => ownerKeys(grant).map((key) => ({ op: "add", key, member: grant.id, ttlSeconds: GRANT_TOTAL_MS / 1e3 }));
 var grantEnd = (grant) => Math.min(grant.createdAt + GRANT_TOTAL_MS, grant.refreshedAt + REFRESH_IDLE_MS);
 var secondsUntil = (context, time) => (time - context.now()) / 1e3;
 async function readStoredGrant(context, id) {
@@ -573,7 +580,7 @@ function issuePasses(context, grant, refresh) {
       ttlSeconds: secondsUntil(context, accessEnd)
     },
     { op: "put", key: refreshKey(refresh), value: grant.id, ttlSeconds: secondsUntil(context, grant.createdAt + GRANT_TOTAL_MS) },
-    { op: "add", key: personKey(grant.personId), member: grant.id, ttlSeconds: GRANT_TOTAL_MS / 1e3 }
+    ...listGrant(grant)
   ];
   const answer = () => signInJson(200, {
     access_token: access,
@@ -1720,11 +1727,13 @@ async function listConnections(context) {
   const person = await context.browserPerson();
   if (!person) return { ok: false, why: "signed-out" };
   const connections = [];
-  for (const id of await context.store.members(personKey(person.personId))) {
+  const lists = ownerKeys(person);
+  const ids = new Set((await Promise.all(lists.map((key) => context.store.members(key)))).flat());
+  for (const id of ids) {
     const found = await readStoredGrant(context, id);
     if (!found) {
-      await context.store.commit(null, [{ op: "remove", key: personKey(person.personId), member: id }]);
-    } else if (found.grant.personId === person.personId) {
+      await context.store.commit(null, lists.map((key) => ({ op: "remove", key, member: id })));
+    } else if (isOwnGrant(person, found.grant)) {
       const { clientName, scopes, createdAt } = found.grant;
       const checked = found.grant.checked === true;
       connections.push({ id, clientName, checked, scopes, createdAt, lastUsedAt: await lastUsed(context, found.grant) });
@@ -1737,7 +1746,7 @@ async function endOwnConnection(context, grantId, headers) {
   const person = await context.browserPerson();
   if (!person) return { ok: false, why: "signed-out" };
   const found = await readStoredGrant(context, grantId);
-  if (!found || found.grant.personId !== person.personId) return { ok: false, why: "not-found" };
+  if (!found || !isOwnGrant(person, found.grant)) return { ok: false, why: "not-found" };
   await endGrant(context, grantId);
   return { ok: true };
 }
@@ -4348,7 +4357,7 @@ async function answerTestPass(context, request2) {
       value: JSON.stringify({ grantId: grant.id, expiresAt: context.now() + ACCESS_PASS_MS }),
       ttlSeconds: PASS_SECONDS
     },
-    { op: "add", key: personKey(personId), member: grant.id, ttlSeconds: GRANT_TOTAL_MS / 1e3 }
+    ...listGrant(grant)
   ]);
   return signInJson(200, { access_token: pass, token_type: "Bearer", expires_in: PASS_SECONDS, scope: scopes.join(" ") });
 }
@@ -4606,18 +4615,20 @@ export {
   heldLocks,
   isAllowedRedirect,
   isAppPass,
+  isOwnGrant,
   isPublicAddress,
   isThisResource,
   issuePasses,
   knownAssistantName,
   listConnections,
+  listGrant,
   loopbackRedirectKey,
   memoryStore,
   methodNotAllowed,
   newPass,
   nodeDocumentNetwork,
   overLimit,
-  personKey,
+  ownerKeys,
   pkceS256,
   previewLimit,
   randomSecret,
