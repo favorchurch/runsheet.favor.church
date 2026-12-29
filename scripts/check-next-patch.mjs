@@ -42,7 +42,8 @@ export function checkBuild(folder) {
   return null;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Node gives this file its real path, so the path it was called by is made real too: else a build in a linked folder skips the check.
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const wrong = checkBuild(process.argv[2] ?? '.next/static/chunks');
   if (wrong) {
     console.error(wrong);

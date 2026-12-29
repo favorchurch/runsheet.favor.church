@@ -97,11 +97,11 @@ describe('the patch', () => {
 describe('the check after the build', () => {
   const WITHOUT = '"navigate"===t.type?(e.pending.discarded=!0,o.next=e.pending.next,"server-action"===e.pending.payload.type&&(e.needsRefresh=!0),s({}))';
   const WITH = WITHOUT.replace('o.next=e.pending.next,', 'o.next=e.pending.next,e.last===e.pending&&(e.last=o),');
-  const run = (files: string[]) => {
+  const run = (files: string[], root = ROOT) => {
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'next-patch-'));
     try {
       files.forEach((text, index) => fs.writeFileSync(path.join(folder, index + '.js'), text));
-      return execFileSync(process.execPath, [path.join(ROOT, 'scripts/check-next-patch.mjs'), folder], { encoding: 'utf8', stdio: 'pipe' });
+      return execFileSync(process.execPath, [path.join(root, 'scripts/check-next-patch.mjs'), folder], { encoding: 'utf8', stdio: 'pipe' });
     } finally {
       fs.rmSync(folder, { recursive: true, force: true });
     }
@@ -117,5 +117,17 @@ describe('the check after the build', () => {
     ['where the place cannot be found', ['other()'], /was not found in 1 built files/],
   ])('stops a build %s', (_name, files, words) => {
     expect(() => run(files)).toThrow(words);
+  });
+
+  it('also runs when the app is built through a linked folder', () => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'next-patch-link-'));
+    try {
+      const linked = path.join(folder, 'app');
+      fs.symlinkSync(ROOT, linked, 'dir');
+      expect(() => run([WITHOUT], linked)).toThrow(/1 of 1 copies/);
+      expect(run([WITH], linked)).toContain('has the patch');
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
   });
 });
