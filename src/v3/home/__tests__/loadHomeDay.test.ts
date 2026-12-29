@@ -102,7 +102,7 @@ describe('loadHomeDay', () => {
     mockList.mockResolvedValue(listed([row(1, '2026-12-27', '10AM')]));
     PLANS[1] = { start: '10AM', titles: ['Welcome'] };
     const day = await loadHomeDay(input({ today: '2026-12-21' }));
-    expect(mockList).toHaveBeenCalledWith({ campus: 'MNL' });
+    expect(mockList).toHaveBeenCalledWith({ campus: 'MNL', awaiting: 'global' });
     expect(day).toMatchObject({
       state: 'ready',
       date: '2026-12-27',
@@ -117,7 +117,7 @@ describe('loadHomeDay', () => {
     PLANS[1] = { start: '10AM', titles: ['Welcome'] };
     PLANS[2] = { start: '10AM', titles: ['Welcome'] };
     const mixed = await loadHomeDay(input({ campus: null as never }));
-    expect(mockList).toHaveBeenCalledWith({ campus: null });
+    expect(mockList).toHaveBeenCalledWith({ campus: null, awaiting: 'global' });
     expect(mixed.state === 'ready' && mixed.cards.map((c) => c.meta)).toEqual([
       'BNE Kingsway · Sunday service',
       'MNL Crowne · Sunday service',
@@ -125,7 +125,7 @@ describe('loadHomeDay', () => {
 
     mockList.mockResolvedValue(listed([row(1, '2026-12-20', '10AM')]));
     const own = await loadHomeDay(input());
-    expect(mockList).toHaveBeenLastCalledWith({ campus: 'MNL' });
+    expect(mockList).toHaveBeenLastCalledWith({ campus: 'MNL', awaiting: 'global' });
     expect(own.state === 'ready' && own.cards.map((c) => [c.id, c.meta])).toEqual([[1, 'Crowne · Sunday service']]);
   });
 

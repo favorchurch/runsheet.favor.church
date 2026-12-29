@@ -1,0 +1,71 @@
+/*
+ * Issue 625: the muted colours of the filter words, on the filter's buttons and on the rows. The colours are
+ * tokens (tokens.css), all with dark text on a light tint, also on the dark Global row. Loaded by tokens.css.
+ */
+.v3 .v3-tone-1 {
+  --tone-bg: var(--tone-1-bg);
+  --tone-ink: var(--tone-1-ink);
+}
+.v3 .v3-tone-2 {
+  --tone-bg: var(--tone-2-bg);
+  --tone-ink: var(--tone-2-ink);
+}
+.v3 .v3-tone-3 {
+  --tone-bg: var(--tone-3-bg);
+  --tone-ink: var(--tone-3-ink);
+}
+.v3 .v3-tone-4 {
+  --tone-bg: var(--tone-4-bg);
+  --tone-ink: var(--tone-4-ink);
+}
+.v3 .v3-tone-5 {
+  --tone-bg: var(--tone-5-bg);
+  --tone-ink: var(--tone-5-ink);
+}
+.v3 .v3-tone-6 {
+  --tone-bg: var(--tone-6-bg);
+  --tone-ink: var(--tone-6-ink);
+}
+.v3 .v3-tone-7 {
+  --tone-bg: var(--tone-7-bg);
+  --tone-ink: var(--tone-7-ink);
+}
+.v3 .v3-tone-8 {
+  --tone-bg: var(--tone-8-bg);
+  --tone-ink: var(--tone-8-ink);
+}
+.v3 .v3-pill {
+  display: inline-block;
+  max-width: 100%;
+  min-width: 0;
+  margin-right: var(--s2);
+  padding: 0 var(--s2);
+  overflow: hidden;
+  border-radius: var(--r-round);
+  background: var(--tone-bg);
+  color: var(--tone-ink);
+  font-size: var(--t-xs);
+  font-weight: 700;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  white-space: nowrap;
+}
+.v3 .v3-glb-line .v3-pill {
+  margin-right: 0;
+}
+.v3 .v3-fl-chip[class*='v3-tone-'] {
+  border-color: var(--tone-ink);
+  background: var(--tone-bg);
+  color: var(--tone-ink);
+}
+.v3 .v3-fl-chip[class*='v3-tone-'][aria-pressed='true'] {
+  background: var(--tone-ink);
+  color: var(--tone-bg);
+}
+@media (hover: hover) {
+  .v3 .v3-fl-chip[class*='v3-tone-']:hover:not([aria-pressed='true']) {
+    background: var(--tone-bg);
+    text-decoration: underline;
+  }
+}

@@ -4,7 +4,7 @@
 import '@testing-library/jest-dom';
 import { render, screen } from '@testing-library/react';
 import type { HomeDay, HomeServiceCard } from '@/lib/v3/home/nextServiceDay';
-import { GlobalHome, GlobalHomeBrisbane, GlobalHomeLive, GlobalHomeOffline } from '../globalHomeFixtures';
+import { GlobalHome, GlobalHomeAwaiting, GlobalHomeBrisbane, GlobalHomeLive, GlobalHomeOffline } from '../globalHomeFixtures';
 import { HomeDayScreen } from '../HomeDayScreen';
 
 jest.mock('next/navigation', () => ({
@@ -66,6 +66,16 @@ describe('the Home scenes', () => {
     render(<GlobalHomeLive />);
     expect(screen.getByText('Today')).toBeInTheDocument();
     expect(document.querySelector('.v3-hd-global .v3-hd-live')).toHaveTextContent('Live');
+  });
+
+  it('without a runsheet: the event is there, marked, with nothing to open and no live mark', () => {
+    render(<GlobalHomeAwaiting />);
+    const shown = document.querySelector<HTMLElement>('.v3-hd-global')!;
+    expect(shown).toHaveTextContent('Global Prayer Night');
+    expect(shown.querySelector('.v3-aw-mark')).toHaveTextContent('No runsheet yet');
+    expect(shown).not.toHaveTextContent('Rundown');
+    expect(shown.querySelector('a, button, .v3-hd-live')).toBeNull();
+    expect(screen.getAllByRole('link', { name: /Open full runsheet/ })).toHaveLength(1);
   });
 
   it('offline: the last read stays', () => {

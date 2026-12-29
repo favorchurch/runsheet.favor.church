@@ -4,6 +4,7 @@ import { MagnifyingGlassIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isOverlayStep, withoutOverlay } from '@/v3/ui/overlayHistory';
+import { toneOf } from './tone';
 import { ARCHIVED_CHIP, readFilterAddress, writeFilterAddress, type FilterAddress, type FilterChip } from './index';
 
 const EMPTY_ADDRESS: FilterAddress = { show: '', q: '' };
@@ -223,7 +224,7 @@ export function FilterLine({
             <button
               key={chip.key}
               type="button"
-              className={chip.key === ARCHIVED_CHIP ? 'v3-fl-chip v3-fl-chip-last' : 'v3-fl-chip'}
+              className={chip.key === ARCHIVED_CHIP ? 'v3-fl-chip v3-fl-chip-last' : `v3-fl-chip v3-tone-${toneOf(chip.key)}`}
               aria-pressed={value.show === chip.key}
               // The box keeps the focus: losing it narrows the box and slides the words from under the pointer.
               onMouseDown={(event) => event.preventDefault()}

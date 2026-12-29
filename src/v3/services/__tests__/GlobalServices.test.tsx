@@ -186,16 +186,17 @@ describe('Global list', () => {
     expect(row).toHaveTextContent('Global Prayer Night');
     expect(row).toHaveTextContent('No runsheet yet');
     expect(row).not.toHaveTextContent('Create runsheet');
-    expect(row.querySelectorAll('svg')).toHaveLength(1);
-    expect(row.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
-    expect(row.querySelector('svg')).toHaveClass('v3-lrow-chev');
+    // The mark's own icon, then the plus at the right edge.
+    expect(row.querySelectorAll('svg')).toHaveLength(2);
+    expect(row.querySelectorAll('svg[aria-hidden="true"]')).toHaveLength(2);
+    expect(row.lastElementChild).toHaveClass('v3-lrow-chev');
   });
 
   it('keeps the No runsheet yet row plain for someone who cannot create', () => {
     renderList(listData({ canCreate: false }));
     expect(screen.getByText('No runsheet yet')).toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
-    expect(screen.getByText('No runsheet yet').closest('.v3-gl-row')?.querySelector('svg')).toBeNull();
+    expect(screen.getByText('No runsheet yet').closest('.v3-gl-row')?.querySelector('.v3-lrow-chev')).toBeNull();
   });
 
   it('gives a viewer neither button, and an editor no New service once every event has a runsheet', () => {

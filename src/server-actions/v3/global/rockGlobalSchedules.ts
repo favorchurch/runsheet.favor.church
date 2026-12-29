@@ -6,7 +6,7 @@ import {
 } from '@/lib/scheduleCategoryTree';
 import { parseTimeToSortSignature } from '@/lib/runsheetDate';
 import { expandIcalOccurrences, icalStartTime, scheduleStartTime } from '@/lib/scheduleOccurrences';
-import { buildGlobalRunsheetTitle, formatFavorTimeString } from '@/lib/v3/global';
+import { buildGlobalRunsheetTitle, formatFavorTimeString, globalRunsheetGuid } from '@/lib/v3/global';
 import { isValidIsoDate } from '@/lib/v3/global/time';
 import type { GlobalSchedule } from '@/lib/v3/global/types';
 import { rockGet } from '@/server-actions/internal/rockFetch';
@@ -26,6 +26,13 @@ export function chunk<T>(items: T[], size = OR_CHUNK_SIZE): T[][] {
 export async function fetchGlobalScheduleCategoryIds(
   options: { noCache?: boolean } = {},
 ): Promise<number[]> {
+  return globalScheduleCategoryIds(await fetchScheduleCategoryTree(options));
+}
+
+/** Every schedule category with its parent. */
+export async function fetchScheduleCategoryTree(
+  options: { noCache?: boolean } = {},
+): Promise<Array<{ id: number; parentId: number | null }>> {
   const categories = ((await rockGet(
     '/Categories',
     {
@@ -37,9 +44,7 @@ export async function fetchGlobalScheduleCategoryIds(
     { mustBeList: true },
   )) || []) as Array<{ Id: number; ParentCategoryId: number | null }>;
 
-  return globalScheduleCategoryIds(
-    categories.map((c) => ({ id: Number(c.Id), parentId: c.ParentCategoryId ?? null })),
-  );
+  return categories.map((c) => ({ id: Number(c.Id), parentId: c.ParentCategoryId ?? null }));
 }
 
 /**
@@ -49,12 +54,19 @@ export async function fetchGlobalScheduleCategoryIds(
 export async function fetchGlobalSchedules(
   options: { noCache?: boolean; activeOnly?: boolean } = {},
 ): Promise<GlobalSchedule[]> {
-  const categoryIds = await fetchGlobalScheduleCategoryIds({ noCache: options.noCache });
+  return fetchSchedulesInCategories(await fetchGlobalScheduleCategoryIds({ noCache: options.noCache }), options);
+}
+
+/** The Rock schedules filed directly in one of these categories. */
+export async function fetchSchedulesInCategories(
+  categoryIds: readonly number[],
+  options: { noCache?: boolean; activeOnly?: boolean } = {},
+): Promise<GlobalSchedule[]> {
   if (categoryIds.length === 0) return [];
   const allowedCategoryIds = new Set(categoryIds);
 
   const pages = await Promise.all(
-    chunk(categoryIds).map((batch) => {
+    chunk([...categoryIds]).map((batch) => {
       const catFilter = batch.map((id) => `CategoryId eq ${id}`).join(' or ');
       const $filter = options.activeOnly ? `(${catFilter}) and IsActive eq true` : catFilter;
       return rockGet(
@@ -85,7 +97,7 @@ export async function fetchGlobalSchedules(
   for (const row of pages.flatMap((p) => p || [])) {
     const id = Number(row.Id);
     const categoryId = row.CategoryId != null ? Number(row.CategoryId) : NaN;
-    // Defense-in-depth: never treat a schedule outside the 644 subtree as Global.
+    // Defense-in-depth: never take a schedule filed anywhere else (for Global: outside the 644 subtree).
     if (!Number.isSafeInteger(id) || id <= 0 || !allowedCategoryIds.has(categoryId)) continue;
     if (options.activeOnly && row.IsActive === false) continue;
     byId.set(id, {
@@ -164,6 +176,38 @@ export function resolveGlobalScheduleTime24(
     if (parsed) return parsed;
   }
   return scheduleStartTime(schedule.iCalendarContent, schedule.weeklyTimeOfDay) || '18:00:00';
+}
+
+/** One date of a Global schedule: what its runsheet is known by, and the title it gets. */
+export interface GlobalScheduleDate {
+  scheduleId: number;
+  scheduleName: string;
+  manilaDate: string;
+  manilaTime24: string;
+  manilaTimeLabel: string;
+  guid: string;
+  /** Null when the schedule's name cannot title a Global runsheet. */
+  canonicalTitle: string | null;
+}
+
+export function globalScheduleDate(schedule: GlobalSchedule, occ: { date: string; time?: string | null }): GlobalScheduleDate {
+  const manilaTime24 = resolveGlobalScheduleTime24(schedule, occ.time);
+  const manilaTimeLabel = formatFavorTimeString(manilaTime24) || '6PM';
+  let canonicalTitle: string | null = null;
+  try {
+    canonicalTitle = buildGlobalRunsheetTitle(schedule.name, occ.date, manilaTimeLabel);
+  } catch {
+    canonicalTitle = null;
+  }
+  return {
+    scheduleId: schedule.id,
+    scheduleName: schedule.name,
+    manilaDate: occ.date,
+    manilaTime24,
+    manilaTimeLabel,
+    guid: globalRunsheetGuid(schedule.id, occ.date),
+    canonicalTitle,
+  };
 }
 
 /**

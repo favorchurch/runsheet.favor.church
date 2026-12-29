@@ -4,7 +4,7 @@ import { rockGet } from '@/server-actions/internal/rockFetch';
 import { fetchGrowSchedules } from '@/server-actions/internal/rockGrowSchedules';
 import { rockGetRunsheetDetails } from '@/server-actions/rockGetRunsheetDetails';
 import { readRockObjectCache, writeRockObjectCache } from '@/server-actions/internal/rockObjectCache';
-import { editorOf, rosteredVolunteer, viewerOf } from '@/lib/v3/services/testSessions';
+import { globalEditor, editorOf, rosteredVolunteer, viewerOf } from '@/lib/v3/services/testSessions';
 import { listServices, type ListServicesResult } from './listServices';
 import { groupEventCards } from '@/lib/v3/services/eventCards';
 import { SATURDAY_5PM } from './testRock';
@@ -216,8 +216,8 @@ describe('listServices special event ids', () => {
     await listServices();
     const channelReads = jest.mocked(rockGet).mock.calls.filter(([url]) => url === '/ContentChannels');
     expect(channelReads).toHaveLength(1);
-    expect((channelReads[0][1] as { $select: string }).$select).toBe('Id,Name,ForeignGuid,ForeignId');
-    expect(jest.mocked(readRockObjectCache).mock.calls[0][2]).toMatchObject({ $select: 'Id,Name,ForeignGuid,ForeignId' });
+    expect((channelReads[0][1] as { $select: string }).$select).toBe('Id,Name,Guid,ForeignGuid,ForeignId');
+    expect(jest.mocked(readRockObjectCache).mock.calls[0][2]).toMatchObject({ $select: 'Id,Name,Guid,ForeignGuid,ForeignId' });
   });
 
   it('carries the event id on each row; a runsheet with none has null', async () => {
@@ -285,5 +285,59 @@ describe('listServices Global runsheets (543 C3)', () => {
       session.mockResolvedValue(rosteredVolunteer([key]) as never);
       expect(globals(await listServices())).toEqual([]);
     }
+  });
+});
+
+describe('listServices and events without a runsheet', () => {
+  const PRAYER = 'BEGIN:VEVENT\r\nDTSTART:20270120T180000\r\nEND:VEVENT';
+  const answer = (channels: unknown[]) =>
+    jest.mocked(rockGet).mockImplementation((async (url: string) => {
+      if (url === '/Categories') return [{ Id: 171, ParentCategoryId: null }, { Id: 644, ParentCategoryId: 171 }];
+      if (url === '/Schedules') return [{ Id: 1119, Name: 'Global Prayer Night', CategoryId: 644, iCalendarContent: PRAYER }];
+      return channels;
+    }) as never);
+
+  it('gives them only when asked, and never among the services', async () => {
+    session.mockResolvedValue(editorOf('MNL') as never);
+    answer(CHANNELS);
+    expect(await listServices()).not.toHaveProperty('awaiting');
+    expect(jest.mocked(rockGet).mock.calls.some(([url]) => url === '/Schedules')).toBe(false);
+    const result = await listServices({ awaiting: 'all' });
+    expect(result.ok && result.awaiting?.map((r) => r.name)).toEqual(['Global Prayer Night']);
+    expect(ids(result)).toEqual([1, 2, 7, 3]);
+  });
+
+  it('gives those of the campus asked for', async () => {
+    session.mockResolvedValue(globalEditor as never);
+    const sunday = 'BEGIN:VEVENT\r\nDTSTART:20270103T100000\r\nRRULE:FREQ=WEEKLY;BYDAY=SU\r\nEND:VEVENT';
+    jest.mocked(rockGet).mockImplementation((async (url: string) => {
+      if (url === '/Categories') return [{ Id: 302, ParentCategoryId: 50 }, { Id: 303, ParentCategoryId: 50 }];
+      if (url === '/Schedules') return [{ Id: 1, Name: 'MNL Crowne 9AM', CategoryId: 302, iCalendarContent: sunday }, { Id: 2, Name: 'BNE 10AM Service', CategoryId: 303, iCalendarContent: sunday }];
+      return [];
+    }) as never);
+    const campuses = async (campus?: string) => {
+      const result = await listServices({ awaiting: 'all', campus } as never);
+      return result.ok ? [...new Set(result.awaiting?.map((r) => r.campus))].sort() : result.error;
+    };
+    expect(await campuses()).toEqual(['BNE', 'MNL']);
+    expect(await campuses('BNE')).toEqual(['BNE']);
+  });
+
+  it('keeps the own campus of a viewer who has nothing else', async () => {
+    session.mockResolvedValue(viewerOf('SEL') as never);
+    answer([]);
+    expect(await listServices({ awaiting: 'all' })).toMatchObject({ ok: true, campuses: ['SEL'], groups: [] });
+  });
+
+  it('lists the services when the schedules cannot be read', async () => {
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    session.mockResolvedValue(editorOf('MNL') as never);
+    jest.mocked(rockGet).mockImplementation((async (url: string) => {
+      if (url !== '/ContentChannels') throw new Error('down');
+      return CHANNELS;
+    }) as never);
+    const result = await listServices({ awaiting: 'all' });
+    expect(ids(result)).toEqual([1, 2, 7, 3]);
+    expect(result.ok && result.awaiting).toEqual([]);
   });
 });

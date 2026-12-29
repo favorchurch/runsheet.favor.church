@@ -59,17 +59,19 @@ export interface HomeDayInput {
  * already applies every visibility rule; a failed list is Home's error, never "No upcoming service".
  */
 export async function loadHomeDay(input: HomeDayInput): Promise<HomeDay> {
-  const list = await listServices({ campus: input.campus });
+  const list = await listServices({ campus: input.campus, awaiting: 'global' });
   if (!list.ok) return { state: 'error', campusName: input.campusName };
   const day = nextServiceDay(
-    list.groups.flatMap((g) => g.services),
+    [...list.groups.flatMap((g) => g.services), ...(list.awaiting ?? [])],
     input.today,
   );
   if (!day) return { state: 'none', campusName: input.campusName };
 
   const [assignments, rundowns] = await Promise.all([
     input.assignments,
-    Promise.all(day.rows.map((row) => readHomeRundown(row.id, campusShiftMinutes(row)))),
+    Promise.all(
+      day.rows.map((row) => (row.awaiting ? ({ state: 'awaiting' } as const) : readHomeRundown(row.id, campusShiftMinutes(row)))),
+    ),
   ]);
   return readyHomeDay({
     campusName: input.campusName,

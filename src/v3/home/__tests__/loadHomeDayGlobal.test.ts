@@ -41,3 +41,15 @@ it('gives a Brisbane Global card its own times and names no campus on it', async
     cards: [{ heading: '8PM', meta: 'Global Prayer Night', global: { manila: '6PM MNL' }, rundown: { cues: [{ time: '8:00' }] } }],
   });
 });
+
+it('shows a Global event with no runsheet on its date, and reads no runsheet for it (issue 625)', async () => {
+  jest.mocked(requireV3ChannelViewAccess).mockClear();
+  const row = buildServiceRow({ id: -9, title: TITLE, canEdit: true, session: null, growSchedules: [], now: new Date('2027-01-18T09:00:00+08:00'), clockCampus: 'MNL' });
+  const awaiting = [{ ...row, awaiting: { kind: 'global' as const, scheduleId: 9, manilaDate: '2027-01-20', manilaTime24: '18:00:00' } }];
+  jest.mocked(listServices).mockResolvedValue({ ok: true, groups: [], awaiting, campuses: ['MNL'], canPlan: false });
+
+  const day = await loadHomeDay({ campus: 'MNL', campusName: 'Manila', today: '2027-01-18', assignments: Promise.resolve([]) });
+
+  expect(day).toMatchObject({ state: 'ready', date: '2027-01-20', cards: [{ heading: '6PM', href: null, rundown: { state: 'awaiting' }, global: {} }] });
+  expect(requireV3ChannelViewAccess).not.toHaveBeenCalled();
+});
