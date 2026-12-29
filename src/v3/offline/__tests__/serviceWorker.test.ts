@@ -193,25 +193,25 @@ describe('v3 service worker', () => {
     it('fetches the new icons at the same URLs after a patch release activates', async () => {
       const urls = ['/favicon.png', '/icon.svg', '/apple-icon.png', '/v3/logo/runsheet-icon-on-dark.svg'];
       const shared = fakeCaches();
-      const old = boot(shellNetwork, { release: '2.17.7', caches: shared });
+      const old = boot(shellNetwork, { release: '2.17.8', caches: shared });
       await old.dispatch('install');
       await old.dispatch('activate');
       for (const url of urls) {
         await old.dispatchFetch(request(url));
-        expect((await shared.match(url, { cacheName: 'runsheet-v3-static-2.17.7' }))?.body).toBe('asset');
+        expect((await shared.match(url, { cacheName: 'runsheet-v3-static-2.17.8' }))?.body).toBe('asset');
       }
 
       const next = boot(async (input) => {
         if (typeof input === 'string') return shellNetwork(input);
         return new FakeResponse(`new asset: ${input.url}`);
-      }, { release: '2.17.8', caches: shared });
+      }, { release: '2.17.9', caches: shared });
       await next.dispatch('install');
       await next.dispatch('activate');
       for (const url of urls) {
         const { response } = await next.dispatchFetch(request(url));
         expect(response?.body).toBe(`new asset: ${ORIGIN}${url}`);
       }
-      expect(await shared.keys()).not.toContain('runsheet-v3-static-2.17.7');
+      expect(await shared.keys()).not.toContain('runsheet-v3-static-2.17.8');
     });
 
     describe('a release whose shell did not download', () => {
