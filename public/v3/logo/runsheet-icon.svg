@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 320">
   <rect width="320" height="320" rx="64" fill="#173C25"/>
-  <path d="M148 52 Q160 40 172 52 L268 148 Q280 160 268 172 L172 268 Q160 280 148 268 L52 172 Q40 160 52 148 Z" transform="translate(6 6)" fill="#FC6C04" stroke="#FC6C04" stroke-width="20"/>
-  <path d="M148 52 Q160 40 172 52 L268 148 Q280 160 268 172 L172 268 Q160 280 148 268 L52 172 Q40 160 52 148 Z" transform="translate(-6 -6)" fill="#829B78" stroke="#829B78" stroke-width="20"/>
-  <path d="M122 78 H174 L212 116 V222 Q212 236 198 236 H122 Q108 236 108 222 V92 Q108 78 122 78 Z M128 121 H188 V139 H128 Z M128 161 H188 V179 H128 Z M128 201 H164 V219 H128 Z" transform="translate(-6 -6)" fill="#173C25" fill-rule="evenodd"/>
+  <path d="M148 52 Q160 40 172 52 L268 148 Q280 160 268 172 L172 268 Q160 280 148 268 L52 172 Q40 160 52 148 Z" transform="translate(6 -6)" fill="#FC6C04" stroke="#FC6C04" stroke-width="20"/>
+  <path d="M148 52 Q160 40 172 52 L268 148 Q280 160 268 172 L172 268 Q160 280 148 268 L52 172 Q40 160 52 148 Z" transform="translate(-6 6)" fill="#829B78" stroke="#829B78" stroke-width="20"/>
+  <path d="M122 78 H174 L212 116 V222 Q212 236 198 236 H122 Q108 236 108 222 V92 Q108 78 122 78 Z M128 121 H188 V139 H128 Z M128 161 H188 V179 H128 Z M128 201 H164 V219 H128 Z" transform="translate(-6 6)" fill="#173C25" fill-rule="evenodd"/>
 </svg>
