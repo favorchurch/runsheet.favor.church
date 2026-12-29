@@ -151,6 +151,21 @@ describe('saved copies', () => {
     ['cards that are not a list', HOME_COPY_KEY, { ...record, readAt: HOME.readAt, day: { ...day, cards: {} } }],
     ['a card with no rundown', HOME_COPY_KEY, { ...record, readAt: HOME.readAt, day: { ...day, cards: [{ id: 1 }] } }],
     [
+      'a ready card with nothing to open',
+      HOME_COPY_KEY,
+      { ...record, readAt: HOME.readAt, day: { ...day, cards: [{ ...day.cards[0], href: null }] } },
+    ],
+    [
+      'an empty card with nothing to open',
+      HOME_COPY_KEY,
+      { ...record, readAt: HOME.readAt, day: { ...day, cards: [{ ...day.cards[0], rundown: { state: 'empty' }, href: null }] } },
+    ],
+    [
+      'a card with no runsheet yet but something to open',
+      HOME_COPY_KEY,
+      { ...record, readAt: HOME.readAt, day: { ...day, cards: [{ ...day.cards[0], rundown: { state: 'awaiting' } }] } },
+    ],
+    [
       'a rundown with no cues',
       HOME_COPY_KEY,
       { ...record, readAt: HOME.readAt, day: { ...day, cards: [{ ...day.cards[0], rundown: { state: 'ready' } }] } },

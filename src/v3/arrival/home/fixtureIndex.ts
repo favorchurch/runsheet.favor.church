@@ -13,5 +13,6 @@ export const arrivalHomeFixtures: Record<string, ComponentType> = {
   'ar-b-home-refused': dynamic(() => home().then((m) => m.SavedHomeRefusedView)),
   'ar-b-home-new-access': dynamic(() => home().then((m) => m.SavedHomeNewAccessView)),
   'ar-b-home-past-day': dynamic(() => home().then((m) => m.SavedHomePastDayView)),
+  'ar-b-home-awaiting': dynamic(() => home().then((m) => m.SavedHomeAwaitingView)),
   'ar-b-home-past-day-fresh': dynamic(() => home().then((m) => m.SavedHomePastDayFreshView)),
 };

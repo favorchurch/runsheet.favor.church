@@ -475,6 +475,31 @@ describe('the saved runsheet of a service link', () => {
     expect(window.location.search).toBe('?view=bulk');
   });
 
+  const TEMPLATE = 'MNL // Runsheet Master Template';
+  // By name: the loading state behind the copy has a heading too, which jsdom does not hide.
+  const titled = (name: string) => screen.getByRole('heading', { level: 1, name });
+
+  it('opens a saved template under the same title as the fresh one', async () => {
+    const plan = { ...planOf(), name: TEMPLATE, templateName: 'Sunday Template' };
+    await keep(plan);
+    expect((await kept())!.plan.templateName).toBe('Sunday Template');
+
+    const view = await open(await link());
+    expect(chip()).not.toBeNull();
+    expect(titled('Sunday Template')).toBeInTheDocument();
+
+    await view.show(await link(await page(plan)));
+    expect(chip()).toBeNull();
+    expect(titled('Sunday Template')).toBeInTheDocument();
+  });
+
+  it('still opens a template copy saved without its own name', async () => {
+    await keep({ ...planOf(), name: TEMPLATE });
+    await open(await link());
+    expect(chip()).not.toBeNull();
+    expect(titled(TEMPLATE)).toBeInTheDocument();
+  });
+
   it('asks Rock for the plan once, as before', async () => {
     await keep();
     const view = await open(await link());
@@ -733,7 +758,7 @@ describe('the second header bar under 900', () => {
   });
 
   it('gives the warning the icon\'s room on the narrowest phones, so it stays inside the bar', () => {
-    expect(shownAs('(max-width: 359px)', 'none')).toEqual(['.v3 .v3-rs-note-bar[data-running] > svg']);
+    expect(shownAs('(max-width: 379px)', 'none')).toEqual(['.v3 .v3-rs-note-bar[data-running] > svg']);
   });
 
   it('leaves the time to the header chip from 900, and gives a viewer no line there', async () => {

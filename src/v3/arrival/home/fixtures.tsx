@@ -56,15 +56,15 @@ const NARROWED: ReadyDay = { ...(TYPICAL as ReadyDay), meta: ['Manila', 'Crowne'
  * the service day `date`. The gallery is at another address, so Home's is given. A moment after the copy is
  * kept the server answers: `answer` as the page's content, or `refused` in place of the whole shell.
  */
-function Staged({ date, answer, refused }: { date?: string; answer?: ReactNode; refused?: ReactNode }) {
+function Staged({ date, held = TYPICAL as ReadyDay, answer, refused }: { date?: string; held?: ReadyDay; answer?: ReactNode; refused?: ReactNode }) {
   const [kept, setKept] = useState(false);
   const [answered, setAnswered] = useState(false);
   useEffect(() => {
-    const day = { ...(TYPICAL as ReadyDay), date: date ?? campusToday('MNL') };
+    const day = { ...held, date: date ?? campusToday('MNL') };
     void whenDeviceClaimed(PERSON.personId)
       .then(() => saveHome(PERSON, { day, campus: 'MNL', readAt: new Date().toISOString() }))
       .then(() => setKept(true));
-  }, [date]);
+  }, [date, held]);
   useEffect(() => {
     if (!kept) return;
     const timer = window.setTimeout(() => setAnswered(true), 2_000);
@@ -90,6 +90,11 @@ export const SavedHomeRefusedView = () => (
 export const SavedHomeNewAccessView = () => (
   <Staged answer={<HomeArrival day={NARROWED} campus="MNL" readAt={new Date().toISOString()} stamp="changed" />} />
 );
+const [FIRST, SECOND, ...REST] = (TYPICAL as ReadyDay).cards;
+/** A day whose second event has no runsheet yet (issue 625). */
+const AWAITING: ReadyDay = { ...(TYPICAL as ReadyDay), cards: [FIRST, { ...SECOND, serving: null, rundown: { state: 'awaiting' }, href: null }, ...REST] };
+/** Such a day, read back from this browser's device store while the current one is read. */
+export const SavedHomeAwaitingView = () => <Staged held={AWAITING} />;
 /** A copy of Saturday the 19th with the campus on Sunday the 20th: held back while the day is read. */
 export const SavedHomePastDayView = () => <Staged date="2026-12-19" />;
 /** The same, once the day has been read. */

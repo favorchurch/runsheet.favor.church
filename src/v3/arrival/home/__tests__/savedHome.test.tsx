@@ -157,7 +157,34 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
+/** The day with an event that has no runsheet yet as its second card (issue 625). */
+function withAwaiting(cue: string): Extract<HomeDay, { state: 'ready' }> {
+  const day = ready(cue);
+  return { ...day, cards: [day.cards[0], { ...day.cards[1], rundown: { state: 'awaiting' }, href: null }] };
+}
+
 describe('the saved Home', () => {
+  it('keeps a day with an event that has no runsheet yet, and shows it at once with nothing to open there', async () => {
+    await keep(RINA, withAwaiting('Saved'));
+    expect((await kept(RINA))?.day).toEqual(withAwaiting('Saved'));
+    await open(<HomeLoading />);
+
+    expect(skeleton()).not.toBeInTheDocument();
+    expect(screen.getByText('Saved 5101')).toBeInTheDocument();
+    expect(screen.getByText('No runsheet yet')).toBeInTheDocument();
+    expect(cardLink('10AM')).toHaveAttribute('href', '/services/5101?from=home');
+    expect(screen.getAllByRole('link', { name: /Open full runsheet$/ })).toHaveLength(1);
+    // The card with nothing to count still says it is being read.
+    expect(document.querySelectorAll('.v3-hd-count .v3-spin')).toHaveLength(2);
+  });
+
+  it("shows an event with no runsheet yet only from that person's own copy", async () => {
+    await keep(RINA, withAwaiting('Saved'));
+    await open(<HomeLoading />, BEA);
+    expect(skeleton()).toBeInTheDocument();
+    expect(screen.queryByText('No runsheet yet')).not.toBeInTheDocument();
+  });
+
   it('reads and shows nothing saved until the gate has confirmed the person', async () => {
     await keep(RINA, ready('Saved'));
     const read = jest.spyOn(mockStore, 'readAs');

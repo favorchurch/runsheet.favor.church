@@ -47,8 +47,10 @@ function isCard(card: unknown): boolean {
     typeof card.id === 'number' &&
     typeof card.heading === 'string' &&
     typeof card.meta === 'string' &&
-    typeof card.href === 'string' &&
-    (state === 'empty' || state === 'error' || (state === 'ready' && Array.isArray(cues) && cues.every(isObject)))
+    // An event with no runsheet yet (issue 625) has nothing to open. Every other card has.
+    (state === 'awaiting'
+      ? card.href === null
+      : typeof card.href === 'string' && (state === 'empty' || state === 'error' || (state === 'ready' && Array.isArray(cues) && cues.every(isObject))))
   );
 }
 

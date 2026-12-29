@@ -82,7 +82,7 @@ export function SavedRunsheet({ copy, entry, running = false, failed = false, re
     <ServiceWorkspace
       key={plan.channelId}
       plan={readOnly}
-      {...workspaceHeading(plan.name, plan.subtitle, schedule, globalTime)}
+      {...workspaceHeading(plan.name, plan.subtitle, schedule, globalTime, plan.templateName)}
       campus={schedule.campusName}
       globalTime={globalTime}
       songs={copy.songs}
