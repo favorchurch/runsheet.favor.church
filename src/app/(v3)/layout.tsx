@@ -4,9 +4,11 @@ import { readLiveNavigation } from '@/server-actions/v3/shell/readLiveNavigation
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { Suspense, type ReactNode } from 'react';
+import { viewerStamp } from '@/lib/v3/offline/accessStamp';
 import { rsvpTeamUrl } from '@/lib/v3/bridge/flag';
 import { appMcpOpen, mcpEnabled } from '@/mcp/enabled';
 import { ownButtonOpen } from '@/mcp/ownButton';
+import { HomeStage } from '@/v3/arrival/home/HomeStage';
 import { ArrivalShell } from '@/v3/arrival/skeleton/ArrivalShell';
 import { RsvpLinkProvider } from '@/v3/bridge/RsvpLinkContext';
 import { OfflineSupport } from '@/v3/offline/OfflineSupport';
@@ -38,10 +40,11 @@ async function Admitted({ gate: answer, requestPath, collapsed, children }: Admi
 
   const ownButton = await ownButtonOpen();
   const assistants = appMcpOpen() ? { read: readConnectedAssistants, end: endConnectedAssistant } : undefined;
+  const person = toConfirmedPerson(gate.user);
   return (
     <AppShell
       user={toShellUser(gate.user)}
-      confirmed={toConfirmedPerson(gate.user)}
+      confirmed={person && { ...person, accessStamp: viewerStamp(gate.user) }}
       initialCollapsed={collapsed}
       homeCampus={runsheetHomeCampus(gate.user)}
       readLiveNav={readLiveNavigation}
@@ -52,7 +55,9 @@ async function Admitted({ gate: answer, requestPath, collapsed, children }: Admi
     >
       {/* A16: the device copy belongs to the signed-in person; the service worker serves the shell offline. */}
       <OfflineSupport personId={gate.user.contact?.id ?? null} />
-      <RsvpLinkProvider teamUrl={rsvpTeamUrl()}>{children}</RsvpLinkProvider>
+      <HomeStage>
+        <RsvpLinkProvider teamUrl={rsvpTeamUrl()}>{children}</RsvpLinkProvider>
+      </HomeStage>
       <UpdatePrompt />
     </AppShell>
   );

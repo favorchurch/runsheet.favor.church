@@ -45,6 +45,7 @@ import { saveCancelTableFixtures } from '@/v3/workspace/fixtures/saveCancel/tabl
 import { sectionTableFixtures } from '@/v3/sections/bulk/fixtures';
 import { prepFixtures } from '@/v3/prep/fixtures';
 import { arrivalSkeletonFixtures } from '@/v3/arrival/skeleton/fixtureIndex';
+import { arrivalHomeFixtures } from '@/v3/arrival/home/fixtureIndex';
 
 /**
  * Render id (SPEC section 9, e.g. "D16") -> fixture screen for /dev/v3/[render].
@@ -102,4 +103,5 @@ export const fixtureRegistry: Record<string, ComponentType> = {
   ...prepFixtures,
   ...globalRowFixtures,
   ...arrivalSkeletonFixtures,
+  ...arrivalHomeFixtures,
 };

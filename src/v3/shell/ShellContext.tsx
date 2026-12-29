@@ -7,10 +7,13 @@ import type { DestinationId } from './destinations';
 import type { ConfirmedPerson } from './confirmedPerson';
 import type { ShellUser } from './shellUser';
 
+/** The confirmed person, with the stamp of what they may see. A saved copy is read and kept for exactly this. */
+export type ShellPerson = ConfirmedPerson & { accessStamp?: string | null };
+
 export interface ShellContextValue {
   user: ShellUser;
   /** Who the gate let in on this load, or null while that is not known (and in fixtures). */
-  confirmed?: ConfirmedPerson | null;
+  confirmed?: ShellPerson | null;
   /** Opens the Account sheet. Focus returns to whatever opened it. */
   openAccount: () => void;
   /** A page that knows better than its path which destination is current (a template). Null clears it. */
