@@ -7,7 +7,7 @@ import type { ChannelRow } from './runsheetChannelList';
 jest.mock('@/server-actions/internal/rockFetch', () => ({ rockGet: jest.fn() }));
 const rock = jest.mocked(rockGet);
 
-const TREE = [[50, null], [302, 50], [303, 50], [417, 302], [171, null], [305, 171], [306, 171], [481, 305], [483, 305], [644, 171], [645, 644], [470, null], [472, 470], [475, null], [479, 475]];
+const TREE = [[50, null], [302, 50], [303, 50], [417, 302], [171, null], [305, 171], [306, 171], [481, 305], [483, 305], [484, 305], [9484, 484], [485, 305], [533, 305], [486, 302], [644, 171], [645, 644], [470, null], [472, 470], [475, null], [479, 475]];
 const event = (lines: string) => `BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\n${lines}\r\nEND:VEVENT\r\nEND:VCALENDAR`;
 const SCHEDULES = [
   { Id: 1119, Name: 'Global Prayer Night', CategoryId: 645, iCalendarContent: event('DTSTART:20270120T180000') },
@@ -67,6 +67,12 @@ describe('a Global event with no runsheet', () => {
     expect(rows.map((r) => r.awaiting?.scheduleId)).toEqual([1119]);
   });
 
+  it('stays when a title could be the runsheet of either of two events', async () => {
+    schedules = [...SCHEDULES, { ...SCHEDULES[0], Id: 1120 }];
+    const rows = await list(editorOf('MNL'), [{ Id: 9, Name: 'Global Prayer Night // January 20, 2027 // 6PM' }], 'global');
+    expect(rows.map((r) => r.awaiting?.scheduleId)).toEqual([1119, 1120]);
+  });
+
   it('is read for nobody who sees one service only, nor for a Grow-only editor', async () => {
     for (const session of [rosteredVolunteer(['MNL:2027-01-03:09:00:00']), rosteredVolunteer(['global:1119:2027-01-20']), growViewer]) {
       expect(await list(session)).toEqual([]);
@@ -81,6 +87,12 @@ describe('campus events with no runsheet', () => {
     expect(names(await list(editorOf('MNL'))).sort()).toEqual(['Global Prayer Night', 'MNL Crowne', 'MNL Grow - Bible Essentials', 'MNL Prayer Night']);
     expect(names(await list(editorOf('BNE')))).toEqual(['Global Prayer Night', 'BNE Service']);
     expect(names(await list(globalEditor))).toContain('BNE Service');
+  });
+
+  it.each([484, 9484, 485, 533, 486])('leaves out folder %i, also when it is inside another left out', async (CategoryId) => {
+    schedules = [...SCHEDULES, { Id: 7, Name: 'MNL Day Away', CategoryId, iCalendarContent: event('DTSTART:20270112T190000') }];
+    expect(names(await list(editorOf('MNL')))).not.toContain('MNL Day Away');
+    expect(JSON.stringify(rock.mock.calls)).not.toMatch(new RegExp(`CategoryId eq ${CategoryId}\\b`));
   });
 
   it('goes eight weeks ahead for a weekly service, and on for an event with its own dates', async () => {

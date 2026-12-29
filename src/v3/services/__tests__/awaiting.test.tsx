@@ -142,6 +142,42 @@ describe('starting a runsheet from its row', () => {
     expect(within(dialog).getByLabelText('Type')).toHaveValue('events');
   });
 
+  const offered = (data: ReturnType<typeof awaitingData>) => {
+    render(
+      <ServicesScreen
+        data={data}
+        serviceActions={fixtureServiceActions()}
+        templateActions={fixtureTemplateActions}
+        now={AWAITING_NOW}
+        global={{ data: { events: [], canCreate: true, templates: [], viewerZone: 'MNL' }, actions: { createGlobalRunsheet: jest.fn() } }}
+      />,
+    );
+    return screen.queryAllByRole('button', { name: /^Create runsheet for/ }).map((button) => button.getAttribute('aria-label') ?? button.textContent!);
+  };
+
+  it('is offered only for a row the person may start', () => {
+    const data = awaitingData({ editor: true });
+    expect(offered({ ...data, awaiting: data.awaiting!.map((row) => ({ ...row, canEdit: false })) })).toEqual([]);
+  });
+
+  it('is offered only for the kinds the person may plan', () => {
+    const data = awaitingData({ editor: true });
+    const names = offered({ ...data, planning: data.planning.map((p) => ({ ...p, types: p.types.filter((type) => type !== 'events') })) });
+    expect(names.some((name) => name.includes('Global Prayer Night'))).toBe(true);
+    expect(names.some((name) => name.includes('MNL Crowne'))).toBe(true);
+    expect(names.some((name) => name.includes('MNL Team Advance'))).toBe(false);
+  });
+
+  it('keeps two Global events of one name, date and time apart', () => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const data = awaitingData({ editor: true, bare: true });
+    const [event] = data.awaiting!;
+    const twin = { ...event, id: -9002, awaiting: { ...event.awaiting!, scheduleId: 9002 } };
+    expect(offered({ ...data, awaiting: [event, twin] })).toHaveLength(2);
+    expect(error).not.toHaveBeenCalled();
+    error.mockRestore();
+  });
+
   it('is offered to nobody whose planning options could not be read, while Global stays', () => {
     render(
       <ServicesScreen

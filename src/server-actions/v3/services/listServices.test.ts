@@ -4,7 +4,7 @@ import { rockGet } from '@/server-actions/internal/rockFetch';
 import { fetchGrowSchedules } from '@/server-actions/internal/rockGrowSchedules';
 import { rockGetRunsheetDetails } from '@/server-actions/rockGetRunsheetDetails';
 import { readRockObjectCache, writeRockObjectCache } from '@/server-actions/internal/rockObjectCache';
-import { editorOf, rosteredVolunteer, viewerOf } from '@/lib/v3/services/testSessions';
+import { globalEditor, editorOf, rosteredVolunteer, viewerOf } from '@/lib/v3/services/testSessions';
 import { listServices, type ListServicesResult } from './listServices';
 import { groupEventCards } from '@/lib/v3/services/eventCards';
 import { SATURDAY_5PM } from './testRock';
@@ -305,6 +305,22 @@ describe('listServices and events without a runsheet', () => {
     const result = await listServices({ awaiting: 'all' });
     expect(result.ok && result.awaiting?.map((r) => r.name)).toEqual(['Global Prayer Night']);
     expect(ids(result)).toEqual([1, 2, 7, 3]);
+  });
+
+  it('gives those of the campus asked for', async () => {
+    session.mockResolvedValue(globalEditor as never);
+    const sunday = 'BEGIN:VEVENT\r\nDTSTART:20270103T100000\r\nRRULE:FREQ=WEEKLY;BYDAY=SU\r\nEND:VEVENT';
+    jest.mocked(rockGet).mockImplementation((async (url: string) => {
+      if (url === '/Categories') return [{ Id: 302, ParentCategoryId: 50 }, { Id: 303, ParentCategoryId: 50 }];
+      if (url === '/Schedules') return [{ Id: 1, Name: 'MNL Crowne 9AM', CategoryId: 302, iCalendarContent: sunday }, { Id: 2, Name: 'BNE 10AM Service', CategoryId: 303, iCalendarContent: sunday }];
+      return [];
+    }) as never);
+    const campuses = async (campus?: string) => {
+      const result = await listServices({ awaiting: 'all', campus } as never);
+      return result.ok ? [...new Set(result.awaiting?.map((r) => r.campus))].sort() : result.error;
+    };
+    expect(await campuses()).toEqual(['BNE', 'MNL']);
+    expect(await campuses('BNE')).toEqual(['BNE']);
   });
 
   it('keeps the own campus of a viewer who has nothing else', async () => {

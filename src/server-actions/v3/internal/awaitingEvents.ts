@@ -19,7 +19,7 @@ import { globalOccurrenceKey, matchGlobalRunsheetTitle, type GlobalSchedule } fr
 import { campusToday } from '@/lib/v3/schedule/campusTime';
 import { SERVICE_TYPES, scheduleSearchRoot, type ServiceType } from '@/lib/v3/schedule/scheduleCategory';
 import { addDays } from '@/lib/v3/schedule/scheduleRule';
-import { AWAITING_TYPES, awaitingDaysAhead } from '@/lib/v3/services/awaitingRule';
+import { AWAITING_TYPES, LEFT_OUT_FOLDERS, awaitingDaysAhead } from '@/lib/v3/services/awaitingRule';
 import { buildServiceRow, type ServiceRow } from '@/lib/v3/services/serviceList';
 import { creatableServiceTypes } from '@/lib/v3/services/servicePermissions';
 import { buildServiceTitle } from '@/lib/v3/services/serviceTitle';
@@ -74,6 +74,7 @@ async function readSchedules(kinds: Kinds): Promise<AwaitingSchedules> {
       if (root !== null) for (const id of descendantCategoryIds(tree, root)) home.set(id, { campus, type });
     }
   }
+  for (const id of descendantCategoryIds(tree, LEFT_OUT_FOLDERS)) home.delete(id);
   // Global alone reads what the Global list reads, so the two share one cache entry.
   const [global, campusSchedules] = await Promise.all([
     kinds.global ? fetchSchedulesInCategories(globalScheduleCategoryIds(tree), { activeOnly: true }) : [],
@@ -81,7 +82,7 @@ async function readSchedules(kinds: Kinds): Promise<AwaitingSchedules> {
   ]);
   const campus = campusSchedules.flatMap((schedule) => {
     const place = home.get(schedule.categoryId);
-    const daysAhead = place ? awaitingDaysAhead(schedule, place.type) : null;
+    const daysAhead = place ? awaitingDaysAhead(schedule, place.type, place.campus) : null;
     return place && daysAhead !== null ? [{ schedule, ...place, daysAhead }] : [];
   });
   return { global, campus };

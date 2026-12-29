@@ -329,9 +329,9 @@ function ServicesLoaded({
                   entry.kind !== 'row' ? (
                     <ServiceEventCard key={entry.key} card={entry} pill={<FilterPill chip={pillOf(entry.sessions[0])} />} today={group.key === 'today' && !entry.sessions[0].fromYesterday} />
                   ) : entry.row.awaiting ? (
-                    // Its title, with the date and the time, is the runsheet's it will be: no other row has it.
+                    // One schedule gives one row for a title, which holds the date and the time.
                     <AwaitingRow
-                      key={entry.row.title}
+                      key={`${entry.row.awaiting.scheduleId}|${entry.row.title}`}
                       row={entry.row}
                       today={group.key === 'today'}
                       pill={<FilterPill chip={pillOf(entry.row)} />}
