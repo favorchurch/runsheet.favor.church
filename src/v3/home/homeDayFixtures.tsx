@@ -68,7 +68,7 @@ function day(cards: HomeServiceCard[], venue = 'Crowne'): HomeDay {
   };
 }
 
-const TYPICAL = day([
+export const TYPICAL = day([
   card(5101, '10AM', 'Crowne · Sunday service', { rundown: { state: 'ready', cues: cues(10, SERVICE, 100) } }),
   card(5102, '4PM', 'Crowne · Sunday service', {
     serving: { role: 'Troubleshooters' },

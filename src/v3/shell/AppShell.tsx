@@ -18,18 +18,17 @@ import { DESTINATIONS, destinationFor, type DestinationId } from './destinations
 import { usePageTransition } from './pageTransition';
 import { railCookie } from './railPreference';
 import { useServicesScrollReturn } from './scrollMemory';
-import { LiveServicesContext, ShellContext, type ShellContextValue } from './ShellContext';
+import { LiveServicesContext, ShellContext, type ShellContextValue, type ShellPerson } from './ShellContext';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import type { LiveNavScope, ReadLiveNav, RunsheetNav } from './liveNavigation';
 import { useLiveNavigation } from './useLiveNavigation';
-import type { ConfirmedPerson } from './confirmedPerson';
 import type { ShellUser } from './shellUser';
 
 export interface AppShellProps {
   /** The signed-in person. While `pending`, the tabs work and the account place says "Signing in". */
   user: ShellUser;
   /** Who the gate let in on this load, for pages that show something kept on the device. */
-  confirmed?: ConfirmedPerson | null;
+  confirmed?: ShellPerson | null;
   children: ReactNode;
   /** The page shown when it is not the browser's address: /signin shows the page that was asked for. */
   path?: string;

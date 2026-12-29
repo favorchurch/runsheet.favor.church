@@ -45,6 +45,40 @@
   background: var(--accent);
 }
 
+/*
+ * A saved copy (issue 624): its time at the end of the eyebrow, and a spinner there and at each cue
+ * count. Neither takes any room, so nothing moves when they go.
+ */
+.v3 .v3-hd-from {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  height: 0;
+  margin-left: auto;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+}
+.v3 .v3-hd-count {
+  position: relative;
+}
+/* In the card's padding, beside the count. */
+.v3 .v3-hd-busy {
+  position: absolute;
+  top: 50%;
+  left: 100%;
+  display: flex;
+  margin-left: var(--s1);
+  translate: 0 -50%;
+}
+.v3 .v3-hd-busy .v3-ic-s {
+  width: var(--t-xs);
+  height: var(--t-xs);
+}
+.v3 .v3-hd-stale {
+  margin-bottom: var(--s4);
+}
+
 .v3 .v3-hd-date {
   font-size: var(--home-date-size);
   line-height: 1.07;

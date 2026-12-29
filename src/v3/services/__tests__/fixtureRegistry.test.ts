@@ -43,6 +43,7 @@ import { saveCancelTableFixtures } from '@/v3/workspace/fixtures/saveCancel/tabl
 import { sectionTableFixtures } from '@/v3/sections/bulk/fixtures';
 import { prepFixtures } from '@/v3/prep/fixtures';
 import { arrivalSkeletonFixtures } from '@/v3/arrival/skeleton/fixtureIndex';
+import { arrivalHomeFixtures } from '@/v3/arrival/home/fixtureIndex';
 
 describe('fixture registry', () => {
   const sources: Record<string, Record<string, unknown>> = {
@@ -94,6 +95,7 @@ describe('fixture registry', () => {
     prepFixtures,
     globalRowFixtures,
     arrivalSkeletonFixtures,
+    arrivalHomeFixtures,
   };
 
   it('gives every render id to exactly one fixture map', () => {

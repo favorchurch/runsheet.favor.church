@@ -1,0 +1,30 @@
+'use client';
+
+import { useLayoutEffect, useState } from 'react';
+import { HomeSkeleton } from '@/v3/arrival/skeleton/HomeSkeleton';
+import { HomeDayScreen } from '@/v3/home/HomeDayScreen';
+import { isPending, useAnswer, useHomeStage, type HomeRead } from './HomeStage';
+
+/**
+ * What the Home page renders. A day already in hand, with no saved Home on screen, is rendered here,
+ * on the server too, and stays here: a later read replaces it in place. Otherwise the read goes to
+ * the stage, which shows it.
+ */
+export function HomeArrival({ day, loadedAt, campus, readAt, stamp }: HomeRead) {
+  const { deliver, staged } = useHomeStage();
+  const [own] = useState(() => !isPending(day) && !staged);
+  useLayoutEffect(() => deliver?.({ day, loadedAt, campus, readAt, stamp, own }), [deliver, day, loadedAt, campus, readAt, stamp, own]);
+
+  const answer = useAnswer(own ? day : undefined);
+  const [held, setHeld] = useState(answer);
+  if (answer && answer !== held) setHeld(answer);
+  const shown = answer ?? held;
+
+  if (own && shown) return <HomeDayScreen day={shown} loadedAt={loadedAt} campus={campus} />;
+  return staged ? null : <HomeSkeleton />;
+}
+
+/** Home's loading state: the skeleton, unless the saved Home is already up. */
+export function HomeWaiting() {
+  return useHomeStage().staged ? null : <HomeSkeleton />;
+}
