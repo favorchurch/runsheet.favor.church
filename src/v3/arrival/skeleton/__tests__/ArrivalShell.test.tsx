@@ -110,6 +110,9 @@ describe('the shell before anybody is confirmed', () => {
     const hidden = [...css.matchAll(/([^{}]+)\{[^{}]*display:\s*none[^{}]*\}/g)].flatMap((rule) => rule[1].split(',').map((selector) => selector.trim()));
     expect(hidden.filter((selector) => /\.v3-ws-sk-bar$/.test(selector))).toEqual([]);
     expect(css).toMatch(/max-height: 560px\) \{[^@]*\.v3-ws-sk-bar \{[^}]*order: 0;/);
+    expect(css).toMatch(/max-width: 899px\) \{[^@]*\.v3-ws-sk-ttl \{[^}]*min-height: var\(--touch\);/);
+    expect(css).toMatch(/max-width: 899px\) \{[^@]*\.v3-ws-sk-bar > \.v3-wsbar-gap,\s*\.v3 \.v3-ws-sk-bar > \.v3-wsbar-lay \{\s*display: none;/);
+    expect(css).toMatch(/min-width: 900px\) \{\s*\.v3 \.v3-ws-sk-tools \{\s*display: none;/);
   });
 
   it('keeps the layout icons for someone let in, while their runsheet loads', () => {

@@ -228,11 +228,12 @@ describe('IndexedDB area', () => {
   it('asks whether a clear is still wanted just before it starts, not when it was asked for', async () => {
     const factory = createFakeIndexedDb();
     const area = (await openIndexedDbArea(factory))!;
+    await area.put('plans', 'next', { n: 1 });
     // The connection has to be opened again first, as after another tab's sign-out.
     factory.versionChange();
     let wanted = true;
     const clear = area.clear('plans', () => wanted);
-    await area.put('plans', 'next', { n: 1 });
+    // No longer wanted by the time the connection is there.
     wanted = false;
     await clear;
     expect(await area.keys('plans')).toEqual(['next']);

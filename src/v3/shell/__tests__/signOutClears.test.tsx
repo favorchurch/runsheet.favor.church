@@ -223,6 +223,10 @@ describe('Sign out that leaves before the device is cleared', () => {
   ];
   const NOTHING = [null, null, null, null, null, [], null];
   const onDevice = async () => [await area.keys('plans'), await area.keys('drafts')];
+  const everything = async () =>
+    Promise.all(
+      (['plans', 'drafts'] as const).map(async (name) => Promise.all((await area.keys(name)).map(async (key) => [key, await area.get(name, key)]))),
+    );
 
   /** The same device, through a connection whose clears wait until released. */
   function stuck() {
@@ -265,14 +269,20 @@ describe('Sign out that leaves before the device is cleared', () => {
     // The next load meets a store that is stuck too: it shows and saves no copy.
     const load = stuck();
     mockStore = load.store;
-    const held = await onDevice();
+    const held = await everything();
     render(<OfflineSupport personId={next} />);
     await settle();
     expect(await read(load.store, before)).toEqual(NOTHING);
     expect(await read(load.store, next)).toEqual(NOTHING);
-    await saveHome(person(next), home, load.store);
-    await load.store.savePlan({ personId: next, campus: 'MNL' }, entry);
-    expect(await onDevice()).toEqual(held);
+    // Changed or new copies, for both: none of them may land.
+    for (const personId of [before, next]) {
+      const identity = { personId, campus: 'MNL' };
+      await saveHome(person(personId), { ...home, readAt: '2026-12-28T01:00:00.000Z' }, load.store);
+      await load.store.savePlan(identity, { ...entry, title: 'Changed' });
+      await load.store.savePlan(identity, { ...entry, channelId: 9999 });
+      await load.store.saveDraft({ version: 1, ...identity, channelId: 9999, base: entry.plan, fields: [], moves: [], status: 'local', updatedAt: entry.confirmedAt });
+    }
+    expect(await everything()).toEqual(held);
 
     load.release();
     await settle();
@@ -297,6 +307,29 @@ describe('Sign out that leaves before the device is cleared', () => {
     await settle();
     expect(await onDevice()).toEqual(held);
     expect(await next.currentPersonId()).toBe(7005);
+  });
+
+  it('leaves a newer sign-out owed when an older clear was overtaken part way', async () => {
+    area = createMemoryArea();
+    const through: KeyValueArea = {
+      ...area,
+      clear: async (store, onlyIf) => {
+        // Another clear finished before the first part, and someone signed out again before the second.
+        if (store === 'meta') window.localStorage.removeItem(CLEAR_OWED_KEY);
+        if (store === 'plans') window.localStorage.setItem(CLEAR_OWED_KEY, '1');
+        await area.clear(store, onlyIf);
+      },
+    };
+    window.localStorage.setItem(CLEAR_OWED_KEY, '1');
+    expect(await new OfflineStore(through).clear(true)).toBe(false);
+    expect(window.localStorage.getItem(CLEAR_OWED_KEY)).not.toBeNull();
+  });
+
+  it('keeps the clear owed when the device refuses it', async () => {
+    const through: KeyValueArea = { ...createMemoryArea(), clear: () => Promise.reject(new Error('QuotaExceededError')) };
+    window.localStorage.setItem(CLEAR_OWED_KEY, '1');
+    await expect(new OfflineStore(through).clear(true)).rejects.toThrow('QuotaExceededError');
+    expect(window.localStorage.getItem(CLEAR_OWED_KEY)).not.toBeNull();
   });
 
   it('claims nothing when another tab finished the owed clear while this load waited', async () => {
