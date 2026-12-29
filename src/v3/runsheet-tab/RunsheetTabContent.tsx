@@ -53,12 +53,12 @@ export async function RunsheetTabContent({
   const today = servicesToday(list.channels, now, campus);
   const candidates = [...today, ...servicesNear(list.channels, now, campus)];
   const listed = list.channels.map((channel) => channel.id);
-  const noService = (
-    <RunsheetArrived listed={listed}>
+  const noService = (refusedIds?: readonly number[]) => (
+    <RunsheetArrived refused={refusedIds} listed={listed}>
       <NoServiceToday next={nextService(list.channels, now, campus)} />
     </RunsheetArrived>
   );
-  if (candidates.length === 0) return noService;
+  if (candidates.length === 0) return noService();
 
   // A plan that cannot be read, or whose read throws, is left out of the choice and the picker.
   const loaded = await Promise.all(
@@ -83,7 +83,7 @@ export async function RunsheetTabContent({
   const chosen = chooseService(open, requestedId, now);
   if (!chosen) {
     // With nothing dated today, a neighbouring read that failed may be a service still running.
-    if (today.length === 0) return loaded.every((read) => read.result?.success || refused(read)) ? noService : failed;
+    if (today.length === 0) return loaded.every((read) => read.result?.success || refused(read)) ? noService(gone) : failed;
     return loaded.filter(({ service }) => today.includes(service)).every(refused) ? (
       <RunsheetArrived refused={gone} listed={listed}>
         <WorkspaceNoAccess />

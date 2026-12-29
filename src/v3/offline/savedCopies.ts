@@ -147,12 +147,13 @@ export type TabRunsheet = Pick<CachedPlan, 'campus' | 'title' | 'time' | 'sub' |
  */
 export async function keepTabRunsheet(person: ConfirmedPerson, stamp: string, tab: TabRunsheet, store?: StoreSource): Promise<void> {
   const { campus, plan, title, time, sub, songs, timeZone } = tab;
-  await onDevice(store, (device) =>
-    device.savePlan(
-      { personId: person.personId, campus },
-      { channelId: plan.channelId, plan, title, time, sub, songs, confirmedAt: plan.loadedAt, stamp },
-    ),
-  );
+  await onDevice(store, async (device) => {
+    const identity = { personId: person.personId, campus };
+    const held = await device.loadPlan(identity, plan.channelId);
+    // Back can bring up an older answer of the tab: it must not replace a newer copy read since.
+    if (held?.stamp === stamp && held.confirmedAt > plan.loadedAt) return;
+    await device.savePlan(identity, { channelId: plan.channelId, plan, title, time, sub, songs, confirmedAt: plan.loadedAt, stamp });
+  });
   await saveTabService(person, { channelId: plan.channelId, timeZone }, new Date(), store);
 }
 

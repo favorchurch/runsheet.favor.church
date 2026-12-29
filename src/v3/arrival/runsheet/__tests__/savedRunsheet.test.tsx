@@ -1,7 +1,7 @@
 /** @jest-environment jsdom */
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { Suspense, lazy, type ReactElement, type ReactNode } from 'react';
+import { Suspense, lazy, type ComponentType, type ReactElement, type ReactNode } from 'react';
 import { hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server.node';
 import RunsheetTabLayout from '@/app/(v3)/runsheet/layout';
@@ -14,13 +14,14 @@ import { rockGetAvailableRunsheetChannels } from '@/server-actions/rockGetAvaila
 import { getServicePlan } from '@/server-actions/v3/plan/getServicePlan';
 import { OfflineSupport } from '@/v3/offline/OfflineSupport';
 import { loadSavedPlan, loadTabService, saveTabService } from '@/v3/offline/savedCopies';
-import { OfflineStore, createMemoryArea, type KeyValueArea } from '@/v3/offline/store';
+import { OfflineStore, createMemoryArea, toCachedServicePlan, type KeyValueArea } from '@/v3/offline/store';
 import { formatConfirmed } from '@/v3/offline/time';
 import { RunsheetTabContent } from '@/v3/runsheet-tab/RunsheetTabContent';
 import { AppShell } from '@/v3/shell/AppShell';
 import { toConfirmedPerson } from '@/v3/shell/confirmedPerson';
 import { requireV3User } from '@/v3/signin/gate';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
+import type { ServiceWorkspaceProps } from '@/v3/workspace/ServiceWorkspace';
 import { loadWorkspaceSongs } from '@/v3/workspace/loadSongs';
 import type { ServicePlan } from '@/lib/v3/plan/types';
 import type { AuthUser } from '@/types/AuthUser';
@@ -77,6 +78,19 @@ jest.mock('@/server-actions/v3/plan/getServicePlan', () => ({ getServicePlan: je
 jest.mock('@/server-actions/v3/internal/channelAccess', () => ({ isValidChannelId: (id: number) => Number.isSafeInteger(id) && id > 0 }));
 jest.mock('@/v3/signin/gate', () => ({ requireV3User: jest.fn() }));
 jest.mock('@/v3/workspace/loadSongs', () => ({ loadWorkspaceSongs: jest.fn(async () => ({})) }));
+// The real workspace, with what it is given written down.
+const mockGiven: ServiceWorkspaceProps[] = [];
+jest.mock('@/v3/workspace/ServiceWorkspace', () => {
+  const actual = jest.requireActual('@/v3/workspace/ServiceWorkspace');
+  const { createElement } = jest.requireActual('react');
+  return {
+    ...actual,
+    ServiceWorkspace: (props: ServiceWorkspaceProps) => {
+      mockGiven.push(props);
+      return createElement(actual.ServiceWorkspace, props);
+    },
+  };
+});
 jest.mock('@/v3/offline/store', () => ({
   ...jest.requireActual('@/v3/offline/store'),
   getOfflineStore: async () => mockStore,
@@ -171,6 +185,12 @@ const skeleton = () => screen.queryByText('Loading the runsheet');
 /** The button of the activity with exactly this title. */
 const row = (title: string) => screen.getByText(title).closest('button')!;
 const workspaces = () => document.querySelectorAll('.v3-ws');
+/** Every row's box: `saved` on the copy, 40 lower on the fresh runsheet. The header ends above them. */
+const rowsMove = () =>
+  jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    const top = this.tagName === 'HEADER' ? 0 : document.querySelector('.v3-wsbar[data-saved]') ? 100 : 140;
+    return { top, bottom: top + 40, left: 0, right: 0, width: 0, height: 40, x: 0, y: top, toJSON: () => null } as DOMRect;
+  });
 
 beforeEach(() => {
   jest.useFakeTimers({
@@ -179,6 +199,7 @@ beforeEach(() => {
   });
   jest.clearAllMocks();
   mockSent.length = 0;
+  mockGiven.length = 0;
   mockPath = '/services/2291';
   mockArea = createMemoryArea();
   mockStore = new OfflineStore(mockArea);
@@ -194,7 +215,10 @@ beforeEach(() => {
     return { ok: false, json: async () => null } as Response;
   }) as typeof fetch;
 });
+/** What a test put in the page by hand, taken out whether or not it passed. */
+const cleanups: Array<() => void> = [];
 afterEach(() => {
+  for (const cleanup of cleanups.splice(0)) act(cleanup);
   jest.useRealTimers();
   jest.restoreAllMocks();
 });
@@ -303,6 +327,19 @@ describe('the saved runsheet of a service link', () => {
     expect(screen.queryByRole('button', { name: /^(add|edit|delete|duplicate|save|reorder|change|assign|start|apply|finish)\b/i })).not.toBeInTheDocument();
   });
 
+  it('gives the workspace a plan it cannot edit and nothing to act with', async () => {
+    await keep();
+    await open(await link());
+    expect(mockGiven.length).toBeGreaterThan(0);
+    for (const given of mockGiven) {
+      expect(given.plan.canEdit).toBe(false);
+      const { actions, onChangeRole, live, onLayoutChange, renderEditor, renderBulk, moreItems, headerTools, draft, copyUndo, compare, flushSaves, fieldSync } = given;
+      expect([actions, onChangeRole, live, onLayoutChange, renderEditor, renderBulk, moreItems, headerTools, draft, copyUndo, compare, flushSaves, fieldSync]).toEqual(Array(13).fill(undefined));
+      expect(given.prep).not.toHaveProperty('client');
+      expect(given.prep).not.toHaveProperty('onStart');
+    }
+  });
+
   it('warns with the time of the copy while the service runs, and works no live state out of it', async () => {
     jest.setSystemTime(DURING);
     await keep();
@@ -369,47 +406,66 @@ describe('the saved runsheet of a service link', () => {
     const view = await open(await link());
     fireEvent.click(row('Doors Open'));
     expect(row('Doors Open')).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(screen.getByRole('button', { name: /^Key roles/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'View: All' }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /Audio/ }));
     row('Doors Open').focus();
     // The person has scrolled; in the fresh view the same row sits 40 lower.
     window.scrollY = 200;
-    jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-      // The header ends above the rows.
-      const top = this.tagName === 'HEADER' ? 0 : document.querySelector('.v3-wsbar[data-saved]') ? 100 : 140;
-      return { top, bottom: top + 40, left: 0, right: 0, width: 0, height: 40, x: 0, y: top, toJSON: () => null } as DOMRect;
-    });
+    rowsMove();
 
     await view.show(await link(await page(planOf({ canEdit: false, notes: false }))));
     expect(workspaces()).toHaveLength(1);
     expect(chip()).toBeNull();
     expect(floatNote()).toBeNull();
     expect(row('Doors Open')).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: /^Key roles/ })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: 'View: Audio' })).toBeInTheDocument();
     expect(document.activeElement).toBe(row('Doors Open'));
     expect(window.scrollBy).toHaveBeenCalledWith(0, 40);
   });
 
-  it('leaves a reader at the top where they are', async () => {
+  it.each([
+    ['before the service', BEFORE],
+    ['while it runs', DURING],
+  ])('leaves a reader at the top where they are, %s', async (_name, when) => {
+    jest.setSystemTime(when);
     await keep();
     const view = await open(await link());
+    rowsMove();
     await view.show(await link(await page()));
-    expect(window.scrollBy).not.toHaveBeenCalled();
     expect(screen.getByText('Doors Open')).toBeInTheDocument();
+    expect(window.scrollBy).not.toHaveBeenCalled();
+    expect(window.scrollTo).not.toHaveBeenCalled();
   });
 
   it('offers nothing of an unsaved draft until the fresh runsheet is in', async () => {
     await keep();
-    const read = jest.spyOn(mockStore, 'loadDraft');
+    const plan = planOf();
+    await mockStore.saveDraft({
+      version: 1,
+      personId: 4021,
+      campus: 'MNL',
+      channelId: 2291,
+      base: toCachedServicePlan(plan),
+      fields: [{ opId: 'a', key: `${plan.activities[0].id}:Title`, itemId: plan.activities[0].id, field: 'Title', base: 'Runsheet Huddle', value: 'Huddle, typed offline' }],
+      moves: [],
+      status: 'local',
+      updatedAt: READ_AT,
+    });
     const view = await open(await link());
-    expect(read).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent('Huddle, typed offline');
     await view.show(await link(await page()));
-    expect(read).toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
   it('leaves the view named in the address for the fresh runsheet', async () => {
-    window.history.replaceState(null, '', '/services/2291?view=table');
+    window.history.replaceState(null, '', '/services/2291?view=bulk');
     await keep();
     await open(await link());
     expect(screen.getByText('Doors Open')).toBeInTheDocument();
-    expect(window.location.search).toBe('?view=table');
+    expect(window.location.search).toBe('?view=bulk');
   });
 
   it('asks Rock for the plan once, as before', async () => {
@@ -419,6 +475,7 @@ describe('the saved runsheet of a service link', () => {
     expect(getServicePlan).toHaveBeenCalledTimes(1);
     expect(loadWorkspaceSongs).toHaveBeenCalledTimes(1);
     expect(rockGetAvailableRunsheetChannels).not.toHaveBeenCalled();
+    expect(mockRefresh).not.toHaveBeenCalled();
   });
 
   it('keeps what the page read for the next open, under the access it was read with', async () => {
@@ -444,16 +501,14 @@ describe('the saved runsheet of a service link', () => {
     expect(html).toContain('Fresh runsheet');
   });
 
-  it('gives the screen to a page whose server HTML is hydrated while the copy shows', async () => {
-    await keep();
-    const Fresh = () => (
-      <RunsheetArrived>
-        <p>Fresh runsheet</p>
-      </RunsheetArrived>
-    );
+  it('gives the screen to a page whose server HTML is hydrated while the copy shows, with the rows opened on it', async () => {
+    const plan = planOf({ canEdit: false, notes: false });
+    await keep(plan);
+    const answered = await page(plan);
+    const Fresh = () => answered;
     let arrive!: () => void;
     const Late = lazy(() => new Promise<{ default: typeof Fresh }>((resolve) => (arrive = () => resolve({ default: Fresh }))));
-    const tree = (Child: React.ComponentType) =>
+    const tree = (Child: ComponentType) =>
       shell(
         <RunsheetStage channelId={2291}>
           <Suspense fallback={<p>Waiting</p>}>
@@ -463,18 +518,24 @@ describe('the saved runsheet of a service link', () => {
       );
     const container = document.body.appendChild(document.createElement('div'));
     container.innerHTML = renderToString(tree(Fresh));
-    let root!: ReturnType<typeof hydrateRoot>;
+    const recovered = jest.fn();
     await act(async () => {
-      root = hydrateRoot(container, tree(Late));
+      const root = hydrateRoot(container, tree(Late), { onRecoverableError: recovered });
+      cleanups.push(() => {
+        root.unmount();
+        container.remove();
+      });
     });
     await settle();
-    expect(container).toHaveTextContent('Doors Open');
+    // Two workspaces: the copy, and the server's page waiting behind it. The copy is the first.
+    expect(container.querySelectorAll('.v3-ws')).toHaveLength(2);
+    fireEvent.click(within(container).getAllByText('Doors Open')[0].closest('button')!);
     await act(async () => arrive());
     await settle();
-    expect(container).toHaveTextContent('Fresh runsheet');
-    expect(container).not.toHaveTextContent('Doors Open');
-    await act(async () => root.unmount());
-    container.remove();
+    expect(container.querySelectorAll('.v3-ws')).toHaveLength(1);
+    expect(container.querySelector('.v3-wsbar[data-saved]')).toBeNull();
+    expect(row('Doors Open')).toHaveAttribute('aria-expanded', 'true');
+    expect(recovered).not.toHaveBeenCalled();
   });
 });
 
@@ -511,14 +572,64 @@ describe('the saved runsheet of the Runsheet tab', () => {
   });
 
   /** What the content of the tab answers, for one service today. */
-  async function content(options: { listed?: boolean; refused?: boolean } = {}) {
-    const { listed = true, refused = false } = options;
-    jest.mocked(rockGetAvailableRunsheetChannels).mockResolvedValue({ success: true, channels: listed ? [{ id: 2291, name: NAME }] : [] } as never);
+  async function content(options: { listed?: boolean; refused?: boolean; listFails?: boolean; planFails?: boolean; name?: string } = {}) {
+    const { listed = true, refused = false, listFails = false, planFails = false, name = NAME } = options;
+    jest.mocked(rockGetAvailableRunsheetChannels).mockResolvedValue(
+      (listFails ? { success: false, error: 'Rock did not respond.' } : { success: true, channels: listed ? [{ id: 2291, name }] : [] }) as never,
+    );
     jest.mocked(getServicePlan).mockResolvedValue(
-      refused ? { success: false, error: 'You do not have access to this runsheet.' } : { success: true, plan: planOf() },
+      refused || planFails
+        ? { success: false, error: refused ? 'You do not have access to this runsheet.' : 'Could not load this service plan right now.' }
+        : { success: true, plan: planOf() },
     );
     return RunsheetTabContent({ user: RINA, searchParams: Promise.resolve({}) });
   }
+
+  describe.each([
+    ['the list', { listFails: true }],
+    ['the plan', { planFails: true }],
+  ])('when the read of %s fails', (_name, fails) => {
+    it('shows the usual error before the service', async () => {
+      await opened();
+      const view = await open(tab());
+      await view.show(tab(await content(fails)));
+      expect(screen.getByRole('alert')).toHaveTextContent('The runsheet could not be loaded.');
+      expect(screen.queryByText('Doors Open')).not.toBeInTheDocument();
+    });
+
+    it('keeps the copy of the running service, with a way to try again', async () => {
+      jest.setSystemTime(DURING);
+      await opened(DURING);
+      const view = await open(tab());
+      await view.show(tab(await content(fails)));
+      expect(screen.getByText('Doors Open')).toBeInTheDocument();
+      expect(floatNote()).toHaveTextContent('Could not get the latest.');
+      expect(within(floatNote()!).getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    });
+  });
+
+  it('deletes the copy of a refused service of the day before, with nothing on today', async () => {
+    // 00:30 on the 14th: only the 13th's late service can still be running.
+    jest.setSystemTime(new Date('2026-12-13T16:30:00.000Z'));
+    await keep();
+    await saveTabService(PERSON, { channelId: 2291, timeZone: 'Asia/Manila' }, new Date(), mockStore);
+    await open(tab(await content({ refused: true, name: 'MNL Sunday Service // December 13, 2026 // 11PM' })));
+    expect(screen.getByText('Nothing is scheduled for today.')).toBeInTheDocument();
+    expect(await kept()).toBeNull();
+  });
+
+  it('keeps a newer copy when an older answer of the tab comes up again', async () => {
+    await mockStore.ensureIdentity(4021);
+    const newer = { ...planOf(), loadedAt: '2026-12-12T22:59:00.000Z' };
+    await keep(newer);
+    await mockStore.savePlan(
+      { personId: 4021, campus: 'MNL' },
+      { channelId: 2291, plan: newer, title: 'Sunday Service', sub: '', songs: {}, confirmedAt: newer.loadedAt, stamp: PERSON.accessStamp },
+    );
+    await open(tab(await content()));
+    expect((await kept())!.confirmedAt).toBe(newer.loadedAt);
+    expect(await loadTabService(PERSON, BEFORE, mockStore)).toMatchObject({ channelId: 2291 });
+  });
 
   it('keeps the runsheet it opened, and which one, for the next open', async () => {
     await mockStore.ensureIdentity(4021);
@@ -528,6 +639,7 @@ describe('the saved runsheet of the Runsheet tab', () => {
     expect(await loadTabService(PERSON, BEFORE, mockStore)).toMatchObject({ channelId: 2291 });
     expect(getServicePlan).toHaveBeenCalledTimes(1);
     expect(rockGetAvailableRunsheetChannels).toHaveBeenCalledTimes(1);
+    expect(mockRefresh).not.toHaveBeenCalled();
   });
 
   it.each([
