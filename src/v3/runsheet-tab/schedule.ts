@@ -47,6 +47,8 @@ export function toTabService(channel: TabChannel): TabService | null {
   };
 }
 
+const DAY = 24 * 60;
+
 function ofCampus(channels: readonly TabChannel[], campus: RunsheetCampusCode | null): TabService[] {
   const services: TabService[] = [];
   for (const channel of channels) {
@@ -58,10 +60,18 @@ function ofCampus(channels: readonly TabChannel[], campus: RunsheetCampusCode | 
   return services;
 }
 
+/** The moment a service's own clock shows `minutes` on its date, in minutes, comparable between clocks. */
+function momentOf(service: TabService, minutes: number): number {
+  const wall = minutesSince('1970-01-01', { dateKey: service.dateKey, minutes });
+  const shown = minutesSince('1970-01-01', readCampusClock(new Date(wall * 60_000), service.timeZone));
+  return wall - Math.round(shown - wall);
+}
+
+/** Earliest first by the real moment, whatever clock each is on. One with no time counts as the end of its day. */
 function byStart(a: TabService, b: TabService): number {
   return (
+    momentOf(a, a.startMinutes ?? DAY) - momentOf(b, b.startMinutes ?? DAY) ||
     a.dateKey.localeCompare(b.dateKey) ||
-    (a.startMinutes ?? Infinity) - (b.startMinutes ?? Infinity) ||
     a.title.localeCompare(b.title) ||
     a.id - b.id
   );
@@ -118,23 +128,17 @@ export function isCurrent(service: TodayService, now: Date): boolean {
   return service.dateKey === clock.dateKey || servicePhase(service.dateKey, service.window, clock) === 'running';
 }
 
-/** When a window starts, on one scale for services of different dates. */
-export const startsAt = (service: TodayService): number =>
-  minutesSince('1970-01-01', { dateKey: service.dateKey, minutes: service.window.start });
-
 /** The moment a window starts, in minutes, comparable between services on different clocks. */
 export function startMoment(service: TodayService): number {
-  const wall = startsAt(service);
-  const shown = minutesSince('1970-01-01', readCampusClock(new Date(wall * 60_000), service.timeZone));
-  return wall - Math.round(shown - wall);
+  return momentOf(service, service.window.start);
 }
 
 /**
  * The service the Runsheet tab opens (SPEC 13.1, R10): the one asked for when it is one of today's,
  * otherwise the one running now (first activity start to planned end, campus time), otherwise the
  * next one today, otherwise the last one. Order comes from each plan's window, never the row order
- * or the time in a channel name: when two run at once the one whose window starts last wins, and a
- * tie keeps the earlier row. Only the services passed in can be chosen: today's and those running.
+ * or the time in a channel name, and compares real moments, as the services may be on different
+ * clocks: when two run at once the one whose window starts last wins, and a tie keeps the earlier row. Only the services passed in can be chosen: today's and those running.
  */
 export function chooseService<T extends TodayService>(today: readonly T[], requestedId: number | null, now: Date): T | null {
   if (today.length === 0) return null;
@@ -146,7 +150,7 @@ export function chooseService<T extends TodayService>(today: readonly T[], reque
       .filter((service) => phase(service) === phaseName)
       .reduce<T | undefined>(
         (kept, service) =>
-          !kept || (latest ? startsAt(service) > startsAt(kept) : startsAt(service) < startsAt(kept)) ? service : kept,
+          !kept || (latest ? startMoment(service) > startMoment(kept) : startMoment(service) < startMoment(kept)) ? service : kept,
         undefined,
       );
   return pick('running', true) ?? pick('upcoming', false) ?? pick('past', true) ?? today[today.length - 1];

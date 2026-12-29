@@ -627,6 +627,8 @@ describe('leaving with a typed time', () => {
     typeTime('07:30');
     await click(button('Cancel'));
     expect(toast()).toContain('Change to the prep start discarded');
+    // A cell opened before the sheet's step back has landed would cancel that step.
+    await stepped();
     typeMinutes('All-In Huddle', '20');
     await tick();
     expect(toast()).not.toContain('prep start');
@@ -667,7 +669,7 @@ describe('leaving with a typed time', () => {
     expect(close()).toBe(false);
     expect(loadPrep(key)).toMatchObject({ typed: '07:30', start: EIGHT });
     cleanup();
-    await tick();
+    await stepped();
     expect(loadPrep(key)?.typed).toBe('07:30');
 
     show({ personId: PERSON });

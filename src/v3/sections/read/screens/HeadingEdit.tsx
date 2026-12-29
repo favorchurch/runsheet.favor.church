@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { checkIsMobile } from '@/components/runsheet/RunsheetTableEditor';
 import { STORAGE_KEY_VIEW_MODE, getViewModePreference } from '@/lib/userPreferences';
 import { sectionDetails } from '@/v3/sections/fixtures/rows';
@@ -22,6 +22,8 @@ const fastSongs = (selector: string) =>
  */
 export default function HeadingEdit() {
   const [clicked, setClicked] = useState(false);
+  // The timer may run again before `clicked` is drawn: this stops a second click.
+  const sent = useRef(false);
   const [inputs, setInputs] = useState<number | null>(null);
   useDrive(() => {
     if (showsCards()) {
@@ -33,11 +35,13 @@ export default function HeadingEdit() {
     const row = fastSongs('tbody tr[data-section]');
     const cell = row?.querySelector<HTMLElement>('[data-testid="section-set-time"]');
     if (!row || !cell) return false;
-    // Counted a tick after the click, when the editor has had time to answer it.
+    // Counted once the click is drawn, when the editor has had time to answer it.
     if (clicked) {
       setInputs(row.parentElement!.querySelectorAll('input, textarea, [contenteditable="true"]').length);
       return true;
     }
+    if (sent.current) return false;
+    sent.current = true;
     cell.click();
     cell.style.outline = 'var(--ring) solid';
     cell.classList.add('outline-pink-600');
