@@ -1,25 +1,43 @@
-import { GET } from './route';
+import * as route from './route';
 
-const open = (site?: string) => GET(new Request('https://runsheet.favor.church/api/device-clear', { headers: site ? { 'sec-fetch-site': site } : {} }));
+const URL_HERE = 'https://runsheet.favor.church/api/device-clear';
+const post = (headers: Record<string, string>) => route.POST(new Request(URL_HERE, { method: 'POST', headers }));
 
-describe('GET /api/device-clear', () => {
-  it('has the browser delete the storage of this site, then goes on to the sign-out', async () => {
-    const res = open('same-origin');
-    expect(res.status).toBe(200);
-    // Storage only: the session cookie is the sign-out's to end.
-    expect(res.headers.get('Clear-Site-Data')).toBe('"storage"');
-    expect(res.headers.get('Cache-Control')).toBe('no-store');
-    expect(res.headers.get('Content-Type')).toContain('text/html');
-    expect(await res.text()).toContain('<meta http-equiv="refresh" content="0;url=/api/auth/logout">');
+const expectCleared = (res: Response) => {
+  expect(res.status).toBe(204);
+  // Storage only: never "cookies", "cache" or "*".
+  expect(res.headers.get('Clear-Site-Data')).toBe('"storage"');
+  expect(res.headers.get('Cache-Control')).toBe('no-store');
+};
+
+const expectRefused = (res: Response) => {
+  expect(res.status).toBe(403);
+  expect(res.headers.get('Clear-Site-Data')).toBeNull();
+};
+
+describe('POST /api/device-clear', () => {
+  it('has the browser delete the storage of this site for its own pages', () => {
+    expectCleared(post({ 'sec-fetch-site': 'same-origin' }));
   });
 
-  it.each(['cross-site', 'same-site', 'none'])('deletes nothing for a %s request', (site) => {
-    const res = open(site);
-    expect(res.status).toBe(403);
-    expect(res.headers.get('Clear-Site-Data')).toBeNull();
+  it.each(['cross-site', 'same-site', 'none'])('refuses a %s request, whatever origin it names', (site) => {
+    expectRefused(post({ 'sec-fetch-site': site, origin: 'https://runsheet.favor.church' }));
   });
 
-  it('still signs out a browser that does not say where the request came from', () => {
-    expect(open().headers.get('Clear-Site-Data')).toBe('"storage"');
+  it('takes the origin of this request when the browser does not say where it came from', () => {
+    expectCleared(post({ origin: 'https://runsheet.favor.church' }));
+  });
+
+  it.each(['https://elsewhere.example', 'http://runsheet.favor.church', 'null'])('refuses the origin %s', (origin) => {
+    expectRefused(post({ origin }));
+  });
+
+  it('refuses a request that names no origin and no site', () => {
+    expectRefused(post({}));
+  });
+
+  // Next answers 405, with none of the headers above, to a method the route does not export.
+  it('answers no other method, GET included', () => {
+    expect(Object.keys(route)).toEqual(['POST']);
   });
 });

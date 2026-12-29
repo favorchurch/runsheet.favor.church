@@ -46,23 +46,36 @@ export async function finishOwedClear(): Promise<void> {
     .catch(() => undefined);
 }
 
-/** A stuck device store must never stop anyone signing out. */
+/** A stuck device store must never stop anyone signing out: each step of a sign-out gets this long. */
 const SIGN_OUT_WAIT_MS = 1_500;
 
-/** Has the browser delete everything it keeps for this site, then signs out (src/app/api/device-clear). */
-const DEVICE_CLEAR_PATH = '/api/device-clear';
+/** What `work` resolves, or false once it has failed or had its time. */
+function inTime(work: Promise<boolean>): Promise<boolean> {
+  const late = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), SIGN_OUT_WAIT_MS));
+  return Promise.race([work.catch(() => false), late]);
+}
 
 /**
- * For a Sign out link: empties the device, then leaves. When the page could not empty it in time, it leaves
- * through the route that has the browser do it before the sign-out. A browser that ignores that still owes the
- * clear. The link stays a link, so it signs out without JavaScript and in a new tab.
+ * Asks src/app/api/device-clear to have the browser delete what the page could not. That also deletes the
+ * unsaved drafts, unsaved edits and view preferences here, so only a pressed Sign out does it.
+ */
+async function askBrowserToClear(): Promise<boolean> {
+  await fetch('/api/device-clear', { method: 'POST', credentials: 'same-origin', cache: 'no-store' });
+  return true;
+}
+
+/**
+ * For a Sign out link: empties the device, then leaves. When the page's own clear did not finish or failed, the
+ * browser is asked to do it first, and the page leaves whatever it answers. A browser that ignores the answer
+ * still owes the clear. The link stays a link, so it signs out without JavaScript and in a new tab.
  */
 export function clearThenSignOut(event: MouseEvent<HTMLAnchorElement>): void {
   if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
   const href = event.currentTarget.getAttribute('href')!;
-  const waited = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), SIGN_OUT_WAIT_MS));
-  void Promise.race([clearOfflineData(), waited]).then((emptied) => window.location.assign(emptied ? href : DEVICE_CLEAR_PATH));
+  void inTime(clearOfflineData())
+    .then((emptied) => emptied || inTime(askBrowserToClear()))
+    .then(() => window.location.assign(href));
 }
 
 const claims = new Map<number, { done: Promise<void>; settle: () => void }>();

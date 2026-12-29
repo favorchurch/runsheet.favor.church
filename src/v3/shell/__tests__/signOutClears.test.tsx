@@ -1,11 +1,16 @@
 /** @jest-environment jsdom */
 import '@testing-library/jest-dom';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import SignInPage from '@/app/signin/page';
 import { OfflineSupport } from '@/v3/offline/OfflineSupport';
+import { STORAGE_KEY_VIEW_MODE } from '@/lib/userPreferences';
+import { DRAFT_DB_NAME } from '@/v3/draft/device/store';
+import { createFakeIndexedDb } from '@/v3/offline/__fixtures__/fakeIndexedDb';
 import { loadHome, loadSavedPlan, loadTabService, saveHome, saveTabService } from '@/v3/offline/savedCopies';
-import { CLEAR_OWED_KEY, OfflineStore, createMemoryArea, type KeyValueArea } from '@/v3/offline/store';
+import { CLEAR_OWED_KEY, OfflineStore, createMemoryArea, openArea, openIndexedDbArea, type KeyValueArea } from '@/v3/offline/store';
+import { saveUnsaved, siteStorage, unsavedKey } from '@/v3/sync/unsavedStore';
+import { LOOK_KEY } from '@/v3/type-controls/look';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
 import { resolveV3Gate } from '@/v3/signin/gate';
 import { SignInScreen } from '@/v3/signin/SignInScreen';
@@ -27,6 +32,10 @@ jest.mock('@/v3/signin/gate', () => ({ resolveV3Gate: jest.fn() }));
 jest.mock('@/v3/shell/V3Root', () => ({ V3Root: ({ children }: { children: unknown }) => children }));
 
 const assign = jest.fn();
+/** /api/device-clear. It answers at once, in a browser that ignores its header. */
+const request = jest.fn();
+const CLEAR_REQUEST = ['/api/device-clear', { method: 'POST', credentials: 'same-origin', cache: 'no-store' }];
+const realFetch = globalThis.fetch;
 const realLocation = window.location;
 let area: KeyValueArea;
 
@@ -35,9 +44,13 @@ beforeAll(() => {
 });
 afterAll(() => {
   Object.defineProperty(window, 'location', { configurable: true, value: realLocation });
+  globalThis.fetch = realFetch;
 });
 beforeEach(async () => {
   jest.clearAllMocks();
+  assign.mockReset();
+  request.mockReset().mockResolvedValue({ status: 204 });
+  globalThis.fetch = request;
   window.localStorage.clear();
   mockCookies = {};
   area = createMemoryArea();
@@ -74,6 +87,28 @@ describe('Sign out in the account sheet', () => {
     expect(window.localStorage.getItem(CLEAR_OWED_KEY)).toBeNull();
   });
 
+  it('makes no request to clear the site, and keeps the drafts database and the preferences', async () => {
+    const factory = createFakeIndexedDb();
+    const drafts = (await openArea(factory, DRAFT_DB_NAME, 1, ['drafts'] as const))!;
+    await drafts.put('drafts', '4021|MNL|2291', { personId: 4021 });
+    mockStore = new OfflineStore((await openIndexedDbArea(factory))!);
+    await mockStore.ensureIdentity(4021);
+    window.localStorage.setItem(STORAGE_KEY_VIEW_MODE, 'grid');
+    window.localStorage.setItem(LOOK_KEY, 'large');
+    saveUnsaved(siteStorage(), unsavedKey(4021, 2291), [{ itemId: 1, field: 'ACTIVITYTITLE', value: 'Sermon', base: '' }]);
+
+    render(dialog());
+    fireEvent.click(signOut());
+    // The fake database answers one step per tick, so this takes more ticks than the memory store.
+    await waitFor(() => expect(assign.mock.calls).toEqual([['/api/auth/logout']]));
+    expect(request).not.toHaveBeenCalled();
+    expect(await mockStore.currentPersonId()).toBeNull();
+    expect(await drafts.keys('drafts')).toEqual(['4021|MNL|2291']);
+    expect(window.localStorage.getItem(STORAGE_KEY_VIEW_MODE)).toBe('grid');
+    expect(window.localStorage.getItem(LOOK_KEY)).toBe('large');
+    expect(window.localStorage.getItem(unsavedKey(4021, 2291))).not.toBeNull();
+  });
+
   it('still empties the device and leaves when the browser refuses storage', async () => {
     for (const method of ['getItem', 'setItem', 'removeItem'] as const) {
       jest.spyOn(Storage.prototype, method).mockImplementation(() => {
@@ -87,26 +122,17 @@ describe('Sign out in the account sheet', () => {
     expect(assign).toHaveBeenCalledWith('/api/auth/logout');
   });
 
-  it('leaves through the route that clears it when the device store never answers', async () => {
-    jest.spyOn(mockStore, 'clear').mockReturnValue(new Promise<boolean>(() => undefined));
-    render(dialog());
-    jest.useFakeTimers();
-    fireEvent.click(signOut());
-    await act(async () => jest.advanceTimersByTimeAsync(500));
-    expect(assign).not.toHaveBeenCalled();
-    await act(async () => jest.advanceTimersByTimeAsync(5000));
-    expect(assign.mock.calls).toEqual([['/api/device-clear']]);
-  });
-
   it.each([
     ['refuses the clear', () => jest.spyOn(mockStore, 'clear').mockRejectedValue(new Error('QuotaExceededError'))],
     ['cannot be opened, so only memory was cleared', () => void (mockStore = new OfflineStore(createMemoryArea(), false))],
-  ])('leaves through the route that clears it when the device store %s', async (_name, broken) => {
+  ])('asks the browser to clear, then leaves, when the device store %s', async (_name, broken) => {
     broken();
     render(dialog());
     fireEvent.click(signOut());
     await settle();
-    expect(assign.mock.calls).toEqual([['/api/device-clear']]);
+    expect(request.mock.calls).toEqual([CLEAR_REQUEST]);
+    expect(assign.mock.calls).toEqual([['/api/auth/logout']]);
+    expect(request.mock.invocationCallOrder[0]).toBeLessThan(assign.mock.invocationCallOrder[0]);
   });
 
   it('stays a plain link, left to the browser for a new tab', async () => {
@@ -135,18 +161,8 @@ describe('Sign out with a device store that is stuck', () => {
     expect(posted).toHaveBeenCalledWith({ type: 'clear' });
     expect(assign).not.toHaveBeenCalled();
     await act(async () => jest.advanceTimersByTimeAsync(1_500));
-    // Not straight to the sign-out: the copies are still there.
-    expect(assign.mock.calls).toEqual([['/api/device-clear']]);
+    expect(assign).toHaveBeenCalledWith('/api/auth/logout');
     expect(posted.mock.invocationCallOrder[0]).toBeLessThan(assign.mock.invocationCallOrder[0]);
-  });
-
-  it('leaves through the clearing route when the device database never opens', async () => {
-    mockStore = new Promise<OfflineStore>(() => undefined) as unknown as OfflineStore;
-    render(dialog());
-    jest.useFakeTimers();
-    fireEvent.click(signOut());
-    await act(async () => jest.advanceTimersByTimeAsync(1_500));
-    expect(assign.mock.calls).toEqual([['/api/device-clear']]);
   });
 
   it('ends with an empty store once /signin clears again', async () => {
@@ -204,9 +220,72 @@ describe('/signin', () => {
   });
 });
 
+describe('Sign out with a stuck device store and no service worker', () => {
+  beforeEach(() => {
+    jest.spyOn(mockStore, 'clear').mockReturnValue(new Promise<boolean>(() => undefined));
+  });
+
+  const press = async () => {
+    render(dialog());
+    jest.useFakeTimers();
+    fireEvent.click(signOut());
+  };
+  const after = (ms: number) => act(async () => jest.advanceTimersByTimeAsync(ms));
+
+  it('asks the browser to clear once the limit has passed, and leaves with the device empty', async () => {
+    // As a browser that honours the header: the device database and the site's storage go.
+    request.mockImplementation(async () => {
+      for (const name of ['meta', 'plans', 'drafts'] as const) await area.clear(name);
+      window.localStorage.clear();
+      window.sessionStorage.clear();
+      return { status: 204 };
+    });
+    let leftWith: Promise<string[]> | undefined;
+    assign.mockImplementation(() => {
+      leftWith = area.keys('plans');
+    });
+    await press();
+    await after(1_499);
+    expect(request).not.toHaveBeenCalled();
+    await after(1);
+    expect(request.mock.calls).toEqual([CLEAR_REQUEST]);
+    expect(assign.mock.calls).toEqual([['/api/auth/logout']]);
+    expect(await leftWith).toEqual([]);
+    expect(window.localStorage.getItem(CLEAR_OWED_KEY)).toBeNull();
+  });
+
+  it('asks the same when the device database never opens', async () => {
+    mockStore = new Promise<OfflineStore>(() => undefined) as unknown as OfflineStore;
+    await press();
+    await after(1_500);
+    expect(request.mock.calls).toEqual([CLEAR_REQUEST]);
+    expect(assign.mock.calls).toEqual([['/api/auth/logout']]);
+  });
+
+  it('still leaves within its limit when the request hangs, with the clear still owed', async () => {
+    request.mockReturnValue(new Promise(() => undefined));
+    await press();
+    await after(2_999);
+    expect(request.mock.calls).toEqual([CLEAR_REQUEST]);
+    expect(assign).not.toHaveBeenCalled();
+    await after(1);
+    expect(assign.mock.calls).toEqual([['/api/auth/logout']]);
+    expect(window.localStorage.getItem(CLEAR_OWED_KEY)).not.toBeNull();
+  });
+
+  it('still leaves at once when the request fails, with the clear still owed', async () => {
+    request.mockRejectedValue(new TypeError('Failed to fetch'));
+    await press();
+    await after(1_500);
+    expect(request.mock.calls).toEqual([CLEAR_REQUEST]);
+    expect(assign.mock.calls).toEqual([['/api/auth/logout']]);
+    expect(window.localStorage.getItem(CLEAR_OWED_KEY)).not.toBeNull();
+  });
+});
+
 /*
- * A store that does not answer leaves through /api/device-clear. A browser that ignores its header still has
- * the clear owed: nothing is read or saved until a later load has done it.
+ * A browser that ignores the header still has the clear owed: nothing is read or saved until a later load has
+ * done it.
  */
 describe('Sign out that leaves before the device is cleared', () => {
   const CHANNEL = 2291;
@@ -272,7 +351,7 @@ describe('Sign out that leaves before the device is cleared', () => {
     fireEvent.click(signOut());
     await act(async () => jest.advanceTimersByTimeAsync(1_500));
     jest.useRealTimers();
-    expect(assign).toHaveBeenCalledWith('/api/device-clear');
+    expect(assign).toHaveBeenCalledWith('/api/auth/logout');
     view.unmount();
   }
 
