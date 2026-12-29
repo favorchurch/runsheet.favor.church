@@ -24,15 +24,16 @@ function savedCopy(): CachedPlan {
   return { personId: 1, campus: 'MNL', channelId: plan.channelId, plan, title: 'Sunday Service', sub: '', songs: FIXTURE_SONGS, confirmedAt: readAt.toISOString() };
 }
 
-function Frame({ running }: { running?: boolean }) {
+function Frame({ running, failed }: { running?: boolean; failed?: boolean }) {
   const [copy] = useState(savedCopy);
   return (
     <AppShell user={USER} rosterCount={1} current="services">
       <style>{HIDE_DEV_BADGE}</style>
-      <SavedRunsheet copy={copy} entry="link" running={running} />
+      <SavedRunsheet copy={copy} entry="link" running={running} failed={failed} />
     </AppShell>
   );
 }
 
 export const SavedRunsheetView = () => <Frame />;
 export const SavedRunningRunsheetView = () => <Frame running />;
+export const SavedFailedRunsheetView = () => <Frame running failed />;
