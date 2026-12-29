@@ -409,7 +409,6 @@
   display: block;
   background: var(--sunk);
   border-radius: var(--s1);
-  animation: v3-ws-pulse var(--d-flash) var(--ease) infinite alternate;
 }
 .v3 .v3-ws-sk-title {
   display: inline-block;
@@ -450,10 +449,11 @@
 .v3 .v3-ws-sk-s[data-row='2'] {
   width: 44%;
 }
-@keyframes v3-ws-pulse {
-  to {
-    opacity: 0.55;
-  }
+.v3 .v3-ws-sk-sub {
+  width: calc(var(--side) / 2 - var(--s6));
+  max-width: 100%;
+  height: var(--s3);
+  margin-top: var(--s1);
 }
 
 /* the activity editor (owned by the editor feature) replaces the context column */

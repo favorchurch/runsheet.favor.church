@@ -11,6 +11,8 @@ export interface ShellUser {
   email?: string;
   /** The signed-in person's own photo address. Left out when the person is not known. */
   photo?: string;
+  /** Nobody is confirmed yet: "Signing in" stands where the person goes, and every other field is empty. */
+  pending?: true;
 }
 
 const CAMPUS_NAMES: Record<RunsheetCampusCode, string> = { MNL: 'Manila', BNE: 'Brisbane', SEL: 'Seoul' };
