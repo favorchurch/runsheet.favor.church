@@ -690,6 +690,7 @@ describe('the second header bar under 900', () => {
     await keep();
     const view = await open(await link());
     expect(bar()).toHaveTextContent(`Service is running. This copy is from ${formatConfirmed(READ_AT)}. Getting the latest.`);
+    expect(bar()).toHaveAttribute('data-editor', 'true');
     await view.show(await link(await failedPage('Could not load this service plan right now.')));
     expect(bar()).toHaveTextContent('Could not get the latest.');
     expect(Array.from(bar()!.querySelectorAll('button:not(.v3-wsbar-det)')).map((button) => button.textContent)).toEqual(['Try again']);
@@ -702,13 +703,32 @@ describe('the second header bar under 900', () => {
     expect(floatNote()).not.toHaveAttribute('data-editor');
   });
 
-  it('is hidden by the stylesheet for a viewer only, and an editor has no floating line beside it', () => {
+  /** The selectors that the rules of this `@media` block give this display. */
+  function shownAs(query: string, display: string): string[] {
     const css = fs.readFileSync(path.join(__dirname, '../saved.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-    const narrow = css.slice(css.indexOf('@media (max-width: 899px)'), css.indexOf('@media (min-width: 900px)'));
-    const hidden = [...narrow.matchAll(/([^{}]+)\{[^{}]*display:\s*none[^{}]*\}/g)].map((match) => match[1].trim());
+    const start = css.indexOf(`@media ${query} {`);
+    expect(start).toBeGreaterThanOrEqual(0);
+    const block = css.slice(css.indexOf('{', start) + 1, css.indexOf('\n}', start));
+    return [...block.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter((rule) => new RegExp(`display:\\s*${display}\\b`).test(rule[2]))
+      .flatMap((rule) => rule[1].split(',').map((selector) => selector.trim()));
+  }
+
+  it('is hidden by the stylesheet for a viewer only, and an editor has no floating line beside it', () => {
+    const hidden = shownAs('(max-width: 899px)', 'none');
     expect(hidden).toContain('.v3 .v3-ws-top .v3-wsbar[data-saved]:not([data-editor])');
     expect(hidden).toContain('.v3 .v3-rs-note-float[data-editor]');
     expect(hidden).not.toContain('.v3 .v3-ws-top .v3-wsbar[data-saved]');
+  });
+
+  it('gives way to the floating line in phone landscape, where the fresh header is one row', () => {
+    const landscape = '(min-width: 600px) and (max-width: 899px) and (max-height: 560px)';
+    expect(shownAs(landscape, 'none')).toContain('.v3 .v3-ws-top .v3-wsbar[data-saved][data-editor]');
+    expect(shownAs(landscape, 'flex')).toContain('.v3 .v3-rs-note-float[data-editor]');
+  });
+
+  it('leaves the time to the header chip from 900', () => {
+    expect(shownAs('(min-width: 900px)', 'none')).toContain('.v3 .v3-rs-from');
   });
 });
 
