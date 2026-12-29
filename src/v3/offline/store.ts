@@ -207,6 +207,13 @@ export class OfflineStore {
     return (await this.currentPersonId()) === personId ? value : null;
   }
 
+  /** Removes this person's copies of one runsheet, under any campus. Their draft is not a copy and stays. */
+  async deletePlans(personId: number, channelId: number): Promise<void> {
+    if ((await this.currentPersonId()) !== personId) return;
+    const keys = (await this.area.keys('plans')).filter((key) => ownedBy(key, personId) && key.endsWith(`|${channelId}`));
+    await Promise.all(keys.map((key) => this.area.delete('plans', key)));
+  }
+
   async loadPlan(identity: OfflineIdentity, channelId: number): Promise<CachedPlan | null> {
     if ((await this.currentPersonId()) !== identity.personId) return null;
     return (await this.area.get<CachedPlan>('plans', offlineKey(identity, channelId))) ?? null;

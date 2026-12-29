@@ -1,6 +1,7 @@
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import type { HomeDay } from '@/lib/v3/home/nextServiceDay';
 import type { MoveDirection, ServicePlan } from '@/lib/v3/plan/types';
+import type { GlobalViewerTime } from '@/v3/workspace/globalTime';
 import type { WorkspaceSong } from '@/v3/workspace/types';
 
 /** Who the device is holding data for. Cached plans and offline changes belong to one person. */
@@ -41,6 +42,8 @@ export interface CachedPlan {
   confirmedAt: string;
   /** The person's accessStamp when saved. Without one the copy is for offline reading only. */
   stamp?: string;
+  /** A Global runsheet as it was read for this person (#286), so the saved view shows the same times. */
+  globalTime?: GlobalViewerTime;
 }
 
 /** What Home showed, as last read. A failed read is never kept. */

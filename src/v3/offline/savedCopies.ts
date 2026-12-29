@@ -1,5 +1,6 @@
 import { readCampusClock } from '@/lib/runsheetLiveProgress';
 import type { HomeDay } from '@/lib/v3/home/nextServiceDay';
+import type { ServicePlan } from '@/lib/v3/plan/types';
 import { getOfflineStore, ownedBy, type OfflineStore } from './store';
 import type { CachedPlan, ConfirmedPerson, HomeCopy, SavedHome, SavedTabService } from './types';
 
@@ -131,6 +132,34 @@ export async function loadTabService(
     // A time zone that cannot be read throws, which is no copy.
     return record.date === readCampusClock(now, record.timeZone).dateKey ? (record as unknown as SavedTabService) : null;
   });
+}
+
+/** The runsheet the Runsheet tab has open, with the campus it is kept under. */
+export type TabRunsheet = Pick<CachedPlan, 'campus' | 'title' | 'time' | 'sub' | 'songs'> & {
+  plan: ServicePlan;
+  /** The clock the service runs on. */
+  timeZone: string;
+};
+
+/**
+ * Keeps the Runsheet tab's runsheet and which one it was. A service link's workspace keeps its own
+ * copy; the tab has no offline workspace, so it is kept here.
+ */
+export async function keepTabRunsheet(person: ConfirmedPerson, stamp: string, tab: TabRunsheet, store?: StoreSource): Promise<void> {
+  const { campus, plan, title, time, sub, songs, timeZone } = tab;
+  await onDevice(store, async (device) => {
+    const identity = { personId: person.personId, campus };
+    const held = await device.loadPlan(identity, plan.channelId);
+    // Back can bring up an older answer of the tab: it must not replace a newer copy read since.
+    if (held?.stamp === stamp && held.confirmedAt > plan.loadedAt) return;
+    await device.savePlan(identity, { channelId: plan.channelId, plan, title, time, sub, songs, confirmedAt: plan.loadedAt, stamp });
+  });
+  await saveTabService(person, { channelId: plan.channelId, timeZone }, new Date(), store);
+}
+
+/** Deletes the saved copy of a runsheet this person may no longer see, or that is gone. */
+export async function deleteSavedPlan(person: ConfirmedPerson, channelId: number, store?: StoreSource): Promise<void> {
+  await onDevice(store, (device) => device.deletePlans(person.personId, channelId));
 }
 
 /**
