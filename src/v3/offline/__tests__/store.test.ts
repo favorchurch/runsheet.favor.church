@@ -135,6 +135,60 @@ describe('offline store', () => {
   });
 });
 
+describe('saved copies of a runsheet', () => {
+  it.each<[string, (store: OfflineStore) => Promise<unknown>]>([
+    ['sign-out', (store) => store.clear()],
+    ['sign-in of another person', (store) => store.ensureIdentity(BEA.personId)],
+  ])('leaves no plan behind when its save crosses a %s', async (_name, change) => {
+    const area = createMemoryArea();
+    const other = new OfflineStore(area);
+    await other.ensureIdentity(MARA.personId);
+    const plan = fixturePlan({ canEdit: true });
+    // The other tab's change lands between the save's identity check and its write.
+    const store = new OfflineStore({
+      ...area,
+      put: async (name, key, value) => {
+        if (name === 'plans') await change(other);
+        await area.put(name, key, value);
+      },
+    });
+
+    await store.savePlan(MARA, entry(plan));
+
+    expect(await area.keys('plans')).toEqual([]);
+  });
+
+  it('reads a copy that has lost any part of its shape as no copy', async () => {
+    // Required here, so the rest of this file loads without the module.
+    const { loadSavedPlan } = jest.requireActual<{
+      loadSavedPlan: (person: { personId: number; accessStamp: string }, channelId: number, store: OfflineStore) => Promise<unknown>;
+    }>('../savedCopies');
+    const area = createMemoryArea();
+    const store = new OfflineStore(area);
+    await store.ensureIdentity(MARA.personId);
+    const plan = toCachedServicePlan(fixturePlan({ canEdit: true }));
+    const whole = { ...entry(fixturePlan({ canEdit: true })), ...MARA, plan, stamp: 'stamp' };
+    const load = async (record: unknown) => {
+      await area.put('plans', offlineKey(MARA, plan.channelId), record);
+      return loadSavedPlan({ personId: MARA.personId, accessStamp: 'stamp' }, plan.channelId, store);
+    };
+    expect(await load(whole)).not.toBeNull();
+
+    const damaged = [
+      { channelId: 1 },
+      { title: undefined },
+      { sub: undefined },
+      { confirmedAt: 'yesterday' },
+      { songs: undefined },
+      { plan: { ...plan, channelId: 1 } },
+      { plan: { ...plan, activities: undefined } },
+      { plan: { ...plan, columns: undefined } },
+      { plan: { ...plan, keyRoles: undefined } },
+    ];
+    for (const part of damaged) expect([part, await load({ ...whole, ...part })]).toEqual([part, null]);
+  });
+});
+
 describe('IndexedDB area', () => {
   it('creates its stores and reads back what it wrote, in the shared database', async () => {
     const factory = createFakeIndexedDb();

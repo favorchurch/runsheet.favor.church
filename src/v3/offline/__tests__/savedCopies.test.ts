@@ -157,7 +157,6 @@ describe('saved copies', () => {
     ],
     ['a tab record with no channel', TAB_SERVICE_KEY, { ...record, date: '2026-12-27', timeZone: 'Asia/Manila' }],
     ['a tab record with a broken zone', TAB_SERVICE_KEY, { ...record, channelId: 1, date: '2026-12-27', timeZone: 'Nowhere/City' }],
-    ['a plan with no activities', offlineKey({ personId: MARA.personId, campus: 'MNL' }, CHANNEL), { ...record, channelId: CHANNEL, plan: {} }],
     ['a null plan record', offlineKey({ personId: MARA.personId, campus: 'MNL' }, CHANNEL), null],
   ])('reads a damaged record (%s) as no copy', async (_name, key, damaged) => {
     const { area, store } = await saved();
