@@ -48,7 +48,7 @@ import { cellValue, cellWriter, fieldName, readsAsOneOf, recordCellChange, sameF
 import { fieldKey, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
 import { detailColumnKey, storedValue } from '@/v3/sync/overlay';
 import { newOpId } from '@/v3/offline/draft';
-import { fieldsOf, takeAnswer, type RunsheetDraft } from '@/v3/draft/model';
+import { fieldsOf, takeAnswer, UNPICKED_SONG, type RunsheetDraft } from '@/v3/draft/model';
 import { ROW_MARK_CLASS, RowTag } from '@/v3/draft/ui/marks';
 import { EditorDraftContext } from '@/v3/editor/draftContext';
 import { titleToStored } from '@/v3/sync/values';
@@ -755,8 +755,9 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     label: activityLabel,
   });
   reorderHandle.current = reorder;
-  // Issue 543: the prep start is stored at once, beside the draft. With changes waiting for Save its line is plain
-  // text, in the Table and while rows are being moved; Cards' open editor asks first.
+  // Issue 543 / 645: the prep start is stored at once, beside the draft. Its pencil sits on the first timed
+  // activity's start time (and in the empty state), hidden in the Table while changes wait for Save and while rows
+  // are being moved; Cards' open editor asks first.
   const prep = usePrepStart({
     host: props.prep,
     channelId,
@@ -1289,7 +1290,11 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   /** A row's values as they read now, for its copy. */
   const copyValues = (itemId: number): Record<string, string> => {
     const row = rowsRef.current.find((one) => one.id === itemId);
-    return row ? valuesOf(row, cells.current.fieldSync?.getSnapshot() ?? NO_EDITS) : {};
+    if (!row) return {};
+    const snapshot = cells.current.fieldSync?.getSnapshot() ?? NO_EDITS;
+    const values = valuesOf(row, snapshot);
+    if (row.unpickedMusic && !values[SONG_FIELD_KEY] && !snapshot.entries.has(fieldKey(itemId, SONG_FIELD_KEY))) values[SONG_FIELD_KEY] = UNPICKED_SONG;
+    return values;
   };
 
   const addAfter = (afterItemId: number | null) => {
@@ -1552,7 +1557,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       const snapshot: ActivitySnapshot = {
         title: row.titleText,
         durationMinutes: row.durationMinutes,
-        songItemId: row.songItemId,
+        songItemId: row.unpickedMusic ? 0 : row.songItemId,
         attributeValues: valuesOf(row, NO_EDITS),
         afterItemId: all[position - 1]?.id ?? null,
         position,
@@ -1573,7 +1578,12 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       const all = draft.tableRowsNow();
       const after = snapshot.afterItemId;
       const anchor = after === null || all.some((row) => row.id === after) ? after : (all[Math.min(snapshot.position, all.length) - 1]?.id ?? null);
-      const values = { ...valuesOf(removed.activity, NO_EDITS), ...Object.fromEntries(removed.unsaved.map((entry) => [entry.field, entry.value])) };
+      const values: Record<string, string> = {
+        ...valuesOf(removed.activity, NO_EDITS),
+        // Music with no song picked reads as no song: the snapshot says it.
+        ...(snapshot.songItemId === 0 ? { [SONG_FIELD_KEY]: UNPICKED_SONG } : {}),
+        ...Object.fromEntries(removed.unsaved.map((entry) => [entry.field, entry.value])),
+      };
       // It stays the same row of the day's other services.
       const siblingKey = snapshot.attributeValues[SIBLINGKEY_ATTRIBUTE_KEY] ?? removed.activity.siblingKey;
       if (siblingKey) values[SIBLINGKEY_ATTRIBUTE_KEY] = siblingKey;
@@ -2051,7 +2061,6 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
             draftOpen={tableDraft !== undefined && draft.count > 0}
           />
           {changes ? <ChangeBar changes={changes} /> : null}
-          {prep.line()}
         </>
       ),
     };
@@ -2059,7 +2068,15 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       <div className="v3-ws v3-ws-bulk" data-phase={phase} data-tiny={viewport.tiny || undefined} data-landscape={viewport.landscape || undefined}>
         {/* Issue 520: the grid draws the header, Key roles and the unseen-change bar (T12) inside its own scroller,
             above the table, so they scroll away with it. */}
-        <BulkGridContext.Provider value={{ ...gridContext, lead, prep: prep.line(true), draft: tableDraft }}>
+        <BulkGridContext.Provider
+          value={{
+            ...gridContext,
+            lead,
+            prepDay: prep.day,
+            prepEdit: prep.canChange ? { label: prep.label, onPress: prep.press } : undefined,
+            draft: tableDraft,
+          }}
+        >
           {props.renderBulk(shownRows, { addActivity: addAtEnd, busy, readOnly: viewer, rows: viewer ? undefined : bulkRows })}
         </BulkGridContext.Provider>
         <ViewSelector value={viewId} onChange={changeView} />
@@ -2125,7 +2142,6 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
             ) : null}
             {props.saved?.notesSectionShown ? <PreacherNotesLoading failed={props.saved.notesFailed} open={disclosures.has('notes')} onToggle={() => toggleDisclosure('notes')} /> : null}
           </div>
-          {prep.line()}
           <div className="v3-ws-empty">
             <p className="v3-ws-empty-t">No activities yet</p>
             <p>
@@ -2135,6 +2151,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
                   ? 'Turn on Edit to add the first activity.'
                   : 'Nothing has been added to this runsheet yet.'}
             </p>
+            {prep.emptyLine()}
             {canEdit ? addControl(true) : null}
           </div>
           </section>
@@ -2152,6 +2169,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     );
   }
 
+  const firstTimedId = shownRows.find((row) => !row.section)?.id;
   const renderRow = (activity: PlanActivity, index: number, past: boolean) => {
     // A new activity of the draft: its row opens the editor, and has nothing else to offer until it is saved.
     const isDraft = activity.id < 0;
@@ -2258,6 +2276,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
         markClass={isDraft ? ROW_MARK_CLASS.draft : undefined}
         past={past}
         quiet={past || (!heading && !isRelevant(activity, view))}
+        prepDay={activity.id === firstTimedId ? prep.day : null}
+        prepEdit={activity.id === firstTimedId && prep.canChange ? { label: prep.label, onPress: prep.press } : undefined}
         sync={props.rowSync?.[activity.id]}
         swipe={reorder.active ? undefined : swipeable}
         // A drag cannot start while rows are about to appear above the finger: from the pinned heading the first
@@ -2427,7 +2447,6 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
               <span>{globalTime.strip}</span>
             </p>
           ) : null}
-          {prep.line()}
           {/* Issue 330: the wide rows' column names, sticky under the header; hidden from assistive tech. */}
           <div className="v3-ws-cols" aria-hidden="true">
             <span>Time</span>
@@ -2498,7 +2517,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
                   ? ` Activities after it move ${formatShift(confirmDelete.durationMinutes)} earlier.`
                   : ''}
             </p>
-            <p className="v3-muted v3-ws-after">You can bring it back from version history.</p>
+            <p className="v3-muted v3-ws-after">You can bring it back with Undo while you’re on this page.</p>
           </>
         ) : null}
       </Dialog>

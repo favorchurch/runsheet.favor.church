@@ -149,6 +149,7 @@ function buildActivity(
     ...(section ? { section } : {}),
     songItemId,
     ...(canEdit && row.siblingKey ? { siblingKey: row.siblingKey } : {}),
+    ...(canEdit && row.songItemId === 0 ? { unpickedMusic: true as const } : {}),
     // row.detail is read from Rock's DESCRIPTION/DETIAL attribute, so it is dropped with a restricted one.
     detail: detailKey ? fields[detailKey] : detailRestricted ? '' : row.detail || '',
     people: columns

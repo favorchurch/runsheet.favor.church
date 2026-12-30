@@ -4,10 +4,12 @@ import '@/v3/home/home-day.css';
 import '@/v3/roster/roster.css';
 import type { HomeDay } from '@/lib/v3/home/nextServiceDay';
 import { viewerStamp } from '@/lib/v3/offline/accessStamp';
+import { needsResponseCount } from '@/lib/v3/roster/rosterModel';
 import { HomeArrival } from '@/v3/arrival/home/HomeArrival';
 import { inHand } from '@/v3/arrival/home/inHand';
 import { loadHomeDay } from '@/v3/home/loadHomeDay';
 import { loadRosterData, rosterFrame } from '@/v3/roster/loadRoster';
+import { RosterCountReport } from '@/v3/shell/RosterCountReport';
 import { requireV3User } from '@/v3/signin/gate';
 
 // The next service day and its rundowns are read per request for the signed-in person.
@@ -38,5 +40,14 @@ export default async function HomePage() {
     },
   );
   const day = (await inHand(read)) ?? read;
-  return <HomeArrival day={day} loadedAt={frame.loadedAt} campus={frame.campus} readAt={frame.version} stamp={viewerStamp(user)} />;
+  const personId = Number(user.contact?.id) || null;
+  return (
+    <>
+      <HomeArrival day={day} loadedAt={frame.loadedAt} campus={frame.campus} readAt={frame.version} stamp={viewerStamp(user)} />
+      {personId ? (
+        // The same roster read gives the Roster badge its number, with nothing more asked of Rock (issue 654).
+        <RosterCountReport personId={personId} count={assignments.then((list) => list && needsResponseCount(list, new Date()))} readAt={frame.version} />
+      ) : null}
+    </>
+  );
 }

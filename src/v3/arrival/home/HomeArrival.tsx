@@ -1,7 +1,10 @@
 'use client';
 
+import { usePathname } from 'next/navigation';
 import { useLayoutEffect, useState } from 'react';
+import { ArrivalSkeleton } from '@/v3/arrival/skeleton/ArrivalSkeleton';
 import { HomeSkeleton } from '@/v3/arrival/skeleton/HomeSkeleton';
+import { arrivalPage } from '@/v3/arrival/skeleton/page';
 import { HomeDayScreen } from '@/v3/home/HomeDayScreen';
 import { isPending, useAnswer, useHomeStage, type HomeRead } from './HomeStage';
 import { useAccessCheck } from './useSavedCopy';
@@ -28,7 +31,11 @@ export function HomeArrival({ day, loadedAt, campus, readAt, stamp }: HomeRead) 
   return staged ? null : <HomeSkeleton />;
 }
 
-/** Home's loading state: the skeleton, unless the saved Home is already up. */
+/**
+ * Home's loading state: the skeleton, unless the saved Home is already up. Next shows it for any page below
+ * too, while that page's own loading state has not arrived: then it is the shapes of that page (issue 644).
+ */
 export function HomeWaiting() {
-  return useHomeStage().staged ? null : <HomeSkeleton />;
+  const path = arrivalPage(usePathname() ?? '/');
+  return useHomeStage().staged ? null : <ArrivalSkeleton path={path} />;
 }

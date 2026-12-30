@@ -315,10 +315,6 @@
   /* 180 wide, as the prototype's duration stepper in this sheet. */
   max-width: calc(var(--s7) * 3 + var(--s6) + var(--s1));
 }
-.v3 .v3-stepper button:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
 .v3 .v3-bt-n .v3-stepper:has(input[aria-invalid='true']) {
   border-color: var(--bad);
   box-shadow: inset 0 0 0 1px var(--bad);

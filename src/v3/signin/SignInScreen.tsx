@@ -13,6 +13,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ArrivalShell } from '@/v3/arrival/skeleton/ArrivalShell';
 import { isV3Page } from '@/v3/arrival/skeleton/page';
 import { clearOfflineData, clearThenSignOut, finishOwedClear } from '@/v3/offline/OfflineSupport';
+import { setAppIconCount } from '@/v3/shell/countIcons';
 import { Button, LiveRegion, Note, PageTitle, RunsheetIcon, RunsheetLockup, SkipLink } from '@/v3/ui';
 import { dropKeptTab, keepTab } from './keptTab';
 import { loginHref, safeReturnTo } from './returnTo';
@@ -136,6 +137,8 @@ export function SignInScreen({
   }, [autoStart, initialStarting, returnTo]);
 
   useEffect(() => {
+    // Nobody is let in here, however the last person left: their number goes from the installed app's icon.
+    setAppIconCount(0);
     void (signedOut ? clearOfflineData() : finishOwedClear());
   }, [signedOut]);
 

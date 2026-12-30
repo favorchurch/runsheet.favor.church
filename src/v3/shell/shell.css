@@ -88,6 +88,8 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  /* Favorvetica capitals sit high in their line box; nudge down so the cap center meets the logo center. */
+  transform: translateY(var(--title-cap-shift));
 }
 .v3 .v3-top-r {
   display: flex;
@@ -243,6 +245,7 @@
     top: calc(var(--s1) * 1.5);
     left: 50%;
     margin-left: var(--s2);
+    box-shadow: 0 0 0 2px var(--nav-bg);
   }
 
   /* Revision 5: the page header and the service header are deep green under 900. */
@@ -366,7 +369,8 @@
   .v3 .v3-rail-min .v3-rail .v3-count {
     position: absolute;
     top: 2px;
-    right: 0;
+    /* From the icon's right edge outwards, so a wide number leaves the icon in view. */
+    left: calc(var(--s3) + var(--ic-l) - var(--s2));
     margin: 0;
   }
   /* Collapsed, the expand button folds into the logo: it shows on hover or keyboard focus. */
@@ -668,4 +672,16 @@
 }
 .v3 .ai-conn-ok .v3-ic {
   color: var(--ok);
+}
+
+/* Home bar title: "Runsheet" under 900, "Home" at 900 and up (hidden visually, read by screen readers). */
+@media (max-width: 899px) {
+  .v3 .v3-hd-t-desk {
+    display: none;
+  }
+}
+@media (min-width: 900px) {
+  .v3 .v3-hd-t-mob {
+    display: none;
+  }
 }

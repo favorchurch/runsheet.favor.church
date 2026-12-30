@@ -387,7 +387,15 @@ export function HomeScreen({
   return (
     <>
       {online ? null : <OfflineStrip loadedAt={loadedAt} />}
-      <PageHeader title="Home" sub={sub} />
+      <PageHeader
+        title={
+          <>
+            <span className="v3-hd-t-mob">Runsheet</span>
+            <span className="v3-hd-t-desk">Home</span>
+          </>
+        }
+        sub={sub}
+      />
       <div className="v3-page">
         {events && (events.permissions.suggestCampuses.length || events.permissions.reviewCampuses.length) ? (
           <div className="v3-home-events">

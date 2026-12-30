@@ -3,15 +3,13 @@
  */
 import '@testing-library/jest-dom';
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { useMemo, useState } from 'react';
 import type { SectionTiming } from '@/lib/v3/plan/sections';
-import type { ServicePlan } from '@/lib/v3/plan/types';
 import { clearMedia, DURING, MANILA, mockMedia } from '@/v3/bulk/__fixtures__/harness';
 import { fixturePrepClient, type FixturePrep } from '@/v3/prep/fixtures/client';
 import { keepPrep, keptPrepKey, loadPrep } from '@/v3/prep/kept';
 import { withStart } from '@/v3/prep/model';
-import type { PrepHost } from '@/v3/prep/types';
-import { bar, editor, field, openEditorOn, rowMenu, Screen, titles, type as typeInEditor, world, type ScreenProps, type World } from '../../__fixtures__/cardsDraft';
+import { bar, editor, field, openEditorOn, rowMenu, titles, type as typeInEditor, world } from '../../__fixtures__/cardsDraft';
+import { EIGHT, NINE, Prepped, type PrepProps } from '../../__fixtures__/prepHarness';
 import { OVERLAY_KEY } from '@/v3/ui/overlayHistory';
 import { globalViewerTime } from '../../globalTime';
 import { retime } from '../../model';
@@ -24,25 +22,7 @@ jest.mock('@/v3/draft/ui/styles', () => ({}));
 // Async waits get headroom for a loaded machine.
 configure({ asyncUtilTimeout: 5000 });
 
-const EIGHT = 8 * 60;
-const NINE = 9 * 60;
 const PERSON = 7;
-
-interface PrepProps extends ScreenProps {
-  w: World;
-  rock: ReturnType<typeof fixturePrepClient>;
-  event?: number | null;
-  dateKey?: string | null;
-  personId?: number;
-  from?: ServicePlan;
-}
-
-function Prepped({ w, rock, event = NINE, dateKey = '2026-12-13', personId, from = w.plan, ...props }: PrepProps) {
-  const [start, setStart] = useState(from.serviceStartMinutes);
-  const plan = useMemo(() => withStart(from, start), [from, start]);
-  const prep = useMemo<PrepHost>(() => ({ event, dateKey, personId, client: rock, onStart: setStart }), [event, dateKey, personId, rock]);
-  return <Screen world={w} plan={plan} prep={prep} {...props} />;
-}
 
 function show({ answer, w = world(), start = EIGHT, ...props }: Partial<PrepProps> & { answer?: FixturePrep['answer']; start?: number } = {}) {
   const rock = fixturePrepClient({ start, event: props.event === undefined ? NINE : props.event, answer });
@@ -52,9 +32,9 @@ function show({ answer, w = world(), start = EIGHT, ...props }: Partial<PrepProp
 }
 
 const tick = (ms = 40) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-const lines = () => [...document.querySelectorAll<HTMLElement>('.v3-prep')];
-const line = () => lines()[0].textContent;
-const lineButton = () => document.querySelector<HTMLButtonElement>('.v3-prep-b');
+const firstTime = () => document.querySelector<HTMLElement>('.v3-act-start')?.textContent ?? '';
+const emptyLine = () => document.querySelector<HTMLElement>('.v3-prep-empty')?.textContent ?? '';
+const lineButton = () => document.querySelector<HTMLButtonElement>('.v3-prep-pencil, .v3-prep-pencil-tbl, .v3-prep-empty-b');
 /** A closed sheet's step back over its history entry has landed. */
 const stepped = () => waitFor(() => expect(window.history.state?.[OVERLAY_KEY]).toBeUndefined());
 const openSheet = async () => {
@@ -105,58 +85,53 @@ afterEach(async () => {
   await tick(30);
 });
 
-describe('the line', () => {
-  it('is a button for someone who may edit, and text for a viewer, offline and in a template', () => {
+describe('the prep pencil', () => {
+  it('is a button for someone who may edit, and absent for a viewer or offline', () => {
     show();
-    expect(line()).toBe('Prep starts 8:00 AM1 hr before 9:00 AM');
-    expect(lineButton()).not.toBeNull();
+    expect(document.querySelector('.v3-prep')).toBeNull();
+    expect(lineButton()).toHaveAccessibleName('Change prep start, 8:00 AM');
     cleanup();
     show({ w: world({ canEdit: false }) });
-    expect(line()).toBe('Prep starts 8:00 AM1 hr before 9:00 AM');
     expect(lineButton()).toBeNull();
     cleanup();
     show({ offline: true });
-    expect(line()).toBe('Prep starts 8:00 AM1 hr before 9:00 AM');
     expect(lineButton()).toBeNull();
     cleanup();
     show({ event: null, dateKey: null });
-    expect(line()).toBe('Starts 8:00 AM');
+    expect(lineButton()).toHaveAccessibleName('Change prep start, 8:00 AM');
   });
 
-  it('is text while a running service is read, and a button with Edit on', () => {
+  it('is absent while a running service is read, and a button with Edit on', () => {
     const live = (readFirst: boolean) => ({ phase: 'running' as const, schedule: MANILA, clock: DURING, readFirst, editing: !readFirst, setEditing: () => undefined });
     const { again } = show({ live: live(true) });
-    expect(line()).toContain('Prep starts 8:00 AM');
     expect(lineButton()).toBeNull();
     again({ live: live(false) });
     fireEvent.click(lineButton()!);
     expect(sheet()).toHaveTextContent('This service is live. Everyone sees the new times when you save.');
   });
 
-  it('stands on an empty runsheet too', () => {
+  it('shows the start time and pencil on an empty runsheet too', () => {
     const w = world();
     show({ w, from: { ...w.plan, activities: [] } });
-    expect(line()).toContain('Prep starts 8:00 AM');
+    expect(emptyLine()).toContain('Prep starts 8:00 AM');
+    expect(lineButton()).toHaveAccessibleName('Change prep start, 8:00 AM');
   });
 
-  it('stands above the column header and in the bar in the Table, and is plain text there while changes wait', () => {
+  it('has one pencil at the first timed start in the Table, and hides it while changes wait', () => {
     show();
     toTable();
-    const [above, below] = lines();
-    expect(above.closest('.v3-bk-lead')).not.toBeNull();
-    expect(below.closest('.v3-bk-foot')).not.toBeNull();
-    expect(document.querySelectorAll('.v3-prep-b')).toHaveLength(2);
+    expect(document.querySelectorAll('.v3-prep')).toHaveLength(0);
+    expect(document.querySelectorAll('.v3-prep-pencil-tbl')).toHaveLength(1);
     typeMinutes('All-In Huddle', '20');
-    expect(lines()).toHaveLength(2);
     expect(lineButton()).toBeNull();
   });
 
-  it('is plain text in Cards while moved rows wait for Save', async () => {
+  it('is absent in Cards while moved rows wait for Save', async () => {
     show();
     rowMenu('MC1', 'Move down');
     await tick();
     expect(document.querySelector('[data-state="reorder"]')).not.toBeNull();
-    expect(line()).toContain('8:00 AM');
+    expect(firstTime()).toContain('8:00 AM');
     expect(lineButton()).toBeNull();
   });
 
@@ -255,7 +230,7 @@ describe('a save', () => {
     expect(save).toHaveBeenCalledWith({ start: '07:30', baseValue: null });
     expect(w.requests()).toBe(0);
     expect(titles()).toEqual(order);
-    expect(line()).toBe('Prep starts 7:30 AM1 hr 30 min before 9:00 AM');
+    expect(lineButton()).toHaveAccessibleName('Change prep start, 7:30 AM');
     expect(document.querySelector('.v3-ws-list')).toHaveTextContent('8:00 AM');
     expect(toast()).toContain('Prep starts 7:30 AM. Every activity moved 30 min earlier.');
   });
@@ -267,12 +242,12 @@ describe('a save', () => {
     await click(button('Save'));
     await click(within(document.querySelector<HTMLElement>('.v3-toast')!).getByRole('button', { name: 'Undo' }));
     expect(rock.held()).toBeNull();
-    expect(line()).toContain('8:00 AM');
+    expect(lineButton()).toHaveAccessibleName('Change prep start, 8:00 AM');
     await click(within(bar()).getByRole('button', { name: 'Redo' }));
     expect(rock.held()).toBe('7:30:00 AM');
     await click(undoButton());
     expect(rock.held()).toBeNull();
-    expect(line()).toContain('8:00 AM');
+    expect(lineButton()).toHaveAccessibleName('Change prep start, 8:00 AM');
   });
 
   it('in the Table its step is stored at once, never passes waiting changes, and Cancel does not bring it back', async () => {
@@ -349,7 +324,7 @@ it('a save Rock took and could not read back is never called not saved, and nor 
   expect(toast()).not.toContain('Could not');
   // The step is still there to be pressed again.
   await click(undoButton());
-  expect(line()).toContain('8:00 AM');
+  expect(firstTime()).toContain('8:00 AM');
 });
 
 describe('leaving after a save that may be in Rock', () => {
@@ -378,7 +353,7 @@ describe('leaving after a save that may be in Rock', () => {
     expect(time()).toHaveValue('07:30');
     expect(within(sheet()).queryByRole('alert')).toBeNull();
     expect(sheet()).toHaveTextContent('Stay where they are');
-    expect(line()).toContain('7:30 AM');
+    expect(firstTime()).toContain('7:30 AM');
   });
 });
 
@@ -388,7 +363,7 @@ describe('what Rock holds as the sheet opens', () => {
     rock.someoneElse('7:45:00 AM');
     await openSheet();
     expect(time()).toHaveValue('07:45');
-    expect(line()).toContain('7:45 AM');
+    expect(firstTime()).toContain('7:45 AM');
     expect(within(sheet()).queryByRole('alert')).toBeNull();
   });
 
@@ -476,7 +451,7 @@ it('a prep start moves the rows on screen, with what was stored since the plan w
   typeTime('07:30');
   await click(button('Save'));
   expect(titles()).toEqual(order);
-  expect(line()).toContain('7:30 AM');
+  expect(firstTime()).toContain('7:30 AM');
 });
 
 it('a save that lands after the plan was read again still shows', async () => {
@@ -526,7 +501,7 @@ describe('someone else changed it meanwhile', () => {
     const { rock, save } = await clashed();
     await click(button('Use Paolo’s'));
     noSheet();
-    expect(line()).toContain('7:45 AM');
+    expect(firstTime()).toContain('7:45 AM');
     expect(rock.held()).toBe('7:45:00 AM');
     expect(save).toHaveBeenCalledTimes(1);
   });
@@ -539,7 +514,7 @@ describe('someone else changed it meanwhile', () => {
     rock.someoneElse('7:45:00 AM');
     await click(undoButton());
     expect(rock.held()).toBe('7:45:00 AM');
-    expect(line()).toContain('7:45 AM');
+    expect(firstTime()).toContain('7:45 AM');
     expect(toast()).toContain('Skipped "Prep start": it was changed since.');
   });
 });
@@ -721,7 +696,9 @@ describe('a Global runsheet', () => {
     const from = withStart(w.plan, start);
     const globalTime = globalViewerTime('2027-01-20', event, code);
     const { save, rock } = show({ w, from, start, event, dateKey: '2027-01-20', globalTime });
-    expect(line()).toBe(words);
+    expect(firstTime()).toContain('11:30 PM');
+    expect(firstTime()).toContain('Wed 20 Jan');
+    expect(lineButton()).toHaveAccessibleName('Change prep start, 11:30 PM');
     await openSheet();
     expect(time()).toHaveValue(shown);
     expect(within(sheet()).getByText(`Prep starts, ${code} time`)).toBeInTheDocument();

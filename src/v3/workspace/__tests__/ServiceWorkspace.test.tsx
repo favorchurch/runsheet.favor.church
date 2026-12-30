@@ -293,6 +293,9 @@ describe('planner controls', () => {
     fireEvent.click(within(await openActivityMenu('Just A Minute')).getByRole('menuitem', { name: 'Delete' }));
     const dialog = screen.getByRole('dialog', { name: 'Delete this activity?' });
     expect(dialog).toHaveTextContent('Just A Minute, 1 min. Activities after it move 1 min earlier.');
+    // Version history does not bring a deleted activity back (issue 484).
+    expect(dialog).toHaveTextContent('You can bring it back with Undo while you’re on this page.');
+    expect(dialog).not.toHaveTextContent(/version history/i);
     expect(actions!.deleteActivity).not.toHaveBeenCalled();
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));

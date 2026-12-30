@@ -82,18 +82,15 @@ export interface RespondToAssignmentResult {
   failureKind?: 'refused' | 'temporary' | 'other';
 }
 
-export interface RosterCountsResult {
-  success: boolean;
-  counts: RosterCounts;
-  error?: string;
+/** The number on the Roster badge, whose it is and when Rock was read (ISO). */
+export interface RosterCount {
+  personId: number;
+  /** Upcoming assignments (campus-local today onward) still waiting on a response. */
+  count: number;
+  readAt: string;
 }
 
-export interface RosterCounts {
-  /** Upcoming assignments (campus-local today onward) still waiting on a response. */
-  needsResponse: number;
-  /** All upcoming assignments that are not declined. */
-  upcoming: number;
-}
+export type RosterCountResult = ({ success: true } & RosterCount) | { success: false; error: string };
 
 /**
  * Rock's `RSVP` enum (`Rock.Model.RSVP`): No = 0, Yes = 1, Maybe = 2,
@@ -134,6 +131,11 @@ export function assignmentStatus(row: AttendanceFlags): AssignmentStatus | null 
   if (rsvp === RSVP_NO) return 'declined';
   if (row.RequestedToAttend !== true && row.ScheduledToAttend !== true) return null;
   return rsvp === RSVP_YES ? 'confirmed' : 'needs-response';
+}
+
+/** The Roster badge's number: assignments dated today or later on their own campus's clock that still need a response. */
+export function needsResponseCount(assignments: Pick<MyAssignment, 'date' | 'campus' | 'status'>[], now: Date): number {
+  return assignments.filter((a) => a.status === 'needs-response' && a.date >= campusToday(a.campus, now)).length;
 }
 
 /** The response is already in place, so a retry or double tap needs no write. */

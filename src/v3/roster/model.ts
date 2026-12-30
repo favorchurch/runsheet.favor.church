@@ -156,6 +156,9 @@ export function homeServing(
 
 /* ---------- month grid ---------- */
 
+/** Roster months a person can page through: this month and the next twelve. */
+export const ROSTER_MONTHS = 12;
+
 /** `YYYY-MM` */
 export function monthOf(iso: string): string {
   return iso.slice(0, 7);

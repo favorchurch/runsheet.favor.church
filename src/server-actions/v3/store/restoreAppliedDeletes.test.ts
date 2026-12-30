@@ -127,6 +127,23 @@ describe('restoreAppliedDeletes', () => {
     expect(made.ForeignKey).toBe(`v3op:ap-${FOUR}-${point()}-104`);
   });
 
+  it('recreates a music activity with no song picked as music (issue 499)', async () => {
+    fakeRock.setValue(104, 'SONGITEMID', '0');
+    await deleteOffering();
+    expect(await restore()).toEqual(restoredOne);
+    expect(fakeRock.value(only('Offering').Id, 'SONGITEMID')).toBe('0');
+  });
+
+  it('gives back the music mark an activity had at the chosen version (issue 499)', async () => {
+    fakeRock.setValue(104, 'SONGITEMID', '0');
+    await save(104, 'DESCRIPTION', '<p>Buckets</p>', '<p>Bags</p>');
+    const chosen = newest();
+    await save(104, 'SONGITEMID', '0', '88');
+    await deleteOffering();
+    expect(await restore(chosen)).toEqual(restoredOne);
+    expect(fakeRock.value(only('Offering').Id, 'SONGITEMID')).toBe('0');
+  });
+
   it('gives an activity edited since the chosen version the values it had then', async () => {
     await save(104, 'DESCRIPTION', '<p>Buckets</p>', '<p>Bags</p>');
     const chosen = newest();

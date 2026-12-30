@@ -8,8 +8,8 @@ import { hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server.node';
 import RunsheetTabLayout from '@/app/(v3)/runsheet/layout';
 import RunsheetTabLoading from '@/app/(v3)/runsheet/loading';
-import ServiceWorkspaceLayout from '@/app/(v3)/services/[channelId]/layout';
-import ServiceWorkspaceLoading from '@/app/(v3)/services/[channelId]/loading';
+import ServiceWorkspaceLayout from '@/app/(v3)/services/layout';
+import ServiceWorkspaceLoading from '@/app/(v3)/services/loading';
 import ServiceWorkspacePage from '@/app/(v3)/services/[channelId]/page';
 import { viewerStamp } from '@/lib/v3/offline/accessStamp';
 import { rockGetAvailableRunsheetChannels } from '@/server-actions/rockGetAvailableRunsheetChannels';
@@ -117,6 +117,7 @@ jest.mock('@/v3/history', () => ({ VersionHistory: () => null }));
 jest.mock('@/v3/history/client', () => ({ historyClient: {} }));
 jest.mock('next/navigation', () => ({
   usePathname: () => mockPath,
+  useParams: () => ({ channelId: mockPath.split('/')[2] }),
   useRouter: () => ({ refresh: mockRefresh, push: jest.fn(), replace: jest.fn() }),
 }));
 
@@ -161,7 +162,8 @@ const shell = (children: ReactNode, confirmed: typeof PERSON | null = PERSON) =>
 
 /** /services/[id] with `children` in its layout: the loading state, or what the page answered. */
 async function link(children: ReactNode = <ServiceWorkspaceLoading />, channelId = 2291, confirmed?: typeof PERSON | null) {
-  return shell(await ServiceWorkspaceLayout({ params: Promise.resolve({ channelId: String(channelId) }), children }), confirmed);
+  mockPath = `/services/${channelId}`;
+  return shell(ServiceWorkspaceLayout({ children }), confirmed);
 }
 const tab = (children: ReactNode = <RunsheetTabLoading />) => shell(<RunsheetTabLayout>{children}</RunsheetTabLayout>);
 
@@ -241,6 +243,15 @@ describe('the saved runsheet of a service link', () => {
     expect(read).not.toHaveBeenCalled();
     expect(skeleton()).toBeInTheDocument();
     expect(screen.queryByText('Doors Open')).not.toBeInTheDocument();
+  });
+
+  it('shows the copy of the next runsheet after one that has arrived (issue 644)', async () => {
+    await keep(planOf({ channelId: 3302 }));
+    const view = await open(await link(await page()));
+    expect(chip()).toBeNull();
+    await view.show(await link(undefined, 3302));
+    expect(chip()).toHaveTextContent(`From ${formatConfirmed(READ_AT)}`);
+    expect(screen.getByText('Doors Open')).toBeInTheDocument();
   });
 
   it('shows the copy at once, with its time, and tells a planner editing comes after', async () => {
@@ -433,6 +444,31 @@ describe('the saved runsheet of a service link', () => {
     expect(screen.getByRole('button', { name: 'View: Audio' })).toBeInTheDocument();
     expect(document.activeElement).toBe(row('Doors Open'));
     expect(window.scrollBy).toHaveBeenCalledWith(0, 40);
+  });
+
+  it('swaps the copy for the fresh runsheet without fading it, and fades the page after it (issue 653)', async () => {
+    const faded = () => document.querySelectorAll('main [data-fade]').length;
+    await keep();
+    const view = await open(await link());
+    expect(chip()).toBeInTheDocument();
+    await view.show(await link(await page()));
+    expect(chip()).toBeNull();
+    expect(screen.getByText('Doors Open')).toBeInTheDocument();
+    expect(faded()).toBe(0);
+
+    mockPath = '/roster';
+    await view.show(shell(<section className="v3-page">Roster</section>));
+    expect(faded()).toBe(1);
+  });
+
+  it('fades the page a tap opens while the copy is still on screen (issue 653)', async () => {
+    await keep();
+    const view = await open(await link());
+    expect(chip()).toBeInTheDocument();
+    mockPath = '/roster';
+    await view.show(shell(<section className="v3-page">Roster</section>));
+    expect(chip()).toBeNull();
+    expect(screen.getByText('Roster', { selector: '.v3-page' })).toHaveAttribute('data-fade');
   });
 
   it.each([

@@ -20,6 +20,7 @@ import type { PlanFieldValue } from './fieldModel';
 import { serviceLabel } from './services';
 import type { CopyFromApi, ServiceActionsApi, ServiceOption } from './types';
 import { useLoad } from './useLoad';
+import { fieldSongs, fieldWords, useSongTitles } from './useSongTitles';
 
 export const COPY_FROM_LABEL = 'Copy rows from another service';
 const EARLIER_SHOWN = 6;
@@ -45,30 +46,6 @@ function byDay(services: readonly ServiceOption[], hereName: string, now: Date) 
     { label: 'Coming up', list: rest.filter((service) => day(service.name) >= today).sort((a, b) => day(a.name) - day(b.name)) },
     { label: 'Earlier', list: rest.filter((service) => day(service.name) < today).sort((a, b) => day(b.name) - day(a.name)) },
   ].filter((group) => group.list.length > 0);
-}
-
-/** A song id stored in a field, or null: none, or the "0" of a music row with no song picked. */
-const songId = (raw: string): number | null => (Number(raw) > 0 ? Number(raw) : null);
-
-/** The titles of the songs named, read one by one. A song whose title cannot be read keeps its number. */
-function useSongTitles(api: Pick<ServiceActionsApi, 'loadSong'>, ids: readonly (number | null)[]): (id: number) => string {
-  const [titles, setTitles] = useState<Record<number, string>>({});
-  const asked = useRef(new Set<number>());
-  const wanted = ids.filter((id): id is number => id !== null).join(',');
-  useEffect(() => {
-    for (const id of wanted.split(',').filter(Boolean).map(Number)) {
-      if (asked.current.has(id)) continue;
-      asked.current.add(id);
-      void api
-        .loadSong({ songId: id, title: '' })
-        .then((result) => {
-          const title = result.success ? (result.song?.cleanTitle || result.song?.title) : undefined;
-          if (title) setTitles((was) => ({ ...was, [id]: title }));
-        })
-        .catch(() => undefined);
-    }
-  }, [api, wanted]);
-  return (id) => titles[id] ?? `Song #${id}`;
 }
 
 /** What a copy did, for the message once the sheet is gone. */
@@ -151,12 +128,9 @@ export function CopyFromSheet({
   const shownFields = preview?.preview.rows.flatMap((row) => [...row.addFields, ...row.updates.flatMap((cell) => [cell.base, cell.field])]) ?? [];
   const song = useSongTitles(api, [
     ...(rows?.map((row) => row.songItemId) ?? []),
-    ...shownFields.map((field) => (field.kind === 'song' ? songId(field.raw) : null)),
+    ...fieldSongs(shownFields),
   ]);
-  const words = (field: PlanFieldValue) => {
-    const id = field.kind === 'song' ? songId(field.raw) : null;
-    return id === null ? field.text : song(id);
-  };
+  const words = (field: PlanFieldValue) => fieldWords(field, song);
 
   const review = useMemo(() => {
     if (!preview) return null;

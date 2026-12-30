@@ -359,6 +359,27 @@ describe('a newer plan from the server', () => {
     expect(draftPlan(theirs, kept).activities.find((a) => a.id < 0)!.fields).not.toHaveProperty('SIBLINGKEY');
   });
 
+  it('sends a new row that is music with no song picked as such, and shows it no song (issue 499)', () => {
+    const music: DraftOp = { kind: 'add', after: ACT.mc1, values: { ACTIVITYTITLE: 'Altar call', DURATION: '4', SONGITEMID: '0' } };
+    const draft = make([music]);
+    const input = toSaveInput(plan, draft)!;
+    expect(input.newRows[0].songItemId).toBe(0);
+    expect(SaveDraftInputSchema.safeParse(input).success).toBe(true);
+    expect(draftErrors(plan, draft)).toEqual([]);
+    expect(row(draft, -1)).toMatchObject({ songItemId: null, unpickedMusic: true, fields: { SONGITEMID: '' } });
+    // Picking a song, then none, is the person's own choice.
+    expect(toSaveInput(plan, make([set(-1, 'SONGITEMID', '12')], plan, draft))!.newRows[0].songItemId).toBe(12);
+    expect(toSaveInput(plan, make([set(-1, 'SONGITEMID', '12'), set(-1, 'SONGITEMID', '')], plan, draft))!.newRows[0].songItemId).toBeNull();
+  });
+
+  it('keeps the music mark of a row someone deleted when it is sent again as a new row (issue 499)', () => {
+    const marked = changed(ACT.mc1, { unpickedMusic: true });
+    const theirs = { ...without(ACT.mc1, marked), loadedAt: '2026-12-13T03:00:00.000Z' };
+    const draft = rebaseDraft(theirs, make([set(ACT.mc1, 'DURATION', '4')], marked));
+    const kept = resolveConflict(theirs, draft, draftConflicts(theirs, draft)[0], 'mine');
+    expect(toSaveInput(theirs, kept)!.newRows[0].songItemId).toBe(0);
+  });
+
   it("asks nothing about a row whose link to the other services is new", () => {
     const theirs = changed(ACT.mc1, { siblingKey: 'sib-mc1' });
     for (const op of [remove(ACT.mc1), set(ACT.mc1, 'DURATION', '4')]) expect(draftConflicts(theirs, rebaseDraft(theirs, make([op])))).toEqual([]);

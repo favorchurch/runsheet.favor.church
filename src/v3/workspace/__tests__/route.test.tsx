@@ -4,7 +4,7 @@
 import '@testing-library/jest-dom';
 import { configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import ServiceWorkspacePage from '@/app/(v3)/services/[channelId]/page';
-import ServiceWorkspaceLoading from '@/app/(v3)/services/[channelId]/loading';
+import ServiceWorkspaceLoading from '@/app/(v3)/services/loading';
 import { getServicePlan } from '@/server-actions/v3/plan/getServicePlan';
 import { requireV3User } from '@/v3/signin/gate';
 import { fixturePlan } from '../fixtures/data';

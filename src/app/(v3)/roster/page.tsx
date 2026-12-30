@@ -31,6 +31,7 @@ export default async function RosterPage({ searchParams }: { searchParams?: Prom
   return (
     <RosterPageClient
       version={frame.version}
+      personId={Number(user.contact?.id) || null}
       today={frame.today}
       data={loadRosterData(frame)}
       months={frame.months}

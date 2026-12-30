@@ -63,6 +63,25 @@ test('a row with no songs under it moves nothing until the next heading is untic
   await expect(sheet(page)).toContainText('Slow Songs and what follows start 3 min earlier, 9:15 AM.');
 });
 
+for (const width of [390, 820, 1440]) {
+  test(`issue 566: the next heading's box stays in view at ${width} when it is unticked and ticked again`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : width === 820 ? 1180 : 900 });
+    await openScene(page, 'S255-convert-plain');
+    const box = sheet(page).getByRole('checkbox', { name: 'Start the next section at Slow Songs' });
+    const inView = () =>
+      box.evaluate((node) => {
+        const own = node.getBoundingClientRect();
+        const body = node.closest('.v3-sheet-b')!.getBoundingClientRect();
+        return own.top >= body.top && own.bottom <= body.bottom;
+      });
+    await box.uncheck();
+    await expect(sheet(page).locator('.v3-sec-rows > li')).toHaveCount(8);
+    expect(await inView()).toBe(true);
+    await box.check();
+    expect(await inView()).toBe(true);
+  });
+}
+
 test('an end before the start cannot be saved', async ({ page }) => {
   await openScene(page, 'S255-timing-bad');
   await expect(sheet(page)).toContainText('Enter a time after 9:00 AM.');

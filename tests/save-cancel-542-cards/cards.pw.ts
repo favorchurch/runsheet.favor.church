@@ -89,6 +89,43 @@ for (const width of WIDTHS) {
   });
 }
 
+for (const [scene, width] of [
+  ['c-leaving', 390],
+  ['c-leaving', 820],
+  ['c-leaving', 1440],
+  ['x-compare-leaving', 1440],
+] as const) {
+  test(`issue 558: at ${width} the Save changes question of ${scene} covers the editor, which takes no press`, async ({ page }) => {
+    await page.setViewportSize({ width, height: SIZES[width] });
+    await page.clock.setFixedTime(new Date(NOW));
+    await page.goto(`/dev/v3/S542-${scene}`);
+    const question = page.getByRole('dialog', { name: 'Save changes to MC2?' });
+    await expect(question).toBeVisible();
+    await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
+    await settled(page);
+    // What a press would land on, over the whole editor: the question or its shade, never the editor.
+    const hit = await page.locator('.v3-ed').evaluate((editor) => {
+      const { left, top, right, bottom } = editor.getBoundingClientRect();
+      let editorHits = 0;
+      let shade = 0;
+      for (let x = left + 5; x < Math.min(right, window.innerWidth); x += 20) {
+        for (let y = top + 5; y < Math.min(bottom, window.innerHeight); y += 20) {
+          const at = document.elementFromPoint(x, y);
+          if (editor.contains(at)) editorHits += 1;
+          if (at?.classList.contains('v3-scrim')) shade += 1;
+        }
+      }
+      return { editorHits, shade };
+    });
+    expect(hit.editorHits).toBe(0);
+    expect(hit.shade).toBeGreaterThan(0);
+    // The question itself still works.
+    await question.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(question).toHaveCount(0);
+    await expect(page.locator('.v3-ed')).toBeVisible();
+  });
+}
+
 test('B1: "Reordering" is not cut off at 390, and the chip says the moves are not saved', async ({ page }) => {
   await open(page, 'c-reorder', 390);
   const word = page.locator('.v3-wsbar[data-state="reorder"] .v3-wsbar-title b');

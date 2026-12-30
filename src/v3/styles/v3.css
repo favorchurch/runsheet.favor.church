@@ -346,6 +346,10 @@ textarea.v3-inp {
   place-items: center;
   min-height: var(--touch);
 }
+.v3 .v3-stepper button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
 .v3-stepper input {
   border: 0;
   border-left: 1px solid var(--rule);
@@ -973,8 +977,8 @@ textarea.v3-inp {
   height: var(--badge);
   padding: 0 var(--s1);
   border-radius: var(--r-round);
-  background: var(--nav-ink);
-  color: var(--nav-bg);
+  background: var(--count-bg);
+  color: var(--count-ink);
   font-size: var(--t-badge);
   font-weight: 700;
   line-height: var(--badge);

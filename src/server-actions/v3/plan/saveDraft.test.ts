@@ -46,3 +46,18 @@ describe('saveDraft by a caller who may not write', () => {
     expect(fakeRock.value(1, 'AUDIO')).toBe('<p>Mics on</p>');
   });
 });
+
+it('makes a new row that is music with no song picked as Rock stores it (issue 499)', async () => {
+  const result = await saveDraft({
+    channelId: MNL_CHANNEL,
+    saveKey: 'draft-2',
+    baseOrder: [1, 2, 3],
+    fields: [],
+    newRows: [{ clientId: 'n1', afterItemId: 1, title: '<p>Altar call</p>', durationMinutes: 4, songItemId: 0 }],
+    groups: [],
+    moves: [],
+    deletes: [],
+  });
+  expect(result).toMatchObject({ status: 'saved' });
+  expect(fakeRock.value((result as { newIds: Record<string, number> }).newIds.n1, 'SONGITEMID')).toBe('0');
+});

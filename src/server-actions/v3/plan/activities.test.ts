@@ -674,6 +674,25 @@ describe('activity actions', () => {
     expect(fakeRock.value(newId, 'SONGITEMID')).toBe('555');
   });
 
+  it.each([
+    ['with a request key', { requestKey: 'restore-music' }],
+    ['without one', {}],
+  ])('brings back the music mark of an activity with no song picked, %s (issue 499)', async (_name, key) => {
+    fakeRock.setValue(2, 'SONGITEMID', '0');
+    const deleted = await deleteActivity({ channelId: MNL_CHANNEL, itemId: 2 });
+    const restored = await restoreActivity({ channelId: MNL_CHANNEL, snapshot: (deleted as any).restore, ...key });
+    expect(restored).toMatchObject({ status: 'saved' });
+    expect(fakeRock.value((restored as { itemId: number }).itemId, 'SONGITEMID')).toBe('0');
+  });
+
+  it('duplicates the music mark of an activity with no song picked, and gives none to one that is not music (issue 499)', async () => {
+    fakeRock.setValue(2, 'SONGITEMID', '0');
+    const music = await duplicateActivity({ channelId: MNL_CHANNEL, itemId: 2 });
+    expect(fakeRock.value((music as { itemId: number }).itemId, 'SONGITEMID')).toBe('0');
+    const plain = await duplicateActivity({ channelId: MNL_CHANNEL, itemId: 1 });
+    expect(fakeRock.value((plain as { itemId: number }).itemId, 'SONGITEMID') ?? '').toBe('');
+  });
+
   it('gives a repeated restore with the same request key the activity the first one made', async () => {
     const deleted = await deleteActivity({ channelId: MNL_CHANNEL, itemId: 2 });
     const snapshot = (deleted as any).restore;
