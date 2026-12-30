@@ -108,8 +108,8 @@ export function copySongApi(): ServiceActionsApi {
   return {
     ...fixtureServiceApi(),
     loadSong: async ({ songId }) => {
-      const title = COPY_SONG_TITLES[songId];
-      return { success: true, song: { ...STEADFAST, id: songId, title, cleanTitle: title } };
+      const title = COPY_SONG_TITLES[Number(songId)];
+      return { success: true, song: { ...STEADFAST, id: Number(songId), title, cleanTitle: title } };
     },
     previewCopyRows: async ({ targetId, itemIds, includePeople }) => {
       const target = SERVICES.find((service) => service.channelId === targetId);
