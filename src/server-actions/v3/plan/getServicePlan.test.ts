@@ -14,7 +14,7 @@ jest.mock('next/cache', () => jest.requireActual<any>('./__fixtures__/fakeDataCa
 jest.mock('@/server-actions/internal/rockFetch', () => jest.requireActual<any>('./__fixtures__/fakeRock').rockFetchMock);
 jest.mock('@/server-actions/internal/rockGrowSchedules', () => ({ fetchGrowSchedules: jest.fn(async () => []) }));
 jest.mock('@/server-actions/internal/rockPreacherNotesAttribute', () => ({ getPreacherNotesAttributeValue: jest.fn() }));
-jest.mock('@/server-actions/rockGetRosterAssignments', () => ({ rockGetRosterAssignments: jest.fn() }));
+jest.mock('@/server-actions/v3/internal/rosterCache', () => ({ readSharedRosterAssignments: jest.fn() }));
 // A preview deployment: roster links must point at preview Rock, not production.
 jest.mock('@/constants/server', () => ({
   ...jest.requireActual<any>('@/constants/server'),
@@ -41,11 +41,11 @@ afterEach(() => {
 import { toServicePlanExport } from '@/lib/v3/plan/exportPayload';
 import { ATTRIBUTES, fakeRock } from './__fixtures__/fakeRock';
 import { getPreacherNotesAttributeValue } from '@/server-actions/internal/rockPreacherNotesAttribute';
-import { rockGetRosterAssignments } from '@/server-actions/rockGetRosterAssignments';
+import { readSharedRosterAssignments } from '@/server-actions/v3/internal/rosterCache';
 import { getServicePlan } from './getServicePlan';
 
 const mockNotes = jest.mocked(getPreacherNotesAttributeValue);
-const mockRoster = jest.mocked(rockGetRosterAssignments);
+const mockRoster = jest.mocked(readSharedRosterAssignments);
 const NOTES = [{ name: 'Secret sermon.pdf', path: 'BinaryFile/0b9c3f5e-0000-4000-8000-0000000000aa' }];
 
 beforeEach(() => {
@@ -148,6 +148,15 @@ describe('getServicePlan', () => {
     const viewers = await getServicePlan(MNL_CHANNEL);
     if (!viewers.success) throw new Error(viewers.error);
     expect(JSON.stringify(viewers.plan)).not.toContain('unpickedMusic');
+  });
+
+  it('says that it is incomplete when the preacher notes could not be read', async () => {
+    mockNotes.mockRejectedValue(new Error('down'));
+    const result = await getServicePlan(MNL_CHANNEL);
+    expect(result.success && result.plan.readIncomplete).toBe(true);
+    mockNotes.mockResolvedValue(NOTES);
+    const whole = await getServicePlan(MNL_CHANNEL);
+    expect(whole.success && 'readIncomplete' in whole.plan).toBe(false);
   });
 
   it('omits preacher notes for a viewer and never reads them', async () => {

@@ -76,6 +76,7 @@ import { formatFavorMinutes, type GlobalViewerTime } from './globalTime';
 import { GlobalMark } from '@/v3/global-mark/GlobalMark';
 import { KeyRolesDisclosure, KeyRolesSection } from './KeyRoles';
 import { KeyRolesStrip } from './KeyRolesStrip';
+import { useRosterMark } from './useCurrentRoster';
 import { runsheetRsvpHref } from '@/lib/v3/bridge/rsvpLink';
 import { RsvpCheckInLink } from '@/v3/bridge/RsvpCheckInLink';
 import { useRsvpLink } from '@/v3/bridge/RsvpLinkContext';
@@ -1714,6 +1715,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const plannedEnd = walkRows(shownRows, plan.serviceStartMinutes).plannedEndMinutes;
   const entitledNotes = notes;
   const noteProps = { channelId: plan.channelId, canEdit, offline, onNotesChange: setNotes };
+  const rosterMark = useRosterMark();
   const roleProps = {
     roles: plan.keyRoles,
     // T21: key roles are plain text while reading a running service.
@@ -1842,7 +1844,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const filledRoles = plan.keyRoles.filter(isRoleFilled).length;
   const details =
     !comparing && !bulk && !editing ? (
-      <DetailsToggle collapsed={sideCollapsed} filled={filledRoles} total={plan.keyRoles.length} onToggle={() => setSideCollapsed(!sideCollapsed)} />
+      <DetailsToggle collapsed={sideCollapsed} filled={filledRoles} total={rosterMark ? 0 : plan.keyRoles.length} onToggle={() => setSideCollapsed(!sideCollapsed)} />
     ) : undefined;
   const barState: WorkspaceBarState | null = !planner ? (viewerSwitch || compareToggles || details ? 'view' : null) : readFirst ? 'read' : reorder.active ? 'reorder' : 'edit';
   const reorderBar: ReorderBarProps | undefined = reorder.active

@@ -6,9 +6,9 @@ import { buildServicePlan, type PlanRosterSource } from '@/lib/v3/plan/planModel
 import type { ServicePlan } from '@/lib/v3/plan/types';
 import { serverLog } from '@/lib/serverLog';
 import { getPreacherNotesAttributeValue } from '@/server-actions/internal/rockPreacherNotesAttribute';
-import { rockGetRosterAssignments } from '@/server-actions/rockGetRosterAssignments';
 import { requireV3ChannelViewAccess } from '@/server-actions/v3/internal/channelAccess';
 import { readSharedPlanDetails } from '@/server-actions/v3/internal/planCache';
+import { readSharedRosterAssignments } from '@/server-actions/v3/internal/rosterCache';
 import { SharedPlanNotFoundError, type SharedPlanEntry } from '@/server-actions/v3/internal/sharedPlanSource';
 import type { PreacherNote } from '@/types/PreacherNotes';
 
@@ -24,7 +24,8 @@ const LOAD_FAILED = 'Could not load this service plan right now.';
  * Loads the V3 plan view model for one runsheet. Requires view access to the channel (the same
  * campus, Grow and Kids rules as the runsheet page), checked on every request. The runsheet itself
  * comes from a shared cache entry per channel that holds nothing person-specific (see
- * `readSharedPlanDetails`). Restricted preacher notes are read per request and returned only for a
+ * `readSharedPlanDetails`), and the names on its roster roles from one per date (see
+ * `readSharedRosterAssignments`). Restricted preacher notes are read per request and returned only for a
  * caller who may edit this runsheet, the entitlement the notes actions use.
  */
 export async function getServicePlan(channelId: number): Promise<GetServicePlanResult> {
@@ -42,9 +43,10 @@ export async function getServicePlan(channelId: number): Promise<GetServicePlanR
     return { success: false, error: LOAD_FAILED };
   }
 
+  let notesFailed = false;
   const [roster, preacherNotes] = await Promise.all([
-    rockGetRosterAssignments(shared.details.name).then(
-      (result): PlanRosterSource => result,
+    readSharedRosterAssignments(shared.details.name, access).then(
+      (result): (PlanRosterSource & { readAt?: number }) | null => result,
       (error: unknown): null => {
         log.warn('Roster read failed:', error instanceof Error ? error.message : error);
         return null;
@@ -53,6 +55,7 @@ export async function getServicePlan(channelId: number): Promise<GetServicePlanR
     access.canEdit
       ? getPreacherNotesAttributeValue(channelId).catch((error: unknown): PreacherNote[] => {
           log.warn('Preacher notes read failed:', error instanceof Error ? error.message : error);
+          notesFailed = true;
           return [];
         })
       : Promise.resolve(null),
@@ -61,13 +64,17 @@ export async function getServicePlan(channelId: number): Promise<GetServicePlanR
   return {
     success: true,
     // loadedAt is when Rock was read for the shared entry, so a change saved after it is known to be missing.
-    plan: buildServicePlan({
-      details: shared.details,
-      canEdit: access.canEdit,
-      preacherNotes,
-      roster,
-      now: new Date(shared.loadedAt),
-      rockOrigin: rockWebOrigin(ROCK_API_URL),
-    }),
+    plan: {
+      ...buildServicePlan({
+        details: shared.details,
+        canEdit: access.canEdit,
+        preacherNotes,
+        roster,
+        now: new Date(shared.loadedAt),
+        rockOrigin: rockWebOrigin(ROCK_API_URL),
+      }),
+      ...(roster?.readAt === undefined ? {} : { rosterAgeMs: Date.now() - roster.readAt }),
+      ...(notesFailed || !roster?.success ? { readIncomplete: true as const } : {}),
+    },
   };
 }

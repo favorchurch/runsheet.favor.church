@@ -1,11 +1,12 @@
 import 'server-only';
 
-import { ROCK_ROSTER_GROUP_IDS } from '@/lib/rockRosterRoles';
+import { ROCK_ROSTER_GROUP_IDS, ROCK_ROSTER_ROLES } from '@/lib/rockRosterRoles';
 import type { RosterOccupant } from '@/lib/rockRosterSlots';
 import type { RockServiceCandidate } from '@/lib/rockServiceSchedule';
 import { initialsOf } from '@/lib/v3/roster/viewer/viewerRules';
 import { callerWantsFreshReads } from '@/auth0-hooks/server/callerSession';
-import { rockGet } from '@/server-actions/internal/rockFetch';
+import { rockGet, rockGetPublic } from '@/server-actions/internal/rockFetch';
+import type { RockQueryParams } from '@/types/RockQueryParams';
 
 /**
  * Rock's `RSVP` enum (`Rock.Model.RSVP`), verified against live roster rows on
@@ -46,8 +47,14 @@ function orFilter(property: string, ids: number[]): string {
   return ids.map((id) => `${property} eq ${id}`).join(' or ');
 }
 
+type RosterRead = (path: string, params: RockQueryParams) => Promise<any[] | null>;
+
+/** Straight from Rock, for the signed-in caller. */
+const readLive: RosterRead = (path, params) => rockGet(path, params, true);
+
 /** Runs one chunked OData read and flattens the results. */
 async function fetchChunked(
+  read: RosterRead,
   path: string,
   ids: number[],
   buildFilter: (ids: number[]) => string,
@@ -55,10 +62,7 @@ async function fetchChunked(
 ): Promise<any[]> {
   if (ids.length === 0) return [];
   const pages = await Promise.all(
-    chunk(ids).map(
-      (batch) =>
-        rockGet(path, { $filter: buildFilter(batch), $select: select }, true) as Promise<any[] | null>,
-    ),
+    chunk(ids).map((batch) => read(path, { $filter: buildFilter(batch), $select: select })),
   );
   return pages.flatMap((page) => page || []);
 }
@@ -91,9 +95,8 @@ export async function fetchRosterOccupants(params: {
   locationIds: number[];
 }): Promise<RosterOccupantWithGroup[]> {
   const { scheduleId, isoDate, locationIds } = params;
-  if (locationIds.length === 0) return [];
-
   const occurrences = await fetchChunked(
+    readLive,
     '/AttendanceOccurrences',
     locationIds,
     (batch) =>
@@ -104,13 +107,47 @@ export async function fetchRosterOccupants(params: {
       ].join(' and '),
     'Id,GroupId,LocationId',
   );
+  return (await occupantsOf(occurrences, readLive)).map(({ occurrenceId: _occurrenceId, ...occupant }) => occupant);
+}
 
+/** An occupant, with the service (Rock Schedule) they are rostered on. */
+export interface RosterDayOccupant extends RosterOccupantWithGroup {
+  scheduleId: number;
+}
+
+/**
+ * Reads everyone on the runsheet's roster roles for one date, for every service of that date in one set
+ * of reads: the filter of fetchRosterOccupants without its schedule, which is read back off each
+ * occurrence. It has no caller in scope, because a cached function cannot read the request's session, so
+ * it is only for the shared roster cache, whose reader gives each service its own people alone. An answer
+ * that is not a list throws: it must never be kept as an empty roster.
+ */
+export async function fetchRosterDay(isoDate: string): Promise<RosterDayOccupant[]> {
+  const read: RosterRead = (path, params) => rockGetPublic(path, params, true, { mustBeList: true });
+  const occurrences = await fetchChunked(
+    read,
+    '/AttendanceOccurrences',
+    [...new Set(ROCK_ROSTER_ROLES.flatMap((role) => role.locationIds))],
+    (batch) => `OccurrenceDate eq datetime'${isoDate}T00:00:00' and (${orFilter('LocationId', batch)})`,
+    'Id,GroupId,LocationId,ScheduleId',
+  );
+  const scheduled = occurrences.filter((o) => o.ScheduleId != null);
+  const scheduleByOccurrenceId = new Map<number, number>(scheduled.map((o) => [o.Id, Number(o.ScheduleId)]));
+  return (await occupantsOf(scheduled, read)).map(({ occurrenceId, ...occupant }) => ({
+    ...occupant,
+    scheduleId: scheduleByOccurrenceId.get(occurrenceId)!,
+  }));
+}
+
+/** Who is rostered on these occurrences, by name. */
+async function occupantsOf(occurrences: any[], read: RosterRead): Promise<(RosterOccupantWithGroup & { occurrenceId: number })[]> {
   const slotByOccurrenceId = new Map<number, { groupId: number; locationId: number }>(
     occurrences.map((o) => [o.Id, { groupId: o.GroupId, locationId: o.LocationId }]),
   );
   if (slotByOccurrenceId.size === 0) return [];
 
   const attendances = await fetchChunked(
+    read,
     '/Attendances',
     [...slotByOccurrenceId.keys()],
     (batch) => orFilter('OccurrenceId', batch),
@@ -127,6 +164,7 @@ export async function fetchRosterOccupants(params: {
   if (rostered.length === 0) return [];
 
   const aliases = await fetchChunked(
+    read,
     '/PersonAlias',
     [...new Set(rostered.map((a) => a.PersonAliasId as number))],
     (batch) => orFilter('Id', batch),
@@ -135,6 +173,7 @@ export async function fetchRosterOccupants(params: {
   const personIdByAliasId = new Map<number, number>(aliases.map((a) => [a.Id, a.PersonId]));
 
   const people = await fetchChunked(
+    read,
     '/People',
     [...new Set([...personIdByAliasId.values()])],
     (batch) => orFilter('Id', batch),
@@ -147,7 +186,7 @@ export async function fetchRosterOccupants(params: {
     ]),
   );
 
-  const occupants: RosterOccupantWithGroup[] = [];
+  const occupants: (RosterOccupantWithGroup & { occurrenceId: number })[] = [];
   for (const a of rostered) {
     const slot = slotByOccurrenceId.get(a.OccurrenceId)!;
     const personId = personIdByAliasId.get(a.PersonAliasId);
@@ -159,6 +198,7 @@ export async function fetchRosterOccupants(params: {
       ...personById.get(personId),
       locationId: slot.locationId,
       groupId: slot.groupId,
+      occurrenceId: a.OccurrenceId,
     });
   }
   return occupants;
