@@ -346,6 +346,10 @@ textarea.v3-inp {
   place-items: center;
   min-height: var(--touch);
 }
+.v3 .v3-stepper button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
 .v3-stepper input {
   border: 0;
   border-left: 1px solid var(--rule);
