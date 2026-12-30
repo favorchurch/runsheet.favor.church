@@ -108,6 +108,26 @@
   text-align: center;
 }
 
+/* ---------- signing in: at the account's place (issue 624) ---------- */
+.v3 .v3-top-pend {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: var(--s2);
+  color: var(--muted);
+  font-size: var(--t-s);
+  white-space: nowrap;
+}
+.v3 .v3-top .v3-top-av.v3-av-pend,
+.v3 .v3-me .v3-av-pend {
+  border-color: transparent;
+  background: var(--nav-cur);
+  color: var(--nav-muted);
+}
+.v3 .v3-top .v3-av-pend {
+  margin-left: var(--s1);
+}
+
 /* content column under the header */
 .v3 .v3-page {
   padding: 0 var(--s4) var(--s6);
@@ -289,6 +309,9 @@
   }
   .v3 .v3-top-mark,
   .v3 .v3-top-av {
+    display: none;
+  }
+  .v3 .v3-top-pend {
     display: none;
   }
   .v3 .v3-page {

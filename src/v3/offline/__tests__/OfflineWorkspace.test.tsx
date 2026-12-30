@@ -458,6 +458,7 @@ describe('reconnect', () => {
 describe('offline reading copy', () => {
   it('keeps the last confirmed plan for this person and campus, never the preacher notes', async () => {
     const store = new OfflineStore(createMemoryArea());
+    await store.ensureIdentity(MARA.personId);
     const plan = fixturePlan({ canEdit: true, entitled: true });
     await setup({ offline: false, store, plan });
     await waitFor(async () => expect(await store.loadPlan(MARA, plan.channelId)).not.toBeNull());
@@ -467,7 +468,8 @@ describe('offline reading copy', () => {
     expect(await store.loadPlan({ ...MARA, campus: 'BNE' }, plan.channelId)).toBeNull();
   });
 
-  it("clears another person's copy before keeping this one", async () => {
+  // Claiming the device is OfflineSupport's: a workspace in a tab left open must not take it from the next person.
+  it("leaves another person's device alone", async () => {
     const store = new OfflineStore(createMemoryArea());
     await store.ensureIdentity(777);
     await store.savePlan(
@@ -475,8 +477,9 @@ describe('offline reading copy', () => {
       { channelId: 1, plan: fixturePlan({ canEdit: false, channelId: 1 }), title: 'X', sub: '', songs: {}, confirmedAt: '' },
     );
     await setup({ offline: false, store });
-    await waitFor(async () => expect(await store.currentPersonId()).toBe(MARA.personId));
-    expect(await store.listPlans(777)).toEqual([]);
+    await tick();
+    expect(await store.currentPersonId()).toBe(777);
+    expect(await store.listPlans(777)).toHaveLength(1);
   });
 
   it('shows viewers the offline strip with team views still working', async () => {
