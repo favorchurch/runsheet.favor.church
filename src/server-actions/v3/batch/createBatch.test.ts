@@ -235,6 +235,17 @@ describe('createBatch: Grow course', () => {
     ]);
   });
 
+  it('skips the sessions of the course that already have a runsheet, for a Grow editor', async () => {
+    session.mockResolvedValue(growEditor as never);
+    create.mockImplementation((async (title: string) =>
+      title.includes('December 26') ? { success: true, id: 6100, skipped: true } : { success: true, id: nextChannel++ }) as never);
+    details.mockResolvedValue({ success: true, data: { name: 'new', items: [] } } as never);
+    const result = await createBatch(growBatch({ empty: true }));
+    expect(statuses(result)).toEqual(['created', 'skipped', 'created', 'created']);
+    expect(bulkSave.mock.calls.map((c) => c[0])).not.toContain(6100);
+    expect(post).not.toHaveBeenCalled();
+  });
+
   it('plans every session of a course Rock just extended, past a stale cached Grow list', async () => {
     session.mockResolvedValue(growEditor as never);
     extendGrowCourseUncached('2027-01-23');

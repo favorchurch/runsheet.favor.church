@@ -1,8 +1,7 @@
 'use client';
 
 import { leavingWithOverlay } from '@/v3/ui/overlayHistory';
-import { ArrowTopRightOnSquareIcon, ExclamationCircleIcon } from '@heroicons/react/24/outline';
-import Link from 'next/link';
+import { ExclamationCircleIcon } from '@heroicons/react/24/outline';
 import { useRouter } from 'next/navigation';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { campusToday } from '@/lib/v3/schedule/campusTime';
@@ -442,7 +441,6 @@ function SheetBody({
   const radioCount = readyChoices.length + (pinned ? 1 : 0);
   const next = isNew ? nextDatesPreview(form) : [];
   const campusTemplates = templates.filter((t) => t.campus === form.campus);
-  const canCreateGrowHere = planning.some((option) => option.campus === form.campus && option.types.includes('grow'));
 
   if (run) {
     return (
@@ -485,14 +483,6 @@ function SheetBody({
       }
     >
       <div className="v3-ns">
-        {canCreateGrowHere && online && !busy ? (
-          <div>
-            <Link href="/create" className="v3-btn v3-btn-quiet" prefetch={false}>
-              <ArrowTopRightOnSquareIcon className="v3-ic" aria-hidden="true" />
-              Create Grow runsheets (Classic)
-            </Link>
-          </div>
-        ) : null}
         {alert ? (
           <div ref={alertRef} tabIndex={-1} role="alert" className="v3-ns-alert">
             <Note tone="bad">
