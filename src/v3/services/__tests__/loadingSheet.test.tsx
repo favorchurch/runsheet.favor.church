@@ -8,6 +8,6 @@ jest.mock('@/v3/services/services.css', () => {
 });
 
 it('loads the stylesheet with the Services loading route, which draws the filter line before the page does', () => {
-  require('@/app/(v3)/services/loading');
+  require('@/app/(v3)/(list)/loading');
   expect(mockSheetLoaded).toBe(true);
 });

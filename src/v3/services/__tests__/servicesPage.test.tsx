@@ -1,4 +1,4 @@
-import ServicesPage from '@/app/(v3)/services/page';
+import ServicesPage from '@/app/(v3)/(list)/services/page';
 import { loadServicesList } from '../loadServicesPage';
 import { requireV3User } from '@/v3/signin/gate';
 

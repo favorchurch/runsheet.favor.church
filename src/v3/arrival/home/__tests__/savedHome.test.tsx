@@ -393,6 +393,13 @@ describe('the saved Home', () => {
     expect(skeleton()).not.toBeInTheDocument();
   });
 
+  it('has the shapes of the page below it while that page has no loading state yet (issue 644)', async () => {
+    mockPath = '/services/5101';
+    await open(<HomeLoading />);
+    expect(screen.getByText('Loading the runsheet')).toBeInTheDocument();
+    expect(screen.queryByText('Loading home')).not.toBeInTheDocument();
+  });
+
   it('leaves no Home on another page, and comes back to the copy as it is now', async () => {
     await mockStore.ensureIdentity(RINA.contact!.id);
     const read = deferred();

@@ -5,7 +5,7 @@
  * Clock: Sunday 13 December 2026, 9:47 AM Manila, matching the stamped prototype.
  */
 import { useEffect, useMemo, useState } from 'react';
-import ServicesLoading from '@/app/(v3)/services/loading';
+import ServicesLoading from '@/app/(v3)/(list)/loading';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { AppShell } from '@/v3/shell/AppShell';
 import '@/v3/shell/shell.css';
