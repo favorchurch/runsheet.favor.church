@@ -4,6 +4,7 @@ import { ArrowLeftIcon, ArrowPathIcon, ListBulletIcon, TableCellsIcon } from '@h
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
+import { SIGNED_OUT_MESSAGE } from '@/lib/signedOut';
 import { backTarget, markHistoryStep, openedFromHome } from '@/v3/home/homeReturn';
 import { compareToReturnTo, readCompareReturn, subscribeAddress, type CompareReturn } from './compareReturn';
 import { previousPath } from '@/v3/shell/navTrail';
@@ -11,6 +12,7 @@ import { openOverlayCount } from '@/v3/ui/overlayHistory';
 import { PageHeader } from '@/v3/shell/PageHeader';
 import { useShell } from '@/v3/shell/ShellContext';
 import { SigningIn } from '@/v3/shell/SigningIn';
+import { signInHref } from '@/v3/signin/returnTo';
 import { Button, Note, VisuallyHidden } from '@/v3/ui';
 
 const SKELETON_ROWS = 7;
@@ -254,6 +256,27 @@ export function WorkspaceNoAccess({ fromHome }: { fromHome?: boolean } = {}) {
             <ArrowLeftIcon aria-hidden="true" className="v3-ic" />
             {back.label}
           </Link>
+        </div>
+      </div>
+    </>
+  );
+}
+
+/**
+ * The sign-in ended while a runsheet was open. The page read that follows leads to sign-in by itself; this stands
+ * until then, and stays when that read is lost. Only ever rendered in the browser.
+ */
+export function WorkspaceSignedOut() {
+  const [here] = useState(() => window.location.pathname + window.location.search);
+  return (
+    <>
+      <PageHeader title="Signed out" />
+      <div className="v3-ws-page">
+        <div className="v3-ws-empty">
+          <p className="v3-ws-empty-t">{SIGNED_OUT_MESSAGE}</p>
+          <a href={signInHref(here)} className="v3-btn">
+            Sign in
+          </a>
         </div>
       </div>
     </>

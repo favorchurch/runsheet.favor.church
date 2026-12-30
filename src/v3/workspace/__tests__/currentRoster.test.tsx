@@ -119,6 +119,8 @@ it('has the page read again when the person may not see the runsheet any more', 
   await settle();
   expect(read).toHaveBeenCalledTimes(1);
   expect(mockRefresh).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('You do not have access to this runsheet.')).toBeInTheDocument();
+  expect(screen.queryByRole('list', { name: 'Service flow' })).not.toBeInTheDocument();
 });
 
 /** What only someone who may edit sees. */

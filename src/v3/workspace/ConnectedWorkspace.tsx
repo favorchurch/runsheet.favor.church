@@ -14,6 +14,7 @@ import {
   restoreActivity,
 } from '@/server-actions/v3/plan/activities';
 import type { CopyUndoClient } from '@/v3/draft/copyUndo';
+import { RunsheetArrived } from '@/v3/arrival/runsheet/RunsheetStage';
 import { ServiceActionsHost } from '@/v3/actions/ServiceActions';
 import { connectServiceActions } from '@/v3/actions/connected';
 import type { EditorServices } from '@/v3/editor/types';
@@ -41,7 +42,8 @@ import { KeyRoleSourceContext } from './rolePicker/source';
 import type { OnRoleSaved } from './rolePicker/useRolePicker';
 import { HeldContext } from './savedView';
 import type { WorkspaceActions, WorkspaceSong } from './types';
-import { RosterMarkContext, useCurrentRoster } from './useCurrentRoster';
+import { WorkspaceNoAccess, WorkspaceSignedOut } from './states';
+import { RosterMarkContext, useCurrentRoster, type Refusal, type RosterMark } from './useCurrentRoster';
 import { PersonContext, ReorderingContext } from './workspaceContext';
 // T12: change awareness, presence and version history on the real route.
 import { PresenceAvatars, useServiceUpdates } from '@/v3/awareness';
@@ -146,13 +148,36 @@ function LiveEditingWorkspace({
   return <ServiceWorkspace {...workspace} {...editing} />;
 }
 
+/** In the workspace's place once this person may not see the runsheet: what the refused page shows, which also deletes the device's copy. */
+function RefusedWorkspace({ channelId, refused }: { channelId: number; refused: Refusal }) {
+  const ids = useMemo(() => [channelId], [channelId]);
+  // An ended session takes nothing from the device, as when its page is asked for: the person may still have access.
+  if (refused === 'signed-out') return <WorkspaceSignedOut />;
+  return (
+    <RunsheetArrived refused={ids}>
+      <WorkspaceNoAccess />
+    </RunsheetArrived>
+  );
+}
+
+/** The runsheet with its current roster names, or, when the answer to reading them is a refusal, nothing of it. */
+export function ConnectedWorkspace(props: ConnectedWorkspaceProps) {
+  const router = useRouter();
+  const held = useContext(HeldContext);
+  // Not the workspace's own reload, which waits while a draft holds the tab on its day: changed access does not wait.
+  const readPageAgain = useCallback(() => router.refresh(), [router]);
+  const { plan, mark, refused } = useCurrentRoster(props.plan, held, readPageAgain);
+  if (refused) return <RefusedWorkspace channelId={props.plan.channelId} refused={refused} />;
+  return <OpenWorkspace {...props} current={plan} rosterMark={mark} />;
+}
+
 /**
  * The service workspace on a real runsheet: binds the V3 plan actions (each one authorizes the
  * caller on the server) to this channel and reloads the plan from Rock after a structural change.
  * T21: the same workspace serves the Runsheet tab and every service link (SPEC 13.1); a planner edits
  * a running service directly and may switch to reading with Finish editing (13.4).
  */
-export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globalTime, songs, schedule, clock, entry = 'link', backHref, explicitSelection = false, services, identity, draftIdentity, openActivityId }: ConnectedWorkspaceProps) {
+function OpenWorkspace({ plan: loaded, current, rosterMark, title, time, date, sub, globalTime, songs, schedule, clock, entry = 'link', backHref, explicitSelection = false, services, identity, draftIdentity, openActivityId }: ConnectedWorkspaceProps & { current: ServicePlan; rosterMark: RosterMark | null }) {
   const router = useRouter();
   // Issue 543: a prep start just stored shows at once and stays until the reloaded plan brings it.
   const [storedStart, setStoredStart] = useState<{ plan: ServicePlan; start: number } | null>(null);
@@ -169,9 +194,6 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
   const reload = useCallback(() => {
     if (!dayHeld.current) router.refresh();
   }, [router]);
-  // Not `reload`, which waits while a draft holds the tab on its day: lost access does not wait.
-  const readPageAgain = useCallback(() => router.refresh(), [router]);
-  const { plan: current, mark: rosterMark } = useCurrentRoster(loaded, held, readPageAgain);
   const plan = useMemo(() => (storedStart?.plan === loaded ? withStart(current, storedStart.start) : current), [loaded, current, storedStart]);
   const shell = useShell();
   const savedAt = useLocalTime(plan.loadedAt);
