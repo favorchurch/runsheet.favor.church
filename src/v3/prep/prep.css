@@ -121,8 +121,10 @@
   font-weight: 400;
   color: var(--muted);
 }
-/* Table view inline pencil beside the first timed activity's start time (issue 645). */
-.v3 .tc-act-time:has(.v3-prep-pencil-tbl),
+/* Table view inline button: wraps the first timed activity's start time and pencil (issue 645). */
+.v3 .tc-act-time.tc-act-time-edit {
+  padding: 0;
+}
 .v3 .tc-act-time:has(.v3-prep-day-tag) {
   display: flex;
   flex-wrap: wrap;
@@ -130,26 +132,23 @@
   gap: var(--s1);
 }
 .v3 .v3-prep-pencil-tbl {
-  position: relative;
-  display: inline-flex;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
-  flex: none;
-  width: var(--t-s);
-  height: var(--t-s);
-  padding: 0;
+  gap: var(--s1);
+  width: 100%;
+  min-width: var(--touch);
+  padding: var(--s2) var(--s3) 0;
   border: 0;
-  border-radius: var(--r1);
   background: transparent;
-  color: var(--muted);
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  text-align: left;
   cursor: pointer;
 }
-.v3 .v3-prep-pencil-tbl::after {
-  content: '';
-  position: absolute;
-  inset: calc(var(--s3) * -1);
-}
 .v3 .v3-prep-pencil-tbl .v3-ic-s {
+  flex: none;
   width: var(--t-s);
   height: var(--t-s);
 }
@@ -160,7 +159,7 @@
 }
 .v3 .v3-prep-pencil-tbl:focus-visible {
   outline: var(--ring) solid var(--focus);
-  outline-offset: var(--hair);
+  outline-offset: calc(var(--ring) * -1);
 }
 .v3 .v3-prep-empty {
   display: inline-flex;

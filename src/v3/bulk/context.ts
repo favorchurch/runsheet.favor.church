@@ -30,8 +30,6 @@ export interface BulkGridContextValue {
    * scroll away with it: the service header, then Key roles and the change bar.
    */
   lead?: { header: ReactNode; below: ReactNode };
-  /** Issue 543: the prep start, for the bar under the table from 900. */
-  prep?: ReactNode;
   /** Short date shown when prep starts on another date than the event (issue 645). */
   prepDay?: string | null;
   /** Inline prep start editor on the first timed activity in Table view (issue 645). */

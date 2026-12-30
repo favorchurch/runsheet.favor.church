@@ -105,4 +105,31 @@ describe('prep start inline pencil (issue 645)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Table' }));
     expect(document.querySelectorAll('.v3-prep-pencil-tbl')).toHaveLength(0);
   });
+
+  it('Table prep button lets Enter open PrepSheet without editing a cell and lets Cmd+Z undo while focused', async () => {
+    const rock = fixturePrepClient({ start: EIGHT, event: NINE });
+    render(<Prepped w={world()} rock={rock} event={NINE} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+
+    const btn = document.querySelector<HTMLButtonElement>('.v3-prep-pencil-tbl')!;
+    btn.focus();
+    fireEvent.keyDown(btn, { key: 'Enter' });
+    fireEvent.click(btn);
+    await tick();
+    const sheet = screen.getByRole('dialog', { name: 'Prep start time' });
+    expect(sheet).toBeInTheDocument();
+    expect(document.querySelector('.v3-bk-grid textarea:focus')).toBeNull();
+
+    // Save a change so Undo is enabled, then focus the button and press Ctrl+Z.
+    fireEvent.change(within(sheet).getByLabelText(/^Prep starts/), { target: { value: '07:45' } });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Save' }));
+    await tick();
+    expect(rock.held()).toBe('7:45:00 AM');
+
+    const afterBtn = document.querySelector<HTMLButtonElement>('.v3-prep-pencil-tbl')!;
+    afterBtn.focus();
+    fireEvent.keyDown(afterBtn, { key: 'z', ctrlKey: true });
+    await tick();
+    expect(rock.held()).toBeNull();
+  });
 });

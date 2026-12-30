@@ -15,7 +15,6 @@ import { FoundDialog } from '@/v3/draft/ui/FoundDialog';
 import type { GlobalViewerTime } from '@/v3/workspace/globalTime';
 import { forgetPrep, keepPrep, keptPrepKey, loadPrep, type KeptPrep } from './kept';
 import { fromInput, prepDay, shownClock, spanWords, toInput, type PrepTimes } from './model';
-import { PrepLine } from './PrepLine';
 import { PrepSheet } from './PrepSheet';
 import { isUnconfirmed, type PrepHost, type PrepSheetStart } from './types';
 
@@ -176,7 +175,6 @@ export function usePrepStart(options: PrepStartOptions) {
     if (key && keptAt.current !== null) forgetPrep(key, keptAt.current);
     keptAt.current = null;
   };
-  const line = (bar = false): ReactNode => (host ? <PrepLine start={start} times={times} bar={bar} onPress={pressable ? press : undefined} /> : null);
   const clock = shownClock(start, times);
   const day = host ? prepDay(start, times) : null;
   const canChange = Boolean(host && pressable);
@@ -269,5 +267,5 @@ export function usePrepStart(options: PrepStartOptions) {
     </>
   ) : null;
 
-  return { line, emptyLine, canChange, day, label, press, elements, unsaved: open !== null && typing };
+  return { emptyLine, canChange, day, label, press, elements, unsaved: open !== null && typing };
 }

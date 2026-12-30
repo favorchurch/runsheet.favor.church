@@ -755,8 +755,9 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     label: activityLabel,
   });
   reorderHandle.current = reorder;
-  // Issue 543: the prep start is stored at once, beside the draft. With changes waiting for Save its line is plain
-  // text, in the Table and while rows are being moved; Cards' open editor asks first.
+  // Issue 543 / 645: the prep start is stored at once, beside the draft. Its pencil sits on the first timed
+  // activity's start time (and in the empty state), hidden in the Table while changes wait for Save and while rows
+  // are being moved; Cards' open editor asks first.
   const prep = usePrepStart({
     host: props.prep,
     channelId,

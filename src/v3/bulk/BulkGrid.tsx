@@ -1294,31 +1294,37 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     // A heading takes no time and shows no start.
     const firstTimedId = rows.find((item) => !item.section)?.id;
     const isFirstTimed = activity.id === firstTimedId;
-    const startLine = activity.section ? null : (
+    const startClock = formatClock(activity.plannedStartMinutes + shift);
+    const startLine = activity.section ? null : isFirstTimed && prepEdit && !readOnly ? (
+      <span className="tc-act-time tc-act-time-edit" data-start={activity.id}>
+        <button
+          type="button"
+          className="v3-prep-pencil-tbl"
+          aria-haspopup="dialog"
+          aria-label={prepEdit.label}
+          onPointerDown={(event) => event.stopPropagation()}
+          onMouseDown={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+          }}
+          onDoubleClick={(event) => event.stopPropagation()}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
+          }}
+          onClick={(event) => {
+            event.stopPropagation();
+            prepEdit.onPress();
+          }}
+        >
+          <span>{startClock}</span>
+          {prepDay ? <span className="v3-prep-day-tag">{prepDay}</span> : null}
+          <PencilSquareIcon aria-hidden="true" className="v3-ic-s" />
+        </button>
+      </span>
+    ) : (
       <span className="tc-act-time" data-start={activity.id}>
-        {formatClock(activity.plannedStartMinutes + shift)}
+        {startClock}
         {isFirstTimed && prepDay ? <span className="v3-prep-day-tag">{prepDay}</span> : null}
-        {isFirstTimed && prepEdit && !readOnly ? (
-          <button
-            type="button"
-            className="v3-prep-pencil-tbl"
-            aria-haspopup="dialog"
-            aria-label={prepEdit.label}
-            onPointerDown={(event) => event.stopPropagation()}
-            onMouseDown={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-            }}
-            onDoubleClick={(event) => event.stopPropagation()}
-            onKeyDown={(event) => event.stopPropagation()}
-            onClick={(event) => {
-              event.stopPropagation();
-              prepEdit.onPress();
-            }}
-          >
-            <PencilSquareIcon aria-hidden="true" className="v3-ic-s" />
-          </button>
-        ) : null}
       </span>
     );
 

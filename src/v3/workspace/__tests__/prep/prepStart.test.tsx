@@ -252,8 +252,8 @@ describe('a save', () => {
 
   it('in the Table its step is stored at once, never passes waiting changes, and Cancel does not bring it back', async () => {
     const { rock, undo, w } = show();
-    await openSheet();
     toTable();
+    await openSheet();
     typeTime('07:30');
     await click(button('Save'));
     expect(tableStart()).toBe('7:30 AM');
