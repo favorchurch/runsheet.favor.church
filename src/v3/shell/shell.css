@@ -89,7 +89,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   /* Favorvetica capitals sit high in their line box; nudge down so the cap center meets the logo center. */
-  transform: translateY(0.09em);
+  transform: translateY(var(--title-cap-shift));
 }
 .v3 .v3-top-r {
   display: flex;

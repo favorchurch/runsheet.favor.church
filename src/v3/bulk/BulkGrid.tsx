@@ -1309,7 +1309,10 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
           }}
           onDoubleClick={(event) => event.stopPropagation()}
           onKeyDown={(event) => {
-            if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.stopPropagation();
+              event.nativeEvent.stopPropagation();
+            }
           }}
           onClick={(event) => {
             event.stopPropagation();
