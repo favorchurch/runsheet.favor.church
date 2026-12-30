@@ -1,9 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
 
 /** A tap that never leads to a new page (a link the app handled itself) gives the body back after this. */
 export const LEAVE_GIVE_UP_MS = 4000;
+
+/** The mark RunsheetStage keeps in main for as long as a saved runsheet is on screen (saved.css). */
+const SAVED_COPY_MARK = '.v3-rs-next';
 
 const SKIPPED_TAGS = new Set(['SCRIPT', 'STYLE', 'LINK', 'TEMPLATE', 'NOSCRIPT']);
 /**
@@ -58,11 +61,19 @@ function pageBodyElements(added: Element): Element[] {
  * fade in. It runs before paint, so a body never shows at full opacity first. Only a page that
  * replaces another (a new route, or content replacing its loading state) is faded: a sheet, menu or
  * toast opening in main, or a section appearing, is not, and neither is a page already showing.
+ * Nor is the fresh runsheet that takes the place of its saved copy at the same address: what is read
+ * there stays on screen, and a fade would blank it for a moment (issue 653).
  * The marker stays: once the fade has played it changes nothing.
  */
-function watchPageBody(main: HTMLElement): () => void {
+function watchPageBody(main: HTMLElement, path: RefObject<string | null>): () => void {
+  // The address of what main held before these records.
+  let shownAt = path.current;
   const observer = new MutationObserver((records) => {
-    if (!records.some((record) => Array.from(record.removedNodes).some(isPage))) return;
+    const samePath = shownAt === path.current;
+    shownAt = path.current;
+    const removed = records.flatMap((record) => Array.from(record.removedNodes));
+    if (!removed.some(isPage)) return;
+    if (samePath && removed.some((node) => node instanceof Element && node.matches(SAVED_COPY_MARK))) return;
     for (const record of records) {
       for (const node of Array.from(record.addedNodes)) {
         if (isPage(node) && node.parentElement === main) pageBodyElements(node).forEach((el) => el.setAttribute('data-fade', ''));
@@ -91,9 +102,15 @@ export function usePageTransition(pathname: string | null, mainRef: RefObject<HT
   const [leavingFrom, setLeavingFrom] = useState<string | null>(null);
   const timer = useRef<number>(0);
 
+  // Set in the commit that brings the new page, before the observer hears of it.
+  const path = useRef(pathname);
+  useLayoutEffect(() => {
+    path.current = pathname;
+  }, [pathname]);
+
   useEffect(() => {
     const main = mainRef.current;
-    return main ? watchPageBody(main) : undefined;
+    return main ? watchPageBody(main, path) : undefined;
   }, [mainRef]);
 
   // Derived, so the body is handed back in the same render that commits the new path.
