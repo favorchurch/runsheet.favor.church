@@ -1,7 +1,7 @@
 /* eslint-disable @next/next/no-img-element -- static SVG brand assets; next/image adds nothing for SVG */
 import { cx } from './cx';
 
-/** Runsheet Studio's sage diamond, offset orange shadow and three-line page. */
+/** Runsheet Studio's sage diamond with an orange right side and a white three-line page. */
 export const LOGO = {
   icon: '/v3/logo/runsheet-icon.svg',
   iconOnDark: '/v3/logo/runsheet-icon-on-dark.svg',
