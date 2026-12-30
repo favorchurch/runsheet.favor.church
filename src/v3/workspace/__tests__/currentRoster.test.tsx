@@ -121,6 +121,74 @@ it('has the page read again when the person may not see the runsheet any more', 
   expect(mockRefresh).toHaveBeenCalledTimes(1);
 });
 
+/** What only someone who may edit sees. */
+const NOTE = 'Restricted outline.pdf';
+const withNote = (shown: ServicePlan): ServicePlan => ({ ...shown, preacherNotes: [{ name: NOTE, path: 'x/outline.pdf', size: 10, uploadedAt: NOW.toISOString() }] });
+const heldWithNote = () => {
+  const held = withNote(plan('Old Name'));
+  noteReceived(held, Date.now() - 60_000);
+  return held;
+};
+const notes = () => screen.queryAllByText(new RegExp(NOTE)).length;
+const editControls = () => screen.queryAllByRole('button', { name: /\. Change$|^Add activity/ }).length;
+
+it.each(['Unauthorized: Authentication required.', 'You do not have access to runsheets.'])('takes the notes and the edit controls away and has the page read again on a refusal that does not say "not found": %s', async (error) => {
+  read.mockResolvedValue({ success: false, error });
+  const view = render(element(heldWithNote()));
+  expect(notes()).toBeGreaterThan(0);
+  expect(editControls()).toBeGreaterThan(0);
+  await settle();
+  expect(mockRefresh).toHaveBeenCalledTimes(1);
+  expect(notes()).toBe(0);
+  expect(editControls()).toBe(0);
+  expect(marks(/Could not get the latest\.$/)).toBe(0);
+
+  // The page came back after all, freshly read: nothing is asked again.
+  view.rerender(element(withNote(plan('New Name', 29_000))));
+  await settle();
+  expect(notes()).toBeGreaterThan(0);
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(mockRefresh).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the runsheet as it is when the access could not be checked', async () => {
+  read.mockResolvedValue({ success: false, error: 'Could not verify your access to this runsheet right now. Please try again.' });
+  render(element(heldWithNote()));
+  await settle();
+  expect(mockRefresh).not.toHaveBeenCalled();
+  expect(notes()).toBeGreaterThan(0);
+  expect(marks(/Could not get the latest\.$/)).toBeGreaterThan(0);
+});
+
+it('takes the notes and the edit controls from someone who may only view now, and has the page read again once', async () => {
+  const viewer = (age: number): ServicePlan => ({ ...plan('New Name', age), canEdit: false, preacherNotes: undefined });
+  read.mockResolvedValue({ success: true, plan: viewer(0) });
+  const view = render(element(heldWithNote()));
+  expect(notes()).toBeGreaterThan(0);
+  expect(editControls()).toBeGreaterThan(0);
+  await settle();
+  expect(marks(/New Name/)).toBeGreaterThan(0);
+  expect(notes()).toBe(0);
+  expect(editControls()).toBe(0);
+  expect(mockRefresh).toHaveBeenCalledTimes(1);
+
+  view.rerender(element(viewer(29_000)));
+  await settle();
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(mockRefresh).toHaveBeenCalledTimes(1);
+});
+
+it('has the page read again for someone who may edit now, and only then lets them', async () => {
+  const held = { ...plan('Old Name'), canEdit: false, preacherNotes: undefined };
+  noteReceived(held, Date.now() - 60_000);
+  read.mockResolvedValue({ success: true, plan: plan('New Name') });
+  render(element(held));
+  await settle();
+  expect(marks(/New Name/)).toBeGreaterThan(0);
+  expect(editControls()).toBe(0);
+  expect(mockRefresh).toHaveBeenCalledTimes(1);
+});
+
 it('keeps neither the age nor the incomplete mark on the device', () => {
   const kept = toCachedServicePlan({ ...plan('A', 5), readIncomplete: true });
   expect(kept).not.toHaveProperty('rosterAgeMs');

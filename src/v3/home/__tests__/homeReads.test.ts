@@ -119,6 +119,8 @@ beforeEach(() => {
     if (ttl && hit && Date.now() - hit.at < ttl) return new Response(hit.text);
     if (init.method !== 'GET') {
       written.push(path);
+      // Rock answers these with no body.
+      if (/^\/Attendances\/ScheduledPerson(Remove|Confirm|Decline)$/.test(path)) return new Response(null, { status: 204 });
       return new Response('1');
     }
     // Rock's server refuses an address over 2048 bytes.
@@ -283,6 +285,8 @@ describe('the shared roster of a date', () => {
 
   it.each([
     ['a person taken off', () => rockPut('/Attendances/ScheduledPersonRemove', { attendanceId: 1 })],
+    ['an assignment accepted', () => rockPut('/Attendances/ScheduledPersonConfirm', { attendanceId: 1 })],
+    ['an assignment declined', () => rockPut('/Attendances/ScheduledPersonDecline', { attendanceId: 1 })],
     ['a person added', () => rockPut('/Attendances/ScheduledPersonAddConfirmed', { personId: 1, attendanceOccurrenceId: 1 })],
     ['a slot opened', () => rockPost('/AttendanceOccurrences', { GroupId: 1 })],
   ])('is read again at once after %s in Runsheet', async (_what, write) => {
@@ -293,7 +297,7 @@ describe('the shared roster of a date', () => {
     expect((await names())[0]).toMatch(/^Bea/);
   });
 
-  it('is not kept from a read that began before a write and ended after it', async () => {
+  it.each(['Remove', 'Confirm', 'Decline'])('is not kept from a read that began before a write (%s) and ended after it', async (write) => {
     const real = global.fetch;
     let release!: () => void;
     const held = new Promise<void>((resolve) => { release = resolve; });
@@ -312,7 +316,7 @@ describe('the shared roster of a date', () => {
     await reading;
     global.fetch = real;
     others = 9_000_000;
-    await rockPut('/Attendances/ScheduledPersonRemove', { attendanceId: 1 });
+    await rockPut(`/Attendances/ScheduledPerson${write}`, { attendanceId: 1 });
     release();
     expect((await opening)[0]).toMatch(/^Ana P56/);
     expect((await names())[0]).toMatch(/^Ana P95/);

@@ -173,6 +173,16 @@ export async function rockFetch(
   }
 
   if (response.ok) {
+    // Before the empty answer below: Rock can answer a write with no body (204), as it does a roster removal.
+    if (method !== 'GET') {
+      await bustRockObjectCache();
+      // Purge the Next.js Data Cache so reads don't return stale data on the
+      // next refetch. Mirrors the Redis bust above so both server caches
+      // invalidate symmetrically: the mutated entity's own tag, plus the global
+      // tag for responses that embed it (see ROCK_ALL_TAG).
+      purgeTags([deriveRockTag(url), ROCK_ALL_TAG], url);
+    }
+
     if (!text || text.trim() === '') {
       if (method === 'GET' && options?.mustBeList) throw new Error(`Rock API returned an invalid list for ${url.split('?')[0]}`);
       return null;
@@ -183,13 +193,6 @@ export async function rockFetch(
     }
     if (method === 'GET' && !bypassCache) {
       await writeRockObjectCache(url, method, params, parsed);
-    } else if (method !== 'GET') {
-      await bustRockObjectCache();
-      // Purge the Next.js Data Cache so reads don't return stale data on the
-      // next refetch. Mirrors the Redis bust above so both server caches
-      // invalidate symmetrically: the mutated entity's own tag, plus the global
-      // tag for responses that embed it (see ROCK_ALL_TAG).
-      purgeTags([deriveRockTag(url), ROCK_ALL_TAG], url);
     }
 
     return parsed;

@@ -46,6 +46,19 @@ describe('rockFetch for a caller', () => {
     expect(sent[0][1]?.method).toBe(method);
   });
 
+  it.each(WRITES)('clears both caches after a %s that Rock answers with no body, and answers null', async (_method, write) => {
+    global.fetch = jest.fn(async () => new Response(null, { status: 204 })) as any;
+    await expect(write()).resolves.toBeNull();
+    expect(bustRockObjectCache).toHaveBeenCalledTimes(1);
+    expect(jest.mocked(revalidateTag).mock.calls).toEqual([['rock:things'], ['rock:all']]);
+  });
+
+  it('clears no cache after a read that Rock answers with no body', async () => {
+    await expect(rockGet('/Things')).resolves.toBeNull();
+    expect(bustRockObjectCache).not.toHaveBeenCalled();
+    expect(revalidateTag).not.toHaveBeenCalled();
+  });
+
   it.each(['', 'not json', 'null', '{}', '"text"'])('validates list responses without caching %j', async (body) => {
     jest.mocked(readRockObjectCache).mockResolvedValue({ hit: false });
     global.fetch = jest.fn(async () => new Response(body)) as any;

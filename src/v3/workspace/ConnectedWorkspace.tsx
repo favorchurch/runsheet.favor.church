@@ -169,7 +169,9 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
   const reload = useCallback(() => {
     if (!dayHeld.current) router.refresh();
   }, [router]);
-  const { plan: current, mark: rosterMark } = useCurrentRoster(loaded, held, reload);
+  // Not `reload`, which waits while a draft holds the tab on its day: lost access does not wait.
+  const readPageAgain = useCallback(() => router.refresh(), [router]);
+  const { plan: current, mark: rosterMark } = useCurrentRoster(loaded, held, readPageAgain);
   const plan = useMemo(() => (storedStart?.plan === loaded ? withStart(current, storedStart.start) : current), [loaded, current, storedStart]);
   const shell = useShell();
   const savedAt = useLocalTime(plan.loadedAt);
@@ -314,9 +316,9 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
     () => ({
       ...prepEvent(loaded.name, schedule),
       personId,
-      ...(loaded.canEdit ? { client: connectPrep(channelId), onStart: (start: number) => setStoredStart({ plan: loaded, start }) } : {}),
+      ...(plan.canEdit ? { client: connectPrep(channelId), onStart: (start: number) => setStoredStart({ plan: loaded, start }) } : {}),
     }),
-    [loaded, schedule, personId, channelId],
+    [loaded, plan.canEdit, schedule, personId, channelId],
   );
 
   // Issue 543: Undo of a copy into this service. Not wrapped by Apply: the copy is not offered to other services,
