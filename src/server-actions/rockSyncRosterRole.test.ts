@@ -5,7 +5,6 @@ import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet, rockPost, rockPut } from '@/server-actions/internal/rockFetch';
 import { clearRosterScheduleMapCache } from '@/server-actions/internal/rockRosterQueries';
 import { WRITE_LOCK_BUSY_MESSAGE, WRITE_LOCK_UNAVAILABLE_MESSAGE, WRITE_LOCK_WAIT_MS } from '@/server-actions/internal/writeLock';
-import { invalidateRosterCache } from '@/server-actions/v3/internal/rosterCache';
 import { claimLease } from '@/server-actions/v3/services/createLease';
 import { rockSyncRosterRole } from './rockSyncRosterRole';
 import { SIGNED_OUT_SAVE_MESSAGE } from '@/lib/signedOut';
@@ -15,10 +14,8 @@ jest.mock('@/server-actions/internal/rockFetch', () => ({
   rockGet: jest.fn(),
   rockPost: jest.fn(),
   rockPut: jest.fn(),
-  RockHttpError: class extends Error {},
 }));
 jest.mock('@/server-actions/v3/services/createLease', () => ({ claimLease: jest.fn() }));
-jest.mock('@/server-actions/v3/internal/rosterCache', () => ({ invalidateRosterCache: jest.fn() }));
 
 const mockSession = jest.mocked(getRockSession);
 const mockRockPut = jest.mocked(rockPut);
@@ -419,21 +416,6 @@ describe('rockSyncRosterRole', () => {
         'GET /People',
       ]);
       expect(rockPost).not.toHaveBeenCalled();
-    });
-
-    it('lets no runsheet show the names from before when a write fails on the way, since Rock may hold it', async () => {
-      groupReads();
-      occupantsRead([10, 30]);
-      jest.mocked(rockGet).mockResolvedValueOnce([{ Id: 100, LocationId: 475 }] as any);
-      teamRead([10, 20, 30]);
-      occupantsRead([10, 20, 30]);
-      mockRockPut.mockRejectedValue(new Error('timed out'));
-      jest.spyOn(console, 'error').mockImplementation(() => undefined);
-
-      const res = await rockSyncRosterRole({ channelName: FUTURE, roleTitle: 'Roster: Service Director', change: { op: 'add', personId: 20 } });
-
-      expect(res).toMatchObject({ success: true, unchanged: true });
-      expect(invalidateRosterCache).toHaveBeenCalledTimes(1);
     });
 
     type Opts = Parameters<typeof runAsCaller>[2];

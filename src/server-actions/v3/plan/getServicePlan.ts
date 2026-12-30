@@ -43,9 +43,10 @@ export async function getServicePlan(channelId: number): Promise<GetServicePlanR
     return { success: false, error: LOAD_FAILED };
   }
 
+  let notesFailed = false;
   const [roster, preacherNotes] = await Promise.all([
     readSharedRosterAssignments(shared.details.name, access).then(
-      (result): PlanRosterSource => result,
+      (result): (PlanRosterSource & { readAt?: number }) | null => result,
       (error: unknown): null => {
         log.warn('Roster read failed:', error instanceof Error ? error.message : error);
         return null;
@@ -54,6 +55,7 @@ export async function getServicePlan(channelId: number): Promise<GetServicePlanR
     access.canEdit
       ? getPreacherNotesAttributeValue(channelId).catch((error: unknown): PreacherNote[] => {
           log.warn('Preacher notes read failed:', error instanceof Error ? error.message : error);
+          notesFailed = true;
           return [];
         })
       : Promise.resolve(null),
@@ -62,13 +64,17 @@ export async function getServicePlan(channelId: number): Promise<GetServicePlanR
   return {
     success: true,
     // loadedAt is when Rock was read for the shared entry, so a change saved after it is known to be missing.
-    plan: buildServicePlan({
-      details: shared.details,
-      canEdit: access.canEdit,
-      preacherNotes,
-      roster,
-      now: new Date(shared.loadedAt),
-      rockOrigin: rockWebOrigin(ROCK_API_URL),
-    }),
+    plan: {
+      ...buildServicePlan({
+        details: shared.details,
+        canEdit: access.canEdit,
+        preacherNotes,
+        roster,
+        now: new Date(shared.loadedAt),
+        rockOrigin: rockWebOrigin(ROCK_API_URL),
+      }),
+      ...(roster?.readAt === undefined ? {} : { rosterAgeMs: Date.now() - roster.readAt }),
+      ...(notesFailed || !roster?.success ? { readIncomplete: true as const } : {}),
+    },
   };
 }

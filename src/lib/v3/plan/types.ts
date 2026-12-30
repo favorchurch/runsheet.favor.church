@@ -94,10 +94,14 @@ export interface ServicePlan {
   /** Present only for people entitled to restricted preacher notes. */
   preacherNotes?: PreacherNote[];
   loadedAt: string;
+  /** How old the names from Rock's roster were when the server answered. See rosterAge.ts. Never stored offline. */
+  rosterAgeMs?: number;
+  /** The roster or the preacher notes could not be read, so this answer is not loaded ahead. Never stored offline. */
+  readIncomplete?: true;
 }
 
 /** What may leave the app in an export or share: never preacher notes. */
-export type ServicePlanExport = Omit<ServicePlan, 'preacherNotes' | 'canEdit' | 'rosterUrl' | 'keyRoles'> & {
+export type ServicePlanExport = Omit<ServicePlan, 'preacherNotes' | 'canEdit' | 'rosterUrl' | 'keyRoles' | 'rosterAgeMs' | 'readIncomplete'> & {
   keyRoles: Omit<PlanKeyRole, 'rosterUrl' | 'people'>[];
 };
 

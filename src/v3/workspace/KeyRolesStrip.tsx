@@ -9,11 +9,12 @@ import { plainText } from '@/v3/actions/fieldModel';
 import { stickyBottom } from '@/v3/bulk/stickyTop';
 import { cx, Note } from '@/v3/ui';
 import { Disclosure } from './Disclosure';
-import { filledSummary, type KeyRolesProps } from './KeyRoles';
+import { filledSummary, RosterMarkLine, type KeyRolesProps } from './KeyRoles';
 import { isRoleFilled, rosterLink, type RosterLink } from './model';
 import { RoleNames } from './RoleNames';
 import { RolePicker } from './RolePicker';
 import { splitNames } from './rolePicker/source';
+import { rosterMarkText, useRosterMark } from './useCurrentRoster';
 
 /** Open or closed, remembered on the device as the old view's "Show Roster" was. */
 const STORE_KEY = 'runsheet.rosterStrip.v1';
@@ -190,11 +191,12 @@ export function KeyRolesStrip({
   };
   useEffect(() => unmark, []);
 
+  const mark = useRosterMark();
   const link = rosterLink(roles);
   // Rock rosters this campus but has nothing for this service: no strip, as in the old view.
   if (roles.length === 0 || (link === 'not-linked' && isRockLinkedCampus(service))) return null;
 
-  const editable = canEdit && !offline && link !== 'unavailable';
+  const editable = canEdit && !offline && link !== 'unavailable' && (!mark || mark.failed);
   const unfilled = roles.filter((role) => !isRoleFilled(role)).map((role) => role.role);
 
   const toggle = () => {
@@ -233,16 +235,17 @@ export function KeyRolesStrip({
       <Disclosure
         icon={<UsersIcon aria-hidden="true" className="v3-ic" />}
         title="Key roles"
-        summary={
+        summary={mark ? rosterMarkText(mark) : (
           <>
             {filledSummary(roles, Boolean(aside))}
             {unfilled.length > 0 ? <span className="v3-kr-un"> · Unfilled: {unfilled.join(', ')}</span> : null}
           </>
-        }
+        )}
         open={open}
         onToggle={toggle}
         aside={aside}
       >
+        <RosterMarkLine />
         {link === 'unavailable' ? (
           <div className="v3-ws-note" role="status">
             <Note tone="warn">

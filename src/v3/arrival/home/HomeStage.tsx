@@ -24,6 +24,8 @@ export interface HomeRead {
   readAt: string;
   /** viewerStamp of the request that made the read. */
   stamp: string | null;
+  /** The day's runsheets may be loaded ahead for this person. */
+  loadAhead?: boolean;
 }
 
 /** `own`: the page renders this day itself, so the stage only keeps it on the device. */
@@ -139,7 +141,7 @@ export function HomeStage({ children }: { children: ReactNode }) {
   }, [viewer, delivery, answer, revoked]);
 
   // Only a day that has just been read by this person: never the saved one, nor the last while a read is under way.
-  usePreloadedRunsheets(arrived && arrived.stamp === viewer?.accessStamp ? arrived.day : null, revoked ? null : viewer);
+  usePreloadedRunsheets(arrived?.loadAhead && arrived.stamp === viewer?.accessStamp ? arrived.day : null, revoked ? null : viewer);
 
   let view: View | null = null;
   if (onHome && !delivery?.own) {

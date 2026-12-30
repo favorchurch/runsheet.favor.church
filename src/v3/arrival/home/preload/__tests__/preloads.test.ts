@@ -4,6 +4,7 @@ import { ReadableStream } from 'node:stream/web';
 import { TextDecoder, TextEncoder } from 'node:util';
 import { createElement, type ReactNode } from 'react';
 import type { HomeDay } from '@/lib/v3/home/nextServiceDay';
+import { rosterReadAt } from '@/lib/v3/plan/rosterAge';
 import { OfflineStore, createMemoryArea } from '@/v3/offline/store';
 
 /*
@@ -27,7 +28,7 @@ const { AppRouterContext } = require('next/dist/shared/lib/app-router-context.sh
 const { createMutableActionQueue, publicAppRouterInstance } = require('next/dist/client/components/app-router-instance');
 const { getOrCreatePrefetchCacheEntry } = require('next/dist/client/components/router-reducer/prefetch-cache-utils');
 const { usePreloadedRunsheets } = require('../usePreloadedRunsheets') as typeof import('../usePreloadedRunsheets');
-const { dropPreloads, isPreloaded, PRELOAD_MS } = require('../preloads') as typeof import('../preloads');
+const { dropPreloads, FIRST_ANSWER_MS, isPreloaded, PRELOAD_MS } = require('../preloads') as typeof import('../preloads');
 /* eslint-enable @typescript-eslint/no-var-requires */
 
 const RINA = { personId: 4021, accessStamp: 'rina' };
@@ -229,6 +230,7 @@ describe('a preload that did not bring the runsheet', () => {
     ['it was cut off half way', (a) => { a.send(SHAPE); setTimeout(a.fail, 0); }],
     ['the page threw', (a) => { a.send(SHAPE + '1:E{"digest":"x","message":"m","stack":[],"env":"Server"}\n'); a.end(); }],
     ['the runsheet could not be read, or was refused', (a) => { a.send(SHAPE + '1:["$","div",null,{"children":"Could not load"}]\n'); a.end(); }],
+    ['its roster or preacher notes could not be read', (a) => { a.send(SHAPE + runsheet().replace('"activities"', '"readIncomplete":true,"activities"')); a.end(); }],
     ['it was answered for someone else', (a) => { a.send(SHAPE + runsheet('bea')); a.end(); }],
   ])('is not kept when %s, so the tap reads as before', async (_what, end) => {
     open(day(41, 42));
@@ -240,6 +242,64 @@ describe('a preload that did not bring the runsheet', () => {
     expect(ids()).toEqual([41, 42]);
     expect(await tapIsHeld(41)).toBe(false);
   });
+});
+
+describe('a preload whose answer has not begun', () => {
+  it('is not what a tap gets, which reads for itself', async () => {
+    open(day(41));
+    await settle();
+    expect(ids()).toEqual([41]);
+    expect(isPreloaded(address(41))).toBe(false);
+    void getOrCreatePrefetchCacheEntry({ url: new URL(address(41), window.location.href), nextUrl: null, tree: queue.state.tree, prefetchCache: queue.state.prefetchCache });
+    await settle();
+    expect(ids()).toEqual([41, 41]);
+  });
+
+  it('is given up after two seconds, and the next one goes on', async () => {
+    const timers = jest.spyOn(globalThis, 'setTimeout');
+    open(day(41, 42));
+    await settle();
+    const [late] = timers.mock.calls.find(([, ms]) => ms === FIRST_ANSWER_MS)!;
+    (late as () => void)();
+    await settle();
+    expect(ids()).toEqual([41, 42]);
+    await answer(0);
+    expect(isPreloaded(address(41))).toBe(false);
+  });
+
+  it('is set aside too when its answer begins while the tab is left', async () => {
+    open(day(41));
+    await settle();
+    window.dispatchEvent(new Event('blur'));
+    await answer(0);
+    expect(isPreloaded(address(41))).toBe(false);
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    await settle();
+    expect(await tapIsHeld(41)).toBe(true);
+    expect(ids()).toEqual([41]);
+  });
+});
+
+it('notes when the plan came, on the very object that the page is opened with', async () => {
+  open(day(41));
+  await settle();
+  const askedAt = Date.now();
+  await answer(0, SHAPE + runsheet().replace('"activities"', '"rosterAgeMs":5000,"activities"'));
+  jest.setSystemTime(askedAt + 90_000);
+  const entry = [...queue.state.prefetchCache.values()][0] as any;
+  const seen = new Set<object>();
+  const plans: any[] = [];
+  const look = async (value: any): Promise<void> => {
+    if (typeof value !== 'object' || value === null || seen.has(value)) return;
+    seen.add(value);
+    if (typeof value.then === 'function') return look(await value);
+    if (value.$$typeof === Symbol.for('react.lazy')) return look(value._init(value._payload));
+    if (value.rosterAgeMs !== undefined) plans.push(value);
+    for (const key of Object.keys(value)) await look(value[key]);
+  };
+  await look((await entry.data).flightData);
+  expect(plans).toHaveLength(1);
+  expect(rosterReadAt(plans[0])).toBe(askedAt - 5000);
 });
 
 describe('someone else at the same browser', () => {

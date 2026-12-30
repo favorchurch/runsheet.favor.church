@@ -133,6 +133,9 @@ export function toCachedServicePlan(plan: ServicePlan | CachedServicePlan): Cach
   const rest: CachedServicePlan & { preacherNotes?: unknown } = { ...plan };
   if (rest.preacherNotes !== undefined) rest.notesSectionShown = true;
   delete rest.preacherNotes;
+  // Both are about one answer of the server, not about the runsheet.
+  delete rest.rosterAgeMs;
+  delete rest.readIncomplete;
   rest.keyRoles = (plan.keyRoles ?? []).map(({ people: _people, ...role }) => role);
   return sanitizeSnapshotForStorage(rest);
 }

@@ -29,8 +29,8 @@ export interface RockRosterAssignmentsResult {
 }
 
 /**
- * Who Rock has on this runsheet's roster roles, read live. The runsheet itself (getServicePlan) shows the
- * shared copy instead, at most 30 seconds old: v3/internal/rosterCache.ts.
+ * Who Rock has on this runsheet's roster roles, read live. The runsheet itself (getServicePlan) takes
+ * them from a shared copy, at most 30 seconds old when the server answers: v3/internal/rosterCache.ts.
  */
 export async function rockGetRosterAssignments(channelName: string): Promise<RockRosterAssignmentsResult> {
   return assembleRosterAssignments(channelName, fetchRosterOccupants);

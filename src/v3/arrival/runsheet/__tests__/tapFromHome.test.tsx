@@ -12,6 +12,7 @@ import { toConfirmedPerson } from '@/v3/shell/confirmedPerson';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
 import type { AuthUser } from '@/types/AuthUser';
 import { HomeStage } from '../../home/HomeStage';
+import { preload } from '../../home/preload/preloads';
 
 /*
  * What a tap shows before the server has answered (issue 644). Next itself decides that from where the layout
@@ -24,6 +25,7 @@ const mockServer = jest.fn();
 jest.mock('next/dist/client/components/router-reducer/fetch-server-response', () => ({
   fetchServerResponse: (...args: unknown[]) => mockServer(...args),
 }));
+jest.mock('next/dist/client/components/app-router-instance', () => ({ getCurrentAppRouterState: () => state }));
 // Only server actions use it here, and none runs.
 jest.mock('react-server-dom-webpack/client', () => ({}), { virtual: true });
 // Next's fetch cache: it needs a server's globals, and no file here sets a revalidate time.
@@ -289,6 +291,18 @@ describe('a tap on a Home card', () => {
     await tap(CARD);
     expect(shapes()).toEqual(['Loading the runsheet']);
     expect(screen.queryByText('The page of /')).not.toBeInTheDocument();
+  });
+
+  it('shows them too while a preload of that runsheet has no answer yet', async () => {
+    await openAt(HOME);
+    await inView(CARD);
+    const loading = preload(CARD, (href) => prefetchReducer(state, { url: at(href), kind: 'full' }), 'rina', () => true);
+    const answerPreload = answer;
+    await tap(CARD);
+    expect(shapes()).toEqual(['Loading the runsheet']);
+    expect(screen.queryByText('The page of /')).not.toBeInTheDocument();
+    await answerPreload();
+    await loading;
   });
 
   it('shows the copy kept on the device at once', async () => {

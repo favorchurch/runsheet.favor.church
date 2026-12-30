@@ -8,6 +8,7 @@ import { assertCallerMayWrite, callerWantsFreshReads } from '@/auth0-hooks/serve
 import { ROCK_API_KEY, ROCK_API_URL, ROCK_FETCH_REVALIDATE_SECONDS } from '@/constants/server';
 import { redactRockUrl, serverLog, truncateForLog } from '@/lib/serverLog';
 import { bustRockObjectCache, readRockObjectCache, writeRockObjectCache } from '@/server-actions/internal/rockObjectCache';
+import { ROSTER_CACHE_TAGS } from '@/server-actions/internal/rosterTags';
 import type { RockQueryParams } from '@/types/RockQueryParams';
 
 const log = serverLog('rockFetch');
@@ -38,6 +39,16 @@ function deriveRockTag(url: string): string {
  */
 const ROCK_ALL_TAG = 'rock:all';
 
+function purgeTags(tags: readonly string[], url: string): void {
+  for (const tag of tags) {
+    try {
+      revalidateTag(tag);
+    } catch (err) {
+      log.warn(`Failed to revalidateTag ${tag} for ${url} during render context:`, err);
+    }
+  }
+}
+
 /**
  * Single entry point for all HTTP traffic to the Rock REST API.
  *
@@ -49,7 +60,8 @@ const ROCK_ALL_TAG = 'rock:all';
  *     (tagged revalidation for GETs, `no-store` for writes).
  *  5. On success, cache GET responses; on any write, bust BOTH the Redis object
  *     cache and the Next.js Data Cache (via `revalidateTag`) plus the group
- *     hierarchy cache, so subsequent reads never return stale data.
+ *     hierarchy cache, so subsequent reads never return stale data. A roster write
+ *     that failed purges the shared roster too: Rock may have made it all the same.
  *
  * Prefer the `rockGet` / `rockPost` / `rockPatch` / `rockDelete` wrappers below.
  *
@@ -149,7 +161,13 @@ export async function rockFetch(
     try { parsed = JSON.parse(text); } catch { parsed = text; }
     return { response, text, parsed };
   };
-  let { response, text, parsed } = await read(false);
+  const purgeAfterFailedWrite = () => {
+    if (method !== 'GET' && ROSTER_CACHE_TAGS.includes(deriveRockTag(url))) purgeTags(ROSTER_CACHE_TAGS, url);
+  };
+  let { response, text, parsed } = await read(false).catch((error: unknown) => {
+    purgeAfterFailedWrite();
+    throw error;
+  });
   if (method === 'GET' && options?.mustBeList && response.ok && !Array.isArray(parsed) && !bypassCache) {
     ({ response, text, parsed } = await read(true));
   }
@@ -171,14 +189,7 @@ export async function rockFetch(
       // next refetch. Mirrors the Redis bust above so both server caches
       // invalidate symmetrically: the mutated entity's own tag, plus the global
       // tag for responses that embed it (see ROCK_ALL_TAG).
-      for (const tag of [deriveRockTag(url), ROCK_ALL_TAG]) {
-        try {
-          revalidateTag(tag);
-        } catch (err) {
-          log.warn(`Failed to revalidateTag ${tag} for ${url} during render context:`, err);
-        }
-      }
-
+      purgeTags([deriveRockTag(url), ROCK_ALL_TAG], url);
     }
 
     return parsed;
@@ -189,6 +200,7 @@ export async function rockFetch(
     return null;
   }
 
+  purgeAfterFailedWrite();
   // Always surface the failing request (status + redacted URL). The raw Rock
   // response body can contain names, so it is only logged when ROCK_DEBUG is on.
   log.error(response.status, method, redactRockUrl(fullUrl));

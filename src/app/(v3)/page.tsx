@@ -6,6 +6,7 @@ import type { HomeDay } from '@/lib/v3/home/nextServiceDay';
 import { viewerStamp } from '@/lib/v3/offline/accessStamp';
 import { HomeArrival } from '@/v3/arrival/home/HomeArrival';
 import { inHand } from '@/v3/arrival/home/inHand';
+import { mayLoadAhead } from '@/v3/home/loadAhead';
 import { loadHomeDay } from '@/v3/home/loadHomeDay';
 import { loadRosterData, rosterFrame } from '@/v3/roster/loadRoster';
 import { requireV3User } from '@/v3/signin/gate';
@@ -38,5 +39,5 @@ export default async function HomePage() {
     },
   );
   const day = (await inHand(read)) ?? read;
-  return <HomeArrival day={day} loadedAt={frame.loadedAt} campus={frame.campus} readAt={frame.version} stamp={viewerStamp(user)} />;
+  return <HomeArrival day={day} loadedAt={frame.loadedAt} campus={frame.campus} readAt={frame.version} stamp={viewerStamp(user)} loadAhead={mayLoadAhead(user)} />;
 }

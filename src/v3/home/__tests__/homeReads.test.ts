@@ -64,6 +64,8 @@ const ids = (f: string, p: string) => [...f.matchAll(new RegExp('(?<![A-Za-z])' 
 
 /** The nickname Rock has for everyone. */
 let nickname = 'Ana';
+/** Added to the person on each slot: other people are rostered than before. */
+let others = 0;
 /** What Rock answers instead, for the paths given here. */
 let broken: Record<string, () => Response> = {};
 
@@ -85,7 +87,7 @@ function rock(path: string, q: URLSearchParams): unknown {
     const schedules = ids(f, 'ScheduleId').length ? ids(f, 'ScheduleId') : [560, 561, 562];
     return schedules.flatMap((s) => ids(f, 'LocationId').map((l) => ({ Id: s * 1000 + l, GroupId: LOCATIONS.find((x) => x.l === l)!.g, LocationId: l, ScheduleId: s })));
   }
-  if (path === '/Attendances') return ids(f, 'OccurrenceId').map((o) => ({ Id: o, OccurrenceId: o, RSVP: 1, PersonAliasId: o, RequestedToAttend: true }));
+  if (path === '/Attendances') return ids(f, 'OccurrenceId').map((o) => ({ Id: o, OccurrenceId: o, RSVP: 1, PersonAliasId: o + others, RequestedToAttend: true }));
   if (path === '/PersonAlias') return ids(f, 'Id').map((n) => ({ Id: n, PersonId: n }));
   if (path === '/People') return ids(f, 'Id').map((n) => ({ Id: n, NickName: nickname, LastName: 'P' + n }));
   return [];
@@ -102,6 +104,7 @@ beforeEach(() => {
   reads = [];
   written = [];
   nickname = 'Ana';
+  others = 0;
   broken = {};
   fetched.clear();
   clearRosterScheduleMapCache();
@@ -150,12 +153,12 @@ const preload = async () => {
 
 const wait = (seconds: number) => jest.setSystemTime(Date.now() + seconds * 1000);
 
-function signIn(edit: boolean, campus = 'MNL') {
+function signIn(edit: boolean, campus = 'MNL', grow?: 'growEditor' | 'growViewer') {
   const session = {
     personId: 505,
     personIds: [505],
     contact: { id: 505, fullName: 'A B', campusId: 1 },
-    rolesMap: edit ? { editor: ['1'], viewer: ['1'] } : { viewer: ['1'] },
+    rolesMap: { ...(edit ? { editor: ['1'], viewer: ['1'] } : { viewer: ['1'] }), ...(grow ? { [grow]: ['1'] } : {}) },
     access: { campusIds: [], runsheetCampuses: [campus], runsheetEditCampuses: edit ? [campus] : [] },
   };
   jest.mocked(getServerSession).mockResolvedValue({ user: {} } as never);
@@ -192,6 +195,41 @@ describe('Rock reads of loading three services ahead', () => {
     wait(60);
     await take(home);
     expect((await take(preload)).total).toBe(expected.later);
+  });
+
+  // Over main's limit by the live /Schedules read of the access check, so Home loads nothing ahead for them.
+  it.each([
+    ['an editor', true, 'growEditor', 3],
+    ['a viewer', false, 'growViewer', 2],
+  ] as const)('are one more a service for %s who also has a Grow role, who gets none loaded ahead', async (_who, edit, grow, each) => {
+    signIn(edit);
+    expect(((await HomePage()) as any).props.loadAhead).toBe(true);
+    signIn(edit, 'MNL', grow);
+    expect(((await HomePage()) as any).props.loadAhead).toBe(false);
+
+    await take(home);
+    await take(preload);
+    wait(10);
+    await take(home);
+    const soon = await take(preload);
+    expect(soon).toMatchObject({ total: 3 * each, '/Schedules': 3 });
+  });
+
+  it.each([['an editor', true], ['a viewer', false]])('are no more for reading old names again than for a tap, for %s', async (_who, edit) => {
+    signIn(edit);
+    const tap = () => ServiceWorkspacePage({ params: Promise.resolve({ channelId: '41' }), searchParams: Promise.resolve({ from: 'home' }) });
+    const at = async (work: () => Promise<unknown>) => {
+      mockCache.clear();
+      fetched.clear();
+      await take(home);
+      await take(preload);
+      wait(40);
+      return take(work);
+    };
+    const tapped = await at(tap);
+    const reread = await at(() => getServicePlan(41));
+    expect(tapped.total).toBeGreaterThan(0);
+    for (const [path, n] of Object.entries(reread)) expect([path, n <= ((tapped as Record<string, number>)[path] ?? 0)]).toEqual([path, true]);
   });
 
   it('cost one runsheet opened alone the roster of the whole date, once', async () => {
@@ -259,6 +297,57 @@ describe('the shared roster of a date', () => {
     expect((await names())[0]).toMatch(/^Bea/);
   });
 
+  it('is not kept from a read that began before a write and ended after it', async () => {
+    const real = global.fetch;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    let reached!: () => void;
+    const reading = new Promise<void>((resolve) => { reached = resolve; });
+    global.fetch = (async (raw: string, init: any) => {
+      // Rock has answered with those from before; the answer is still on its way.
+      const response = await real(raw, init);
+      if (init.method === 'GET' && new URL(raw).pathname.endsWith('/Attendances')) {
+        reached();
+        await held;
+      }
+      return response;
+    }) as never;
+    const opening = names();
+    await reading;
+    global.fetch = real;
+    others = 9_000_000;
+    await rockPut('/Attendances/ScheduledPersonRemove', { attendanceId: 1 });
+    release();
+    expect((await opening)[0]).toMatch(/^Ana P56/);
+    expect((await names())[0]).toMatch(/^Ana P95/);
+    reads = [];
+    expect((await names())[0]).toMatch(/^Ana P95/);
+    expect(rosterReads()).toBe(0);
+  });
+
+  it.each([
+    ['refused by Rock', async () => new Response('busy', { status: 500 })],
+    ['cut off', async () => { throw new TypeError('fetch failed'); }],
+  ])('is read again at once after a write that was %s, since Rock may hold it', async (_what, fail) => {
+    await names();
+    nickname = 'Bea';
+    const real = global.fetch;
+    global.fetch = fail as never;
+    await expect(rockPut('/Attendances/ScheduledPersonDecline', { attendanceId: 1 })).rejects.toThrow();
+    global.fetch = real;
+    expect((await names())[0]).toMatch(/^Bea/);
+  });
+
+  it('comes with its age at the answer', async () => {
+    const age = async () => {
+      const result = await getServicePlan(41);
+      return result.success && result.plan.rosterAgeMs;
+    };
+    expect(await age()).toBe(0);
+    wait(12);
+    expect(await age()).toBe(12_000);
+  });
+
   it('is never what a write or its checks read', async () => {
     await names();
     nickname = 'Bea';
@@ -271,7 +360,7 @@ describe('the shared roster of a date', () => {
     expect(mockCacheReads).toEqual([]);
   });
 
-  it('shows no name older than 30 seconds, also after a quiet hour', async () => {
+  it('answers with no name older than 30 seconds, also after a quiet hour', async () => {
     await names();
     nickname = 'Bea';
     wait(ROSTER_CACHE_SECONDS);
@@ -295,8 +384,11 @@ describe('the shared roster of a date', () => {
     broken = { '/Attendances': answer };
     const failed = await getServicePlan(41);
     expect(failed.success && failed.plan.keyRoles.every((role) => role.state === 'unavailable')).toBe(true);
+    expect(failed.success && failed.plan.readIncomplete).toBe(true);
     broken = {};
     expect((await names())[0]).toMatch(/^Ana/);
+    const whole = await getServicePlan(41);
+    expect(whole.success && 'readIncomplete' in whole.plan).toBe(false);
   });
 
   it('says the roster cannot be read, not the old names, when an old entry cannot be replaced', async () => {

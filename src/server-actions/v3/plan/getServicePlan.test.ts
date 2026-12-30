@@ -136,6 +136,15 @@ describe('getServicePlan', () => {
     expect(JSON.stringify(viewers.plan)).not.toMatch(/sib-1|siblingKey/);
   });
 
+  it('says that it is incomplete when the preacher notes could not be read', async () => {
+    mockNotes.mockRejectedValue(new Error('down'));
+    const result = await getServicePlan(MNL_CHANNEL);
+    expect(result.success && result.plan.readIncomplete).toBe(true);
+    mockNotes.mockResolvedValue(NOTES);
+    const whole = await getServicePlan(MNL_CHANNEL);
+    expect(whole.success && 'readIncomplete' in whole.plan).toBe(false);
+  });
+
   it('omits preacher notes for a viewer and never reads them', async () => {
     mockSession.mockResolvedValue(viewerSession());
 

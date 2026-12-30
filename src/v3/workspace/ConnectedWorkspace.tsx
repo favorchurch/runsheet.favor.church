@@ -41,6 +41,7 @@ import { KeyRoleSourceContext } from './rolePicker/source';
 import type { OnRoleSaved } from './rolePicker/useRolePicker';
 import { HeldContext } from './savedView';
 import type { WorkspaceActions, WorkspaceSong } from './types';
+import { RosterMarkContext, useCurrentRoster } from './useCurrentRoster';
 import { PersonContext, ReorderingContext } from './workspaceContext';
 // T12: change awareness, presence and version history on the real route.
 import { PresenceAvatars, useServiceUpdates } from '@/v3/awareness';
@@ -155,7 +156,7 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
   const router = useRouter();
   // Issue 543: a prep start just stored shows at once and stays until the reloaded plan brings it.
   const [storedStart, setStoredStart] = useState<{ plan: ServicePlan; start: number } | null>(null);
-  const plan = useMemo(() => (storedStart?.plan === loaded ? withStart(loaded, storedStart.start) : loaded), [loaded, storedStart]);
+  const held = useContext(HeldContext);
   // Runsheet 542: while a draft is open the tab stays on its day, so nothing reloads it onto the next one.
   const draftOpen = useRef(false);
   const [hasDraft, setHasDraft] = useState(false);
@@ -168,11 +169,12 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
   const reload = useCallback(() => {
     if (!dayHeld.current) router.refresh();
   }, [router]);
+  const { plan: current, mark: rosterMark } = useCurrentRoster(loaded, held, reload);
+  const plan = useMemo(() => (storedStart?.plan === loaded ? withStart(current, storedStart.start) : current), [loaded, current, storedStart]);
   const shell = useShell();
   const savedAt = useLocalTime(plan.loadedAt);
   const channelId = plan.channelId;
   const workspacePath = entry === 'tab' ? '/runsheet' : '/services/' + channelId;
-  const held = useContext(HeldContext);
   useShellLiveNavScope(workspacePath, extractRunsheetCampus(plan.name), schedule.dateKey && !schedule.template && (entry === 'link' || explicitSelection) ? channelId : undefined, false, held);
   // Issue 308: every confirmed save and activity action goes through this, whatever view made it.
   const apply = useApplyController(channelId, serverApplyClient);
@@ -387,6 +389,7 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
     <ApplyContext.Provider value={apply}>
     <ReorderingContext.Provider value={setReordering}>
     <KeyRoleSourceContext.Provider value={roleSource}>
+    <RosterMarkContext.Provider value={rosterMark}>
       <ServiceActionsHost
         plan={plan}
         api={api}
@@ -465,6 +468,7 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
       />
       {/* end T12 */}
       <ApplySheet apply={apply} />
+    </RosterMarkContext.Provider>
     </KeyRoleSourceContext.Provider>
     </ReorderingContext.Provider>
     </ApplyContext.Provider>

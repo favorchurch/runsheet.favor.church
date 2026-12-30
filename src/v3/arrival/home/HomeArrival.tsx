@@ -14,13 +14,13 @@ import { useAccessCheck } from './useSavedCopy';
  * on the server too, and stays here: a later read replaces it in place. Otherwise the read goes to
  * the stage, which shows it.
  */
-export function HomeArrival({ day, loadedAt, campus, readAt, stamp }: HomeRead) {
+export function HomeArrival({ day, loadedAt, campus, readAt, stamp, loadAhead }: HomeRead) {
   const { deliver, staged } = useHomeStage();
   // Checked here, where the read arrives in the same commit as the access its load confirmed. The stage
   // still holds the read before it for a moment after a refresh, which would look like a change.
   useAccessCheck(stamp);
   const [own] = useState(() => !isPending(day) && !staged);
-  useLayoutEffect(() => deliver?.({ day, loadedAt, campus, readAt, stamp, own }), [deliver, day, loadedAt, campus, readAt, stamp, own]);
+  useLayoutEffect(() => deliver?.({ day, loadedAt, campus, readAt, stamp, loadAhead, own }), [deliver, day, loadedAt, campus, readAt, stamp, loadAhead, own]);
 
   const answer = useAnswer(own ? day : undefined);
   const [held, setHeld] = useState(answer);
