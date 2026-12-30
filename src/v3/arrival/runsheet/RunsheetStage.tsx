@@ -1,6 +1,6 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import {
   Fragment,
   createContext,
@@ -15,6 +15,7 @@ import {
   useTransition,
   type ReactNode,
 } from 'react';
+import { isChannelId } from '@/app/legacy-link/channelId';
 import { readCampusClock } from '@/lib/runsheetLiveProgress';
 import { serviceSchedule, servicePhase, serviceWindow } from '@/v3/live-edit/lifecycle';
 import { useCampusClock } from '@/v3/live-edit/useCampusClock';
@@ -129,6 +130,18 @@ export function RunsheetStage({ channelId, children }: { /** None on the Runshee
         {showing ? <span className="v3-rs-end" hidden /> : null}
       </CarryContext.Provider>
     </StageContext.Provider>
+  );
+}
+
+/** The stage of /services/[channelId]. It is above the segment that names the runsheet, so it starts afresh for each. */
+export function ServiceRunsheetStage({ children }: { children: ReactNode }) {
+  const asked = useParams<{ channelId?: string }>()?.channelId;
+  // An address that is no channel id has no copy (0 names none).
+  const channelId = asked && isChannelId(asked) ? Number(asked) : 0;
+  return (
+    <RunsheetStage key={asked} channelId={channelId}>
+      {children}
+    </RunsheetStage>
   );
 }
 

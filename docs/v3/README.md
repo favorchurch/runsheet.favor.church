@@ -10,7 +10,7 @@ Runsheet Studio (`package.json` `2.0.0`) replaces the legacy single-page editor 
 | --- | --- | --- |
 | `/` | `src/app/(v3)/page.tsx` | Home (serving assignments, upcoming services you plan, recent changes) |
 | `/roster` | `src/app/(v3)/roster/page.tsx` | Volunteer calendar and accept/decline assignment responses |
-| `/services` | `src/app/(v3)/services/page.tsx` | Campus services list, New service / batch create, and Templates |
+| `/services` | `src/app/(v3)/(list)/services/page.tsx` | Campus services list, New service / batch create, and Templates. Its own route group, so a tap on a runsheet never shows the list's loading shapes (issue 644) |
 | `/services/[channelId]` | `src/app/(v3)/services/[channelId]/page.tsx` | Unified service workspace (read-first while live, Cards view, Table view, Activity editor, Version history) |
 | `/runsheet` | `src/app/(v3)/runsheet/page.tsx` | Runsheet tab: opens the running service (or next/last service today) in the same workspace |
 | `/offline` | `src/app/(v3)/offline/page.tsx` | Offline fallback shell served by the service worker at `/v3-sw.js` (`src/app/v3-sw.js/route.ts`, source in `src/v3/offline/serviceWorkerSource.ts`) |

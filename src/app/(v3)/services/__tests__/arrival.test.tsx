@@ -5,7 +5,7 @@ import { resolvePageUser } from '@/components/auth/resolvePageUser';
 import { editorOf, rosteredVolunteer } from '@/lib/v3/services/testSessions';
 import { rockGet } from '@/server-actions/internal/rockFetch';
 import { getAccessGateState } from '@/lib/permissions';
-import ServicesPage from '../../services/page';
+import ServicesPage from '../../(list)/services/page';
 
 jest.mock('next/headers', () => ({ cookies: async () => ({ get: () => undefined }) }));
 jest.mock('@/v3/events/events.css', () => ({}));

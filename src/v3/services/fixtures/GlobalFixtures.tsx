@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
-import ServicesLoading from '@/app/(v3)/services/loading';
+import ServicesLoading from '@/app/(v3)/(list)/loading';
 import { AppShell } from '@/v3/shell/AppShell';
 import { GLOBAL_ROCK_REFUSED, GLOBAL_LOAD_ERROR, type GlobalEventView, type GlobalListData, type ViewerZone } from '../global/model';
 import type { GlobalActions } from '../global/types';
