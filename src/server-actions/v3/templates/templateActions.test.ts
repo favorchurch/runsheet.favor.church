@@ -4,6 +4,7 @@ import { rockDelete, rockGet, rockPatch, rockPost } from '@/server-actions/inter
 import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheetItems';
 import { rockGetRunsheetDetails } from '@/server-actions/rockGetRunsheetDetails';
 import { revalidatePath } from 'next/cache';
+import { GROW_CLASS_NIGHT_TEMPLATE_GUIDS } from '@/lib/runsheetChannelAccess';
 import { TEMPLATE_ATTRIBUTES } from '@/lib/v3/templates/model';
 import { FakeRock } from '@/lib/v3/templates/testing/fakeRock';
 import {
@@ -156,6 +157,7 @@ describe('a Grow-only editor', () => {
     fake.setValue(id, TYPE, 'grow');
     fake.setValue(id, DEFAULT, 'True');
     fake.setValue(id, NAME, 'Grow class night');
+    if (campus === 'MNL') fake.channels.get(id)!.Guid = GROW_CLASS_NIGHT_TEMPLATE_GUIDS[0];
     return id;
   };
 

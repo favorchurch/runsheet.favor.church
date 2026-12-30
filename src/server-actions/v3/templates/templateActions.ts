@@ -261,7 +261,7 @@ export async function listTemplates(campus?: RunsheetCampusCode): Promise<
 
     const [records, growSchedules] = await Promise.all([readTemplateRecords(rock), hasGrowRole(session) ? fetchGrowSchedules() : []]);
     const visible = records.filter(
-      (t) => (campus === undefined || t.campus === campus) && canViewRunsheetChannel(session, t.channelName, growSchedules),
+      (t) => (campus === undefined || t.campus === campus) && canViewRunsheetChannel(session, t.channelName, growSchedules, { channelGuid: t.guid }),
     );
     const templates = visible.map((t) => ({
       ...t,
