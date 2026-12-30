@@ -446,6 +446,31 @@ describe('the saved runsheet of a service link', () => {
     expect(window.scrollBy).toHaveBeenCalledWith(0, 40);
   });
 
+  it('swaps the copy for the fresh runsheet without fading it, and fades the page after it (issue 653)', async () => {
+    const faded = () => document.querySelectorAll('main [data-fade]').length;
+    await keep();
+    const view = await open(await link());
+    expect(chip()).toBeInTheDocument();
+    await view.show(await link(await page()));
+    expect(chip()).toBeNull();
+    expect(screen.getByText('Doors Open')).toBeInTheDocument();
+    expect(faded()).toBe(0);
+
+    mockPath = '/roster';
+    await view.show(shell(<section className="v3-page">Roster</section>));
+    expect(faded()).toBe(1);
+  });
+
+  it('fades the page a tap opens while the copy is still on screen (issue 653)', async () => {
+    await keep();
+    const view = await open(await link());
+    expect(chip()).toBeInTheDocument();
+    mockPath = '/roster';
+    await view.show(shell(<section className="v3-page">Roster</section>));
+    expect(chip()).toBeNull();
+    expect(screen.getByText('Roster', { selector: '.v3-page' })).toHaveAttribute('data-fade');
+  });
+
   it.each([
     ['before the service', BEFORE],
     ['while it runs', DURING],
