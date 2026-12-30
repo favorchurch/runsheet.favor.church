@@ -80,6 +80,11 @@ function shellAssets(html) {
   return [...urls];
 }
 
+/** The logos the shell page shows. Asked for here, as a first visit loads them before this worker is there to keep them. */
+function shellImages(html) {
+  return [...new Set([...withWholePayload(html).matchAll(/["'\\](\/v3\/[^"'\\\s<>]+\.(?:svg|png))/g)].map((match) => match[1]))];
+}
+
 async function readMeta(key) {
   const hit = await (await caches.open(META_CACHE)).match(key);
   if (!hit) return null;
@@ -171,17 +176,17 @@ async function cacheShell(force) {
     if (!response.ok || response.redirected) return;
     const html = await response.text();
     if (!html.includes(SHELL_MARKER)) return;
+    const store = async (url) => {
+      if (await cache.match(url)) return true;
+      const asset = await fetch(url).catch(() => null);
+      if (!asset || !asset.ok) return false;
+      await cache.put(url, asset);
+      return true;
+    };
     const assets = shellAssets(html);
-    const cached = await Promise.all(
-      assets.map(async (url) => {
-        if (await cache.match(url)) return true;
-        const asset = await fetch(url).catch(() => null);
-        if (!asset || !asset.ok) return false;
-        await cache.put(url, asset);
-        return true;
-      }),
-    );
-    // A shell missing any of its assets cannot start offline: keep the previous one, try again next time.
+    const images = shellImages(html);
+    const [cached] = await Promise.all([Promise.all(assets.map(store)), Promise.all(images.map(store))]);
+    // A shell missing any of its assets cannot start offline (one missing a logo can): keep the previous one, try again next time.
     if (cached.includes(false)) return;
     await cache.put(
       OFFLINE_URL,
@@ -193,7 +198,7 @@ async function cacheShell(force) {
       }),
     );
     // Assets of an older build are no longer part of the shell.
-    const keep = new Set([OFFLINE_URL, ...assets].map((url) => new URL(url, self.location.origin).href));
+    const keep = new Set([OFFLINE_URL, ...assets, ...images].map((url) => new URL(url, self.location.origin).href));
     for (const key of await cache.keys()) if (!keep.has(key.url)) await cache.delete(key);
     // The new shell is whole, so the older releases recorded at activate are no longer needed as a fallback.
     await deleteRecordedCaches();
