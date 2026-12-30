@@ -136,6 +136,20 @@ describe('getServicePlan', () => {
     expect(JSON.stringify(viewers.plan)).not.toMatch(/sib-1|siblingKey/);
   });
 
+  it('marks music with no song picked for an editor only, and never in the export (issue 499)', async () => {
+    fakeRock.setValue(2, 'SONGITEMID', '0');
+    const editors = await getServicePlan(MNL_CHANNEL);
+    if (!editors.success) throw new Error(editors.error);
+    expect(editors.plan.activities.map((a) => a.unpickedMusic)).toEqual([undefined, true, undefined]);
+    expect(editors.plan.activities[1]).toMatchObject({ songItemId: null, fields: { SONGITEMID: '' } });
+    expect(JSON.stringify(toServicePlanExport(editors.plan))).not.toContain('unpickedMusic');
+
+    mockSession.mockResolvedValue(viewerSession());
+    const viewers = await getServicePlan(MNL_CHANNEL);
+    if (!viewers.success) throw new Error(viewers.error);
+    expect(JSON.stringify(viewers.plan)).not.toContain('unpickedMusic');
+  });
+
   it('omits preacher notes for a viewer and never reads them', async () => {
     mockSession.mockResolvedValue(viewerSession());
 

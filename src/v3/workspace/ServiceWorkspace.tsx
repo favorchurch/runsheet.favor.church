@@ -48,7 +48,7 @@ import { cellValue, cellWriter, fieldName, readsAsOneOf, recordCellChange, sameF
 import { fieldKey, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
 import { detailColumnKey, storedValue } from '@/v3/sync/overlay';
 import { newOpId } from '@/v3/offline/draft';
-import { fieldsOf, takeAnswer, type RunsheetDraft } from '@/v3/draft/model';
+import { fieldsOf, takeAnswer, UNPICKED_SONG, type RunsheetDraft } from '@/v3/draft/model';
 import { ROW_MARK_CLASS, RowTag } from '@/v3/draft/ui/marks';
 import { EditorDraftContext } from '@/v3/editor/draftContext';
 import { titleToStored } from '@/v3/sync/values';
@@ -1290,7 +1290,11 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   /** A row's values as they read now, for its copy. */
   const copyValues = (itemId: number): Record<string, string> => {
     const row = rowsRef.current.find((one) => one.id === itemId);
-    return row ? valuesOf(row, cells.current.fieldSync?.getSnapshot() ?? NO_EDITS) : {};
+    if (!row) return {};
+    const snapshot = cells.current.fieldSync?.getSnapshot() ?? NO_EDITS;
+    const values = valuesOf(row, snapshot);
+    if (row.unpickedMusic && !values[SONG_FIELD_KEY] && !snapshot.entries.has(fieldKey(itemId, SONG_FIELD_KEY))) values[SONG_FIELD_KEY] = UNPICKED_SONG;
+    return values;
   };
 
   const addAfter = (afterItemId: number | null) => {
@@ -1553,7 +1557,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       const snapshot: ActivitySnapshot = {
         title: row.titleText,
         durationMinutes: row.durationMinutes,
-        songItemId: row.songItemId,
+        songItemId: row.unpickedMusic ? 0 : row.songItemId,
         attributeValues: valuesOf(row, NO_EDITS),
         afterItemId: all[position - 1]?.id ?? null,
         position,
@@ -1574,7 +1578,12 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       const all = draft.tableRowsNow();
       const after = snapshot.afterItemId;
       const anchor = after === null || all.some((row) => row.id === after) ? after : (all[Math.min(snapshot.position, all.length) - 1]?.id ?? null);
-      const values = { ...valuesOf(removed.activity, NO_EDITS), ...Object.fromEntries(removed.unsaved.map((entry) => [entry.field, entry.value])) };
+      const values: Record<string, string> = {
+        ...valuesOf(removed.activity, NO_EDITS),
+        // Music with no song picked reads as no song: the snapshot says it.
+        ...(snapshot.songItemId === 0 ? { [SONG_FIELD_KEY]: UNPICKED_SONG } : {}),
+        ...Object.fromEntries(removed.unsaved.map((entry) => [entry.field, entry.value])),
+      };
       // It stays the same row of the day's other services.
       const siblingKey = snapshot.attributeValues[SIBLINGKEY_ATTRIBUTE_KEY] ?? removed.activity.siblingKey;
       if (siblingKey) values[SIBLINGKEY_ATTRIBUTE_KEY] = siblingKey;
@@ -2508,7 +2517,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
                   ? ` Activities after it move ${formatShift(confirmDelete.durationMinutes)} earlier.`
                   : ''}
             </p>
-            <p className="v3-muted v3-ws-after">You can bring it back from version history.</p>
+            <p className="v3-muted v3-ws-after">You can bring it back with Undo while you’re on this page.</p>
           </>
         ) : null}
       </Dialog>

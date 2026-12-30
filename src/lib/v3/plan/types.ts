@@ -50,6 +50,11 @@ export interface PlanActivity {
    * caller who may edit; no field of the row, so it is never compared or shown.
    */
   siblingKey?: string;
+  /**
+   * Marked as music with no song picked (Rock's song "0", which `songItemId` and `fields` read as none), for a
+   * row that is made again. As `siblingKey`: only for a caller who may edit, never compared or shown.
+   */
+  unpickedMusic?: true;
   detail: string;
   people: PlanPeopleCell[];
   teamNotes: PlanTeamNote[];
@@ -150,6 +155,7 @@ export type SaveFieldResult =
 export interface ActivitySnapshot {
   title: string;
   durationMinutes: number;
+  /** 0: music with no song picked. Null: not music. */
   songItemId: number | null;
   attributeValues: Record<string, string>;
   /** The row that preceded it, or null when it was first. */

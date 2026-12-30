@@ -8,7 +8,7 @@
  * again sends the same request key, so nothing is stored twice. Its rules are in sections.css, which
  * workspace.css brings.
  */
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { PlanActivity } from '@/lib/v3/plan/types';
 import type { SectionChange } from '@/lib/v3/sections/change/types';
 import { CheckRow } from '@/v3/actions/CheckRow';
@@ -67,6 +67,15 @@ export function SectionSheet({ rows: liveRows, id, mode, serviceStart, start, of
   const listId = useId();
   // The checkbox's look, where the page has not brought it already (the offline shell).
   useEffect(() => void import('./styles').catch(() => undefined), []);
+
+  // Ticking the next heading's box changes how many rows are listed above it: it stays in view (issue 566).
+  const nextRef = useRef<HTMLDivElement>(null);
+  const shownSplit = useRef(form.split);
+  useLayoutEffect(() => {
+    if (shownSplit.current === form.split) return;
+    shownSplit.current = form.split;
+    nextRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [form.split]);
 
   const result = useMemo(() => evaluate(rows, id, mode, serviceStart, form), [rows, id, mode, serviceStart, form]);
   const { row, under, breakAt, closed } = result;
@@ -210,7 +219,7 @@ export function SectionSheet({ rows: liveRows, id, mode, serviceStart, start, of
             <p className="v3-sec-cap">No activities under it yet.</p>
           )}
           {breakAt ? (
-            <div className="v3-sec-next">
+            <div ref={nextRef} className="v3-sec-next">
               <CheckRow
                 checked={form.split}
                 onChange={(split) => set({ split })}

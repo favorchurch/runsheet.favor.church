@@ -87,6 +87,8 @@ export const STEADFAST: SongDetails = {
 const SOURCE_SONGS: Partial<Record<number, number>> = { [ACT.fastSongs]: 7, [ACT.slowSongs]: 4 };
 const ELEVEN_SONGS: Partial<Record<number, number>> = { [ACT.slowSongs]: 12 };
 
+const COPY_SONG_TITLES: Record<number, string> = { 4: 'Steadfast', 7: 'Way Maker', 12: 'Goodness of God' };
+
 function withSongs(plan: ServicePlan, songs: Partial<Record<number, number>>): ServicePlan {
   return {
     ...plan,
@@ -105,6 +107,10 @@ export function copySongSourcePlan(canEdit = true): ServicePlan {
 export function copySongApi(): ServiceActionsApi {
   return {
     ...fixtureServiceApi(),
+    loadSong: async ({ songId }) => {
+      const title = COPY_SONG_TITLES[Number(songId)];
+      return { success: true, song: { ...STEADFAST, id: Number(songId), title, cleanTitle: title } };
+    },
     previewCopyRows: async ({ targetId, itemIds, includePeople }) => {
       const target = SERVICES.find((service) => service.channelId === targetId);
       if (!target) return { success: false, error: 'Not found' };

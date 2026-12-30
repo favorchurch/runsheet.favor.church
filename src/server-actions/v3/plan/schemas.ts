@@ -14,6 +14,8 @@ import { PG_INT4_MAX } from '@/server-actions/v3/internal/channelAccess';
 
 export const ChannelIdSchema = z.number().int().positive().max(PG_INT4_MAX);
 export const ItemIdSchema = z.number().int().positive().max(PG_INT4_MAX);
+/** A song, or 0: music with no song picked. */
+const SongIdSchema = z.number().int().min(0).max(PG_INT4_MAX);
 const FieldSchema = z.string().trim().min(1).max(120);
 const ValueSchema = z.string().max(MAX_FIELD_VALUE_LENGTH);
 const BaseValueSchema = z.string().max(MAX_FIELD_VALUE_LENGTH).nullable();
@@ -69,7 +71,7 @@ export const DeleteActivityInputSchema = ItemActionInputSchema.extend({ baseFiel
 export const ActivitySnapshotSchema = z.object({
   title: ValueSchema,
   durationMinutes: DurationSchema,
-  songItemId: ItemIdSchema.nullable(),
+  songItemId: SongIdSchema.nullable(),
   attributeValues: z.record(z.string().trim().min(1).max(120), ValueSchema).refine((v) => Object.keys(v).length <= 100),
   afterItemId: ItemIdSchema.nullable(),
   position: z.number().int().min(0).max(5000),
@@ -173,7 +175,7 @@ export const SaveDraftInputSchema = z
           afterItemId: DraftRefSchema.nullable(),
           title: ValueSchema,
           durationMinutes: DurationSchema,
-          songItemId: ItemIdSchema.nullable().optional(),
+          songItemId: SongIdSchema.nullable().optional(),
           attributeValues: BaseFieldsSchema.optional(),
         }),
       )

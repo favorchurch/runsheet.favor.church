@@ -127,6 +127,9 @@ export type DraftCellMark = 'changed' | 'review' | 'notSaved';
 /** A plan as the model reads it: a ServicePlan, or the copy kept on the device. */
 type Plan = CachedServicePlan;
 
+/** Rock's song value for music with no song picked. A new row of the draft holds it; the plan shows it as no song. */
+export const UNPICKED_SONG = '0';
+
 const HISTORY_LIMIT = 200;
 const NOT_SAVED = 'Not saved';
 
@@ -360,6 +363,9 @@ function newRowValues(held: Record<string, string>, field: string, value: string
   return next;
 }
 
+/** The server takes "music, no song picked" for a stored row only as an older value put back. */
+const asUnpicked = (field: string, value: string) => (field === SONG_FIELD_KEY && value === UNPICKED_SONG ? { restoring: true as const } : {});
+
 /** Puts `id` into the draft order directly under `after` (null: the top; a row not there: the end). */
 function orderWith(order: readonly number[], id: number, after: number | null): number[] {
   const rest = order.filter((one) => one !== id);
@@ -511,8 +517,14 @@ function seenWith(plan: Plan, seen: RunsheetDraft['seen'], edits: DraftEdits): R
   const touched = touchedIds(edits);
   const next = { ...seen };
   for (const row of plan.activities) {
-    // With its link to the day's other services, which is no field of the row and is never asked about.
-    if (touched.has(row.id)) next[row.id] = { ...fieldsOf(plan, row), ...(row.siblingKey ? { [SIBLINGKEY_ATTRIBUTE_KEY]: row.siblingKey } : {}) };
+    // With its link to the day's other services and its music mark, which the plan's fields leave out and no one is asked about.
+    if (touched.has(row.id)) {
+      next[row.id] = {
+        ...fieldsOf(plan, row),
+        ...(row.siblingKey ? { [SIBLINGKEY_ATTRIBUTE_KEY]: row.siblingKey } : {}),
+        ...(row.unpickedMusic ? { [SONG_FIELD_KEY]: UNPICKED_SONG } : {}),
+      };
+    }
   }
   return next;
 }
@@ -691,7 +703,7 @@ function composeRows(plan: Plan, edits: DraftEdits, order: readonly number[]): P
     // A value that fails a check keeps the last good one for the times.
     const lastValid = validateLocalField(field, value) === null ? undefined : currentValue(plan, row, field);
     entries.set(key, { key, itemId, field, value, lastValid, base: null, loaded: '', state: 'local' });
-    own.set(itemId, { ...own.get(itemId), [field]: value });
+    own.set(itemId, { ...own.get(itemId), [field]: itemId < 0 && field === SONG_FIELD_KEY && value === UNPICKED_SONG ? '' : value });
   }
   return applyLocalEdits(rows, { entries, lastSavedAt: null, online: true }, plan).map((row) => {
     const values = own.get(row.id);
@@ -1182,10 +1194,10 @@ export function takeAnswer<P extends Plan>(plan: P, draft: RunsheetDraft, result
   const cells = Object.fromEntries(Object.entries(edits.cells).filter(([, c]) => !stored({ kind: 'field', itemId: c.itemId, field: c.field })));
   for (const id of unfilled) {
     // Its link to the other services is no field of the row: the send that made the row wrote it.
-    for (const [field, value] of Object.entries(edits.added[id])) if (field !== SIBLINGKEY_ATTRIBUTE_KEY) cells[fieldKey(real(id), field)] = { itemId: real(id), field, base: null, value };
+    for (const [field, value] of Object.entries(edits.added[id])) if (field !== SIBLINGKEY_ATTRIBUTE_KEY) cells[fieldKey(real(id), field)] = { itemId: real(id), field, base: null, value, ...asUnpicked(field, value) };
   }
   // A made row that someone has changed since: each difference is a change of that stored row now.
-  for (const c of theirs) cells[fieldKey(c.itemId, c.field)] = { itemId: c.itemId, field: c.field, base: null, value: c.yours };
+  for (const c of theirs) cells[fieldKey(c.itemId, c.field)] = { itemId: c.itemId, field: c.field, base: null, value: c.yours, ...asUnpicked(c.field, c.yours) };
   const left: DraftEdits = {
     // Nothing is left to do to a row this Save removed.
     cells: Object.fromEntries(Object.entries(cells).filter(([, c]) => !removed.has(c.itemId))),

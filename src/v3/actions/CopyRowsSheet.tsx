@@ -9,6 +9,7 @@ import { COPY_ROWS_LABEL, COPY_ROWS_LIMIT, copyPreviewHasWrites, type CopyRowsAp
 import { copyTargets, serviceLabel } from './services';
 import type { ServiceActionsApi, ServiceOption } from './types';
 import { useLoad } from './useLoad';
+import { fieldSongs, fieldWords, useSongTitles } from './useSongTitles';
 
 function toggled<T>(set: ReadonlySet<T>, key: T, on: boolean): Set<T> {
   const next = new Set(set);
@@ -33,11 +34,11 @@ const statusLabels = { add: 'Add', update: 'Update', conflict: 'Conflict', same:
 type PreviewFields = Extract<CopyRowsPreviewResult, { success: true }>['preview']['rows'][number]['addFields'];
 
 /** A new row's values in one line. A heading takes no time, so its 0 minutes are left out. */
-function addedSummary(fields: PreviewFields): string {
+function addedSummary(fields: PreviewFields, song: (id: number) => string): string {
   const heading = fields.some((field) => field.key === SECTION_FIELD_KEY);
   return fields
     .filter((field) => !(heading && field.key === DURATION_FIELD_KEY))
-    .map((field) => `${field.label}: ${field.text || 'Blank'}`)
+    .map((field) => `${field.label}: ${fieldWords(field, song) || 'Blank'}`)
     .join(' · ');
 }
 
@@ -45,7 +46,7 @@ export function CopyRowsSheet({
   plan, api, now, thisTime, onClose, onDone,
 }: {
   plan: ServicePlan;
-  api: Pick<ServiceActionsApi, 'listServices' | 'previewCopyRows' | 'applyCopyRows'>;
+  api: Pick<ServiceActionsApi, 'listServices' | 'previewCopyRows' | 'applyCopyRows' | 'loadSong'>;
   now: Date;
   thisTime?: string;
   onClose: () => void;
@@ -63,6 +64,9 @@ export function CopyRowsSheet({
   const [reviews, setReviews] = useState<Review[] | null>(null);
   const [receipts, setReceipts] = useState<Receipt[] | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const previewed = reviews?.flatMap(({ result }) => (result.success ? result.preview.rows : [])) ?? [];
+  const song = useSongTitles(api, fieldSongs(previewed.flatMap((row) => [...row.addFields, ...row.updates.flatMap((cell) => [cell.base, cell.field])])));
 
   const targets = loaded.state.status === 'ready' ? loaded.state.data : [];
   const chosenItems = plan.activities.filter((row) => rowPick.has(row.id)).map((row) => row.id);
@@ -138,11 +142,11 @@ export function CopyRowsSheet({
             <ul className="v3-act-diffs">
               {result.preview.rows.map((row) => <li key={row.sourceId}>
                 <p><b>{statusLabels[row.kind]}</b> · #{row.number} {row.title || 'Untitled activity'}</p>
-                {row.addFields.length && row.kind === 'add' ? <p className="v3-act-check-hint">{addedSummary(row.addFields)}</p> : null}
+                {row.addFields.length && row.kind === 'add' ? <p className="v3-act-check-hint">{addedSummary(row.addFields, song)}</p> : null}
                 {row.notes.map((note, index) => <p className="v3-act-check-hint" key={index}>{note}</p>)}
                 {row.updates.map(({ id, field, base, conflict }) => {
                   const key = `${input.targetId}/${id}`;
-                  const description = `${base.text || 'Blank'} → ${field.text || 'Blank'}`;
+                  const description = `${fieldWords(base, song) || 'Blank'} → ${fieldWords(field, song) || 'Blank'}`;
                   return conflict ? (
                     <CheckRow key={id} disabled={busy} checked={replaceFields.has(key)} onChange={(checked) => setReplaceFields(toggled(replaceFields, key, checked))} hint={description}>
                       Replace {field.label}

@@ -21,7 +21,7 @@ import type { PlanFieldValue } from '@/v3/actions/fieldModel';
 import { newOpId } from '@/v3/offline/draft';
 import { fieldName } from '@/v3/sync/fieldCells';
 import { detailColumnKey, storedValue } from '@/v3/sync/overlay';
-import { fieldsOf, type DraftOp } from './model';
+import { fieldsOf, UNPICKED_SONG, type DraftOp } from './model';
 
 /** The server calls a step needs: the plain ones, so nothing here joins "apply to the day's other services". */
 export interface CopyUndoClient {
@@ -327,7 +327,7 @@ export async function walkInDraft(
         const snapshot: ActivitySnapshot = {
           title: row.titleText,
           durationMinutes: row.durationMinutes,
-          songItemId: row.songItemId,
+          songItemId: row.unpickedMusic ? 0 : row.songItemId,
           attributeValues: values,
           afterItemId: all[position - 1]?.id ?? null,
           position,
@@ -357,7 +357,10 @@ export async function walkInDraft(
       const all = table.rows();
       const anchor = after === null ? null : (ids.get(after) ?? (all.some((row) => row.id === table.resolve(after)) ? table.resolve(after) : (all[all.length - 1]?.id ?? null)));
       // What the runsheet showed, not Rock's snapshot: that keeps length and song apart and a person as a key.
-      const values = Object.fromEntries(Object.entries(entry.values).filter(([, value]) => value !== ''));
+      const values = {
+        ...Object.fromEntries(Object.entries(entry.values).filter(([, value]) => value !== '')),
+        ...(snapshot.songItemId === 0 ? { [SONG_FIELD_KEY]: UNPICKED_SONG } : {}),
+      };
       id = table.apply({ kind: 'add', after: anchor, values }, step);
       if (id === null) return later(left, DRAFT_BUSY);
     }

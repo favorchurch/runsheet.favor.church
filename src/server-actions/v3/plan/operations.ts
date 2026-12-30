@@ -1097,11 +1097,12 @@ export function snapshotOf(item: RockItem, rows: RockItem[]): ActivitySnapshot {
     const value = rawValue(item, key);
     if (value) attributeValues[key] = value;
   }
-  const song = Number(rawValue(item, SONG_FIELD_KEY));
+  const storedSong = rawValue(item, SONG_FIELD_KEY).trim();
+  const song = Number(storedSong);
   return {
     title: itemTitle(item),
     durationMinutes: normalizeDuration(rawValue(item, DURATION_FIELD_KEY)),
-    songItemId: Number.isSafeInteger(song) && song > 0 ? song : null,
+    songItemId: Number.isSafeInteger(song) && (song > 0 || storedSong === '0') ? song : null,
     attributeValues,
     afterItemId: position > 0 ? sorted[position - 1].id : null,
     position: Math.max(position, 0),
