@@ -16,6 +16,11 @@
   height: 100%;
   background: var(--bg);
 }
+/* A dialog over the editor (Save changes, Section timing): its shade lies over the editor too, which then takes
+   no press (issue 558). The dialog comes after its shade in the page, so it stays on top at the same level. */
+.v3:has(.v3-ed) .v3-scrim {
+  z-index: var(--z-sheet);
+}
 .v3 .v3-ed-h {
   gap: var(--s3);
 }

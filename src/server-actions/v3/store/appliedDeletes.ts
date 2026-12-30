@@ -122,7 +122,7 @@ function madeAfter(mine: V3ChangeLogEntry[], revision: number): boolean {
 
 function withValue(activity: ActivitySnapshot, field: string, value: string): ActivitySnapshot {
   if (field === DURATION_FIELD_KEY) return { ...activity, durationMinutes: normalizeDuration(value) };
-  if (field === SONG_FIELD_KEY) return { ...activity, songItemId: Number(value) > 0 ? Number(value) : null };
+  if (field === SONG_FIELD_KEY) return { ...activity, songItemId: Number(value) > 0 ? Number(value) : value === '0' ? 0 : null };
   const attributeValues = { ...activity.attributeValues };
   if (value) attributeValues[field] = value;
   else delete attributeValues[field];

@@ -875,7 +875,7 @@ describe('rows taken out and moved by a Save from the Table', () => {
       changes: input.deletes.map(({ itemId }) => {
         const position = input.baseOrder.indexOf(itemId);
         const row = w.plan.activities.find((one) => one.id === itemId)!;
-        const restore = { title: row.title, durationMinutes: row.durationMinutes, songItemId: row.songItemId, attributeValues: {}, afterItemId: position > 0 ? input.baseOrder[position - 1]! : null, position };
+        const restore = { title: row.title, durationMinutes: row.durationMinutes, songItemId: row.unpickedMusic ? 0 : row.songItemId, attributeValues: {}, afterItemId: position > 0 ? input.baseOrder[position - 1]! : null, position };
         return { kind: 'deleted' as const, itemId, title: row.titleText, restore };
       }),
     });
@@ -935,6 +935,34 @@ describe('rows taken out and moved by a Save from the Table', () => {
     await waitFor(() => expect(names()).toContain('MC2'));
     await save();
     expect(sent(w).newRows[0]!.attributeValues).toMatchObject({ SIBLINGKEY: 'sib-mc2', AUDIO: 'Handheld 2, pad under' });
+  });
+
+  it('a music activity with no song picked keeps its mark when a saved removal is brought back (issue 499)', async () => {
+    const w = world();
+    w.plan.activities.find((row) => row.id === ACT.mc2)!.unpickedMusic = true;
+    w.send.mockImplementationOnce(removing(w));
+    show(w);
+    deleteRow('MC2');
+    await save();
+    await waitFor(() => expect(names()).not.toContain('MC2'));
+    await press(tableUndo());
+    await waitFor(() => expect(names()).toContain('MC2'));
+    await save();
+    expect(sent(w).newRows[0]!.songItemId).toBe(0);
+  });
+
+  it('a duplicate of a music activity with no song picked is music too, and one of another is not (issue 499)', async () => {
+    const w = world();
+    w.plan.activities.find((row) => row.id === ACT.mc2)!.unpickedMusic = true;
+    render(<Screen world={w} />);
+    rowMenu('MC2', 'Duplicate');
+    fireEvent.click(within(document.querySelector<HTMLElement>('.v3-ws-editor, .v3-ed') ?? document.body).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(w.send).toHaveBeenCalledTimes(1));
+    expect(sent(w).newRows[0]!.songItemId).toBe(0);
+    rowMenu('MC1', 'Duplicate');
+    fireEvent.click(within(document.querySelector<HTMLElement>('.v3-ws-editor, .v3-ed') ?? document.body).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(w.send).toHaveBeenCalledTimes(2));
+    expect(sent(w).newRows[0]!.songItemId).toBeNull();
   });
 
   /** The workspace's Save and its Apply list, as the route wires them. */

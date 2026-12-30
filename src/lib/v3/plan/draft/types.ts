@@ -40,6 +40,7 @@ export interface DraftNewRow {
   afterItemId: DraftRowRef | null;
   title: string;
   durationMinutes: number;
+  /** 0: music with no song picked. */
   songItemId?: number | null;
   attributeValues?: Record<string, string>;
 }

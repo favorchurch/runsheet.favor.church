@@ -62,7 +62,9 @@ function applyField(activity: PlanActivity, entry: FieldEntry, detailKey: string
   }
   if (field === SONG_FIELD_KEY) {
     const id = Number(value);
-    return { ...activity, songItemId: Number.isSafeInteger(id) && id > 0 ? id : null };
+    // What the person has set since stands in for the mark the plan was loaded with.
+    const { unpickedMusic: _loaded, ...rest } = activity;
+    return { ...rest, songItemId: Number.isSafeInteger(id) && id > 0 ? id : null, ...(value === '0' ? { unpickedMusic: true as const } : {}) };
   }
   if (field === detailKey) return { ...activity, detail: value };
   if (activity.people.some((cell) => cell.key === field)) {
