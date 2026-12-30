@@ -14,7 +14,7 @@ jest.mock('next/cache', () => jest.requireActual<any>('./__fixtures__/fakeDataCa
 jest.mock('@/server-actions/internal/rockFetch', () => jest.requireActual<any>('./__fixtures__/fakeRock').rockFetchMock);
 jest.mock('@/server-actions/internal/rockGrowSchedules', () => ({ fetchGrowSchedules: jest.fn(async () => []) }));
 jest.mock('@/server-actions/internal/rockPreacherNotesAttribute', () => ({ getPreacherNotesAttributeValue: jest.fn() }));
-jest.mock('@/server-actions/rockGetRosterAssignments', () => ({ rockGetRosterAssignments: jest.fn() }));
+jest.mock('@/server-actions/v3/internal/rosterCache', () => ({ readSharedRosterAssignments: jest.fn() }));
 // A preview deployment: roster links must point at preview Rock, not production.
 jest.mock('@/constants/server', () => ({
   ...jest.requireActual<any>('@/constants/server'),
@@ -41,11 +41,11 @@ afterEach(() => {
 import { toServicePlanExport } from '@/lib/v3/plan/exportPayload';
 import { ATTRIBUTES, fakeRock } from './__fixtures__/fakeRock';
 import { getPreacherNotesAttributeValue } from '@/server-actions/internal/rockPreacherNotesAttribute';
-import { rockGetRosterAssignments } from '@/server-actions/rockGetRosterAssignments';
+import { readSharedRosterAssignments } from '@/server-actions/v3/internal/rosterCache';
 import { getServicePlan } from './getServicePlan';
 
 const mockNotes = jest.mocked(getPreacherNotesAttributeValue);
-const mockRoster = jest.mocked(rockGetRosterAssignments);
+const mockRoster = jest.mocked(readSharedRosterAssignments);
 const NOTES = [{ name: 'Secret sermon.pdf', path: 'BinaryFile/0b9c3f5e-0000-4000-8000-0000000000aa' }];
 
 beforeEach(() => {

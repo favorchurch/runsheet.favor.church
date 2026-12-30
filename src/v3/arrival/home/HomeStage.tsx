@@ -11,6 +11,7 @@ import { loadHome, saveHome } from '@/v3/offline/savedCopies';
 import { formatConfirmed } from '@/v3/offline/time';
 import type { ConfirmedPerson, SavedHome } from '@/v3/offline/types';
 import { useShell } from '@/v3/shell/ShellContext';
+import { usePreloadedRunsheets } from './preload/usePreloadedRunsheets';
 import { useConfirmedViewer, useSavedCopy } from './useSavedCopy';
 
 /** One read of Home, as the page hands it over: already answered, or still on its way. */
@@ -136,6 +137,9 @@ export function HomeStage({ children }: { children: ReactNode }) {
     const home = { day: answer, campus: delivery.campus, readAt: delivery.readAt };
     void whenDeviceClaimed(viewer.personId).then(() => saveHome(viewer, home));
   }, [viewer, delivery, answer, revoked]);
+
+  // Only a day that has just been read by this person: never the saved one, nor the last while a read is under way.
+  usePreloadedRunsheets(arrived && arrived.stamp === viewer?.accessStamp ? arrived.day : null, revoked ? null : viewer);
 
   let view: View | null = null;
   if (onHome && !delivery?.own) {

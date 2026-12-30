@@ -17,6 +17,7 @@ import { formatConfirmed } from '@/v3/offline/time';
 import { loadRosterData } from '@/v3/roster/loadRoster';
 import { requireV3User, resolveV3Gate } from '@/v3/signin/gate';
 import { WELCOME_KEY } from '@/v3/welcome/seen';
+import { preload } from '../preload/preloads';
 import type { AuthUser } from '@/types/AuthUser';
 
 /*
@@ -39,6 +40,8 @@ jest.mock('@/v3/offline/store', () => ({
   ...jest.requireActual('@/v3/offline/store'),
   getOfflineStore: async () => mockStore,
 }));
+// What Home asks to have loaded ahead. How it is loaded and held: preload/__tests__/preloads.test.ts.
+jest.mock('../preload/preloads');
 jest.mock('@/v3/signin/gate', () => ({ requireV3User: jest.fn(), resolveV3Gate: jest.fn() }));
 jest.mock('@/v3/home/loadHomeDay', () => ({ loadHomeDay: jest.fn() }));
 jest.mock('@/v3/roster/loadRoster', () => ({
@@ -515,6 +518,33 @@ describe('what Home keeps and renders', () => {
   it('renders a day already in hand with the page, and the skeleton for one still on its way', async () => {
     expect(renderToString(await app(await page(ready('Fresh'))))).toContain('Fresh 5101');
     expect(renderToString(await app(await page(deferred().promise)))).toContain('Loading home');
+  });
+});
+
+describe('the runsheets loaded ahead (issue 644)', () => {
+  const loaded = () => jest.mocked(preload).mock.calls.map(([href, , stamp]) => [href, stamp]);
+
+  it('are never asked for from a saved Home or one still on its way, only once the fresh day is in', async () => {
+    await keep(RINA, ready('Saved'));
+    const read = deferred();
+    const { show } = await open(<HomeLoading />);
+    expect(screen.getByText('Saved 5101')).toBeInTheDocument();
+    await show(await page(read.promise));
+    expect(loaded()).toEqual([]);
+    await act(async () => read.resolve(ready('Fresh')));
+    await settle();
+    expect(loaded()).toEqual([5101, 5102].map((id) => [`/services/${id}?from=home`, viewerStamp(RINA)]));
+  });
+
+  it('are those with a runsheet, also when the day came with the page', async () => {
+    await open(await page(withAwaiting('Fresh')));
+    expect(loaded()).toEqual([['/services/5101?from=home', viewerStamp(RINA)]]);
+  });
+
+  it('are not asked for after a failed read, nor for a day read with other access', async () => {
+    await open(await page(FAILED));
+    await open(await page(ready('Narrowed'), RINA_NARROWED), RINA);
+    expect(loaded()).toEqual([]);
   });
 });
 

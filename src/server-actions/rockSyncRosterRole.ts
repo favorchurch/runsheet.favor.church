@@ -19,6 +19,7 @@ import {
   fetchRosterScheduleMap,
 } from '@/server-actions/internal/rockRosterQueries';
 import { WriteLockBusyError, rosterLockKey, withWriteLock } from '@/server-actions/internal/writeLock';
+import { invalidateRosterCache } from '@/server-actions/v3/internal/rosterCache';
 import { readTeamMembers } from '@/server-actions/v3/keyRoles/roleRock';
 
 export interface RockSyncRosterRoleResult {
@@ -206,7 +207,7 @@ export async function rockSyncRosterRole(input: RockSyncRosterRoleInput): Promis
       // Set before the request, so an occurrence Rock opened without a usable answer counts.
       let opening = false;
       /** Applies the plan. Returns why it stopped when Rock gave no slot to put someone in. */
-      const write = async (): Promise<string | null> => {
+      const applyPlan = async (): Promise<string | null> => {
         // Removals first, so a swap frees the slot before it is refilled.
         for (const attendanceId of plan.removes) {
           await rockPut('/Attendances/ScheduledPersonRemove', { attendanceId });
@@ -232,6 +233,16 @@ export async function rockSyncRosterRole(input: RockSyncRosterRoleInput): Promis
           });
         }
         return null;
+      };
+
+      const write = async () => {
+        try {
+          return await applyPlan();
+        } catch (err) {
+          // Rock may have made the change all the same, so no runsheet may go on showing the names from before.
+          invalidateRosterCache();
+          throw err;
+        }
       };
 
       // Both before the first removal, so a refused change writes nothing. Rock messages those added as confirmed.

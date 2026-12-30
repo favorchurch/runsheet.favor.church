@@ -44,6 +44,7 @@ const config: Config = {
     '\\.(svg|png|jpe?g|gif|webp|avif|ico|bmp)$': '<rootDir>/tests/mocks/fileMock.ts',
     '^@/(.*)$': '<rootDir>/src/$1',
     '^server-only$': '<rootDir>/tests/mocks/server-only.ts',
+    '^react-server-dom-webpack/client$': '<rootDir>/tests/mocks/flight-client.ts',
     '^@react-pdf/hyphenate/(.*)$': `${hyphenateDir}/lib/$1.js`,
   },
   preset: 'ts-jest',

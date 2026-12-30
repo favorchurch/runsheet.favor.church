@@ -6,9 +6,9 @@ import { buildServicePlan, type PlanRosterSource } from '@/lib/v3/plan/planModel
 import type { ServicePlan } from '@/lib/v3/plan/types';
 import { serverLog } from '@/lib/serverLog';
 import { getPreacherNotesAttributeValue } from '@/server-actions/internal/rockPreacherNotesAttribute';
-import { rockGetRosterAssignments } from '@/server-actions/rockGetRosterAssignments';
 import { requireV3ChannelViewAccess } from '@/server-actions/v3/internal/channelAccess';
 import { readSharedPlanDetails } from '@/server-actions/v3/internal/planCache';
+import { readSharedRosterAssignments } from '@/server-actions/v3/internal/rosterCache';
 import { SharedPlanNotFoundError, type SharedPlanEntry } from '@/server-actions/v3/internal/sharedPlanSource';
 import type { PreacherNote } from '@/types/PreacherNotes';
 
@@ -24,7 +24,8 @@ const LOAD_FAILED = 'Could not load this service plan right now.';
  * Loads the V3 plan view model for one runsheet. Requires view access to the channel (the same
  * campus, Grow and Kids rules as the runsheet page), checked on every request. The runsheet itself
  * comes from a shared cache entry per channel that holds nothing person-specific (see
- * `readSharedPlanDetails`). Restricted preacher notes are read per request and returned only for a
+ * `readSharedPlanDetails`), and the names on its roster roles from one per date (see
+ * `readSharedRosterAssignments`). Restricted preacher notes are read per request and returned only for a
  * caller who may edit this runsheet, the entitlement the notes actions use.
  */
 export async function getServicePlan(channelId: number): Promise<GetServicePlanResult> {
@@ -43,7 +44,7 @@ export async function getServicePlan(channelId: number): Promise<GetServicePlanR
   }
 
   const [roster, preacherNotes] = await Promise.all([
-    rockGetRosterAssignments(shared.details.name).then(
+    readSharedRosterAssignments(shared.details.name, access).then(
       (result): PlanRosterSource => result,
       (error: unknown): null => {
         log.warn('Roster read failed:', error instanceof Error ? error.message : error);
