@@ -58,7 +58,7 @@ const plainIcons = new Map<string, Promise<string | null>>();
 function plainIcon(href: string): Promise<string | null> {
   let icon = plainIcons.get(href);
   if (!icon) {
-    icon = fetch(href)
+    icon = fetch(href, { method: 'GET' })
       .then((response) => (response.ok ? response.text() : null))
       .then((text) => (text?.includes('</svg>') ? text : null))
       .catch(() => null);
@@ -109,13 +109,9 @@ export function showTabIconCount(count: number): () => void {
 
 /** Keeps both icons at this count. Null is not known: the tab icon is the normal one. */
 export function useCountOnIcons(count: number | null, personId: number | null): void {
-  // Until this load knows the number, the app icon must not show one somebody else left there.
   useEffect(() => {
-    if (personId !== null) setAppIconCount(0);
-  }, [personId]);
-  useEffect(() => {
-    if (count === null) return;
-    setAppIconCount(count);
-    return showTabIconCount(count);
-  }, [count]);
+    // While the number is not known, the app icon must not show one left there before.
+    if (personId !== null) setAppIconCount(count ?? 0);
+    return showTabIconCount(count ?? 0);
+  }, [count, personId]);
 }

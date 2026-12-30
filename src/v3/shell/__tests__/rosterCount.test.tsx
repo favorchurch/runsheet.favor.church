@@ -33,6 +33,7 @@ const countReads = () => mockFetch.mock.calls.filter(([url]) => url === '/api/v3
 const setAppBadge = jest.fn(async () => undefined);
 const clearAppBadge = jest.fn(async () => undefined);
 const online = jest.spyOn(window.navigator, 'onLine', 'get');
+const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(false);
 const pass = (ms: number) => act(async () => void (await jest.advanceTimersByTimeAsync(ms)));
 const badge = () => document.querySelector('.v3-count')?.textContent ?? null;
 
@@ -46,7 +47,10 @@ beforeEach(() => {
   setAppBadge.mockClear();
   clearAppBadge.mockClear();
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => {
+  jest.useRealTimers();
+  hidden.mockReturnValue(false);
+});
 
 it('asks once after the page is on screen, then not again on other pages until the number is old', async () => {
   const { rerender } = render(shell());
@@ -104,6 +108,39 @@ it('drops with an answer, comes back when it fails, and ignores a page or read f
   expect(badge()).toBe('3');
 });
 
+it.each(['hidden', 'offline'])('asks on the return when the page first opened %s', async (how) => {
+  if (how === 'hidden') hidden.mockReturnValue(true);
+  else online.mockReturnValue(false);
+  render(shell());
+  await pass(FIRST_READ_WAIT_MS);
+  expect(countReads()).toBe(0);
+  hidden.mockReturnValue(false);
+  online.mockReturnValue(true);
+  act(() => {
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('online'));
+    window.dispatchEvent(new Event('focus'));
+  });
+  await pass(0);
+  expect(countReads()).toBe(1);
+  expect(badge()).toBe('3');
+});
+
+it.each([
+  ['newer', T1, '2'],
+  ['older', T0, '3'],
+])('next to a page read that lands first, a %s read of its own shows %s', async (_which, readAt, shown) => {
+  let late: (value: unknown) => void = () => undefined;
+  mockFetch.mockReturnValue(new Promise((resolve) => (late = resolve)));
+  render(shell());
+  act(() => reports.refresh());
+  act(() => reports.report({ personId: 7, count: 3, readAt: '2026-12-30T01:00:30.000Z' }));
+  expect(badge()).toBe('3');
+  late(answer({ personId: 7, count: 2, readAt }));
+  await pass(0);
+  expect(badge()).toBe(shown);
+});
+
 it("never shows another person's number", async () => {
   mockFetch.mockResolvedValue(answer({ personId: 8, count: 5, readAt: T0 }));
   const { rerender } = render(shell());
@@ -132,9 +169,11 @@ it('keeps the last number offline and after a failed read, and hides it once sig
   expect(badge()).toBe('3');
   await pass(COUNT_MAX_AGE_MS);
   mockFetch.mockResolvedValue(answer(null, 401));
+  clearAppBadge.mockClear();
   act(() => void window.dispatchEvent(new Event('focus')));
   await pass(0);
   expect(badge()).toBeNull();
+  expect(clearAppBadge).toHaveBeenCalledTimes(1);
 });
 
 it('puts the number on the installed app icon, and takes a number left there away first', async () => {

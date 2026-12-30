@@ -138,10 +138,11 @@ export async function getRosterCount(): Promise<RosterCountResult> {
     if (kept) return { success: true, personId, ...kept };
     const now = new Date();
     const key = `${personId}:${version}`;
-    let read = countReads.get(key);
+    // Without a version a read from before an answer cannot be told apart, so it is not shared.
+    let read = version === null ? undefined : countReads.get(key);
     if (!read) {
       read = timed('roster-count', () => readCount(personId, now)).finally(() => countReads.delete(key));
-      countReads.set(key, read);
+      if (version !== null) countReads.set(key, read);
     }
     const answer = { count: await read, readAt: now.toISOString() };
     await keepRosterCount(personId, version, answer);

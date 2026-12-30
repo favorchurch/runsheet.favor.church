@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { RosterCount } from '@/lib/v3/roster/rosterModel';
 import { isAppOutdated } from '@/v3/recovery/appUpdate';
 
+/** Stands for "read long ago": the next page or return to the tab reads the number. 0 is "nothing asked yet". */
+const OVERDUE = 1;
 /** How old the number may get before the next page or a return to the tab reads it again. There is no timer. */
 export const COUNT_MAX_AGE_MS = 5 * 60_000;
 /** The first read of a load waits this long, so the page's own reads go first. */
@@ -55,8 +57,8 @@ export function useRosterCount(personId: number | null, pathname: string | null)
       const now = current.current;
       if (next.personId !== personId) return;
       if (!answered && now.known?.personId === personId && Date.parse(next.readAt) < Date.parse(now.known.readAt)) return;
-      // A read still on its way was asked before this was known.
-      now.asked += 1;
+      // A read still on its way was asked before this answer. Next to another page's read, the later one wins.
+      if (answered) now.asked += 1;
       now.checkedAt = Date.now();
       show(next);
     },
@@ -64,12 +66,18 @@ export function useRosterCount(personId: number | null, pathname: string | null)
   );
 
   const refresh = useCallback(() => {
-    if (personId === null || document.hidden || !navigator.onLine || isAppOutdated()) return;
+    if (personId === null || isAppOutdated()) return;
     const now = current.current;
+    if (document.hidden || !navigator.onLine) {
+      now.checkedAt = OVERDUE;
+      return;
+    }
     const asked = (now.asked += 1);
     now.checkedAt = Date.now();
     void readRosterCount(personId).then((next) => {
+      const shown = current.current.known;
       if (next === undefined || asked !== current.current.asked) return;
+      if (next && shown?.personId === personId && Date.parse(next.readAt) < Date.parse(shown.readAt)) return;
       show(next);
     });
   }, [personId, show]);
