@@ -1,13 +1,15 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { respondToAssignment } from '@/server-actions/v3/roster/rosterActions';
+import { useShell } from '@/v3/shell/ShellContext';
 import { LIVE_EDIT_SERVICES } from './leader/edit/liveServices';
 import { useLeaderEditing } from './leader/LeaderWorkspace';
 import { appSaves } from './leader/saves/appSaves';
 import type { LeaderLoaders } from './leader/types';
 import { RosterScreen, type RosterLeaderProps, type RosterScreenProps, type RosterViewerProps } from './RosterScreen';
+import type { RespondFn } from './useAssignmentResponses';
 import type { ViewerLoaders } from './viewer/types';
 
 /** The leader views read through POST routes, which never wait behind a save and recheck who leads which team on every call. */
@@ -26,8 +28,11 @@ export function RosterPageClient({
   leader,
   viewer,
   view,
+  personId = null,
   ...props
-}: Omit<RosterScreenProps, 'respond' | 'onReload' | 'leader' | 'viewer'> & {
+}: Omit<RosterScreenProps, 'respond' | 'onReload' | 'leader' | 'viewer' | 'counted'> & {
+  /** Whose roster this is, for the Roster badge. */
+  personId?: number | null;
   /** When the page was read. A refresh changes it; the screen stays and takes the new data in place. */
   version: string;
   /** The leader scope read, still in flight. Leaders get the views and the editor once it lands. */
@@ -38,6 +43,25 @@ export function RosterPageClient({
   view?: 'team';
 }) {
   const router = useRouter();
+  const refreshCount = useShell()?.rosterCount?.refresh;
+  const open = useRef(false);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
+  const respond = useCallback<RespondFn>(
+    async (input) => {
+      try {
+        return await respondToAssignment(input);
+      } finally {
+        // Roster was left while Rock was still answering: nothing here can correct the badge any more.
+        if (!open.current) refreshCount?.();
+      }
+    },
+    [refreshCount],
+  );
   const editing = useLeaderEditing({ services: LIVE_EDIT_SERVICES });
   // Saves refresh no page themselves. The queue does it once no Team grid is on screen to be redrawn.
   useEffect(() => appSaves.setRefresh(() => router.refresh()), [router]);
@@ -48,7 +72,8 @@ export function RosterPageClient({
         // Only leaders get an editor: for everyone else the scope read leaves the views, and so every edit control, out.
         leader={leader ? { ...leader, version: props.version, loaders: LEADER_LOADERS, onEdit: editing.onEdit, initial: view ? { view } : undefined } : undefined}
         viewer={viewer ? { ...viewer, loaders: VIEWER_LOADERS, initial: view ? { view } : undefined } : undefined}
-        respond={respondToAssignment}
+        respond={respond}
+        counted={personId === null ? undefined : { personId, readAt: props.version }}
         onReload={() => router.refresh()}
       />
       {editing.sheet}

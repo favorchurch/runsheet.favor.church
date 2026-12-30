@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, type MouseEvent } from 'react';
+import { setAppIconCount } from '@/v3/shell/countIcons';
 import { useShell } from '@/v3/shell/ShellContext';
 import { dropOtherAccess } from './savedCopies';
 import { clearIsOwed, getOfflineStore, oweClear } from './store';
@@ -27,6 +28,7 @@ export async function registerServiceWorker(options: { refreshShell: boolean }):
  * device's own store was emptied.
  */
 export async function clearOfflineData(): Promise<boolean> {
+  setAppIconCount(0);
   const owed = oweClear();
   navigator.serviceWorker?.controller?.postMessage({ type: 'clear' });
   return getOfflineStore()

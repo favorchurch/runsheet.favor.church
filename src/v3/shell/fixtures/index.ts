@@ -33,6 +33,13 @@ export const shellFixtures: Record<string, ComponentType> = {
   N01: dynamic(() => rail().then((m) => m.N01RailHome)),
   N02: dynamic(() => rail().then((m) => m.N02RailRoster)),
   N03: dynamic(() => rail().then((m) => m.N03RailCollapsed)),
+  // The Roster badge with nothing, a few and more than 99 requests, rail open and collapsed (issue 654).
+  'roster-badge-0': dynamic(() => rail().then((m) => m.BadgeNone)),
+  'roster-badge-3': dynamic(() => rail().then((m) => m.BadgeFew)),
+  'roster-badge-120': dynamic(() => rail().then((m) => m.BadgeMany)),
+  'roster-badge-0-collapsed': dynamic(() => rail().then((m) => m.BadgeNoneCollapsed)),
+  'roster-badge-3-collapsed': dynamic(() => rail().then((m) => m.BadgeFewCollapsed)),
+  'roster-badge-120-collapsed': dynamic(() => rail().then((m) => m.BadgeManyCollapsed)),
   N04: dynamic(() => signin().then((m) => m.SignInNoAccess)),
   N05: dynamic(() => signin().then((m) => m.SignInSignedOut)),
   N06: dynamic(() => signin().then((m) => m.SignInNoAccess)),

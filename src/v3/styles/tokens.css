@@ -39,6 +39,10 @@
   /* colour: supporting values from the stamped prototype styles.css */
   --accent-soft: #ffe2d2;
   --nav-mark: var(--accent);
+  /* the Roster badge (issue 654): dark ink, because white on the accent is under 4.5:1. Set here, where --ink is
+     the page's own: inside the dark navigation --ink is light. */
+  --count-bg: var(--accent);
+  --count-ink: var(--ink);
   --nav-rule: #18291f;
   --p-hover: #2c3a30;
   --scrim: rgba(18, 20, 17, 0.45);

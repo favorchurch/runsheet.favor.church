@@ -9,11 +9,8 @@ import { getLeaderScope } from '@/server-actions/v3/roster/leader/read/leaderRea
 import { getMyAssignments } from '@/server-actions/v3/roster/rosterActions';
 import { getViewerScope } from '@/server-actions/v3/roster/viewer/viewerReadActions';
 import type { AuthUser } from '@/types/AuthUser';
-import { addMonths, CAMPUS_NAMES, monthOf } from './model';
+import { addMonths, CAMPUS_NAMES, monthOf, ROSTER_MONTHS } from './model';
 import type { RosterData } from './RosterScreen';
-
-/** Roster months a person can page through: this month and the next twelve. */
-export const ROSTER_MONTHS = 12;
 
 export interface LoadedRoster {
   /** Campus-local today. */
