@@ -82,8 +82,8 @@
 /* Inline pencil beside the first activity's start time (issue 645): sibling of the card button, 44 px hit area. */
 .v3 .v3-prep-pencil {
   position: absolute;
-  top: 0;
-  left: calc(var(--s4) + var(--time-col) - var(--s3) - var(--s6));
+  top: calc(var(--s1) * -1);
+  left: calc(var(--s4) + var(--time-col) - var(--s3) - var(--s4));
   z-index: 2;
   display: inline-flex;
   align-items: center;
@@ -112,7 +112,7 @@
 }
 @media (min-width: 600px) {
   .v3 .v3-prep-pencil {
-    left: calc(var(--s5) + var(--time-col) - var(--s6));
+    left: calc(var(--s5) + var(--time-col) - var(--s6) - var(--s2));
   }
 }
 .v3 .v3-prep-day-tag {
