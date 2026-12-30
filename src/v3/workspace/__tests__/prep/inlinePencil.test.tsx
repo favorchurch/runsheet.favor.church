@@ -2,6 +2,8 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
+import fs from 'node:fs';
+import path from 'node:path';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { fixturePrepClient } from '@/v3/prep/fixtures/client';
 import { EIGHT, NINE, Prepped, world } from '../../__fixtures__/prepHarness';
@@ -80,8 +82,6 @@ describe('prep start inline pencil (issue 645)', () => {
   });
 
   it('hides empty Undo and Redo under 900 px in workspace.css and sizes them at 44 px there', () => {
-    const fs = require('node:fs');
-    const path = require('node:path');
     const css = fs.readFileSync(path.join(process.cwd(), 'src/v3/workspace/workspace.css'), 'utf8');
     expect(css).toContain('.v3 .v3-wsbar-tools[data-undo-empty] > .v3-wsbar-undo');
     expect(css).toContain('.v3 .v3-wsbar-tools[data-undo-empty]:not([data-formatting])');
