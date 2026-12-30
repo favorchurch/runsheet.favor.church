@@ -112,15 +112,16 @@ describe('prep start inline pencil (issue 645)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Table' }));
 
     const btn = document.querySelector<HTMLButtonElement>('.v3-prep-pencil-tbl')!;
-    const grid = document.querySelector<HTMLElement>('.v3-bk-grid')!;
     const leaked: string[] = [];
-    grid.addEventListener('keydown', (event) => {
+    const onLeak = (event: KeyboardEvent) => {
       if (event.key === 'Enter' || event.key === ' ') leaked.push(event.key);
-    });
+    };
+    window.addEventListener('keydown', onLeak);
 
     btn.focus();
     fireEvent.keyDown(btn, { key: 'Enter' });
     fireEvent.keyDown(btn, { key: ' ' });
+    window.removeEventListener('keydown', onLeak);
     expect(leaked).toEqual([]);
     expect(document.querySelector('.v3-bk-grid textarea:focus')).toBeNull();
 
