@@ -5,6 +5,7 @@ import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import type { LiveNavScope } from './liveNavigation';
 import type { DestinationId } from './destinations';
 import type { ConfirmedPerson } from './confirmedPerson';
+import type { RosterCountReports } from './useRosterCount';
 import type { ShellUser } from './shellUser';
 
 /** The confirmed person, with the stamp of what they may see. A saved copy is read and kept for exactly this. */
@@ -26,6 +27,8 @@ export interface ShellContextValue {
   /** A page that knows better than its path which destination is current (a template). Null clears it. */
   setDestination?: (id: DestinationId | null) => void;
   setLiveNavScope?: (scope: LiveNavScope | null) => void;
+  /** Where a page that read the person's roster says how many requests still need a response (issue 654). */
+  rosterCount?: RosterCountReports;
 }
 
 export const ShellContext = createContext<ShellContextValue | null>(null);

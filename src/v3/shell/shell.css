@@ -245,6 +245,7 @@
     top: calc(var(--s1) * 1.5);
     left: 50%;
     margin-left: var(--s2);
+    box-shadow: 0 0 0 2px var(--nav-bg);
   }
 
   /* Revision 5: the page header and the service header are deep green under 900. */
@@ -368,7 +369,8 @@
   .v3 .v3-rail-min .v3-rail .v3-count {
     position: absolute;
     top: 2px;
-    right: 0;
+    /* From the icon's right edge outwards, so a wide number leaves the icon in view. */
+    left: calc(var(--s3) + var(--ic-l) - var(--s2));
     margin: 0;
   }
   /* Collapsed, the expand button folds into the logo: it shows on hover or keyboard focus. */

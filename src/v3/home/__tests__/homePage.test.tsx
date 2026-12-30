@@ -1,8 +1,11 @@
+import type { ReactElement } from 'react';
 import HomePage from '@/app/(v3)/page';
 import { viewerStamp } from '@/lib/v3/offline/accessStamp';
 import { loadHomeDay } from '@/v3/home/loadHomeDay';
 import { loadRosterData, rosterFrame } from '@/v3/roster/loadRoster';
 import { requireV3User } from '@/v3/signin/gate';
+
+import { RosterCountReport } from '@/v3/shell/RosterCountReport';
 
 jest.mock('@/v3/home/home-day.css', () => ({}));
 jest.mock('@/v3/roster/roster.css', () => ({}));
@@ -21,6 +24,9 @@ const FRAME = {
 };
 const DAY = { state: 'none' as const, campusName: 'Manila' };
 
+/** The day, then the badge's number. */
+const parts = (element: ReactElement<{ children: ReactElement<any>[] }>) => element.props.children;
+
 describe('/ (Home) page', () => {
   beforeEach(() => {
     jest.mocked(rosterFrame).mockReset().mockReturnValue(FRAME);
@@ -38,7 +44,8 @@ describe('/ (Home) page', () => {
     expect(loadHomeDay).toHaveBeenCalledWith(
       expect.objectContaining({ campus: 'MNL', campusName: 'Manila', today: '2026-12-13' }),
     );
-    expect(element.props).toEqual({ day: DAY, loadedAt: '9:46 AM', campus: 'MNL', readAt: 'v1', stamp: viewerStamp(user as never) });
+    const [home] = parts(element);
+    expect(home.props).toEqual({ day: DAY, loadedAt: '9:46 AM', campus: 'MNL', readAt: 'v1', stamp: viewerStamp(user as never) });
   });
 
   it('passes the person’s own assignments, or null when the roster failed', async () => {
@@ -63,7 +70,24 @@ describe('/ (Home) page', () => {
     jest.mocked(loadHomeDay).mockReturnValue(new Promise((resolve) => { answer = resolve; }));
     const element = await HomePage();
     answer(DAY);
-    await expect(element.props.day).resolves.toBe(DAY);
+    await expect(parts(element)[0].props.day).resolves.toBe(DAY);
+  });
+
+  it('gives the Roster badge its number from the same roster read, or nothing when that failed', async () => {
+    jest.mocked(requireV3User).mockResolvedValue({ contact: { id: 7 }, rolesMap: {} } as never);
+    const row = (status: string, date = '2999-01-04') => ({ status, date, campus: 'MNL' });
+    jest.mocked(loadRosterData).mockResolvedValue({
+      state: 'ready',
+      assignments: [row('needs-response'), row('needs-response', '2020-01-05'), row('confirmed'), row('declined')],
+    } as never);
+    const [, report] = parts(await HomePage());
+    expect(report.type).toBe(RosterCountReport);
+    expect(report.props).toMatchObject({ personId: 7, readAt: 'v1' });
+    await expect(report.props.count).resolves.toBe(1);
+    expect(loadRosterData).toHaveBeenCalledTimes(1);
+
+    jest.mocked(loadRosterData).mockResolvedValue({ state: 'error' });
+    await expect(parts(await HomePage())[1].props.count).resolves.toBeNull();
   });
 
   it('reads nothing when the gate turns the visitor away', async () => {

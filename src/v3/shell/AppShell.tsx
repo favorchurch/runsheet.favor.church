@@ -15,6 +15,7 @@ import { AccountDialog } from './AccountDialog';
 import { AssistantDotContext, useConnectedAssistantsDot } from './ConnectedAssistantsSection';
 import type { ConnectedAssistants } from './connectedAssistants';
 import { DESTINATIONS, destinationFor, type DestinationId } from './destinations';
+import { countText, useCountOnIcons } from './countIcons';
 import { usePageTransition } from './pageTransition';
 import { railCookie } from './railPreference';
 import { useServicesScrollReturn } from './scrollMemory';
@@ -22,6 +23,7 @@ import { LiveServicesContext, ShellContext, type ShellContextValue, type ShellPe
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import type { LiveNavScope, ReadLiveNav, RunsheetNav } from './liveNavigation';
 import { useLiveNavigation } from './useLiveNavigation';
+import { useRosterCount } from './useRosterCount';
 import type { ShellUser } from './shellUser';
 
 export interface AppShellProps {
@@ -32,8 +34,10 @@ export interface AppShellProps {
   children: ReactNode;
   /** The page shown when it is not the browser's address: /signin shows the page that was asked for. */
   path?: string;
-  /** Assignments that need a response. The Roster badge shows when this is 1 or more. */
+  /** Fixtures: the number on the Roster badge, which shows when it is 1 or more. */
   rosterCount?: number;
+  /** The app: the badge and both icons follow the confirmed person's own roster (issue 654). */
+  liveRosterCount?: boolean;
   /** Collapsed rail state read from the cookie on the server, so the first paint is right. */
   initialCollapsed?: boolean;
   /** Overrides the destination taken from the URL (fixtures render outside the real routes). */
@@ -117,7 +121,7 @@ function NavLinks({ current, rosterCount, runsheet, pending }: { current: Active
           <span className="v3-lbl">{label}</span>
           {id === 'roster' && rosterCount > 0 ? (
             <span className="v3-count" aria-label={countLabel(rosterCount)}>
-              {rosterCount}
+              {countText(rosterCount)}
             </span>
           ) : null}
         </Link>
@@ -154,7 +158,7 @@ function NavLinks({ current, rosterCount, runsheet, pending }: { current: Active
  * 72), the bottom tab bar under 900, and one main landmark for the page. Pages render their own
  * header (PageHeader) and the only h1.
  */
-export function AppShell({ user, confirmed = null, children, path, rosterCount = 0, initialCollapsed = false, current, homeCampus = null, readLiveNav, connectAi = false, ownButton = false, assistants, welcome = false }: AppShellProps) {
+export function AppShell({ user, confirmed = null, children, path, rosterCount: fixedCount, liveRosterCount = false, initialCollapsed = false, current, homeCampus = null, readLiveNav, connectAi = false, ownButton = false, assistants, welcome = false }: AppShellProps) {
   // Both button versions register the same custom element name, so latch the first chosen version for this mount.
   const requestedButton: 'own' | 'legacy' | null = ownButton ? 'own' : connectAi ? 'legacy' : null;
   const [latchedButton, setLatchedButton] = useState<'own' | 'legacy' | null>(requestedButton);
@@ -173,6 +177,11 @@ export function AppShell({ user, confirmed = null, children, path, rosterCount =
   // Every useRouter() under the shell asks before it loses unsaved changes (issue 542, D5).
   const router = useContext(AppRouterContext);
   const guardedRouter = useMemo(() => router && guardRouter(router), [router]);
+  const countedPerson = liveRosterCount ? confirmed?.personId ?? null : null;
+  const { count, report, refresh } = useRosterCount(countedPerson, pathname);
+  useCountOnIcons(count, countedPerson);
+  const rosterCount = fixedCount ?? count ?? 0;
+  const rosterReports = useMemo(() => ({ report, refresh }), [report, refresh]);
   const mainRef = useRef<HTMLElement>(null);
   const { leaving, onClick: onNavigate } = usePageTransition(pathname, mainRef);
   useServicesScrollReturn(pathname);
@@ -215,7 +224,7 @@ export function AppShell({ user, confirmed = null, children, path, rosterCount =
     setCollapsed(next);
   };
 
-  const shell = useMemo<ShellContextValue>(() => ({ user, confirmed, revokedBy, revoke, openAccount: () => setAccountOpen(true), setDestination: setOverride, setLiveNavScope }), [user, confirmed, revokedBy, revoke]);
+  const shell = useMemo<ShellContextValue>(() => ({ user, confirmed, revokedBy, revoke, openAccount: () => setAccountOpen(true), setDestination: setOverride, setLiveNavScope, rosterCount: rosterReports }), [user, confirmed, revokedBy, revoke, rosterReports]);
   const railLabel = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
 
   return (

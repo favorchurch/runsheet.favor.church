@@ -54,6 +54,7 @@ async function Admitted({ gate: answer, requestPath, collapsed, children }: Admi
       connectAi={mcpEnabled()}
       ownButton={ownButton}
       assistants={assistants}
+      liveRosterCount
       welcome
     >
       {/* A16: the device copy belongs to the signed-in person; the service worker serves the shell offline. */}

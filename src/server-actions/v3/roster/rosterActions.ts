@@ -18,7 +18,8 @@ import {
   rangeError,
   type MyAssignmentsResult,
   type RespondToAssignmentResult,
-  type RosterCountsResult,
+  needsResponseCount,
+  type RosterCountResult,
 } from '@/lib/v3/roster/rosterModel';
 import { RockHttpError, rockGet, rockPut } from '@/server-actions/internal/rockFetch';
 import { WriteLockBusyError, rosterLockKey, withWriteLock } from '@/server-actions/internal/writeLock';
@@ -26,6 +27,8 @@ import {
   CHANGED_MESSAGE, PAST_SERVICE_MESSAGE, SIGNED_OUT, NO_PERSON, READ_FAILED, NOT_FOUND,
   INVALID_RESPONSE, WRITE_FAILED_READ_FAILED, READ_BACK_FAILED, WRITE_FAILED, WRITE_UNCONFIRMED,
 } from '@/v3/roster/responseMessages';
+import { addMonths, monthOf, ROSTER_MONTHS } from '@/v3/roster/model';
+import { dropRosterCount, keepRosterCount, openRosterCount } from '@/server-actions/v3/roster/rosterCountCache';
 import {
   attachRunsheets,
   fetchAliasIds,
@@ -36,8 +39,6 @@ import {
   sortAssignments,
   type AttendanceRow,
 } from '@/server-actions/v3/roster/rockMyRoster';
-
-const COUNTS_WINDOW_DAYS = 180;
 
 type Identity =
   | { ok: true; session: Awaited<ReturnType<typeof getRockSession>>; personId: number }
@@ -81,6 +82,10 @@ async function loadMyAssignments(input: { from: string; to: string }): Promise<M
   if (!who.ok) return { success: false, assignments: [], error: who.error };
 
   try {
+    const now = new Date();
+    const counted = countWindow(now);
+    // Asked before Rock is read, so an answer given meanwhile is never undone by this read's number.
+    const slot = from <= counted.from && to >= counted.to ? openRosterCount(who.personId) : null;
     // The runsheet lookup needs only the session, so it loads alongside the alias ids.
     const index = loadRunsheetIndex(who.session);
     // A failed lookup matters only when there is an assignment to link; until then it is not awaited.
@@ -89,6 +94,11 @@ async function loadMyAssignments(input: { from: string; to: string }): Promise<M
     const rows = await fetchAttendanceRows(aliasIds, from, to);
     const hydrated = await hydrateAssignments(rows, { from, to });
     const assignments = hydrated.length > 0 ? attachRunsheets(hydrated, await index) : [];
+    if (slot) {
+      const kept = { count: needsResponseCount(assignments, now), readAt: now.toISOString() };
+      // The page does not wait for the badge's cache.
+      void slot.then(({ version }) => keepRosterCount(who.personId, version, kept)).catch(() => undefined);
+    }
     return { success: true, assignments: sortAssignments(assignments) };
   } catch (error) {
     console.error('[v3-roster] assignments read failed', error instanceof Error ? error.message : error);
@@ -96,31 +106,49 @@ async function loadMyAssignments(input: { from: string; to: string }): Promise<M
   }
 }
 
-/** Counts for the Roster badge: upcoming assignments, by each campus's own today. */
-export async function getRosterCounts(): Promise<RosterCountsResult> {
-  const empty = { needsResponse: 0, upcoming: 0 };
+/** The dates the Roster page reads, as seen from every campus: the badge and the page count the same assignments. */
+function countWindow(now: Date): { from: string; to: string } {
+  const from = RUNSHEET_CAMPUS_CODES.map((campus) => campusToday(campus, now)).sort()[0];
+  return { from, to: addIsoDays(`${addMonths(monthOf(from), ROSTER_MONTHS + 1)}-01`, -1) };
+}
+
+/** Rock reads for the badge already under way on this instance, so two tabs opened together share one. */
+const countReads = new Map<string, Promise<number>>();
+
+async function readCount(personId: number, now: Date): Promise<number> {
+  const { from, to } = countWindow(now);
+  const rows = await fetchAttendanceRows(await fetchAliasIds(personId), from, to);
+  // Most people have nothing to answer: then the attendances alone say so.
+  const waiting = rows.filter((row) => assignmentStatus(row) === 'needs-response');
+  const hydrated = await hydrateAssignments(waiting, { from, to }, now, { countOnly: true });
+  return needsResponseCount(hydrated.map((h) => h.assignment), now);
+}
+
+/**
+ * The number on the Roster badge for the signed-in person (issue 654). Home and Roster already read these
+ * assignments and keep the number, so this reads Rock only when no page has within the cache's time.
+ */
+export async function getRosterCount(): Promise<RosterCountResult> {
   const who = await signedInPerson();
-  if (!who.ok) return { success: false, counts: empty, error: who.error };
+  if (!who.ok) return { success: false, error: who.error };
+  const { personId } = who;
 
   try {
+    const { version, kept } = await openRosterCount(personId);
+    if (kept) return { success: true, personId, ...kept };
     const now = new Date();
-    const from = RUNSHEET_CAMPUS_CODES.map((campus) => campusToday(campus, now)).sort()[0];
-    const to = addIsoDays(from, COUNTS_WINDOW_DAYS);
-    const aliasIds = await fetchAliasIds(who.personId);
-    const hydrated = await hydrateAssignments(await fetchAttendanceRows(aliasIds, from, to), { from, to }, now);
-    const upcoming = hydrated
-      .map((h) => h.assignment)
-      .filter((a) => a.date >= campusToday(a.campus, now) && a.status !== 'declined');
-    return {
-      success: true,
-      counts: {
-        needsResponse: upcoming.filter((a) => a.status === 'needs-response').length,
-        upcoming: upcoming.length,
-      },
-    };
+    const key = `${personId}:${version}`;
+    let read = countReads.get(key);
+    if (!read) {
+      read = timed('roster-count', () => readCount(personId, now)).finally(() => countReads.delete(key));
+      countReads.set(key, read);
+    }
+    const answer = { count: await read, readAt: now.toISOString() };
+    await keepRosterCount(personId, version, answer);
+    return { success: true, personId, ...answer };
   } catch (error) {
-    console.error('[v3-roster] counts read failed', error instanceof Error ? error.message : error);
-    return { success: false, counts: empty, error: READ_FAILED };
+    console.error('[v3-roster] count read failed', error instanceof Error ? error.message : error);
+    return { success: false, error: READ_FAILED };
   }
 }
 
@@ -250,6 +278,8 @@ export async function respondToAssignment(input: {
             currentReasonId: assignment.declineReasonId,
           })
         ) {
+          // Answered somewhere else, so the number kept here may still count it.
+          await dropRosterCount(who.personId);
           return { success: true, ...before };
         }
         if (!canRespond(response, assignment.status)) {
@@ -295,6 +325,7 @@ export async function respondToAssignment(input: {
       }
       // A PUT that threw may still have been applied by Rock, so cached tabs refresh whether or not it succeeded.
       revalidatePath('/roster');
+      await dropRosterCount(who.personId);
 
       // Rock is the source of truth: report what it now holds, never the request.
       let after: AttendanceRow | null | undefined;

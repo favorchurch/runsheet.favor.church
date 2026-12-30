@@ -6,6 +6,7 @@ import { act, render, screen, within } from '@testing-library/react';
 import type { LeaderReadResult, LeaderScope } from '@/lib/v3/roster/leader/leaderTypes';
 import { AppShell } from '@/v3/shell/AppShell';
 import { getViewerTeamGrid } from '@/server-actions/v3/roster/viewer/viewerReadActions';
+import { respondToAssignment } from '@/server-actions/v3/roster/rosterActions';
 import { FIXTURE_TODAY } from '../fixtureData';
 import { LIVE_EDIT_SERVICES } from '../leader/edit/liveServices';
 import { fixtureScope, LEADER_USER, PRODUCTION, WELCOME_BNE } from '../leader/fixtureData';
@@ -104,6 +105,56 @@ describe('/roster page client (the real page, not a fixture)', () => {
       expect(views().getByRole('button', { name: 'Team grid' })).toHaveAttribute('aria-pressed', 'true');
       expect(LIVE_EDIT_SERVICES.grid).toHaveBeenCalled();
       expect(getViewerTeamGrid).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('the Roster badge', () => {
+    const waiting = viewerAssignments().filter((a) => a.status === 'needs-response');
+    const badge = () => Number(document.querySelector('.v3-count')?.textContent ?? 0);
+    const page = (open = true) => (
+      <AppShell user={VOLUNTEER_USER} confirmed={{ personId: 7, campuses: [] }} liveRosterCount current="roster">
+        {open ? (
+          <RosterPageClient version="2026-12-13T01:00:00.000Z" personId={7} today={FIXTURE_TODAY} data={{ state: 'ready', assignments: viewerAssignments() }} />
+        ) : null}
+      </AppShell>
+    );
+    let answer: (result: { success: boolean; status: string; declineReasonId: null; error?: string }) => void;
+    const mockFetch = jest.fn();
+    beforeEach(() => {
+      jest.useFakeTimers({ now: new Date(`${FIXTURE_TODAY}T01:00:00.000Z`) });
+      jest.mocked(respondToAssignment).mockReturnValue(new Promise((resolve) => (answer = resolve as never)));
+      mockFetch.mockReset().mockResolvedValue({ ok: false, status: 502 });
+      globalThis.fetch = mockFetch as never;
+    });
+    afterEach(() => jest.useRealTimers());
+    const accept = () => act(async () => screen.getAllByRole('button', { name: /^Accept/ })[0].click());
+
+    it('shows what the page read, drops as soon as a request is accepted, and comes back when that fails', async () => {
+      expect(waiting.length).toBeGreaterThan(0);
+      await act(async () => void render(page()));
+      expect(badge()).toBe(waiting.length);
+      await accept();
+      expect(respondToAssignment).toHaveBeenCalled();
+      expect(badge()).toBe(waiting.length - 1);
+      await act(async () => answer({ success: false, status: 'needs-response', declineReasonId: null, error: 'Rock refused.' }));
+      expect(badge()).toBe(waiting.length);
+    });
+
+    it('stays down once Rock has taken the answer', async () => {
+      await act(async () => void render(page()));
+      await accept();
+      await act(async () => answer({ success: true, status: 'confirmed', declineReasonId: null }));
+      expect(badge()).toBe(waiting.length - 1);
+    });
+
+    it('asks the server when Rock answers after Roster was left', async () => {
+      let view!: ReturnType<typeof render>;
+      await act(async () => void (view = render(page())));
+      await accept();
+      await act(async () => view.rerender(page(false)));
+      expect(mockFetch).not.toHaveBeenCalled();
+      await act(async () => answer({ success: false, status: 'needs-response', declineReasonId: null }));
+      expect(mockFetch).toHaveBeenCalledWith('/api/v3/me/roster-count', expect.anything());
     });
   });
 });

@@ -237,11 +237,13 @@ export interface HydratedAssignment {
  * no longer assignments, or whose occurrence date is outside `[from, to]`
  * when a window is given, are dropped. Explicitly inactive or excluded upcoming
  * occurrences are also dropped; historical or unverifiable eligibility is retained.
+ * `countOnly` leaves out the reads that only describe an assignment (place, decline reasons).
  */
 export async function hydrateAssignments(
   rows: AttendanceRow[],
   window?: { from: string; to: string },
   now = new Date(),
+  { countOnly = false }: { countOnly?: boolean } = {},
 ): Promise<HydratedAssignment[]> {
   const live = rows.filter((row) => assignmentStatus(row) !== null);
   if (live.length === 0) return [];
@@ -256,7 +258,7 @@ export async function hydrateAssignments(
 
   const [groups, locations, schedules, reasons] = await Promise.all([
     readChunked('/Groups', occurrences.map((o) => Number(o.GroupId)), 'Id,Name,GroupTypeId,CampusId'),
-    readOptional('/Locations', 'locations', () => readChunked('/Locations', occurrences.map((o) => Number(o.LocationId)), 'Id,Name,ParentLocationId'), [] as any[]),
+    countOnly ? [] : readOptional('/Locations', 'locations', () => readChunked('/Locations', occurrences.map((o) => Number(o.LocationId)), 'Id,Name,ParentLocationId'), [] as any[]),
     readChunked(
       '/Schedules',
       occurrences.map((o) => Number(o.ScheduleId)),
@@ -265,7 +267,7 @@ export async function hydrateAssignments(
       // revive a cancelled assignment using stale schedule metadata.
       { noCache: true },
     ),
-    readOptional('/DefinedValues', 'decline reasons', fetchDeclineReasons, [] as DeclineReasonOption[]),
+    countOnly ? [] : readOptional('/DefinedValues', 'decline reasons', fetchDeclineReasons, [] as DeclineReasonOption[]),
   ]);
   const groupById = new Map<number, any>(groups.map((g) => [Number(g.Id), g]));
   const locationById = new Map<number, any>(locations.map((l) => [Number(l.Id), l]));
@@ -275,7 +277,7 @@ export async function hydrateAssignments(
   );
 
   const [groupTypes, parents] = await Promise.all([
-    readChunked('/GroupTypes', groups.map((g) => Number(g.GroupTypeId)), 'Id,RequiresReasonIfDeclineSchedule'),
+    countOnly ? [] : readChunked('/GroupTypes', groups.map((g) => Number(g.GroupTypeId)), 'Id,RequiresReasonIfDeclineSchedule'),
     readOptional('/Locations', 'parent locations', () => readChunked('/Locations', locations.map((l) => Number(l.ParentLocationId)), 'Id,Name'), [] as any[]),
   ]);
   const requiresReasonByType = new Map<number, boolean>(

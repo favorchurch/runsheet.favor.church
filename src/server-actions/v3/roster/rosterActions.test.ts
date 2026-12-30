@@ -10,7 +10,9 @@ import { fetchKidsScheduleIds } from '@/server-actions/internal/rockKidsSchedule
 import { claimLease } from '@/server-actions/v3/services/createLease';
 import { revalidatePath } from 'next/cache';
 import { clearRefusedLookupsForTests, REFUSED_LOOKUP_TTL_MS } from './rockMyRoster';
-import { getMyAssignments, getRosterCounts, respondToAssignment } from './rosterActions';
+import { getMyAssignments, getRosterCount, respondToAssignment } from './rosterActions';
+import { campusToday } from '@/lib/v3/roster/rosterModel';
+import { clearRosterCountsForTests } from './rosterCountCache';
 
 jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn() }));
 jest.mock('@/server-actions/internal/rockFetch', () => ({ rockGet: jest.fn(), rockPut: jest.fn(), RockHttpError: class RockHttpError extends Error { constructor(public status: number, message: string) { super(message); } } }));
@@ -138,6 +140,7 @@ const statusOf = (id: number) => {
 
 beforeEach(() => {
   clearRefusedLookupsForTests();
+  clearRosterCountsForTests();
   jest.clearAllMocks();
   jest.spyOn(console, 'error').mockImplementation(() => {});
   seed();
@@ -192,9 +195,7 @@ describe('upcoming roster schedule eligibility', () => {
     const result = await getMyAssignments({ from: '2026-12-01', to: '2026-12-31' });
     expect(result.success).toBe(true);
     expect(result.assignments.map((a) => a.attendanceId)).toEqual([618, 610, 616, 619]);
-    await expect(getRosterCounts()).resolves.toMatchObject({
-      success: true, counts: { needsResponse: 3, upcoming: 3 },
-    });
+    await expect(getRosterCount()).resolves.toMatchObject({ success: true, personId: ME, count: 3 });
   });
 
   it('rejects stale accept/decline actions without mutating cancelled attendance, but accepts a valid control', async () => {
@@ -816,7 +817,7 @@ describe('respondToAssignment for a connected assistant', () => {
   );
 });
 
-describe('getRosterCounts', () => {
+describe('getRosterCount', () => {
   afterEach(() => {
     jest.useRealTimers();
   });
@@ -834,9 +835,82 @@ describe('getRosterCounts', () => {
       // Manila, dated its today: still upcoming.
       { Id: 507, OccurrenceId: 906, PersonAliasId: 1001, RSVP: 3, RequestedToAttend: true, ScheduledToAttend: false, StartDateTime: '2099-01-03T17:30:00' },
     );
-    const res = await getRosterCounts();
+    const res = await getRosterCount();
     // 501 and 507 need a response; 502 is confirmed; 503 is declined; 505 and 506 are past.
-    expect(res).toEqual({ success: true, counts: { needsResponse: 2, upcoming: 3 } });
+    expect(res).toEqual({ success: true, personId: ME, count: 2, readAt: '2099-01-03T15:30:00.000Z' });
+  });
+
+  const reads = () => mockGet.mock.calls.map(([url]) => url);
+  /** The dates the Roster page and Home read. */
+  const pageWindow = () => {
+    const [y, m] = campusToday('MNL').split('-').map(Number);
+    return { from: `${campusToday('MNL').slice(0, 7)}-01`, to: new Date(Date.UTC(y, m + 12, 0)).toISOString().slice(0, 10) };
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const at = (iso: string) => jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask', 'setTimeout'] }).setSystemTime(new Date(iso));
+
+  it('reads two Rock tables for someone with nothing to answer, and none when asked again', async () => {
+    at('2099-01-02T04:00:00Z');
+    db.Attendances = db.Attendances.filter((row) => row.RSVP !== 3);
+    await expect(getRosterCount()).resolves.toMatchObject({ success: true, count: 0 });
+    expect(reads()).toEqual(['/PersonAlias', '/Attendances']);
+    await getRosterCount();
+    expect(reads()).toHaveLength(2);
+  });
+
+  it('leaves out the reads that only describe an assignment', async () => {
+    at('2099-01-02T04:00:00Z');
+    await getRosterCount();
+    expect([...new Set(reads())].sort()).toEqual(['/AttendanceOccurrences', '/Attendances', '/Groups', '/PersonAlias', '/Schedules']);
+  });
+
+  it('reads nothing after Home or Roster has read the assignments, and gives the same number', async () => {
+    at('2099-01-02T04:00:00Z');
+    const page = await getMyAssignments(pageWindow());
+    await settle();
+    const before = reads().length;
+    const waiting = page.assignments.filter((a) => a.status === 'needs-response' && a.date >= campusToday(a.campus)).length;
+    expect(waiting).toBeGreaterThan(0);
+    await expect(getRosterCount()).resolves.toMatchObject({ success: true, count: waiting });
+    expect(reads()).toHaveLength(before);
+  });
+
+  it('keeps no number from a read of other dates', async () => {
+    at('2099-01-02T04:00:00Z');
+    await getMyAssignments({ from: '2099-01-01', to: '2099-01-31' });
+    await settle();
+    const before = reads().length;
+    await getRosterCount();
+    expect(reads().length).toBeGreaterThan(before);
+  });
+
+  it('shares one read between two asks at the same time', async () => {
+    at('2099-01-02T04:00:00Z');
+    await Promise.all([getRosterCount(), getRosterCount()]);
+    expect(reads().filter((url) => url === '/PersonAlias')).toHaveLength(1);
+  });
+
+  it('counts one less right after an answer', async () => {
+    at('2099-01-02T04:00:00Z');
+    const first = await getRosterCount();
+    await expect(respondToAssignment({ attendanceId: 501, response: 'accept' })).resolves.toMatchObject({ success: true });
+    const second = await getRosterCount();
+    expect(first.success && second.success && first.count - second.count).toBe(1);
+  });
+
+  it('never gives one person the number kept for another', async () => {
+    at('2099-01-02T04:00:00Z');
+    await getRosterCount();
+    db.PersonAlias = db.PersonAlias.filter((row) => row.PersonId !== OTHER);
+    mockSession.mockResolvedValue({ ...SESSION, personId: OTHER, contact: { id: OTHER, campusId: 1 } });
+    await expect(getRosterCount()).resolves.toMatchObject({ success: true, personId: OTHER, count: 0 });
+  });
+
+  it('says so when Rock does not answer, and keeps nothing', async () => {
+    at('2099-01-02T04:00:00Z');
+    mockGet.mockRejectedValueOnce(new Error('Rock is down'));
+    await expect(getRosterCount()).resolves.toMatchObject({ success: false });
+    await expect(getRosterCount()).resolves.toMatchObject({ success: true });
   });
 });
 
