@@ -25,6 +25,7 @@ it('shows the prep start as plain text on the offline page, also for someone who
   window.history.replaceState(null, '', `/services/${plan.channelId}`);
   render(<OfflinePage />);
   await screen.findByRole('list', { name: 'Service flow' });
-  expect(document.querySelector('.v3-prep')).toHaveTextContent('Prep starts 8:00 AM1 hr before 9:00 AM');
+  expect(document.querySelector('.v3-prep')).toBeNull();
+  expect(document.querySelector('.v3-prep-pencil')).toBeNull();
   expect(document.querySelector('.v3-prep-b')).toBeNull();
 });

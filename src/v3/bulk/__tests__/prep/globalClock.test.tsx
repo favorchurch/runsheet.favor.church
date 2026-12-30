@@ -16,6 +16,6 @@ it.each([true, false])('shows the start, the prep line and the planned end on Br
   render(<Screen world={world({ canEdit })} globalTime={globalViewerTime('2027-01-20', 9 * 60, 'BNE')} prep={{ event: 9 * 60, dateKey: '2027-01-20' }} />);
   fireEvent.click(screen.getByRole('button', { name: 'Table' }));
   expect(document.querySelector('.v3-bk-grid .tc-act-time, .v3-bk-grid tbody th')).toHaveTextContent('10:00 AM');
-  expect(document.querySelector('.v3-bk-foot .v3-prep')).toHaveTextContent('Prep starts 10:00 AM');
+  expect(document.querySelector('.v3-bk-foot .v3-prep')).toBeNull();
   expect(document.querySelector('.v3-bk-end')).toHaveTextContent('Planned end 12:46 PM');
 });

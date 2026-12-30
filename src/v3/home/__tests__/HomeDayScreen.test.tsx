@@ -50,7 +50,7 @@ beforeEach(() => {
 describe('Home R1 screen', () => {
   it('heads the page with the next service day, its date and the day line', () => {
     renderDay(ready([card(1), card(2)]));
-    expect(screen.getByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Runsheet Home' })).toBeInTheDocument();
     expect(screen.getByText('Next service day')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'Sunday, Dec 20' })).toBeInTheDocument();
     expect(screen.getByText('Manila')).toBeInTheDocument();
