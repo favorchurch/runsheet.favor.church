@@ -26,7 +26,6 @@ import { usePageTransition } from './pageTransition';
 import { railCookie } from './railPreference';
 import { ACCESS_ENDED, endAccess, keepAccess, startAccess, takeLayout, takeRead } from './readAccess';
 import { useServicesScrollReturn } from './scrollMemory';
-import { useAsk } from './useAsk';
 import { useFullLoad } from './useFullLoad';
 import { LiveServicesContext, ShellContext, type ShellContextValue, type ShellPerson } from './ShellContext';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
@@ -257,9 +256,8 @@ export function AppShell({ user: signedIn, confirmed = null, readAt, children, p
     if (ended) clearCompareReturns();
   }, [ended]);
 
-  // A layout with another stamp than the newest read names nobody, also when this tab was not told of the change.
-  const passed = newest !== undefined && confirmed !== null && confirmed.accessStamp !== newest.stamp;
-  const user = ended || passed ? NOBODY_YET : signedIn;
+  // A layout older than the newest read, with another stamp, names nobody.
+  const user = ended || (access.layoutRefused && confirmed?.accessStamp !== newest?.stamp) ? NOBODY_YET : signedIn;
   const countedPerson = liveRosterCount && !user.pending ? confirmed?.personId ?? null : null;
   const { count, report, refresh } = useRosterCount(countedPerson, pathname);
   useCountOnIcons(count, countedPerson);
@@ -270,18 +268,6 @@ export function AppShell({ user: signedIn, confirmed = null, readAt, children, p
   const query = useContext(SearchParamsContext)?.toString() ?? '';
   const visible = useSyncExternalStore(onVisibility, () => document.visibilityState !== 'hidden', () => true);
   useFullLoad(ended && online && visible, `${address}?${query}`);
-
-  // The page that brought the newest read is on screen, so nothing else asks for its layout: once for each stamp, and
-  // again when a tap took the place of the question.
-  const { ask, dropped } = useAsk(router);
-  const askedFor = useRef('');
-  const layoutDue = passed && !ended && !access.layoutRefused && online;
-  useEffect(() => {
-    const question = `${newest?.stamp} ${dropped}`;
-    if (!layoutDue || askedFor.current === question) return;
-    askedFor.current = question;
-    ask();
-  }, [layoutDue, newest, dropped, ask]);
 
   const toggleRail = () => {
     const next = !collapsed;

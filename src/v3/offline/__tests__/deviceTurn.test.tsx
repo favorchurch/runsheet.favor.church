@@ -1,7 +1,8 @@
 /** @jest-environment jsdom */
 import { fireEvent, render, screen } from '@testing-library/react';
-import { DEVICE_TURN_KEY, deviceMoved, endDocument, holdDevice, mayUseDevice, newDocumentForTests, noteLoad, passDevice, resetDeviceTurnForTests, watchDevice, whenTurnSettled } from '../deviceTurn';
+import { DEVICE_TURN_KEY, deviceMoved, endDocument, holdDevice, mayUseDevice, newDocumentForTests, noteLoad, leaveDevice, passDevice, resetDeviceTurnForTests, watchDevice, whenTurnSettled } from '../deviceTurn';
 import { OfflineStore, createMemoryArea } from '../store';
+import { loadAgain } from '@/v3/shell/loadAgain';
 
 /* Whether a tab learns that the device copy changed hands in another one (issue 647). */
 type Tab = { store: OfflineStore; support: typeof import('../OfflineSupport') };
@@ -179,6 +180,21 @@ it('does not disturb the tab that signs out until the browser brings it back', (
   expect(moved).not.toHaveBeenCalled();
   window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
   expect(moved).toHaveBeenCalledTimes(1);
+  stop();
+});
+
+it('asks for a slow Sign out again in place of a load, until the browser brings the page back', () => {
+  // An address with a hash, as jsdom goes nowhere else.
+  const stop = watchDevice(() => undefined);
+  leaveDevice('#signed-out');
+  loadAgain();
+  expect(window.location.hash).toBe('#signed-out');
+
+  window.history.replaceState(null, '', '/');
+  window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+  jest.spyOn(console, 'error').mockImplementation(() => undefined);
+  loadAgain();
+  expect(window.location.hash).toBe('');
   stop();
 });
 

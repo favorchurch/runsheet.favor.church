@@ -323,6 +323,17 @@ describe('saved copies', () => {
     expect(await loadHome(changed, store)).toMatchObject(older);
   });
 
+  it('keeps the newer Home when another tab saves it just before an older one is written', async () => {
+    const area = createMemoryArea();
+    const other = new OfflineStore(area);
+    await other.ensureIdentity(MARA.personId);
+    const newer = { ...HOME, readAt: new Date(Date.parse(HOME.readAt) + 1).toISOString() };
+    const { wrapped, arm } = hooked(area, 'before', 'put', 'plans', () => saveHome(MARA, newer, other));
+    arm();
+    await saveHome(MARA, HOME, new OfflineStore(wrapped));
+    expect((await loadHome(MARA, other))?.readAt).toBe(newer.readAt);
+  });
+
   describe('fails soft', () => {
     const tryAll = async (store: OfflineStore | Promise<OfflineStore>) => {
       await expect(saveHome(MARA, HOME, store)).resolves.toBeUndefined();
