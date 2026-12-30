@@ -2058,7 +2058,15 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       <div className="v3-ws v3-ws-bulk" data-phase={phase} data-tiny={viewport.tiny || undefined} data-landscape={viewport.landscape || undefined}>
         {/* Issue 520: the grid draws the header, Key roles and the unseen-change bar (T12) inside its own scroller,
             above the table, so they scroll away with it. */}
-        <BulkGridContext.Provider value={{ ...gridContext, lead, draft: tableDraft }}>
+        <BulkGridContext.Provider
+          value={{
+            ...gridContext,
+            lead,
+            prepDay: prep.day,
+            prepEdit: prep.canChange ? { label: prep.label, onPress: prep.press } : undefined,
+            draft: tableDraft,
+          }}
+        >
           {props.renderBulk(shownRows, { addActivity: addAtEnd, busy, readOnly: viewer, rows: viewer ? undefined : bulkRows })}
         </BulkGridContext.Provider>
         <ViewSelector value={viewId} onChange={changeView} />

@@ -121,6 +121,47 @@
   font-weight: 400;
   color: var(--muted);
 }
+/* Table view inline pencil beside the first timed activity's start time (issue 645). */
+.v3 .tc-act-time:has(.v3-prep-pencil-tbl),
+.v3 .tc-act-time:has(.v3-prep-day-tag) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1);
+}
+.v3 .v3-prep-pencil-tbl {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: var(--t-s);
+  height: var(--t-s);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r1);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.v3 .v3-prep-pencil-tbl::after {
+  content: '';
+  position: absolute;
+  inset: calc(var(--s3) * -1);
+}
+.v3 .v3-prep-pencil-tbl .v3-ic-s {
+  width: var(--t-s);
+  height: var(--t-s);
+}
+@media (hover: hover) {
+  .v3 .v3-prep-pencil-tbl:hover {
+    color: var(--ink);
+  }
+}
+.v3 .v3-prep-pencil-tbl:focus-visible {
+  outline: var(--ring) solid var(--focus);
+  outline-offset: var(--hair);
+}
 .v3 .v3-prep-empty {
   display: inline-flex;
   align-items: center;

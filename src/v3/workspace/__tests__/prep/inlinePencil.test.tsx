@@ -4,7 +4,7 @@
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { fixturePrepClient } from '@/v3/prep/fixtures/client';
-import { EIGHT, NINE, Prepped, world } from './harness';
+import { EIGHT, NINE, Prepped, world } from '../../__fixtures__/prepHarness';
 
 jest.mock('@/v3/editor/styles', () => ({}));
 jest.mock('@/v3/draft/ui/styles', () => ({}));
@@ -53,10 +53,10 @@ describe('prep start inline pencil (issue 645)', () => {
     const { rerender } = render(<Prepped w={w} rock={rock} event={NINE} />);
     expect(document.querySelectorAll('.v3-prep-pencil')).toHaveLength(1);
 
-    const moved = w.plan();
+    const moved = w.plan;
     const [first, second, ...rest] = moved.activities;
     const reordered = { ...moved, activities: [second, first, ...rest] };
-    rerender(<Prepped w={{ ...w, plan: () => reordered }} rock={rock} event={NINE} />);
+    rerender(<Prepped w={{ ...w, plan: reordered }} rock={rock} event={NINE} />);
 
     const pencils = document.querySelectorAll('.v3-prep-pencil');
     expect(pencils).toHaveLength(1);
@@ -65,8 +65,8 @@ describe('prep start inline pencil (issue 645)', () => {
   it('lets an empty runsheet still change its prep start', async () => {
     const rock = fixturePrepClient({ start: EIGHT, event: NINE });
     const w = world();
-    const emptyPlan = { ...w.plan(), activities: [] };
-    render(<Prepped w={{ ...w, plan: () => emptyPlan }} rock={rock} event={NINE} />);
+    const emptyPlan = { ...w.plan, activities: [] };
+    render(<Prepped w={{ ...w, plan: emptyPlan }} rock={rock} event={NINE} />);
 
     expect(document.querySelector('.v3-prep')).toBeNull();
     const emptyBtn = document.querySelector<HTMLButtonElement>('.v3-prep-empty-b');
@@ -79,11 +79,30 @@ describe('prep start inline pencil (issue 645)', () => {
     expect(within(sheet).getByText(/1 hr before 9:00 AM/i)).toBeInTheDocument();
   });
 
-  it('hides empty Undo and Redo under 900 px in workspace.css', () => {
+  it('hides empty Undo and Redo under 900 px in workspace.css and sizes them at 44 px there', () => {
     const fs = require('node:fs');
     const path = require('node:path');
     const css = fs.readFileSync(path.join(process.cwd(), 'src/v3/workspace/workspace.css'), 'utf8');
     expect(css).toContain('.v3 .v3-wsbar-tools[data-undo-empty] > .v3-wsbar-undo');
     expect(css).toContain('.v3 .v3-wsbar-tools[data-undo-empty]:not([data-formatting])');
+    expect(css).toMatch(/\.v3 \.v3-wsbar-tools \.v3-wsbar-undo \{[^}]*width: var\(--touch\);[^}]*height: var\(--touch\);/);
+  });
+
+  it('shows only one pencil at the first timed start in Table view, opens PrepSheet, and hides it for viewers', async () => {
+    const rock = fixturePrepClient({ start: EIGHT, event: NINE });
+    const { unmount } = render(<Prepped w={world()} rock={rock} event={NINE} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+
+    const tablePencils = document.querySelectorAll<HTMLButtonElement>('.v3-prep-pencil-tbl');
+    expect(tablePencils).toHaveLength(1);
+    expect(tablePencils[0]).toHaveAccessibleName('Change prep start, 8:00 AM');
+    fireEvent.click(tablePencils[0]);
+    await tick();
+    expect(screen.getByRole('dialog', { name: 'Prep start time' })).toBeInTheDocument();
+    unmount();
+
+    render(<Prepped w={world({ canEdit: false })} rock={rock} event={NINE} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+    expect(document.querySelectorAll('.v3-prep-pencil-tbl')).toHaveLength(0);
   });
 });

@@ -1164,6 +1164,12 @@
   .v3 .v3-wsbar-tools[data-undo-empty]:not([data-formatting]) {
     display: none;
   }
+  /* Phone touch target: Undo and Redo are 44 px under 900 (stay 40 px at 900 and up). */
+  .v3 .v3-wsbar-tools .v3-wsbar-undo {
+    width: var(--touch);
+    min-width: var(--touch);
+    height: var(--touch);
+  }
   /* the format tools take the bar's width: the switch is back when the cell closes (B2) */
   .v3 .v3-wsbar[data-formatting] .v3-wsbar-lay {
     display: none;

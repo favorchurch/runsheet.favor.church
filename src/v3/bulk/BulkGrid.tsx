@@ -1,6 +1,6 @@
 'use client';
 
-import { Bars3Icon, ChevronRightIcon, ClockIcon, PlusIcon } from '@heroicons/react/24/outline';
+import { Bars3Icon, ChevronRightIcon, ClockIcon, PencilSquareIcon, PlusIcon } from '@heroicons/react/24/outline';
 import type { Editor } from '@tiptap/react';
 import {
   Fragment,
@@ -161,7 +161,7 @@ function setFieldValue(el: HTMLInputElement | HTMLTextAreaElement, value: string
  * stored is red with "!". On a touch keyboard the cell bar sits on the keyboard. The frame takes pans only.
  */
 export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searchPeople, songs: storedSongs, searchSongs, onSongPicked, onSong }: BulkGridProps) {
-  const { view, now, shift = 0, prep, offline, history, setTools, zoom, lead, draft: given } = useBulkGridContext();
+  const { view, now, shift = 0, prepDay, prepEdit, offline, history, setTools, zoom, lead, draft: given } = useBulkGridContext();
   // Runsheet 542: the grid shows the draft and writes to it. Without one there is nothing to write to.
   const draft = viewOnly ? undefined : given;
   const readOnly = draft === undefined;
@@ -1292,9 +1292,33 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
 
     // Issue 322: the start time shows, muted and not editable, above the activity name.
     // A heading takes no time and shows no start.
+    const firstTimedId = rows.find((item) => !item.section)?.id;
+    const isFirstTimed = activity.id === firstTimedId;
     const startLine = activity.section ? null : (
       <span className="tc-act-time" data-start={activity.id}>
         {formatClock(activity.plannedStartMinutes + shift)}
+        {isFirstTimed && prepDay ? <span className="v3-prep-day-tag">{prepDay}</span> : null}
+        {isFirstTimed && prepEdit && !readOnly ? (
+          <button
+            type="button"
+            className="v3-prep-pencil-tbl"
+            aria-haspopup="dialog"
+            aria-label={prepEdit.label}
+            onPointerDown={(event) => event.stopPropagation()}
+            onMouseDown={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+            }}
+            onDoubleClick={(event) => event.stopPropagation()}
+            onKeyDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              prepEdit.onPress();
+            }}
+          >
+            <PencilSquareIcon aria-hidden="true" className="v3-ic-s" />
+          </button>
+        ) : null}
       </span>
     );
 

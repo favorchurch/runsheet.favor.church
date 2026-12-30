@@ -32,6 +32,10 @@ export interface BulkGridContextValue {
   lead?: { header: ReactNode; below: ReactNode };
   /** Issue 543: the prep start, for the bar under the table from 900. */
   prep?: ReactNode;
+  /** Short date shown when prep starts on another date than the event (issue 645). */
+  prepDay?: string | null;
+  /** Inline prep start editor on the first timed activity in Table view (issue 645). */
+  prepEdit?: { label: string; onPress: () => void };
   /** Runsheet 542: Save and Cancel. Set for someone who may edit. */
   draft?: TableDraft;
 }
