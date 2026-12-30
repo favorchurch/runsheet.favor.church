@@ -16,7 +16,7 @@ const CHANGED = 'runsheet:filter-address';
  * The history state without Next's own keys. Handed a state that has them, Next skips its router sync
  * and keeps the old address, so a later refresh would write the filter out of the address again.
  */
-function ownState(): Record<string, unknown> {
+export function ownState(): Record<string, unknown> {
   const state: Record<string, unknown> = { ...window.history.state };
   delete state.__NA;
   delete state.__PRIVATE_NEXTJS_INTERNALS_TREE;

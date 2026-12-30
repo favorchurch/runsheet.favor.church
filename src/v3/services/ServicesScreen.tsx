@@ -11,7 +11,7 @@ import {
 } from '@heroicons/react/24/outline';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useId, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { OfflineStrip } from '@/v3/roster/OfflineStrip';
 import { PageHeader } from '@/v3/shell/PageHeader';
@@ -38,6 +38,7 @@ import { ARCHIVED_CHIP, filterChips, filterRows, pillFinder } from './filter';
 import { FilterPill } from './filter/FilterPill';
 import { FilterLine, FilterLineWaiting, filterEmptyMessage, useFilterAddress } from './filter/FilterLine';
 import { NewServiceSheet, defaultStartFrom, type NewServiceSheetProps } from './NewServiceSheet';
+import { takeNewServiceAddress } from './newServiceAddress';
 import type { ScreenEvents } from '@/v3/events/types';
 import { knownRunsheets } from '@/v3/batch/model';
 import { groupEventCards, type EventCard } from '@/lib/v3/services/eventCards';
@@ -186,6 +187,11 @@ function ServicesLoaded({
   );
   const templateCampuses: TemplateCampusOptions[] = data.planning.map((p) => ({ campus: p.campus, types: p.types }));
   const canCreate = data.canPlan && data.planning.length > 0;
+  // As the button is: once the templates are read. Someone who may not plan sees the list.
+  const listRead = templatesReady && !data.error;
+  useEffect(() => {
+    if (listRead && takeNewServiceAddress() && canCreate) setSheet('newService');
+  }, [listRead, canCreate]);
   const known = useMemo(() => knownRunsheets(data.groups), [data.groups]);
   /** What pressing an event without a runsheet does, or undefined when this person may not start it. */
   const starts = (row: ServiceRowView) => {
