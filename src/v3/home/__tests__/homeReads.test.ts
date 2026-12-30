@@ -197,18 +197,14 @@ describe('Rock reads of loading three services ahead', () => {
     expect((await take(preload)).total).toBe(expected.later);
   });
 
-  // Over main's limit by the live /Schedules read of the access check, so Home loads nothing ahead for them.
+  // The live access check also reads /Schedules for them. Main allowed that read (2026-12-30): 3 a service for an editor, 2 for a viewer.
   it.each([
-    ['an editor', true, 'growEditor', 3],
-    ['a viewer', false, 'growViewer', 2],
-  ] as const)('are one more a service for %s who also has a Grow role, who gets none loaded ahead', async (_who, edit, grow, each) => {
-    signIn(edit);
-    expect(((await HomePage()) as any).props.loadAhead).toBe(true);
+    ['an editor', true, 'growEditor', 32, 3],
+    ['a viewer', false, 'growViewer', 29, 2],
+  ] as const)('are one more a service for %s who also has a Grow role', async (_who, edit, grow, firstOpen, each) => {
     signIn(edit, 'MNL', grow);
-    expect(((await HomePage()) as any).props.loadAhead).toBe(false);
-
     await take(home);
-    await take(preload);
+    expect((await take(preload)).total).toBe(firstOpen);
     wait(10);
     await take(home);
     const soon = await take(preload);

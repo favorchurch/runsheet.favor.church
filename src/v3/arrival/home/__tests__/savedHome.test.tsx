@@ -548,11 +548,11 @@ describe('the runsheets loaded ahead (issue 644)', () => {
     expect(loaded()).toEqual([['/services/5101?from=home', viewerStamp(RINA)]]);
   });
 
-  it('are not asked for when the access check of each costs a person with a Grow role one more read', async () => {
+  it('are asked for with a Grow role too, whose access check costs one more read each', async () => {
     const grow = { ...RINA, rolesMap: { growViewer: ['7:2026-12-20'] } } as unknown as AuthUser;
     await open(await page(ready('Fresh'), grow), grow);
     expect(screen.getByText('Fresh 5101')).toBeInTheDocument();
-    expect(loaded()).toEqual([]);
+    expect(loaded()).toEqual([5101, 5102].map((id) => [`/services/${id}?from=home`, viewerStamp(grow)]));
   });
 
   it('are not asked for after a failed read, nor for a day read with other access', async () => {
