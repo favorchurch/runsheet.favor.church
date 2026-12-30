@@ -3,7 +3,7 @@
 import { ArrowLeftIcon, CheckIcon } from '@heroicons/react/24/outline';
 import { useEffect, useState } from 'react';
 import { CREATE_MESSAGES } from '@/lib/v3/services/createServiceInput';
-import ServicesLoading from '@/app/(v3)/services/loading';
+import ServicesLoading from '@/app/(v3)/(list)/loading';
 import { SERVICE_FIXTURE } from '@/v3/fixtures/gallery/serviceFixture';
 import { AppShell } from '@/v3/shell/AppShell';
 import { ActivityRow, IconButton } from '@/v3/ui';
@@ -100,7 +100,7 @@ export const ServicesEmpty = () => (
     />
   </AppShell>
 );
-/** The real Services loading route (src/app/(v3)/services/loading.tsx) inside the shell: the campus line shows while the list loads (T3). */
+/** The real Services loading route (src/app/(v3)/(list)/loading.tsx) inside the shell: the campus line shows while the list loads (T3). */
 export const ServicesLoadingState = () => (
   <AppShell user={PLANNER} rosterCount={1} current="services">
     <ServicesLoading />

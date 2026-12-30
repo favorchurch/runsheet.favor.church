@@ -1,8 +1,6 @@
-import { FilterLineWaiting } from '@/v3/services/filter/FilterLine';
-import { PageSkeleton } from '@/v3/shell/PageSkeleton';
-import '@/v3/services/services.css';
+import '@/v3/workspace/workspace.css';
+import { WorkspaceSkeleton } from '@/v3/workspace/states';
 
-/** Services keeps its campus line and filter line while the list loads (SPEC 14.21 T3, issue 543 B). */
-export default function ServicesLoading() {
-  return <PageSkeleton title="Services" campusLine pageClassName="v3-svcs" beforeList={<FilterLineWaiting />} />;
+export default function ServiceWorkspaceLoading() {
+  return <WorkspaceSkeleton />;
 }
