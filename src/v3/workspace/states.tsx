@@ -167,9 +167,6 @@ export function WorkspaceSkeleton({ title, sub, back = true, backHref }: { title
           <div className="v3-ws-inline v3-ws-sk-disc" aria-hidden="true">
             <span className="v3-ws-sk v3-ws-sk-line" />
           </div>
-          <div className="v3-prep" aria-hidden="true">
-            <span className="v3-ws-sk v3-ws-sk-line" />
-          </div>
           <div className="v3-ws-cols" aria-hidden="true">
             {[0, 1, 2].map((column) => (
               <span key={column}>

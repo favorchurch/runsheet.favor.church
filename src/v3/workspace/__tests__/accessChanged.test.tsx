@@ -331,6 +331,44 @@ const forward = async () => {
   await settle();
 };
 
+/** The one way to change the prep start: the pencil at the first start time (issue 645). */
+const pencils = () => screen.queryAllByRole('button', { name: /^Change prep start/ }).length;
+const prepSheet = () => screen.queryByRole('dialog', { name: 'Prep start time' });
+
+describe.each(['Cards', 'Table'])('the prep start pencil in %s', (view) => {
+  it.each([
+    ['the edit right is lost', { success: true as const, plan: planFor(false, 'Reread Name') }, true],
+    ['access is refused', GONE, false],
+  ])('goes, with its open sheet, when %s, and is not there when the old page is opened again', async (_what, result, shows) => {
+    await open(true);
+    const showView = async () => {
+      if (view === 'Table') fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+      await settle();
+    };
+    await showView();
+    expect(pencils()).toBe(1);
+    fireEvent.click(screen.getByRole('button', { name: /^Change prep start/ }));
+    await settle();
+    expect(prepSheet()).toBeInTheDocument();
+
+    await reread(result);
+    expect(pencils()).toBe(0);
+    expect(prepSheet()).not.toBeInTheDocument();
+    expect(seen(/Doors Open/) > 0).toBe(shows);
+
+    // The sheet took a history step; one Back more leaves for Home if it is still there.
+    for (let i = 0; i < 2 && !seen('Home page'); i += 1) {
+      window.history.back();
+      await settle();
+    }
+    expect(seen('Home page')).toBe(1);
+    await forward();
+    if (shows) await showView();
+    expect(pencils()).toBe(0);
+    expect(seen(/Doors Open/) > 0).toBe(shows);
+  });
+});
+
 describe.each<[string, () => Promise<void>]>([
   ['Forward', forward],
   ['the same card', tapCard],

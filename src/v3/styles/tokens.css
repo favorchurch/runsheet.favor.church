@@ -96,6 +96,8 @@
   --brand-sub-gap: 2px;
   /* Optical nudge added to a scale step (calendar marks, chip padding). */
   --nudge: 2px;
+  /* Favorvetica capitals sit high in their line box; nudge page bar titles down to meet the logo center. */
+  --title-cap-shift: 0.09em;
   --track-tight: -0.01em;
   --track-caps: 0.04em;
 

@@ -756,8 +756,9 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     label: activityLabel,
   });
   reorderHandle.current = reorder;
-  // Issue 543: the prep start is stored at once, beside the draft. With changes waiting for Save its line is plain
-  // text, in the Table and while rows are being moved; Cards' open editor asks first.
+  // Issue 543 / 645: the prep start is stored at once, beside the draft. Its pencil sits on the first timed
+  // activity's start time (and in the empty state), hidden in the Table while changes wait for Save and while rows
+  // are being moved; Cards' open editor asks first.
   const prep = usePrepStart({
     host: props.prep,
     channelId,
@@ -2053,7 +2054,6 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
             draftOpen={tableDraft !== undefined && draft.count > 0}
           />
           {changes ? <ChangeBar changes={changes} /> : null}
-          {prep.line()}
         </>
       ),
     };
@@ -2061,7 +2061,15 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       <div className="v3-ws v3-ws-bulk" data-phase={phase} data-tiny={viewport.tiny || undefined} data-landscape={viewport.landscape || undefined}>
         {/* Issue 520: the grid draws the header, Key roles and the unseen-change bar (T12) inside its own scroller,
             above the table, so they scroll away with it. */}
-        <BulkGridContext.Provider value={{ ...gridContext, lead, prep: prep.line(true), draft: tableDraft }}>
+        <BulkGridContext.Provider
+          value={{
+            ...gridContext,
+            lead,
+            prepDay: prep.day,
+            prepEdit: prep.canChange ? { label: prep.label, onPress: prep.press } : undefined,
+            draft: tableDraft,
+          }}
+        >
           {props.renderBulk(shownRows, { addActivity: addAtEnd, busy, readOnly: viewer, rows: viewer ? undefined : bulkRows })}
         </BulkGridContext.Provider>
         <ViewSelector value={viewId} onChange={changeView} />
@@ -2127,7 +2135,6 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
             ) : null}
             {props.saved?.notesSectionShown ? <PreacherNotesLoading failed={props.saved.notesFailed} open={disclosures.has('notes')} onToggle={() => toggleDisclosure('notes')} /> : null}
           </div>
-          {prep.line()}
           <div className="v3-ws-empty">
             <p className="v3-ws-empty-t">No activities yet</p>
             <p>
@@ -2137,6 +2144,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
                   ? 'Turn on Edit to add the first activity.'
                   : 'Nothing has been added to this runsheet yet.'}
             </p>
+            {prep.emptyLine()}
             {canEdit ? addControl(true) : null}
           </div>
           </section>
@@ -2154,6 +2162,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     );
   }
 
+  const firstTimedId = shownRows.find((row) => !row.section)?.id;
   const renderRow = (activity: PlanActivity, index: number, past: boolean) => {
     // A new activity of the draft: its row opens the editor, and has nothing else to offer until it is saved.
     const isDraft = activity.id < 0;
@@ -2260,6 +2269,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
         markClass={isDraft ? ROW_MARK_CLASS.draft : undefined}
         past={past}
         quiet={past || (!heading && !isRelevant(activity, view))}
+        prepDay={activity.id === firstTimedId ? prep.day : null}
+        prepEdit={activity.id === firstTimedId && prep.canChange ? { label: prep.label, onPress: prep.press } : undefined}
         sync={props.rowSync?.[activity.id]}
         swipe={reorder.active ? undefined : swipeable}
         // A drag cannot start while rows are about to appear above the finger: from the pinned heading the first
@@ -2429,7 +2440,6 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
               <span>{globalTime.strip}</span>
             </p>
           ) : null}
-          {prep.line()}
           {/* Issue 330: the wide rows' column names, sticky under the header; hidden from assistive tech. */}
           <div className="v3-ws-cols" aria-hidden="true">
             <span>Time</span>

@@ -22,7 +22,14 @@ function Bar({ width }: { width: string }) {
 export function HomeSkeleton() {
   return (
     <>
-      <PageHeader title="Home" />
+      <PageHeader
+        title={
+          <>
+            <span className="v3-hd-t-mob">Runsheet</span>
+            <span className="v3-hd-t-desk">Home</span>
+          </>
+        }
+      />
       <div className="v3-page v3-hd-page" aria-busy="true">
         <span className="v3-vh" role="status">
           Loading home
