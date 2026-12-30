@@ -54,12 +54,25 @@ function isStaticAsset(url) {
 }
 
 /**
+ * The HTML with the pieces of the React Server Components payload put together after it. The server cuts the
+ * payload anywhere, also in the middle of a file name, and page HTML can stand between two pieces.
+ */
+function withWholePayload(html) {
+  let payload = '';
+  const page = html.replace(/self\.__next_f\.push\(\[1,"([^"\\]*(?:\\.[^"\\]*)*)"\]\)/g, (_, piece) => {
+    payload += piece;
+    return '';
+  });
+  return page + '\n' + payload;
+}
+
+/**
  * The scripts and stylesheets the shell page loads: tags in the HTML, and the page chunks the React
  * Server Components payload names. Without them the shell cannot start offline.
  */
 function shellAssets(html) {
   const urls = new Set();
-  const text = html.replace(/&amp;/g, '&');
+  const text = withWholePayload(html).replace(/&amp;/g, '&');
   for (const match of text.matchAll(/\/_next\/static\/[^"'\\\s<>]+/g)) urls.add(match[0]);
   for (const match of text.matchAll(/["\\](static\/(?:chunks|css|media)\/[^"'\\\s<>]+)/g)) urls.add('/_next/' + match[1]);
   return [...urls];
@@ -194,12 +207,23 @@ async function trimStatic(cache) {
 }
 
 async function cacheFirst(request) {
-  // The shell's own assets are kept apart (never trimmed); any of this worker family's caches answers, so an
-  // older release's shell (kept while the new one is not stored) can still start offline.
-  const cached = await matchOwned(request);
-  if (cached) return cached;
+  // The shell's own assets are kept apart (never trimmed).
+  const own = (await caches.match(request, { cacheName: SHELL_CACHE })) || (await caches.match(request, { cacheName: STATIC_CACHE }));
+  if (own) return own;
+  // An older release's caches stay while this release's shell is not stored, so that its shell can start offline.
+  // A build file's name changes with its content, so any copy is right. Icons and logos keep their name: the
+  // network goes first, and the older copy only answers when the network cannot.
+  const older = await matchOwned(request);
+  if (older && new URL(request.url).pathname.startsWith('/_next/static/')) return older;
+  let response;
+  try {
+    response = await fetch(request);
+  } catch (error) {
+    if (older) return older;
+    throw error;
+  }
+  if (older && !response.ok) return older;
   const cache = await caches.open(STATIC_CACHE);
-  const response = await fetch(request);
   if (response.ok && response.type === 'basic') {
     await cache.put(request, response.clone());
     await trimStatic(cache);
