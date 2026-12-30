@@ -55,12 +55,14 @@ function isStaticAsset(url) {
 
 /**
  * The HTML with the pieces of the React Server Components payload put together after it. The server cuts the
- * payload anywhere, also in the middle of a file name, and page HTML can stand between two pieces.
+ * payload anywhere, also in the middle of a file name, and page HTML can stand between two pieces. A piece of
+ * type 1 is text. One of type 3 is base64, for bytes that are not whole text: file names are plain ASCII, so
+ * atob gives them back as they are.
  */
 function withWholePayload(html) {
   let payload = '';
-  const page = html.replace(/self\.__next_f\.push\(\[1,"([^"\\]*(?:\\.[^"\\]*)*)"\]\)/g, (_, piece) => {
-    payload += piece;
+  const page = html.replace(/self\.__next_f\.push\(\[([13]),"([^"\\]*(?:\\.[^"\\]*)*)"\]\)/g, (_, type, piece) => {
+    payload += type === '3' ? atob(piece) : piece;
     return '';
   });
   return page + '\n' + payload;

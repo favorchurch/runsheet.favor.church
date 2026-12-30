@@ -463,8 +463,15 @@ describe('v3 service worker', () => {
       return shared;
     };
 
-    it('stores the whole shell', async () => {
-      const sw = boot(network);
+    /** The same cut, with the end of the name in a piece Next wrote as base64. */
+    const BINARY_CUT_HTML = CUT_HTML.replace(/push\(\[1,"(3\.js[^<]*)"\]\)/, (_, end: string) => `push([3,"${btoa(end.replace(/\\"/g, '"'))}"])`);
+
+    it.each([
+      ['text', CUT_HTML],
+      ['base64', BINARY_CUT_HTML],
+    ])('stores the whole shell when the rest of the name comes as %s', async (kind, html) => {
+      expect(html.includes('push([3,')).toBe(kind === 'base64');
+      const sw = boot(async (input) => (input === '/offline' ? new FakeResponse(html) : network(input)));
       await sw.dispatch('install');
       expect(sw.caches.urls().sort()).toEqual([`${ORIGIN}/offline`, ...SHELL_ASSETS.map((url) => new URL(url, ORIGIN).href)].sort());
     });
