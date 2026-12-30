@@ -25,7 +25,9 @@ it('says 99+ above 99', () => {
 it('leaves everything of the icon as it is and adds the number after it', () => {
   const svg = decodeURIComponent(numberedIcon(ICON, 120, '#f45500', '#121411').replace('data:image/svg+xml,', ''));
   expect(svg.startsWith(ICON.slice(0, ICON.lastIndexOf('</svg>')))).toBe(true);
-  expect(svg).toContain('>99+</text></svg>');
+  expect(svg).toContain('>9+</text></svg>');
+  expect(decodeURIComponent(numberedIcon(ICON, 9, '#f45500', '#121411'))).toContain('>9</text></svg>');
+  expect(decodeURIComponent(numberedIcon(ICON, 10, '#f45500', '#121411'))).toContain('>9+</text></svg>');
   expect(new DOMParser().parseFromString(svg, 'image/svg+xml').querySelector('parsererror')).toBeNull();
 });
 

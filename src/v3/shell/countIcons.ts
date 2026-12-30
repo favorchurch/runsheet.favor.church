@@ -37,11 +37,11 @@ const PLAIN = 'data-plain-icon';
 /** Badge height and font size, in the units of the icon's 320 square. */
 const BADGE_H = 184;
 const FONT = 156;
-const WIDTHS = [184, 236, 296];
+const WIDTHS = [184, 236];
 
-/** The icon's own SVG with the badge drawn over its lower right corner. Nothing of the icon is changed. */
+/** The icon's own SVG with the badge drawn over its lower right corner. Above 9 it says "9+", so the logo stays in sight. */
 export function numberedIcon(svg: string, count: number, fill: string, ink: string): string {
-  const text = countText(count);
+  const text = count > 9 ? '9+' : String(count);
   const width = WIDTHS[text.length - 1];
   const x = 320 - width;
   const y = 320 - BADGE_H;
