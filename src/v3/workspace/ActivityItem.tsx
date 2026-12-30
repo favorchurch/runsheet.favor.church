@@ -140,6 +140,10 @@ export interface ActivityItemProps {
   /** A hold of 450 ms on the row starts reordering, and the same finger drags it. Absent for roles without the gesture. */
   onLongPress?: (start: DragStart, row: HTMLElement) => void;
   headerRef?: (el: HTMLButtonElement | null) => void;
+  /** Short date shown when prep starts on another date than the event. */
+  prepDay?: string | null;
+  /** Inline prep start editor on the first activity's time (sibling button, never nested). */
+  prepEdit?: { label: string; onPress: () => void };
   children?: ReactNode;
   heading?: ItemHeading;
   /** A draft mark on the whole row (runsheet 542). */
@@ -193,6 +197,8 @@ export function ActivityItem(props: ActivityItemProps) {
     onLongPress,
     headerRef,
     children,
+    prepDay,
+    prepEdit,
     heading,
     markClass,
   } = props;
@@ -485,6 +491,7 @@ export function ActivityItem(props: ActivityItemProps) {
       {heading ? null : <span className="v3-act-time">
         <span className="v3-act-start">
           <Clock time={start} />
+          {prepDay ? <span className="v3-prep-day-tag">{prepDay}</span> : null}
         </span>
         <span className="v3-act-dur">
           {duration === NO_TIME ? (
@@ -573,6 +580,21 @@ export function ActivityItem(props: ActivityItemProps) {
             </button>
           )}
         </HeadingLevel>
+        {!heading && prepEdit ? (
+          <button
+            type="button"
+            className="v3-prep-pencil"
+            aria-haspopup="dialog"
+            aria-label={prepEdit.label}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              prepEdit.onPress();
+            }}
+          >
+            <PencilSquareIcon aria-hidden="true" className="v3-ic-s" />
+          </button>
+        ) : null}
         {reorder ? (
           <span
             className="v3-act-grip"

@@ -23,6 +23,7 @@ export function BulkBarTools({ undo, tools, label = 'Table tools' }: { undo: Bul
     return () => window.removeEventListener('resize', edge);
   }, [edge, tools]);
 
+  const undoEmpty = !undo.canUndo && !undo.canRedo;
   return (
     <div
       ref={rowRef}
@@ -30,20 +31,21 @@ export function BulkBarTools({ undo, tools, label = 'Table tools' }: { undo: Bul
       role="group"
       aria-label={label}
       data-formatting={tools?.formatting ? '' : undefined}
+      data-undo-empty={undoEmpty ? '' : undefined}
       {...{ [SHARED_BAR_ATTR]: '' }}
       onScroll={edge}
       // A press on a button must not take focus out of the cell being edited.
       onMouseDown={(event) => event.preventDefault()}
     >
       <IconButton
-        className="v3-wsbar-ic"
+        className="v3-wsbar-ic v3-wsbar-undo"
         label="Undo"
         icon={<ArrowUturnLeftIcon aria-hidden="true" className="v3-ic" />}
         disabled={!undo.canUndo}
         onClick={undo.undo}
       />
       <IconButton
-        className="v3-wsbar-ic"
+        className="v3-wsbar-ic v3-wsbar-undo"
         label="Redo"
         icon={<ArrowUturnRightIcon aria-hidden="true" className="v3-ic" />}
         disabled={!undo.canRedo}
