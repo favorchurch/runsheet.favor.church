@@ -21,6 +21,7 @@ const SKELETON_ROWS = 7;
 export const BACK_TO_COMPARE = 'Back to compare';
 
 const noAddress = () => () => undefined;
+const currentAddress = () => window.location.pathname + window.location.search;
 
 /**
  * The compare this service was opened from, while this tab remembers it (issue 330). Read from the
@@ -267,7 +268,8 @@ export function WorkspaceNoAccess({ fromHome }: { fromHome?: boolean } = {}) {
  * until then, and stays when that read is lost. Only ever rendered in the browser.
  */
 export function WorkspaceSignedOut() {
-  const [here] = useState(() => window.location.pathname + window.location.search);
+  // Not read once at the first render: a page opened with a tap renders before the address is its own.
+  const here = useSyncExternalStore(subscribeAddress, currentAddress, currentAddress);
   return (
     <>
       <PageHeader title="Signed out" />

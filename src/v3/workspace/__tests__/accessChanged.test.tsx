@@ -31,6 +31,17 @@ jest.mock('next/dist/client/dev/hot-reloader/app/hot-reloader-app', () => ({ __e
 jest.mock('@/server-actions/v3/plan/getServicePlan', () => ({ getServicePlan: jest.fn() }));
 jest.mock('@/server-actions/v3/plan/activities', () => ({}));
 jest.mock('@/v3/offline/store', () => ({ ...jest.requireActual('@/v3/offline/store'), getOfflineStore: async () => mockStore }));
+/** The edit right of every render of the open runsheet, so that a runsheet shown only for a moment counts too. */
+const mockRendered: boolean[] = [];
+jest.mock('@/v3/offline/OfflineWorkspace', () => {
+  const { OfflineWorkspace } = jest.requireActual('@/v3/offline/OfflineWorkspace');
+  return {
+    OfflineWorkspace: (props: { plan: ServicePlan }) => {
+      mockRendered.push(props.plan.canEdit);
+      return <OfflineWorkspace {...props} />;
+    },
+  };
+});
 jest.mock('@/v3/actions/connected', () => ({ connectServiceActions: () => ({}) }));
 jest.mock('@/v3/awareness/client', () => {
   const none = async () => ({ success: true, available: false });
@@ -43,6 +54,9 @@ jest.mock('@/v3/apply/styles', () => ({}));
 jest.mock('@/v3/offline/styles', () => ({}));
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- Next's internals have no public types. */
+// What the build puts in from staleTimes in next.config (seconds): how long the router may use a page again.
+process.env.__NEXT_CLIENT_ROUTER_DYNAMIC_STALETIME = '120';
+process.env.__NEXT_CLIENT_ROUTER_STATIC_STALETIME = '120';
 const next = (name: string) => jest.requireActual<any>(`next/dist/client/components/${name}`);
 const AppRouter = next('app-router').default;
 const LayoutRouter = next('layout-router').default;
@@ -112,8 +126,8 @@ const answer = async (...given: Parameters<typeof answerFor>) => {
   await settle();
 };
 
-/** From Home to a runsheet the browser held for a minute. */
-async function open(canEdit: boolean) {
+/** From Home to a runsheet the browser held for a minute: loaded ahead, as from a card on Home, or not. */
+async function open(canEdit: boolean, ahead = false) {
   const { tree, seedData } = answerFor(HOME, <p>Home page</p>).flightData[0];
   const cache = { lazyData: null, rsc: seedData[1], prefetchRsc: null, head: null, prefetchHead: null, loading: null, parallelRoutes: new Map(), navigatedAt: 0 };
   fillLazyItemsTillLeafWithHead(0, cache, undefined, tree, seedData, null, undefined);
@@ -135,15 +149,21 @@ async function open(canEdit: boolean) {
     </ShellContext.Provider>,
   );
   await settle();
-  await act(async () => router.push(RUNSHEET));
+  await act(async () => (ahead ? router.prefetch(RUNSHEET, { kind: 'full' }) : router.push(RUNSHEET)));
   await settle();
   const held = planFor(canEdit, 'Old Name');
   noteReceived(held, Date.now() - 60_000);
   await answer(RUNSHEET, page(held));
+  if (ahead) await tapCard();
   expect(flow()).toBeInTheDocument();
   expect(getServicePlan).toHaveBeenCalledTimes(1);
   expect(await loadSavedPlan(PERSON, 2291)).not.toBeNull();
   asked.length = 0;
+}
+
+async function tapCard() {
+  await act(async () => router.push(RUNSHEET));
+  await settle();
 }
 
 /** The history step an open overlay took. */
@@ -165,6 +185,7 @@ async function openShare() {
 
 beforeEach(() => {
   asked = [];
+  mockRendered.length = 0;
   mockServer.mockReset().mockImplementation(() => new Promise((resolve) => asked.push(resolve)));
   mockStore = new OfflineStore(createMemoryArea());
   jest.mocked(getServicePlan).mockReset().mockReturnValue(
@@ -293,5 +314,107 @@ it('does not ask again when Back leaves for Home', async () => {
   await settle();
   expect(seen('Home page')).toBe(1);
   expect(seen(NO_ACCESS)).toBe(0);
+  expect(asked).toHaveLength(1);
+});
+
+/** Back to Home before the page read is answered, so the browser keeps the old page. */
+async function leave() {
+  expect(asked).toHaveLength(1);
+  window.history.back();
+  await settle();
+  expect(seen('Home page')).toBe(1);
+  mockRendered.length = 0;
+}
+
+const forward = async () => {
+  window.history.forward();
+  await settle();
+};
+
+describe.each<[string, () => Promise<void>]>([
+  ['Forward', forward],
+  ['the same card', tapCard],
+])('the old page opened again with %s after leaving before the page read is answered', (_how, openAgain) => {
+  it('never shows a refused runsheet, writes no copy, and asks for the page again each time, once', async () => {
+    await open(true, true);
+    await reread(GONE);
+    const save = jest.spyOn(mockStore, 'savePlan');
+    for (const requests of [2, 3]) {
+      window.history.back();
+      await settle();
+      expect(seen('Home page')).toBe(1);
+      mockRendered.length = 0;
+      await openAgain();
+      expect(seen(NO_ACCESS)).toBe(1);
+      expect(mockRendered).toEqual([]);
+      expect(asked).toHaveLength(requests);
+    }
+    expect(save).not.toHaveBeenCalled();
+    expect(await loadSavedPlan(PERSON, 2291)).toBeNull();
+    expect(getServicePlan).toHaveBeenCalledTimes(1);
+
+    await answer(RUNSHEET, <RunsheetArrived refused={[2291]}><WorkspaceNoAccess /></RunsheetArrived>);
+    expect(seen(NO_ACCESS)).toBe(1);
+    expect(asked).toHaveLength(3);
+  });
+
+  it('never shows the runsheet of an ended session, and leads to sign-in', async () => {
+    await open(true, true);
+    await reread({ success: false, error: AUTH_REQUIRED_ERROR });
+    await leave();
+    await openAgain();
+    expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', SIGN_IN);
+    expect(mockRendered).toEqual([]);
+    expect(asked).toHaveLength(2);
+    await answer('/signin', <p>Sign-in page</p>, SIGN_IN);
+    expect(seen('Sign-in page')).toBe(1);
+  });
+
+  it('is view only from the first render when the edit right is gone, and says the old names are old', async () => {
+    await open(true, true);
+    await reread({ success: true, plan: planFor(false, 'Reread Name') });
+    await leave();
+    await openAgain();
+    expect(flow()).toBeInTheDocument();
+    expect(mockRendered.length).toBeGreaterThan(0);
+    expect(mockRendered).not.toContain(true);
+    expect(editControls()).toBe(0);
+    expect(seen(new RegExp(NOTE))).toBe(0);
+    expect(seen(/Getting the latest\./)).toBeGreaterThan(0);
+    expect(asked).toHaveLength(2);
+    await answer(RUNSHEET, page(planFor(false, 'Page Name')));
+    expect(seen(/Page Name/)).toBeGreaterThan(0);
+    expect(asked).toHaveLength(2);
+  });
+
+  it.each([
+    ['a refusal', GONE],
+    ['a lost edit right', { success: true as const, plan: planFor(false, 'Reread Name') }],
+  ])('shows the runsheet with its edit controls once access is back after %s', async (_what, result) => {
+    await open(true, true);
+    await reread(result);
+    await leave();
+    await openAgain();
+    expect(editControls()).toBe(0);
+    await answer(RUNSHEET, page(planFor(true, 'Page Name')));
+    expect(seen(NO_ACCESS)).toBe(0);
+    expect(seen(/Page Name/)).toBeGreaterThan(0);
+    expect(editControls()).toBeGreaterThan(0);
+    expect(asked).toHaveLength(2);
+    expect(await loadSavedPlan(PERSON, 2291)).not.toBeNull();
+  });
+});
+
+it('keeps a refusal that comes after the person left', async () => {
+  await open(true);
+  window.history.back();
+  await settle();
+  mockRendered.length = 0;
+  await reread(GONE);
+  expect(asked).toHaveLength(0);
+  await forward();
+  expect(seen(NO_ACCESS)).toBe(1);
+  expect(mockRendered).toEqual([]);
+  expect(await loadSavedPlan(PERSON, 2291)).toBeNull();
   expect(asked).toHaveLength(1);
 });

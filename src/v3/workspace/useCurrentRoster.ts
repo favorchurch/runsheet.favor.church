@@ -31,10 +31,20 @@ interface Answer {
   to: ServicePlan;
   /** Null when no names came: the read failed, or this person was refused. */
   names: Names | null;
+}
+
+interface LessAccess {
   refused: Refusal | null;
   /** This person may still see the runsheet, but not edit it any more. */
   lostEdit: boolean;
 }
+
+/**
+ * What an answer took away, by the plan it was about. The browser can open the same plan again (Back, Forward, a card)
+ * when the person left before the new page came, and it must not show what was taken away, not even at first. A plan
+ * the server sends later is another object, so it starts with nothing here.
+ */
+const lessAccess = new WeakMap<ServicePlan, LessAccess>();
 
 /** The plan as someone who may only view gets it: no edit controls and no preacher notes. */
 function viewOnly(plan: ServicePlan): ServicePlan {
@@ -76,7 +86,8 @@ function afterHistoryStep(again: () => void): () => void {
  * or no longer: only a new read of the page brings everything right. It is not waited for: `refused` says at once that
  * nothing of the runsheet may be shown, and someone who lost only the edit right has no edit controls and no preacher
  * notes. The new page's names are at most 30 seconds old, so it reads nothing again.
- *
+ * That stays with the plan: opened again, it is so from the first render, and the page itself is read again at once,
+ * so access that came back shows.
  */
 export function useCurrentRoster(
   loaded: ServicePlan,
@@ -96,39 +107,49 @@ export function useCurrentRoster(
     if (!old || held) return;
     let live = true;
     let stop: (() => void) | undefined;
-    const done = (names: Names | null, refused: Refusal | null = null, lostEdit = false) => {
-      if (live) setAnswer({ to: loaded, names, refused, lostEdit });
+    const done = (names: Names | null) => {
+      if (live) setAnswer({ to: loaded, names });
     };
+    const askForPage = () => {
+      if (!live) return;
+      readPage.current();
+      // Until the page brings another plan.
+      stop = afterHistoryStep(() => readPage.current());
+    };
+    const leave = () => {
+      live = false;
+      stop?.();
+    };
+    if (lessAccess.has(loaded)) {
+      askForPage();
+      return leave;
+    }
     void import('@/server-actions/v3/plan/getServicePlan')
       .then(({ getServicePlan }) => getServicePlan(loaded.channelId))
       .then(
         (result) => {
-          if (!live) return;
+          // What is taken away is kept also when the person has left meanwhile.
           if (result.success) {
             const { keyRoles, rosterUrl, canEdit } = result.plan;
-            done({ keyRoles, rosterUrl }, null, loaded.canEdit && !canEdit);
+            if (loaded.canEdit && !canEdit) lessAccess.set(loaded, { refused: null, lostEdit: true });
+            done({ keyRoles, rosterUrl });
             if (canEdit === loaded.canEdit) return;
           } else {
             const refused = planLoadState(result) === 'no-access';
-            done(null, !refused ? null : result.error === AUTH_REQUIRED_ERROR ? 'signed-out' : 'no-access');
+            if (refused) lessAccess.set(loaded, { refused: result.error === AUTH_REQUIRED_ERROR ? 'signed-out' : 'no-access', lostEdit: false });
+            done(null);
             if (!refused) return;
           }
-          readPage.current();
-          // Until the page brings another plan.
-          stop = afterHistoryStep(() => readPage.current());
+          askForPage();
         },
         () => done(null),
       );
-    return () => {
-      live = false;
-      stop?.();
-    };
+    return leave;
   }, [old, held, loaded]);
 
   const answered = old && answer?.to === loaded ? answer : null;
   const names = answered?.names;
-  const refused = answered?.refused ?? null;
-  const lostEdit = answered?.lostEdit ?? false;
+  const { refused = null, lostEdit = false } = lessAccess.get(loaded) ?? {};
   const failed = answered !== null && !names && !refused;
   const plan = useMemo(() => {
     const named = names ? { ...loaded, ...names } : loaded;
