@@ -82,6 +82,7 @@ const SEPARATOR = ' // ';
 export interface TemplateChannel {
   Id: number;
   Name: string;
+  Guid?: string | null;
   ContentChannelTypeId?: number;
   ModifiedDateTime?: string | null;
   AttributeValues?: Record<string, { Value?: string | null } | null> | null;
@@ -89,6 +90,8 @@ export interface TemplateChannel {
 
 export interface TemplateRecord {
   id: number;
+  /** Rock's fixed id of the channel, which a rename does not change. */
+  guid?: string;
   channelName: string;
   campus: RunsheetCampusCode;
   name: string;
@@ -178,6 +181,7 @@ export function toTemplateRecord(channel: TemplateChannel | null | undefined): T
 
   return {
     id: channel.Id,
+    ...(channel.Guid ? { guid: channel.Guid } : {}),
     channelName: channel.Name,
     campus,
     name: readTemplateAttribute(channel, TEMPLATE_ATTRIBUTES.name.key) || displayNameFromChannelName(channel.Name, campus),

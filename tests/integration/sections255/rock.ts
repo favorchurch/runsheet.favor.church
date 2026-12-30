@@ -89,8 +89,8 @@ class Rock {
   }
 
   /** Items get ids channel*100 + position. */
-  seed(channelId: number, name: string, rows: readonly SeedRow[] = SEED) {
-    this.addChannel(channelId, name);
+  seed(channelId: number, name: string, rows: readonly SeedRow[] = SEED, extra: Record<string, unknown> = {}) {
+    this.addChannel(channelId, name, extra);
     rows.forEach((row, index) => {
       const id = channelId * 100 + index + 1;
       this.items.set(id, { Id: id, ContentChannelId: channelId, ContentChannelTypeId: 13, Title: row.title, Order: index + 1 });

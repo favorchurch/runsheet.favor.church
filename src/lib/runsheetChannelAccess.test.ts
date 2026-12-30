@@ -1,5 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 import {
+  GROW_CLASS_NIGHT_TEMPLATE_GUIDS,
   canEditGlobalRunsheet,
   canEditRunsheetChannel,
   canEditRunsheetTitle,
@@ -569,34 +570,44 @@ describe('Global runsheet access', () => {
     }
   });
 
-  it('lets a Grow-only editor see the Grow class night template of their campus, and never edit it', () => {
-    const template = 'MNL // Grow class night // Runsheet Master Template';
+  const NIGHT = 'MNL // Grow class night // Runsheet Master Template';
+  const night = { channelGuid: GROW_CLASS_NIGHT_TEMPLATE_GUIDS[0] };
+
+  it.each([NIGHT, 'MNL // Course evening // Runsheet Master Template'])('lets a Grow-only editor see the Grow class night template as %s, and never edit it', (name) => {
     for (const schedules of [[], grow]) {
-      expect(canViewRunsheetChannel(growOnlyEditor, template, schedules)).toBe(true);
-      expect(canEditRunsheetChannel(growOnlyEditor, template, schedules)).toBe(false);
+      expect(canViewRunsheetChannel(growOnlyEditor, name, schedules, night)).toBe(true);
+      expect(canViewRunsheetChannel(growOnlyEditor, name, schedules, { channelGuid: night.channelGuid.toUpperCase() })).toBe(true);
+      expect(canEditRunsheetChannel(growOnlyEditor, name, schedules)).toBe(false);
     }
   });
 
   it.each([
+    NIGHT,
     'BNE // Grow class night // Runsheet Master Template',
     'MNL // Runsheet Master Template',
     'MNL // Sunday Template // Runsheet Master Template',
     'MNL // Grow graduation // Runsheet Master Template',
-    'MNL // Grow class night 2 // Runsheet Master Template',
-    'MNL // Old // Grow class night // Runsheet Master Template',
-    'MNL Grow class night // December 20, 2026 // 7PM',
-    'MNL BNE // Grow class night // Runsheet Master Template',
-  ])('keeps %s closed to a Grow-only editor', (name) => {
-    expect(canViewRunsheetChannel(growOnlyEditor, name, grow)).toBe(false);
+  ])('keeps another channel named %s closed to a Grow-only editor', (name) => {
+    for (const context of [undefined, {}, { channelGuid: null }, { channelGuid: '' }, { channelGuid: GLOBAL_GUID }]) {
+      expect(canViewRunsheetChannel(growOnlyEditor, name, grow, context)).toBe(false);
+    }
     expect(canEditRunsheetChannel(growOnlyEditor, name, grow)).toBe(false);
   });
 
+  it.each([
+    'BNE // Grow class night // Runsheet Master Template',
+    'MNL BNE // Grow class night // Runsheet Master Template',
+    'MNL Grow class night // December 20, 2026 // 7PM',
+    'MNL Crowne // December 20, 2026 // 6PM',
+  ])('keeps that channel closed to them once it is named %s', (name) => {
+    expect(canViewRunsheetChannel(growOnlyEditor, name, grow, night)).toBe(false);
+  });
+
   it('gives the Grow class night template to nobody else new', () => {
-    const template = 'MNL // Grow class night // Runsheet Master Template';
     const noCampus = { rolesMap: { growEditor: ['19108'] }, access: { runsheetCampuses: [], runsheetEditCampuses: [] } };
     const growVolunteer = { ...growOnlyEditor, rolesMap: { growViewer: ['1:2026-12-20'] } };
     for (const s of [mnlViewerOnly, growVolunteer, globalRostered, bneEditor, noCampus, null]) {
-      expect(canViewRunsheetChannel(s, template, grow)).toBe(false);
+      expect(canViewRunsheetChannel(s, NIGHT, grow, night)).toBe(false);
     }
   });
 

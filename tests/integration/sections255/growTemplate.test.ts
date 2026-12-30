@@ -4,6 +4,7 @@
  */
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
+import { GROW_CLASS_NIGHT_TEMPLATE_GUIDS } from '@/lib/runsheetChannelAccess';
 import { CREATE_SERVICE_ERRORS } from '@/lib/v3/services/createServiceInput';
 import { fetchGrowSchedules } from '@/server-actions/internal/rockGrowSchedules';
 import { loadBatchOptions } from '@/server-actions/v3/batch/batchSource';
@@ -30,6 +31,8 @@ const CLOSED = [
   [32, 'MNL // Sunday Template // Runsheet Master Template'],
   [33, 'MNL // Grow graduation // Runsheet Master Template'],
   [34, 'BNE // Grow class night // Runsheet Master Template'],
+  // The same name, on another channel.
+  [35, 'MNL // Grow class night // Runsheet Master Template'],
 ] as const;
 
 const create = (start: { templateId: number }) =>
@@ -42,8 +45,8 @@ beforeEach(() => {
   delete process.env.RUNSHEET_V3_STORE_URL;
   delete process.env.SUPABASE_URL;
   rock.reset();
-  rock.seed(GROW_NIGHT, 'MNL // Grow class night // Runsheet Master Template');
-  for (const [id, name] of CLOSED) rock.seed(id, name);
+  rock.seed(GROW_NIGHT, 'MNL // Grow class night // Runsheet Master Template', undefined, { Guid: GROW_CLASS_NIGHT_TEMPLATE_GUIDS[0] });
+  for (const [id, name] of CLOSED) rock.seed(id, name, undefined, { Guid: `00000000-0000-4000-8000-0000000000${id}` });
   jest.mocked(getRockSession).mockResolvedValue({
     ...editor(),
     rolesMap: { growEditor: ['19108'] },
@@ -63,6 +66,11 @@ describe('a Grow-only editor', () => {
     expect(rock.outline((result as { channelId: number }).channelId)).toEqual(OUTLINE);
   });
 
+  it('still starts from it after a rename', async () => {
+    rock.channels.get(GROW_NIGHT)!.Name = 'MNL // Course evening // Runsheet Master Template';
+    expect(await create({ templateId: GROW_NIGHT })).toMatchObject({ ok: true, startApplied: true });
+  });
+
   it('starts the rest of a course from it', async () => {
     const row = (date: string, label: string) => ({ key: date, scheduleId: 477, date, time: '7PM', title: `${COURSE} // ${label} // 7PM` });
     jest.mocked(loadBatchOptions).mockResolvedValue({
@@ -74,7 +82,7 @@ describe('a Grow-only editor', () => {
     for (const made of result.rows) expect(rock.outline((made as { channelId: number }).channelId)).toEqual(OUTLINE);
   });
 
-  it.each(CLOSED.map(([id, name]) => ({ id, name })))('is refused template $name, and nothing is written', async ({ id }) => {
+  it.each(CLOSED.map(([id, name]) => ({ id, name })))('is refused template $id, $name, and nothing is written', async ({ id }) => {
     const before = rock.channels.size;
     expect(await create({ templateId: id })).toEqual({ ok: false, code: 'validation', fieldErrors: { startFrom: CREATE_SERVICE_ERRORS.template } });
     expect(rock.channels.size).toBe(before);
