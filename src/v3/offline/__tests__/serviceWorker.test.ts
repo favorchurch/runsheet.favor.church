@@ -439,6 +439,79 @@ describe('v3 service worker', () => {
     });
   });
 
+  describe('a script name cut in two by the page data', () => {
+    /** Next writes the page data in pieces, cut anywhere: here in the middle of a script name, with page HTML between the pieces. */
+    const CUT_HTML = SHELL_HTML.replace(
+      'offline/page-3.js',
+      () => 'offline/page-"])</script><div hidden id="S:0"></div><script nonce="n">self.__next_f.push([1,"3.js',
+    );
+    const ICON = '/v3/logo/runsheet-icon-on-dark.svg';
+    const OLD_STATIC = 'runsheet-v3-static-2.18.0-aaa';
+    const known = new Set(SHELL_ASSETS);
+    /** Only whole names exist on the server, as on the live site. */
+    const network = async (input: string | FakeRequest) => {
+      const url = typeof input === 'string' ? input : input.url;
+      if (url === '/offline') return new FakeResponse(CUT_HTML);
+      if (url.startsWith('/_next/') && !known.has(url)) return new FakeResponse('no such file', { status: 404 });
+      return new FakeResponse(`new: ${url}`);
+    };
+    /** A device left by the fault: the old icon is stored, the old shell has its scripts but no offline page. */
+    const stuck = async () => {
+      const shared = fakeCaches();
+      await (await shared.open(OLD_STATIC)).put(ICON, new FakeResponse('old icon'));
+      await (await shared.open('runsheet-v3-shell-2.18.0-aaa')).put('/_next/static/chunks/old.js', new FakeResponse('old script'));
+      return shared;
+    };
+
+    /** The same cut, with the end of the name in a piece Next wrote as base64. */
+    const BINARY_CUT_HTML = CUT_HTML.replace(/push\(\[1,"(3\.js[^<]*)"\]\)/, (_, end: string) => `push([3,"${btoa(end.replace(/\\"/g, '"'))}"])`);
+
+    it.each([
+      ['text', CUT_HTML],
+      ['base64', BINARY_CUT_HTML],
+    ])('stores the whole shell when the rest of the name comes as %s', async (kind, html) => {
+      expect(html.includes('push([3,')).toBe(kind === 'base64');
+      const sw = boot(async (input) => (input === '/offline' ? new FakeResponse(html) : network(input)));
+      await sw.dispatch('install');
+      expect(sw.caches.urls().sort()).toEqual([`${ORIGIN}/offline`, ...SHELL_ASSETS.map((url) => new URL(url, ORIGIN).href)].sort());
+    });
+
+    it('heals a device stuck on an older release, and leaves the saved runsheets alone', async () => {
+      const shared = await stuck();
+      const next = boot(network, { release: '2.18.2-ccc', caches: shared });
+      await next.dispatch('install');
+      await next.dispatch('activate');
+      expect(await releaseCaches(shared)).toEqual(['runsheet-v3-shell-2.18.2-ccc']);
+      expect((await next.dispatchFetch(request(ICON))).response!.body).toBe(`new: ${ORIGIN}${ICON}`);
+      expect(next.deleted).toEqual([]);
+
+      next.fetch.mockImplementation(offline);
+      const { response } = await next.dispatchFetch(request('/services/2291', { mode: 'navigate' }));
+      expect(response!.body).toBe(CUT_HTML);
+    });
+
+    it('shows the new icon online although the new shell could not be stored, and the stored one offline', async () => {
+      const shared = await stuck();
+      const next = boot(async (input) => (input === '/offline' ? new FakeResponse('down', { status: 503 }) : network(input)), {
+        release: '2.18.2-ccc',
+        caches: shared,
+      });
+      await next.dispatch('install');
+      await next.dispatch('activate');
+      expect(await shared.keys()).toContain(OLD_STATIC);
+      next.fetch.mockImplementationOnce(offline);
+      expect((await next.dispatchFetch(request(ICON))).response!.body).toBe('old icon');
+      next.fetch.mockImplementationOnce(async () => new FakeResponse('down', { status: 503 }));
+      expect((await next.dispatchFetch(request(ICON))).response!.body).toBe('old icon');
+      expect((await next.dispatchFetch(request(ICON))).response!.body).toBe(`new: ${ORIGIN}${ICON}`);
+      // Its own copy answers from now on, also with the network off.
+      next.fetch.mockImplementation(offline);
+      expect((await next.dispatchFetch(request(ICON))).response!.body).toBe(`new: ${ORIGIN}${ICON}`);
+      // A script's name changes with its content: an older copy is the same file, so a page still open keeps working.
+      expect((await next.dispatchFetch(request('/_next/static/chunks/old.js'))).response!.body).toBe('old script');
+    });
+  });
+
   it.each([
     ['a server action (POST)', request('/services/2291', { method: 'POST', headers: { 'Next-Action': 'abc' } })],
     ['an API route', request('/api/runsheet-export/2291')],
