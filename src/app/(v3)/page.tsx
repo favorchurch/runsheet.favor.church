@@ -24,6 +24,8 @@ export const metadata: Metadata = { title: 'Home' };
  * show meanwhile (issue 624).
  */
 export default async function HomePage() {
+  // Before the session is read, as in the layout.
+  const readAt = new Date().toISOString();
   const user = await requireV3User('/');
   const frame = rosterFrame(user, new Date());
   const assignments = loadRosterData(frame).then(
@@ -38,5 +40,5 @@ export default async function HomePage() {
     },
   );
   const day = (await inHand(read)) ?? read;
-  return <HomeArrival day={day} loadedAt={frame.loadedAt} campus={frame.campus} readAt={frame.version} stamp={viewerStamp(user)} />;
+  return <HomeArrival day={day} loadedAt={frame.loadedAt} campus={frame.campus} readAt={readAt} stamp={viewerStamp(user)} />;
 }

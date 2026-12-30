@@ -9,10 +9,11 @@ import {
   SignalSlashIcon,
 } from '@heroicons/react/24/outline';
 import Image from 'next/image';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ArrivalShell } from '@/v3/arrival/skeleton/ArrivalShell';
 import { isV3Page } from '@/v3/arrival/skeleton/page';
 import { clearOfflineData, clearThenSignOut, finishOwedClear } from '@/v3/offline/OfflineSupport';
+import { endAccess } from '@/v3/shell/readAccess';
 import { Button, LiveRegion, Note, PageTitle, RunsheetIcon, RunsheetLockup, SkipLink } from '@/v3/ui';
 import { dropKeptTab, keepTab } from './keptTab';
 import { loginHref, safeReturnTo } from './returnTo';
@@ -101,6 +102,8 @@ export function SignInScreen({
   initialStarting = false,
   forceOffline = false,
 }: SignInScreenProps) {
+  // No read made before this screen counts any more. Set in the commit that shows it.
+  useLayoutEffect(() => void endAccess(), []);
   const online = useOnline() && !forceOffline;
   const early = autoStart && state === 'signedOut';
   const [starting, setStarting] = useState(initialStarting || (early && isV3Page(safeReturnTo(returnTo))));

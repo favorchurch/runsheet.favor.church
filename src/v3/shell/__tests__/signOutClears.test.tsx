@@ -11,10 +11,12 @@ import { loadHome, loadSavedPlan, loadTabService, saveHome, saveTabService } fro
 import { CLEAR_OWED_KEY, OfflineStore, createMemoryArea, openArea, openIndexedDbArea, type KeyValueArea } from '@/v3/offline/store';
 import { saveUnsaved, siteStorage, unsavedKey } from '@/v3/sync/unsavedStore';
 import { LOOK_KEY } from '@/v3/type-controls/look';
+import { COMPARE_RETURN_STORE } from '@/v3/workspace/compareReturn';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
 import { resolveV3Gate } from '@/v3/signin/gate';
 import { SignInScreen } from '@/v3/signin/SignInScreen';
 import { AccountDialog } from '../AccountDialog';
+import { newLoadForTests } from '../readAccess';
 
 /*
  * Sign-out wipes the device copy whether or not a service worker controls the page (issue 624). jsdom has
@@ -47,6 +49,8 @@ afterAll(() => {
   globalThis.fetch = realFetch;
 });
 beforeEach(async () => {
+  // Each case is a page load of its own.
+  newLoadForTests();
   jest.clearAllMocks();
   assign.mockReset();
   request.mockReset().mockResolvedValue({ status: 204 });
@@ -85,6 +89,14 @@ describe('Sign out in the account sheet', () => {
     expect(assign).toHaveBeenCalledWith('/api/auth/logout');
     expect(await leftWith).toEqual([]);
     expect(window.localStorage.getItem(CLEAR_OWED_KEY)).toBeNull();
+  });
+
+  it('forgets the compares this tab remembered', async () => {
+    window.sessionStorage.setItem(COMPARE_RETURN_STORE, '{"k":{"key":"k"}}');
+    render(dialog());
+    fireEvent.click(signOut());
+    await settle();
+    expect(window.sessionStorage.getItem(COMPARE_RETURN_STORE)).toBeNull();
   });
 
   it('makes no request to clear the site, and keeps the drafts database and the preferences', async () => {
@@ -216,6 +228,7 @@ describe('/signin', () => {
     ['a failed access check', 'failed', { runsheet_signed_out: '1' }],
   ] as const)('keeps it after %s', async (_name, state, cookies) => {
     await open(state, cookies);
+    newLoadForTests();
     expect(await kept()).toEqual([4021, ['4021|MNL|2291', 'view|home']]);
   });
 });
@@ -232,7 +245,7 @@ describe('Sign out with a stuck device store and no service worker', () => {
   };
   const after = (ms: number) => act(async () => jest.advanceTimersByTimeAsync(ms));
 
-  it('asks the browser to clear once the limit has passed, and leaves with the device empty', async () => {
+  it('asks the browser to clear once its own clear has had a second, and leaves with the device empty', async () => {
     // As a browser that honours the header: the device database and the site's storage go.
     request.mockImplementation(async () => {
       for (const name of ['meta', 'plans', 'drafts'] as const) await area.clear(name);
@@ -245,7 +258,7 @@ describe('Sign out with a stuck device store and no service worker', () => {
       leftWith = area.keys('plans');
     });
     await press();
-    await after(1_499);
+    await after(999);
     expect(request).not.toHaveBeenCalled();
     await after(1);
     expect(request.mock.calls).toEqual([CLEAR_REQUEST]);
@@ -257,15 +270,17 @@ describe('Sign out with a stuck device store and no service worker', () => {
   it('asks the same when the device database never opens', async () => {
     mockStore = new Promise<OfflineStore>(() => undefined) as unknown as OfflineStore;
     await press();
-    await after(1_500);
+    await after(1_000);
     expect(request.mock.calls).toEqual([CLEAR_REQUEST]);
     expect(assign.mock.calls).toEqual([['/api/auth/logout']]);
   });
 
-  it('still leaves within its limit when the request hangs, with the clear still owed', async () => {
+  it('still leaves within the one limit when the request hangs too, with the clear still owed', async () => {
     request.mockReturnValue(new Promise(() => undefined));
     await press();
-    await after(2_999);
+    await after(1_000);
+    expect(request.mock.calls).toEqual([CLEAR_REQUEST]);
+    await after(499);
     expect(request.mock.calls).toEqual([CLEAR_REQUEST]);
     expect(assign).not.toHaveBeenCalled();
     await after(1);
@@ -273,10 +288,19 @@ describe('Sign out with a stuck device store and no service worker', () => {
     expect(window.localStorage.getItem(CLEAR_OWED_KEY)).not.toBeNull();
   });
 
+  it('waits for a request that answers late, but within the limit', async () => {
+    request.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve({ status: 204 }), 450)));
+    await press();
+    await after(1_449);
+    expect(assign).not.toHaveBeenCalled();
+    await after(1);
+    expect(assign.mock.calls).toEqual([['/api/auth/logout']]);
+  });
+
   it('still leaves at once when the request fails, with the clear still owed', async () => {
     request.mockRejectedValue(new TypeError('Failed to fetch'));
     await press();
-    await after(1_500);
+    await after(1_000);
     expect(request.mock.calls).toEqual([CLEAR_REQUEST]);
     expect(assign.mock.calls).toEqual([['/api/auth/logout']]);
     expect(window.localStorage.getItem(CLEAR_OWED_KEY)).not.toBeNull();

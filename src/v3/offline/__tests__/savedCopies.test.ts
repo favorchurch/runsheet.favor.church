@@ -313,6 +313,16 @@ describe('saved copies', () => {
     expect((await loadHome(MARA, store))?.day).toEqual({ state: 'none', campusName: 'Manila' });
   });
 
+  it('does not replace a Home with one read before it, except under other access', async () => {
+    const { store } = await saved();
+    const older = { ...HOME, day: { state: 'none', campusName: 'Older' } as const, readAt: new Date(Date.parse(HOME.readAt) - 1).toISOString() };
+    await saveHome(MARA, older, store);
+    expect(await loadHome(MARA, store)).toMatchObject(HOME);
+    const changed = { ...MARA, accessStamp: `${MARA.accessStamp}-changed` };
+    await saveHome(changed, older, store);
+    expect(await loadHome(changed, store)).toMatchObject(older);
+  });
+
   describe('fails soft', () => {
     const tryAll = async (store: OfflineStore | Promise<OfflineStore>) => {
       await expect(saveHome(MARA, HOME, store)).resolves.toBeUndefined();

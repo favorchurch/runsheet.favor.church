@@ -1,4 +1,5 @@
 import RosterPage from '@/app/(v3)/roster/page';
+import { viewerStamp } from '@/lib/v3/offline/accessStamp';
 import { loadLeaderScope, loadRosterData, loadViewerScope, rosterFrame } from '@/v3/roster/loadRoster';
 import { requireV3User } from '@/v3/signin/gate';
 
@@ -49,7 +50,7 @@ describe('/roster page', () => {
     expect(requireV3User).toHaveBeenCalledWith('/roster');
     expect(rosterFrame).toHaveBeenCalledWith(user);
     expect(loadRosterData).toHaveBeenCalledWith(FRAME);
-    expect(element.props).toMatchObject({ today: '2026-12-13', version: 'v1', loadedAt: '9:46 AM', months: FRAME.months });
+    expect(element.props).toMatchObject({ stamp: viewerStamp(user as never), today: '2026-12-13', version: 'v1', loadedAt: '9:46 AM', months: FRAME.months });
     expect(element.props.data).toBe(pending);
   });
 

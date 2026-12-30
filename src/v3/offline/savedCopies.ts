@@ -92,7 +92,12 @@ export async function saveHome(
   const { day, campus, readAt } = home;
   if (!person.accessStamp || day.state === 'error') return;
   const record: SavedHome = { personId: person.personId, stamp: person.accessStamp, day, campus, readAt };
-  await onDevice(store, (device) => device.writeCopy(person.personId, HOME_COPY_KEY, record));
+  await onDevice(store, async (device) => {
+    const held = await loadHome(person, device);
+    // The copy with the newer time stays.
+    if (held && held.readAt > readAt) return;
+    await device.writeCopy(person.personId, HOME_COPY_KEY, record);
+  });
 }
 
 export async function loadHome(person: ConfirmedPerson, store?: StoreSource): Promise<SavedHome | null> {

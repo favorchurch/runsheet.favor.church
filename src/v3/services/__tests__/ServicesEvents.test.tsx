@@ -6,6 +6,7 @@ import { fireEvent, render, screen, within, waitFor } from '@testing-library/rea
 import type { EventSuggestion } from '@/lib/eventSuggestions';
 import { listEventSuggestions } from '@/server-actions/eventSuggestions';
 import type { EventAccess } from '@/v3/events/access';
+import { ShellContext } from '@/v3/shell/ShellContext';
 import { fixtureData, fixtureServiceActions, fixtureTemplateActions } from '../fixtures/data';
 import { ServicesPageClient } from '../ServicesPageClient';
 import type { ServicesPageData } from '../types';
@@ -75,6 +76,27 @@ beforeEach(() => {
   HTMLElement.prototype.scrollIntoView = jest.fn();
   push.mockReset();
   list.mockReset().mockResolvedValue({ success: true, suggestions: [] });
+});
+
+it('refuses a list with another stamp than the newest read, and shows it with the same one (issue 647)', () => {
+  const list = (revokedBy: string) => (
+    <ShellContext.Provider value={{ user: { name: 'Rina Torres', initials: 'RT', campus: 'Manila' }, confirmed: { personId: 4021, campuses: ['MNL'], accessStamp: 'rina' }, revokedBy, newest: { stamp: revokedBy, readAt: '2026-12-13T01:47:00.000Z' }, openAccount: jest.fn() }}>
+      <ServicesPageClient
+        stamp="rina"
+        readAt="2026-12-13T01:46:00.000Z"
+        data={fixtureData()}
+        serviceActions={fixtureServiceActions()}
+        templateActions={fixtureTemplateActions}
+        now={new Date('2026-12-13T09:47:00+08:00')}
+        eventAccess={null}
+      />
+    </ShellContext.Provider>
+  );
+  const view = render(list('bea'));
+  expect(document.querySelectorAll('.v3-svcs-grp')).toHaveLength(0);
+  expect(refresh).toHaveBeenCalledTimes(1);
+  view.rerender(list('rina'));
+  expect(document.querySelectorAll('.v3-svcs-grp').length).toBeGreaterThan(0);
 });
 
 describe('Services: the filter and the router', () => {

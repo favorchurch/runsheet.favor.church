@@ -4,6 +4,7 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { resetReadAccessForTests, startAccess } from '@/v3/shell/readAccess';
 import CreateRunsheetPage from '@/app/create/page';
 import DirectRunsheetPage from '@/app/legacy-link/[channelId]/page';
 import { requireServerSession } from '@/auth0-hooks/server/getServerSession';
@@ -136,6 +137,19 @@ describe('Page Auth Gates', () => {
 
       await expect(CreateRunsheetPage()).rejects.toThrow('NEXT_REDIRECT: /');
       expect(mockRedirect).toHaveBeenCalledWith('/');
+    });
+
+    it('gives the stamp of its read, or that nobody was let in, to the check of the app', async () => {
+      const opened = async (session: any) => {
+        resetReadAccessForTests();
+        mockRequireServerSession.mockResolvedValueOnce({ user: { sub: 'auth0|123' } } as any);
+        mockGetRockSession.mockResolvedValueOnce(session);
+        render(await CreateRunsheetPage()).unmount();
+        return startAccess('someone else').revokedBy;
+      };
+      expect(await opened(editorSession)).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      expect(await opened(noAccessSession)).toBe('ended');
+      resetReadAccessForTests();
     });
 
     it('renders Access Restricted panel when authenticated but user has no runsheet access', async () => {

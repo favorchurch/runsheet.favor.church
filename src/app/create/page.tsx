@@ -4,11 +4,15 @@ import { resolvePageUser } from '@/components/auth/resolvePageUser';
 import { canUserEditRunsheet, getAccessGateState } from '@/lib/permissions';
 import { logAccessDenial } from '@/lib/accessDiagnostics';
 import { Auth0LoginGate } from '@/components/auth/Auth0LoginGate';
+import { viewerStamp } from '@/lib/v3/offline/accessStamp';
+import { OutsideRead } from '@/v3/shell/OutsideRead';
 import { RunsheetManager } from '@/components/runsheet/RunsheetManager';
 
 export const dynamic = 'force-dynamic';
 
 export default async function CreateRunsheetPage() {
+  // Before the session is read, as in the (v3) layout.
+  const readAt = new Date().toISOString();
   const session = await requireServerSession();
   const sessionUser = await resolvePageUser(session.user);
   const gateState = getAccessGateState(sessionUser);
@@ -23,18 +27,26 @@ export default async function CreateRunsheetPage() {
   if (gateState !== 'allowed') {
     logAccessDenial(sessionUser, gateState);
     return (
-      <Auth0LoginGate
-        type={gateState}
-        userEmail={sessionUser.email || sessionUser.contact?.email}
-        errorMessage={
-          gateState === 'ineligible'
-            ? 'Your account does not have an assigned team role or permission to access runsheets.'
-            : undefined
-        }
-        title={gateState === 'ineligible' ? 'Access Restricted' : undefined}
-      />
+      <>
+        <OutsideRead stamp={gateState === 'volunteer-landing' ? viewerStamp(sessionUser) : undefined} readAt={readAt} />
+        <Auth0LoginGate
+          type={gateState}
+          userEmail={sessionUser.email || sessionUser.contact?.email}
+          errorMessage={
+            gateState === 'ineligible'
+              ? 'Your account does not have an assigned team role or permission to access runsheets.'
+              : undefined
+          }
+          title={gateState === 'ineligible' ? 'Access Restricted' : undefined}
+        />
+      </>
     );
   }
 
-  return <RunsheetManager user={sessionUser} initialShowCreate={true} />;
+  return (
+    <>
+      <OutsideRead stamp={viewerStamp(sessionUser)} readAt={readAt} />
+      <RunsheetManager user={sessionUser} initialShowCreate={true} />
+    </>
+  );
 }
