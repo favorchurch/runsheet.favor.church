@@ -85,6 +85,8 @@ export interface RosterViewerProps {
 }
 
 export interface RosterScreenProps {
+  /** viewerStamp of the request that read this. */
+  stamp?: string | null;
   /** Campus-local today, `YYYY-MM-DD`. */
   today: string;
   /** The roster, or the read still in flight: the page bar shows at once and the body streams in. */
@@ -122,30 +124,31 @@ export const ROSTER_SUB = 'Your Rock roster assignments';
 
 /**
  * A streamed value once it has resolved, or null before the first one has (or if it failed). A newer
- * one still in flight leaves the last in place, so a page refresh never takes the views down.
+ * one still in flight leaves the last in place, so a page refresh never takes the views down, unless it was read
+ * with other access (`stamp`).
  */
-function useResolved<T>(value: Streamable<T> | undefined): T | null {
-  const [resolved, setResolved] = useState<T | null>(() => (value instanceof Promise || value === undefined ? null : value));
+function useResolved<T>(value: Streamable<T> | undefined, stamp?: string | null): T | null {
+  const [resolved, setResolved] = useState<{ is: T | null; stamp?: string | null }>(() => ({ is: value instanceof Promise || value === undefined ? null : value, stamp }));
   useEffect(() => {
     let live = true;
     Promise.resolve(value).then(
-      (v) => live && setResolved(() => v ?? null),
-      () => live && setResolved(null),
+      (v) => live && setResolved({ is: v ?? null, stamp }),
+      () => live && setResolved({ is: null, stamp }),
     );
     return () => {
       live = false;
     };
-  }, [value]);
-  return resolved;
+  }, [value, stamp]);
+  return resolved.stamp === stamp ? resolved.is : null;
 }
 
 export function RosterScreen(props: RosterScreenProps) {
   const online = useOnline(props.online);
-  const scope = useResolved(props.leader?.scope);
+  const scope = useResolved(props.leader?.scope, props.stamp);
   const leaderSettled = useSettled(props.leader?.scope ?? null);
-  const viewerScope = useResolved(props.viewer?.scope);
+  const viewerScope = useResolved(props.viewer?.scope, props.stamp);
   const viewerSettled = useSettled(props.viewer?.scope ?? null);
-  const mine = useResolved(props.data);
+  const mine = useResolved(props.data, props.stamp);
   const leader = useLeaderRoster({
     scope: scope?.ok ? scope.data : null,
     loaders: props.leader?.loaders,

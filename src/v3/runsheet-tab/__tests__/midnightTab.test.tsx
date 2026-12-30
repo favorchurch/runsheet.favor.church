@@ -10,6 +10,7 @@ import { getServicePlan } from '@/server-actions/v3/plan/getServicePlan';
 import { readCampusClock } from '@/lib/runsheetLiveProgress';
 import { servicePhase, serviceWindow } from '@/v3/live-edit/lifecycle';
 import { useLiveService } from '@/v3/live-edit/useLiveService';
+import { viewerStamp } from '@/lib/v3/offline/accessStamp';
 import { RunsheetArrived, RunsheetReadFailed } from '@/v3/arrival/runsheet/RunsheetStage';
 import { ConnectedWorkspace, type ConnectedWorkspaceProps } from '@/v3/workspace/ConnectedWorkspace';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
@@ -47,6 +48,13 @@ function channels(...services: Array<{ id: number; name: string; start: number }
     return { success: true, plan: fixturePlan({ canEdit: false, channelId, name, startMinutes: start }) };
   });
 }
+
+it('says whose read it is, also of a day without a service (issue 647)', async () => {
+  channels();
+  const content = await RunsheetTabContent({ user: USER, searchParams: Promise.resolve({}) });
+  expect(content.type).toBe(RunsheetArrived);
+  expect(content.props).toMatchObject({ stamp: viewerStamp(USER), readAt: expect.any(String) });
+});
 
 async function contentAt(iso: string, user = USER) {
   jest.setSystemTime(new Date(iso));

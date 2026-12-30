@@ -92,14 +92,18 @@ export async function saveHome(
   const { day, campus, readAt } = home;
   if (!person.accessStamp || day.state === 'error') return;
   const record: SavedHome = { personId: person.personId, stamp: person.accessStamp, day, campus, readAt };
-  await onDevice(store, (device) => device.writeCopy(person.personId, HOME_COPY_KEY, record));
+  await onDevice(store, (device) =>
+    // The copy with the newer time stays.
+    device.writeCopy(person.personId, HOME_COPY_KEY, record, (held) => !((asHome(held, person)?.readAt ?? '') > readAt)),
+  );
+}
+
+function asHome(record: unknown, person: ConfirmedPerson): SavedHome | null {
+  return isTheirs(record, person) && isTime(record.readAt) && isHomeDay(record.day) ? (record as unknown as SavedHome) : null;
 }
 
 export async function loadHome(person: ConfirmedPerson, store?: StoreSource): Promise<SavedHome | null> {
-  return onDevice(store, async (device) => {
-    const record = await device.readAs(person.personId, (area) => area.get('plans', HOME_COPY_KEY));
-    return isTheirs(record, person) && isTime(record.readAt) && isHomeDay(record.day) ? (record as unknown as SavedHome) : null;
-  });
+  return onDevice(store, async (device) => asHome(await device.readAs(person.personId, (area) => area.get('plans', HOME_COPY_KEY)), person));
 }
 
 /** Keeps which service the Runsheet tab opened, dated on that runsheet's own campus clock. */

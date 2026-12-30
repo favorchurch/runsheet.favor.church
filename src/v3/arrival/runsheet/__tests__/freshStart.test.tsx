@@ -9,6 +9,7 @@ import { v3GetChannelAwareness, v3HeartbeatPresence, v3LeavePresence } from '@/s
 import { OfflineSupport } from '@/v3/offline/OfflineSupport';
 import { OfflineStore, createMemoryArea } from '@/v3/offline/store';
 import { AppShell } from '@/v3/shell/AppShell';
+import { resetReadAccessForTests } from '@/v3/shell/readAccess';
 import { ConnectedWorkspace } from '@/v3/workspace/ConnectedWorkspace';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
 import { serviceSchedule } from '@/v3/live-edit/lifecycle';
@@ -72,6 +73,8 @@ beforeEach(() => {
     doNotFake: ['nextTick', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'queueMicrotask', 'performance', 'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback'],
   });
   jest.clearAllMocks();
+  // Each case is a page load of its own.
+  resetReadAccessForTests();
   mockStore = new OfflineStore(createMemoryArea());
   window.localStorage.clear();
   window.sessionStorage.clear();
