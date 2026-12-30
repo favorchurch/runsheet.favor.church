@@ -15,8 +15,7 @@ html, body {
 /*
  * Runsheet rich-text cells.
  *
- * Shared by the read-only renderer (RichTextContent) and the Tiptap editor
- * (RichTextCell) so a cell looks the same whether or not it is being edited.
+ * Used by the read-only renderer (RichTextContent).
  * Tailwind's Preflight resets list markers and heading weights, so the handful
  * of elements the cell editor can produce are styled back in here.
  */
@@ -75,8 +74,4 @@ html, body {
 .runsheet-rich-text li,
 .runsheet-rich-text li p {
   margin: 0;
-}
-
-.runsheet-rich-text.ProseMirror {
-  outline: none;
 }

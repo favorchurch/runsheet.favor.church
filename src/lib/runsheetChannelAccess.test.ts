@@ -569,6 +569,37 @@ describe('Global runsheet access', () => {
     }
   });
 
+  it('lets a Grow-only editor see the Grow class night template of their campus, and never edit it', () => {
+    const template = 'MNL // Grow class night // Runsheet Master Template';
+    for (const schedules of [[], grow]) {
+      expect(canViewRunsheetChannel(growOnlyEditor, template, schedules)).toBe(true);
+      expect(canEditRunsheetChannel(growOnlyEditor, template, schedules)).toBe(false);
+    }
+  });
+
+  it.each([
+    'BNE // Grow class night // Runsheet Master Template',
+    'MNL // Runsheet Master Template',
+    'MNL // Sunday Template // Runsheet Master Template',
+    'MNL // Grow graduation // Runsheet Master Template',
+    'MNL // Grow class night 2 // Runsheet Master Template',
+    'MNL // Old // Grow class night // Runsheet Master Template',
+    'MNL Grow class night // December 20, 2026 // 7PM',
+    'MNL BNE // Grow class night // Runsheet Master Template',
+  ])('keeps %s closed to a Grow-only editor', (name) => {
+    expect(canViewRunsheetChannel(growOnlyEditor, name, grow)).toBe(false);
+    expect(canEditRunsheetChannel(growOnlyEditor, name, grow)).toBe(false);
+  });
+
+  it('gives the Grow class night template to nobody else new', () => {
+    const template = 'MNL // Grow class night // Runsheet Master Template';
+    const noCampus = { rolesMap: { growEditor: ['19108'] }, access: { runsheetCampuses: [], runsheetEditCampuses: [] } };
+    const growVolunteer = { ...growOnlyEditor, rolesMap: { growViewer: ['1:2026-12-20'] } };
+    for (const s of [mnlViewerOnly, growVolunteer, globalRostered, bneEditor, noCampus, null]) {
+      expect(canViewRunsheetChannel(s, template, grow)).toBe(false);
+    }
+  });
+
   it('proves a Global grant never opens a campus runsheet', () => {
     const CAMPUS_TITLES = [
       'MNL Crowne // December 20, 2026 // 6PM',

@@ -4,7 +4,6 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactElement } from 'react';
 import SignInPage from '@/app/signin/page';
 import { OfflineSupport } from '@/v3/offline/OfflineSupport';
-import { STORAGE_KEY_VIEW_MODE } from '@/lib/userPreferences';
 import { DRAFT_DB_NAME } from '@/v3/draft/device/store';
 import { createFakeIndexedDb } from '@/v3/offline/__fixtures__/fakeIndexedDb';
 import { loadHome, loadSavedPlan, loadTabService, saveHome, saveTabService } from '@/v3/offline/savedCopies';
@@ -93,7 +92,6 @@ describe('Sign out in the account sheet', () => {
     await drafts.put('drafts', '4021|MNL|2291', { personId: 4021 });
     mockStore = new OfflineStore((await openIndexedDbArea(factory))!);
     await mockStore.ensureIdentity(4021);
-    window.localStorage.setItem(STORAGE_KEY_VIEW_MODE, 'grid');
     window.localStorage.setItem(LOOK_KEY, 'large');
     saveUnsaved(siteStorage(), unsavedKey(4021, 2291), [{ itemId: 1, field: 'ACTIVITYTITLE', value: 'Sermon', base: '' }]);
 
@@ -104,7 +102,6 @@ describe('Sign out in the account sheet', () => {
     expect(request).not.toHaveBeenCalled();
     expect(await mockStore.currentPersonId()).toBeNull();
     expect(await drafts.keys('drafts')).toEqual(['4021|MNL|2291']);
-    expect(window.localStorage.getItem(STORAGE_KEY_VIEW_MODE)).toBe('grid');
     expect(window.localStorage.getItem(LOOK_KEY)).toBe('large');
     expect(window.localStorage.getItem(unsavedKey(4021, 2291))).not.toBeNull();
   });

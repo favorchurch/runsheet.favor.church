@@ -22,8 +22,7 @@ function queryString(params: Record<string, string | string[] | undefined>): str
  * Legacy runsheet links (/123, sent here by the middleware rewrite) now open the V3 service
  * workspace at /services/123, keeping their query. The session is required here before
  * redirecting, and /services/[channelId] enforces campus, Grow and Kids access on the server, so
- * the redirect grants nothing by itself. Anything that is not a channel id is not a page: the old
- * landing stays reachable only through /create.
+ * the redirect grants nothing by itself. Anything that is not a channel id is not a page.
  */
 export default async function LegacyRunsheetRedirect({ params, searchParams }: PageProps) {
   const { channelId } = await params;

@@ -63,7 +63,7 @@ export const NO_EVENT_PERMISSIONS: EventPermissions = {
 };
 
 /**
- * The one event permission rule, shared by the classic RunsheetManager and the V3 event entries.
+ * The one event permission rule, used by the event entries on Home and Services.
  * Full editors create and review for their edit campuses; everyone else (Grow editors, viewers)
  * may only suggest, for the campuses they view. Every server action still checks its own access.
  */

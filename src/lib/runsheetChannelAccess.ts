@@ -233,6 +233,13 @@ export function canViewGlobalOccurrence(
   return canViewGlobalRunsheet(session, undefined, { scheduleId, date: manilaDate });
 }
 
+/** The full channel name of a campus's "Grow class night" template, e.g. `MNL // Grow class night // Runsheet Master Template`. */
+const GROW_CLASS_NIGHT_TEMPLATE = /^(?:MNL|BNE|SEL) \/\/ grow class night \/\/ runsheet master template$/i;
+
+function isGrowClassNightTemplate(channelName: string): boolean {
+  return GROW_CLASS_NIGHT_TEMPLATE.test(channelName.trim());
+}
+
 export function canViewRunsheetChannel(
   session: ChannelAccessSession,
   channelName: string,
@@ -259,6 +266,9 @@ export function canViewRunsheetChannel(
     if (has(session, GROW_EDITOR_ROLE)) return true;
     return (session?.rolesMap?.[GROW_VIEWER_ROLE] || []).includes(growOccurrenceKey(match.scheduleId, match.date));
   }
+  // The one template a Grow editor may see and start from, at their own campus. Every other template,
+  // a renamed one and the campus master stay closed to them, and this never lets them edit it.
+  if (has(session, GROW_EDITOR_ROLE) && isGrowClassNightTemplate(channelName)) return true;
   // A Grow-looking title that matches no known schedule fails closed.
   if (getRunsheetKind(channelName) === 'grow') return false;
 

@@ -4,7 +4,7 @@ import { defineConfig } from 'playwright/test';
 import { devServerCommand } from '../../scripts/v3-visual/r7Server';
 
 /**
- * Runsheet 255: Classic and the PDF over their fixtures (/dev/v3/S255-*), in Chromium and WebKit.
+ * Runsheet 255: the PDF over its fixtures (/dev/v3/S255-*), in Chromium and WebKit.
  *
  *   pnpm exec playwright test -c tests/sections-255-read/playwright.config.ts
  *
@@ -25,7 +25,7 @@ const PORT = choosePort();
 // Decided once and handed to the workers by env.
 process.env.SECTIONS_PORT = String(PORT);
 const ROOT = path.resolve(__dirname, '../..');
-/** The eight PDF tests of read.pw.ts. A picture of a PDF screen ("picture S255-pdf 390") does not match. */
+/** The eight PDF tests of read.pw.ts. */
 const PDF_TESTS = /S255-pdf(-plain)? at \d+ draws every export's pages$/;
 
 export default defineConfig({

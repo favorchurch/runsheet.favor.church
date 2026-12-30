@@ -22,7 +22,6 @@ import type { EventEntryUi, EventPermissions } from './types';
 
 /**
  * The #149 non-Sunday event flows inside V3: the V3 create, suggest and review forms in V3 dialogs.
- * They share their hooks, rules and server actions with the classic forms on /create.
  */
 export { eventPermissions };
 
@@ -102,8 +101,7 @@ export function SpecialEventEntry({ permissions }: { permissions: EventPermissio
 }
 
 /**
- * Pending suggestions for the campus in view, limited to campuses this editor may review (the
- * classic panelCampuses rule). The panel renders nothing when none are pending.
+ * Pending suggestions for the campus in view, limited to campuses this editor may review. The panel renders nothing when none are pending.
  */
 export function PendingSuggestionsPanel({
   permissions,
