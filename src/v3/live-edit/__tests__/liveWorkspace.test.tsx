@@ -508,7 +508,8 @@ describe('T4 to T6 (14.21): the reading row, Edit in More, calm springs and swip
   it('the stylesheet gives the header one height per state under 900 and one bar height at 900 and up (issue 330: 60 and 48)', () => {
     const css = fs.readFileSync(path.join(process.cwd(), 'src/v3/workspace/workspace.css'), 'utf8');
     expect(css).toMatch(/--ws-head-read: calc\(var\(--tab-h\) \+ (?:1px|var\(--ws-hair\))\)/);
-    expect(css).toContain('--ws-head-edit: calc(var(--s7) * 2 + var(--s6))');
+    expect(css).toContain('--ws-bar-row: calc(var(--touch) + var(--s2))');
+    expect(css).toContain('--ws-head-edit: calc(var(--ws-head-read) + var(--ws-bar-row))');
     expect(css).toMatch(/@media \(min-width: 900px\) \{\s*\.v3 \.v3-wsbar \{[^}]*height: calc\(var\(--ws-bar2-h\)\)/);
     expect(css).toMatch(/\.v3 \.v3-ws-top \.v3-svc-bar \{[^}]*height: calc\(var\(--ws-bar1-h\) \+ var\(--ws-bar2-h\)\)/);
     const tokens = fs.readFileSync(path.join(process.cwd(), 'src/v3/styles/tokens.css'), 'utf8');

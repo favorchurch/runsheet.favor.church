@@ -53,8 +53,8 @@ function show({ answer, w = world(), start = EIGHT, ...props }: Partial<PrepProp
 
 const tick = (ms = 40) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 const lines = () => [...document.querySelectorAll<HTMLElement>('.v3-prep')];
-const line = () => lines()[0].textContent;
-const lineButton = () => document.querySelector<HTMLButtonElement>('.v3-prep-b');
+const line = () => lines()[0]?.textContent ?? document.querySelector<HTMLElement>('.v3-prep-pencil, .v3-prep-empty-b')?.getAttribute('aria-label') ?? '';
+const lineButton = () => document.querySelector<HTMLButtonElement>('.v3-prep-pencil, .v3-prep-empty-b');
 /** A closed sheet's step back over its history entry has landed. */
 const stepped = () => waitFor(() => expect(window.history.state?.[OVERLAY_KEY]).toBeUndefined());
 const openSheet = async () => {

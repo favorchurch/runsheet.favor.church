@@ -21,7 +21,7 @@ jest.mock('next/link', () => ({
 
 const PAGES = ['/', '/services', '/roster', '/runsheet', '/services/42'];
 /** Every word the page part may hold: the app's own titles and states. Nothing from a person or a service. */
-const OWN_WORDS = ['Home', 'Services', 'Roster', 'Your Rock roster assignments', 'Signing in', 'Loading', 'Loading home', 'services', 'roster', 'Loading the runsheet'];
+const OWN_WORDS = ['Home', 'Runsheet', 'Services', 'Roster', 'Your Rock roster assignments', 'Signing in', 'Loading', 'Loading home', 'services', 'roster', 'Loading the runsheet'];
 
 function texts(root: Element): string[] {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -71,7 +71,7 @@ describe('the shell before anybody is confirmed', () => {
   });
 
   it.each([
-    ['/', '.v3-hd-grid', 'Home'],
+    ['/', '.v3-hd-grid', 'Runsheet Home'],
     ['/services', '.v3-pg-sk', 'Services'],
     ['/roster/', '.v3-pg-sk', 'Roster'],
     ['/runsheet', '.v3-ws-tab', 'Loading the runsheet'],
@@ -98,7 +98,7 @@ describe('the shell before anybody is confirmed', () => {
     expect(bar.querySelector('svg')).toBeNull();
     // Key roles, the prep start and the column names, in that order, so the rows start where they will.
     const above = Array.from(container.querySelector('.v3-ws-tl')!.children).map((el) => el.className);
-    expect(above).toEqual(['v3-ws-inline v3-ws-sk-disc', 'v3-prep', 'v3-ws-cols', 'v3-ws-sk-list']);
+    expect(above).toEqual(['v3-ws-inline v3-ws-sk-disc', 'v3-ws-cols', 'v3-ws-sk-list']);
   });
 
   // As high as the saved and the fresh runsheet's header, or the rows move when they take its place.

@@ -91,17 +91,6 @@
   /* Favorvetica capitals sit high in their line box; nudge down so the cap center meets the logo center. */
   transform: translateY(0.09em);
 }
-/* Home bar title: "Runsheet" under 900, "Home" at 900 and up (hidden visually, read by screen readers). */
-@media (max-width: 899px) {
-  .v3 .v3-hd-t-desk {
-    display: none;
-  }
-}
-@media (min-width: 900px) {
-  .v3 .v3-hd-t-mob {
-    display: none;
-  }
-}
 .v3 .v3-top-r {
   display: flex;
   align-items: center;
@@ -681,4 +670,16 @@
 }
 .v3 .ai-conn-ok .v3-ic {
   color: var(--ok);
+}
+
+/* Home bar title: "Runsheet" under 900, "Home" at 900 and up (hidden visually, read by screen readers). */
+@media (max-width: 899px) {
+  .v3 .v3-hd-t-desk {
+    display: none;
+  }
+}
+@media (min-width: 900px) {
+  .v3 .v3-hd-t-mob {
+    display: none;
+  }
 }

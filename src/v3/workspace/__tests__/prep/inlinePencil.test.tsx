@@ -1,0 +1,89 @@
+/**
+ * @jest-environment jsdom
+ */
+import '@testing-library/jest-dom';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { fixturePrepClient } from '@/v3/prep/fixtures/client';
+import { EIGHT, NINE, Prepped, world } from './harness';
+
+jest.mock('@/v3/editor/styles', () => ({}));
+jest.mock('@/v3/draft/ui/styles', () => ({}));
+
+beforeAll(() => {
+  Range.prototype.getClientRects = () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as unknown as DOMRectList;
+  Range.prototype.getBoundingClientRect = () => ({ x: 0, y: 0, width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0, toJSON: () => ({}) }) as DOMRect;
+});
+
+const tick = (ms = 40) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+
+describe('prep start inline pencil (issue 645)', () => {
+  it('removes the Prep row and shows only one pencil beside the first timed activity, without toggling the card', () => {
+    const rock = fixturePrepClient({ start: EIGHT, event: NINE });
+    render(<Prepped w={world()} rock={rock} event={NINE} />);
+
+    expect(document.querySelector('.v3-prep')).toBeNull();
+    const pencils = document.querySelectorAll<HTMLButtonElement>('.v3-prep-pencil');
+    expect(pencils).toHaveLength(1);
+    expect(pencils[0]).toHaveAccessibleName('Change prep start, 8:00 AM');
+
+    const firstRow = pencils[0].closest('.v3-ws-item')!;
+    const cardBtn = firstRow.querySelector<HTMLButtonElement>('.v3-act-h')!;
+    expect(cardBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(cardBtn.contains(pencils[0])).toBe(false);
+
+    fireEvent.click(pencils[0]);
+    expect(cardBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('dialog', { name: 'Prep start time' })).toBeInTheDocument();
+  });
+
+  it('says "1 hr before 9:00 AM" inside the Prep sheet', async () => {
+    const rock = fixturePrepClient({ start: EIGHT, event: NINE });
+    render(<Prepped w={world()} rock={rock} event={NINE} />);
+
+    fireEvent.click(document.querySelector('.v3-prep-pencil')!);
+    await tick();
+
+    const sheet = screen.getByRole('dialog', { name: 'Prep start time' });
+    expect(within(sheet).getByText(/1 hr before 9:00 AM/i)).toBeInTheDocument();
+  });
+
+  it('keeps only one pencil after activities are reordered', () => {
+    const rock = fixturePrepClient({ start: EIGHT, event: NINE });
+    const w = world();
+    const { rerender } = render(<Prepped w={w} rock={rock} event={NINE} />);
+    expect(document.querySelectorAll('.v3-prep-pencil')).toHaveLength(1);
+
+    const moved = w.plan();
+    const [first, second, ...rest] = moved.activities;
+    const reordered = { ...moved, activities: [second, first, ...rest] };
+    rerender(<Prepped w={{ ...w, plan: () => reordered }} rock={rock} event={NINE} />);
+
+    const pencils = document.querySelectorAll('.v3-prep-pencil');
+    expect(pencils).toHaveLength(1);
+  });
+
+  it('lets an empty runsheet still change its prep start', async () => {
+    const rock = fixturePrepClient({ start: EIGHT, event: NINE });
+    const w = world();
+    const emptyPlan = { ...w.plan(), activities: [] };
+    render(<Prepped w={{ ...w, plan: () => emptyPlan }} rock={rock} event={NINE} />);
+
+    expect(document.querySelector('.v3-prep')).toBeNull();
+    const emptyBtn = document.querySelector<HTMLButtonElement>('.v3-prep-empty-b');
+    expect(emptyBtn).toBeInTheDocument();
+    expect(emptyBtn).toHaveAccessibleName('Change prep start, 8:00 AM');
+
+    fireEvent.click(emptyBtn!);
+    await tick();
+    const sheet = screen.getByRole('dialog', { name: 'Prep start time' });
+    expect(within(sheet).getByText(/1 hr before 9:00 AM/i)).toBeInTheDocument();
+  });
+
+  it('hides empty Undo and Redo under 900 px in workspace.css', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const css = fs.readFileSync(path.join(process.cwd(), 'src/v3/workspace/workspace.css'), 'utf8');
+    expect(css).toContain('.v3 .v3-wsbar-tools[data-undo-empty] > .v3-wsbar-undo');
+    expect(css).toContain('.v3 .v3-wsbar-tools[data-undo-empty]:not([data-formatting])');
+  });
+});

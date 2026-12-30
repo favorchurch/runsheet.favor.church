@@ -78,7 +78,7 @@ async function runsheetPage() {
   const content = page.props.children;
   return content.type(content.props);
 }
-const line = () => document.querySelector('.v3-prep')!.textContent;
+const pencil = () => document.querySelector<HTMLButtonElement>('.v3-prep-pencil');
 
 describe('the Apply line names the service’s date by the campus’s own', () => {
   it.each([
@@ -108,7 +108,7 @@ describe('the prep start', () => {
     jest.mocked(undoPrepStart).mockResolvedValue({ status: 'saved', stored: null, startMinutes: 480, previous: '7:30:00 AM', history: { recorded: true } });
     render(await page());
     await settle();
-    fireEvent.click(document.querySelector('.v3-prep-b')!);
+    fireEvent.click(pencil()!);
     await settle();
     const sheet = screen.getByRole('dialog', { name: 'Prep start time' });
     fireEvent.change(within(sheet).getByLabelText('Prep starts'), { target: { value: '07:30' } });
@@ -118,7 +118,7 @@ describe('the prep start', () => {
     expect(savePrepStart).toHaveBeenCalledWith({ channelId: ID, baseValue: null, start: '07:30' });
     expect(loadPrep(keptPrepKey(7, ID))).toBeNull();
     expect(mockRefresh).toHaveBeenCalled();
-    expect(line()).toContain('7:30 AM');
+    expect(document.querySelector('.v3-prep')).toBeNull();
     expect(document.querySelector('.v3-ws-list')).toHaveTextContent('7:30 AM');
     fireEvent.click(screen.getByRole('button', { name: 'Table' }));
     await settle();
@@ -134,7 +134,7 @@ describe('the prep start', () => {
     jest.mocked(readPrepStart).mockResolvedValue({ status: 'ready', stored: null, startMinutes: 480, eventMinutes: 540, global: false });
     render(await runsheetPage());
     await settle();
-    fireEvent.click(document.querySelector('.v3-prep-b')!);
+    fireEvent.click(pencil()!);
     await settle();
     const sheet = screen.getByRole('dialog', { name: 'Prep start time' });
     fireEvent.change(within(sheet).getByLabelText('Prep starts'), { target: { value: '07:30' } });
@@ -145,11 +145,12 @@ describe('the prep start', () => {
     expect(mockReplace).toHaveBeenCalledWith('/runsheet', { scroll: false });
   });
 
-  it('is plain text for a viewer', async () => {
+  it('shows no prep row and no pencil for a viewer', async () => {
     at(EARLY, NAME, 480, false);
     render(await servicePage());
     await settle();
-    expect(line()).toBe('Prep starts 8:00 AM1 hr before 9:00 AM');
+    expect(document.querySelector('.v3-prep')).toBeNull();
+    expect(pencil()).toBeNull();
     expect(document.querySelector('.v3-prep-b')).toBeNull();
   });
 });
