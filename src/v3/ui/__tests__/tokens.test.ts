@@ -227,7 +227,9 @@ describe('brand assets', () => {
     expect(favicon).toContain('fill="#829B78"');
     // The orange sits straight to the right, so it shows on the upper right and the lower right edge.
     expect(favicon).toContain('transform="translate(10 0)" fill="#FC6C04"');
-    expect(favicon).toContain('transform="translate(-10 3)" fill="#FFFFFF"');
+    // The page has the same distance to the green edge at the upper left, upper right and lower right corner.
+    expect(favicon).toContain('<path d="M121 86 H185 L201 102 V212 Q201 224 189 224 H121 Q109 224 109 212 V98 Q109 86 121 86 Z');
+    expect(favicon).toContain('fill="#FFFFFF" fill-rule="evenodd"/>');
 
     const onDark = fs.readFileSync(path.join(LOGO_DIR, 'runsheet-icon-on-dark.svg'), 'utf8');
     expect(onDark).not.toContain('<rect');
