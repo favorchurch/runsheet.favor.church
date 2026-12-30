@@ -1583,7 +1583,6 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
           Add activity
         </Button>
       )}
-      {prep}
       <span className="v3-bk-end">
         {count} {count === 1 ? 'activity' : 'activities'} · Planned end {formatClock(plannedEnd + shift)}
       </span>

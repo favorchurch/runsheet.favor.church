@@ -985,8 +985,8 @@
 .v3 .v3-ws {
   --ws-hair: var(--hair);
   --ws-head-read: calc(var(--tab-h) + var(--ws-hair));
-  --ws-head-edit: calc(var(--s7) * 2 + var(--s6));
-  --ws-bar-row: calc(var(--ws-head-edit) - var(--ws-head-read));
+  --ws-bar-row: calc(var(--touch) + var(--s2));
+  --ws-head-edit: calc(var(--ws-head-read) + var(--ws-bar-row));
 }
 /* Reading a running service under 900: Edit is not in the header. The row sits under it and scrolls away. */
 .v3 .v3-ws-reading {
@@ -1011,11 +1011,13 @@
   .v3 .v3-wsbar[data-state='read'] {
     display: none;
   }
-  /* The editing header is one fixed height, so the switch to and from reading is one step: 61 reading, 128 editing. */
+  /* The editing header is one fixed height, with about 4 px above and below the 44 px buttons. */
+  .v3 .v3-ws-top .v3-svc-bar:has(.v3-wsbar:not([data-state='read'])) {
+    padding-bottom: 0;
+  }
   .v3 .v3-wsbar {
     box-sizing: border-box;
-    /* the bar's row sits under the title row's gap and above the header's own bottom padding */
-    height: calc(var(--ws-bar-row) - var(--s2));
+    height: calc(var(--ws-bar-row) + var(--ws-hair));
     margin-top: 0;
     padding-top: 0;
     align-items: center;
@@ -1157,6 +1159,11 @@
   opacity: 0.25;
 }
 @media (max-width: 899px) {
+  /* Hide empty Undo and Redo under 900 so the rest of the row moves left; both return as soon as either has history. */
+  .v3 .v3-wsbar-tools[data-undo-empty] > .v3-wsbar-undo,
+  .v3 .v3-wsbar-tools[data-undo-empty]:not([data-formatting]) {
+    display: none;
+  }
   /* the format tools take the bar's width: the switch is back when the cell closes (B2) */
   .v3 .v3-wsbar[data-formatting] .v3-wsbar-lay {
     display: none;

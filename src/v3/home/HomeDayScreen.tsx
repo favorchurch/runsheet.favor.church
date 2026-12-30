@@ -236,7 +236,14 @@ export function HomeDayScreen({
   return (
     <>
       {online ? null : <OfflineStrip loadedAt={loadedAt} />}
-      <PageHeader title="Home" />
+      <PageHeader
+        title={
+          <>
+            <span className="v3-hd-t-mob">Runsheet</span>
+            <span className="v3-hd-t-desk">Home</span>
+          </>
+        }
+      />
       <div className="v3-page v3-hd-page">
         {saved && !updating ? <NotCurrent saved={saved} offline={!online} /> : null}
         <section aria-labelledby="v3-hd-day">

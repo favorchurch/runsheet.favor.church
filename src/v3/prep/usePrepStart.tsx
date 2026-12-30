@@ -5,6 +5,7 @@
  * step of the shared undo each change leaves (M8). It never joins the runsheet's draft: a change and its step are
  * stored at once, in the Table too.
  */
+import { PencilSquareIcon } from '@heroicons/react/24/outline';
 import { useEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import type { PlanActivity } from '@/lib/v3/plan/types';
 import type { ChangePrepStartResult, StoredPrepStart } from '@/server-actions/v3/prep/types';
@@ -13,7 +14,7 @@ import { DiscardedToast } from '@/v3/draft/ui/DiscardedToast';
 import { FoundDialog } from '@/v3/draft/ui/FoundDialog';
 import type { GlobalViewerTime } from '@/v3/workspace/globalTime';
 import { forgetPrep, keepPrep, keptPrepKey, loadPrep, type KeptPrep } from './kept';
-import { fromInput, shownClock, spanWords, toInput, type PrepTimes } from './model';
+import { fromInput, prepDay, shownClock, spanWords, toInput, type PrepTimes } from './model';
 import { PrepLine } from './PrepLine';
 import { PrepSheet } from './PrepSheet';
 import { isUnconfirmed, type PrepHost, type PrepSheetStart } from './types';
@@ -176,6 +177,24 @@ export function usePrepStart(options: PrepStartOptions) {
     keptAt.current = null;
   };
   const line = (bar = false): ReactNode => (host ? <PrepLine start={start} times={times} bar={bar} onPress={pressable ? press : undefined} /> : null);
+  const clock = shownClock(start, times);
+  const day = host ? prepDay(start, times) : null;
+  const canChange = Boolean(host && pressable);
+  const label = `Change prep start, ${clock}`;
+  const emptyLine = (): ReactNode =>
+    host ? (
+      <p className="v3-prep-empty">
+        <span>
+          {times.event === null ? 'Starts' : 'Prep starts'} <b>{clock}</b>
+          {day ? ` (${day})` : null}
+        </span>
+        {canChange ? (
+          <button type="button" className="v3-prep-empty-b" aria-haspopup="dialog" aria-label={label} onClick={press}>
+            <PencilSquareIcon aria-hidden="true" className="v3-ic-s" />
+          </button>
+        ) : null}
+      </p>
+    ) : null;
 
   const sheet =
     open && client && open.channelId === channelId ? (
@@ -250,5 +269,5 @@ export function usePrepStart(options: PrepStartOptions) {
     </>
   ) : null;
 
-  return { line, elements, unsaved: open !== null && typing };
+  return { line, emptyLine, canChange, day, label, press, elements, unsaved: open !== null && typing };
 }

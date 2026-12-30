@@ -79,6 +79,73 @@
   }
 }
 
+/* Inline pencil beside the first activity's start time (issue 645): sibling of the card button, 44 px hit area. */
+.v3 .v3-prep-pencil {
+  position: absolute;
+  top: 0;
+  left: calc(var(--s4) + var(--time-col) - var(--s3) - var(--s6));
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--touch);
+  height: var(--touch);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r1);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.v3 .v3-prep-pencil .v3-ic-s {
+  width: var(--t-s);
+  height: var(--t-s);
+}
+@media (hover: hover) {
+  .v3 .v3-prep-pencil:hover {
+    color: var(--ink);
+  }
+}
+.v3 .v3-prep-pencil:focus-visible {
+  outline: var(--ring) solid var(--focus);
+  outline-offset: calc(var(--ring) * -1);
+}
+@media (min-width: 600px) {
+  .v3 .v3-prep-pencil {
+    left: calc(var(--s5) + var(--time-col) - var(--s6));
+  }
+}
+.v3 .v3-prep-day-tag {
+  display: block;
+  font-size: var(--t-xs);
+  font-weight: 400;
+  color: var(--muted);
+}
+.v3 .v3-prep-empty {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  margin: var(--s2) 0 0;
+  font-size: var(--t-s);
+  color: var(--muted);
+}
+.v3 .v3-prep-empty b {
+  color: var(--ink);
+}
+.v3 .v3-prep-empty-b {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--touch);
+  height: var(--touch);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r1);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+
 /* The sheet steps aside while its question is open, and keeps what was typed. */
 .v3 .v3-prep-sheet[data-asking] {
   opacity: 0;
