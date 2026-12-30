@@ -1792,7 +1792,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     </>
   );
   const sub = template ? (
-    <>Template · {campusName}. New services start from this.</>
+    // Not whether it is the default: that depends on the other templates, and the Templates list says it.
+    <>Template · {campusName}</>
   ) : isGlobal ? (
     // The mark is read last and drawn first (workspace.css), so it is whole however long the line is.
     <>

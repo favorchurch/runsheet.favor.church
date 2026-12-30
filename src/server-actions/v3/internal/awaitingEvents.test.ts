@@ -22,7 +22,9 @@ const GROW = [{ id: 477, name: 'MNL Grow - Bible Essentials', iCalendarContent: 
 const growViewer = { rolesMap: { growViewer: ['477:2027-01-12'] }, access: { campusIds: [], runsheetCampuses: ['MNL'] } };
 
 let schedules = SCHEDULES;
+let now = NOW;
 beforeEach(() => {
+  now = NOW;
   schedules = SCHEDULES;
   rock.mockReset();
   rock.mockImplementation((async (url: string, params: { $filter: string }) => {
@@ -34,7 +36,7 @@ beforeEach(() => {
 
 async function list(session: unknown, channels: Array<Partial<ChannelRow>> = [], scope: AwaitingScope = 'all', clockCampus: 'MNL' | 'BNE' = 'MNL') {
   const found = await readAwaitingSchedules(session as never, scope);
-  return eventsAwaiting({ session: session as never, growSchedules: GROW, schedules: found, channels: channels as ChannelRow[], now: NOW, clockCampus });
+  return eventsAwaiting({ session: session as never, growSchedules: GROW, schedules: found, channels: channels as ChannelRow[], now, clockCampus });
 }
 const names = (rows: Awaited<ReturnType<typeof list>>) => [...new Set(rows.map((r) => r.name))];
 
@@ -125,6 +127,99 @@ describe('campus events with no runsheet', () => {
     expect(rows.every((row) => row.canEdit && row.awaiting?.kind === 'campus' && row.awaiting.type === 'grow')).toBe(true);
     const asked = rock.mock.calls.filter(([url]) => url === '/Schedules').map(([, params]) => (params as { $filter: string }).$filter).join(' ');
     expect(asked.match(/CategoryId eq \d+/g)).toEqual(['CategoryId eq 483']);
+  });
+});
+
+describe('an event with a date and no start time', () => {
+  const at = (stamp: string) => [{ Id: 700, Name: 'MNL Day Away', CategoryId: 481, iCalendarContent: event(`DTSTART${stamp}`) }];
+
+  it.each([[':20270112T000000'], [';VALUE=DATE:20270112']])('is listed as one, for nobody to start (%s)', async (stamp) => {
+    schedules = at(stamp);
+    const [row] = await list(editorOf('MNL'));
+    expect(row).toMatchObject({ name: 'MNL Day Away', date: '2027-01-12', canEdit: false, awaiting: { kind: 'campus', noTime: true } });
+    expect(await list(editorOf('MNL'), [{ Id: 1, Name: 'MNL Day Away // January 12, 2027 // 9AM' }])).toEqual([]);
+    expect(await list(editorOf('MNL'), [{ Id: 1, Name: 'MNL Day Away // January 13, 2027 // 9AM' }])).toHaveLength(1);
+  });
+
+  it('is not one that starts just after midnight', async () => {
+    schedules = at(':20270112T003000');
+    const [row] = await list(editorOf('MNL'));
+    expect(row).toMatchObject({ time: '12:30AM', canEdit: true });
+    expect(row.awaiting).not.toHaveProperty('noTime');
+  });
+});
+
+describe('an event that may have been moved after its runsheet was made', () => {
+  const earlier = async (session: unknown, channels: Array<Partial<ChannelRow>>, name: string, date: string) =>
+    (await list(session, channels)).find((r) => r.name === name && r.date === date)?.awaiting?.earlier;
+  const night = (Id: number, date: string, time: string) => ({ Id, Name: `MNL Prayer Night // ${date} // ${time}` });
+
+  it('names the runsheets on a date or time Rock no longer has, two at most, nearest first', async () => {
+    const channels = [night(1, 'January 25, 2027', '7PM'), night(2, 'January 18, 2027', '6PM'), night(3, 'February 20, 2027', '7PM')];
+    expect(await earlier(editorOf('MNL'), channels, 'MNL Prayer Night', '2027-01-18')).toEqual([
+      { id: 2, date: '2027-01-18', time: '6PM' },
+      { id: 1, date: '2027-01-25', time: '7PM' },
+    ]);
+  });
+
+  it.each([
+    ['one Rock still has', night(1, 'January 19, 2027', '7PM')],
+    ['one that is over', night(1, 'December 20, 2026', '7PM')],
+    ['another event', { Id: 1, Name: 'MNL Presence Night // January 18, 2027 // 6PM' }],
+    ['another campus', { Id: 1, Name: 'BNE Prayer Night // January 18, 2027 // 6PM' }],
+  ])('does not name %s', async (_, channel) => {
+    expect(await earlier(editorOf('MNL'), [channel], 'MNL Prayer Night', '2027-01-18')).toBeUndefined();
+  });
+
+  it.each([
+    ['MNL', '2027-01-19T09:00:00+08:00', 1117, 481, 'MNL Prayer Night'],
+    // Already the 19th in Brisbane, still the 18th in Manila.
+    ['BNE', '2027-01-18T23:00:00+08:00', 1200, 303, 'BNE Prayer Night'],
+  ])('does not take the event of the day before for a moved one (%s)', async (campus, at, Id, CategoryId, Name) => {
+    schedules = [{ ...SCHEDULES[3], Id, CategoryId, Name }];
+    now = new Date(at);
+    const over = { Id: 1, Name: `${Name} // January 18, 2027 // 7PM` };
+    const rows = await list(editorOf(campus), [over]);
+    expect(rows.map((r) => [r.date, r.awaiting?.earlier])).toEqual([['2027-01-19', undefined], ['2027-05-21', undefined]]);
+  });
+
+  it('knows the dates of a schedule whose events are not listed, and those too far ahead to list', async () => {
+    const weekly = (Id: number, Name: string, CategoryId: number) => ({ Id, Name, CategoryId, iCalendarContent: event('DTSTART:20270106T190000\r\nRRULE:FREQ=WEEKLY;BYDAY=WE') });
+    const once = (Id: number, Name: string, CategoryId: number, stamp: string) => ({ Id, Name, CategoryId, iCalendarContent: event(`DTSTART:${stamp}`) });
+    schedules = [weekly(1, 'MNL Prayer Night', 481), once(2, 'MNL Prayer Night', 481, '20270118T190000'), weekly(3, 'MNL Crowne', 417), once(4, 'MNL Crowne', 417, '20270402T190000')];
+    expect(await earlier(editorOf('MNL'), [night(1, 'January 13, 2027', '7PM')], 'MNL Prayer Night', '2027-01-18')).toBeUndefined();
+    expect(await earlier(editorOf('MNL'), [{ Id: 1, Name: 'MNL Crowne // March 31, 2027 // 7PM' }], 'MNL Crowne', '2027-04-02')).toBeUndefined();
+    expect(await earlier(editorOf('MNL'), [{ Id: 1, Name: 'MNL Crowne // March 30, 2027 // 7PM' }], 'MNL Crowne', '2027-04-02')).toHaveLength(1);
+  });
+
+  it('keeps a weekly service to its own week', async () => {
+    const crowne = (Id: number, date: string) => ({ Id, Name: `MNL Crowne // ${date} // 10AM` });
+    const channels = [crowne(1, 'January 10, 2027'), crowne(2, 'January 24, 2027')];
+    expect(await earlier(editorOf('MNL'), channels, 'MNL Crowne', '2027-01-10')).toEqual([{ id: 1, date: '2027-01-10', time: '10AM' }]);
+    expect(await earlier(editorOf('MNL'), channels, 'MNL Crowne', '2027-01-17')).toBeUndefined();
+  });
+
+  it('does not name the runsheet of another date a Global event still has', async () => {
+    schedules = [{ ...SCHEDULES[0], iCalendarContent: event('DTSTART:20270120T180000\r\nRDATE:20270127T180000') }];
+    const channels = [{ Id: 9, Name: 'Global Prayer Night // January 27, 2027 // 6PM' }];
+    expect(await list(editorOf('MNL'), channels, 'global')).toHaveLength(1);
+    expect(await earlier(editorOf('MNL'), channels, 'Global Prayer Night', '2027-01-20')).toBeUndefined();
+  });
+
+  it('tells a person who may start only some events about those alone', async () => {
+    const growAndView = { rolesMap: { ...growEditor.rolesMap, ...viewerOf('MNL').rolesMap }, access: growEditor.access };
+    const channels = [night(1, 'January 18, 2027', '6PM'), { Id: 2, Name: 'MNL Grow - Bible Essentials // January 12, 2027 // 6PM' }];
+    expect(await earlier(growAndView, channels, 'MNL Grow - Bible Essentials', '2027-01-12')).toEqual([{ id: 2, date: '2027-01-12', time: '6PM' }]);
+    const rows = await list(growAndView, channels);
+    expect(rows.find((r) => r.name === 'MNL Prayer Night' && r.date === '2027-01-18')).toMatchObject({ canEdit: false });
+    expect(await earlier(growAndView, channels, 'MNL Prayer Night', '2027-01-18')).toBeUndefined();
+  });
+
+  it('knows a Global event by its schedule, and tells nobody who cannot start it', async () => {
+    const channels = [{ Id: 9, Name: 'Global Prayer Night // January 13, 2027 // 6PM', Guid: globalRunsheetGuid(1119, '2027-01-13') }];
+    expect(await earlier(editorOf('MNL'), channels, 'Global Prayer Night', '2027-01-20')).toEqual([{ id: 9, date: '2027-01-13', time: '6PM' }]);
+    expect(await earlier(viewerOf('MNL'), channels, 'Global Prayer Night', '2027-01-20')).toBeUndefined();
+    expect(await earlier(viewerOf('MNL'), [night(1, 'January 18, 2027', '6PM')], 'MNL Prayer Night', '2027-01-18')).toBeUndefined();
   });
 });
 

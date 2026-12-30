@@ -39,6 +39,14 @@ export interface ServiceFlags {
   teamOnly: 'Kids' | 'Grow' | null;
 }
 
+/** A runsheet that may be an event's own from before it was moved in Rock. */
+export interface EarlierRunsheet {
+  id: number;
+  /** As its title has them: YYYY-MM-DD and, say, "7PM". */
+  date: string;
+  time: string;
+}
+
 export interface ServiceRow {
   id: number;
   /** The Rock channel name. */
@@ -68,9 +76,13 @@ export interface ServiceRow {
    * Set only on an event that has no runsheet yet: what names it. Its `id` is then no runsheet's, so
    * nothing may open or read it.
    */
-  awaiting?:
+  awaiting?: (
     | { kind: 'global'; scheduleId: number; manilaDate: string; manilaTime24: string }
-    | { kind: 'campus'; scheduleId: number; type: ServiceType };
+    | { kind: 'campus'; scheduleId: number; type: ServiceType; /** Rock has no start time for it. */ noTime?: true }
+  ) & {
+    /** For a person who may start it: runsheets of its name on a date or time Rock no longer has, nearest first. */
+    earlier?: EarlierRunsheet[];
+  };
   /** Set when the service runs now and its date is over on some campus's clock: it stays under Today on each. */
   runsPastMidnight?: true;
   /** Set with it where the row's own date is before today, so that the row names its day, not "Today". */

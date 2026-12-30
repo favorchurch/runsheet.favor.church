@@ -9,6 +9,7 @@ const load = () => import('./AwaitingFixtures');
 export const awaitingFixtures: Record<string, ComponentType> = {
   F625: dynamic(() => load().then((m) => m.AwaitingEditor)),
   'F625-classic': withLook('classic', dynamic(() => load().then((m) => m.AwaitingEditor))),
+  F638: dynamic(() => load().then((m) => m.AwaitingOdd)),
   'F625-brisbane': dynamic(() => load().then((m) => m.AwaitingEditorBrisbane)),
   'F625-seoul': dynamic(() => load().then((m) => m.AwaitingEditorSeoul)),
   'F625-viewer': dynamic(() => load().then((m) => m.AwaitingViewer)),
