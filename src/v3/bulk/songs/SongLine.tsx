@@ -2,9 +2,11 @@
 
 import { MusicalNoteIcon } from '@heroicons/react/24/outline';
 import type { MouseEvent as ReactMouseEvent } from 'react';
+import { titleKeys } from '@/lib/v3/songs/titleKey';
 import type { WorkspaceSong } from '@/v3/workspace/types';
 
 export interface SongLineProps {
+  activityTitle: string;
   songs: readonly WorkspaceSong[];
   songItemId: number | null;
   readOnly: boolean;
@@ -28,10 +30,11 @@ export function shownActivitySongs(
  * Song line under an activity name (issue 351 R2, S3): shows the title and key with a music note.
  * Editors tap it to change or remove the song; viewers see it as plain text.
  */
-export function SongLine({ songs, songItemId, readOnly, onOpen }: SongLineProps) {
+export function SongLine({ activityTitle, songs, songItemId, readOnly, onOpen }: SongLineProps) {
   const shown = shownActivitySongs(songs, songItemId);
   if (shown.length === 0) return null;
 
+  const hasTitleKeys = Boolean(titleKeys(activityTitle));
   const stop = (event: ReactMouseEvent) => event.stopPropagation();
 
   return (
@@ -41,10 +44,10 @@ export function SongLine({ songs, songItemId, readOnly, onOpen }: SongLineProps)
           <>
             <MusicalNoteIcon aria-hidden="true" />
             <span className="v3-bk-song-t">{song.title}</span>
-            {song.key ? (
+            {song.key && !hasTitleKeys ? (
               <>
                 {' '}
-                <span className="v3-bk-song-k">Key {song.key}</span>
+                <span className="v3-bk-song-k">Original key {song.key}</span>
               </>
             ) : null}
           </>
@@ -58,7 +61,7 @@ export function SongLine({ songs, songItemId, readOnly, onOpen }: SongLineProps)
             key={song.id}
             type="button"
             className="v3-bk-song"
-            aria-label={'Change or remove song ' + song.title + (song.key ? ', Key ' + song.key : '')}
+            aria-label={'Change or remove song ' + song.title + (song.key && !hasTitleKeys ? ', Original key ' + song.key : '')}
             onMouseDown={stop}
             onDoubleClick={stop}
             onClick={(event) => {

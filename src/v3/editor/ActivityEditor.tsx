@@ -546,7 +546,7 @@ function SongField({
               <span className="v3-ws-song">
                 <MusicalNoteIcon aria-hidden="true" className="v3-ic" />
                 <span className="v3-ws-trunc">{song.title}</span>
-                {song.key ? <span className="v3-ws-meta">Key {song.key}</span> : null}
+                {song.key ? <span className="v3-ws-meta">Original key {song.key}</span> : null}
               </span>
               <IconButton label={`Remove ${song.title}`} icon={<XMarkIcon aria-hidden="true" className="v3-ic" />} className="v3-btn-quiet" disabled={!online} onClick={onRemove} />
             </li>
@@ -573,7 +573,7 @@ function SongField({
               search={async (query) =>
                 (await search(query)).map((s) => {
                   found.current.set(String(s.id), s);
-                  return { id: String(s.id), label: s.title, meta: s.key ? `Key ${s.key}` : undefined };
+                  return { id: String(s.id), label: s.title, meta: s.key ? `Original key ${s.key}` : undefined };
                 })
               }
               onClose={close}

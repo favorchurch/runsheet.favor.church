@@ -44,6 +44,7 @@ export interface CopiedRows {
 }
 
 export interface SongRef {
+  activityTitle?: string;
   id: number | string;
   title: string;
   key?: string;
@@ -275,7 +276,7 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
           onDeleted={() => leave('/services')}
         />
       ) : null}
-      {song ? <SongSheet songId={song.id} title={song.title} songKey={song.key} bpm={song.bpm} api={api} onClose={() => setSong(null)} /> : null}
+      {song ? <SongSheet activityTitle={song.activityTitle} songId={song.id} title={song.title} songKey={song.key} bpm={song.bpm} api={api} onClose={() => setSong(null)} /> : null}
       {toast ? <Toast>{toast}</Toast> : null}
     </>
   );
