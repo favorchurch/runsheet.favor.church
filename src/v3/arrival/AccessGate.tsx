@@ -3,6 +3,7 @@
 import { usePathname } from 'next/navigation';
 import { Fragment, type ReactNode } from 'react';
 import { useAccessCheck, useConfirmedViewer, useRefusedRead } from './home/useSavedCopy';
+import { ReadWithContext } from '@/v3/ui/Streamed';
 import { ArrivalSkeleton } from './skeleton/ArrivalSkeleton';
 import { arrivalPage } from './skeleton/page';
 
@@ -21,11 +22,16 @@ export interface PageRead {
 /**
  * Around a page that keeps no copy on the device (Services, Roster): a read with another stamp than the newest one
  * is refused (issue 647). A refresh keeps the page, with what is typed in it, for the same person, also when their
- * access changed. For another person it starts afresh.
+ * access changed: what the earlier access listed then gives way to the loading lines at once (Streamed). For another
+ * person it starts afresh.
  */
 export function AccessGate({ stamp, readAt, children }: PageRead & { children: ReactNode }) {
   useAccessCheck(stamp, readAt);
   const person = useConfirmedViewer()?.personId;
   if (useRefusedRead(stamp, readAt)) return <RefusedShapes />;
-  return <Fragment key={person ?? stamp ?? ''}>{children}</Fragment>;
+  return (
+    <ReadWithContext.Provider value={stamp}>
+      <Fragment key={person ?? stamp ?? ''}>{children}</Fragment>
+    </ReadWithContext.Provider>
+  );
 }

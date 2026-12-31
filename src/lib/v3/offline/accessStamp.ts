@@ -17,10 +17,13 @@ function canonical(value: unknown): string {
   return JSON.stringify(value) ?? 'null';
 }
 
+const digest = (text: string) => createHash('sha256').update(text).digest('base64url');
+
 /**
  * A digest of the person and everything that decides what they may see. A copy saved on the device
  * carries it, and is shown again only to a session with the same one. It is a hash, so the device
- * holds no readable access data. Null when the session names no Rock person.
+ * holds no readable access data. The part before the dot is of the person alone, so that a page can tell another person
+ * from other access of the same one (readAccess.ts). Null when the session names no Rock person.
  */
 export function viewerStamp(user: AuthUser | null | undefined): string | null {
   const personId = user?.contact?.id;
@@ -35,5 +38,5 @@ export function viewerStamp(user: AuthUser | null | undefined): string | null {
     rosterLookupFailed: Boolean(user.rosterLookupFailed),
     ministryVolunteer: Boolean(user.isMinistryTeamVolunteer),
   };
-  return createHash('sha256').update(canonical(sees)).digest('base64url');
+  return `${digest(`person ${personId}`).slice(0, 10)}.${digest(canonical(sees))}`;
 }

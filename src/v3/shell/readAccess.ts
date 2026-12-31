@@ -48,11 +48,29 @@ function later(was: NewestRead | undefined, stamp: string, readAt: string | unde
   return was?.stamp === stamp && !(Date.parse(readAt ?? '') > Date.parse(was.readAt ?? '')) ? was : { stamp, readAt };
 }
 
-/** Takes a page's read, unless it is refused. */
+/** The part of a stamp that is of the person alone (accessStamp.ts). */
+const personIn = (stamp: string | undefined) => (stamp?.includes('.') ? stamp.split('.')[0] : undefined);
+
+/** Whether both stamps say whose they are, and it is not the same person. */
+function otherPerson(stamp: string | undefined, than: string | undefined): boolean {
+  const [one, two] = [personIn(stamp), personIn(than)];
+  return one !== undefined && two !== undefined && one !== two;
+}
+
+/** Whether a page was read for another person than the newest read. It is not drawn, and takeRead ends the document. */
+export function isOfAnother({ newest }: Pick<ReadAccess, 'newest'>, stamp: string | null): boolean {
+  return otherPerson(stamp ?? undefined, newest?.stamp);
+}
+
+/**
+ * Takes a page's read, unless it is refused. A page read for another person than the newest read says that somebody
+ * else signed in meanwhile: the shell around it still names the earlier one, so this document ends.
+ */
 export function takeRead(was: ReadAccess, stamp: string | null, readAt: string | undefined): ReadAccess {
   if (isOver(was)) return ENDED;
   if (isRefused(was, stamp, readAt)) return was.revokedBy === undefined ? { ...was, revokedBy: was.newest?.stamp } : was;
   const by = stamp ?? '';
+  if (isOfAnother(was, by)) return ENDED;
   const newest = later(was.newest, by, readAt);
   if (newest === was.newest) return was;
   return { ...was, newest, revokedBy: was.newest?.stamp === by ? was.revokedBy : by };

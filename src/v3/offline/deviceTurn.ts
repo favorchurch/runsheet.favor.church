@@ -2,7 +2,8 @@
  * Notices, in a tab left open, that the device copy has changed hands (issue 647). A sign-out, and a claim by
  * another person, write a new random value in localStorage; a page remembers the value its own person was let in
  * under. localStorage is read at once, and the browser tells the other tabs of a change. The value names nobody: it is
- * the time it was written and a random part. Once a document has ended it stays ended: only a full load goes on.
+ * the time it was written and a random part. Tabs also tell each other who was let in, which needs no storage: a
+ * browser may refuse it, or the device store may hang before the turn is written. Once a document has ended it stays ended: only a full load goes on.
  */
 export const DEVICE_TURN_KEY = 'runsheet-v3-device-turn';
 /** In sessionStorage: the last turn this tab loaded the app again for. It is a value of DEVICE_TURN_KEY. */
@@ -20,6 +21,52 @@ let over = false;
 let quietUntil = 0;
 /** Where a pressed Sign out goes. Null once the browser has brought this document back. */
 let leavingTo: string | null = null;
+
+/** Who this page's layout let in, and the server's time of that read. */
+interface LetIn {
+  person: number;
+  readAt: string;
+}
+type TabNotice = LetIn | { signedOut: true };
+const CHANNEL = 'runsheet-v3-device';
+let here: LetIn | null = null;
+/** Another tab said that this page's person is no longer the one who is signed in. */
+let told = false;
+let onTold = () => {};
+let channel: BroadcastChannel | null | undefined;
+
+/** This page's link to the other tabs, or null where the browser has none. */
+function tabs(): BroadcastChannel | null {
+  if (channel === undefined) {
+    try {
+      channel = new BroadcastChannel(CHANNEL);
+      channel.addEventListener('message', (event) => hear(event.data as TabNotice));
+    } catch {
+      channel = null;
+    }
+  }
+  return channel;
+}
+
+/** Of two people the one read last by the server is signed in. A tab that is behind is told so. */
+function hear(notice: TabNotice): void {
+  if (over || told || !here) return;
+  if (!('signedOut' in notice)) {
+    if (notice.person === here.person) return;
+    const ahead = Date.parse(notice.readAt) - Date.parse(here.readAt);
+    if (ahead < 0) tabs()?.postMessage(here);
+    if (!(ahead > 0)) return;
+  }
+  told = true;
+  onTold();
+}
+
+/** This page's layout let a person in: the other tabs hear who, and by which read. */
+export function sayWhoIsIn(person: number, readAt: string): void {
+  if (over || told) return;
+  here = { person, readAt };
+  tabs()?.postMessage(here);
+}
 
 /** The device's turn, or `otherwise` when the browser refuses storage. */
 function read(otherwise: string | null): string | null {
@@ -41,9 +88,9 @@ function startTurn(time: number): string | null {
   }
 }
 
-/** Starts a new turn: whoever was here before no longer is. */
+/** Starts a new turn: whoever was here before no longer is. When it cannot be written, the other tabs are told. */
 export function passDevice(): void {
-  startTurn(Date.now());
+  if (startTurn(Date.now()) === null) tabs()?.postMessage({ signedOut: true } satisfies TabNotice);
 }
 
 /** This page's person takes the device over from another person. */
@@ -80,7 +127,7 @@ function loadedFor(turn: string): boolean {
  */
 export function holdDevice(answered = true): boolean {
   if (over) return false;
-  if (mine !== null) return !deviceMoved();
+  if (mine !== null || told) return !deviceMoved();
   const turn = read(null);
   if (answered && turn !== null && startOf(turn) > performance.timeOrigin && !loadedFor(turn) && noteLoad(turn)) return false;
   // The first turn of a device replaces nobody's, so it is given no time.
@@ -95,12 +142,12 @@ export function endDocument(): void {
 
 /** Whether this page may claim the device, and read and keep copies on it. Also false while a pressed Sign out leaves. */
 export function mayUseDevice(): boolean {
-  return !over && (mine === null || read(mine) === mine);
+  return !over && !told && (mine === null || read(mine) === mine);
 }
 
 /** Whether the device has changed hands since this page's person was let in. */
 export function deviceMoved(): boolean {
-  return mine !== null && Date.now() >= quietUntil && read(mine) !== mine;
+  return Date.now() >= quietUntil && (told || (mine !== null && read(mine) !== mine));
 }
 
 /**
@@ -155,15 +202,19 @@ export function watchDevice(moved: () => void): () => void {
       quietUntil = 0;
       leavingTo = null;
     }
-    if (left) moved();
-    else look();
+    if (left) return moved();
+    // What the other tabs said meanwhile did not reach it: one that is ahead answers.
+    if (event.persisted && here) tabs()?.postMessage(here);
+    look();
   };
+  onTold = look;
   window.addEventListener('storage', look);
   window.addEventListener('focus', look);
   window.addEventListener('popstate', look);
   window.addEventListener('pageshow', back);
   document.addEventListener('visibilitychange', look);
   return () => {
+    onTold = () => {};
     window.removeEventListener('storage', look);
     window.removeEventListener('focus', look);
     window.removeEventListener('popstate', look);
@@ -175,6 +226,10 @@ export function watchDevice(moved: () => void): () => void {
 /** As a new load. What is in the browser's storage stays. */
 export function newDocumentForTests(): void {
   mine = null;
+  here = null;
+  told = false;
+  channel?.close?.();
+  channel = undefined;
   over = false;
   quietUntil = 0;
   leavingTo = null;

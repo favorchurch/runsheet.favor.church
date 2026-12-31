@@ -48,6 +48,17 @@ it('never leaves ACCESS_ENDED but by a new load', () => {
   expect(startAccess('b', at(99_000))).toEqual({ newest: { stamp: 'b', readAt: at(99_000) } });
 });
 
+it('ends the document for a page read for another person, and only for that', () => {
+  const [rina, narrowed, bea] = ['rina.all', 'rina.less', 'bea.all'];
+  const was: ReadAccess = { newest: { stamp: rina, readAt: at(10_000) } };
+  expect(takeRead(was, narrowed, at(20_000)).revokedBy).toBe(narrowed);
+  expect(takeRead(was, bea, at(20_000)).revokedBy).toBe(ACCESS_ENDED);
+  // Older than the newest read: refused, as any other.
+  expect(takeRead(was, bea, at(9_000)).revokedBy).toBe(rina);
+  // A load that confirmed nobody goes by its reads alone.
+  expect(takeRead({}, bea, at(20_000)).revokedBy).toBe(bea);
+});
+
 it('starts a shell from the newest read known, and learns nothing from one with the stamp of the layout', () => {
   keepAccess(first);
   expect(startAccess('a', at(0)).revokedBy).toBeUndefined();
