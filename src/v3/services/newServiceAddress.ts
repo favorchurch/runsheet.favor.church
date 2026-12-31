@@ -1,7 +1,7 @@
 import { ownState } from './filter/FilterLine';
 
 /**
- * Whether the address asks for the New service sheet (/services?new=1, from Home and from the old /create). The question
+ * Whether the address asks for the New service sheet (/services?new=1, from old links and the old /create). The question
  * is taken out of the address as it is read, so closing the sheet, Back, Forward and a reload do not open it again.
  */
 export function takeNewServiceAddress(): boolean {

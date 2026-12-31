@@ -36,7 +36,7 @@ import {
 } from './model';
 import { ARCHIVED_CHIP, filterChips, filterRows, pillFinder } from './filter';
 import { FilterPill } from './filter/FilterPill';
-import { FilterLine, FilterLineWaiting, filterEmptyMessage, useFilterAddress } from './filter/FilterLine';
+import { FilterLine, FilterLineWaiting, filterEmptyMessage, onFilterAddress, useFilterAddress } from './filter/FilterLine';
 import { NewServiceSheet, defaultStartFrom, type NewServiceSheetProps } from './NewServiceSheet';
 import { takeNewServiceAddress } from './newServiceAddress';
 import type { ScreenEvents } from '@/v3/events/types';
@@ -190,7 +190,13 @@ function ServicesLoaded({
   // As the button is: once the templates are read. Someone who may not plan sees the list.
   const listRead = templatesReady && !data.error;
   useEffect(() => {
-    if (listRead && takeNewServiceAddress() && canCreate) setSheet('newService');
+    if (!listRead) return;
+    const open = () => {
+      if (takeNewServiceAddress() && canCreate) setSheet('newService');
+    };
+    open();
+    // The router can bring the question to a list that is already open.
+    return onFilterAddress(open);
   }, [listRead, canCreate]);
   const known = useMemo(() => knownRunsheets(data.groups), [data.groups]);
   /** What pressing an event without a runsheet does, or undefined when this person may not start it. */

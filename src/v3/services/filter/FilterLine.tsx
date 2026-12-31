@@ -108,6 +108,12 @@ export function useFilterAddress(): [FilterAddress, (next: FilterAddress) => voi
   return [value, change];
 }
 
+/** Calls back when the address changes under a mounted list, by a chip, by typing or by the router. Returns the way to stop. */
+export function onFilterAddress(call: () => void): () => void {
+  window.addEventListener(CHANGED, call);
+  return () => window.removeEventListener(CHANGED, call);
+}
+
 /**
  * A router navigation that changes only the query (the Services link pressed on a filtered /services) keeps the screen
  * mounted and fires no popstate, so the filter reads the address again whenever the router's query changes.

@@ -4,14 +4,17 @@
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { fixtureData, fixtureServiceActions, fixtureTemplateActions } from '../fixtures/data';
+import { useFilterAddressSync } from '../filter/FilterLine';
 import { ServicesScreen } from '../ServicesScreen';
 import type { ServicesPageData, ServicesTemplates } from '../types';
 
-/* /services?new=1, where Home's New service and the old /create lead, opens the New service sheet (issue 660). */
+/* /services?new=1, where old links and the old /create lead, opens the New service sheet (issue 660). */
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }),
   usePathname: () => '/services',
+  useSearchParams: () => query,
 }));
+let query = new URLSearchParams();
 
 const screenOf = (data: Partial<ServicesPageData> = {}, templates?: Promise<ServicesTemplates>) => (
   <ServicesScreen
@@ -57,6 +60,30 @@ it('shows the list to someone who may not plan', () => {
   expect(sheet()).toBeNull();
   expect(screen.getByRole('heading', { level: 1, name: 'Services' })).toBeInTheDocument();
   expect(address()).toBe('/services?show=kids');
+});
+
+it('opens over a list that is already open, when the router brings the question', async () => {
+  // As ServicesPageClient does.
+  const Page = () => {
+    useFilterAddressSync();
+    return screenOf();
+  };
+  window.history.replaceState({}, '', '/services');
+  query = new URLSearchParams();
+  const { rerender } = render(<Page />);
+  expect(sheet()).toBeNull();
+  window.history.pushState({}, '', '/services?new=1');
+  query = new URLSearchParams('new=1');
+  rerender(<Page />);
+  expect(sheet()).toBeInTheDocument();
+  expect(address()).toBe('/services');
+  // The router follows the cleaned address, and nothing is asked twice.
+  fireEvent.keyDown(sheet()!, { key: 'Escape' });
+  await waitFor(() => expect(sheet()).toBeNull());
+  await waitFor(() => expect(window.history.state).not.toHaveProperty('__runsheetOverlay'));
+  query = new URLSearchParams();
+  rerender(<Page />);
+  expect(sheet()).toBeNull();
 });
 
 it('opens nothing without being asked', () => {
