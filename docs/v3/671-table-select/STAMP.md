@@ -13,3 +13,7 @@
 - Known limits, accepted with the stamp: N1 to N8 of DESIGN.md ("Not checked"). N9 is settled: the tabs are on main, and `src` and `public` of main 30cde616 are the same, file for file, as the base of R2 (feat/service-tabs-670 at ec0c0c82; `git diff --quiet ec0c0c82 30cde616 -- src public` exits 0).
 - A change to the stamped target needs a new stamp from Rico for the part it touches.
 - This is design approval. It is not approval to merge or deploy, and it is not acceptance of the built screens: that is Rico's too, later.
+
+## After the stamp
+
+- 2027-01-01: two wording changes about the key of a pasted and of a copied song, K1 and K2, are in HANDOFF.md section 13. They are rico-mode main's decisions, asked for by the build. Rico has not stamped them. Main lists them for him.

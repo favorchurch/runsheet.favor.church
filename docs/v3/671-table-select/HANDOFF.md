@@ -11,6 +11,7 @@ Written by the designer of issue 671 for the people who build it. The design is 
   - Pasted rows that fall below the last activity are left out and the editor is told. Paste never creates activities.
   - On a phone the format tools show only while words are selected.
   - The build may start: "Take it (Recommended)", once the service tabs were live. They are (PR 679, main 30cde616).
+- Two wording changes were made after the stamp, K1 and K2 in section 13. They are rico-mode main's decisions, not Rico's stamp.
 
 ## 2. The intent, unchanged
 
@@ -67,14 +68,14 @@ Letters match `DESIGN.md`.
 **C. Names stay.** Clear and cut empty text, people and durations. They never empty an Activity cell: the name and its song stay, and a note says "The activity name stays." (one) or "Activity names stay." (several). A section's title and set time stay too. Delete on one single Activity cell still opens it empty, as today.
 
 **D. Paste.** From the selected cell on, replacing what is there, as one Undo step. A cell whose value would not change is not counted as a change. After the paste the pasted area is the block, and the copied mark is gone.
-- D-1. Copied in Runsheet: people, formatting, the cell's link and songs with their key come back as they were. Pasted from the column it was copied from, each column lands in its own column by its name. A column this service does not have is left out and named. Started in another column, it goes by position.
-- D-2. From Sheets, Excel or other text: by position. Activity cell: the first line is the name, a second line is a song, "Morning Mercies (G)". An empty name leaves the name as it is. Duration: read as a time, or left as it was. People: names split at commas, semicolons and line breaks. A name ending in "(guest)" is a guest. One exact match in Rock is that person. Anything else is asked. Song line: one song of exactly that title is that song, in the key typed or else its own. Anything else is asked.
+- D-1. Copied in Runsheet: people, formatting, the cell's link and songs with their key come back as they were (K2: a song that has only its library key has no key to carry). Pasted from the column it was copied from, each column lands in its own column by its name. A column this service does not have is left out and named. Started in another column, it goes by position.
+- D-2. From Sheets, Excel or other text: by position. Activity cell: the first line is the name, a second line is a song, "Morning Mercies (G)". An empty name leaves the name as it is. Duration: read as a time, or left as it was. People: names split at commas, semicolons and line breaks. A name ending in "(guest)" is a guest. One exact match in Rock is that person. Anything else is asked. Song line: one song of exactly that title is that song, in the key typed. With no key typed, no key is stored for the service (K1, main's decision; R2 drew "or else its own"). Anything else is asked.
 - D-3. Asked means: the cell shows the typed name with a question mark, the first one opens by itself, and a small list offers the matches, "Add as guest" (people only) and "Leave out". Save waits until every one is answered: the Save bar adds " · 1 to check", and pressing Save opens the first open one. Paste itself is never blocked.
 - D-4. What does not fit is said in one note at the block, and nothing is guessed. The sentences are in section 6.
 - D-5. A name still to check waits with its service's unsaved changes when the editor goes to another service by tab. The tab's unsaved mark covers it. Back there the cell still asks and Save still opens it first.
 - D-6. Offline: a name this runsheet already holds as a person is taken. Any other name waits, and its list reads "People search needs a connection."
 
-**E. Copy out.** The clipboard gets two forms at once: plain text with tabs and line breaks, and a table. In Sheets and Excel a block arrives as rows and columns, with bold and lists kept. A duration is its number, people are names with commas, a song is a second line of the Activity cell. A block copied in one service can be pasted after a switch by tab.
+**E. Copy out.** The clipboard gets two forms at once: plain text with tabs and line breaks, and a table. In Sheets and Excel a block arrives as rows and columns, with bold and lists kept. A duration is its number, people are names with commas, a song is a second line of the Activity cell: "Morning Mercies (G)" when the service has its own key for it, "Morning Mercies" when the song has only its library key (K2, main's decision). A block copied in one service can be pasted after a switch by tab.
 
 **F. The small formatting bar.** While a cell is open and words are selected, a bar appears beside the words: Bold, Text colour, Bulleted list, Numbered list, Attach link, then "..." for Italic, Underline, Strikethrough, Highlight, the three alignments and Clear formatting. Gone when nothing is selected. Above the words, 8px away. Below them when the headings are in the way. Hidden while the mouse is still dragging, and when the words leave the table's room. It never covers the selected words and stays inside the table's room. Alt+F10 goes from the words into the bar, arrows move along it, Escape goes back.
 
@@ -119,7 +120,7 @@ Words on screen:
 | List, first line | "Who is Sam R.?" / "Which song is Even Here?" |
 | List, no match | "No one of that name in Rock." / "No song of that name." |
 | List, offline | "People search needs a connection." |
-| List, song match | "Morning Mercies · Key G" |
+| List, song match | With a key typed, "Morning Mercies · Key G". With no key typed, "Morning Mercies · Original key G" (K1, main's decision; R2 drew "· Key G" for both) |
 | List, last rows | "Add as guest" (people only, stores "Sam R. (guest)"), "Leave out" |
 | Save bar | "8 changes not saved · 1 to check" |
 | Small bar buttons | Bold, Text colour, Bulleted list, Numbered list, Attach link, More tools / Fewer tools, Italic, Underline, Strikethrough, Highlight, Align left, Align centre, Align right, Clear formatting |
@@ -150,7 +151,7 @@ Everything the table does today with one cell stays: click selects, double-click
 
 - AC1. At 390, 820 and 1440, with the same made-up data, each state of section 4 matches its picture: place, size, colour, type, spacing. Compare side by side or by image difference. The two top bars and the tabs are already on main and are not rebuilt.
 - AC2. Room for the table is not smaller than today. Measured in the prototype, px of table under the headings and whole activities: 390 at rest 573 and 7. 820 at rest 909 and 11. 1440 at rest 625 and 8. 1440 with a cell open in the last row 779 and 10, the same with words selected. 390 with the keyboard up 449 and 2, the same with words selected. No fixed row is added anywhere.
-- AC3. The seven journeys of the mission work by hand and in tests: copy a block from 9AM, go to 11AM by its tab, paste, people and songs with key are there, one Undo takes all of it back. Paste the sample rows from a spreadsheet, "Sam R." is asked, an answer writes it, Save waited until then. Clear a block, names and songs stay, one Undo restores. Ctrl or Cmd+B on a block makes every text cell bold, one Undo takes it back. On a phone with the keyboard up, select two words in the last row and make them bold without scrolling. Add a link the same way. A reader copies a block, and Delete does nothing.
+- AC3. The seven journeys of the mission work by hand and in tests: copy a block from 9AM, go to 11AM by its tab, paste, people and songs are there, each song with its service key when it has one (K2), one Undo takes all of it back. Paste the sample rows from a spreadsheet, "Sam R." is asked, an answer writes it, Save waited until then. Clear a block, names and songs stay, one Undo restores. Ctrl or Cmd+B on a block makes every text cell bold, one Undo takes it back. On a phone with the keyboard up, select two words in the last row and make them bold without scrolling. Add a link the same way. A reader copies a block, and Delete does nothing.
 - AC4. A block copied in Runsheet and pasted into Google Sheets and into Excel gives clean rows and columns. A block copied in Sheets and in Excel pastes into Runsheet. Both with real files: the design did not test that (N4).
 - AC5. Nothing is stored in Rock before Save, and Save does not run while a name is still to check.
 - AC6. The page never scrolls sideways, and no page error appears in any state.
@@ -169,7 +170,7 @@ The prototype's bottom bar shows three tabs with Services marked, because its ma
 - Paste that creates activities (Rico: leave out and say so).
 - Selecting cells in Compare, Cards or Home. Cards keeps its own editor bar.
 - The service tabs, the dark top bars and the keeping of unsaved changes across a switch: issue 670, already on main. This build uses them and does not change them.
-- The key of a song per service: issue 251, still open. The key that travels with a copied song is the key shown in the service it was copied from. If 251 lands first, that is the service's own key, and the pasted song takes it into the target service. If 671 lands first, it carries the song's one key as today. Read the state of 251 before starting.
+- The key of a song per service: issue 251, in its own build. This design does not draw it: the song line inside a cell ("Morning Mercies Key G" in the pictures) is today's and follows issue 251 once that is live. What a copied song carries is K2 in section 13.
 - The song manager: issue 669.
 - Format tools on a phone while no words are selected. An empty cell still uses the cell menu or the header for a list or bold. If that hurts in use, it comes back to the designer.
 
@@ -199,3 +200,13 @@ You choose the architecture, the components, the data flow, the tests and how it
 - Review by someone other than the author: code review for correctness, permissions and tests, and a visual review of the real screens against the pictures.
 - The designer then does the built check against this folder. After that Rico looks at the built screens himself. Final acceptance is his and names the reviewed commit.
 - The stamp is design approval. Merge and deploy follow the repository's own rules and are not granted here.
+
+## 13. Changes after the stamp (rico-mode main's decisions, not Rico's stamp)
+
+Asked for by the build of issue 671 (lane w15N:pK) and decided by rico-mode main on 2027-01-01. Main based both on Rico's words about issue 251 (2026-12-31): "I know original key is Ab, but that shouldn't be the one being broadcasted but the *actual* key during the service." Rico did not answer these two questions himself. Main lists them for him. Until he answers, they stand as main's decisions, and the stamped R2 files (`DESIGN.md`, the prototype, `evidence/journeys.json`) still show the earlier wording.
+
+- K1. A pasted song with no key typed stores no key for the service. It is not given the library key as if it were the key played. In the list that asks which song is meant, a song reads "Morning Mercies · Original key G" when no key was typed, and "Morning Mercies · Key G" when the key was typed. Changes D-2 of section 5 and the row "List, song match" of section 6.
+  - Designer's reading, to confirm with main if it matters: with a key typed, the key after "Key" is the typed one, because that is the key that will be stored.
+- K2. A song that has only its library key is copied out without a key. The second line of the Activity cell is then "Morning Mercies", not "Morning Mercies (G)". A song with a key of its own in that service is copied with it: "Morning Mercies (G)". The same holds for a block pasted back into Runsheet: only a service's own key travels. Changes E and D-1 of section 5 and the note on issue 251 in section 10.
+
+Pictures: no picture of an app screen shows either case. No pasted song is asked in any of them, and what is copied to a spreadsheet is not on screen. Three places in the stamped files mention the earlier wording and are not screens to match: the sentence "both songs with their key arrive" on the prototype's index page (`evidence/checks/1440-index.jpg`), the copied text in `evidence/journeys.json` ("Morning Mercies (G)"), and part E of `DESIGN.md`. The song line "Morning Mercies Key G" inside the cells of the pictures is today's table and follows issue 251, not this design.
