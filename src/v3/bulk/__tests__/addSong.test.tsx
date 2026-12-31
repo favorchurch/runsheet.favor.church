@@ -114,6 +114,20 @@ describe('Bulk edit Add song line (issue 251, add-song)', () => {
     expect(add).toHaveAttribute('title', 'Songs need a connection.');
   });
 
+  it('shows no Add song while a Save is in progress', async () => {
+    const hang = jest.fn(() => new Promise<SaveDraftResult>(() => undefined));
+    render(<Harness send={hang} services={{ searchSongs }} />);
+    fireEvent.click(addLine(activityCell(3), NAME));
+    const dialog = await screen.findByRole('dialog', { name: 'Song, ' + NAME });
+    fireEvent.click(await within(dialog).findByRole('button', { name: /Cedar Field Morning/ }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /Song,/ })).not.toBeInTheDocument());
+    expect(addLines().length).toBeGreaterThan(0);
+
+    await pressSave();
+    await waitFor(() => expect(hang).toHaveBeenCalled());
+    await waitFor(() => expect(addLines()).toHaveLength(0));
+  });
+
   it('moves on to the next cell with Tab when Add song is not laid out (a phone or large text)', () => {
     jest.spyOn(Element.prototype, 'getClientRects').mockReturnValue([] as unknown as DOMRectList);
     render(<Harness services={{ searchSongs }} />);
@@ -123,17 +137,15 @@ describe('Bulk edit Add song line (issue 251, add-song)', () => {
     expect(cell.nextElementSibling).toHaveAttribute('data-selected');
   });
 
-  it('lets Tab from the selected title reach Add song, then moves on from it as from the cell', () => {
+  it('moves Tab from the selected title to Add song, and Tab on from it as from the cell, when it is laid out', () => {
     // jsdom has no layout: the button counts as laid out here.
     jest.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
     render(<Harness services={{ searchSongs }} />);
     const cell = activityCell(3);
     selectCell(cell);
-
-    // The browser moves focus to Add song: the grid does not take this Tab.
-    expect(fireEvent.keyDown(cell, { key: 'Tab' })).toBe(true);
-    // From Add song, Tab selects the next cell and Shift+Tab goes back to the title.
-    const add = within(cell).getByRole('button', { name: 'Add song to ' + NAME });
+    expect(fireEvent.keyDown(cell, { key: 'Tab' })).toBe(false);
+    const add = within(cell).getByLabelText('Add song to ' + NAME);
+    expect(add).toHaveFocus();
     expect(fireEvent.keyDown(add, { key: 'Tab' })).toBe(false);
     expect(cell.nextElementSibling).toHaveAttribute('data-selected');
   });
