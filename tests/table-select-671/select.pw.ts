@@ -395,7 +395,7 @@ test('1440: Delete clears a block, names stay and a note says so above the Save 
   await expect(page.locator('.v3-bk [data-block-note]')).toHaveText('Activity names stay.');
   await expect(saveBar(page)).toContainText('changes');
   // In Inter, as the table's other panels are.
-  expect(await note(page).evaluate((el) => getComputedStyle(el).fontFamily)).toMatch(/Inter.*Arial, sans-serif$/);
+  expect(await note(page).evaluate((el) => getComputedStyle(el).fontFamily)).toMatch(/^"?_*inter.*Arial, sans-serif$/i);
   // Under the block's first column, inside the table's room, and kept up by the Save bar.
   const said = (await note(page).boundingBox())!;
   const bar = (await page.locator('.v3-dbar').boundingBox())!;
