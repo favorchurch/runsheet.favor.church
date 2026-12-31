@@ -94,6 +94,21 @@ describe('runsheet 522: activities in the PDF', () => {
   });
 
   it.each([
+    ['a long title', { name: 'Combined thanksgiving and dedication service '.repeat(14) + '// November 22, 2026 // 9AM' }],
+    ['a long subtitle', { subtitle: 'Please read all of this before the service starts, every one of you. '.repeat(40) }],
+    ['both, and long column names', { name: 'WWWW MMMM '.repeat(30) + '// November 22, 2026 // 9AM', subtitle: 'WWWW MMMM '.repeat(120), long: true }],
+  ])('still ends, and keeps every row on the page, under a tall header: %s', async (_name, { long, ...header }: { name?: string; subtitle?: string; long?: boolean }) => {
+    for (const times of [4, 16, 24, 28, 32, 36, 48]) {
+      const notes = Array.from({ length: times }, (_, i) => `Line ${i + 1}`).join('<br>');
+      const source = details([activity(1, 'Opening', 'cue'), activity(2, 'Ministry time', notes), activity(3, 'Dismissal', 'cue')]);
+      if (long) source.columns = source.columns!.map((column) => ({ ...column, name: 'Overlay and broadcast '.repeat(3) }));
+      const rows = (await pages({ ...source, ...header })).flat();
+      expect({ times, fits: rows.every((row) => row.fits) }).toEqual({ times, fits: true });
+      expect(plain(rows.filter((row) => row.cells.includes('Ministry time')).map((row) => row.cells[3]).join(''))).toBe(plain(notes.replaceAll('<br>', '')));
+    }
+  }, 60_000);
+
+  it.each([
     ['wide capitals', 'WWWW MMMMM '],
     ['Korean', '찬양과 기도 시간입니다 '],
     ['long words', 'Transubstantiation '],

@@ -244,11 +244,11 @@ const UNBROKEN_HEADING_LINES = 30;
 const NOTE_LINE_CHARS = 150;
 
 /** A section heading across the table: its title and set time, then its people and notes. */
-function SectionHeading({ title, setTime, notes }: { title: string; setTime: string; notes: string }) {
+function SectionHeading({ title, setTime, notes, wholeLines }: { title: string; setTime: string; notes: string; wholeLines: number }) {
   const lines = notes.split('\n').reduce((sum, line) => sum + Math.ceil(line.length / NOTE_LINE_CHARS), 0);
   return (
     // Stays whole, and keeps room for the first row under it, so it is not left at the foot of a page.
-    <View wrap={lines > UNBROKEN_HEADING_LINES} minPresenceAhead={30} style={styles.sectionRow}>
+    <View wrap={lines > Math.min(UNBROKEN_HEADING_LINES, wholeLines - 2)} minPresenceAhead={30} style={styles.sectionRow}>
       <View style={styles.sectionLine}>
         <Text style={styles.sectionTitle}>{title}</Text>
         {setTime ? <Text style={styles.sectionSetTime}>{setTime}</Text> : null}
@@ -259,11 +259,16 @@ function SectionHeading({ title, setTime, notes }: { title: string; setTime: str
 }
 
 /**
- * How many lines a row may be counted at and still be kept whole, of about 45 on a page. A row kept whole that is
- * taller than the space under the page's header makes react-pdf add pages without end, so the count never runs low
- * and this leaves room for a tall header.
+ * How many lines a row may be counted at and still be kept whole, of about 45 on a page with a usual header. A row
+ * kept whole that is taller than the space under the page's header makes react-pdf add pages without end, so lines
+ * are never counted low, and a tall header lowers this (`wholeRowLines`).
  */
 const WHOLE_ROW_LINES = 32;
+/** A line of a cell, and the page between its top and bottom padding. */
+const CELL_LINE = 10.3;
+const PAGE_ROOM = 595.28 - 24 - 36;
+/** Noto Sans: a line is 1.37 times the letter size. */
+const LINE_RATIO = 1.37;
 const CELL_PADDING = 8;
 /** The hyphenation callback above cuts words longer than 16 letters into parts of 12. */
 const LONG_WORD = 16;
@@ -305,6 +310,21 @@ function mostLines(text: string, width: number): number {
   return lines;
 }
 
+/** The most height a text of another size can take in `width`. Bold letters are a little wider. */
+function mostHeight(text: string, width: number, fontSize: number): number {
+  if (!text) return 0;
+  return mostLines(text, (width * 7.5) / (fontSize * 1.1)) * fontSize * LINE_RATIO;
+}
+
+/** The lines a row may be kept whole at, given what repeats at the top of every page of this export. */
+function wholeRowLines(model: RunsheetExportModel, meta: string, columns: { name: string; width: number }[]): number {
+  // The title and the meta line share one line and may each be squeezed to half of it.
+  const titleBar = Math.max(mostHeight(model.title || model.name || 'Runsheet', CONTENT_WIDTH / 2, 13), mostHeight(meta, CONTENT_WIDTH / 2, 8.5)) + 10.5;
+  const header = titleBar + mostHeight(model.scope, CONTENT_WIDTH, 9) + 2 + mostHeight(model.subtitle, CONTENT_WIDTH, 8) + 4 + 8;
+  const headings = Math.max(CELL_LINE, ...columns.map(({ name, width }) => mostHeight(name, width, 7.5))) + 10;
+  return Math.min(WHOLE_ROW_LINES, Math.floor((PAGE_ROOM - header - headings - 8) / CELL_LINE));
+}
+
 interface RunsheetPdfDocumentProps {
   model: RunsheetExportModel;
 }
@@ -327,6 +347,7 @@ export function RunsheetPdfDocument({ model }: RunsheetPdfDocumentProps): React.
   if (model.time) metaParts.push(model.time);
   if (model.totalDuration) metaParts.push(`Total: ${model.totalDuration}`);
   const metaString = metaParts.join(' • ');
+  const wholeLines = wholeRowLines(model, metaString, dynamicCols.map((col) => ({ name: col.name, width: dynamicColWidth })));
 
   return (
     <Document title={model.name || 'Runsheet'}>
@@ -394,6 +415,7 @@ export function RunsheetPdfDocument({ model }: RunsheetPdfDocumentProps): React.
                   key={row.id || idx}
                   title={row.activityTitle}
                   setTime={row.section.setTime}
+                  wholeLines={wholeLines}
                   notes={dynamicCols.filter((col) => row.values[col.key]).map((col) => `${col.name}: ${row.values[col.key]}`).join('  ·  ')}
                 />
               );
@@ -404,7 +426,7 @@ export function RunsheetPdfDocument({ model }: RunsheetPdfDocumentProps): React.
               Math.max(
                 mostLines(row.activityTitle, activityWidth),
                 ...dynamicCols.map((col) => mostLines(row.values[col.key] || '', dynamicColWidth)),
-              ) > WHOLE_ROW_LINES;
+              ) > wholeLines;
             return (
             <View key={row.id || idx} wrap={breaks} style={styles.tableRow}>
               <Text fixed={breaks} wrap style={[styles.tableCell, { width: startWidth }]}>
