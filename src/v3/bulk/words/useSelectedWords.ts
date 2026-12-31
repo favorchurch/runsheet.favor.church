@@ -14,6 +14,7 @@ export function useSelectedWords(editor: Editor | null): boolean {
     if (!editor || editor.isDestroyed) return;
     let dragging = false;
     let timer = 0;
+    let frame = 0;
     const read = () => {
       if (editor.isDestroyed) return setSelected(false);
       const { from, to, empty } = editor.state.selection;
@@ -42,18 +43,25 @@ export function useSelectedWords(editor: Editor | null): boolean {
     };
     // A drag of the words themselves, and a menu opened mid-press, end without a mouseup.
     const ends = ['mouseup', 'dragend', 'contextmenu'] as const;
+    // Focus dropped from the bar to nowhere comes with no focusin and no editor transaction. A frame later, an editor
+    // command that is bringing the focus back (from a swatch or the link field that has gone) has done so.
+    const onOut = (event: FocusEvent) => {
+      if (event.relatedTarget) return;
+      window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(read);
+    };
     read();
     editor.on('transaction', onTransaction);
     document.addEventListener('focusin', read);
-    // Focus dropped from the bar to nowhere comes with no focusin and no editor transaction.
-    document.addEventListener('focusout', later);
+    document.addEventListener('focusout', onOut);
     document.addEventListener('mousedown', onDown, true);
     for (const type of ends) document.addEventListener(type, onUp, true);
     return () => {
       window.clearTimeout(timer);
+      window.cancelAnimationFrame(frame);
       editor.off('transaction', onTransaction);
       document.removeEventListener('focusin', read);
-      document.removeEventListener('focusout', later);
+      document.removeEventListener('focusout', onOut);
       document.removeEventListener('mousedown', onDown, true);
       for (const type of ends) document.removeEventListener(type, onUp, true);
       setSelected(false);

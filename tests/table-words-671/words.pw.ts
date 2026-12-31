@@ -341,6 +341,9 @@ test('below the words when the headings are in the way, gone when the words leav
     .poll(async () => (await bar(page).boundingBox())!.y - (await page.locator('.v3-bk-link').boundingBox().then((b) => b!.y + b!.height)))
     .toBeGreaterThanOrEqual(7.5);
   await tool(page, 'Attach link').click();
+  // The editor takes the focus back a frame later, and the words are selected again only then.
+  await expect(editorBox(page)).toBeFocused();
+  await expect.poll(() => selectedText(page)).toBe('Final');
   await scrollWordsTo(page, -80);
   await expect(bar(page)).toBeHidden();
   await scrollWordsTo(page, 200);
@@ -452,6 +455,27 @@ test('Escape shuts swatches the mouse opened, and the cell keeps what was typed'
   await expect(editorBox(page)).toContainText('Check');
   await expect(editorBox(page)).toBeFocused();
   expect(await selectedText(page)).toBe('Christmas Eve');
+});
+
+test('a swatch chosen with the keys, and the link field shut again, leave the second row open', async ({ page }) => {
+  await openTable(page);
+  await openCell(page, LAST_ROW, DETAIL);
+  await drag(page, 13);
+  await tool(page, 'More tools').click();
+  await tool(page, 'Highlight').focus();
+  await page.keyboard.press('Enter');
+  const swatches = page.getByRole('dialog', { name: 'Highlight' });
+  await expect(swatches.getByRole('radio').first()).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+  await expect(swatches).toHaveCount(0);
+  await expect(editorBox(page)).toBeFocused();
+  await expect(tool(page, 'Fewer tools')).toHaveAttribute('aria-expanded', 'true');
+  await tool(page, 'Attach link').click();
+  await expect(page.getByPlaceholder('Paste a link, then Enter')).toBeFocused();
+  await tool(page, 'Attach link').click();
+  await expect(editorBox(page)).toBeFocused();
+  await expect(tool(page, 'Fewer tools')).toHaveAttribute('aria-expanded', 'true');
 });
 
 test('Attach link gives the link to the cell', async ({ page }) => {
