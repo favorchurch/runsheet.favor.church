@@ -18,7 +18,7 @@ async function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
 }
 
 /**
- * Whether the signed-in person should see the app's own Connect AI button (1.2.0).
+ * Whether the signed-in person should see the app's own Connect AI button (1.3.0).
  * Never throws or hangs past the Redis timeout so the layout always renders.
  */
 export async function ownButtonOpen(): Promise<boolean> {

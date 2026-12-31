@@ -125,19 +125,19 @@ describe('Connect AI in the shell', () => {
     return { legacyLoaded, ownLoaded };
   }
 
-  it('shows only one button per page: ownButton picks 1.2.0 and never imports 1.1.0', async () => {
+  it('shows only one button per page: ownButton picks 1.3.0 and never imports 1.1.0', async () => {
     const { legacyLoaded, ownLoaded } = await renderIsolated({ connectAi: true, ownButton: true }, 'own', { connectAi: true, ownButton: false });
     expect(ownLoaded).toHaveBeenCalledTimes(1);
     expect(legacyLoaded).not.toHaveBeenCalled();
   });
 
-  it('with connectAi and no ownButton, imports 1.1.0 and never imports 1.2.0', async () => {
+  it('with connectAi and no ownButton, imports 1.1.0 and never imports 1.3.0', async () => {
     const { legacyLoaded, ownLoaded } = await renderIsolated({ connectAi: true }, 'legacy', { connectAi: true, ownButton: true });
     expect(legacyLoaded).toHaveBeenCalledTimes(1);
     expect(ownLoaded).not.toHaveBeenCalled();
   });
 
-  it('renders ownButton alone, imports only 1.2.0, and shrinks it with the rail', async () => {
+  it('renders ownButton alone, imports only 1.3.0, and shrinks it with the rail', async () => {
     const { legacyLoaded, ownLoaded } = await renderIsolated({ ownButton: true }, 'own');
     expect(ownLoaded).toHaveBeenCalledTimes(1);
     expect(legacyLoaded).not.toHaveBeenCalled();
