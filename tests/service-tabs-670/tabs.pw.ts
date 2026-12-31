@@ -112,6 +112,8 @@ for (const size of SIZES) {
     await page.goBack();
     await expect(compared(page)).toHaveCount(0);
     await inCards();
+    // The router is still settling the step back: a view chosen in the same instant would lose its address.
+    await page.waitForTimeout(500);
 
     await toTable(page);
     await inTable();
@@ -119,6 +121,7 @@ for (const size of SIZES) {
     await inTable();
     await page.goBack();
     await inCards();
+    await page.waitForTimeout(500);
     await page.goForward();
     await inTable();
     await toCards(page);

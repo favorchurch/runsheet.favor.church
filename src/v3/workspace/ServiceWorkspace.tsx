@@ -204,7 +204,7 @@ export interface ServiceWorkspaceProps {
   /** The Timeline / Bulk edit switch. Without it the bar has no switch. */
   onLayoutChange?: (layout: WorkspaceLayout) => void;
   /**
-   * Issue 303: compare, opened from the More menu (issue 670). It shows the compare table in place of the
+   * Issue 303: compare, opened from the toggles in Cards and from the More menu in the Table (issue 670). It shows the compare table in place of the
    * timeline or the grid, under the same header. Its service list also names the day's tabs.
    */
   compare?: CompareSet;
