@@ -521,7 +521,8 @@ test('1440: a block copied in 9AM pastes into 11AM with people and songs with ke
 
   await page.keyboard.press('ControlOrMeta+z');
   await expect(saveBar(page).filter({ hasText: /\S/ })).toHaveCount(0);
-  expect([await holds(page, '5:0'), await holds(page, '5:2'), await holds(page, '6:3'), await holds(page, '7:0'), await holds(page, '8:4')]).toEqual(before);
+  // Polled: the Save bar can be gone a frame before the open title box reads the draft again.
+  await expect.poll(async () => [await holds(page, '5:0'), await holds(page, '5:2'), await holds(page, '6:3'), await holds(page, '7:0'), await holds(page, '8:4')]).toEqual(before);
 
   // 9 AM kept its own change, and its own Undo.
   await toService(page, '9AM');
