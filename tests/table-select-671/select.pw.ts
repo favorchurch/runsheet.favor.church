@@ -471,3 +471,59 @@ test('the scenes open in the state of their picture', async ({ browser, baseURL 
   await expect(saveBar(page)).toContainText('10 changes');
   await expect(marked(page)).toHaveCount(12);
 });
+
+/** What a cell reads: the title box of an Activity cell, then its song line or other words. */
+const holds = (page: Page, at: string) => cell(page, at).evaluate((el) => (el.querySelector<HTMLTextAreaElement>('textarea')?.value ?? '') + ' ' + el.textContent);
+/** Another service of the day, by its tab, once its table is up. */
+async function toService(page: Page, name: '9AM' | '11AM' | '4PM') {
+  const tab = page.locator('.v3-day-tab', { hasText: name });
+  await tab.click();
+  await expect(tab).toHaveAttribute('aria-current', 'page');
+  await expect(cell(page, '8:4')).toBeVisible();
+}
+
+test('1440: a block copied in 9AM pastes into 11AM with people and songs with key, one Undo takes it all back, and 4PM names the missing column', async ({ browser, baseURL }) => {
+  const page = await table(browser, baseURL, 1440);
+  // A key typed for 9 AM, as the runsheet holds a played key today.
+  await press(page, '5:0');
+  await page.keyboard.press('F2');
+  await page.keyboard.press('End');
+  await page.keyboard.type(' (G)');
+  await page.keyboard.press('Enter');
+  await blockOf(page, '5:0', '8:4');
+  await page.keyboard.press('ControlOrMeta+c');
+  const copied = (await pasted(page)).html;
+  expect(decodeURIComponent(copied.match(/data-runsheet="([^"]+)"/)![1])).toContain('"title":"Morning Mercies","key":"G"');
+
+  await toService(page, '11AM');
+  const before = [await holds(page, '5:0'), await holds(page, '5:2'), await holds(page, '6:3'), await holds(page, '7:0'), await holds(page, '8:4')];
+  expect(before.join()).not.toContain('Ana Lopez');
+  await press(page, '5:0');
+  await page.keyboard.press('ControlOrMeta+v');
+  await expect.poll(() => holds(page, '5:0')).toContain('Morning Mercies');
+  expect(await holds(page, '5:0')).toContain('Fast Songs (G)');
+  expect(await holds(page, '7:0')).toContain('Steadfast');
+  await expect(cell(page, '5:2')).toContainText('Ana Lopez, Carlo Mendoza');
+  await expect(cell(page, '6:3')).toContainText('Welcome and invite for prayer.');
+  await expect(marked(page)).toHaveCount(20);
+  await expect(saveBar(page)).toContainText('not saved');
+  await expect(note(page)).toHaveCount(0);
+
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(saveBar(page).filter({ hasText: /\S/ })).toHaveCount(0);
+  expect([await holds(page, '5:0'), await holds(page, '5:2'), await holds(page, '6:3'), await holds(page, '7:0'), await holds(page, '8:4')]).toEqual(before);
+
+  // 9 AM kept its own change, and its own Undo.
+  await toService(page, '9AM');
+  await expect.poll(() => holds(page, '5:0')).toContain('Fast Songs (G)');
+  await expect(saveBar(page)).toContainText('1 change not saved');
+
+  // 4 PM has no Main instrument: the rest lands by name, and the column is named. The menu's Paste, this time.
+  await toService(page, '4PM');
+  await press(page, '5:0');
+  await cell(page, '5:0').click({ button: 'right', position: { x: 8, y: 8 } });
+  await page.getByRole('group', { name: / cell and row actions for / }).getByRole('button', { name: 'Paste' }).click();
+  await expect(note(page)).toHaveText('Main instrument is not in this service. It was left out.');
+  await expect(cell(page, '6:3')).toContainText('Welcome and invite for prayer.');
+  expect(await holds(page, '5:0')).toContain('Morning Mercies');
+});

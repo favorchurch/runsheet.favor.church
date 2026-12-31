@@ -670,7 +670,8 @@ export function useCardsDraft(options: CardsDraftOptions) {
       toActivity: (itemId) => apply(sectionOp(asActivity(itemId), resolve)),
       newHeading: (itemId) => draft.edits.groups.some((group) => group.id === itemId && group.insert !== undefined),
       songs: Object.fromEntries(shownInTable.map((row) => [row.id, songList(row)])),
-      onSongPicked: (song) => known.set(Number(song.id), song),
+      // A pasted song brings its name alone: what is already known of it stays.
+      onSongPicked: (song) => known.set(Number(song.id), { ...known.get(Number(song.id)), ...song }),
       invalid,
       bar: {
         state,

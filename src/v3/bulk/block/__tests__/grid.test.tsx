@@ -5,6 +5,7 @@ import '@testing-library/jest-dom';
 import { act, cleanup, configure, fireEvent, render, screen, within } from '@testing-library/react';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
 import { Harness, barText, clearMedia, mockMedia } from '../../__fixtures__/harness';
+import { forgetCopy } from '../../paste/source';
 
 /*
  * Issue 671, a block of cells on the real workspace and grid: selecting it, copying it, and view-only people.
@@ -34,6 +35,7 @@ const held = (html: string) =>
 /** What each copy put on the clipboard, through the copy event a browser raises for it. */
 let copies: Array<Record<string, string>>;
 beforeEach(() => {
+  forgetCopy();
   copies = [];
   document.execCommand = jest.fn(() => {
     const data: Record<string, string> = {};
@@ -160,25 +162,24 @@ describe('selecting a block', () => {
     expect(cell('5:4')).toHaveAttribute('data-editing');
   });
 
-  it('takes Paste and does nothing with it: the first cell of a block is not pasted on alone', async () => {
+  it('pastes from the selected cell of a block, and the pasted cell is all that stays selected', async () => {
     render(<Harness />);
-    select('5:2');
-    key('5:2', 'c', { ctrlKey: true });
+    select('8:3');
+    key('8:3', 'c', { ctrlKey: true });
     select('6:3');
     key('6:3', 'ArrowDown', { shiftKey: true });
-    const before = grid().textContent;
-    const toolbar = barText();
-    // Taken, so the browser does nothing with it either.
-    expect(fireEvent.keyDown(cell('6:3'), { key: 'v', metaKey: true })).toBe(false);
-    await act(async () => {});
-    expect(grid().textContent).toBe(before);
-    expect(barText()).toBe(toolbar);
-    expect(marked()).toEqual(['6:3', '7:3']);
-    // A paste that went through would have taken the copied mark away.
-    expect(cell('5:2')).toHaveAttribute('data-copied');
+    const below = cell('7:3').textContent;
+    // Not prevented: the browser's own paste event follows where there is one.
+    expect(fireEvent.keyDown(cell('6:3'), { key: 'v', metaKey: true })).toBe(true);
+    await act(async () => void (await new Promise((done) => setTimeout(done, 0))));
+    expect(cell('6:3')).toHaveTextContent('Tithes and offerings');
+    expect(cell('7:3').textContent).toBe(below);
+    expect(marked()).toEqual([]);
+    expect(marked('data-copied')).toEqual([]);
+    expect(barText()).toBe('1 change not saved');
   });
 
-  it('gives a copied Activity cell back its name alone, also once the grid it was copied in is gone', async () => {
+  it('gives a copied Activity cell back with its song, also once the grid it was copied in is gone', async () => {
     const songs = { [fixturePlan({ canEdit: true }).activities[5].id]: [{ id: 911, title: 'Morning Mercies' }] };
     const first = render(<Harness songs={songs} />);
     select('5:0');
@@ -186,13 +187,18 @@ describe('selecting a block', () => {
     const [copy] = copies;
     expect(copy['text/plain']).toBe('Fast Songs\nMorning Mercies');
     first.unmount();
-    const item = { types: ['text/plain', 'text/html'], getType: async () => ({ text: async () => copy['text/html'] }) };
-    // As Windows hands the text back.
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText: async () => copy['text/plain'].replace('\n', '\r\n'), read: async () => [item] } });
+    // Nothing kept here, as after a reload: the clipboard alone carries it.
+    forgetCopy();
+    const item = { types: ['text/plain', 'text/html'], getType: async (type: string) => ({ text: async () => copy[type] }) };
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { read: async () => [item] } });
     render(<Harness />);
     select('6:0');
-    await act(async () => void key('6:0', 'v', { ctrlKey: true }));
+    await act(async () => {
+      key('6:0', 'v', { ctrlKey: true });
+      await new Promise((done) => setTimeout(done, 0));
+    });
     expect(within(cell('6:0')).getByRole('textbox')).toHaveValue('Fast Songs');
+    expect(cell('6:0')).toHaveTextContent('Morning Mercies');
     delete (navigator as { clipboard?: unknown }).clipboard;
   });
 

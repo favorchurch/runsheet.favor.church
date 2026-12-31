@@ -58,7 +58,6 @@ import { BlockNote } from './block/BlockNote';
 import { clearBlock, namesStay, textCells, type BlockSource } from './block/actions';
 import { formatCells, type FormatCall } from './block/formatCells';
 import { clipData, takeBlock } from './block/format';
-import { copiedTitle } from './block/read';
 import { cellCount, cellKeyAt, edgesOf, findCell, grownCorner, holdsCell, isOneCell, rectBetween, spokenBlock, type BlockRect } from './block/model';
 import { revealCell } from './block/reveal';
 import { useBlockDrag } from './block/useBlockDrag';
@@ -68,7 +67,9 @@ import { writeClipboard } from './block/writeClipboard';
 import './block/styles';
 import { CellMenu, type RowAction } from './menu/CellMenu';
 import type { ClipAction } from './menu/MenuStrip';
-import { NOTHING_TO_PASTE, clipboardShortcut, copyCell, pasteInto, shortcutLetter, type CellClip } from './menu/clipboard';
+import { NOTHING_TO_PASTE, clipboardShortcut, pasteInto, shortcutLetter } from './menu/clipboard';
+import { pasteNote, planPaste } from './paste/plan';
+import { keepCopy, pasteSource, readClipboard, type ClipForms, type PasteSource } from './paste/source';
 import { useLongPress } from './menu/useLongPress';
 import { dropEdge } from './rows/drag';
 import { PinToggle } from './zoom/PinToggle';
@@ -239,10 +240,6 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
   const { note: blockNote, say } = useBlockNote();
   /** A click that only ends a drag or a Shift+click: it is no click on a cell. */
   const swallowClick = useRef(false);
-  /** What the one copied cell held, for a paste here; null after a block is copied. */
-  const clip = useRef<CellClip | null>(null);
-  /** The text the system clipboard got from the last copy here: other text there was copied in another app since. */
-  const clipText = useRef<string | null>(null);
   /** Why a paste did not go in, said on its cell until another is selected. */
   const [notice, setNotice] = useState<(CellRef & { text: string }) | null>(null);
   /** A cell to select, or open, once its row is in the table: after an insert, a move or a delete. */
@@ -968,10 +965,9 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     // A set time is no duration to paste on another row.
     if (!cellBlock.rect && (isSetTime(at) || !rows[at.row])) return;
     const rect = cellBlock.rect ?? oneCell(at);
-    const data = clipData(takeBlock(rect, { rows, columns: table, value: valueOf, songs, readOnly }));
-    // One cell also keeps what a paste here puts back (M5).
-    clip.current = isOneCell(rect) ? copyCell(table[at.col], rows[at.row], valueOf) : null;
-    clipText.current = clip.current ? data.text : null;
+    const block = takeBlock(rect, { rows, columns: table, value: valueOf, songs, readOnly });
+    const data = clipData(block);
+    keepCopy(block, data.text);
     setCopied(cut ? null : { anchor: cellKeyAt({ row: rect.r0, col: rect.c0 }, rows, table), corner: cellKeyAt({ row: rect.r1, col: rect.c1 }, rows, table) });
     setNotice(null);
     writeClipboard(data);
@@ -982,46 +978,102 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     else if (!rows[at.row].section) say(namesStay(1));
   };
 
-  /** What was copied replaces the cell, as one step for Undo; what does not fit says why on the cell. */
-  const pasteAt = async (at: At) => {
-    const id = rows[at.row]?.id;
-    let taken = clip.current;
-    // Text copied in another app since, when the browser lets it be read (HANDOFF L4), wins over the last copy here.
-    // Windows hands its line breaks back as two characters.
-    const text = (await navigator.clipboard?.readText?.().catch(() => ''))?.replace(/\r\n/g, '\n');
-    if (text && text !== clipText.current) {
-      // An Activity cell copied in a grid since gone (another service's tab, a reload) gives its name alone.
-      const name = table[at.col].kind === 'title' && text.includes('\n') ? await copiedTitle() : null;
-      taken = { kind: 'text', text: name ?? text };
-    }
-    const activity = rowsNow.current.find((current) => current.id === id);
-    if (!activity) return;
+  /** Words from another app go into the one cell, as one step for Undo; what does not fit says why on it. */
+  const pasteWords = (at: At, activity: PlanActivity, words: string) => {
     const { kind } = table[at.col];
-    const hint = !activity.section ? null : kind === 'minutes' ? SET_TIME_HINT : kind !== 'title' && draftRef.current?.newHeading(activity.id) ? UNSAVED_HEADING_HINT : null;
-    if (hint) {
-      setNotice({ id: activity.id, col: at.col, text: hint });
-      return;
-    }
-    if (!taken) {
-      setNotice({ id: activity.id, col: at.col, text: NOTHING_TO_PASTE });
-      return;
-    }
-    const result = pasteInto(table[at.col], activity, taken);
+    const hint = !activity.section ? null : kind === 'minutes' ? SET_TIME_HINT : kind !== 'title' && draft?.newHeading(activity.id) ? UNSAVED_HEADING_HINT : null;
+    const result = hint ? { problem: hint } : pasteInto(table[at.col], words);
     if ('problem' in result) {
       setNotice({ id: activity.id, col: at.col, text: result.problem });
       return;
     }
     setValues(activity, result.writes);
     setCopied(null);
+    cellBlock.end();
   };
+
+  /**
+   * A paste from the selected cell on (issue 671 D), as one step of the draft. The pasted area becomes the block,
+   * the copied mark goes, and a note says what was left out.
+   */
+  const applyPaste = (start: CellRef, source: PasteSource | null) => {
+    const now = changing();
+    const row = rows.findIndex((activity) => activity.id === start.id);
+    if (!now || row < 0) return;
+    const at = { row, col: start.col };
+    if (!source) {
+      setNotice({ ...start, text: NOTHING_TO_PASTE });
+      return;
+    }
+    if ('text' in source) {
+      pasteWords(at, rows[row], source.text);
+      return;
+    }
+    const pasted = planPaste(source.block, {
+      rows,
+      table,
+      at,
+      valueOf,
+      deleted: isDeleted,
+      unsaved: (activity) => now.newHeading(activity.id),
+      songKeys: (plan as ServicePlan & { songKeysEnabled?: true }).songKeysEnabled === true,
+    });
+    for (const song of pasted.songs) now.onSongPicked({ id: String(song.id), title: song.title });
+    if (pasted.writes.length > 0) now.setCells(pasted.writes);
+    setNotice(null);
+    setCopied(null);
+    if (pasted.area) {
+      const { r1, c0, c1 } = pasted.area;
+      // A column can sit left of the selected cell in this service: the block then starts from there.
+      const first = { row, col: c0 };
+      anchorAt(first);
+      cellBlock.span(cellKeyAt(first, rows, table), { row: r1, col: c1 });
+    }
+    const said = pasteNote(pasted.leftOut);
+    if (said) say(said);
+  };
+  const applyPasteRef = useRef(applyPaste);
+  applyPasteRef.current = applyPaste;
+
+  /** Pastes what a paste event carried; without one, what the browser lets be read, else the last copy here. */
+  const pasteAt = async (at: At, carried?: ClipForms) => {
+    const activity = rows[at.row];
+    if (!activity || readOnly) return;
+    const start = { id: activity.id, col: at.col };
+    const clip = carried ?? (await readClipboard());
+    // Read at the time: the rows can have changed while the clipboard was read.
+    applyPasteRef.current(start, pasteSource(clip));
+  };
+  /** A paste starts at the selected cell, also when a block's menu was opened on another of its cells. */
+  const pasteStart = (at: At) => (cellBlock.rect && selAt ? selAt : at);
+  const pasteRef = useRef((at: At, carried?: ClipForms) => void pasteAt(at, carried));
+  pasteRef.current = (at, carried) => void pasteAt(pasteStart(at), carried);
+  /** The read a paste key waits with, dropped when the browser's own paste event comes. */
+  const keyPaste = useRef<number | undefined>(undefined);
+  // The browser's paste event carries both forms without asking for a permission.
+  useEffect(() => {
+    const onPaste = (event: ClipboardEvent) => {
+      const el = document.activeElement;
+      // Only on a selected cell: an open cell, a search box and the rest of the page paste as they do.
+      if (!el?.hasAttribute('data-cell') || !tableRef.current?.contains(el) || !event.clipboardData) return;
+      const at = parseCell(el);
+      if (!at) return;
+      window.clearTimeout(keyPaste.current);
+      event.preventDefault();
+      pasteRef.current(at, { html: event.clipboardData.getData('text/html'), text: event.clipboardData.getData('text/plain') });
+    };
+    document.addEventListener('paste', onPaste, true);
+    return () => {
+      window.clearTimeout(keyPaste.current);
+      document.removeEventListener('paste', onPaste, true);
+    };
+  }, []);
 
   const runClip = (action: ClipAction, at: At) => {
     // Someone who may only read copies and no more. A block does nothing while the table is locked.
     if ((action !== 'copy' && readOnly) || (cellBlock.rect && draftRef.current?.locked)) return;
-    // A paste over a block is still to come: nothing may happen to its first cell alone.
-    if (action === 'paste') {
-      if (!cellBlock.rect) void pasteAt(at);
-    } else copyAt(at, action === 'cut');
+    if (action === 'paste') void pasteAt(pasteStart(at));
+    else copyAt(at, action === 'cut');
   };
 
   const menuRow = menu ? rows.findIndex((activity) => activity.id === menu.id) : -1;
@@ -1125,6 +1177,12 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
       return;
     }
     const clipKey = clipboardShortcut(event);
+    if (clipKey === 'paste' && !readOnly) {
+      // Not prevented, so that the browser's own paste event follows. Where none comes, the clipboard is read.
+      window.clearTimeout(keyPaste.current);
+      keyPaste.current = window.setTimeout(() => pasteRef.current(at), 0);
+      return;
+    }
     if (clipKey) {
       event.preventDefault();
       // A held cut would copy the cells it has just emptied over what it cut.

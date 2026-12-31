@@ -68,8 +68,8 @@ function songOf(activity: PlanActivity, songs: BlockSources['songs']): ClipSong 
   const [shown] = shownActivitySongs(songs?.[activity.id], activity.songItemId);
   if (!shown) return undefined;
   const id = activity.songItemId ?? Number(shown.id);
-  // Issue 251 Step B stores a service key and is not in the base: the key typed in the title is the played one.
-  const key = titleKeys(activity.titleText)?.text;
+  // The key stored for this service where the runsheet holds one (issue 251), else the key typed in the title.
+  const key = (activity as PlanActivity & { songKeys?: string }).songKeys || titleKeys(activity.titleText)?.text;
   return { ...(Number.isSafeInteger(id) && id > 0 ? { id } : {}), title: shown.title, ...(key ? { key } : {}) };
 }
 
