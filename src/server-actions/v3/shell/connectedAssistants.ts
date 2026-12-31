@@ -16,6 +16,7 @@ function toConnectedAssistant(connection: Connection): ConnectedAssistant {
     id: connection.id,
     name: connection.clientName,
     checked: connection.checked === true,
+    ...(connection.sendsTo ? { sendsTo: connection.sendsTo } : {}),
     since: connection.createdAt,
     lastUsed: connection.lastUsedAt > connection.createdAt ? connection.lastUsedAt : null,
   };

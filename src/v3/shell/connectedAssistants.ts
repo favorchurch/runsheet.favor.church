@@ -3,6 +3,8 @@ export interface ConnectedAssistant {
   id: string;
   name: string;
   checked: boolean;
+  /** Where Allow sent the person, only for one Favor has not checked. A host, or "an app on this computer (...)". */
+  sendsTo?: string;
   since: number;
   lastUsed: number | null;
 }

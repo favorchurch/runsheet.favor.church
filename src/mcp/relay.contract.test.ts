@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, jest } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { POST } from '@/app/mcp/route';
 import { fakeRock, NOW, token } from './testRock';
 
@@ -46,6 +46,8 @@ beforeEach(() => {
 afterEach(() => {
   delete process.env.RUNSHEET_MCP_ENABLED;
   delete process.env.AUTH0_BASE_URL;
+  delete process.env.APP_MCP;
+  delete process.env.APP_MCP_STEPS;
   globalThis.fetch = realFetch;
   jest.useRealTimers();
 });
@@ -75,17 +77,29 @@ const UNAUTHORIZED = {
   body: String.raw`{"error":"unauthorized"}`,
 };
 
-it('lists exactly these two tools', async () => {
-  expect(await post(STAFF, 'tools/list')).toEqual({ status: 200, headers: ANSWERED, body: TOOLS_LIST });
-});
+/** The app's own tools never reach these assistants, whatever is open for its own sign-in. */
+describe.each([
+  ['shut', undefined],
+  ['open', 'on'],
+])('while the app’s own sign-in is %s', (_name, own) => {
+  beforeEach(() => {
+    if (!own) return;
+    process.env.APP_MCP = own;
+    process.env.APP_MCP_STEPS = '1,2,3,4';
+  });
 
-it('lists exactly this one resource', async () => {
-  expect(await post(STAFF, 'resources/list')).toEqual({ status: 200, headers: ANSWERED, body: RESOURCES_LIST });
-});
+  it('lists exactly these two tools', async () => {
+    expect(await post(STAFF, 'tools/list')).toEqual({ status: 200, headers: ANSWERED, body: TOOLS_LIST });
+  });
 
-it('answers the order of a service', async () => {
-  const answer = await post(STAFF, 'tools/call', { name: 'runsheet_order', arguments: { serviceId: 101 } });
-  expect(answer).toEqual({ status: 200, headers: ANSWERED, body: ORDER_OF_SERVICE });
+  it('lists exactly this one resource', async () => {
+    expect(await post(STAFF, 'resources/list')).toEqual({ status: 200, headers: ANSWERED, body: RESOURCES_LIST });
+  });
+
+  it('answers the order of a service', async () => {
+    const answer = await post(STAFF, 'tools/call', { name: 'runsheet_order', arguments: { serviceId: 101 } });
+    expect(answer).toEqual({ status: 200, headers: ANSWERED, body: ORDER_OF_SERVICE });
+  });
 });
 
 it.each([

@@ -1,6 +1,8 @@
-import { handleAuth, handleCallback, handleLogin, handleLogout, type AppRouteHandlerFnContext } from '@auth0/nextjs-auth0';
-import { NextRequest, NextResponse } from 'next/server';
+import { handleAuth, handleCallback, handleLogin, handleLogout, type AppRouteHandlerFnContext, type Session } from '@auth0/nextjs-auth0';
+import { after, NextRequest, NextResponse } from 'next/server';
 import { shouldClearAllCookies } from '@/lib/logoutCookies';
+import { appMcpOpen } from '@/mcp/enabled';
+import { tellAssistantsOfSignIn } from '@/mcp/signedIn';
 import { safeReturnTo, signInHref } from '@/v3/signin/returnTo';
 import {
   ATTEMPT_COOKIE,
@@ -46,6 +48,12 @@ function onError(req: NextRequest, error: Error & { status?: number; cause?: unk
   return new NextResponse(null, { status: 302, headers: { Location: location } });
 }
 
+/** Passes a finished sign-in on once the answer is out, so it never holds the sign-in up. */
+function afterCallback(_req: NextRequest, session: Session): Session {
+  if (appMcpOpen()) after(() => tellAssistantsOfSignIn(session.user));
+  return session;
+}
+
 const authHandler = handleAuth({
   login: (req: NextRequest, ctx: AppRouteHandlerFnContext) =>
     handleLogin(req, ctx, {
@@ -54,7 +62,7 @@ const authHandler = handleAuth({
       ...(req.nextUrl.searchParams.get(FRESH_SIGNIN_PARAM) === '1' && { authorizationParams: { prompt: 'login' } }),
     }),
   callback: async (req: NextRequest, ctx: AppRouteHandlerFnContext) => {
-    const response = (await handleCallback(req, ctx)) as NextResponse;
+    const response = (await handleCallback(req, ctx, { afterCallback })) as NextResponse;
     setFlowCookie(response, SIGNED_OUT_COOKIE, '', 0);
     return response;
   },
