@@ -88,6 +88,11 @@ describe('the calendar toggle', () => {
   it('is only drawn where there is a right column', () => {
     const css = readFileSync(path.join(process.cwd(), 'src/v3/roster/roster.css'), 'utf8');
     expect(css).toMatch(/\.v3 \.v3-cal-tog \{\s*display: none;\s*\}\s*@media \(min-width: 900px\)/);
+    // Hidden takes the calendar and its column away on every tab: beside the team views, and on My roster.
+    const leader = readFileSync(path.join(process.cwd(), 'src/v3/roster/leader/leader.css'), 'utf8');
+    expect(leader).toMatch(/\.v3-lr-layout\[data-calendar='hidden'\] \{\s*grid-template-columns: minmax\(0, 1fr\);/);
+    expect(leader).toMatch(/\.v3-lr-layout\[data-calendar='hidden'\] > \.v3-lr-cal \{\s*display: none;/);
+    expect(css).toMatch(/\.v3-roster\[data-calendar='hidden'\] \.v3-roster-cal \{\s*display: none;/);
     expect(css).toMatch(/@media \(max-width: 1179px\) \{\s*\.v3 \.v3-cal-tog\[data-team\] \{\s*display: none;/);
   });
 });
