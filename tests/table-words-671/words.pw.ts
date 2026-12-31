@@ -533,6 +533,8 @@ test.describe('on a touch keyboard', () => {
     await afterFocusCheck(page);
     for (let i = 0; i < 4; i += 1) await page.keyboard.press('Shift+ArrowLeft');
     await expect.poll(() => selectedText(page)).not.toBe('');
-    await expect(bar(page)).toHaveCount(0);
+    // The small bar stays away; on a touch keyboard its tools are the cell bar's (issue 671 G).
+    await expect(page.locator('.v3-wb')).toHaveCount(0);
+    await expect(page.locator('.v3-cb').getByRole('toolbar', { name: 'Format the selected words' })).toHaveCount(1);
   });
 });
