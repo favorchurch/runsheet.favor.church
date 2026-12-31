@@ -40,10 +40,17 @@ const GROUPS: Record<number, Array<Record<string, unknown>>> = {
   ],
 };
 
+/** By type the groups above, by id every group asked about, active. */
+function groupsFor(filter: string): unknown[] {
+  const type = /GroupTypeId eq (\d+)/.exec(filter)?.[1];
+  if (type) return GROUPS[Number(type)] ?? [];
+  return [...filter.matchAll(/\bId eq (\d+)/g)].map(([, id]) => ({ Id: Number(id), IsActive: true }));
+}
+
 function respond(memberships: Membership[], path: string, url: URL): unknown {
   if (path === '/People') return [{ Id: 101, FirstName: 'Test', LastName: 'Person', Email: 'p@example.com', PrimaryCampusId: 1 }];
   if (path === '/GroupMembers') return memberships.map((m, i) => ({ Id: i + 1, GroupMemberStatus: '1', ...m }));
-  if (path === '/Groups') return GROUPS[Number(/GroupTypeId eq (\d+)/.exec(url.searchParams.get('$filter') || '')?.[1])] ?? [];
+  if (path === '/Groups') return groupsFor(url.searchParams.get('$filter') || '');
   if (path === '/GroupTypeRoles') return leaderRoles === 'fail' ? [] : leaderRoles;
   return [];
 }

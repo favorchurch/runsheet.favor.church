@@ -178,6 +178,32 @@ describe('getViewerScope: staff', () => {
     expect(await scope()).toMatchObject({ kind: 'none', staffCampus: null });
   });
 
+  it('does not count a switched-off Org Chart node as staff, in the list or for one team', async () => {
+    as(ZED);
+    db.Groups.find((g) => g.Id === 5007)!.IsActive = false;
+    expect(await scope()).toMatchObject({ kind: 'none', staffCampus: null, teams: [] });
+    expect(await getViewerTeamGrid({ groupId: 5001, ...DECEMBER })).toMatchObject({ ok: false, kind: 'not-found' });
+  });
+
+  it('keeps staff through an active node when another one is switched off', async () => {
+    as(ZED);
+    db.Groups.push({ Id: 5012, Name: 'MNL Old Desk', GroupTypeId: 28, CampusId: 1, ParentGroupId: 32893, IsActive: false });
+    db.GroupMembers.push({ Id: 9508, GroupId: 5012, PersonId: ZED, GroupRoleId: 30, GroupTypeId: 28, GroupMemberStatus: 1, IsArchived: false });
+    expect(await scope()).toMatchObject({ kind: 'staff', staffCampus: 'MNL' });
+  });
+
+  it.each([
+    ['Org Chart node', ZED, 5007, undefined],
+    ['Org Chart node', ZED, 5007, null],
+    ['team', VERA, 5003, undefined],
+    ['team', VERA, 5003, null],
+  ])('fails the read when Rock does not say whether the %s is active (person %i, group %i, %s)', async (_kind, personId, groupId, IsActive) => {
+    as(personId);
+    db.Groups.find((g) => g.Id === groupId)!.IsActive = IsActive;
+    expect(await getViewerScope()).toMatchObject({ ok: false, kind: 'read-failed' });
+    expect(await getViewerTeamGrid({ groupId: 5003, ...DECEMBER })).toMatchObject({ ok: false, kind: 'read-failed' });
+  });
+
   it('does not infer staff from a group name: an Org Chart node outside every campus root is not staff', async () => {
     as(TITLE);
     expect(await scope()).toMatchObject({ kind: 'none', staffCampus: null, teams: [] });
