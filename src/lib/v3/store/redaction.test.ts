@@ -9,6 +9,7 @@ import {
   sanitizeSnapshotForStorage,
   sanitizeSnapshotSummary,
   sanitizeSnapshotWithRedactions,
+  snapshotForViewer,
 } from './redaction';
 import type { V3ChangeLogEntry } from './types';
 
@@ -266,20 +267,41 @@ describe('V3 store preacher-note redaction and summaries', () => {
 
 describe('entriesForReader (issue 497)', () => {
   const KEY = '0f8fad5b-d9cb-469f-a165-70867728950e';
-  const entry = (beforeValue: string | null, afterValue: string | null) => ({ itemId: 1, fieldKey: 'PLATFORM', beforeValue, afterValue }) as V3ChangeLogEntry;
+  const OTHER = '7C9E6679-7425-40DE-944B-E07FC1F90AE7';
+  const entry = (beforeValue: string | null, afterValue: string | null) =>
+    ({ ...sanitizeChangeEntry({ itemId: 1, fieldKey: 'PLATFORM', itemLabel: 'Welcome', beforeValue, afterValue }) }) as V3ChangeLogEntry;
 
   it('gives a viewer no raw person key, and leaves every other value as it is', () => {
-    const entries = [entry(KEY, 'Sam Giver'), entry(null, KEY.toUpperCase()), entry('Two songs', '12'), entry(`Ask ${KEY}`, '')];
-    expect(entriesForReader(entries, false).map((e) => [e.beforeValue, e.afterValue])).toEqual([
-      ['', 'Sam Giver'],
-      [null, ''],
+    const entries = [entry(KEY, 'Sam Giver'), entry(null, OTHER), entry('Two songs', '12'), entry(`${KEY}, ${OTHER}`, '')];
+    const read = entriesForReader(entries, false);
+    expect(read.map((e) => [e.beforeValue, e.afterValue])).toEqual([
+      ['Unknown person', 'Sam Giver'],
+      [null, 'Unknown person'],
       ['Two songs', '12'],
-      [`Ask ${KEY}`, ''],
+      ['Unknown person, Unknown person', ''],
     ]);
+    expect(JSON.stringify(read).toLowerCase()).not.toMatch(new RegExp(`${KEY}|${OTHER}`, 'i'));
   });
 
-  it('leaves the key to someone who may edit: their restore puts that person back with it', () => {
+  it('quotes no key in the summary, for a viewer or an editor', () => {
+    const set = entry('', KEY);
+    // What the store holds: the generated line quotes the value.
+    expect(set.summary).toContain(KEY);
+    for (const canEdit of [false, true]) {
+      expect(entriesForReader([set], canEdit)[0].summary).toBe('Set PLATFORM on "Welcome" to "Unknown person"');
+    }
+  });
+
+  it('leaves the key in the values to someone who may edit: their restore puts that person back with it', () => {
     const entries = [entry(KEY, 'Sam Giver')];
     expect(entriesForReader(entries, true)).toEqual(entries);
+  });
+
+  it('takes the keys out of a saved version for a viewer, at any depth', () => {
+    const saved = { revision: 3, snapshot: { items: [{ id: 1, attributeValues: { PLATFORM: { Value: KEY }, TITLE: { Value: 'Welcome' } } }] } };
+    expect(snapshotForViewer(saved)).toEqual({
+      revision: 3,
+      snapshot: { items: [{ id: 1, attributeValues: { PLATFORM: { Value: 'Unknown person' }, TITLE: { Value: 'Welcome' } } }] },
+    });
   });
 });

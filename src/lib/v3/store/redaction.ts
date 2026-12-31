@@ -254,15 +254,34 @@ export function sanitizeSnapshotForStorage<T>(value: T): T {
   return sanitizeSnapshotWithRedactions(value).snapshot;
 }
 
-/** A person as Rock stores one: an alias GUID, alone in the value. */
-const PERSON_KEY = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-const withoutKey = (value: string | null) => (value !== null && PERSON_KEY.test(value.trim()) ? '' : value);
+/** A person as Rock stores one: an alias GUID, alone, in a list, or quoted in a summary. */
+const PERSON_KEYS = /\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b/gi;
+/** Not blank: a blank would read as "cleared". */
+const NO_NAME = 'Unknown person';
+const withoutKeys = (text: string) => text.replace(PERSON_KEYS, NO_NAME);
 
 /**
- * The change log for someone who may only view: a raw person key reads as blank (issue 497). A restore needs the key
- * to put that person back, so whoever may edit, and so restore, still gets it.
+ * The change log as it is sent to someone. Nobody's summary quotes a raw person key, and the values of someone who may
+ * only view hold none (issue 497). A restore needs the key to put that person back, so whoever may edit, and so
+ * restore, still gets it in the values.
  */
 export function entriesForReader(entries: V3ChangeLogEntry[], canEdit: boolean): V3ChangeLogEntry[] {
-  if (canEdit) return entries;
-  return entries.map((entry) => ({ ...entry, beforeValue: withoutKey(entry.beforeValue), afterValue: withoutKey(entry.afterValue) }));
+  return entries.map((entry) => {
+    const summary = withoutKeys(entry.summary);
+    if (canEdit) return { ...entry, summary };
+    return {
+      ...entry,
+      summary,
+      beforeValue: entry.beforeValue && withoutKeys(entry.beforeValue),
+      afterValue: entry.afterValue && withoutKeys(entry.afterValue),
+    };
+  });
+}
+
+/** A saved version, or any part of one, for someone who may only view: no text in it holds a raw person key. */
+export function snapshotForViewer<T>(value: T): T {
+  if (typeof value === 'string') return withoutKeys(value) as T;
+  if (Array.isArray(value)) return value.map((part) => snapshotForViewer(part)) as T;
+  if (!isPlainRecord(value)) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, part]) => [key, snapshotForViewer(part)])) as T;
 }

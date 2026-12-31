@@ -28,7 +28,7 @@ import {
   fetchLatestRecordedFieldValues,
 } from '@/server-actions/v3/internal/storeRepository';
 import { withSectionSummaries } from '@/server-actions/v3/plan/sectionSummaries';
-import { entriesForReader, isRestrictedChangeFieldKey } from '@/lib/v3/store/redaction';
+import { entriesForReader, isRestrictedChangeFieldKey, snapshotForViewer } from '@/lib/v3/store/redaction';
 
 const log = serverLog('v3ChangeLog');
 
@@ -288,7 +288,9 @@ export async function v3GetVersionHistory(
       available: true,
       currentRevision,
       // What an apply-point holds is read on the server by a restore, and sent to nobody before one.
-      snapshots: snapshots.map((s) => ('activities' in s.snapshot ? { ...s, snapshot: {} } : s)),
+      snapshots: snapshots
+        .map((s) => ('activities' in s.snapshot ? { ...s, snapshot: {} } : s))
+        .map((s) => (access.canEdit ? s : snapshotForViewer(s))),
     };
   } catch (error) {
     log.error('Failed to fetch V3 version history:', error instanceof Error ? error.message : error);
