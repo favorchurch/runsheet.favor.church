@@ -114,11 +114,13 @@ describe('read-only table for view-only people (#305)', () => {
 describe('timeline content', () => {
   it('shows a badge for a key typed after a dash while retaining its wording', () => {
     const plan = fixturePlan({ canEdit: true });
-    const title = 'Alleluia - Key C#';
+    const title = 'Made Up Song - Key C#';
     setup({ plan: { ...plan, activities: plan.activities.map((a, i) => i === 0 ? { ...a, title, titleText: title } : a) } });
     const heading = flow().querySelector('.v3-act-title')!;
     expect(heading).toHaveTextContent(title);
-    expect(heading.querySelector('.v3-act-key')).toHaveTextContent('- Key C#');
+    const badge = heading.querySelector('.v3-act-key')!;
+    expect(badge.querySelector('.v3-vh')?.textContent).toBe('- Key ');
+    expect(Array.from(badge.childNodes).filter((node) => !(node instanceof HTMLElement && node.classList.contains('v3-vh'))).map((node) => node.textContent).join('')).toBe('C#');
   });
   it('shows start, duration, title, people and one line under each collapsed activity', () => {
     setup();

@@ -42,6 +42,15 @@ afterEach(() => {
 const activityCell = (row: number) => screen.getByRole('table').querySelector<HTMLElement>(`tbody tr:nth-child(${row}) th`)!;
 
 describe('Bulk edit songs (issue 351 R2)', () => {
+  it('omits the library key from a dash-key song line and its accessible name', () => {
+    const target = PLAN.activities[5];
+    const title = 'Made Up Song - Key C#';
+    const plan = { ...PLAN, activities: PLAN.activities.map((a) => a.id === target.id ? { ...a, titleText: title, title } : a) };
+    render(<Harness plan={plan} songs={{ [target.id]: [LIBRARY[0]] }} services={{ searchSongs }} />);
+    const song = within(activityCell(6)).getByRole('button', { name: 'Change or remove song Morning Mercies' });
+    expect(song.textContent).toBe('Morning Mercies');
+    expect(song).toHaveAccessibleName('Change or remove song Morning Mercies');
+  });
   it('omits the library key from a keyed activity song and its accessible name', () => {
     const target = PLAN.activities[5];
     const plan = { ...PLAN, activities: PLAN.activities.map((a) => a.id === target.id ? { ...a, titleText: 'Joy (Bb-B)', title: 'Joy (Bb-B)' } : a) };
