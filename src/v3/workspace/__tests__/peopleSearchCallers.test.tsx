@@ -16,7 +16,7 @@ jest.mock('@/v3/offline/OfflineWorkspace', () => ({
     return null;
   },
 }));
-jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: jest.fn(), push: jest.fn(), replace: jest.fn() }), usePathname: () => '/services/2291' }));
+jest.mock('next/navigation', () => ({ useRouter: () => ({ prefetch: jest.fn(), refresh: jest.fn(), push: jest.fn(), replace: jest.fn() }), usePathname: () => '/services/2291' }));
 jest.mock('@/v3/actions/connected', () => ({ connectServiceActions: () => ({}) }));
 jest.mock('@/server-actions/v3/plan/activities', () => ({}));
 jest.mock('@/v3/awareness', () => ({ PresenceAvatars: () => null, useServiceUpdates: () => ({ toast: null, others: [], editing: {} }) }));

@@ -130,6 +130,13 @@ export const tableBar = (page: Page) => page.locator('.v3-dbar');
 export const reorderBar = (page: Page) => page.locator('.v3-wsbar[data-state="reorder"]');
 export const view = (page: Page, name: 'Cards' | 'Table') => page.getByRole('group', { name: 'View' }).getByRole('button', { name, exact: true });
 
+/** Puts the day's other service beside this one: Compare in the More menu, where it is chosen already. */
+export async function compare(page: Page) {
+  await page.getByRole('button', { name: 'More actions', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Compare' }).click();
+  await page.getByRole('dialog', { name: 'Compare with' }).getByRole('button', { name: 'Compare', exact: true }).click();
+}
+
 export async function expand(page: Page, title: string) {
   const header = row(page, title).locator('.v3-act-h');
   if ((await header.getAttribute('aria-expanded')) !== 'true') await header.click();
