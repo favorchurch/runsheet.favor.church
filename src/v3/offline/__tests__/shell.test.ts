@@ -27,8 +27,9 @@ describe('offline shell styles', () => {
   });
 
   it('is what the offline workspace loads on demand', () => {
-    const workspace = read('src/v3/offline/OfflineWorkspace.tsx');
-    const loaded = [...workspace.matchAll(/import\('([^']+)'\)/g)].map(([, spec]) => spec);
-    expect(loaded.sort()).toEqual(['./styles', '@/v3/editor/styles']);
+    const loadedBy = (rel: string) => [...read(rel).matchAll(/import\('([^']+)'\)/g)].map(([, spec]) => spec);
+    expect(loadedBy('src/v3/offline/OfflineWorkspace.tsx')).toEqual(['./styles']);
+    expect(read('src/v3/offline/OfflineWorkspace.tsx')).toContain("from '@/v3/editor/useStyledLayout'");
+    expect(loadedBy('src/v3/editor/useStyledLayout.ts')).toEqual(['./styles']);
   });
 });

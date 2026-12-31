@@ -264,6 +264,8 @@ export interface ServiceWorkspaceProps {
   rowSync?: Readonly<Record<number, RowSyncState>>;
   /** `bulk` renders renderBulk in place of the timeline and context column. */
   layout?: WorkspaceLayout;
+  /** A layout has been chosen and shows once it can (issue 545): the address waits for it. */
+  layoutWaiting?: boolean;
   /** `readOnly` is set for view-only people (#305): the grid must render with editing off. */
   renderBulk?: (rows: PlanActivity[], controls: BulkControls) => ReactNode;
   /** Lays unsaved local values over the activities before they are shown (timeline, editor, grid). */
@@ -528,7 +530,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       compare?.clear();
       onLayoutChange?.(target.view);
     },
-    settling: compare?.settling ?? false,
+    settling: (compare?.settling ?? false) || (props.layoutWaiting ?? false),
     frozen: props.saved !== undefined,
     owns: () => !switchesTo(channelId, window.location.href),
   });
@@ -1103,6 +1105,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const steps = useBulkUndo(history, bulk ? tools : null, historyShown, report, {
     page: !bulk,
     draft: tableDraft ? draft.steps : null,
+    // The draft is another tab's: a step would change nothing here, and the person is told so.
+    refused: () => tableDraft !== undefined && draft.elsewhere(),
     // Inside a draft editor the keys undo typing only (D2).
     blocked: () => stepsWait || editorIsSheet() || Boolean(applyDay?.isOpen()) || Boolean(document.activeElement?.closest('.v3-ed')),
   });
@@ -1162,7 +1166,11 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   };
   openTableRef.current = () => {
     // Compare stands in place of the Table, and of its bar.
-    if (comparing) compare?.clear();
+    if (comparing) {
+      // Also where the Table lies under Compare: leaving Compare for the draft is not asked about.
+      keepDraft();
+      compare?.clear();
+    }
     showDraftView('bulk');
   };
   openCardsRef.current = () => showDraftView('timeline');
@@ -1522,7 +1530,12 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       return at < 0 ? [] : [{ ...change, at }];
     });
     // The lowest first: the top one comes back first, so each finds the rows that were above it.
-    for (const { itemId, restore, at } of gone.sort((a, b) => b.at - a.at)) {
+    for (const { itemId, restore: answered, at } of gone.sort((a, b) => b.at - a.at)) {
+      const { siblingKey } = held[at]!;
+      // A delete found stored by a second send is told from the draft, which does not hold the row's link to the
+      // day's other services.
+      const linked = !siblingKey || answered.attributeValues[SIBLINGKEY_ATTRIBUTE_KEY];
+      const restore = linked ? answered : { ...answered, attributeValues: { ...answered.attributeValues, [SIBLINGKEY_ATTRIBUTE_KEY]: siblingKey } };
       keepRemoved(restore, held[at]!);
       commands?.removed(itemId, restore);
     }

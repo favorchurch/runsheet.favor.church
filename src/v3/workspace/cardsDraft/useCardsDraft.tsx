@@ -902,7 +902,7 @@ export function useCardsDraft(options: CardsDraftOptions) {
       const after = above.map(resolve).find((id) => (id < 0 ? Object.hasOwn(now.edits.added, id) : latest.current.rows.some((row) => row.id === id)));
       return controller.apply({ kind: 'add', after: after ?? null, values }) ? now.nextId : null;
     },
-    move: (id: number, after: number | null) => controller.apply({ kind: 'move', id, after }),
+    move: (id: number, after: number | null) => !elsewhere() && controller.apply({ kind: 'move', id, after }),
     /** True when the draft takes no change now, whatever it is: another tab holds it, or it is being read or saved. */
     busy(): boolean {
       const { ready: read, found: offered, moved: away, saving: sending } = controller.getSnapshot();

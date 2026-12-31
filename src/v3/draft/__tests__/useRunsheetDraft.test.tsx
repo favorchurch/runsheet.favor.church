@@ -108,6 +108,47 @@ describe('the draft controller', () => {
     expect(controller.getSnapshot().deviceError).toBeNull();
   });
 
+  it('takes changes and saves when the device never answers, and says nothing is kept (issue 559)', async () => {
+    jest.useFakeTimers();
+    try {
+      const send = jest.fn(async (input: SaveDraftInput): Promise<SaveDraftResult> => saved(input));
+      const controller = createDraftController({ plan, identity: MARA, view: 'table', send, device: () => new Promise<DraftDevice>(() => undefined) });
+      void controller.load();
+      await jest.advanceTimersByTimeAsync(4_000);
+      expect(controller.apply(EDIT)).toBe(false);
+      await jest.advanceTimersByTimeAsync(1_500);
+      expect(controller.getSnapshot().deviceError).toBe('failed');
+      expect(controller.apply(EDIT)).toBe(true);
+      const save = controller.save();
+      await jest.advanceTimersByTimeAsync(100);
+      await save;
+      expect(send).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('does not lay a copy read too late over what was typed since (issue 559)', async () => {
+    const world = await ready();
+    world.controller.apply(EDIT);
+    await world.controller.written();
+    jest.useFakeTimers();
+    try {
+      let answer = (_: DraftDevice) => undefined as void;
+      const next = world.make({ device: () => new Promise<DraftDevice>((resolve) => (answer = resolve)) });
+      void next.load();
+      await jest.advanceTimersByTimeAsync(5_500);
+      expect(next.apply(AUDIO)).toBe(true);
+      jest.useRealTimers();
+      answer(world.device);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      expect(next.getSnapshot().found).toBeNull();
+      expect(Object.keys(next.getSnapshot().draft.edits.cells)).toEqual([`${ACT.mc2}|AUDIO`]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('tells the caller when the browser gives no storage', async () => {
     const { controller } = await ready({ device: () => openDraftDevice(createFakeIndexedDb({ refuse: true })) });
     controller.apply(EDIT);

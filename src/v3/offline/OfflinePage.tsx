@@ -29,15 +29,15 @@ function reload() {
  * The cached runsheet on its own page, editable offline as a draft. `back`: the connection has returned while
  * that draft is open, so the page stays and its Save works (runsheet 542).
  */
-function CachedWorkspace({ cached, back, onDraftChange }: { cached: CachedPlan; back: boolean; onDraftChange: (open: boolean) => void }) {
+function CachedWorkspace({ cached, back, onDraftChange, onStored }: { cached: CachedPlan; back: boolean; onDraftChange: (open: boolean) => void; onStored: () => void }) {
   const server = useMemo(
     () =>
       createServerBindings({
         channelId: cached.channelId,
         columns: cached.plan.columns,
-        refresh: reload,
+        refresh: onStored,
       }),
-    [cached],
+    [cached, onStored],
   );
   // The draft of this runsheet, as on the real page.
   const draft = useMemo<DraftHost>(
@@ -87,11 +87,25 @@ export function OfflinePage() {
     setBack(true);
   }, []);
   const reloading = useRef<number>(undefined);
+  /** Something was stored this moment: with no draft left there is no Undo of a Discard to wait for. */
+  const justStored = useRef(false);
   const onDraftChange = useCallback((open: boolean) => {
     draftOpen.current = open;
     window.clearTimeout(reloading.current);
     // A discarded draft can be brought back while its Undo is offered.
-    if (!open && backRef.current) reloading.current = window.setTimeout(reload, UNDO_TOAST_MS);
+    if (open || !backRef.current) return;
+    if (justStored.current) reload();
+    else reloading.current = window.setTimeout(reload, UNDO_TOAST_MS);
+  }, []);
+  /** Stored in Rock: the real page shows it. A Save that kept a part back leaves its draft here, on this page. */
+  const onStored = useCallback(() => {
+    if (!draftOpen.current) return reload();
+    backRef.current = true;
+    setBack(true);
+    justStored.current = true;
+    window.setTimeout(() => {
+      justStored.current = false;
+    }, 0);
   }, []);
   useEffect(() => () => window.clearTimeout(reloading.current), []);
 
@@ -144,7 +158,7 @@ export function OfflinePage() {
   if (state.kind === 'plan') {
     return (
       <div className="v3-off-page">
-        <CachedWorkspace cached={state.cached} back={back} onDraftChange={onDraftChange} />
+        <CachedWorkspace cached={state.cached} back={back} onDraftChange={onDraftChange} onStored={onStored} />
       </div>
     );
   }

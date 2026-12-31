@@ -189,6 +189,16 @@ it('the first tab says its draft moved, closes the editor and adds nothing', asy
   expect(within(first.container).getByRole('dialog', { name: 'Your unsaved changes moved to another tab' })).toBeInTheDocument();
   expect(one.requests()).toBe(0);
 
+  // Undo changes nothing here either, and says so again (issue 559).
+  fireEvent.click(within(first.container).getByRole('button', { name: 'OK' }));
+  fireEvent.click(within(first.container).getByRole('button', { name: 'Table' }));
+  await tick();
+  fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
+  await tick();
+  expect(within(first.container).getByRole('dialog', { name: 'Your unsaved changes moved to another tab' })).toBeInTheDocument();
+  expect(one.requests()).toBe(0);
+  fireEvent.click(within(first.container).getByRole('button', { name: 'OK' }));
+
   // The other tab saves it, once, and this one may edit again.
   await act(async () => void (await second.save()));
   await tick();

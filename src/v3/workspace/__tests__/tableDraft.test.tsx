@@ -8,6 +8,7 @@ import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types'
 import { FIXTURE_NOW, fixtureServiceApi, sourcePlan } from '@/v3/actions/fixtures/data';
 import { useCompareSet } from '@/v3/actions/useCompareSet';
 import { clearMedia, MANILA, mockMedia } from '@/v3/bulk/__fixtures__/harness';
+import { loadStyles } from '@/v3/editor/useStyledLayout';
 import { openDraftDevice } from '@/v3/draft/device/store';
 import { createFakeIndexedDb } from '@/v3/offline/__fixtures__/fakeIndexedDb';
 import { SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
@@ -107,7 +108,9 @@ const partly =
     return { ...all, status: 'partial', items: all.items.map((item) => (item.target.kind === 'field' && item.target.field === not ? { ...item, state: 'not-stored' as const } : item)) };
   };
 
-beforeAll(() => {
+beforeAll(async () => {
+  // As after a moment on Cards: the Table then shows at the press.
+  await loadStyles();
   const rect = { x: 0, y: 0, width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0, toJSON: () => ({}) };
   Range.prototype.getClientRects = () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as unknown as DOMRectList;
   Range.prototype.getBoundingClientRect = () => rect as DOMRect;
@@ -726,6 +729,31 @@ describe('Cancel, Saving and what did not save', () => {
     window.history.replaceState(null, '', '/');
   });
 
+  it('Undo of a Cancel, pressed in compare, goes back to the Table without a question (issue 559)', async () => {
+    const w = world();
+    Object.assign(w.plan, sourcePlan(true));
+    function WithCompare() {
+      const compare = useCompareSet({ plan: w.plan, api: fixtureServiceApi(), now: FIXTURE_NOW, offline: false });
+      return <Screen world={w} compare={compare} />;
+    }
+    render(<WithCompare />);
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+    typeMinutes('All-In Huddle', '20');
+    await dayTabs();
+    await act(async () => void fireEvent.click(barButton('Cancel')));
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Compare' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Compare with' })).getByRole('checkbox', { name: /^11AM/ }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Compare with' })).getByRole('button', { name: 'Compare' }));
+    await waitFor(tableGone);
+    await tick();
+    undoDiscarded();
+    await tick();
+    expect(screen.queryByRole('dialog', { name: 'Save 1 change?' })).toBeNull();
+    await backWithItsBar(w);
+    window.history.replaceState(null, '', '/');
+  });
+
   it('while a Save is on its way nothing can be typed', async () => {
     const w = world();
     w.send.mockImplementation(() => new Promise<SaveDraftResult>(() => undefined));
@@ -918,13 +946,14 @@ describe('rows taken out and moved by a Save from the Table', () => {
     expect(Object.values(row!.attributeValues!).join()).toContain('Grow Class starts 10 January');
   });
 
-  it("a saved removal that comes back keeps its link to the day's other services", async () => {
+  it.each(['the server', 'the row deleted here alone'])("a saved removal that comes back keeps its link to the day's other services, named by %s", async (by) => {
     const w = world();
     const answer = removing(w);
+    if (by !== 'the server') w.plan.activities.find((row) => row.id === ACT.mc2)!.siblingKey = 'sib-mc2';
     w.send.mockImplementationOnce(async (input) => {
       const result = (await answer(input)) as Stored;
-      // The server names the link in what it deleted.
-      return { ...result, changes: result.changes.map((change) => (change.kind === 'deleted' ? { ...change, restore: { ...change.restore, attributeValues: { SIBLINGKEY: 'sib-mc2' } } } : change)) };
+      // The server names the link in what it deleted, but not when a second send finds the delete stored (issue 559).
+      return { ...result, changes: result.changes.map((change) => (change.kind === 'deleted' && by === 'the server' ? { ...change, restore: { ...change.restore, attributeValues: { SIBLINGKEY: 'sib-mc2' } } } : change)) };
     });
     show(w);
     deleteRow('MC2');
@@ -940,6 +969,20 @@ describe('rows taken out and moved by a Save from the Table', () => {
     await waitFor(() => expect(names()).toContain('MC2'));
     await save();
     expect(sent(w).newRows[0]!.attributeValues).toMatchObject({ SIBLINGKEY: 'sib-mc2', AUDIO: 'Handheld 2, pad under' });
+  });
+
+  it('Undo in Cards of a removal saved in the Table sends the link the answer left out (issue 559)', async () => {
+    const w = world();
+    w.plan.activities.find((row) => row.id === ACT.mc2)!.siblingKey = 'sib-mc2';
+    w.send.mockImplementationOnce(removing(w));
+    show(w);
+    deleteRow('MC2');
+    await save();
+    await waitFor(() => expect(names()).not.toContain('MC2'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cards' }));
+    await press(cardsUndo());
+    await waitFor(() => expect(w.actions.restoreActivity).toHaveBeenCalled());
+    expect(JSON.stringify(jest.mocked(w.actions.restoreActivity).mock.calls[0])).toContain('"SIBLINGKEY":"sib-mc2"');
   });
 
   it('a music activity with no song picked keeps its mark when a saved removal is brought back (issue 499)', async () => {

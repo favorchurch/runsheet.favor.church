@@ -8,13 +8,14 @@ import { legacyChanges } from '@/v3/draft/legacy';
 import { ActivityEditor } from '@/v3/editor/ActivityEditor';
 import type { EditorServices } from '@/v3/editor/types';
 import { useShownSongs } from '@/v3/editor/useActivityEditing';
+import { useStyledLayout } from '@/v3/editor/useStyledLayout';
 import { rowMarks, summarize, type FieldEntry, type FieldSaveTransport, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
 import { applyLocalEdits, detailColumnKey, isLocalValueCurrent } from '@/v3/sync/overlay';
 import { SyncChip } from '@/v3/sync/SyncChip';
 import { useFieldSync } from '@/v3/sync/useFieldSync';
 import { saveUnsaved, siteStorage, unsavedFrom, unsavedKey } from '@/v3/sync/unsavedStore';
 import type { MenuItem, RowSyncState } from '@/v3/ui';
-import { ServiceWorkspace, type ServiceWorkspaceProps, type WorkspaceLayout } from '@/v3/workspace/ServiceWorkspace';
+import { ServiceWorkspace, type ServiceWorkspaceProps } from '@/v3/workspace/ServiceWorkspace';
 import type { WorkspaceActions, WorkspaceSong } from '@/v3/workspace/types';
 import { useOnline } from '@/v3/workspace/useOnline';
 import { CopyStampContext } from './copyStamp';
@@ -253,11 +254,10 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
     [],
   );
 
-  const [layout, setLayout] = useState<WorkspaceLayout>(() => layoutFor(channelId));
+  // The editor and grid styles load with it, as in the live editor.
+  const shownLayout = useStyledLayout(() => layoutFor(channelId));
 
-  // The editor and grid styles load with the editing feature, as in the live editor.
   useEffect(() => {
-    import('@/v3/editor/styles').catch(() => undefined);
     import('./styles').catch(() => undefined);
   }, []);
 
@@ -304,8 +304,7 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
         fieldSync: liveSync,
         songs,
         // Bulk edit on every width (SPEC 13.5); the switch is in the workspace bar.
-        layout,
-        onLayoutChange: setLayout,
+        ...shownLayout,
         flushSaves: () => liveSync.flush(),
         initialEditingId: props.initialEditingId,
         renderEditor: (activity, close) => (
@@ -327,8 +326,7 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
       }
     : {
         // View-only people get the same Timeline / Table switch, the table read-only (#305); songs still show (issue 351 S3).
-        layout,
-        onLayoutChange: setLayout,
+        ...shownLayout,
         renderBulk: (rows) => <BulkGrid rows={rows} plan={plan} songs={baseSongs} readOnly />,
       };
 

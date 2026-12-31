@@ -100,6 +100,9 @@ function timesOf(record: DraftRecord | null, offlineAt: string | null, textsJoin
 /** A device record as a draft again: Undo history and server answers are not kept. */
 const revived = (record: DraftRecord): RunsheetDraft => ({ ...record.draft, past: [], future: [], reported: [] });
 
+/** A browser that has not answered for its storage by then is taken to have none: editing never waits for it. */
+const DEVICE_WAIT_MS = 5_000;
+
 export function createDraftController<P extends CachedServicePlan>(options: DraftControllerOptions<P>) {
   const { identity, send } = options;
   const channelId = options.plan.channelId;
@@ -332,11 +335,13 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
     /** Reads the device copy, once. */
     load(): Promise<void> {
       if (!open || !identity) return Promise.resolve();
-      loading ??= (async () => {
+      let late = false;
+      const read = async () => {
         try {
           const copy = await openCopy();
           if (copy.blocked) deviceFailed({ ok: false, reason: 'blocked' });
           const record = await takeLegacy(copy, await copy.load(identity, channelId));
+          if (late) return;
           if (record) {
             const draft = rebaseDraft(state.plan, revived(record));
             changedAt = record.updatedAt;
@@ -345,10 +350,26 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
             deviceFailed(await copy.remove(identity, channelId));
           }
         } catch {
+          if (late) return;
           deviceFailed({ ok: false, reason: 'failed' });
         }
         set({ ready: true });
-      })();
+      };
+      loading ??= new Promise<void>((resolve) => {
+        const timer = setTimeout(() => {
+          late = true;
+          // Nothing asks this device again, so a Save does not wait for it either.
+          device = Promise.reject(new Error('The device did not answer.'));
+          device.catch(() => undefined);
+          deviceFailed({ ok: false, reason: 'failed' });
+          set({ ready: true });
+          resolve();
+        }, DEVICE_WAIT_MS);
+        void read().finally(() => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
       return loading;
     },
 
