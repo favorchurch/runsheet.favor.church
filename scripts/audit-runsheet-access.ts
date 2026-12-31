@@ -57,6 +57,7 @@ export interface AuditGroup {
   GroupTypeId: number;
   Name: string;
   ParentGroupId?: number | null;
+  IsActive?: boolean;
 }
 
 export interface AuditMembership {
@@ -200,6 +201,7 @@ function normalizeGroup(raw: AuditGroup): AuditGroup | null {
     GroupTypeId: groupTypeId,
     Name: raw.Name,
     ParentGroupId: raw.ParentGroupId == null ? null : numericId(raw.ParentGroupId),
+    IsActive: raw.IsActive !== false,
   };
 }
 
@@ -353,9 +355,9 @@ export function createReadOnlyRockReader(
 
 export async function collectRunsheetAccessAudit(reader: RockReader): Promise<RunsheetAccessAuditReport> {
   const [securityRoleGroups, orgUnitGroups, ministryTeamGroups, rawLeaderRoles] = await Promise.all([
-    getBounded<AuditGroup>(reader, '/Groups', { $filter: 'GroupTypeId eq 1', $select: 'Id,GroupTypeId,Name,ParentGroupId' }, ROCK_GROUPS_FETCH_LIMIT),
-    getBounded<AuditGroup>(reader, '/Groups', { $filter: 'GroupTypeId eq 28', $select: 'Id,GroupTypeId,Name,ParentGroupId' }, ROCK_GROUPS_FETCH_LIMIT),
-    getBounded<AuditGroup>(reader, '/Groups', { $filter: 'GroupTypeId eq 23', $select: 'Id,GroupTypeId,Name,ParentGroupId' }, ROCK_GROUPS_FETCH_LIMIT),
+    getBounded<AuditGroup>(reader, '/Groups', { $filter: 'GroupTypeId eq 1', $select: 'Id,GroupTypeId,Name,ParentGroupId,IsActive' }, ROCK_GROUPS_FETCH_LIMIT),
+    getBounded<AuditGroup>(reader, '/Groups', { $filter: 'GroupTypeId eq 28', $select: 'Id,GroupTypeId,Name,ParentGroupId,IsActive' }, ROCK_GROUPS_FETCH_LIMIT),
+    getBounded<AuditGroup>(reader, '/Groups', { $filter: 'GroupTypeId eq 23', $select: 'Id,GroupTypeId,Name,ParentGroupId,IsActive' }, ROCK_GROUPS_FETCH_LIMIT),
     getBounded<AuditLeaderRole>(reader, '/GroupTypeRoles', { $filter: 'GroupTypeId eq 23', $select: 'Id,Name,IsLeader' }, ROCK_LEADER_ROLES_FETCH_LIMIT),
   ]);
 
@@ -370,7 +372,9 @@ export async function collectRunsheetAccessAudit(reader: RockReader): Promise<Ru
 
   const policyMaps = buildPolicyMaps(groups);
   const leaderData = normalizeLeaderRoles(asArray<AuditLeaderRole>(rawLeaderRoles));
-  const groupIds = groups.map((group) => group.Id);
+  // As in the app, a group that is switched off gives no access. It still counts as a parent of another.
+  const groupIds = groups.filter((group) => group.IsActive).map((group) => group.Id);
+  const activeGroupIds = new Set(groupIds);
   const rawMemberships: AuditMembership[] = [];
 
   await mapWithConcurrency(
@@ -395,7 +399,7 @@ export async function collectRunsheetAccessAudit(reader: RockReader): Promise<Ru
     if (!isActiveMembership(membership)) continue;
     const personId = numericId(membership.PersonId);
     const groupId = numericId(membership.GroupId);
-    if (!personId || !groupId || !policyMaps.groups.has(groupId)) continue;
+    if (!personId || !groupId || !activeGroupIds.has(groupId)) continue;
     uniqueMemberships.set(`${personId}:${groupId}:${membership.GroupRoleId ?? ''}`, {
       ...membership,
       PersonId: personId,

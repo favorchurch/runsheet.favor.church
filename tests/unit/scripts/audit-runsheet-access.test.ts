@@ -49,6 +49,16 @@ function fixtureReader() {
 }
 
 describe('runsheet access audit', () => {
+  it('counts no access from a group that is switched off', async () => {
+    const reader = fixtureReader();
+    const report = await collectRunsheetAccessAudit({
+      get: async (path, params) =>
+        path === '/Groups' ? RUNSHEET_ACCESS_AUDIT_FIXTURE.groups.map((group) => ({ ...group, IsActive: group.Id !== 32879 })) : reader.get(path, params),
+    });
+    expect(report.principals.some(({ rolesMap }) => rolesMap.editor?.includes('32879'))).toBe(false);
+    expect(report.principals.some(({ name }) => name === 'YTH Events Leader')).toBe(true);
+  });
+
   it('resolves fixture principals through the real policy and reports drift', async () => {
     const report = await collectRunsheetAccessAudit(fixtureReader());
     const byName = new Map(report.principals.map((principal) => [principal.name, principal]));

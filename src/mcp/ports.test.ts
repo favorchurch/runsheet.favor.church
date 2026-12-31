@@ -7,6 +7,7 @@ import * as kernel from './kernel/app-mcp';
 import { proveExample } from './kernel/app-mcp-proof';
 import { runsheetPorts } from './ports';
 import { freePort, redisSuite } from './testRedis';
+import { groupsAsked } from './testRock';
 
 type User = Record<string, unknown> | null;
 const signedIn: { user: User; fails?: Error } = { user: null };
@@ -53,6 +54,7 @@ const rockFetch = async (input: unknown, init: RequestInit = {}): Promise<Respon
   }
   if (at === '/People' && filter.startsWith('Email eq')) rows = [{ Id: 9, FirstName: 'Test', PrimaryCampusId: 1 }];
   if (at === '/GroupMembers' && rock.staff.has(id)) rows = [{ Id: 1, GroupId: 900, GroupRoleId: 1, GroupTypeId: 28 }];
+  if (at === '/Groups' && filter.startsWith('Id eq ')) rows = groupsAsked(filter);
   if (at === '/Groups' && filter.startsWith('GroupTypeId eq 28')) rows = [{ Id: 900, GroupTypeId: 28, Name: 'Team', ParentGroupId: 32893 }];
   if (rock.rostered && at === '/PersonAlias') rows = [{ Id: 10 }];
   if (rock.rostered && at === '/Attendances') rows = [{ OccurrenceId: 20, CampusId: 1, StartDateTime: '2099-09-27T15:00:00' }];

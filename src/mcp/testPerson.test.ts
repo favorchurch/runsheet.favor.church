@@ -53,7 +53,7 @@ const rock = jest.fn(async (input: unknown): Promise<Response> => {
   if (url.pathname === '/api/People') rows = PEOPLE.filter(({ Id }) => new RegExp(`^Id eq ${Id}\\b`).test(filter));
   // Person 1 is on the Manila staff, so their pass opens /mcp.
   if (url.pathname === '/api/GroupMembers') rows = [{ Id: 1, GroupId: 900, GroupRoleId: 1, GroupTypeId: 28 }];
-  if (url.pathname === '/api/Groups') rows = [{ Id: 900, GroupTypeId: 28, Name: 'Team', ParentGroupId: 32893 }];
+  if (url.pathname === '/api/Groups') rows = [{ Id: 900, GroupTypeId: 28, Name: 'Team', ParentGroupId: 32893, IsActive: true }];
   return new Response(JSON.stringify(rows));
 });
 

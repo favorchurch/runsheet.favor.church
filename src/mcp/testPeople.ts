@@ -11,16 +11,18 @@ export const ROLE_NAMES = [
   { Id: TEAM_LEADER, Name: 'Team Leader', IsLeader: true },
 ];
 
-const group = (Id: number, GroupTypeId: number, Name: string, ParentGroupId: number | null = null) => ({
+const group = (Id: number, GroupTypeId: number, Name: string, ParentGroupId: number | null = null, IsActive = true) => ({
   Id,
   GroupTypeId,
   Name,
   ParentGroupId,
+  IsActive,
 });
 
 const GLOBAL_STAFF = group(46, 28, 'Global Staff');
 const MANILA_STAFF = group(900, 28, 'Made-up Manila staff', 32893);
 const BRISBANE_STAFF = group(901, 28, 'Made-up Brisbane staff', 32898);
+const CLOSED_MANILA_STAFF = group(902, 28, 'Made-up closed Manila staff', 32893, false);
 const MANILA_DEPARTMENT_ADMINS = group(57919, 28, 'MNL Department Admins');
 const ALL_DEPARTMENT_ADMINS = group(103375, 28, 'GLB Department Admins');
 const USHERS = group(910, 23, 'Made-up Ushers Team', 57);
@@ -32,6 +34,7 @@ export const GROUPS = [
   GLOBAL_STAFF,
   MANILA_STAFF,
   BRISBANE_STAFF,
+  CLOSED_MANILA_STAFF,
   MANILA_DEPARTMENT_ADMINS,
   ALL_DEPARTMENT_ADMINS,
   USHERS,
@@ -91,6 +94,7 @@ export const PEOPLE = {
   'no-role': { id: 212, campusId: 1 },
   'no-rock-record': { id: 213, campusId: 1, notInRock: true },
   inactive: { id: 214, campusId: 1, inactive: true, teams: [[MANILA_STAFF, MEMBER]] },
+  'switched-off-group': { id: 217, campusId: 1, teams: [[CLOSED_MANILA_STAFF, MEMBER]] },
   'other-campus': { id: 215, campusId: 2, teams: [[BRISBANE_STAFF, MEMBER]] },
   'role-taken-away': { id: 216, campusId: 1, teams: [[MANILA_STAFF, MEMBER]] },
 } satisfies Record<string, MadeUpPerson>;
