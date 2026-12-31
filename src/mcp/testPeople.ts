@@ -46,7 +46,13 @@ export const GROW_SCHEDULE = {
   IsActive: true,
   iCalendarContent: 'BEGIN:VEVENT\nDTSTART:20261222T190000\nRRULE:FREQ=WEEKLY;BYDAY=TU\nEND:VEVENT',
 };
-export const SERVICE_SCHEDULE = { Id: 40, IsActive: true, WeeklyTimeOfDay: '10:00:00' };
+export const SERVICE_SCHEDULE = {
+  Id: 40,
+  Name: 'Made-up Sunday 10AM',
+  IsActive: true,
+  WeeklyTimeOfDay: '10:00:00',
+  iCalendarContent: 'BEGIN:VEVENT\nDTSTART:20261227T100000\nDTEND:20261227T113000\nRRULE:FREQ=WEEKLY;BYDAY=SU\nEND:VEVENT',
+};
 
 /** The Manila serving groups people are scheduled into, and the two dates they are scheduled on. Both are past. */
 export const SERVING_GROUPS = [

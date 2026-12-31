@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ConfirmedPerson } from '@/v3/offline/types';
-import { CLOCKS_DIFFER_MS, isRefused } from '@/v3/shell/readAccess';
+import { CLOCKS_DIFFER_MS, isOfAnother, isRefused } from '@/v3/shell/readAccess';
 import { useShell } from '@/v3/shell/ShellContext';
 import { useAsk } from '@/v3/shell/useAsk';
 import { useOnline } from '@/v3/workspace/useOnline';
@@ -29,12 +29,13 @@ export function useAccessCheck(stamp: string | null | undefined, readAt: string 
 }
 
 /**
- * Whether a read may not be shown: it has another stamp than the newest read, and is not newer (readAccess.ts).
+ * Whether a read may not be shown: it has another stamp than the newest read, and is not newer or is of another
+ * person (readAccess.ts).
  * `stamp` undefined says no read was made.
  */
 export function useRefused(stamp: string | null | undefined, readAt: string | undefined): boolean {
   const shell = useShell();
-  return stamp !== undefined && shell !== null && isRefused(shell, stamp, readAt);
+  return stamp !== undefined && shell !== null && (isRefused(shell, stamp, readAt) || isOfAnother(shell, stamp));
 }
 
 /**
@@ -48,6 +49,9 @@ export function useRefused(stamp: string | null | undefined, readAt: string | un
  */
 export function useRefusedRead(stamp: string | null | undefined, readAt: string | undefined, active = true, newest?: { current: string | undefined }): boolean {
   const refused = useRefused(stamp, readAt);
+  // A newer read for another person ends the document (takeRead), so nobody is asked.
+  const shell = useShell();
+  const another = stamp !== undefined && shell !== null && isOfAnother(shell, stamp) && !isRefused(shell, stamp, readAt);
   const { ask, dropped } = useAsk(useRouter());
   const online = useOnline();
   const asked = useRef<{ readAt?: string; address: string; dropped: number } | null>(null);
@@ -57,7 +61,7 @@ export function useRefusedRead(stamp: string | null | undefined, readAt: string 
       asked.current = null;
       return;
     }
-    if (!online) return;
+    if (!online || another) return;
     // The same page with another query keeps this mounted, and its read is no answer to what was asked.
     const address = window.location.pathname + window.location.search;
     const was = asked.current?.address === address ? asked.current : null;
@@ -69,7 +73,7 @@ export function useRefusedRead(stamp: string | null | undefined, readAt: string 
     if (!was || was.readAt === readAt) return put();
     const timer = setTimeout(put, 2 * CLOCKS_DIFFER_MS);
     return () => clearTimeout(timer);
-  }, [active, readAt, refused, online, ask, dropped, newest]);
+  }, [active, readAt, refused, another, online, ask, dropped, newest]);
   return refused;
 }
 

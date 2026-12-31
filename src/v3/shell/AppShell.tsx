@@ -11,7 +11,7 @@ import { flushSync } from 'react-dom';
 import { ConnectAi as OwnConnectAi } from '@/connect-ai/own/react';
 import { ConnectAi } from '@/connect-ai/react';
 import { guardRouter } from '@/v3/draft/leave/guardRouter';
-import { holdDevice, watchDevice } from '@/v3/offline/deviceTurn';
+import { holdDevice, sayWhoIsIn, watchDevice } from '@/v3/offline/deviceTurn';
 import { Avatar, cx, RunsheetIcon, SidebarIcon, SkipLink, Spinner } from '@/v3/ui';
 import { RefusedShapes } from '@/v3/arrival/AccessGate';
 import { clearCompareReturns } from '@/v3/workspace/compareReturn';
@@ -250,6 +250,11 @@ export function AppShell({ user: signedIn, confirmed = null, readAt, children, p
   useLayoutEffect(() => {
     if (!signedIn.pending && !ended && !holdDevice(known)) end();
   }, [signedIn.pending, known, layoutRead, ended, end]);
+  // A refused layout names nobody, so nobody is told of it.
+  const letIn = signedIn.pending || ended || access.layoutRefused ? undefined : confirmed?.personId;
+  useEffect(() => {
+    if (letIn && readAt) sayWhoIsIn(letIn, readAt);
+  }, [letIn, readAt]);
 
   // After the pages are gone, the compares this tab remembered go too.
   useEffect(() => {

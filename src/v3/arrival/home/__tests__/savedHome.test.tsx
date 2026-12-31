@@ -15,7 +15,7 @@ import { loadHome, saveHome } from '@/v3/offline/savedCopies';
 import { OfflineStore, createMemoryArea } from '@/v3/offline/store';
 import { formatConfirmed } from '@/v3/offline/time';
 import { loadRosterData } from '@/v3/roster/loadRoster';
-import { resetReadAccessForTests } from '@/v3/shell/readAccess';
+import { newLoadForTests, resetReadAccessForTests } from '@/v3/shell/readAccess';
 import { requireV3User, resolveV3Gate } from '@/v3/signin/gate';
 import { WELCOME_KEY } from '@/v3/welcome/seen';
 import { preload } from '../preload/preloads';
@@ -658,18 +658,23 @@ describe('an account switch in another tab (issue 595)', () => {
     expect(screen.getByText('Saved 5101')).toBeInTheDocument();
 
     await switchToBea();
-    await show(await page(deferred().promise));
+    await show(await page(deferred().promise, RINA));
     expect(container).not.toHaveTextContent('Saved 5101');
 
     // The next read is made with the other session.
     await show(await page(ready('Bea new'), BEA));
+    // It ends this document, which reads nothing on the device any more. As the load after it:
+    expect(container).not.toHaveTextContent(/Saved 5101|Bea new 5101/);
+    newLoadForTests();
     expect(await kept(BEA)).toMatchObject({ day: ready('Bea') });
     expect(await mockStore.currentPersonId()).toBe(BEA.contact!.id);
   });
 });
 
 describe('a remembered Home is checked against the newest read (issue 647)', () => {
-  const CARA = member(6160);
+  // Rina's own access changed, twice. A read for another person ends the document (tapFromHome.test.tsx).
+  const BEA = member(4021, []);
+  const CARA = member(4021, ['BNE']);
   /** What is in the document at each commit, before the browser may paint it. */
   let commits: string[];
   const Watch = () => {

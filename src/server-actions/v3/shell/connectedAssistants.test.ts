@@ -11,6 +11,7 @@ import { formOf } from '@/mcp/kernel/app-mcp-proof';
 import { PEOPLE, emailOf, type Role } from '@/mcp/testPeople';
 import { redisSuite } from '@/mcp/testRedis';
 import * as redisClient from '@/server-actions/internal/redisClient';
+import { tellAssistantsOfSignIn } from '@/mcp/signedIn';
 import { endConnectedAssistant, readConnectedAssistants } from './connectedAssistants';
 
 const ORIGIN = 'https://runsheet.example.test';
@@ -57,6 +58,9 @@ const rock = jest.fn(async (input: unknown): Promise<Response> => {
   let rows: unknown[] = [];
   if (at === '/People') {
     const id = Number(/^Id eq (\d+)/.exec(filter)?.[1]);
+    if (filter.includes(`Email eq '${emailOf(FIRST_ROLE)}'`)) {
+      rows = [{ Id: FIRST.id, FirstName: 'Test', FullName: `Test ${FIRST.id}`, PrimaryCampusId: 1 }];
+    }
     if (id === FIRST.id || id === SECOND.id) {
       rows = [{ Id: id, FirstName: 'Test', FullName: `Test ${id}`, Email: `person-${id}@example.test`, PrimaryCampusId: 1 }];
     }
@@ -79,14 +83,19 @@ const post = (at: string, body: string, headers: Record<string, string> = {}) =>
 const form = (at: string, fields: Record<string, string>, headers: Record<string, string> = {}) =>
   post(at, new URLSearchParams(fields).toString(), { 'content-type': 'application/x-www-form-urlencoded', ...headers });
 
+let connected = 0;
+
 async function createConnection(
   role: Role,
   name: string,
+  user = sessionFor(role),
 ): Promise<{ accessToken: string; refreshToken: string; clientId: string }> {
-  signedIn.user = sessionFor(role);
+  signedIn.user = user;
   const reg = await register.POST(
     post('/api/mcp-auth/register', JSON.stringify({ redirect_uris: [RETURN_ADDRESS], client_name: name }), {
       'content-type': 'application/json',
+      // Each from an address of its own: one address may register ten an hour.
+      'x-vercel-forwarded-for': `192.0.2.${(connected += 1)}`,
     }),
   );
   expect(reg.status).toBe(201);
@@ -244,8 +253,13 @@ redisSuite('connectedAssistants with Redis', (stop) => {
       expect(fresh.person).toBe(FIRST.id);
       const [first] = fresh.assistants;
       createdId = first.id;
-      expect(Object.keys(first).sort()).toEqual(['checked', 'id', 'lastUsed', 'name', 'since']);
-      expect(first).toMatchObject({ name: 'Assistant One', checked: false, lastUsed: null });
+      expect(Object.keys(first).sort()).toEqual(['checked', 'id', 'lastUsed', 'name', 'sendsTo', 'since']);
+      expect(first).toMatchObject({
+        name: 'Assistant One',
+        checked: false,
+        lastUsed: null,
+        sendsTo: 'an app on this computer (127.0.0.1)',
+      });
       expect(first).not.toHaveProperty('scopes');
       expect(first).not.toHaveProperty('personId');
       expect(first).not.toHaveProperty('personIds');
@@ -380,6 +394,42 @@ redisSuite('connectedAssistants with Redis', (stop) => {
     await expect(endConnectedAssistant(id, SECOND.id)).resolves.toEqual({ ok: true });
     expect((await callListTools(accessToken)).status).toBe(401);
     expect(await names()).not.toContain('Before The Change');
+  });
+
+  // These change what is stored of a sign-in, so each has one that no other test uses.
+  it('stops a connection when its sign-in is somebody else now, and leaves it when nothing changed', async () => {
+    const user = { ...sessionFor(FIRST_ROLE), sub: 'auth0|made-up-corrected' };
+    const { accessToken } = await createConnection(FIRST_ROLE, 'Corrected', user);
+    await tellAssistantsOfSignIn(user);
+    expect((await callListTools(accessToken)).status).toBe(200);
+
+    await tellAssistantsOfSignIn({ ...sessionFor(SECOND_ROLE), sub: user.sub });
+    const stopped = await callListTools(accessToken);
+    expect(stopped.status).toBe(401);
+    expect(await stopped.text()).toContain('Sign in to Runsheet again, then reconnect this assistant.');
+  });
+
+  it('keeps a connection of a person the website knows by verified email alone', async () => {
+    const user = { sub: 'auth0|made-up-by-email', email: emailOf(FIRST_ROLE), email_verified: true };
+    const { accessToken } = await createConnection(FIRST_ROLE, 'By Email', user);
+    await tellAssistantsOfSignIn(user);
+    expect((await callListTools(accessToken)).status).toBe(200);
+
+    await tellAssistantsOfSignIn({ ...user, email_verified: false });
+    expect((await callListTools(accessToken)).status).toBe(401);
+  });
+
+  it('keeps the connection when Rock cannot say who the sign-in is, and names nobody', async () => {
+    const user = { ...sessionFor(FIRST_ROLE), sub: 'auth0|made-up-outage' };
+    const { accessToken } = await createConnection(FIRST_ROLE, 'Outage', user);
+    const errors = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    rock.mockImplementationOnce(async () => new Response('down', { status: 500 }));
+    await expect(tellAssistantsOfSignIn({ ...user, [ROCK_PERSON_ID_CLAIM]: SECOND.id })).resolves.toBeUndefined();
+    const lines = JSON.stringify(errors.mock.calls);
+    expect(lines).toContain('could not be passed');
+    expect(lines).not.toContain(String(SECOND.id));
+    expect(lines).not.toContain('made-up-outage');
+    expect((await callListTools(accessToken)).status).toBe(200);
   });
 
   it('catches Redis outages and answers { ok: false } with no detail', async () => {

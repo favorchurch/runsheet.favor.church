@@ -129,8 +129,20 @@ async function sameAnswer(app: ProofApp, role: Role): Promise<void> {
   expect(assistant).toEqual(expected[role]);
 }
 
-/** Tools listed to any of the made-up people that have no case here. The first tool of the app adds its cases. */
-const CASED: string[] = [];
+/** Tools listed to any of the made-up people that have no case in `tools.proof.test.ts`. A new tool adds its cases there. */
+const CASED = [
+  'runsheet_changes',
+  'runsheet_compare',
+  'runsheet_me',
+  'runsheet_my_roster',
+  'runsheet_order',
+  'runsheet_people_search',
+  'runsheet_planning_options',
+  'runsheet_service_details',
+  'runsheet_services',
+  'runsheet_songs',
+  'runsheet_team_roster',
+];
 const SHARED_TOOL = /^[a-z]+_(?:guide|change_status)$/;
 async function withoutCase(app: ProofApp): Promise<string[]> {
   const missing = new Set<string>();

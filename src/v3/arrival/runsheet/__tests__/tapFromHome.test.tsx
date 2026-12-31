@@ -93,6 +93,8 @@ const RINA = {
   access: { runsheetCampuses: ['MNL'] },
 } as unknown as AuthUser;
 const BEA = { ...RINA, contact: { id: 5150, fullName: 'Bea Cruz', campusId: 1 } } as unknown as AuthUser;
+/** Rina with other access: the pages say so in the name. */
+const CHANGED = { ...RINA, contact: { id: 4021, fullName: 'Rina with less', campusId: 1 }, access: { runsheetCampuses: [] } } as unknown as AuthUser;
 let confirmed: boolean;
 /** Who the gate let in when the layout was read. */
 let loadedBy: AuthUser;
@@ -705,9 +707,9 @@ describe('a remembered read is checked against the newest one (issue 647)', () =
   it.each(PAGES)('refuses %s with another stamp, asks once, and shows the answer', async (_name, address, next, loading) => {
     await openAt(address);
     const left = here();
-    session = BEA;
+    session = CHANGED;
     await go(next);
-    expect(screen.getByText(`Bea Cruz at ${next}`)).toBeInTheDocument();
+    expect(screen.getByText(`Rina with less at ${next}`)).toBeInTheDocument();
     expect(mockRefresh).not.toHaveBeenCalled();
 
     await back(left);
@@ -718,11 +720,11 @@ describe('a remembered read is checked against the newest one (issue 647)', () =
     // From the router's memory: the server was not asked for the page.
     expect(pagesRead).toEqual([next]);
 
-    loadedBy = BEA;
+    loadedBy = CHANGED;
     state = await loadedAt(address);
     act(() => show(state));
     await settle();
-    expect(screen.getByText(`Bea Cruz at ${address}`)).toBeInTheDocument();
+    expect(screen.getByText(`Rina with less at ${address}`)).toBeInTheDocument();
     expect(shapes()).toEqual([]);
     expect(mockRefresh).toHaveBeenCalledTimes(1);
   });
@@ -730,7 +732,7 @@ describe('a remembered read is checked against the newest one (issue 647)', () =
   it.each(PAGES)('waits for a connection before it asks again for %s', async (_name, address, next, loading) => {
     await openAt(address);
     const left = here();
-    session = BEA;
+    session = CHANGED;
     await go(next);
     const online = jest.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
     await back(left);
@@ -739,6 +741,24 @@ describe('a remembered read is checked against the newest one (issue 647)', () =
     online.mockReturnValue(true);
     act(() => void window.dispatchEvent(new Event('online')));
     expect(mockRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['a runsheet', '/services/2291', '/services'],
+    ['the Runsheet tab', '/runsheet', '/roster'],
+    ['the Services list', '/services', HOME],
+    ['the Roster', '/roster', '/runsheet'],
+    ['the Roster', '/roster', '/services/2291'],
+  ])('ends the document of %s (%s) when a tap to %s brings a page read for another person, and loads the app once', async (_name, address, next) => {
+    await openAt(address);
+    commits.length = 0;
+    session = BEA;
+    await go(next);
+    // The shell still named Rina: neither the name nor Bea's page is drawn with the other.
+    expect(commits.filter((text) => text.includes('Bea Cruz') && text.includes('Rina Torres'))).toEqual([]);
+    expect(document.body.textContent).not.toMatch(/Rina Torres|Bea Cruz/);
+    expect(mockLoad).toHaveBeenCalledTimes(1);
+    expect(mockRefresh).not.toHaveBeenCalled();
   });
 
   it.each(PAGES)('shows %s at once for the same person, and asks for nothing', async (_name, address, next) => {
@@ -1063,7 +1083,7 @@ describe('a remembered read is checked against the newest one (issue 647)', () =
       await openAt('/roster');
       await go('/services');
       const left = here();
-      session = loadedBy = BEA;
+      session = loadedBy = CHANGED;
       await go('/runsheet');
       state = restoreReducer(state, { url: at(left.address), tree: left.tree });
       queue.state = state;
@@ -1081,7 +1101,7 @@ describe('a remembered read is checked against the newest one (issue 647)', () =
       await tapSame('/services');
       expect(refreshes()).toBe(3);
       await answers[2]();
-      expect(screen.getByText(whose(BEA, '/services'))).toBeInTheDocument();
+      expect(screen.getByText(whose(CHANGED, '/services'))).toBeInTheDocument();
       expect(shapes()).toEqual([]);
       expect(refreshes()).toBe(3);
     });
@@ -1179,9 +1199,9 @@ describe('a remembered read is checked against the newest one (issue 647)', () =
     confirmed = false;
     await openAt(address);
     const left = here();
-    session = BEA;
+    session = CHANGED;
     await go(next);
-    expect(screen.getByText(whose(BEA, next))).toBeInTheDocument();
+    expect(screen.getByText(whose(CHANGED, next))).toBeInTheDocument();
     mockRefresh.mockClear();
     await back(left);
     expect(commits.filter((text) => text.includes('Rina Torres at'))).toEqual([]);
