@@ -74,6 +74,7 @@
   background: var(--ink);
   color: var(--bg);
   box-shadow: var(--shadow);
+  font-family: var(--font-inter), Arial, sans-serif;
   font-size: 13px;
   line-height: 1.35;
 }
