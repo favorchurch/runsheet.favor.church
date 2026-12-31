@@ -56,6 +56,22 @@ const SITE_HEADERS = [
   },
 ];
 
+// Only on the preview branch: this host can be open without Vercel's login, so its build stops unless
+// both Rock addresses name preview Rock.
+if (process.env.VERCEL_GIT_COMMIT_REF === 'preview') {
+  const hosts = [process.env.NEXT_PUBLIC_ROCK_API_URL, process.env.ROCK_API_URL].filter(Boolean).map((url) => {
+    try {
+      return new URL(url.trim()).host;
+    } catch {
+      return 'not an address';
+    }
+  });
+  if (hosts.length === 0 || hosts.some((host) => host !== 'rock-preview.favor.church')) {
+    throw new Error('The preview branch must use preview Rock.');
+  }
+  console.log(`Rock address check: ${hosts.length} of ${hosts.length} name preview Rock.`);
+}
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   env: {
