@@ -28,6 +28,8 @@ export const workspaceFixtures: Record<string, ComponentType> = {
   D13: dynamic(() => screens().then((m) => m.D13ViewOnlyBroadcast)),
   T03: dynamic(() => screens().then((m) => m.M14Timeline)),
   S02: dynamic(() => screens().then((m) => m.M14Timeline)),
+  // Issue 555: unsaved changes of someone who lost edit access.
+  'S555-lost-changes': dynamic(() => screens().then((m) => m.S555LostChanges)),
   // Issue 422: the Global Timeline with unlinked key roles.
   'R422-global-timeline': dynamic(() => globalScreens().then((m) => m.R422GlobalTimeline)),
   // Issue 346: the Aa text sheet renders, A346-<stamped render id>.

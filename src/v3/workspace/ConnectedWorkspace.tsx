@@ -20,6 +20,9 @@ import type { EditorServices } from '@/v3/editor/types';
 import { useActivityEditing, type UseActivityEditingOptions } from '@/v3/editor/useActivityEditing';
 import { askToLeave } from '@/v3/draft/leave/guard';
 import { legacyChanges } from '@/v3/draft/legacy';
+import { describeLostChanges } from '@/v3/draft/lost';
+import { LostChangesNote } from '@/v3/draft/ui/LostChangesNote';
+import { useLostChanges } from '@/v3/draft/useLostChanges';
 import { prepareDraftInput } from '@/v3/draft/prepare';
 import type { DraftHost } from './cardsDraft/useCardsDraft';
 import { serviceWindow, type ServiceSchedule } from '@/v3/live-edit/lifecycle';
@@ -307,6 +310,14 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
     [personId, campus, columns, apply],
   );
 
+  // Issue 555: what someone who may no longer edit had not saved. It can be copied or deleted, never saved.
+  const { lost, remove: removeLost } = useLostChanges(loaded, draftHost.identity, draftHost.legacy);
+  const lostText = useMemo(() => {
+    if (!lost) return null;
+    const names = new Map(Object.values(songs).flat().map((song) => [Number(song.id), song.title]));
+    return describeLostChanges(loaded, lost.draft, [title, time, date].filter(Boolean).join(' · '), names);
+  }, [lost, loaded, songs, title, time, date]);
+
   // Issue 543: the prep start. Everyone reads it, and only those who may edit can change it.
   const prep = useMemo<PrepHost>(
     () => ({
@@ -434,6 +445,7 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
             navigate,
             focusActivityId: openActivityId,
             draft: draftHost,
+            notice: lostText === null ? undefined : <LostChangesNote text={lostText} onDelete={removeLost} />,
             onDraftChange,
             prep,
             today,
