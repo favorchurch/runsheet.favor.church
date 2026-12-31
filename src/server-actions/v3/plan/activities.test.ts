@@ -18,6 +18,15 @@ jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.f
 jest.mock('next/cache', () => jest.requireActual<any>('./__fixtures__/fakeDataCache').nextCacheMock);
 jest.mock('@/server-actions/internal/rockFetch', () => jest.requireActual<any>('./__fixtures__/fakeRock').rockFetchMock);
 jest.mock('@/server-actions/internal/rockGrowSchedules', () => ({ fetchGrowSchedules: jest.fn(async () => []) }));
+const mockLock = { waitMs: 200 };
+jest.mock('@/server-actions/internal/writeLock', () => {
+  const actual = jest.requireActual<any>('@/server-actions/internal/writeLock');
+  // A call these tests stop halfway keeps its lock, so a create waits a moment here and not the full five seconds.
+  return {
+    ...actual,
+    withWriteLock: (keys: any, work: any, waitMs?: number) => actual.withWriteLock(keys, work, waitMs && Math.min(waitMs, mockLock.waitMs)),
+  };
+});
 
 const mockSession = jest.mocked(getRockSession);
 const originalEnv = { ...process.env };
@@ -28,6 +37,7 @@ beforeEach(() => {
   fakeDataCache.reset();
   seedRunsheets();
   unconfigureStore();
+  mockLock.waitMs = 200;
   mockSession.mockResolvedValue(editorSession('MNL'));
 });
 
@@ -713,6 +723,7 @@ describe('activity actions', () => {
     const deleted = await deleteActivity({ channelId: MNL_CHANNEL, itemId: 2 });
     const snapshot = (deleted as any).restore;
     const send = () => restoreActivity({ channelId: MNL_CHANNEL, snapshot, requestKey: 'both-at-once' });
+    mockLock.waitMs = 60_000;
     const [one, two] = await Promise.all([send(), send()]);
     expect(one).toMatchObject({ status: 'saved' });
     expect(two).toMatchObject({ status: 'saved', itemId: (one as { itemId: number }).itemId });

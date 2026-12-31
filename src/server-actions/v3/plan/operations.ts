@@ -78,6 +78,8 @@ const OP_MARKER_PREFIX = 'v3op:';
  * the same request finishes that row. It never equals an opMarker, so it never reads as done.
  */
 const PENDING_MARKER_PREFIX = 'v3pend:';
+/** How long a create waits for an earlier send of the same request. */
+const MAKE_WAIT_MS = 5_000;
 /** Rock's length for an item's ForeignKey. */
 const FOREIGN_KEY_MAX = 100;
 /** `Approved` on Rock's ContentChannelItem status enum, as rockBulkSaveRunsheetItems creates rows. */
@@ -970,14 +972,22 @@ export function positionOf(rows: RockItem[], itemId: number): number {
 /**
  * Runs a create that carries a request marker while no other call holds that marker, so two sends of one request at
  * the same moment make one row: the second reads the runsheet once the first is done and finds its row (issue 467).
+ * The lock only puts them in order. A call that stopped halfway can hold it for up to a minute, so after MAKE_WAIT_MS,
+ * or when the lock cannot be had at all, the work runs anyway and finishes the row it finds.
  */
 async function oneAtATime(ctx: PlanWriteContext, marker: string | undefined, work: () => Promise<ActivityActionResult>): Promise<ActivityActionResult> {
   if (!marker) return work();
+  let started = false;
+  const run = () => {
+    started = true;
+    return work();
+  };
   try {
-    return await withWriteLock(`runsheet:v3:make:${ctx.channelId}:${marker}`, work);
+    return await withWriteLock(`runsheet:v3:make:${ctx.channelId}:${marker}`, run, MAKE_WAIT_MS);
   } catch (error) {
-    if (error instanceof WriteLockBusyError) return failure('rock-error', UNCONFIRMED_ERROR);
-    throw error;
+    // An error from the work itself is not a busy lock: running it again could write twice.
+    if (started || !(error instanceof WriteLockBusyError)) throw error;
+    return work();
   }
 }
 
