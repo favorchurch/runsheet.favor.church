@@ -93,7 +93,9 @@ describe('Bulk edit songs (issue 351 R2)', () => {
       fireEvent.click(addSong);
       const dialog = await screen.findByRole('dialog', { name: 'Song, All Teams Prep, Doors Open' });
       fireEvent.change(within(dialog).getByPlaceholderText('Search by title'), { target: { value: 'Even' } });
-      fireEvent.click(await within(dialog).findByRole('button', { name: /Even Here/ }));
+      const found = await within(dialog).findByRole('button', { name: /Even Here/ });
+      expect(within(found).getByText('Original key C')).toBeInTheDocument();
+      fireEvent.click(found);
       await waitFor(() => expect(screen.queryByRole('dialog', { name: /Song,/ })).not.toBeInTheDocument());
     };
 

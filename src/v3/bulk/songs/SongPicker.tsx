@@ -197,7 +197,7 @@ export function SongPicker({
             search={async (query) =>
               (await search(query)).map((song) => {
                 found.current.set(String(song.id), song);
-                return { id: String(song.id), label: song.title, meta: song.key ? 'Key ' + song.key : undefined };
+                return { id: String(song.id), label: song.title, meta: song.key ? 'Original key ' + song.key : undefined };
               })
             }
             onClose={() => onClose(true)}

@@ -573,7 +573,7 @@ function SongField({
               search={async (query) =>
                 (await search(query)).map((s) => {
                   found.current.set(String(s.id), s);
-                  return { id: String(s.id), label: s.title, meta: s.key ? `Key ${s.key}` : undefined };
+                  return { id: String(s.id), label: s.title, meta: s.key ? `Original key ${s.key}` : undefined };
                 })
               }
               onClose={close}
