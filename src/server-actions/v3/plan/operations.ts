@@ -44,6 +44,8 @@ import {
 import type { V3ChangeEntryInput, V3ChangeLogEntry, V3StoreActor } from '@/lib/v3/store/types';
 import { rockGet, rockPatch, rockPost } from '@/server-actions/internal/rockFetch';
 import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheetItems';
+import { WriteLockBusyError, withWriteLock } from '@/server-actions/internal/writeLock';
+import { restoreKey, restoredBy } from '@/server-actions/v3/apply/restorable';
 import { requireV3ChannelEditAccess } from '@/server-actions/v3/internal/channelAccess';
 import { getV3StoreConfig } from '@/server-actions/v3/internal/postgrestClient';
 import { appendChannelChanges, fetchChannelChangeLog } from '@/server-actions/v3/internal/storeRepository';
@@ -76,6 +78,8 @@ const OP_MARKER_PREFIX = 'v3op:';
  * the same request finishes that row. It never equals an opMarker, so it never reads as done.
  */
 const PENDING_MARKER_PREFIX = 'v3pend:';
+/** Rock's length for an item's ForeignKey. */
+const FOREIGN_KEY_MAX = 100;
 /** `Approved` on Rock's ContentChannelItem status enum, as rockBulkSaveRunsheetItems creates rows. */
 const APPROVED_STATUS = 2;
 const INCOMPLETE_ROW_ERROR = 'An incomplete row may remain. Reload the destination before retrying.';
@@ -963,7 +967,29 @@ export function positionOf(rows: RockItem[], itemId: number): number {
   return sortRows(rows.map((row) => ({ id: row.Id, order: row.Order ?? 0 }))).findIndex((row) => row.id === itemId);
 }
 
-export async function runAddActivity(
+/**
+ * Runs a create that carries a request marker while no other call holds that marker, so two sends of one request at
+ * the same moment make one row: the second reads the runsheet once the first is done and finds its row (issue 467).
+ */
+async function oneAtATime(ctx: PlanWriteContext, marker: string | undefined, work: () => Promise<ActivityActionResult>): Promise<ActivityActionResult> {
+  if (!marker) return work();
+  try {
+    return await withWriteLock(`runsheet:v3:make:${ctx.channelId}:${marker}`, work);
+  } catch (error) {
+    if (error instanceof WriteLockBusyError) return failure('rock-error', UNCONFIRMED_ERROR);
+    throw error;
+  }
+}
+
+export function runAddActivity(
+  ctx: PlanWriteContext,
+  input: { afterItemId?: number | null; title: string; durationMinutes?: number },
+  marker?: string,
+): Promise<ActivityActionResult> {
+  return oneAtATime(ctx, marker, () => addRow(ctx, input, marker));
+}
+
+async function addRow(
   ctx: PlanWriteContext,
   input: { afterItemId?: number | null; title: string; durationMinutes?: number },
   marker?: string,
@@ -1109,7 +1135,11 @@ export function snapshotOf(item: RockItem, rows: RockItem[]): ActivitySnapshot {
   };
 }
 
-export async function runDuplicateActivity(
+export function runDuplicateActivity(ctx: PlanWriteContext, input: { itemId: number }, marker?: string): Promise<ActivityActionResult> {
+  return oneAtATime(ctx, marker, () => duplicateRow(ctx, input, marker));
+}
+
+async function duplicateRow(
   ctx: PlanWriteContext,
   input: { itemId: number },
   marker?: string,
@@ -1173,7 +1203,8 @@ export async function runDeleteActivity(
       return failure('conflict', CHANGED_ITEM_ERROR);
     }
   }
-  const restore = snapshotOf(owned, rows);
+  const from = restoredBy(owned, ctx.channelId);
+  const restore: ActivitySnapshot = { ...snapshotOf(owned, rows), ...(from ? { restoredFrom: from } : {}) };
   const refused = await beforeDelete?.();
   if (refused) return failure('rejected', refused);
   const write = await bulkWrite(ctx, [], [owned.Id], checkLease);
@@ -1338,7 +1369,17 @@ async function createOnce(
   }
 }
 
-export async function runRestoreActivity(ctx: PlanWriteContext, snapshot: ActivitySnapshot, marker?: string): Promise<ActivityActionResult> {
+/**
+ * Recreates a deleted activity. One that was itself recreated by a restore keeps saying so in its marker: Undo gives
+ * it a new row, and without this a later restore of the same version would make it a second time (issue 480).
+ */
+export function runRestoreActivity(ctx: PlanWriteContext, snapshot: ActivitySnapshot, marker?: string): Promise<ActivityActionResult> {
+  const named = marker && snapshot.restoredFrom ? `${marker}:${restoreKey(ctx.channelId, snapshot.restoredFrom.point, snapshot.restoredFrom.itemId)}` : marker;
+  const kept = named && pendingMarker(named).length <= FOREIGN_KEY_MAX ? named : marker;
+  return oneAtATime(ctx, kept, () => restoreRow(ctx, snapshot, kept));
+}
+
+async function restoreRow(ctx: PlanWriteContext, snapshot: ActivitySnapshot, marker?: string): Promise<ActivityActionResult> {
   const invalid = validateNewActivity(snapshot.title, snapshot.durationMinutes);
   if (invalid) return invalid;
   for (const [key, value] of Object.entries(snapshot.attributeValues)) {

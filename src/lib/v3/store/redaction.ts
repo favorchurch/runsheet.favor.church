@@ -1,5 +1,5 @@
 import { PREACHER_NOTES_ATTRIBUTE_GUID, PREACHER_NOTES_ATTRIBUTE_KEY } from '@/lib/preacherNotes';
-import type { V3ChangeEntryInput, V3SanitizedChangeEntry } from './types';
+import type { V3ChangeEntryInput, V3ChangeLogEntry, V3SanitizedChangeEntry } from './types';
 
 export const PREACHER_NOTES_CHANGE_SUMMARY = 'Preacher notes changed';
 
@@ -189,7 +189,8 @@ function isRestrictedRecord(value: unknown, allowWrapper = true): boolean {
 }
 
 interface SnapshotSanitizeContext {
-  seen: WeakSet<object>;
+  /** The objects this one sits inside. Only one of these is a cycle: the same object in two places is kept in both. */
+  path: Set<object>;
   redacted: boolean;
 }
 
@@ -199,8 +200,8 @@ function sanitizeSnapshotNode(value: unknown, ctx: SnapshotSanitizeContext): unk
   }
 
   if (Array.isArray(value)) {
-    if (ctx.seen.has(value)) return [];
-    ctx.seen.add(value);
+    if (ctx.path.has(value)) return [];
+    ctx.path.add(value);
     const out: unknown[] = [];
     for (const entry of value) {
       if (isRestrictedRecord(entry)) {
@@ -209,12 +210,13 @@ function sanitizeSnapshotNode(value: unknown, ctx: SnapshotSanitizeContext): unk
       }
       out.push(sanitizeSnapshotNode(entry, ctx));
     }
+    ctx.path.delete(value);
     return out;
   }
 
   if (value !== null && typeof value === 'object') {
-    if (ctx.seen.has(value)) return null;
-    ctx.seen.add(value);
+    if (ctx.path.has(value)) return null;
+    ctx.path.add(value);
     const out: Record<string, unknown> = {};
     for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
       if (isRestrictedPreacherNoteField(key) || isRestrictedRecord(nested)) {
@@ -223,6 +225,7 @@ function sanitizeSnapshotNode(value: unknown, ctx: SnapshotSanitizeContext): unk
       }
       out[key] = sanitizeSnapshotNode(nested, ctx);
     }
+    ctx.path.delete(value);
     return out;
   }
 
@@ -238,7 +241,7 @@ export function sanitizeSnapshotWithRedactions<T>(value: T): { snapshot: T; reda
   if (isRestrictedRecord(value)) {
     return { snapshot: {} as T, redacted: true };
   }
-  const ctx: SnapshotSanitizeContext = { seen: new WeakSet<object>(), redacted: false };
+  const ctx: SnapshotSanitizeContext = { path: new Set<object>(), redacted: false };
   const snapshot = sanitizeSnapshotNode(value, ctx) as T;
   return { snapshot, redacted: ctx.redacted };
 }
@@ -249,4 +252,17 @@ export function sanitizeSnapshotWithRedactions<T>(value: T): { snapshot: T; reda
  */
 export function sanitizeSnapshotForStorage<T>(value: T): T {
   return sanitizeSnapshotWithRedactions(value).snapshot;
+}
+
+/** A person as Rock stores one: an alias GUID, alone in the value. */
+const PERSON_KEY = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+const withoutKey = (value: string | null) => (value !== null && PERSON_KEY.test(value.trim()) ? '' : value);
+
+/**
+ * The change log for someone who may only view: a raw person key reads as blank (issue 497). A restore needs the key
+ * to put that person back, so whoever may edit, and so restore, still gets it.
+ */
+export function entriesForReader(entries: V3ChangeLogEntry[], canEdit: boolean): V3ChangeLogEntry[] {
+  if (canEdit) return entries;
+  return entries.map((entry) => ({ ...entry, beforeValue: withoutKey(entry.beforeValue), afterValue: withoutKey(entry.afterValue) }));
 }
