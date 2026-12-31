@@ -47,7 +47,7 @@ jest.mock('@/server-actions/v3/apply/readApplyTarget', () => ({
 jest.mock('@/server-actions/v3/apply/applyToTarget', () => ({ applyToTarget: jest.fn() }));
 jest.mock('@/v3/actions/connected', () => ({ connectServiceActions: () => ({}) }));
 jest.mock('next/navigation', () => ({
-  useRouter: () => ({ refresh: jest.fn(), push: jest.fn(), replace: jest.fn() }),
+  useRouter: () => ({ prefetch: jest.fn(), refresh: jest.fn(), push: jest.fn(), replace: jest.fn() }),
   usePathname: () => '/services/2291',
 }));
 jest.mock('@/v3/awareness/client', () => {

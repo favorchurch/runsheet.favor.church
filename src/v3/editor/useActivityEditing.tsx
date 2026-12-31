@@ -13,6 +13,7 @@ import { useOnline } from '@/v3/workspace/useOnline';
 import { ActivityEditor } from './ActivityEditor';
 import type { MorphPose } from './morph';
 import type { EditorServices } from './types';
+import { layoutFor } from '@/v3/service-day/place';
 
 /**
  * What a fixture screen that cannot reach this hook's options supplies (the R7 People scenes): Rock lookups, used when
@@ -144,7 +145,7 @@ export function useActivityEditing(options: UseActivityEditingOptions): Activity
   const browserOnline = useOnline();
   const online = options.offline === undefined ? browserOnline : !options.offline;
   const { sync, snapshot } = useFieldSync({ save, online, debounceMs: options.debounceMs });
-  const [mode, setMode] = useState<WorkspaceLayout>(initial?.layout ?? 'timeline');
+  const [mode, setMode] = useState<WorkspaceLayout>(() => initial?.layout ?? layoutFor(plan.channelId));
 
   // The editor and grid styles load with the editing feature (the route page only loads the workspace's).
   useEffect(() => {

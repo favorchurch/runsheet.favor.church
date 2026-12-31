@@ -15,7 +15,7 @@ jest.mock('@/v3/editor/editor.css', () => ({}));
 jest.mock('@/v3/shell/shell.css', () => ({}));
 jest.mock('@/v3/sync/sync.css', () => ({}));
 jest.mock('@/v3/workspace/workspace.css', () => ({}));
-jest.mock('next/navigation', () => ({ usePathname: () => '/', useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }) }));
+jest.mock('next/navigation', () => ({ usePathname: () => '/', useRouter: () => ({ prefetch: jest.fn(), push: jest.fn(), refresh: jest.fn() }) }));
 
 const BEFORE_IT_STARTS: R6Options = { service: 'sun9', clock: 'before', sections: 'sections' };
 /** The compare toggles come once the day's other services are loaded, slow on a busy machine. */
@@ -46,10 +46,10 @@ it.each([
   expect(window.scrollTo).toHaveBeenLastCalledWith(0, top);
 });
 
-it('draws the five headings of a runsheet with sections, and the compare toggles', async () => {
+it('draws the five headings of a runsheet with sections, and the services of the day as tabs', async () => {
   render(<R6Screen {...BEFORE_IT_STARTS} />);
   expect(headings()).toEqual(['Pre-service', 'Fast Songs', 'Welcome', 'Slow Songs', 'Message']);
-  expect(await screen.findByRole('button', { name: /^Compare with .*11:00 AM/ }, LOAD)).toHaveTextContent('11AM');
+  expect(await screen.findByRole('link', { name: '11AM' }, LOAD)).toBeInTheDocument();
 });
 
 it('draws a runsheet of today without any', () => {
