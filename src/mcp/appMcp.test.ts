@@ -257,7 +257,9 @@ redisSuite('register, allow, call, revoke', () => {
 
     const listed = await listTools(passes.access_token);
     expect(listed.status).toBe(200);
-    expect(await listed.json()).toMatchObject({ result: { tools: [] } });
+    // Which tools each role sees is tools.proof.test.ts's job. This one is there for every signed-in person.
+    const { result } = (await listed.json()) as { result: { tools: { name: string }[] } };
+    expect(result.tools.map(({ name }) => name)).toContain('runsheet_me');
 
     expect((await revoke.POST(form('/api/mcp-auth/revoke', { token: passes.access_token }))).status).toBe(200);
     expect((await listTools(passes.access_token)).status).toBe(401);
