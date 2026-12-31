@@ -13,7 +13,14 @@ import { getViewerScope } from '@/server-actions/v3/roster/viewer/viewerReadActi
 import type { McpTool } from '../../kernel/app-mcp';
 import { ACCESS_INCOMPLETE, accessIncomplete, oneLine } from '../words';
 
-const campusWords = (codes: string[]): string => (codes.includes('ALL') ? 'every campus' : codes.join(', ') || 'none');
+const UNKNOWN = 'not known just now';
+
+/** With an unread access the campuses are the least this person has, and "none" is not certain. */
+const campusWords = (codes: string[], incomplete: boolean): string => {
+  if (codes.includes('ALL')) return 'every campus';
+  if (!codes.length) return incomplete ? UNKNOWN : 'none';
+  return `${incomplete ? 'at least ' : ''}${codes.join(', ')}`;
+};
 
 /** `tools` are all tools of the app, so that the answer can name those this person may use. */
 export const me = (tools: () => readonly { name: string; title: string }[]): McpTool<CallerSession, Record<string, never>> => ({
@@ -49,14 +56,14 @@ export const me = (tools: () => readonly { name: string; title: string }[]): Mcp
     const lines = [
       `${data.name || 'This person'} in Runsheet.`,
       `Home campus: ${data.homeCampus ?? 'none known'}.`,
-      view.length ? `Can see the runsheets of: ${campusWords(view)}. Kids and Grow runsheets show only to their teams.` : 'Can see only the services they are rostered on.',
-      `Can edit the runsheets of: ${campusWords(edit)}.`,
-      `Global runsheets: ${data.editsGlobal ? 'can edit' : data.seesGlobal ? 'can see' : 'only those they are rostered on'}.`,
+      view.length || incomplete ? `Can see the runsheets of: ${campusWords(view, incomplete)}. Kids and Grow runsheets show only to their teams.` : 'Can see only the services they are rostered on.',
+      `Can edit the runsheets of: ${campusWords(edit, incomplete)}.`,
+      `Global runsheets: ${data.editsGlobal ? 'can edit' : incomplete ? (data.seesGlobal ? 'can see, editing not known just now' : UNKNOWN) : data.seesGlobal ? 'can see' : 'only those they are rostered on'}.`,
       ...(data.grow ? [`Grow class runsheets: ${data.grow}.`] : []),
       ...(data.teams === null
         ? ['The serving teams could not be read from Rock just now. Try again in a moment.']
         : [
-            `Serving teams: ${data.teams.map((team) => `${team.name}${team.leads ? ' (leads it)' : ''} [teamId ${team.teamId}]`).join(', ') || 'none'}.`,
+            `Serving teams: ${data.teams.map((team) => `${team.name}${team.leads ? ' (leads it)' : ''} [teamId ${team.teamId}]`).join(', ') || (incomplete ? UNKNOWN : 'none')}.`,
           ]),
       ...(data.readsEveryTeamOf ? [`As staff, can read the roster of every team of ${data.readsEveryTeamOf}.`] : []),
       ...(incomplete ? [ACCESS_INCOMPLETE] : []),

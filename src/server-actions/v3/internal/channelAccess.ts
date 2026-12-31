@@ -101,8 +101,8 @@ async function resolveRunsheetChannelName(channelId: number, cached = false): Pr
         Guid?: string | null;
         ForeignId?: number | string | null;
         ContentChannelTypeId?: number;
-      } | null;
-      if (!channel) return { status: 'missing' };
+      };
+      // Rock answers a channel that is not there with 404. An empty answer is a failed read.
       assertChannelAnswer(channel, channelId);
       if (channel.ContentChannelTypeId !== RUNSHEET_CONTENT_CHANNEL_TYPE_ID) {
         return { status: 'not-runsheet' };

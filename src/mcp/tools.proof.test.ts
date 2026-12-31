@@ -640,14 +640,39 @@ redisSuite('the tools, role by role', () => {
         ['/GroupMembers', leader, 'runsheet_team_roster', {}],
         ['/GroupLocations', leader, 'runsheet_team_roster', { teamId: ROSTERED_TEAM }],
         ['/ContentChannelItems', editor, 'runsheet_songs', { query: 'Made-up' }],
+        ['/ContentChannelItems', editor, 'runsheet_songs', { songId: 901 }],
+        ['/Schedules', editor, 'runsheet_planning_options', TIMES],
+        ['/Categories', editor, 'runsheet_planning_options', TIMES],
+        ['/Schedules', editor, 'runsheet_planning_options', { about: 'events', campus: 'MNL', query: 'Made-up' }],
+        ['/Categories', editor, 'runsheet_planning_options', { about: 'events', campus: 'MNL', query: 'Made-up' }],
+        ['/ContentChannels', editor, 'runsheet_planning_options', { about: 'templates' }],
+        ['/GroupLocations', editor, 'runsheet_people_search', { serviceId: 101, keyRole: 'Service Director' }],
+        ['/ContentChannels/101', editor, 'runsheet_order', { serviceId: 101 }],
+        ['/ContentChannels/101', editor, 'runsheet_changes', { serviceId: 101 }],
       ] as const) {
         rock.blank.clear();
         expect([path, (await ask(tool, args)).body.result?.isError ?? false]).toEqual([path, false]);
         rock.blank.add(path);
+        clearRosterScheduleMapCache();
         const answer = await ask(tool, args);
-        expect([path, answer.body.result?.isError]).toEqual([path, true]);
-        expect(said(answer)).toMatch(/Rock/);
+        expect([path, tool, answer.body]).toEqual([path, tool, expect.objectContaining({ result: expect.objectContaining({ isError: true }) })]);
+        expect(said(answer)).toMatch(/Rock|could not|failed/i);
+        expect(said(answer)).not.toMatch(/not found|not there|No event fits|Rock has no time/);
       }
+    });
+
+    it('an unread access, where the person is told who they are or searches people', async () => {
+      const whole = await connected('campus-viewer');
+      expect(said(await whole('runsheet_me', {}))).toContain('Can edit the runsheets of: none.');
+      for (const role of ['campus-viewer', 'campus-editor'] as const) await clearSessionCache(PEOPLE[role].id, idsOf(role));
+      rock.broken.add('/Attendances');
+      const me = said(await (await connected('campus-viewer'))('runsheet_me', {}));
+      expect(me).toContain('Can see the runsheets of: at least ');
+      expect(me).toContain('Can edit the runsheets of: not known just now.');
+      expect(me).not.toMatch(/: none\.|only those they are rostered on/);
+      const found = await (await connected('campus-editor'))('runsheet_people_search', { name: 'Made-up' });
+      expect(dataOf(found)).toMatchObject({ incomplete: true });
+      expect(said(found)).toMatch(UNREAD);
     });
 
     it('the list of services, without a word of Rock', async () => {
@@ -742,6 +767,9 @@ redisSuite('the tools, role by role', () => {
     expect(versions(never)).toEqual([]);
     expect(dataOf(never).changedSinceYouLooked).toBeNull();
     expect(said(never)).toContain('You have not opened it in Runsheet yet.');
+    const neverEdited = await (await connected('campus-editor'))('runsheet_changes', asked);
+    expect(dataOf(neverEdited).changedSinceYouLooked).toBeNull();
+    expect(said(neverEdited)).not.toContain('It changed since you last looked');
   });
 
   it('compares with the other services of the day, and names those that can take changes for editors only', async () => {

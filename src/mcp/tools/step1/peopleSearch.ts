@@ -4,11 +4,12 @@ import { z } from 'zod';
 import type { CallerSession } from '@/auth0-hooks/server/callerSession';
 import { VITAL_ROLES } from '@/lib/eventTeamRoster';
 import { peopleSearchScope } from '@/lib/peopleSearchScope';
+import { ALL_CAMPUSES } from '@/lib/runsheetCampus';
 import { findRockPeople } from '@/server-actions/searchRockPeople';
 import { getKeyRoleTeam } from '@/server-actions/v3/keyRoles/getKeyRoleTeam';
 import { searchLeaderPicker } from '@/server-actions/v3/roster/leader/read/leaderReadActions';
 import { ToolInputError, ToolRefusal, type McpTool } from '../../kernel/app-mcp';
-import { day, id, oneLine, parsed, refuseService, refuseUnread, written } from '../words';
+import { ACCESS_INCOMPLETE, accessIncomplete, day, id, oneLine, parsed, refuseService, refuseUnread, written } from '../words';
 import { refuseRoster } from './teamRoster';
 
 const ROLES = VITAL_ROLES as unknown as [string, ...string[]];
@@ -30,13 +31,15 @@ type Person = { personId: number; name: string; onRole?: boolean; available?: bo
 const line = (one: Person): string =>
   `- ${[one.name, one.roles?.join(' and '), one.onRole && 'on the role now', one.available === false && `cannot be assigned: ${one.why}`, ...(one.alsoServing ?? [])].filter(Boolean).join(', ')} [personId ${one.personId}]`;
 
-const answer = (people: Person[], none: string, more = false, unread = false) => ({
+const answer = (people: Person[], none: string, more = false, unread = false, narrowed = false) => ({
   text: [
     ...(people.length ? written(people.map(line)) : [none]),
     ...(more ? ['More people fit. Give more of the name.'] : []),
     ...(unread ? ['Some people may be missing: part of the search could not be read from Rock just now.'] : []),
+    ...(narrowed ? [ACCESS_INCOMPLETE] : []),
   ].join('\n'),
-  data: { people, more },
+  // True: people may be missing, because a read from Rock failed.
+  data: { people, more, incomplete: unread || narrowed },
   screen: {},
 });
 
@@ -110,17 +113,22 @@ export const peopleSearch: McpTool<CallerSession, Input> = {
         read.data.truncated && members.length >= 60,
       );
     }
-    if (peopleSearchScope(session).length === 0) {
+    const scope = peopleSearchScope(session);
+    if (scope.length === 0) {
       refuseUnread(session);
       throw new ToolRefusal('Only runsheet editors can search people by name.');
     }
     const { people: found, unread } = await findRockPeople(name!);
     if (unread && !found.length) throw new ToolRefusal('The people could not be read from Rock just now. Try again in a moment.');
+    // An unread access may leave out campuses, unless this person already searches all of them.
+    const narrowed = scope !== ALL_CAMPUSES && accessIncomplete(session);
+    if (!found.length && narrowed) refuseUnread(session);
     return answer(
       found.map((person) => ({ personId: person.id, name: oneLine(person.name) })),
       'Nobody you can search has that name.',
       found.length >= 15,
       unread,
+      narrowed,
     );
   },
 };

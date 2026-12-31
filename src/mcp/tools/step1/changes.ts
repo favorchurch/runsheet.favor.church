@@ -114,7 +114,7 @@ export const changes: McpTool<CallerSession, Input> = {
     const seen = awareness?.success && awareness.available ? awareness.awareness : undefined;
     const open = seen?.activeUsers.map(({ displayName, mode }) => ({ name: oneLine(displayName), doing: mode }));
     // Null: not asked for on this page, it could not be read, or this person never opened the service.
-    const changed = !seen ? null : plan.canEdit ? seen.hasUnseenChanges : seen.seenMarker ? entries.length > 0 : null;
+    const changed = !seen?.seenMarker ? null : plan.canEdit ? seen.hasUnseenChanges : entries.length > 0;
     const none = cursor || more ? 'No changes to tell on this page.' : plan.canEdit ? 'No changes are recorded.' : 'No changes are marked as new to you.';
     return {
       text: [
