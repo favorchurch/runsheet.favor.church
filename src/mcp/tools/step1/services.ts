@@ -91,6 +91,7 @@ export const services: McpTool<CallerSession, Input> = {
       ...(withoutRunsheet ? { awaiting: 'all' as const } : {}),
     });
     if (!list.ok) throw new Error('The services could not be read');
+    if (list.awaitingUnread) throw new ToolRefusal('The events without a runsheet could not be read just now. Try again in a moment.');
 
     const wanted = when && GROUP_OF[when];
     const fits = (key: ServiceGroupKey) => (wanted ? key === wanted : key !== 'archived');
@@ -129,8 +130,8 @@ export const services: McpTool<CallerSession, Input> = {
       ]
         .filter(Boolean)
         .join(', ') + (withoutRunsheet ? '' : ` [serviceId ${row.id}]`);
-    const none = when === 'now' ? 'Nothing is live now.' : withoutRunsheet ? 'No upcoming event without a runsheet fits.' : 'No service fits.';
     const incomplete = accessIncomplete(session);
+    const none = incomplete ? ACCESS_INCOMPLETE : when === 'now' ? 'Nothing is live now.' : withoutRunsheet ? 'No upcoming event without a runsheet fits.' : 'No service fits.';
 
     // The screen's own groups never hold earlier services, so those go in under their own label.
     const pageGroups: ServiceGroup[] = labels.map((label) => ({
@@ -145,7 +146,7 @@ export const services: McpTool<CallerSession, Input> = {
           ? written(labels.flatMap((label) => [`${label}:`, ...shown.filter(({ group }) => group.label === label).map(({ row }) => line(row))]))
           : [none]),
         ...(left ? [`${left} more on the next page.`] : []),
-        ...(incomplete ? [ACCESS_INCOMPLETE] : []),
+        ...(incomplete && shown.length ? [ACCESS_INCOMPLETE] : []),
       ].join('\n'),
       data: {
         ...(withoutRunsheet

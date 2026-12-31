@@ -9,7 +9,7 @@ import { buildComparison, compactName, type CompareService } from '@/v3/actions/
 import { copyTargets, serviceParts } from '@/v3/actions/services';
 import { PAGE_DEFAULT, ToolInputError, type McpTool } from '../../kernel/app-mcp';
 import { readPlan, songTitles } from '../plan';
-import { id, oneLine, parsed, written } from '../words';
+import { ACCESS_INCOMPLETE, accessIncomplete, id, oneLine, parsed, refuseUnread, written } from '../words';
 
 /** The most services the page compares at once. */
 const AT_ONCE = 4;
@@ -62,6 +62,7 @@ export const compare: McpTool<CallerSession, Input> = {
       others = same.slice(0, AT_ONCE - 1).map(({ channelId }) => channelId);
       notCompared = same.length - others.length;
     }
+    if (!others.length) refuseUnread(session);
     const plans = [plan, ...(await Promise.all(others.map(async (other) => (await readPlan(other, session)).plan)))];
     const [songs, targets] = await Promise.all([
       songTitles(plans.flatMap(({ activities }) => activities.flatMap(({ songItemId }) => songItemId ?? []))),
@@ -115,6 +116,7 @@ export const compare: McpTool<CallerSession, Input> = {
         ...(!body.length ? [none] : []),
         ...(notCompared ? [`${notCompared} more services of that day were not compared. Name them in "with".`] : []),
         ...(canTake === null ? ['Which services can take changes could not be read just now.'] : []),
+        ...(accessIncomplete(session) ? [ACCESS_INCOMPLETE] : []),
         ...(left ? [`${left} more differences on the next page.`] : []),
       ].join('\n'),
       // Null: it could not be read.

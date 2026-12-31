@@ -49,6 +49,8 @@ export type ListServicesResult =
       groups: ServiceGroup[];
       /** Only when asked for: events with no runsheet yet. No service, so never among `groups`. */
       awaiting?: ServiceRow[];
+      /** Those events could not be read, so `awaiting` is empty for that reason alone. */
+      awaitingUnread?: true;
       /** Campuses with services or planning rights; the switcher shows when there are several. */
       campuses: RunsheetCampusCode[];
       /** Show New service and Templates. */
@@ -148,6 +150,7 @@ async function loadServices(input: ListServicesInput): Promise<ListServicesResul
       ok: true,
       groups: grouped,
       ...(awaitingScope ? { awaiting: upcoming.filter((row) => matchesServiceFilter(row, filter)) } : {}),
+      ...(awaitingSchedules?.unread ? { awaitingUnread: true as const } : {}),
       campuses,
       canPlan: planning.length > 0,
     };

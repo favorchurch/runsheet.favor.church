@@ -4,11 +4,11 @@ import { z } from 'zod';
 import type { CallerSession } from '@/auth0-hooks/server/callerSession';
 import { VITAL_ROLES } from '@/lib/eventTeamRoster';
 import { peopleSearchScope } from '@/lib/peopleSearchScope';
-import { searchRockPeople } from '@/server-actions/searchRockPeople';
+import { findRockPeople } from '@/server-actions/searchRockPeople';
 import { getKeyRoleTeam } from '@/server-actions/v3/keyRoles/getKeyRoleTeam';
 import { searchLeaderPicker } from '@/server-actions/v3/roster/leader/read/leaderReadActions';
 import { ToolInputError, ToolRefusal, type McpTool } from '../../kernel/app-mcp';
-import { accessIncomplete, day, id, oneLine, parsed, refuseService, written } from '../words';
+import { day, id, oneLine, parsed, refuseService, refuseUnread, written } from '../words';
 import { refuseRoster } from './teamRoster';
 
 const ROLES = VITAL_ROLES as unknown as [string, ...string[]];
@@ -30,8 +30,12 @@ type Person = { personId: number; name: string; onRole?: boolean; available?: bo
 const line = (one: Person): string =>
   `- ${[one.name, one.roles?.join(' and '), one.onRole && 'on the role now', one.available === false && `cannot be assigned: ${one.why}`, ...(one.alsoServing ?? [])].filter(Boolean).join(', ')} [personId ${one.personId}]`;
 
-const answer = (people: Person[], none: string, more = false) => ({
-  text: [...(people.length ? written(people.map(line)) : [none]), ...(more ? ['More people fit. Give more of the name.'] : [])].join('\n'),
+const answer = (people: Person[], none: string, more = false, unread = false) => ({
+  text: [
+    ...(people.length ? written(people.map(line)) : [none]),
+    ...(more ? ['More people fit. Give more of the name.'] : []),
+    ...(unread ? ['Some people may be missing: part of the search could not be read from Rock just now.'] : []),
+  ].join('\n'),
   data: { people, more },
   screen: {},
 });
@@ -42,6 +46,7 @@ async function forKeyRole(serviceId: number, keyRole: string, session: CallerSes
   if (read.status === 'unlinked') return answer([], 'Rock does not roster this role for this service. A name can be typed on the page.');
   if (read.status === 'failed') {
     if (read.reason === 'not-found') refuseService(session);
+    if (read.reason === 'unauthorized') refuseUnread(session);
     throw new ToolRefusal(oneLine(read.error));
   }
   const now = new Set(read.onRole.map(({ personId }) => personId));
@@ -106,14 +111,16 @@ export const peopleSearch: McpTool<CallerSession, Input> = {
       );
     }
     if (peopleSearchScope(session).length === 0) {
-      throw new ToolRefusal(accessIncomplete(session) ? 'Your access could not be read in full just now. Try again in a moment.' : 'Only runsheet editors can search people by name.');
+      refuseUnread(session);
+      throw new ToolRefusal('Only runsheet editors can search people by name.');
     }
-    const found = await searchRockPeople(name!);
-    // The website's search gives an empty list for a failed read too, so an empty answer does not say "nobody".
+    const { people: found, unread } = await findRockPeople(name!);
+    if (unread && !found.length) throw new ToolRefusal('The people could not be read from Rock just now. Try again in a moment.');
     return answer(
       found.map((person) => ({ personId: person.id, name: oneLine(person.name) })),
-      'Nobody came up. Either no one of your campus has that name, or Rock could not be read just now.',
+      'Nobody you can search has that name.',
       found.length >= 15,
+      unread,
     );
   },
 };
