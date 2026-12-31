@@ -133,7 +133,7 @@ class FakeRock {
       const filter = String(params?.$filter ?? '');
       const entity = Number(/EntityId eq (\d+)/.exec(filter)?.[1]);
       const attrIds = [...filter.matchAll(/AttributeId eq (\d+)/g)].map((m) => Number(m[1]));
-      return this.values.filter((v) => v.EntityId === entity && attrIds.includes(v.AttributeId)).map((v) => ({ Id: v.Id, AttributeId: v.AttributeId }));
+      return this.values.filter((v) => v.EntityId === entity && attrIds.includes(v.AttributeId)).map((v) => ({ Id: v.Id, AttributeId: v.AttributeId, Value: v.Value }));
     }
     return [];
   };

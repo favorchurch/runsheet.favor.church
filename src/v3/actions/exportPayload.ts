@@ -1,5 +1,6 @@
 import { isRestrictedPreacherNoteField } from '@/lib/v3/store/redaction';
 import { toServicePlanExport } from '@/lib/v3/plan/exportPayload';
+import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
 import type { PlanActivity, PlanColumn, ServicePlan, ServicePlanExport } from '@/lib/v3/plan/types';
 import { matchesTeamView, teamView, type TeamViewId } from '@/v3/workspace/model';
 import { computePlanPlatformRoles, type PlatformRole } from '@/lib/v3/plan/platformRoles';
@@ -38,7 +39,7 @@ function cutActivity(activity: PlanActivity, keep: ReadonlySet<string>): PlanAct
     teamNotes: activity.teamNotes.filter((note) => kept(note.key)),
     fields: Object.fromEntries(
       Object.entries(activity.fields).filter(
-        ([key]) => key === 'ACTIVITYTITLE' || key === 'DURATION' || key === 'SONGITEMID' || kept(key),
+        ([key]) => key === 'ACTIVITYTITLE' || key === 'DURATION' || key === 'SONGITEMID' || key === SONG_KEYS_FIELD_KEY || kept(key),
       ),
     ),
   };

@@ -1,6 +1,7 @@
 import { HIDDEN_ATTRIBUTE_KEYS, isPersonColumn } from '@/constants/runsheetColumns';
 import { htmlToPlainText } from '@/lib/richText';
 import { isRestrictedPreacherNoteField } from '@/lib/v3/store/redaction';
+import { SONG_KEYS_FIELD_KEY, isStoredSongKeys } from '../songs/serviceKey';
 import { MAX_DURATION_MINUTES } from './duration';
 import { findDisallowedMarkup } from './richTextGuard';
 import { SECTION_FIELD_KEY, isStoredSection } from './sections';
@@ -34,6 +35,7 @@ export function resolveFieldKind(key: string, columns: readonly ColumnLike[]): P
   if (key === SONG_FIELD_KEY) return 'song';
   // Never a column, so this does not look for one: the plan's column list cannot name it.
   if (key === SECTION_FIELD_KEY) return 'section';
+  if (key === SONG_KEYS_FIELD_KEY) return 'songKeys';
   if (HIDDEN_ATTRIBUTE_KEYS.includes(key) || isRestrictedPreacherNoteField(key)) return null;
 
   const column = columns.find((col) => col.key === key);
@@ -162,6 +164,8 @@ export function validateFieldValue(kind: PlanFieldKind, value: string, { restori
     case 'section':
       // '' turns a heading back into an activity.
       return restoring || isStoredSection(value) ? null : 'Invalid section time.';
+    case 'songKeys':
+      return restoring || isStoredSongKeys(value) ? null : 'Invalid song key.';
     case 'title': {
       if (!htmlToPlainText(value).trim()) return 'Title is required.';
       const markup = findDisallowedMarkup(value);

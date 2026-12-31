@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { CallerRefused } from '@/auth0-hooks/server/callerSession';
 import { acquireFieldLock } from '@/lib/v3/fieldLock';
 import { buildServicePlan } from '@/lib/v3/plan/planModel';
+import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
 import { SONG_FIELD_KEY, type ServicePlan } from '@/lib/v3/plan/types';
 import { requireV3ChannelEditAccess } from '@/server-actions/v3/internal/channelAccess';
 import { loadSharedPlanDetails } from '@/server-actions/v3/internal/sharedPlanSource';
@@ -204,6 +205,8 @@ async function applyCopy(mode: CopyMode, input: CopyRowsApplyInput): Promise<Cop
           // The first field that does not save ends this row, and the fields already written to it are taken back.
           const copied: CopiedField[] = [];
           let saves = 0;
+          // A song written to this row clears its key, so a key copied with it is saved over an empty one.
+          let songSaved = false;
           let halt: { label: string; message: string; fatal: boolean } | null = null;
           for (const { field, base } of selectedCopyUpdates(row, replacements)) {
             const trace: SaveTrace = {};
@@ -212,7 +215,9 @@ async function applyCopy(mode: CopyMode, input: CopyRowsApplyInput): Promise<Cop
             try {
               await checkLease();
               // The save compares against what Rock stores, so a row with an unpicked song is saved over "0".
-              const baseValue = field.key === SONG_FIELD_KEY && preview.unpickedSongRows.has(row.targetId!) ? '0' : base.raw;
+              const baseValue = field.key === SONG_FIELD_KEY && preview.unpickedSongRows.has(row.targetId!) ? '0'
+                : field.key === SONG_KEYS_FIELD_KEY && songSaved ? ''
+                : base.raw;
               saved = await runSaveField(access.ctx, { itemId: row.targetId!, field: field.key, baseValue, value: field.raw }, row.identity, trace);
               await checkLease();
             } catch {
@@ -222,6 +227,13 @@ async function applyCopy(mode: CopyMode, input: CopyRowsApplyInput): Promise<Cop
             // Set just before a Rock request that writes the field went out: a save that stopped first has none.
             // A field reported as saved without a change was not written by this copy, unless Rock errored on the way.
             const unchanged = saved?.status === 'saved' && saved.history.reason === 'unchanged' && !trace.rockError;
+            // The key a song write took is put back with the row, after the song itself.
+            const cleared = trace.clearedKeys;
+            if (cleared) {
+              const write: CopiedFieldWrite = { itemId: row.targetId!, key: SONG_KEYS_FIELD_KEY, kind: 'songKeys', before: { value: cleared }, written: '', wrote: '', confirmed: true };
+              copied.push({ label: 'Song key', write });
+            }
+            if (field.key === SONG_FIELD_KEY && saved?.status === 'saved' && !unchanged) songSaved = true;
             if (trace.attempt && !unchanged) copied.push({ label: field.label, write: { ...trace.attempt, itemId: row.targetId!, written: field.raw } });
             if (saved?.status === 'saved' && !trace.rockError && !copyLeaseLost) {
               saves += 1;
@@ -242,12 +254,14 @@ async function applyCopy(mode: CopyMode, input: CopyRowsApplyInput): Promise<Cop
           if (!halt) {
             if (saves > 0) result.updated += 1;
             if (copied.length) {
-              wrote?.updatedRows.push({
-                itemId: row.targetId!,
-                // A title Rock holds only on the item has no attribute value. With no read-back under the
-                // lease, the value sent stands for the one now in Rock.
-                fields: copied.map(({ write }) => ({ key: write.key, before: write.before.value || write.before.title || '', now: write.wrote ?? write.written })),
-              });
+              // A title Rock holds only on the item has no attribute value. With no read-back under the
+              // lease, the value sent stands for the one now in Rock. A cleared key that was then written is one change.
+              const fields = new Map<string, { key: string; before: string; now: string }>();
+              for (const { write } of copied) {
+                const before = fields.get(write.key)?.before ?? (write.before.value || write.before.title || '');
+                fields.set(write.key, { key: write.key, before, now: write.wrote ?? write.written });
+              }
+              wrote?.updatedRows.push({ itemId: row.targetId!, fields: [...fields.values()] });
             }
             continue;
           }

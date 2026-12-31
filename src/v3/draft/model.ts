@@ -18,6 +18,7 @@ import { canonicalFieldKey, fieldValuesEqual, resolveFieldKind } from '@/lib/v3/
 import { SECTION_FIELD_KEY, parseSection, sectionToStored, walkRows, type SectionTiming } from '@/lib/v3/plan/sections';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type PlanActivity } from '@/lib/v3/plan/types';
 import { isRestrictedPreacherNoteField } from '@/lib/v3/store/redaction';
+import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
 import { newOpId } from '@/v3/offline/draft';
 import type { CachedServicePlan } from '@/v3/offline/types';
 import { fieldKey, type FieldEntry } from '@/v3/sync/fieldSync';
@@ -271,10 +272,13 @@ function tidy(plan: Plan, edits: DraftEdits, newer = false): DraftEdits {
   const goneBoth = new Set(Object.keys(edits.deleted).map(Number).filter((id) => !rows.has(id)));
 
   const cells: Record<string, DraftCell> = {};
-  for (const [key, cell] of Object.entries(edits.cells)) {
+  // Keys last: a key held beside a song change stays also when the row holds it now, as the song takes it away.
+  const keysLast = Object.entries(edits.cells).sort(([, a], [, b]) => Number(a.field === SONG_KEYS_FIELD_KEY) - Number(b.field === SONG_KEYS_FIELD_KEY));
+  for (const [key, cell] of keysLast) {
     if (goneBoth.has(cell.itemId)) continue;
     const row = rows.get(cell.itemId);
-    const kept = row ? settleCell(plan, cell, currentValue(plan, row, cell.field), newer) : cell;
+    const withSong = cell.field === SONG_KEYS_FIELD_KEY && cells[fieldKey(cell.itemId, SONG_FIELD_KEY)] !== undefined;
+    const kept = row && !withSong ? settleCell(plan, cell, currentValue(plan, row, cell.field), newer) : cell;
     if (kept) cells[key] = kept;
   }
 
@@ -358,6 +362,8 @@ function cleanValues(values: Record<string, string>): Record<string, string> {
  */
 function newRowValues(held: Record<string, string>, field: string, value: string): Record<string, string> {
   const next = { ...held, [field]: value };
+  // A key typed for the song before does not move to the new one.
+  if (field === SONG_FIELD_KEY && (held[field] ?? '') !== value) delete next[SONG_KEYS_FIELD_KEY];
   const neverFilled = value === '' && held[field] === undefined;
   if (field !== TITLE_FIELD_KEY && (neverFilled || (value === '' && (field === DURATION_FIELD_KEY || field === SONG_FIELD_KEY)))) delete next[field];
   return next;
@@ -416,11 +422,21 @@ function setValue(plan: Plan, edits: DraftEdits, op: Extract<DraftOp, { kind: 's
     return { ...edits, added: { ...edits.added, [id]: newRowValues(edits.added[id], field, value) } };
   }
   const key = fieldKey(id, field);
-  const cell = nextCell(plan, edits.cells[key], plan.activities.find((a) => a.id === id), id, field, value, op.restoring);
+  const row = plan.activities.find((a) => a.id === id);
+  const held = edits.cells[key];
+  let cell = nextCell(plan, held, row, id, field, value, op.restoring);
   if (cell === undefined) return edits;
+  // Also the key the row had: named beside a new song, it is what keeps the server from clearing it.
+  if (cell === null && field === SONG_KEYS_FIELD_KEY && edits.cells[fieldKey(id, SONG_FIELD_KEY)]) {
+    cell = { itemId: id, field, base: held ? held.base : currentValue(plan, row!, field), value };
+  }
   const cells = { ...edits.cells };
   if (cell) cells[key] = cell;
   else delete cells[key];
+  // A key set for the song before does not move to the new one.
+  if (field === SONG_FIELD_KEY && !sameValue(plan, field, value, held ? held.value : row && currentValue(plan, row, field))) {
+    delete cells[fieldKey(id, SONG_KEYS_FIELD_KEY)];
+  }
   return { ...edits, cells };
 }
 
@@ -707,7 +723,18 @@ function composeRows(plan: Plan, edits: DraftEdits, order: readonly number[]): P
   }
   return applyLocalEdits(rows, { entries, lastSavedAt: null, online: true }, plan).map((row) => {
     const values = own.get(row.id);
-    return values ? { ...row, fields: { ...row.fields, ...values } } : row;
+    if (!values) return row;
+    // A song change takes the stored key with it, unless the draft names a key of its own.
+    const song = values[SONG_FIELD_KEY];
+    const loaded = byId.get(row.id);
+    const cleared =
+      song !== undefined && values[SONG_KEYS_FIELD_KEY] === undefined && loaded?.fields[SONG_KEYS_FIELD_KEY] !== undefined &&
+      !sameValue(plan, SONG_FIELD_KEY, currentValue(plan, loaded, SONG_FIELD_KEY), song);
+    const fields = { ...row.fields, ...values, ...(cleared ? { [SONG_KEYS_FIELD_KEY]: '' } : {}) };
+    const keys = fields[SONG_KEYS_FIELD_KEY];
+    if (keys === undefined) return { ...row, fields };
+    const { songKeys: _loaded, ...rest } = row;
+    return { ...rest, ...(keys ? { songKeys: keys } : {}), fields };
   });
 }
 
@@ -903,6 +930,8 @@ export function resolveConflict(plan: Plan, draft: RunsheetDraft, conflict: Draf
     } else {
       const cells = { ...edits.cells };
       delete cells[fieldKey(itemId, field)];
+      // A key set beside a song goes with it.
+      if (field === SONG_FIELD_KEY) delete cells[fieldKey(itemId, SONG_KEYS_FIELD_KEY)];
       // A group is stored whole, so leaving its cell out leaves the group out.
       next = { ...edits, cells, groups: edits.groups.filter((g) => !g.fields.some(matches)) };
     }
@@ -911,7 +940,11 @@ export function resolveConflict(plan: Plan, draft: RunsheetDraft, conflict: Draf
     if (pick === 'mine') {
       // Kept by sending it as a new row, with the person's changes, where they had it.
       const own = valuesOf(edits).filter(([id]) => id === itemId);
-      const values = cleanValues({ ...draft.seen[itemId], ...Object.fromEntries(own.map(([, field, value]) => [field, value])) });
+      const mine = Object.fromEntries(own.map(([, field, value]) => [field, value]));
+      const values = cleanValues({ ...draft.seen[itemId], ...mine });
+      // The key seen belongs to the song seen.
+      const newSongNow = mine[SONG_FIELD_KEY] !== undefined && mine[SONG_FIELD_KEY] !== (draft.seen[itemId]?.[SONG_FIELD_KEY] ?? '');
+      if (newSongNow && mine[SONG_KEYS_FIELD_KEY] === undefined) delete values[SONG_KEYS_FIELD_KEY];
       const present = new Set([...idsOf(plan), ...Object.keys(next.added).map(Number)]);
       const place = edits.placed.find((p) => p.id === itemId);
       const index = edits.baseOrder.indexOf(itemId);
@@ -1191,7 +1224,13 @@ export function takeAnswer<P extends Plan>(plan: P, draft: RunsheetDraft, result
 
   // ---- what is left ----
   const renamed = (c: DraftCell): DraftCell => ({ ...c, itemId: real(c.itemId) });
-  const cells = Object.fromEntries(Object.entries(edits.cells).filter(([, c]) => !stored({ kind: 'field', itemId: c.itemId, field: c.field })));
+  const newSong = new Set(storedCells.flatMap(([, c]) => (c.field === SONG_FIELD_KEY ? [c.itemId] : [])));
+  const cells = Object.fromEntries(
+    Object.entries(edits.cells)
+      .filter(([, c]) => !stored({ kind: 'field', itemId: c.itemId, field: c.field }))
+      // A key still to be saved goes over the empty one the stored song left.
+      .map(([key, c]) => [key, c.field === SONG_KEYS_FIELD_KEY && newSong.has(c.itemId) ? { ...c, base: '' } : c] as const),
+  );
   for (const id of unfilled) {
     // Its link to the other services is no field of the row: the send that made the row wrote it.
     for (const [field, value] of Object.entries(edits.added[id])) if (field !== SIBLINGKEY_ATTRIBUTE_KEY) cells[fieldKey(real(id), field)] = { itemId: real(id), field, base: null, value, ...asUnpicked(field, value) };

@@ -4,6 +4,7 @@ import { SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
 import { endsTooEarly, endTooEarlyError } from '@/lib/v3/sections/change/timing';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
 import { sectionWords } from '@/lib/v3/sections/change/words';
+import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
 import { matchTitle, pairKey, planFieldValues, plainText, type PlanFieldValue } from './fieldModel';
 
 export const COPY_ROWS_LABEL = 'Copy rows to another service';
@@ -88,9 +89,10 @@ function emptyField(field: PlanFieldValue): boolean {
 
 export const SECTION_UNAVAILABLE_NOTE = "Section time isn't available in this service.";
 
-/** What the target holds in a field the matched row has no value for yet: only an activity's set time. */
+/** What the target holds in a field the matched row has no value for yet: an activity's set time or song key. */
 function missingBase(field: PlanFieldValue, target: ServicePlan): PlanFieldValue | undefined {
-  return field.key === SECTION_FIELD_KEY && target.sectionsEnabled ? { ...field, raw: '', text: '' } : undefined;
+  const enabled = (field.key === SECTION_FIELD_KEY && target.sectionsEnabled) || (field.key === SONG_KEYS_FIELD_KEY && target.songKeysEnabled);
+  return enabled ? { ...field, raw: '', text: '' } : undefined;
 }
 
 /** A set time as the destination will read it: its end is a clock time there. */
@@ -169,15 +171,21 @@ export function planCopyRows(
     if (unsets) offered.push(unsets);
     for (const field of offered) {
       if ((!includePeople && field.kind === 'person') || (field !== unsets && emptyField(field))) continue;
+      // A key belongs to its song: it goes to a row that holds that song, or is getting it.
+      const isKey = field.key === SONG_KEYS_FIELD_KEY;
+      const songReplaced = isKey && preview.updates.some((cell) => cell.field.key === SONG_FIELD_KEY);
+      if (isKey && match && !songReplaced && (match.songItemId ?? null) !== (activity.songItemId ?? null)) continue;
       const compatible = resolveFieldKind(field.key, target.columns) === field.kind &&
-        (field.key !== SONG_FIELD_KEY || targetHasSong) && (field.key !== SECTION_FIELD_KEY || Boolean(target.sectionsEnabled));
+        (field.key !== SONG_FIELD_KEY || targetHasSong) && (field.key !== SECTION_FIELD_KEY || Boolean(target.sectionsEnabled)) &&
+        (!isKey || (targetHasSong && Boolean(target.songKeysEnabled)));
       const base = targetFields.get(field.key) ?? (match ? missingBase(field, target) : undefined);
       if (match && !viaLineage && field.key === TITLE_FIELD_KEY) continue;
       if (!compatible || (match && !base)) {
         preview.notes.push(field.key === SECTION_FIELD_KEY ? SECTION_UNAVAILABLE_NOTE : `${field.label} isn't available in this service.`);
         continue;
       }
-      if (base && fieldValuesEqual(field.kind, field.raw, base.raw)) continue;
+      // Replacing the song clears the key there, so an equal key is written again.
+      if (base && !songReplaced && fieldValuesEqual(field.kind, field.raw, base.raw)) continue;
       if (validateFieldValue(field.kind, field.raw)) {
         preview.notes.push(`${field.label} cannot be copied in its current format.`);
         continue;
@@ -186,7 +194,9 @@ export function planCopyRows(
       else if (base) {
         // Making an activity into a heading is a replacement even though it holds no set time yet.
         const converts = field.key === SECTION_FIELD_KEY && !match.section;
-        preview.updates.push({ id: `${activity.id}:${field.key}`, field: inTarget(field, target), base: inTarget(base, target), conflict: converts || !emptyField(base) });
+        // With a new song the key is not a question of its own: it comes with the song or not at all.
+        const conflict = !songReplaced && (converts || !emptyField(base));
+        preview.updates.push({ id: `${activity.id}:${field.key}`, field: inTarget(field, target), base: inTarget(base, target), conflict });
       }
     }
     if (!match) {
@@ -198,14 +208,17 @@ export function planCopyRows(
         preview.kind = 'conflict';
         preview.notes.push(endTooEarlyError(preview.title));
       }
-    } else if (preview.updates.some((cell) => !cell.conflict)) preview.kind = 'update';
+    } else if (selectedCopyUpdates(preview, new Set()).length > 0) preview.kind = 'update';
     else if (preview.updates.length || preview.notes.length) preview.kind = 'conflict';
     return [preview];
   });
 }
 
 export function selectedCopyUpdates(row: Pick<CopyPreviewRow, 'updates'>, replacements: ReadonlySet<string>): CopyCell[] {
-  return row.updates.filter((update) => !update.conflict || replacements.has(update.id));
+  const selected = row.updates.filter((update) => !update.conflict || replacements.has(update.id));
+  // A key never goes without the song this row was offered.
+  const songLeft = row.updates.some((update) => update.field.key === SONG_FIELD_KEY) && !selected.some((update) => update.field.key === SONG_FIELD_KEY);
+  return songLeft ? selected.filter((update) => update.field.key !== SONG_KEYS_FIELD_KEY) : selected;
 }
 
 export function copyPreviewHasWrites(rows: ReadonlyArray<Pick<CopyPreviewRow, 'kind' | 'updates'>>, replacements: ReadonlySet<string>): boolean {

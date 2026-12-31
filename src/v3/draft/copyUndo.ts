@@ -5,6 +5,7 @@
  */
 import { fieldValuesEqual, resolveFieldKind } from '@/lib/v3/plan/fields';
 import { SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
+import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
 import {
   DURATION_FIELD_KEY,
   SONG_FIELD_KEY,
@@ -86,7 +87,7 @@ export interface CopyWalk {
   error?: string;
 }
 
-const keysOf = (plan: Pick<ServicePlan, 'columns'>) => [TITLE_FIELD_KEY, DURATION_FIELD_KEY, SONG_FIELD_KEY, SECTION_FIELD_KEY, ...plan.columns.map((column) => column.key)];
+const keysOf = (plan: Pick<ServicePlan, 'columns'>) => [TITLE_FIELD_KEY, DURATION_FIELD_KEY, SONG_FIELD_KEY, SONG_KEYS_FIELD_KEY, SECTION_FIELD_KEY, ...plan.columns.map((column) => column.key)];
 
 function valuesOf(plan: Pick<ServicePlan, 'columns'>, row: PlanActivity): Values {
   const detailKey = detailColumnKey(plan.columns);
@@ -120,10 +121,10 @@ const titleOf = (row: PlanActivity | undefined) => row?.titleText || 'Untitled a
 const cellWords = (plan: Pick<ServicePlan, 'columns'>, row: PlanActivity | undefined, key: string) => `${titleOf(row)} (${fieldName(plan.columns, key)})`;
 /**
  * A set time is checked against the lengths, so it is written after them. A heading takes no length, so one that
- * becomes an activity again does so first.
+ * becomes an activity again does so first. A song key is written after its song, which clears it.
  */
 const inOrder = (cells: readonly Cell[], way: 'undo' | 'redo') => {
-  const rank = (cell: Cell) => (cell.key !== SECTION_FIELD_KEY ? 0 : (way === 'undo' ? cell.was : cell.is) ? 1 : -1);
+  const rank = (cell: Cell) => (cell.key === SONG_KEYS_FIELD_KEY ? 0.5 : cell.key !== SECTION_FIELD_KEY ? 0 : (way === 'undo' ? cell.was : cell.is) ? 1 : -1);
   return [...cells].sort((a, b) => rank(a) - rank(b));
 };
 const without = <T,>(list: readonly T[], item: T) => list.filter((one) => one !== item);
@@ -165,14 +166,20 @@ async function writeCells(
   resolve: (id: number) => number,
 ): Promise<{ done: number; stopped?: string }> {
   let done = 0;
+  /** Rows whose song this step wrote: that cleared their key, whatever the plan read before shows. */
+  const newSong = new Set<number>();
   for (const cell of inOrder(cells, way)) {
     const [from, to] = way === 'undo' ? [cell.is, cell.was] : [cell.was, cell.is];
     const [held, stored] = way === 'undo' ? [cell.now, cell.before] : [cell.before, cell.now];
     const itemId = resolve(cell.itemId);
     const row = plan.activities.find((one) => one.id === itemId);
-    const value = row && valueOf(plan, row, cell.key);
-    if (value !== undefined && same(plan, cell.key, value, to)) continue;
-    if (value === undefined || !same(plan, cell.key, value, from)) {
+    const cleared = cell.key === SONG_KEYS_FIELD_KEY && newSong.has(itemId);
+    const value = cleared ? '' : row && valueOf(plan, row, cell.key);
+    if (value !== undefined && same(plan, cell.key, value, to)) {
+      if (cleared) moved(cell);
+      continue;
+    }
+    if (value === undefined || (!cleared && !same(plan, cell.key, value, from))) {
       left.push(cellWords(plan, row, cell.key));
       continue;
     }
@@ -188,6 +195,7 @@ async function writeCells(
     if (result.status === 'saved') {
       done += 1;
       moved(cell);
+      if (cell.key === SONG_FIELD_KEY) newSong.add(itemId);
     } else if (result.status === 'conflict' || FINAL.has(result.reason)) left.push(cellWords(plan, row, cell.key));
     else return { done, stopped: result.error };
   }
@@ -295,9 +303,21 @@ export async function walkInDraft(
   let done = 0;
   /** False when the draft takes no change now: what is left of the step stays to be asked again. */
   const cells = (list: readonly Cell[], moved: (cell: Cell) => void): boolean => {
+    /** Rows whose song this step changed: the draft drops their key with it. */
+    const newSong = new Set<number>();
     for (const cell of inOrder(list, way)) {
       const [from, to] = way === 'undo' ? [cell.is, cell.was] : [cell.was, cell.is];
       const row = rowNow(cell.itemId);
+      // A key that goes with a song just changed is put in as it was, over what the song left.
+      if (cell.key === SONG_KEYS_FIELD_KEY && row && newSong.has(cell.itemId)) {
+        if (to && table.apply(cellOp(row.id, cell.key, to, from), step) === null) {
+          left.push(cellWords(plan, row, cell.key));
+          continue;
+        }
+        done += 1;
+        moved(cell);
+        continue;
+      }
       const value = row && valueOf(plan, row, cell.key);
       if (value !== undefined && same(plan, cell.key, value, to)) continue;
       // The draft takes what the runsheet shows; only "music, no song yet" has to be kept as Rock holds it.
@@ -309,6 +329,7 @@ export async function walkInDraft(
       }
       done += 1;
       moved(cell);
+      if (cell.key === SONG_FIELD_KEY) newSong.add(cell.itemId);
     }
     return true;
   };

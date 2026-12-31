@@ -400,6 +400,20 @@ describe('create, duplicate and delete', () => {
     expect(rows[0].attributeValues).toEqual(expect.objectContaining({ PLATFORM: '', DESCRIPTION: 'Note' }));
   });
 
+  it('a service copy drops the song and its key, a template copy keeps both', async () => {
+    const source = await mockDetails(mnlService);
+    mockDetails.mockResolvedValue({
+      ...source,
+      data: { ...source.data!, items: [{ id: 3, title: 'Worship', order: 1, duration: 20, songItemId: 555, attributeValues: { SONGKEYS: 'Bb-B' } }] },
+    });
+    await createTemplate({ name: 'From Sunday', campus: 'MNL', type: 'sunday', startFrom: { kind: 'service', channelId: mnlService } });
+    expect(mockBulkSave.mock.calls[0][1]).toEqual([expect.objectContaining({ songItemId: 0, attributeValues: expect.objectContaining({ SONGKEYS: '' }) })]);
+    await createTemplate({ name: 'From Youth', campus: 'MNL', type: 'youth', startFrom: { kind: 'template', templateId: mnlYouth } });
+    expect(mockBulkSave.mock.calls[1][1]).toEqual([
+      expect.objectContaining({ songItemId: 555, attributeValues: expect.objectContaining({ SONGKEYS: 'Bb-B' }) }),
+    ]);
+  });
+
   it('refuses a template as a service source and a service as a template source', async () => {
     expect(await createTemplate({ name: 'X', campus: 'MNL', type: 'sunday', startFrom: { kind: 'service', channelId: mnlYouth } })).toEqual({
       success: false,

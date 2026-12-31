@@ -1,6 +1,8 @@
 'use server';
 
 import { SECTION_ATTRIBUTE_KEY, readRunsheetCellValue } from '@/constants/runsheetColumns';
+import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
+import { putSongKeyBack, songNumber } from '@/server-actions/v3/internal/songKeys';
 import { htmlToPlainText } from '@/lib/richText';
 import { CallerRefused } from '@/auth0-hooks/server/callerSession';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
@@ -155,25 +157,27 @@ async function resolveChannel(channelId: number, guard: Guard, writes: RockWrite
  * filter — an EntityId-only query would also match rows belonging to other
  * entity types that happen to share the id.
  */
-async function fetchExistingValueIds(itemId: number, attributeIds: number[], guard: Guard): Promise<Map<number, number>> {
-  const byAttributeId = new Map<number, number>();
-  if (attributeIds.length === 0) return byAttributeId;
+async function fetchExistingValues(itemId: number, attributeIds: number[], guard: Guard): Promise<{ ids: Map<number, number>; values: Map<number, string> }> {
+  const ids = new Map<number, number>();
+  const values = new Map<number, string>();
+  if (attributeIds.length === 0) return { ids, values };
 
   const attributeFilter = attributeIds.map((id) => `AttributeId eq ${id}`).join(' or ');
   await guard();
   const existing = (await rockGet(
     '/AttributeValues',
-    { $filter: `EntityId eq ${itemId} and (${attributeFilter})`, $select: 'Id,AttributeId' },
+    { $filter: `EntityId eq ${itemId} and (${attributeFilter})`, $select: 'Id,AttributeId,Value' },
     true,
   )) as any[];
 
   for (const value of existing || []) {
-    if (value?.AttributeId && value?.Id && !byAttributeId.has(value.AttributeId)) {
-      byAttributeId.set(value.AttributeId, value.Id);
+    if (value?.AttributeId && value?.Id && !ids.has(value.AttributeId)) {
+      ids.set(value.AttributeId, value.Id);
+      values.set(value.AttributeId, value.Value ?? '');
     }
   }
 
-  return byAttributeId;
+  return { ids, values };
 }
 
 async function saveAttributeValue(
@@ -317,11 +321,13 @@ export async function rockBulkSaveRunsheetItems(
           .filter((col): col is DynamicAttributeColumn => col !== null)
       : channel.columns;
 
-    // SECTION is written below from the row itself, never through the column list: callers' lists omit it.
+    // SECTION and SONGKEYS are written below from the row itself, never through the column list: callers' lists omit them.
     const allAttributeColumns = effectiveColumns.filter(
-      (col) => col.id && col.key !== 'DURATION' && col.key !== 'SONGITEMID' && col.key !== SECTION_ATTRIBUTE_KEY,
+      (col) =>
+        col.id && col.key !== 'DURATION' && col.key !== 'SONGITEMID' && col.key !== SECTION_ATTRIBUTE_KEY && col.key !== SONG_KEYS_FIELD_KEY,
     );
     const sectionAttributeId = channel.columns.find((col) => col.key === SECTION_ATTRIBUTE_KEY)?.id;
+    const songKeysAttributeId = channel.columns.find((col) => col.key === SONG_KEYS_FIELD_KEY)?.id;
 
     const durationAttributeId =
       channel.columns.find((col) => col.key === 'DURATION')?.id ?? FALLBACK_DURATION_ATTRIBUTE_ID;
@@ -407,17 +413,37 @@ export async function rockBulkSaveRunsheetItems(
             ? sectionAttributeId
             : undefined;
 
+        // A new row takes the key it holds. On a stored row only a save that names the key writes it: one
+        // that carries the whole row would put back the key it loaded, also onto another song.
+        const songKeys = item.attributeValues?.[SONG_KEYS_FIELD_KEY];
+        const writtenKeyId =
+          songKeys !== undefined && (isNewItem ? songKeys !== '' : changedKeys?.includes(SONG_KEYS_FIELD_KEY))
+            ? songKeysAttributeId
+            : undefined;
+        // Read beside the song, to clear the key when the song changes.
+        const readKeyId = !isNewItem && shouldWriteSongItemId ? songKeysAttributeId : undefined;
+
         const targetAttributeIds: number[] = [
           ...attributeColumnsToWrite.map((col) => col.id),
           ...(shouldWriteDuration ? [durationAttributeId] : []),
           ...(shouldWriteSongItemId ? [songItemIdAttributeId] : []),
           ...(writtenSectionId ? [writtenSectionId] : []),
+          ...(writtenKeyId || readKeyId ? [(writtenKeyId ?? readKeyId) as number] : []),
         ];
 
         // For brand new items, we know no attribute values exist yet — skip the extra GET query
-        const existingValueIds = isNewItem || targetAttributeIds.length === 0
-          ? new Map<number, number>()
-          : await fetchExistingValueIds(itemId, targetAttributeIds, guard);
+        const { ids: existingValueIds, values: existingValues } = isNewItem
+          ? { ids: new Map<number, number>(), values: new Map<number, string>() }
+          : await fetchExistingValues(itemId, targetAttributeIds, guard);
+
+        const songValue = item.songItemId != null ? String(item.songItemId) : '';
+        const storedSong = songItemIdAttributeId ? existingValues.get(songItemIdAttributeId) ?? '' : '';
+        const songChanged = Boolean(readKeyId) && songNumber(storedSong) !== songNumber(songValue);
+        const storedKeys = readKeyId ? existingValues.get(readKeyId) ?? '' : '';
+        // The old key goes before the new song is stored, so it is never left on a song it was not set for.
+        if (songChanged && storedKeys) {
+          await saveAttributeValue(writes, existingValueIds, readKeyId as number, itemId, '', guard);
+        }
 
         // Save target attribute values concurrently
         const savePromises: Promise<void>[] = [];
@@ -437,17 +463,19 @@ export async function rockBulkSaveRunsheetItems(
           );
         }
 
+        let songFailed = false;
         if (shouldWriteSongItemId && songItemIdAttributeId) {
           savePromises.push(
-            saveAttributeValue(
-              writes,
-              existingValueIds,
-              songItemIdAttributeId,
-              itemId,
-              item.songItemId != null ? String(item.songItemId) : '',
-              guard,
-              onConfirmedWrite,
-            ),
+            saveAttributeValue(writes, existingValueIds, songItemIdAttributeId, itemId, songValue, guard, onConfirmedWrite).catch((error) => {
+              songFailed = true;
+              throw error;
+            }),
+          );
+        }
+
+        if (writtenKeyId) {
+          savePromises.push(
+            saveAttributeValue(writes, existingValueIds, writtenKeyId, itemId, songKeys ?? '', guard, onConfirmedWrite),
           );
         }
 
@@ -460,6 +488,12 @@ export async function rockBulkSaveRunsheetItems(
         if (savePromises.length > 0) {
           // Finish every in-flight attribute update before reporting failure or rolling back.
           const settled = await Promise.allSettled(savePromises);
+          if (songFailed && songChanged) {
+            await putSongKeyBack(
+              { itemId, songAttributeId: songItemIdAttributeId as number, keyAttributeId: readKeyId as number, song: storedSong, key: storedKeys },
+              guard,
+            ).catch((error) => console.error('Could not put a song key back:', error));
+          }
           const rejected = settled.find((write) => write.status === 'rejected');
           if (rejected?.status === 'rejected') throw rejected.reason;
         }
