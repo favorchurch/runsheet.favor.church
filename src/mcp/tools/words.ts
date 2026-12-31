@@ -9,6 +9,12 @@ import { ToolInputError, ToolNotFound, ToolRefusal } from '../kernel/app-mcp';
 /** The id of a record in Rock. */
 export const id = z.number().int().positive().max(2_147_483_647);
 
+/** A date as Rock has it, on the campus's own calendar. */
+export const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'must be YYYY-MM-DD');
+
+/** Where an assignment stands, in the words of the Roster page. */
+export const STATUS_WORDS = { 'needs-response': 'waiting for an answer', confirmed: 'accepted', declined: 'declined' } as const;
+
 /** The arguments, or a sentence that says which one is wrong. */
 export function parsed<T>(schema: ZodType<T, ZodTypeDef, unknown>, raw: Record<string, unknown>): T {
   const result = schema.safeParse(raw);

@@ -9,11 +9,14 @@ import { testPerson } from './testPerson';
 import { changes } from './tools/step1/changes';
 import { compare } from './tools/step1/compare';
 import { me } from './tools/step1/me';
+import { myRoster } from './tools/step1/myRoster';
 import { order } from './tools/step1/order';
+import { peopleSearch } from './tools/step1/peopleSearch';
 import { planningOptions } from './tools/step1/planningOptions';
 import { serviceDetails } from './tools/step1/serviceDetails';
 import { services } from './tools/step1/services';
 import { songs } from './tools/step1/songs';
+import { teamRoster } from './tools/step1/teamRoster';
 
 const INSTRUCTIONS = [
   'Runsheet is the Favor Church app for the order of a service: what happens when, who is on it and what each team needs.',
@@ -24,7 +27,7 @@ const INSTRUCTIONS = [
 ].join('\n');
 
 /** Every tool of the app. Each needs its case in `proof.test.ts`, which fails without one. */
-export const TOOLS: McpTool<CallerSession>[] = [me(() => TOOLS), services, order, serviceDetails, changes, compare, songs, planningOptions];
+export const TOOLS: McpTool<CallerSession>[] = [me(() => TOOLS), services, order, serviceDetails, changes, compare, songs, planningOptions, myRoster, teamRoster, peopleSearch];
 
 let made: AppMcp | undefined;
 
