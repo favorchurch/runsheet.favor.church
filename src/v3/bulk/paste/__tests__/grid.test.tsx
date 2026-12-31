@@ -380,8 +380,7 @@ describe('where a paste lands', () => {
 
 describe("a heading's cell that takes no paste", () => {
   it('says why on the cell for one cell of words, and counts it for a block', async () => {
-    let held = '5';
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText: async () => held } });
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText: async () => '5' } });
     render(<Harness plan={sectionPlan('sections', { canEdit: true, startMinutes: 8 * 60 })} />);
     const row = () => Number(grid().querySelector('tr.v3-bk-sec')!.getAttribute('data-row'));
     const at = row() + ':1';
