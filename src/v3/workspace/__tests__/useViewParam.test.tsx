@@ -3,7 +3,7 @@
  */
 import '@testing-library/jest-dom';
 import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { dayTabs, pressCompare } from '@/v3/actions/__fixtures__/compareMenu';
+import { dayBar, pressCompare } from '@/v3/actions/__fixtures__/compareMenu';
 import { StrictMode, useState } from 'react';
 import { FIXTURE_NOW, fixtureServiceApi, sourcePlan } from '@/v3/actions/fixtures/data';
 import { useCompareSet } from '@/v3/actions/useCompareSet';
@@ -162,7 +162,7 @@ describe('the view is in the address (issue 336)', () => {
     const push = jest.spyOn(window.history, 'pushState');
     try {
       render(<Workspace />);
-      await dayTabs();
+      await dayBar();
       await waitFor(() => expect(here()).toBe(''));
       expect(screen.queryByRole('table')).not.toBeInTheDocument();
       expect(push).not.toHaveBeenCalled();
@@ -187,7 +187,7 @@ describe('the view is in the address (issue 336)', () => {
 
   it('compare goes in the address with its services; Back leaves it and Forward returns', async () => {
     render(<Workspace />);
-    await dayTabs();
+    await dayBar();
     pressCompare('11:00 AM');
     await waitFor(() => expect(here()).toMatch(/^\?from=home&view=compare&with=\d+/));
     const compareUrl = '/services/1' + here();
@@ -212,7 +212,7 @@ describe('the view is in the address (issue 336)', () => {
     window.history.replaceState(null, '', '/services/1?view=compare&with=2292');
     render(<Workspace />);
     goTo('/services/1');
-    await dayTabs();
+    await dayBar();
     await waitFor(() => expect(screen.getByRole('list', { name: 'Service flow' })).toBeInTheDocument());
     await new Promise((resolve) => setTimeout(resolve, 2500));
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
