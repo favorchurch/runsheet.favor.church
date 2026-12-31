@@ -2,6 +2,7 @@
 
 import { CallerRefused } from '@/auth0-hooks/server/callerSession';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
+import { REDIS_KEY_PREFIX } from '@/constants/server';
 import { canUserEditRunsheet } from '@/lib/permissions';
 import { GROW_CONTENT_CHANNEL_CATEGORY_ID, planMissingGrowRunsheets } from '@/lib/growRunsheets';
 import { rockGet } from '@/server-actions/internal/rockFetch';
@@ -11,7 +12,7 @@ import { isRedisEnabled, redisCommand } from '@/server-actions/internal/redisCli
 import { rockCreateServiceRunsheet } from './rockCreateServiceRunsheet';
 
 const RUNSHEET_CONTENT_CHANNEL_TYPE_ID = 13;
-const LOCK_KEY = 'runsheet:grow-sync';
+const LOCK_KEY = `${REDIS_KEY_PREFIX}runsheet:grow-sync`;
 const LOCK_TTL_SECONDS = 600;
 
 let memoryLockUntil = 0;
