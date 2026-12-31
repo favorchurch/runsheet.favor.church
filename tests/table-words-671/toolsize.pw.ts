@@ -97,9 +97,10 @@ const readRow = (page: Page) =>
 
 for (const size of [-3, 0, 3]) {
   test(`the phone tools keep their letters and icons at text size ${size}`, async ({ page }) => {
+    // The init script runs in the page: the storage key goes in as an argument, not as a module constant.
     await page.addInitScript(
-      (value: number) => localStorage.setItem(TYPE_PREFS_KEY, JSON.stringify({ size: value, v: 2 })),
-      size,
+      ({ key, value }: { key: string; value: number }) => localStorage.setItem(key, JSON.stringify({ size: value, v: 2 })),
+      { key: TYPE_PREFS_KEY, value: size },
     );
     await openLastDetail(page);
     await selectWords(page, 2);
