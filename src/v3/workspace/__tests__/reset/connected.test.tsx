@@ -117,6 +117,8 @@ it('Restore on the version before the reset puts the runsheet back', async () =>
   expect(server.rows()).toHaveLength(13);
   await waitFor(() => expect(rows()).toBe(13));
   expect(historyClient.saveField).not.toHaveBeenCalled();
+  await pause(50);
+  fireEvent.click(within(screen.getByRole('dialog', { name: 'Version history' })).getByRole('button', { name: 'Close' }));
   expect(serverApplyClient.list).not.toHaveBeenCalled();
 });
 

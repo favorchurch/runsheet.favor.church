@@ -46,9 +46,10 @@ export function fakeResetServer({ rows, template, revision = 5, next = null, edi
   const kept = store?.load();
   const held: Held = kept ? (JSON.parse(kept) as Held) : { rows, copies: {}, operations: [], entries: [], revision, nextId: 5000, next };
   let editor = editing;
+  let delay = delayMs;
   const keep = () => store?.save(JSON.stringify(held));
   const answer = async <T>(value: () => T): Promise<T> => {
-    await new Promise((resolve) => setTimeout(resolve, delayMs));
+    await new Promise((resolve) => setTimeout(resolve, delay));
     return value();
   };
 
@@ -214,6 +215,10 @@ export function fakeResetServer({ rows, template, revision = 5, next = null, edi
     },
     setEditing(now: EditingNow | null) {
       editor = now;
+    },
+    /** How long each answer takes. */
+    slow(ms: number) {
+      delay = ms;
     },
     /** How the coming steps go. */
     setNext(how: Held['next']) {
