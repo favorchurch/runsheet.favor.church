@@ -60,6 +60,7 @@ import { PinToggle } from './zoom/PinToggle';
 import { useTableZoom } from './zoom/useTableZoom';
 import { createZoomStore } from './zoom/zoomStore';
 import { stickyBottom, stickyTop } from './stickyTop';
+import { WordBar } from './words/WordBar';
 import { useRowDrag } from './rows/useRowDrag';
 
 /** Text typed before a text cell's editor was up, put at its end in the order typed. "\n" is a line break. */
@@ -1849,6 +1850,8 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
           }}
         />
       ) : null}
+      {/* Issue 671 F: beside the selected words. A touch keyboard has its tools in the cell bar instead. */}
+      <WordBar editor={textOpen && !touch ? editor : null} wrapRef={wrapRef} edge={roomEdge} link={{ open: linkOpen, toggle: () => toggleLinkRef.current() }} />
     </div>
   );
 }
