@@ -53,8 +53,8 @@ export function useStyledLayout(initial: () => WorkspaceLayout) {
     // The first of the two shows it; the other finds it shown.
     void loadStyles().then(show);
     window.setTimeout(() => {
-      // Waited for once: the next press does not wait again.
-      ready = true;
+      // Waited for once: the next press does not wait again. After a failure it asks again.
+      if (loading) ready = true;
       show();
     }, STYLES_WAIT_MS);
   }, []);
