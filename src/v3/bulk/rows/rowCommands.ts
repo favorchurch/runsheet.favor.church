@@ -32,10 +32,17 @@ const opposite = (direction: MoveDirection): MoveDirection => (direction === 'up
 export function createRowCommands(ops: BulkRowOperations, history: TableHistory): RowCommands {
   const exists = (id: number) => ops.hasRow(history.resolve(id));
 
+  /** The rows are out of date: a step waits. The reload asked for after a lost answer may have been lost with it. */
+  const waiting = () => {
+    if (!ops.outdated?.()) return false;
+    ops.refresh();
+    return true;
+  };
+
   /** One step that toggles an activity between in (`id`) and out (`held`). */
   const inOut = (state: { id: number; held: ActivitySnapshot | null }) => {
     const putIn = async (): Promise<StepResult> => {
-      if (ops.outdated?.()) return 'later';
+      if (waiting()) return 'later';
       if (!state.held) return 'gone';
       // Already back (someone else put it back): bringing it back again would make a second copy.
       if (exists(state.id)) return 'changed';
@@ -47,7 +54,7 @@ export function createRowCommands(ops: BulkRowOperations, history: TableHistory)
       return true;
     };
     const putOut = async (): Promise<StepResult> => {
-      if (ops.outdated?.()) return 'later';
+      if (waiting()) return 'later';
       if (!exists(state.id)) return 'gone';
       if (ops.untouched?.(history.resolve(state.id)) === false) return 'changed';
       const taken = await ops.deleteRow({ itemId: history.resolve(state.id) });
@@ -79,11 +86,7 @@ export function createRowCommands(ops: BulkRowOperations, history: TableHistory)
       return follows(ids.slice(at), direction) && follows(ids.slice(0, at).reverse(), opposite(direction));
     };
     const toward = async (target: number): Promise<StepResult> => {
-      if (ops.outdated?.()) {
-        // The reload asked for after a lost answer may have been lost with it.
-        ops.refresh();
-        return 'later';
-      }
+      if (waiting()) return 'later';
       if (!exists(itemId)) return 'gone';
       // `target` is one end of the walk: none of the places (undo), or all of them (redo).
       const forward = target > 0;
@@ -108,8 +111,8 @@ export function createRowCommands(ops: BulkRowOperations, history: TableHistory)
       return true;
     };
     const memo = () => {
-      const stood = applied;
-      return () => void (applied = stood);
+      const stood = { applied, unsure };
+      return () => void ({ applied, unsure } = stood);
     };
     history.seal();
     history.record({ about: { id: itemId }, undo: () => toward(0), redo: () => toward(passed.length), memo });

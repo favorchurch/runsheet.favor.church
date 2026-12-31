@@ -1274,7 +1274,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
    * Runs one structural write. A refusal leaves the plan as it was and says so. A thrown call may
    * have reached Rock, so the plan reloads before the planner tries again. A row change of Bulk edit
    * or of an undo step (`row`) reloads after a refusal too (issue 351), so the table shows what Rock holds.
-   * `unconfirmed` is a restore's: it can be sent again safely, so its Undo stays. An answer for a service
+   * `unconfirmed` runs when no answer came, for a restore or a move that can be settled later: its Undo stays. An answer for a service
    * that is no longer open is dropped.
    */
   const write = async (
@@ -1475,7 +1475,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     actions?.refresh?.();
     return id;
   };
-  /** Moves an activity one place for a step of Undo or Redo. */
+  /** Moves an activity past all of `passing` for a step of Undo or Redo, or one place without it. */
   const moveRow = async ({ itemId, direction, passing }: Parameters<BulkRowOperations['moveRow']>[0]) => {
     const activity = rowsRef.current.find((row) => row.id === itemId);
     const beside = neighbourId(rowsRef.current, itemId, direction);

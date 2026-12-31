@@ -69,7 +69,7 @@ for (const [id, services, headings] of FIXTURES) {
 
       // Scrolled to its far side, every heading title is still in the scroll box, and nothing hidden widens it.
       const box = page.locator('.v3-cmp-xs');
-      expect(await box.evaluate((element) => element.scrollWidth - Math.max(element.clientWidth, element.querySelector('.v3-cmp-tb')!.scrollWidth))).toBeLessThanOrEqual(1);
+      expect(await box.evaluate((element) => element.scrollWidth - Math.max(element.clientWidth, element.querySelector('.v3-cmp-tb')!.getBoundingClientRect().width))).toBeLessThanOrEqual(1);
       await box.evaluate((element) => (element.scrollLeft = element.scrollWidth));
       const view = (await box.boundingBox())!;
       const activity = (await page.locator('tr.v3-cmp-band:not(.v3-cmp-sec) .v3-cmp-tt').first().boundingBox())!;

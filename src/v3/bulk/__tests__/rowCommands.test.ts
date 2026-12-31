@@ -281,6 +281,24 @@ describe('a move of several places', () => {
       expect(order()).toEqual(before);
     });
 
+    it('is still settled from the order after a draft took the step and gave it back', async () => {
+      const { history, order, ops } = await ready();
+      const start = [...order()];
+      lose(ops, true);
+      expect(await history[way]()).toBe('later');
+      const rock = [...order()];
+      // The draft's own rows, not reloaded yet, take the step; an emptied draft gives it back.
+      order().splice(0, order().length, ...start);
+      expect((await history.step(way, true)).outcome).toBe('done');
+      history.giveBack();
+      order().splice(0, order().length, ...rock);
+
+      expect(await history[way]()).toBe('done');
+      expect(order()).toEqual(there);
+      expect(await history[way === 'undo' ? 'redo' : 'undo']()).toBe('done');
+      expect(order()).toEqual(back);
+    });
+
     it('is kept when it was stored after the rows were read', async () => {
       const { history, ops } = await ready();
       lose(ops, false);
@@ -322,6 +340,7 @@ describe('a move of several places', () => {
     ops.outdated = () => true;
 
     expect(await history.undo()).toBe('later');
+    expect(ops.refresh).toHaveBeenCalledTimes(1);
     expect(ops.restoreRow).not.toHaveBeenCalled();
     expect(order()).toEqual([1, 2, 4, 5]);
     expect(history.canUndo).toBe(true);
