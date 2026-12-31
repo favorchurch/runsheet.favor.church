@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
  * Asks the preview deployment, role by role, whether a pass for a test person opens `/mcp`, how many tools it lists, and
- * how much each reading tool gives. A person with no service is asked about one that is not there, which each
- * tool must refuse. Finding people and the guides are not asked here: check those by hand. Compare the counts with what the same person sees when signed in to the preview.
+ * how much each reading tool gives. A person with no service is asked about one that is not there, which each tool must
+ * refuse. Finding people and the guides are not asked here: check those by hand. Compare the counts with what the same
+ * person sees when signed in to the preview.
  *
  *   CRON_SECRET=… node scripts/mcp-role-proof.mjs https://preview.runsheet.favor.church campus-editor=123 no-role=456
  *
@@ -114,15 +115,15 @@ async function prove(personId) {
         found.push(`${short} ${someRoles ? 'not offered' : 'MISSING'}`);
         continue;
       }
-      const { answer: given } = await ask('tools/call', { name: tool, arguments: { ...args, ...(service ? { serviceId: serviceId ?? NO_SERVICE } : {}) } });
+      const { status: said, answer: given } = await ask('tools/call', { name: tool, arguments: { ...args, ...(service ? { serviceId: serviceId ?? NO_SERVICE } : {}) } });
       if (service && !serviceId) {
         // This person has no service, so there is none to count. The tool must then refuse one that is not there.
-        const refused = given?.result?.isError === true;
+        const refused = said === 200 && given?.result?.isError === true;
         if (!refused) failed = true;
         found.push(`${short} ${refused ? 'refused' : 'FAILED'}`);
         continue;
       }
-      const list = given?.result?.isError ? null : given?.result?.structuredContent?.[count];
+      const list = said !== 200 || given?.result?.isError ? null : given?.result?.structuredContent?.[count];
       if (!Array.isArray(list)) failed = true;
       else if (tool === 'runsheet_services') serviceId = list[0]?.serviceId;
       found.push(`${short} ${Array.isArray(list) ? list.length : 'FAILED'}`);
