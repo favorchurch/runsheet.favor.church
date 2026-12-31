@@ -1,7 +1,7 @@
 'use server';
 
 import { serverLog } from '@/lib/serverLog';
-import { SONG_KEYS_FIELD_KEY, isStoredSongKeys } from '@/lib/v3/songs/serviceKey';
+import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
 import type {
   V3ChangeEntryInput,
   V3ChangeLogEntry,
@@ -115,13 +115,6 @@ export async function v3SaveRunsheetWithHistory(
   input: V3SaveRunsheetWithHistoryInput,
 ): Promise<V3SaveRunsheetWithHistoryResult> {
   const config = getV3StoreConfig();
-  // The one save a browser hands rows to as they are: a key it would write has to be from the list.
-  const badKey = input.items.some((item) => {
-    const keys = item.attributeValues?.[SONG_KEYS_FIELD_KEY];
-    const written = item.isNew || typeof item.id === 'string' || item.changedKeys?.includes(SONG_KEYS_FIELD_KEY);
-    return keys !== undefined && written && (typeof keys !== 'string' || !isStoredSongKeys(keys));
-  });
-  if (badKey) return { success: false, error: 'Invalid song key.', storeAvailable: config !== null, historyRecorded: false };
   const access = config ? await requireV3ChannelEditAccess(input.channelId) : null;
 
   let before: RockChannelState | null = null;

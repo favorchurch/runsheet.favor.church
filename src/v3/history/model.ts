@@ -296,8 +296,8 @@ export function planRestore(
       blankKept += 1;
       continue;
     }
-    // A section's old end is put back whatever has since moved above it, and an older song key as it was stored.
-    const restoring = (kind === 'song' && value === '0') || kind === 'section' || kind === 'songKeys' ? { restoring: true } : {};
+    // A section's old end is put back whatever has since moved above it.
+    const restoring = (kind === 'song' && value === '0') || kind === 'section' ? { restoring: true } : {};
     writes.push({ channelId: plan.channelId, itemId: target.itemId, field: target.field, baseValue: current, value, ...restoring });
   }
   // A song write clears the activity's key, so the key of that version is written after its song, over the
@@ -305,9 +305,10 @@ export function planRestore(
   for (const { itemId, channelId } of writes.filter((write) => write.field === SONG_FIELD_KEY)) {
     const own = writes.findIndex((write) => write.itemId === itemId && write.field === SONG_KEYS_FIELD_KEY);
     if (own >= 0) writes.splice(own, 1);
-    const held = plan.activities.find((a) => a.id === itemId)?.fields[SONG_KEYS_FIELD_KEY];
-    const keys = atVersion.get(`${itemId}:${SONG_KEYS_FIELD_KEY}`)?.value ?? held;
-    if (keys) writes.push({ channelId, itemId, field: SONG_KEYS_FIELD_KEY, baseValue: '', value: keys, restoring: true });
+    // A logged key that cannot be read (null) is unknown: no key is written, and the held one is another version's.
+    const logged = atVersion.get(`${itemId}:${SONG_KEYS_FIELD_KEY}`);
+    const keys = logged ? logged.value : plan.activities.find((a) => a.id === itemId)?.fields[SONG_KEYS_FIELD_KEY];
+    if (keys) writes.push({ channelId, itemId, field: SONG_KEYS_FIELD_KEY, baseValue: '', value: keys });
   }
   return { writes, skipped, ...(blankKept > 0 ? { blankKept } : {}), ...(prepKept ? { prepKept } : {}) };
 }

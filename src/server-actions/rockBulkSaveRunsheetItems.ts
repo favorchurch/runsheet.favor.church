@@ -1,7 +1,7 @@
 'use server';
 
 import { SECTION_ATTRIBUTE_KEY, readRunsheetCellValue } from '@/constants/runsheetColumns';
-import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
+import { SONG_KEYS_FIELD_KEY, isStoredSongKeys } from '@/lib/v3/songs/serviceKey';
 import { putSongKeyBack, songNumber } from '@/server-actions/v3/internal/songKeys';
 import { htmlToPlainText } from '@/lib/richText';
 import { CallerRefused } from '@/auth0-hooks/server/callerSession';
@@ -277,6 +277,15 @@ export async function rockBulkSaveRunsheetItems(
       return { success: false, error: 'An activity was removed while you were copying.' };
     }
     const itemIdsToRecreate = new Set(missingItemIds);
+
+    // The browser can call this action, so every key it would write is checked before the first write.
+    const badKey = items.some((item) => {
+      const keys: unknown = item.attributeValues?.[SONG_KEYS_FIELD_KEY];
+      const written =
+        typeof item.id === 'string' || item.isNew || itemIdsToRecreate.has(item.id) || item.changedKeys?.includes(SONG_KEYS_FIELD_KEY);
+      return keys !== undefined && written && (typeof keys !== 'string' || !isStoredSongKeys(keys));
+    });
+    if (badKey) return { success: false, error: 'Invalid song key.' };
 
     // Resolve metadata only after the payload has passed the ownership check.
     // This may self-heal ItemsManuallyOrdered, so it remains after the shared

@@ -566,13 +566,11 @@ export async function runSaveField(ctx: PlanWriteContext, input: Omit<SaveFieldI
   const key = canonicalFieldKey(input.field);
   const release = await acquireFieldLock(ctx.channelId, input.itemId, key);
   if (!release) return failure('rock-error', FIELD_BUSY_ERROR);
-  // A song save may clear the key, so no one saves a key while it runs.
-  const keyLock = key === SONG_FIELD_KEY ? await acquireFieldLock(ctx.channelId, input.itemId, SONG_KEYS_FIELD_KEY) : undefined;
-  if (keyLock === null) {
-    await release();
-    return failure('rock-error', FIELD_BUSY_ERROR);
-  }
+  let keyLock: FieldLock | null | undefined;
   try {
+    // A song save may clear the key, so no one saves a key while it runs.
+    keyLock = key === SONG_FIELD_KEY ? await acquireFieldLock(ctx.channelId, input.itemId, SONG_KEYS_FIELD_KEY) : undefined;
+    if (keyLock === null) return failure('rock-error', FIELD_BUSY_ERROR);
     return await saveFieldLocked(ctx, input, key, release, expectedCopyIdentity, trace, options);
   } catch (error) {
     // A failed renewal stops the save: no further Rock write, and at most one read to name their value.

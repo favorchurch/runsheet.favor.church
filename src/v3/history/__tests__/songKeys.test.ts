@@ -2,7 +2,7 @@
 import { SONG_FIELD_KEY, type SaveFieldInput, type SaveFieldResult } from '@/lib/v3/plan/types';
 import type { V3ChangeLogEntry } from '@/lib/v3/store/types';
 import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
-import { fieldLabel, planRestore } from '../model';
+import { fieldLabel, planRestore, STORED_VALUE_MAX } from '../model';
 import { runWrites } from '../restore';
 
 const ID = ACT.sermon;
@@ -59,9 +59,15 @@ describe('planRestore', () => {
     ]);
   });
 
-  it('puts an older stored key back as it was, and names it in words', () => {
+  it('writes no key when the version\'s key cannot be read, not the one held now', () => {
+    const long = 'E'.repeat(STORED_VALUE_MAX);
+    const unreadable = [entry(2, 0, 'SONGITEMID', '555', '556'), entry(2, 1, 'SONGKEYS', long, 'D')];
+    expect(writes(unreadable, 1, '556', 'D')).toEqual([['SONGITEMID', '556', '555']]);
+  });
+
+  it('plans an older stored key as it was, without the restoring flag, and names it in words', () => {
     expect(planRestore([entry(2, 0, 'SONGKEYS', 'capo 2', 'E')], 1, now('555', 'E')).writes).toEqual([
-      expect.objectContaining({ field: 'SONGKEYS', baseValue: 'E', value: 'capo 2', restoring: true }),
+      { channelId: base.channelId, itemId: ID, field: 'SONGKEYS', baseValue: 'E', value: 'capo 2' },
     ]);
     expect(fieldLabel('SONGKEYS', base)).toBe('Song key');
   });

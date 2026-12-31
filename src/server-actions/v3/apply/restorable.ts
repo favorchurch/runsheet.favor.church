@@ -2,6 +2,7 @@ import 'server-only';
 
 import { readableValue } from '@/lib/v3/apply/fit';
 import { findDisallowedMarkup, MAX_DURATION_MINUTES, validateFieldValue } from '@/lib/v3/plan';
+import { SONG_KEYS_FIELD_KEY, isStoredSongKeys } from '@/lib/v3/songs/serviceKey';
 import type { ActivitySnapshot, PlanFieldKind } from '@/lib/v3/plan/types';
 import { STORED_VALUE_MAX } from '@/v3/history/model';
 
@@ -20,6 +21,8 @@ export function canRecreate({ title, durationMinutes, attributeValues }: Activit
     validateFieldValue('title', title) === null &&
     durationMinutes >= 0 &&
     durationMinutes <= MAX_DURATION_MINUTES &&
+    // The write would refuse a key that is not from the list, so such an activity is not deleted.
+    isStoredSongKeys(attributeValues[SONG_KEYS_FIELD_KEY] ?? '') &&
     !Object.values(attributeValues).some((value) => findDisallowedMarkup(value))
   );
 }

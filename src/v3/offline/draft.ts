@@ -93,8 +93,13 @@ export function recordField(draft: OfflineDraft, edit: { itemId: number; field: 
   const key = fieldKey(edit.itemId, edit.field);
   const existing = draft.fields.find((f) => f.key === key);
   const base = existing ? existing.base : edit.loaded;
-  if (edit.value === (base ?? '') && !(existing && mayHaveReachedRock(draft))) {
-    return existing ? touched(draft, { fields: draft.fields.filter((f) => f.key !== key) }) : draft;
+  // A key belongs to the song it was set for: a song change takes the row's earlier key edit with it.
+  const newSong = edit.field === SONG_FIELD_KEY && edit.value !== (existing ? existing.value : edit.loaded);
+  const fields = newSong ? draft.fields.filter((f) => f.key !== fieldKey(edit.itemId, SONG_KEYS_FIELD_KEY)) : draft.fields;
+  // Beside a song change the loaded key is still to send: storing the song clears it.
+  const withSong = edit.field === SONG_KEYS_FIELD_KEY && fields.some((f) => f.key === fieldKey(edit.itemId, SONG_FIELD_KEY));
+  if (edit.value === (base ?? '') && !withSong && !(existing && mayHaveReachedRock(draft))) {
+    return existing || fields !== draft.fields ? touched(draft, { fields: fields.filter((f) => f.key !== key) }) : draft;
   }
   const next: DraftField = existing
     ? { ...existing, value: edit.value }
@@ -107,7 +112,7 @@ export function recordField(draft: OfflineDraft, edit: { itemId: number; field: 
         value: edit.value,
       };
   return touched(draft, {
-    fields: existing ? draft.fields.map((f) => (f.key === key ? next : f)) : [...draft.fields, next],
+    fields: existing ? fields.map((f) => (f.key === key ? next : f)) : [...fields, next],
   });
 }
 
@@ -179,7 +184,11 @@ export function mergeLateChanges(
   // A field held back from the sync never reached Rock: its late edit keeps the base it was typed on.
   const sentFields = sent.fields.filter((field) => !isHeldBack(field));
   const late = current.fields.filter((field) => sent.fields.find((s) => s.key === field.key)?.value !== field.value);
-  const reverted = sentFields.filter((field) => !currentKeys.has(field.key));
+  // A key that left with its song's change was not typed back.
+  const songValue = (fields: OfflineDraft['fields'], itemId: number) => fields.find((f) => f.key === fieldKey(itemId, SONG_FIELD_KEY))?.value;
+  const reverted = sentFields.filter(
+    (field) => !currentKeys.has(field.key) && !(field.field === SONG_KEYS_FIELD_KEY && songValue(current.fields, field.itemId) !== songValue(sent.fields, field.itemId)),
+  );
   const sentMoves = new Set(sent.moves.map((m) => m.opId));
   const currentMoves = new Set(current.moves.map((m) => m.opId));
   const lateMoves = current.moves.filter((m) => !sentMoves.has(m.opId));

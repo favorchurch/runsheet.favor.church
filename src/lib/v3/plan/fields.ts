@@ -165,7 +165,8 @@ export function validateFieldValue(kind: PlanFieldKind, value: string, { restori
       // '' turns a heading back into an activity.
       return restoring || isStoredSection(value) ? null : 'Invalid section time.';
     case 'songKeys':
-      return restoring || isStoredSongKeys(value) ? null : 'Invalid song key.';
+      // Also when an older value is put back: only keys of the list are ever stored.
+      return isStoredSongKeys(value) ? null : 'Invalid song key.';
     case 'title': {
       if (!htmlToPlainText(value).trim()) return 'Title is required.';
       const markup = findDisallowedMarkup(value);
