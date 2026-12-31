@@ -119,10 +119,21 @@ export function recordSongKeyStep(params: {
       const currentSong = cellValue(row, SONG_FIELD_KEY, { snapshot: now.fieldSync.getSnapshot(), columns: now.columns });
       const currentKey = cellValue(row, SONG_KEYS_FIELD_KEY, { snapshot: now.fieldSync.getSnapshot(), columns: now.columns });
       if (currentSong !== expectedSong || currentKey !== expectedKey) {
-        // Also allow matching the stored plan values if no local override is held.
-        const storedSong = storedValue(row, SONG_FIELD_KEY, detailKey);
-        const storedKey = storedValue(row, SONG_KEYS_FIELD_KEY, detailKey);
-        if (storedSong !== expectedSong || storedKey !== expectedKey) return 'changed';
+        // Also allow matching the stored plan values or a failed retry of the same step.
+        const snapshot = now.fieldSync.getSnapshot();
+        const targetSong = way === 'undo' ? pair.beforeSong : pair.afterSong;
+        const targetKey = way === 'undo' ? pair.beforeKey : pair.afterKey;
+        const songEntry = snapshot.entries.get(fieldKey(pair.itemId, SONG_FIELD_KEY));
+        const keyEntry = snapshot.entries.get(fieldKey(pair.itemId, SONG_KEYS_FIELD_KEY));
+        const songOk =
+          currentSong === expectedSong ||
+          storedValue(row, SONG_FIELD_KEY, detailKey) === expectedSong ||
+          (songEntry?.state === 'failed' && songEntry.value === targetSong);
+        const keyOk =
+          currentKey === expectedKey ||
+          storedValue(row, SONG_KEYS_FIELD_KEY, detailKey) === expectedKey ||
+          (keyEntry?.state === 'failed' && keyEntry.value === targetKey);
+        if (!songOk || !keyOk) return 'changed';
       }
     }
 
@@ -211,7 +222,7 @@ function recordTitleKeyStep(params: {
   refused: (step: RefusedStep) => void;
 }): void {
   const { history, pair, read, refused } = params;
-  const titleDone: Record<'undo' | 'redo', boolean> = { undo: false, redo: false };
+  const firstDone: Record<'undo' | 'redo', boolean> = { undo: false, redo: false };
   const run = async (way: 'undo' | 'redo'): Promise<StepResult> => {
     const now = read();
     const row = now.rows.find((one) => one.id === pair.itemId);
@@ -224,14 +235,23 @@ function recordTitleKeyStep(params: {
     const snapshot = now.fieldSync.getSnapshot();
     const currentTitle = cellValue(row, TITLE_FIELD_KEY, { snapshot, columns: now.columns });
     const currentKey = cellValue(row, SONG_KEYS_FIELD_KEY, { snapshot, columns: now.columns });
-    if (
-      !titleDone[way] &&
-      !sameFor(now, TITLE_FIELD_KEY)(currentTitle, fromTitle) &&
-      !sameFor(now, TITLE_FIELD_KEY)(storedValue(row, TITLE_FIELD_KEY, detailKey), fromTitle)
-    ) {
-      return 'changed';
+    const titleEntry = snapshot.entries.get(fieldKey(pair.itemId, TITLE_FIELD_KEY));
+    const keyEntry = snapshot.entries.get(fieldKey(pair.itemId, SONG_KEYS_FIELD_KEY));
+    const titleMatches =
+      sameFor(now, TITLE_FIELD_KEY)(currentTitle, fromTitle) ||
+      sameFor(now, TITLE_FIELD_KEY)(storedValue(row, TITLE_FIELD_KEY, detailKey), fromTitle) ||
+      (titleEntry?.state === 'failed' && sameFor(now, TITLE_FIELD_KEY)(titleEntry.value, toTitle));
+    const keyMatches =
+      currentKey === fromKey ||
+      storedValue(row, SONG_KEYS_FIELD_KEY, detailKey) === fromKey ||
+      (keyEntry?.state === 'failed' && keyEntry.value === toKey);
+    if (way === 'undo') {
+      if (!firstDone.undo && !titleMatches) return 'changed';
+      if (!keyMatches) return 'changed';
+    } else {
+      if (!firstDone.redo && !keyMatches) return 'changed';
+      if (!titleMatches) return 'changed';
     }
-    if (currentKey !== fromKey && storedValue(row, SONG_KEYS_FIELD_KEY, detailKey) !== fromKey) return 'changed';
 
     if (now.inTableDraft) {
       return now.draftWriteBatch([
@@ -242,20 +262,40 @@ function recordTitleKeyStep(params: {
         : 'gone';
     }
 
-    if (!titleDone[way]) {
-      const titleResult = await writeAndWait(now.fieldSync, pair.itemId, TITLE_FIELD_KEY, toTitle, fromTitle, fromTitle);
-      if (!titleResult.ok) {
-        refused({ way, id: pair.itemId, field: TITLE_FIELD_KEY, kept: fromTitle, changed: titleResult.changed, error: titleResult.error });
-        return titleResult.changed ? 'changed' : 'later';
+    if (way === 'undo') {
+      // Undo: restore title with the typed key note first, then clear SONGKEYS.
+      if (!firstDone.undo) {
+        const titleResult = await writeAndWait(now.fieldSync, pair.itemId, TITLE_FIELD_KEY, toTitle, fromTitle, fromTitle);
+        if (!titleResult.ok) {
+          refused({ way, id: pair.itemId, field: TITLE_FIELD_KEY, kept: fromTitle, changed: titleResult.changed, error: titleResult.error });
+          return titleResult.changed ? 'changed' : 'later';
+        }
+        firstDone.undo = true;
       }
-      titleDone[way] = true;
+      const keyResult = await writeAndWait(now.fieldSync, pair.itemId, SONG_KEYS_FIELD_KEY, toKey, fromKey, fromKey, pair.songItemId);
+      if (!keyResult.ok) {
+        refused({ way, id: pair.itemId, field: SONG_KEYS_FIELD_KEY, kept: fromKey, changed: keyResult.changed, error: keyResult.error });
+        return keyResult.changed ? 'changed' : 'later';
+      }
+      firstDone.undo = false;
+      return true;
     }
-    const keyResult = await writeAndWait(now.fieldSync, pair.itemId, SONG_KEYS_FIELD_KEY, toKey, fromKey, fromKey, pair.songItemId);
-    if (!keyResult.ok) {
-      refused({ way, id: pair.itemId, field: SONG_KEYS_FIELD_KEY, kept: fromKey, changed: keyResult.changed, error: keyResult.error });
-      return keyResult.changed ? 'changed' : 'later';
+
+    // Redo (F4): store SONGKEYS first, and strip the title only after the key is stored.
+    if (!firstDone.redo) {
+      const keyResult = await writeAndWait(now.fieldSync, pair.itemId, SONG_KEYS_FIELD_KEY, toKey, fromKey, fromKey, pair.songItemId);
+      if (!keyResult.ok) {
+        refused({ way, id: pair.itemId, field: SONG_KEYS_FIELD_KEY, kept: fromKey, changed: keyResult.changed, error: keyResult.error });
+        return keyResult.changed ? 'changed' : 'later';
+      }
+      firstDone.redo = true;
     }
-    titleDone[way] = false;
+    const titleResult = await writeAndWait(now.fieldSync, pair.itemId, TITLE_FIELD_KEY, toTitle, fromTitle, fromTitle);
+    if (!titleResult.ok) {
+      refused({ way, id: pair.itemId, field: TITLE_FIELD_KEY, kept: fromTitle, changed: titleResult.changed, error: titleResult.error });
+      return titleResult.changed ? 'changed' : 'later';
+    }
+    firstDone.redo = false;
     return true;
   };
 

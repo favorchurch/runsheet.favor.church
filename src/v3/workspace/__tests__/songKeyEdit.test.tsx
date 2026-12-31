@@ -584,7 +584,7 @@ describe('K2: Also set for 4PM appears only after a key is set in this visit', (
     fireEvent.click(screen.getByRole('button', { name: 'Change key Bb-B for Paper Lantern Road' }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'E' }));
     expect(onKeySet).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('button', { name: 'Also set for 4PM' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Also set for 4PM, now G' })).toBeInTheDocument();
 
     // Save then Undo -> key reverts to Bb-B and offer disappears!
     await act(async () => {
@@ -633,8 +633,8 @@ describe('K2: Also set for 4PM appears only after a key is set in this visit', (
     fireEvent.click(within(picker).getByRole('button', { name: 'Change key Bb-B for Paper Lantern Road' }));
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Key for this service' })).getByRole('button', { name: 'E' }));
     expect(onKeySet).toHaveBeenCalledTimes(1);
-    expect(within(picker).getByRole('button', { name: 'Also set for 4PM' })).toBeInTheDocument();
-    expect(within(row).getByRole('button', { name: 'Also set for 4PM' })).toBeInTheDocument();
+    expect(within(picker).getByRole('button', { name: 'Also set for 4PM, now G' })).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Also set for 4PM, now G' })).toBeInTheDocument();
 
     // Close picker and press Undo -> offer disappears!
     fireEvent.keyDown(picker, { key: 'Escape' });
@@ -874,13 +874,13 @@ describe('K6: Save, Undo, Save again, Undo, Redo on the same activity without re
     expect(fieldSave.mock.calls[2][0]).toMatchObject({ itemId: ACT.fastSongs, field: TITLE_FIELD_KEY, baseValue: '<p>River Song (Reprise)</p>', value: '<p>River Song (Reprise) (Bb-B)</p>' });
     expect(fieldSave.mock.calls[3][0]).toMatchObject({ itemId: ACT.fastSongs, field: SONG_KEYS_FIELD_KEY, baseValue: 'F-B', value: '' });
 
-    // Redo: strips title note again and sets SONGKEYS F-B
+    // Redo (F4): stores SONGKEYS first, then strips title note
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Redo' }));
     });
     await waitFor(() => expect(fieldSave).toHaveBeenCalledTimes(6));
-    expect(fieldSave.mock.calls[4][0]).toMatchObject({ itemId: ACT.fastSongs, field: TITLE_FIELD_KEY, value: '<p>River Song (Reprise)</p>' });
-    expect(fieldSave.mock.calls[5][0]).toMatchObject({ itemId: ACT.fastSongs, field: SONG_KEYS_FIELD_KEY, value: 'F-B' });
+    expect(fieldSave.mock.calls[4][0]).toMatchObject({ itemId: ACT.fastSongs, field: SONG_KEYS_FIELD_KEY, value: 'F-B' });
+    expect(fieldSave.mock.calls[5][0]).toMatchObject({ itemId: ACT.fastSongs, field: TITLE_FIELD_KEY, value: '<p>River Song (Reprise)</p>' });
   });
 
   it('c) song + key: Save (Cedar), Undo (Paper Lantern + Bb-B), Save (Quiet Orchard), Undo (Paper Lantern + Bb-B), Redo (Quiet Orchard)', async () => {
@@ -976,5 +976,226 @@ describe('K6: Save, Undo, Save again, Undo, Redo on the same activity without re
     });
     await waitFor(() => expect(fieldSave).toHaveBeenCalledTimes(3));
     expect(fieldSave.mock.calls[2][0]).toMatchObject({ itemId: ACT.fastSongs, field: DURATION_FIELD_KEY, baseValue: '15', value: '25' });
+  });
+});
+
+describe('Review round 1: F1, F2, F4', () => {
+  it('F1: song+key saved in Cards -> switch to Table -> Undo and Redo update Table draft in one step each', async () => {
+    const plan = keyedPlan();
+    const send = jest.fn(async (input: SaveDraftInput): Promise<SaveDraftResult> => storedWithChanges(input, plan));
+    const fieldSave = jest.fn(async (r: FieldSaveRequest): Promise<SaveFieldResult> => ({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: { recorded: false, reason: 'unchanged' } }));
+    render(<Harness plan={plan} send={send} fieldSave={fieldSave} />);
+
+    openEditorOn('Morning Praise');
+    fireEvent.click(within(editor()!).getByRole('button', { name: 'Change song Paper Lantern Road' }));
+    fireEvent.change(within(editor()!).getByRole('searchbox', { name: 'Search the song library' }), { target: { value: 'Cedar' } });
+    fireEvent.click(await within(editor()!).findByRole('button', { name: /Cedar Field Morning/ }));
+    await act(async () => {
+      press('Save');
+    });
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+
+    // Switch to Table, then Undo: must update Table draft (no fieldSave calls) in one step.
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+    const table = screen.getByRole('table', { name: 'Table grid' });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    });
+    await waitFor(() => {
+      expect(within(tableRowNamed(table, 'Morning Praise')).getByRole('button', { name: 'Change key Bb-B for Paper Lantern Road' })).toBeInTheDocument();
+    });
+    expect(fieldSave).not.toHaveBeenCalled();
+
+    // Pressing Undo again steps the Table draft back in one step (restoring Cedar Field Morning, zero fieldSave calls).
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    });
+    await waitFor(() => {
+      expect(within(tableRowNamed(table, 'Morning Praise')).getByRole('button', { name: 'Set key for Cedar Field Morning' })).toBeInTheDocument();
+    });
+    expect(fieldSave).not.toHaveBeenCalled();
+
+    // Draft is empty again and the saved step stays on Undo; undo once more, Save in Table, and Undo reverts it cleanly.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    });
+    await waitFor(() => {
+      expect(within(tableRowNamed(table, 'Morning Praise')).getByRole('button', { name: 'Change key Bb-B for Paper Lantern Road' })).toBeInTheDocument();
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    });
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    // Undo takes back the Table Save to Cedar Field Morning in one step.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    });
+    await waitFor(() => {
+      expect(within(tableRowNamed(table, 'Morning Praise')).getByRole('button', { name: 'Set key for Cedar Field Morning' })).toBeInTheDocument();
+    });
+    expect(fieldSave).not.toHaveBeenCalled();
+  });
+
+  it('F1: title+key saved in Cards -> switch to Table -> Undo and Redo update Table draft in one step each', async () => {
+    const base = fixturePlan({ canEdit: true });
+    const plan: ServicePlan = {
+      ...base,
+      songKeysEnabled: true,
+      activities: base.activities.map((a) =>
+        a.id === ACT.fastSongs
+          ? {
+              ...a,
+              title: '<p>River Song (Reprise) (Bb-B)</p>',
+              titleText: 'River Song (Reprise) (Bb-B)',
+              songItemId: 555,
+              fields: { ...a.fields, ACTIVITYTITLE: '<p>River Song (Reprise) (Bb-B)</p>', SONGITEMID: '555', SONGKEYS: '' },
+            }
+          : a,
+      ),
+    };
+    const send = jest.fn(async (input: SaveDraftInput): Promise<SaveDraftResult> => storedWithChanges(input, plan));
+    const fieldSave = jest.fn(async (r: FieldSaveRequest): Promise<SaveFieldResult> => ({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: { recorded: false, reason: 'unchanged' } }));
+    render(<Harness plan={plan} send={send} fieldSave={fieldSave} />);
+
+    expand('River Song (Reprise) (Bb-B)');
+    fireEvent.click(screen.getByRole('button', { name: 'Change key Bb-B for Paper Lantern Road' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'E' }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    });
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+    const table = screen.getByRole('table', { name: 'Table grid' });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    });
+    await waitFor(() => {
+      const row = tableRowNamed(table, 'River Song (Reprise) (Bb-B)');
+      expect(row).toBeDefined();
+      expect(within(row).getByRole('button', { name: 'Change key Bb-B for Paper Lantern Road' })).toBeInTheDocument();
+    });
+    expect(fieldSave).not.toHaveBeenCalled();
+
+    // Pressing Undo again steps the Table draft back in one step (restoring stripped title and E-B, zero fieldSave calls).
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    });
+    await waitFor(() => {
+      const row = tableRowNamed(table, 'River Song (Reprise)');
+      expect(row).toBeDefined();
+      expect(within(row).getByRole('button', { name: 'Change key E-B for Paper Lantern Road' })).toBeInTheDocument();
+    });
+    expect(fieldSave).not.toHaveBeenCalled();
+  });
+
+  it('F2: Clear on "Song (G)" shows Set key at once; set E then Clear before Save does not bring G back', () => {
+    const base = fixturePlan({ canEdit: true });
+    const plan: ServicePlan = {
+      ...base,
+      songKeysEnabled: true,
+      activities: base.activities.map((a) =>
+        a.id === ACT.fastSongs
+          ? { ...a, title: '<p>Song (G)</p>', titleText: 'Song (G)', songItemId: 555, fields: { ...a.fields, ACTIVITYTITLE: '<p>Song (G)</p>', SONGITEMID: '555', SONGKEYS: '' } }
+          : a,
+      ),
+    };
+    const send = jest.fn(async (input: SaveDraftInput): Promise<SaveDraftResult> => storedWithChanges(input, plan));
+    const fieldSave = jest.fn(async (r: FieldSaveRequest): Promise<SaveFieldResult> => ({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: { recorded: false, reason: 'unchanged' } }));
+    const { unmount } = render(<Harness plan={plan} send={send} fieldSave={fieldSave} />);
+
+    // Direct Clear on title key (G)
+    expand('Song (G)');
+    fireEvent.click(screen.getByRole('button', { name: 'Change key G for Paper Lantern Road' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Clear' }));
+    expect(screen.getByRole('button', { name: 'Set key for Paper Lantern Road' })).toBeInTheDocument();
+    expect(rowOf('Song').querySelector('.v3-act-key')).toBeNull();
+    unmount();
+
+    // Set E, then Clear before Save -> must show Set key (never G)
+    render(<Harness plan={plan} send={send} fieldSave={fieldSave} />);
+    expand('Song (G)');
+    fireEvent.click(screen.getByRole('button', { name: 'Change key G for Paper Lantern Road' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'E' }));
+    expect(screen.getByRole('button', { name: 'Change key E for Paper Lantern Road' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Change key E for Paper Lantern Road' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Clear' }));
+    expect(screen.getByRole('button', { name: 'Set key for Paper Lantern Road' })).toBeInTheDocument();
+    expect(rowOf('Song').querySelector('.v3-act-key')).toBeNull();
+  });
+
+  it('F4: Redo of a title-key move writes key first; conflict or failure leaves the title untouched, and retry finishes', async () => {
+    for (const mode of ['conflict', 'failed'] as const) {
+      const base = fixturePlan({ canEdit: true });
+      const plan: ServicePlan = {
+        ...base,
+        songKeysEnabled: true,
+        activities: base.activities.map((a) =>
+          a.id === ACT.fastSongs
+            ? {
+                ...a,
+                title: '<p>River Song (Reprise) (Bb-B)</p>',
+                titleText: 'River Song (Reprise) (Bb-B)',
+                songItemId: 555,
+                fields: { ...a.fields, ACTIVITYTITLE: '<p>River Song (Reprise) (Bb-B)</p>', SONGITEMID: '555', SONGKEYS: '' },
+              }
+            : a,
+        ),
+      };
+      let failKeyOnce = true;
+      const calls: FieldSaveRequest[] = [];
+      const send = jest.fn(async (input: SaveDraftInput): Promise<SaveDraftResult> => storedWithChanges(input, plan));
+      const fieldSave = jest.fn(async (r: FieldSaveRequest): Promise<SaveFieldResult> => {
+        calls.push(r);
+        if (r.field === SONG_KEYS_FIELD_KEY && r.value === 'E-B' && failKeyOnce) {
+          failKeyOnce = false;
+          if (mode === 'conflict') {
+            return { status: 'conflict', itemId: r.itemId, field: r.field, theirs: 'D', by: null };
+          }
+          return { status: 'failed', reason: 'rock-error', error: 'Key write refused.' };
+        }
+        return { status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: { recorded: false, reason: 'unchanged' } };
+      });
+
+      const { unmount } = render(<Harness plan={plan} send={send} fieldSave={fieldSave} />);
+      expand('River Song (Reprise) (Bb-B)');
+      fireEvent.click(screen.getByRole('button', { name: 'Change key Bb-B for Paper Lantern Road' }));
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'E' }));
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      });
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+
+      // Undo: title first, then clear key.
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+      });
+      await waitFor(() => expect(calls).toHaveLength(2));
+      expect(calls[0].field).toBe(TITLE_FIELD_KEY);
+      expect(calls[1].field).toBe(SONG_KEYS_FIELD_KEY);
+
+      // Redo (fails/conflicts on key): MUST write key first and NOT touch the title!
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Redo' }));
+      });
+      await waitFor(() => expect(calls).toHaveLength(3));
+      expect(calls[2]).toMatchObject({ itemId: ACT.fastSongs, field: SONG_KEYS_FIELD_KEY, value: 'E-B' });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 20));
+      });
+      expect(calls).toHaveLength(3);
+
+      if (mode === 'failed') {
+        // Retry Redo finishes both key and then title.
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: 'Redo' }));
+        });
+        await waitFor(() => expect(calls).toHaveLength(5));
+        expect(calls[3]).toMatchObject({ itemId: ACT.fastSongs, field: SONG_KEYS_FIELD_KEY, value: 'E-B' });
+        expect(calls[4]).toMatchObject({ itemId: ACT.fastSongs, field: TITLE_FIELD_KEY, value: '<p>River Song (Reprise)</p>' });
+      }
+      unmount();
+    }
   });
 });

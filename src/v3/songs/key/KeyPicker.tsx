@@ -15,7 +15,7 @@ import {
 import { createPortal } from 'react-dom';
 import { MAJOR_KEYS, MINOR_KEYS } from '@/lib/v3/songs/serviceKey';
 import { cx } from '@/v3/ui';
-import { currentServiceKeys, joinSongKeys, removeKeyAt, setKeyAt } from './model';
+import { currentServiceKeys, joinSongKeys, normalizeSongKeys, removeKeyAt, setKeyAt } from './model';
 
 export interface KeyPickerProps {
   /** Stored SONGKEYS value for the activity. */
@@ -60,6 +60,8 @@ export function KeyPicker({
   className,
 }: KeyPickerProps) {
   const current = currentServiceKeys({ songKeys, titleText: activityTitle });
+  // Normalize enharmonic title keys (e.g. A# -> Bb) inside the picker and when editing; leave the unedited line untouched.
+  const editableKeys = current.source === 'title' ? normalizeSongKeys(current.keys) : current.keys;
   const [open, setOpen] = useState(false);
   /** Index being edited: 0 for primary/first key, k for further key, keys.length to append. */
   const [targetIndex, setTargetIndex] = useState(0);
@@ -188,7 +190,7 @@ export function KeyPicker({
 
   const pickKey = (picked: string) => {
     if (disabled) return;
-    const next = setKeyAt(current.keys, targetIndex, picked);
+    const next = setKeyAt(editableKeys, targetIndex, picked);
     onChange(joinSongKeys(next));
     close(true);
   };
@@ -201,7 +203,7 @@ export function KeyPicker({
 
   const removeFurther = (index: number) => {
     if (disabled || index <= 0) return;
-    const next = removeKeyAt(current.keys, index);
+    const next = removeKeyAt(editableKeys, index);
     const nextText = joinSongKeys(next);
     focusAfterRemoveRef.current = {
       nextText,
@@ -217,7 +219,7 @@ export function KeyPicker({
     onChange(nextText);
   };
 
-  const activeKey = isAdding ? undefined : current.keys[targetIndex];
+  const activeKey = isAdding ? undefined : editableKeys[targetIndex];
   const forSong = songTitle ? ` for ${songTitle}` : '';
   const triggerLabel = current.text
     ? `Change key ${current.text}${forSong}`
@@ -257,9 +259,9 @@ export function KeyPicker({
               </button>
             </div>
 
-            {current.keys.length >= 2 ? (
+            {editableKeys.length >= 2 ? (
               <div className="v3-sk-seq" role="group" aria-label="Keys in order">
-                {current.keys.map((key, index) => {
+                {editableKeys.map((key, index) => {
                   const selected = !isAdding && targetIndex === index;
                   return (
                     <span key={`${index}-${key}`} className={cx('v3-sk-seq-item', selected && 'is-selected')}>
@@ -267,7 +269,7 @@ export function KeyPicker({
                         type="button"
                         className={cx('v3-sk-seq-key', selected && 'is-selected')}
                         aria-pressed={selected}
-                        aria-label={`Key ${index + 1} of ${current.keys.length}: ${key}${forSong}`}
+                        aria-label={`Key ${index + 1} of ${editableKeys.length}: ${key}${forSong}`}
                         disabled={disabled}
                         onClick={() => setTargetIndex(index)}
                       >

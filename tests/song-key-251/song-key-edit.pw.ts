@@ -139,10 +139,41 @@ test.describe('S251-edit song key controls', () => {
     await assertNoHorizontalOverflow(page, `${browserName} Table+KeyList 5-keys 360`);
     await page.keyboard.press('Escape');
 
-    // Keyboard pick & "Also set for 4PM" flow in Cards at 1440 (K2: no offer before setting a key).
+    // F6: under 600px (360 and 390), "Also set for" and editor "Change song" buttons are >= 44px high without overlapping neighbours.
+    for (const phone of [
+      { width: 360, height: 780 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(phone);
+      await page.goto('/dev/v3/S251-edit', { waitUntil: 'networkidle' });
+      const slowKey = page.getByRole('button', { name: /^Change key Bb-B for / }).first();
+      await slowKey.click();
+      await page.getByRole('dialog', { name: 'Key for this service' }).getByRole('button', { name: 'E', exact: true }).click();
+      const offerBtn = page.getByRole('button', { name: 'Also set for 4PM, now G' }).first();
+      await expect(offerBtn).toBeVisible();
+      const offerBox = (await offerBtn.boundingBox())!;
+      expect(offerBox.height, `${browserName} ${phone.width} offer button height`).toBeGreaterThanOrEqual(44);
+      const lineBox = (await page.getByRole('button', { name: /^Change key E-B for / }).first().boundingBox())!;
+      expect(overlaps(offerBox, lineBox), `${browserName} ${phone.width} offer overlaps key button`).toBe(false);
+      await assertNoHorizontalOverflow(page, `${browserName} Cards+Offer ${phone.width}`);
+
+      const slowCard = page.locator('.v3-act:has(.v3-sk-offer)').first();
+      await slowCard.getByRole('button', { name: 'Edit' }).click();
+      const changeSongBtn = page.locator('.v3-ed-song-btn').first();
+      await expect(changeSongBtn).toBeVisible();
+      const songBtnBox = (await changeSongBtn.boundingBox())!;
+      expect(songBtnBox.height, `${browserName} ${phone.width} Change song button height`).toBeGreaterThanOrEqual(44);
+      const edKeyBox = (await page.locator('.v3-ed .v3-sk-btn').first().boundingBox())!;
+      expect(overlaps(songBtnBox, edKeyBox), `${browserName} ${phone.width} Change song overlaps key button`).toBe(false);
+      const edRemoveBox = (await page.locator('.v3-ed-songs button[aria-label^="Remove "]').first().boundingBox())!;
+      expect(overlaps(songBtnBox, edRemoveBox), `${browserName} ${phone.width} Change song overlaps remove button`).toBe(false);
+      await assertNoHorizontalOverflow(page, `${browserName} Editor ${phone.width}`);
+    }
+
+    // Keyboard pick & "Also set for 4PM, now G" flow in Cards at 1440 (K2: no offer before setting a key).
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/dev/v3/S251-edit', { waitUntil: 'networkidle' });
-    await expect(page.getByRole('button', { name: 'Also set for 4PM' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Also set for 4PM/ })).toHaveCount(0);
     const trigger = page.getByRole('button', { name: /^Change key Bb-B for / }).first();
     await trigger.focus();
     await page.keyboard.press('Enter');
@@ -154,7 +185,7 @@ test.describe('S251-edit song key controls', () => {
     await page.keyboard.press('Enter');
     await expect(dialog).toBeHidden();
     await expect(page.getByRole('button', { name: /^Change key E-B for / }).first()).toBeVisible();
-    const offer = page.getByRole('button', { name: 'Also set for 4PM' }).first();
+    const offer = page.getByRole('button', { name: 'Also set for 4PM, now G' }).first();
     await expect(offer).toBeVisible();
     await offer.click();
     await expect(page.getByText('Set for 4PM').first()).toBeVisible();

@@ -10,7 +10,7 @@ import { htmlToPlainText } from '@/lib/richText';
 import type { PlanKeyRole, ServicePlan } from '@/lib/v3/plan/types';
 import { TITLE_FIELD_KEY } from '@/lib/v3/plan/types';
 import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
-import { keyEditWrites, type OtherServiceKeyResult, type OtherServiceKeyTarget } from '@/v3/songs/key';
+import { currentServiceKeys, keyEditWrites, type OtherServiceKeyResult, type OtherServiceKeyTarget } from '@/v3/songs/key';
 import { newOpId } from '@/v3/offline/draft';
 import {
   addActivity,
@@ -367,7 +367,7 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
           time: other.time,
           itemId: chosen.id,
           songItemId,
-          currentKeys: chosen.fields[SONG_KEYS_FIELD_KEY] ?? chosen.songKeys ?? '',
+          currentKeys: currentServiceKeys(chosen).text,
         });
       }
       return matches;

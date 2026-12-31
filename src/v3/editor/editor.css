@@ -81,6 +81,11 @@
     text-decoration: underline;
   }
 }
+@media (max-width: 599px) {
+  .v3 button.v3-ed-song-btn {
+    min-height: var(--touch);
+  }
+}
 
 /* A draft's duration box (runsheet 542, B5): the number and "min" sit together in the middle cell. */
 .v3 .v3-ed .v3-ed-num {

@@ -54,12 +54,15 @@ const save = async (page, name) => {
       await page.waitForTimeout(250);
       await save(page, `after-keylist-${width}.png`);
 
-      // Change the second key (B -> E) so "Also set for 4PM" appears on the line.
+      // Close the 4-key dialog, then change the key on Evening Worship Set (Bb-B -> E-B) so "Also set for 4PM, now G" appears on the line.
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(150);
+      await page.getByRole('button', { name: /^Change key Bb-B for / }).first().click();
       const dialog = page.getByRole('dialog', { name: 'Key for this service' });
-      await dialog.getByRole('button', { name: /^Key 2 of 4: B/ }).click();
       await dialog.getByRole('button', { name: 'E', exact: true }).click();
       await page.waitForSelector('.v3-sk-offer', { timeout: 10_000 });
-      await fastRow.scrollIntoViewIfNeeded();
+      const slowRow = page.locator('.v3-act:has(.v3-sk-offer)').first();
+      await slowRow.scrollIntoViewIfNeeded();
       await page.waitForTimeout(250);
       await save(page, `after-offer-${width}.png`);
 

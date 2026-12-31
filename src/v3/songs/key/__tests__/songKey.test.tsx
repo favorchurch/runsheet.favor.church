@@ -3,6 +3,7 @@
  */
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { isStoredSongKeys } from '@/lib/v3/songs/serviceKey';
 import { currentServiceKeys, keyEditWrites, KeyPicker, OtherServiceKeyOffer, stripTitleKey } from '../index';
 
 describe('song key model', () => {
@@ -60,6 +61,44 @@ describe('song key model', () => {
       ['SONGKEYS', 'Bb-B'],
       ['ACTIVITYTITLE', '<p>River Song (Reprise)</p>'],
     ]);
+  });
+
+  it('N2: turns every key titleKeys accepts outside the 28 into the same pitch in keyEditWrites (passes isStoredSongKeys)', () => {
+    const letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G'] as const;
+    const accidentals = ['', '#', 'b'] as const;
+    const qualities = ['', 'm'] as const;
+    const expected: Record<string, string> = {
+      Cb: 'B',
+      'D#': 'Eb',
+      'E#': 'F',
+      Fb: 'E',
+      'G#': 'Ab',
+      'A#': 'Bb',
+      'B#': 'C',
+      Cbm: 'Bm',
+      Dbm: 'C#m',
+      'E#m': 'Fm',
+      Fbm: 'Em',
+      Gbm: 'F#m',
+      'A#m': 'Bbm',
+      'B#m': 'Cm',
+    };
+    const allKeys: string[] = [];
+    for (const letter of letters) {
+      for (const acc of accidentals) {
+        for (const q of qualities) {
+          allKeys.push(`${letter}${acc}${q}`);
+        }
+      }
+    }
+    expect(allKeys).toHaveLength(42);
+    for (const key of allKeys) {
+      const titleText = `Test Song (${key})`;
+      const writes = keyEditWrites({ title: `<p>${titleText}</p>`, titleText, songKeys: undefined }, `${key}-C`);
+      const storedKey = writes.find(([field]) => field === 'SONGKEYS')?.[1];
+      expect(storedKey).toBe(`${expected[key] ?? key}-C`);
+      expect(isStoredSongKeys(storedKey!)).toBe(true);
+    }
   });
 });
 
@@ -242,6 +281,21 @@ describe('KeyPicker', () => {
     expect(onChange).toHaveBeenLastCalledWith('Bb-F');
   });
 
+  it('N2: KeyPicker normalizes an out-of-list title key (A#-C) only when editing', () => {
+    const onChange = jest.fn();
+    render(<KeyPicker songKeys={undefined} activityTitle="Song (A#-C)" songTitle="Song" onChange={onChange} />);
+    const trigger = screen.getByRole('button', { name: 'Change key A#-C for Song' });
+    expect(trigger).toHaveTextContent('A#-C');
+
+    fireEvent.click(trigger);
+    const dialog = screen.getByRole('dialog', { name: 'Key for this service' });
+    expect(within(dialog).getByRole('button', { name: 'Key 1 of 2: Bb for Song' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Key 2 of 2: C for Song' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'D' }));
+    expect(onChange).toHaveBeenLastCalledWith('Bb-D');
+    expect(isStoredSongKeys('Bb-D')).toBe(true);
+  });
+
   it('closes on Escape and returns focus to its trigger', () => {
     render(<KeyPicker songKeys="D" activityTitle="Song" onChange={jest.fn()} />);
     const trigger = screen.getByRole('button', { name: 'Change key D' });
@@ -275,13 +329,49 @@ describe('OtherServiceKeyOffer', () => {
     expect(screen.queryByRole('button', { name: /Also set for/ })).not.toBeInTheDocument();
   });
 
+  it('F3: names the other service current key ("Also set for 4PM, now D") when non-empty and omits it when empty', () => {
+    const withKey = { channelId: 2293, time: '4PM', itemId: 901, songItemId: 55, currentKeys: 'D' };
+    const { rerender } = render(<OtherServiceKeyOffer targets={[withKey]} keys="Bb" onApply={jest.fn()} />);
+    expect(screen.getByRole('button', { name: 'Also set for 4PM, now D' })).toBeInTheDocument();
+
+    const empty = { channelId: 2293, time: '4PM', itemId: 901, songItemId: 55, currentKeys: '' };
+    rerender(<OtherServiceKeyOffer targets={[empty]} keys="Bb" onApply={jest.fn()} />);
+    expect(screen.getByRole('button', { name: 'Also set for 4PM' })).toBeInTheDocument();
+  });
+
+  it('F5: Bb -> also -> C -> also -> back to Bb offers the button again instead of showing Set for 4PM', async () => {
+    let remote = '';
+    const onApply = jest.fn(async (_t: { channelId: number }, k: string) => {
+      remote = k;
+      return { ok: true as const };
+    });
+    const makeTarget = () => ({ channelId: 2293, time: '4PM', itemId: 901, songItemId: 55, currentKeys: remote });
+
+    const { rerender } = render(<OtherServiceKeyOffer targets={[makeTarget()]} keys="Bb" onApply={onApply} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Also set for 4PM' }));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Set for 4PM'));
+    rerender(<OtherServiceKeyOffer targets={[makeTarget()]} keys="Bb" onApply={onApply} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Set for 4PM');
+
+    rerender(<OtherServiceKeyOffer targets={[makeTarget()]} keys="C" onApply={onApply} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Also set for 4PM, now Bb' }));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Set for 4PM'));
+    rerender(<OtherServiceKeyOffer targets={[makeTarget()]} keys="C" onApply={onApply} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Set for 4PM');
+
+    // Back to Bb while 4PM holds C: must offer the button again (NOT "Set for 4PM").
+    rerender(<OtherServiceKeyOffer targets={[makeTarget()]} keys="Bb" onApply={onApply} />);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Also set for 4PM, now C' })).toBeInTheDocument();
+  });
+
   it('does nothing without a tap, applies on tap, and reports failures', async () => {
     const target = { channelId: 2293, time: '4PM', itemId: 901, songItemId: 55, currentKeys: 'G' };
     const onApply = jest.fn(async () => ({ ok: false as const, error: 'Locked in 4PM.' }));
     render(<OtherServiceKeyOffer targets={[target]} keys="Bb" onApply={onApply} />);
 
     expect(onApply).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Also set for 4PM' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Also set for 4PM, now G' }));
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Locked in 4PM.'));
     expect(onApply).toHaveBeenCalledWith(target, 'Bb');
   });

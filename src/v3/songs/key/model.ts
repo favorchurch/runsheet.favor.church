@@ -20,6 +20,34 @@ export function splitSongKeys(value: string | undefined): string[] {
   return value.split('-').map((key) => key.trim()).filter(Boolean);
 }
 
+/** Enharmonic mappings for keys accepted by `titleKeys` that sit outside the 28-key list. */
+const ENHARMONIC_KEYS: Readonly<Record<string, string>> = {
+  Cb: 'B',
+  'D#': 'Eb',
+  'E#': 'F',
+  Fb: 'E',
+  'G#': 'Ab',
+  'A#': 'Bb',
+  'B#': 'C',
+  Cbm: 'Bm',
+  Dbm: 'C#m',
+  'E#m': 'Fm',
+  Fbm: 'Em',
+  Gbm: 'F#m',
+  'A#m': 'Bbm',
+  'B#m': 'Cm',
+};
+
+/** Maps a key outside the 28-key list to the same pitch inside it (e.g. A# -> Bb, Dbm -> C#m). */
+export function normalizeSongKey(key: string): string {
+  return ENHARMONIC_KEYS[key] ?? key;
+}
+
+/** Normalizes every key in a played-order list into the 28-key list. */
+export function normalizeSongKeys(keys: readonly string[]): string[] {
+  return keys.filter(Boolean).map(normalizeSongKey);
+}
+
 /** Joins keys in played order with a plain hyphen. */
 export function joinSongKeys(keys: readonly string[]): string {
   return keys.filter(Boolean).join('-');
@@ -79,7 +107,8 @@ export function keyEditWrites(
   nextKeys: string,
 ): Array<[field: string, value: string]> {
   const current = currentServiceKeys(activity);
-  const writes: Array<[string, string]> = [[SONG_KEYS_FIELD_KEY, nextKeys]];
+  const normalized = nextKeys ? joinSongKeys(normalizeSongKeys(splitSongKeys(nextKeys))) : '';
+  const writes: Array<[string, string]> = [[SONG_KEYS_FIELD_KEY, normalized]];
   if (current.source === 'title') {
     const storedTitle = activity.title ?? activity.fields?.[TITLE_FIELD_KEY] ?? activity.titleText;
     const stripped = stripTitleKey(storedTitle, activity.titleText);

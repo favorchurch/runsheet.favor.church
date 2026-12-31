@@ -143,7 +143,7 @@ it('K1: moves a title key out in ONE saveDraft call for the other service while 
   });
   await waitFor(() => expect(capturedDraft?.otherServiceKeyTargets?.(555, ACT.fastSongs)).toHaveLength(1));
   const [target] = capturedDraft!.otherServiceKeyTargets!(555, ACT.fastSongs);
-  expect(target).toEqual({ channelId: 2293, time: '4PM', itemId: 901, songItemId: 555, currentKeys: '' });
+  expect(target).toEqual({ channelId: 2293, time: '4PM', itemId: 901, songItemId: 555, currentKeys: 'Bb-B' });
 
   // Refused save reports error and does NOT mark it as set.
   mockSaveDraft.mockResolvedValueOnce({ status: 'failed', reason: 'unauthorized', error: 'No edit access for 4PM.' });
@@ -165,7 +165,7 @@ it('K1: moves a title key out in ONE saveDraft call for the other service while 
     moves: [],
     deletes: [],
   });
-  expect(capturedDraft!.otherServiceKeyTargets!(555, ACT.fastSongs)[0].currentKeys).toBe('');
+  expect(capturedDraft!.otherServiceKeyTargets!(555, ACT.fastSongs)[0].currentKeys).toBe('Bb-B');
 
   // Conflict updates cached base values for retry and names the conflicted field.
   mockSaveDraft.mockResolvedValueOnce({
@@ -325,4 +325,63 @@ it('K4: clears otherLoadStarted when listApplyTargets or getServicePlan fails so
   await waitFor(() => expect(capturedDraft?.otherServiceKeyTargets?.(555, ACT.fastSongs)).toHaveLength(1));
   expect(mockListApplyTargets).toHaveBeenCalledTimes(3);
   expect(mockGetServicePlan).toHaveBeenCalledTimes(2);
+});
+
+it('F3: derives currentKeys from stored key or title key, keeping baseValue raw for conflict checks', async () => {
+  const source = makePlan(2291, {
+    songKeysEnabled: true,
+    activities: fixturePlan({ canEdit: true }).activities.map((a) =>
+      a.id === ACT.fastSongs ? { ...a, songItemId: 555, siblingKey: 'sib-1' } : a,
+    ),
+  });
+  const baseRow = source.activities[0];
+  mockListApplyTargets.mockResolvedValue({
+    success: true,
+    targets: [
+      { channelId: 2293, name: 'MNL Sunday // Dec 13 // 4PM', time: '4PM' },
+      { channelId: 2294, name: 'MNL Sunday // Dec 13 // 6PM', time: '6PM' },
+    ],
+  });
+  mockGetServicePlan.mockImplementation(async (id: number) => ({
+    success: true,
+    plan:
+      id === 2293
+        ? makePlan(2293, {
+            songKeysEnabled: true,
+            activities: [{ ...baseRow, id: 901, title: '<p>Way Maker (D)</p>', titleText: 'Way Maker (D)', songItemId: 555, songKeys: undefined, siblingKey: 'sib-1', fields: { ...baseRow.fields, ACTIVITYTITLE: '<p>Way Maker (D)</p>', SONGITEMID: '555', SONGKEYS: '' } }],
+          })
+        : makePlan(2294, {
+            songKeysEnabled: true,
+            activities: [{ ...baseRow, id: 902, title: '<p>Way Maker</p>', titleText: 'Way Maker', songItemId: 555, songKeys: 'D', siblingKey: 'sib-1', fields: { ...baseRow.fields, ACTIVITYTITLE: '<p>Way Maker</p>', SONGITEMID: '555', SONGKEYS: 'D' } }],
+          }),
+  }));
+  mockSaveDraft.mockResolvedValueOnce({
+    status: 'saved',
+    items: [
+      { target: { kind: 'field', itemId: 901, field: SONG_KEYS_FIELD_KEY }, state: 'stored' },
+      { target: { kind: 'field', itemId: 901, field: TITLE_FIELD_KEY }, state: 'stored' },
+    ],
+    newIds: {},
+    changes: [],
+    conflicts: [],
+    history: { recorded: false, reason: 'unchanged' },
+  });
+
+  renderWorkspace(source);
+  act(() => {
+    capturedDraft?.onKeySet?.();
+  });
+  await waitFor(() => expect(capturedDraft?.otherServiceKeyTargets?.(555, ACT.fastSongs)).toHaveLength(2));
+  const targets = capturedDraft!.otherServiceKeyTargets!(555, ACT.fastSongs);
+  expect(targets.find((t) => t.channelId === 2293)?.currentKeys).toBe('D');
+  expect(targets.find((t) => t.channelId === 2294)?.currentKeys).toBe('D');
+
+  // Applying E to the title-key service sends raw baseValue '' for SONGKEYS (not 'D').
+  await act(async () => {
+    await capturedDraft!.applyKeyToOtherService!(targets.find((t) => t.channelId === 2293)!, 'E');
+  });
+  expect(mockSaveDraft.mock.calls[0][0].fields).toEqual([
+    expect.objectContaining({ itemId: 901, field: SONG_KEYS_FIELD_KEY, baseValue: '', value: 'E', songItemId: 555 }),
+    expect.objectContaining({ itemId: 901, field: TITLE_FIELD_KEY, baseValue: '<p>Way Maker (D)</p>', value: '<p>Way Maker</p>' }),
+  ]);
 });

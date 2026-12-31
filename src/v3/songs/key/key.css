@@ -327,6 +327,12 @@
     justify-content: flex-start;
   }
 
+  .v3-sk-offer {
+    min-height: var(--touch);
+    display: inline-flex;
+    align-items: center;
+  }
+
   .v3-sk-pop {
     left: 0;
     right: 0;

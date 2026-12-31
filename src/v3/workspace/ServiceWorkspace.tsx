@@ -677,8 +677,13 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const cells = useRef({ fieldSync: props.fieldSync, columns: plan.columns, songs });
   cells.current = { fieldSync: props.fieldSync, columns: plan.columns, songs };
   /** A step's cell on the Table's draft. Assigned below, once the draft is there. */
-  const draftStep = useRef<{ write: (id: number, key: string, value: string) => boolean; holds: (id: number, key: string, expected: string) => StepResult }>({
+  const draftStep = useRef<{
+    write: (id: number, key: string, value: string) => boolean;
+    writeBatch: (writes: ReadonlyArray<readonly [number, string, string]>) => boolean;
+    holds: (id: number, key: string, expected: string) => StepResult;
+  }>({
     write: () => false,
+    writeBatch: () => false,
     holds: () => 'later',
   });
   const writesFields = props.fieldSync !== undefined;
@@ -1548,11 +1553,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
           columns: plan.columns,
           fieldSync,
           inTableDraft: inTableDraft.current,
-          draftWriteBatch: (writes) => {
-            if (!tableDraft || writes.some(([id]) => !rowNow(id))) return false;
-            draft.setBatch(writes);
-            return true;
-          },
+          draftWriteBatch: (writes) => draftStep.current.writeBatch(writes),
         }),
         refused: (step) => refusedRef.current(step),
       });
@@ -1596,6 +1597,11 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       tableDraft.seal();
       tableDraft.set(id, key, value);
       tableDraft.seal();
+      return true;
+    },
+    writeBatch: (writes) => {
+      if (!tableDraft || writes.some(([id]) => !rowNow(id))) return false;
+      draft.setBatch(writes);
       return true;
     },
     holds: (id, key, expected) => {

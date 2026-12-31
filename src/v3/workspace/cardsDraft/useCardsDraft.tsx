@@ -40,6 +40,7 @@ import { NEW_SECTION_TITLE } from '@/v3/sections/sheet/model';
 import { titleToStored } from '@/v3/sync/values';
 import type { OfflineIdentity } from '@/v3/offline/types';
 import { sameFor, type CellSync } from '@/v3/sync/fieldCells';
+import { titleKeys } from '@/lib/v3/songs/titleKey';
 import { fieldKey, type FieldEntry, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
 import { applyLocalEdits, detailColumnKey, storedValue } from '@/v3/sync/overlay';
 import { SyncChip, type DraftChipState } from '@/v3/sync/SyncChip';
@@ -307,8 +308,11 @@ export function useCardsDraft(options: CardsDraftOptions) {
         if (!original) return [];
         const hasSongDraft = draft.edits.cells[fieldKey(row.id, SONG_FIELD_KEY)] !== undefined;
         const hasKeyDraft = draft.edits.cells[fieldKey(row.id, SONG_KEYS_FIELD_KEY)] !== undefined;
-        if (!hasSongDraft && !hasKeyDraft) return [original];
         const hasTitleDraft = draft.edits.cells[fieldKey(row.id, TITLE_FIELD_KEY)] !== undefined;
+        const origTitleKey = hasTitleDraft ? (titleKeys(original.titleText ?? '')?.text ?? '') : '';
+        const nextTitleKey = hasTitleDraft ? (titleKeys(row.titleText ?? '')?.text ?? '') : '';
+        const titleKeyChanged = hasTitleDraft && origTitleKey !== nextTitleKey;
+        if (!hasSongDraft && !hasKeyDraft && !titleKeyChanged) return [original];
         const { songKeys: _old, ...rest } = original;
         return [
           {
