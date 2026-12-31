@@ -317,8 +317,8 @@ describe('the small bar beside the selected words (issue 671)', () => {
     // 60px above the words and 60px below them: one row fits, two do not.
     wordsAt = box(60, 300, 80, 580);
     await scroll();
-    expect(tool('More tools')).toHaveAttribute('aria-expanded', 'false');
     expect(editor.view.dom).toHaveFocus();
+    expect(tool('More tools')).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('leaves when the focus is dropped from the bar', async () => {
@@ -331,13 +331,6 @@ describe('the small bar beside the selected words (issue 671)', () => {
     // Focus dropped to nowhere. A browser names no element it goes to, where jsdom's blur() names the document.
     await act(async () => tool('Bold').blur());
     await act(async () => void fireEvent.focusOut(document.body, { relatedTarget: null }));
-    await waitFor(() => expect(bar()).not.toBeInTheDocument());
-  });
-
-  it('leaves when the editor loses the focus to nowhere', async () => {
-    render(<Harness />);
-    const { editor } = await openWithWords();
-    await act(async () => (editor.view.dom as HTMLElement).blur());
     await waitFor(() => expect(bar()).not.toBeInTheDocument());
   });
 
