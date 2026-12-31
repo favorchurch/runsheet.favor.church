@@ -49,7 +49,8 @@ let other = '';
 /**
  * Person 1 has the tools and no service, 2 has no access, 3 is no test person, 4 breaks `/mcp`, 5 gets an answer that is not JSON, 6 has the
  * connection to `/mcp` cut, and at `/mcp` 7 is sent on to another server. 8 and 9 have services and
- * no planning, for 9 the songs fail, and 10 is not offered the songs.
+ * no planning, for 9 the songs fail, and 10 is not offered the songs. 11 has
+ * no service, and is given an order all the same.
  */
 beforeAll(async () => {
   elsewhere = createServer((request, response) => {
@@ -81,8 +82,8 @@ beforeAll(async () => {
         return result({ tools: offered.map((name) => ({ name })) });
       }
       const name = params?.name ?? '';
-      if (name === 'runsheet_services') return result({ structuredContent: { services: is(1) ? [] : [{ serviceId: 5, name: 'Made-up name' }, { serviceId: 6 }] } });
-      const rightService = !OF_A_SERVICE.includes(name) || params?.arguments.serviceId === 5;
+      if (name === 'runsheet_services') return result({ structuredContent: { services: is(1, 11) ? [] : [{ serviceId: 5, name: 'Made-up name' }, { serviceId: 6 }] } });
+      const rightService = !OF_A_SERVICE.includes(name) || params?.arguments.serviceId === 5 || (is(11) && name === 'runsheet_order');
       if (LISTS[name] && rightService && !(is(9) && name === 'runsheet_songs')) return result({ structuredContent: { [LISTS[name]]: [1, 2, 3] } });
       return result({ isError: true, content: [{ type: 'text', text: 'Made-up reason' }] });
     }
@@ -124,17 +125,17 @@ describe('mcp-role-proof', () => {
       CRON_SECRET: SECRET,
       VERCEL_AUTOMATION_BYPASS_SECRET: BYPASS,
     });
-    // Without a service there is nothing to ask four of the tools about, and the line says so.
-    const unasked = ['order', 'service_details', 'changes', 'compare'].map((tool) => `${tool} not asked, no service`).join(', ');
+    // Without a service four of the tools are asked about one that is not there.
+    const refused = ['order', 'service_details', 'changes', 'compare'].map((tool) => `${tool} refused`).join(', ');
     expect(out).toBe(
-      `campus-editor: pass, 10 tools, me 3, services 0, ${unasked}, songs 3, planning_options 3, my_roster 3, team_roster 3\n` +
+      `campus-editor: pass, 10 tools, me 3, services 0, ${refused}, songs 3, planning_options 3, my_roster 3, team_roster 3\n` +
         'no-role: pass, no access\n2 roles: 1 answered, 1 without access, 0 failed\n',
     );
     expect(code).toBe(0);
     for (const hidden of [SECRET, BYPASS, passOf(1), passOf(2)]) expect(out + err).not.toContain(hidden);
-    // One list and six questions for the first, the refused list for the second.
+    // One list and ten questions for the first, the refused list for the second.
     expect(seen.map(({ url }) => url)).toEqual(
-      [7, 1].flatMap((asked) => ['/api/mcp-auth/test-pass', ...Array(asked).fill('/mcp'), '/api/mcp-auth/revoke']),
+      [11, 1].flatMap((asked) => ['/api/mcp-auth/test-pass', ...Array(asked).fill('/mcp'), '/api/mcp-auth/revoke']),
     );
     expect(seen.every((request) => request.bypass === BYPASS)).toBe(true);
     expect(seen.filter(({ url }) => url === '/api/mcp-auth/revoke').map(({ body }) => body)).toEqual([
@@ -157,6 +158,12 @@ describe('mcp-role-proof', () => {
     );
     expect(code).toBe(1);
     expect(out + err).not.toMatch(/Made-up (?:name|reason)/);
+  });
+
+  it('fails when a tool gives something for a service that is not there', async () => {
+    const { code, out } = await run([PREVIEW, 'rostered=11']);
+    expect(out).toContain('services 0, order FAILED, service_details refused');
+    expect(code).toBe(1);
   });
 
   it('fails, without repeating what the server said, when a role gets no pass or no answer', async () => {
