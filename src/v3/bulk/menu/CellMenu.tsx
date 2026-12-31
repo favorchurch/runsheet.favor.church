@@ -1,12 +1,12 @@
 'use client';
 
-import { ClipboardIcon, DocumentDuplicateIcon, ScissorsIcon } from '@heroicons/react/24/outline';
 import type { Editor } from '@tiptap/react';
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type KeyboardEvent as ReactKeyboardEvent, type SVGProps } from 'react';
+import { useEffect, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { BulkFormatBar, SHARED_BAR_ATTR } from '@/v3/editor/BulkFormatBar';
 import { RichTextEditor } from '@/v3/editor/RichTextEditor';
 import { cx } from '@/v3/ui';
+import { MenuStrip, menuArrows, type ClipAction } from './MenuStrip';
 import { useMenuPanel } from './useMenuPanel';
 
 export type RowAction = 'insert-above' | 'insert-below' | 'insert-section' | 'move-up' | 'move-down' | 'song' | 'convert' | 'timing' | 'to-activity' | 'delete';
@@ -27,18 +27,11 @@ export interface CellMenuProps {
   section?: 'activity' | 'heading';
   /** The row actions that can run now. */
   can: Record<RowAction, boolean>;
-  onClip: (action: 'cut' | 'copy' | 'paste') => void;
+  onClip: (action: ClipAction) => void;
   onRow: (action: RowAction) => void;
   /** Closes the menu; with `refocus` the cell takes focus back. */
   onClose: (refocus: boolean) => void;
 }
-
-type Icon = ComponentType<SVGProps<SVGSVGElement>>;
-const CLIP: Array<{ action: 'cut' | 'copy' | 'paste'; label: string; icon: Icon }> = [
-  { action: 'cut', label: 'Cut', icon: ScissorsIcon },
-  { action: 'copy', label: 'Copy', icon: DocumentDuplicateIcon },
-  { action: 'paste', label: 'Paste', icon: ClipboardIcon },
-];
 
 /**
  * The cell menu of Bulk edit (issue 351 M1 to M7, C22, C23): a 228px panel floating beside a closed cell at every
@@ -48,7 +41,6 @@ const CLIP: Array<{ action: 'cut' | 'copy' | 'paste'; label: string; icon: Icon 
  */
 export function CellMenu({ column, activity, cell, host, format, songLabel, section, can, onClip, onRow, onClose }: CellMenuProps) {
   const { panel, style } = useMenuPanel(cell, onClose);
-  const strip = useRef<HTMLDivElement>(null);
   const [source, setSource] = useState<Editor | null>(null);
 
   // Formatting from the menu acts on a copy of the cell that takes no typing (no keyboard comes up), all of it selected.
@@ -57,12 +49,6 @@ export function CellMenu({ column, activity, cell, host, format, songLabel, sect
     if (source && !source.isDestroyed) source.commands.selectAll();
   }, [source, value]);
 
-  const onStripScroll = () => {
-    const el = strip.current;
-    el?.toggleAttribute('data-end', el.scrollWidth - el.scrollLeft - el.clientWidth < 2);
-  };
-  useLayoutEffect(onStripScroll);
-
   const onKeyDown = (event: ReactKeyboardEvent) => {
     if (event.key === 'Escape') {
       event.preventDefault();
@@ -70,20 +56,7 @@ export function CellMenu({ column, activity, cell, host, format, songLabel, sect
       onClose(true);
       return;
     }
-    const el = panel.current;
-    if (!el) return;
-    const sideways = event.key === 'ArrowLeft' || event.key === 'ArrowRight';
-    if (!sideways && !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-    // Down and up go through Cut, Copy, Paste and the row actions; left and right go along the row of icons.
-    const all = [...el.querySelectorAll<HTMLButtonElement>(sideways ? '.v3-bk-mstrip button' : '.v3-bk-mstrip > button, .v3-bk-mi')].filter(
-      (button) => !button.disabled && button.getAttribute('aria-disabled') !== 'true',
-    );
-    const at = all.indexOf(document.activeElement as HTMLButtonElement);
-    if (sideways && at < 0) return;
-    event.preventDefault();
-    const forward = event.key === 'ArrowDown' || event.key === 'ArrowRight';
-    const next = event.key === 'Home' ? 0 : event.key === 'End' ? all.length - 1 : (at + all.length + (forward ? 1 : -1)) % all.length;
-    all[next]?.focus();
+    if (panel.current) menuArrows(event, panel.current);
   };
 
   const row = (action: RowAction, label: string) => (
@@ -107,15 +80,9 @@ export function CellMenu({ column, activity, cell, host, format, songLabel, sect
       // Undo and Redo keys reach the table from here, and focus here keeps the table's state.
       {...{ [SHARED_BAR_ATTR]: '' }}
     >
-      <div ref={strip} className="v3-bk-mstrip" role="toolbar" aria-label={column + ' cell'} onScroll={onStripScroll}>
-        {CLIP.map(({ action, label, icon: Glyph }) => (
-          <button key={action} type="button" aria-label={label} title={label} onClick={() => onClip(action)}>
-            <Glyph aria-hidden="true" />
-          </button>
-        ))}
+      <MenuStrip label={column + ' cell'} onClip={onClip}>
         {format ? <BulkFormatBar editor={source} column={column} activity={activity} /> : null}
-        <i className="v3-bk-mfade" aria-hidden="true" />
-      </div>
+      </MenuStrip>
       {format ? (
         <div className="v3-bk-msrc" aria-hidden="true">
           <RichTextEditor label={column + ', ' + activity} value={format.value} toolbar="none" editable={false} onEditor={setSource} onChange={format.onChange} />

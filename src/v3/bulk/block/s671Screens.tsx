@@ -7,6 +7,7 @@ import type { ServicePlan } from '@/lib/v3/plan/types';
 import { R6Screen, type R6Options } from '@/v3/live-edit/fixtures/screens';
 import type { DraftHost } from '@/v3/workspace/cardsDraft/useCardsDraft';
 import { FIXTURE_SONGS } from '@/v3/workspace/fixtures/data';
+import { emptyDevice } from '@/v3/workspace/fixtures/saveCancel/screens';
 
 /**
  * The scenes of issue 671, /dev/v3/S671-*: the three services of Sunday 13 December with the made-up data of the
@@ -15,7 +16,7 @@ import { FIXTURE_SONGS } from '@/v3/workspace/fixtures/data';
  * tests use real presses, not these.
  */
 
-export type S671State = 'table' | 'block' | 'copied' | 'scrolled' | 'viewer';
+export type S671State = 'table' | 'block' | 'copied' | 'scrolled' | 'viewer' | 'menu' | 'cleared' | 'bold';
 
 const DAY: Record<string, NonNullable<R6Options['service']>> = { '2291': 'sun9', '2292': 'sun11', '2293': 'sun16' };
 const PERSON = { personId: 9, campus: 'MNL' } as const;
@@ -65,15 +66,24 @@ interface Scene {
   copy?: true;
   /** Right-click this cell of the block. */
   menu?: string;
+  /** A key pressed on the block's first cell: Delete clears it, Ctrl+B makes its words bold. */
+  key?: 'Delete' | 'b';
   /** Where the table is scrolled: a column beside Activity, or its right end. */
   left?: 'detail' | 'end';
   top?: number;
 }
 
 /** The states of the design's pictures: from 700 px wide the desktop one, else the phone's. */
-function sceneOf(state: Exclude<S671State, 'table'>, wide: boolean): Scene {
-  if (!wide) return { from: '0:3', to: '2:3', left: 'detail', copy: state === 'copied' || undefined, menu: state === 'viewer' ? '1:3' : undefined };
+function sceneOf(state: Exclude<S671State, 'table'>, wide: boolean, desktop: boolean): Scene {
+  const key = state === 'cleared' ? 'Delete' : state === 'bold' ? 'b' : undefined;
+  if (!wide) return { from: '0:3', to: '2:3', left: 'detail', copy: state === 'copied' || undefined, menu: state === 'viewer' || state === 'menu' ? '1:3' : undefined, key };
   switch (state) {
+    case 'menu':
+      return desktop ? { from: '5:3', to: '8:5', menu: '6:4', top: 16 } : { from: '5:3', to: '8:4', menu: '6:3' };
+    case 'cleared':
+      return { from: '5:0', to: '8:3', key, top: 16 };
+    case 'bold':
+      return { from: '5:3', to: '8:5', key, top: 16 };
     case 'block':
       return { from: '5:2', to: '8:4', top: 16 };
     case 'copied':
@@ -89,7 +99,8 @@ function sceneOf(state: Exclude<S671State, 'table'>, wide: boolean): Scene {
 function useScene(state: S671State) {
   useEffect(() => {
     if (state === 'table') return;
-    const scene = sceneOf(state, window.innerWidth >= 700);
+    const desktop = window.innerWidth >= 1200;
+    const scene = sceneOf(state, window.innerWidth >= 700, desktop);
     const cell = (at: string) => document.querySelector<HTMLElement>('.v3-bk-grid [data-cell="' + at + '"]');
     const mouse = (at: string, type: string, init: MouseEventInit = {}) => cell(at)?.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, ...init }));
     const steps = [
@@ -102,20 +113,24 @@ function useScene(state: S671State) {
         if (scene.copy) cell(scene.from)?.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', ctrlKey: true, bubbles: true, cancelable: true }));
       },
       () => {
+        if (scene.key) cell(scene.from)?.dispatchEvent(new KeyboardEvent('keydown', { key: scene.key, ctrlKey: scene.key === 'b', bubbles: true, cancelable: true }));
+      },
+      () => {
         const wrap = document.querySelector<HTMLElement>('.v3-bk-wrap');
         if (!wrap) return;
         const head = (key: string) => wrap.querySelector<HTMLElement>('thead th[data-key="' + key + '"]');
         if (scene.left === 'end') wrap.scrollLeft = wrap.scrollWidth;
         else wrap.scrollLeft = scene.left ? (head('DESCRIPTION')?.offsetLeft ?? 0) - (head('ACTIVITYTITLE')?.offsetWidth ?? 0) : 0;
         // Only the desktop pictures have the header scrolled off a little.
-        wrap.scrollTop = window.innerWidth >= 1200 ? (scene.top ?? 0) : 0;
+        wrap.scrollTop = desktop ? (scene.top ?? 0) : 0;
       },
       () => {
         if (scene.menu) mouse(scene.menu, 'contextmenu');
       },
       () => {
-        // Opened by script, the menu's first row would show the focus ring a pointer never draws.
-        if (scene.menu) (document.activeElement as HTMLElement | null)?.blur();
+        // Opened by script, the menu's first button would show the focus ring a pointer never draws. A finger's
+        // press does show it, as the design's phone pictures do.
+        if (scene.menu && window.innerWidth >= 700) (document.activeElement as HTMLElement | null)?.blur();
       },
     ];
     let timer = 0;
@@ -140,7 +155,9 @@ export function S671Screen({ state }: { state: S671State }) {
   const id = useSearchParams().get('service') ?? '2291';
   const href = useCallback((to: number) => `${path}?service=${to}`, [path]);
   const viewer = state === 'viewer';
-  const draft = useMemo<DraftHost>(() => ({ identity: PERSON, keep: true, send: async (input) => stored(input) }), []);
+  // A scene that changes cells keeps nothing on the device: it starts clean on every load.
+  const changes = state === 'menu' || state === 'cleared' || state === 'bold';
+  const draft = useMemo<DraftHost>(() => ({ identity: PERSON, keep: true, device: changes ? emptyDevice() : undefined, send: async (input) => stored(input) }), [changes]);
   useScene(state);
   return (
     <R6Screen
