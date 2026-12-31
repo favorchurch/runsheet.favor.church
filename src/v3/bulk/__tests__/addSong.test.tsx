@@ -149,6 +149,15 @@ describe('Bulk edit Add song line (issue 251, add-song)', () => {
     expect(cell).toHaveAttribute('data-editing');
   });
 
+  it('presses Add song on Space, without starting the title', () => {
+    render(<Harness services={{ searchSongs }} />);
+    const cell = activityCell(3);
+    selectCell(cell);
+    const add = within(cell).getByLabelText('Add song to ' + NAME);
+    expect(fireEvent.keyDown(add, { key: ' ' })).toBe(true);
+    expect(cell).not.toHaveAttribute('data-editing');
+  });
+
   it('keeps Tab for the grid on a row that already has a song', () => {
     render(<Harness songs={{ [SONG_ROW.id]: [LIBRARY[0]] }} services={{ searchSongs }} />);
     const cell = activityCell(6);

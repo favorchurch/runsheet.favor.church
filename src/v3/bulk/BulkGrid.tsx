@@ -857,6 +857,8 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
       else go(at, move);
       return;
     }
+    // Space presses the button, as on any button: only a character that is not Space starts the title.
+    if (event.key === ' ') return;
     const text = typedCharacter({ key: event.key, ctrlKey: event.ctrlKey, metaKey: event.metaKey, altKey: event.altKey, isComposing: event.nativeEvent.isComposing });
     if (text !== null) {
       event.preventDefault();

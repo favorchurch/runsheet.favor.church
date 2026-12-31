@@ -71,8 +71,7 @@ test.describe('Add song in the Table', () => {
 
     await page.keyboard.press('Tab');
     await page.keyboard.press('ArrowDown');
-    const next = page.locator(ROWS).nth((await row.evaluate((el) => Array.from(el.parentElement!.children).indexOf(el))) + 1);
-    await expect(titleOf(next)).toHaveAttribute('data-selected', '');
+    await expect(titleOf(row.locator('xpath=following-sibling::tr[1]'))).toHaveAttribute('data-selected', '');
   });
 
   test('a focused Add song line has a visible ring, and a pointer cursor with a mouse', async ({ page }) => {
