@@ -83,6 +83,8 @@ const post = (at: string, body: string, headers: Record<string, string> = {}) =>
 const form = (at: string, fields: Record<string, string>, headers: Record<string, string> = {}) =>
   post(at, new URLSearchParams(fields).toString(), { 'content-type': 'application/x-www-form-urlencoded', ...headers });
 
+let connected = 0;
+
 async function createConnection(
   role: Role,
   name: string,
@@ -92,6 +94,8 @@ async function createConnection(
   const reg = await register.POST(
     post('/api/mcp-auth/register', JSON.stringify({ redirect_uris: [RETURN_ADDRESS], client_name: name }), {
       'content-type': 'application/json',
+      // Each from an address of its own: one address may register ten an hour.
+      'x-vercel-forwarded-for': `192.0.2.${(connected += 1)}`,
     }),
   );
   expect(reg.status).toBe(201);

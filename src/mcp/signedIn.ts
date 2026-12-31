@@ -16,7 +16,7 @@ export async function tellAssistantsOfSignIn(user: Record<string, unknown>): Pro
   if (!appMcpOpen()) return;
   try {
     const { personId: claimed, unionPersonIds, email } = signInIdentity(user);
-    const { contact } = await rockResolveAccess(unionPersonIds, email);
+    const { contact } = await rockResolveAccess(unionPersonIds, email, { noCache: true });
     // The sign-in's other ids count only while the person is the one the sign-in itself names.
     const personIds = contact.id === claimed ? unionPersonIds : [contact.id];
     const { appMcp } = await import('./appMcp');
