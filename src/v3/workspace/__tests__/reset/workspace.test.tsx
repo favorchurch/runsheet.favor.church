@@ -226,7 +226,7 @@ it('waits for a save on its way, and holds Undo and new saves back until it is o
   typeInEditor('Title', 'MC1 and welcome');
   await act(async () => press('Save'));
   // A second step, so that one is left for Undo while the first is taken back.
-  await act(async () => {});
+  await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
   openEditorOn('MC2');
   typeInEditor('Title', 'MC2 and giving');
   await act(async () => press('Save'));
