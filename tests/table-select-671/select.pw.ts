@@ -1,7 +1,7 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from 'playwright/test';
 
 /**
- * Issue 671: a block of cells selected by mouse, keys and touch, and copied. Over /dev/v3/S671-table (three
+ * Issue 671: a block of cells selected by mouse, keys and touch, copied, cleared, cut and formatted. Over /dev/v3/S671-table (three
  * services of one day) with real presses. Cells are `row:column`: rows 5 to 8 are Fast Songs, MC1, Slow Songs and
  * MC2; columns 0 Activity, 1 Duration, 2 People, 3 Detail, 4 Main instrument.
  */
@@ -352,6 +352,98 @@ test('1440: someone who may only read selects and copies, and nothing else respo
   await expect(blockMenu(page).getByRole('button')).toHaveText(['Copy']);
 });
 
+/** What the cells read now: a box's text, else the words with their tags. */
+const reads = (page: Page, cells: readonly string[]) =>
+  page.evaluate(
+    (wanted) =>
+      wanted.map((at) => {
+        const el = document.querySelector('.v3-bk-grid [data-cell="' + at + '"]')!;
+        return el.querySelector<HTMLInputElement>('textarea, input')?.value ?? el.querySelector('.v3-bk-view')?.innerHTML ?? el.textContent;
+      }),
+    cells,
+  );
+/** Fast Songs to MC2 across Activity, Duration, People, Detail and Main instrument. */
+const BLOCK = [5, 6, 7, 8].flatMap((row) => [0, 1, 2, 3, 4].map((col) => row + ':' + col));
+const note = (page: Page) => page.locator('.v3-bk-said');
+const saveBar = (page: Page) => page.locator('.v3-dbar-msg');
+
+async function blockOf(page: Page, from: string, to: string) {
+  await press(page, from);
+  await press(page, to, { modifiers: ['Shift'] });
+}
+
+/** One Ctrl or Cmd+Z puts every cell back, and nothing is left to save. */
+async function undone(page: Page, before: unknown) {
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(() => reads(page, BLOCK)).toEqual(before);
+  await expect(saveBar(page)).toHaveCount(0);
+}
+
+test('1440: Delete clears a block, names stay and a note says so above the Save bar, and one Undo takes it back', async ({ browser, baseURL }) => {
+  const page = await table(browser, baseURL, 1440);
+  const before = await reads(page, BLOCK);
+  await blockOf(page, '5:0', '8:4');
+  await page.keyboard.press('Delete');
+  await expect.poll(() => reads(page, ['5:0', '6:0', '5:1', '8:1'])).toEqual(['Fast Songs', 'MC1', '0', '0']);
+  await expect(cell(page, '5:2')).not.toContainText('Ana Lopez');
+  await expect(cell(page, '6:3')).not.toContainText('Welcome');
+  await expect(cell(page, '5:0')).toContainText('Morning Mercies');
+  await expect(note(page)).toHaveText('Activity names stay.');
+  await expect(page.locator('.v3-bk [data-block-note]')).toHaveText('Activity names stay.');
+  await expect(saveBar(page)).toContainText('changes');
+  // Under the block's first column, inside the table's room and clear of the Save bar.
+  const said = (await note(page).boundingBox())!;
+  const bar = (await page.locator('.v3-dbar').boundingBox())!;
+  const first = (await cell(page, '8:0').boundingBox())!;
+  expect(said.y + said.height).toBeLessThanOrEqual(bar.y);
+  expect(Math.abs(said.x - first.x)).toBeLessThanOrEqual(1);
+  expect(await sideways(page)).toBeLessThanOrEqual(0);
+  await undone(page, before);
+  await expect(note(page)).toHaveCount(0);
+});
+
+test('1440: Cut puts the block on the clipboard and empties it, and one Undo takes it back', async ({ browser, baseURL }) => {
+  const page = await table(browser, baseURL, 1440);
+  const before = await reads(page, BLOCK);
+  await blockOf(page, '6:0', '6:4');
+  await page.keyboard.press('ControlOrMeta+x');
+  await expect(cell(page, '6:3')).not.toContainText('Welcome');
+  await expect.poll(() => reads(page, ['6:0', '6:1'])).toEqual(['MC1', '0']);
+  await expect(note(page)).toHaveText('The activity name stays.');
+  await undone(page, before);
+  // What was cut is on the clipboard.
+  await blockOf(page, '6:0', '6:4');
+  await page.keyboard.press('ControlOrMeta+x');
+  const clip = await pasted(page);
+  expect(clip.text).toContain('MC1\t3\tLiza Ramos\tWelcome and invite for prayer.\tKeys pad in G');
+});
+
+test('1440: Ctrl or Cmd+B and the menu tools format a block, each taken back by one Undo', async ({ browser, baseURL }) => {
+  const page = await table(browser, baseURL, 1440);
+  const before = await reads(page, BLOCK);
+  await blockOf(page, '5:3', '8:4');
+  await page.keyboard.press('ControlOrMeta+b');
+  const bold = (at: string) => cell(page, at).locator('.v3-bk-view strong');
+  for (const at of ['6:3', '5:4', '7:4']) await expect(bold(at).first()).toBeVisible();
+  await expect(cell(page, '5:3')).toHaveAttribute('data-selected', '');
+  await undone(page, before);
+
+  await cell(page, '8:4').click({ button: 'right', position: { x: 8, y: 8 } });
+  await expect(blockMenu(page)).toHaveAccessibleName('8 selected cells');
+  await blockMenu(page).getByRole('button', { name: 'Italic' }).click();
+  await expect(cell(page, '6:3').locator('.v3-bk-view em')).toBeVisible();
+  await expect(blockMenu(page).getByRole('button', { name: 'Italic' })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await expect(blockMenu(page)).toHaveCount(0);
+  await undone(page, before);
+
+  await page.keyboard.press('Shift+F10');
+  await blockMenu(page).getByRole('button', { name: 'Clear', exact: true }).click();
+  await expect(cell(page, '6:3')).not.toContainText('Welcome');
+  await expect(marked(page)).toHaveCount(8);
+  await undone(page, before);
+});
+
 test('the scenes open in the state of their picture', async ({ browser, baseURL }) => {
   const scene = async (name: string) => table(browser, baseURL, 1440, { path: '/dev/v3/S671-' + name });
   let page = await scene('block');
@@ -364,4 +456,12 @@ test('the scenes open in the state of their picture', async ({ browser, baseURL 
   page = await scene('viewer');
   await expect(blockMenu(page)).toHaveAccessibleName('Selected cells');
   await expect(marked(page)).toHaveCount(16);
+  page = await scene('menu');
+  await expect(blockMenu(page)).toHaveAccessibleName('12 selected cells');
+  page = await scene('cleared');
+  await expect(note(page)).toHaveText('Activity names stay.');
+  await expect(saveBar(page)).toContainText('10 changes');
+  page = await scene('bold');
+  await expect(saveBar(page)).toContainText('10 changes');
+  await expect(marked(page)).toHaveCount(12);
 });
