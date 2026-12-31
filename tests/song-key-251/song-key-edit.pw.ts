@@ -129,6 +129,8 @@ test.describe('S251-edit song key controls', () => {
     await assertNoHorizontalOverflow(page, `${browserName} Cards+KeyList 5-keys 360`);
     await page.keyboard.press('Escape');
 
+    await page.getByRole('region', { name: 'Unsaved changes' }).getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByRole('region', { name: 'Unsaved changes' })).toBeHidden();
     await page.getByRole('button', { name: 'Table' }).click();
     await page.waitForSelector('.v3-bk-grid', { timeout: 30_000 });
     await assertNoHorizontalOverflow(page, `${browserName} Table 5-keys 360`);
