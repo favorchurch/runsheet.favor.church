@@ -32,8 +32,13 @@ stamped pictures in under 0.1% of pixels, apart from D2, D5 and D6/D7.
 |---|---|---|
 | D8 | No Add to service, Edit, More, or Restore buttons. | Part 2–4 controls. |
 | D9 | An archived song reads "Archived. Not offered for new picks. Services that used it still show it." with no date or name. | Rock does not record who archived the three existing archived songs or when. |
-| D10 | The small last line omits "by <name>" and any combine note. | Part 1 reads dates (`added`, `changed`) only; combine is part 4. |
+| D10 | The small last line uses the full year ("Changed 1 Dec 2026."), omits "by <name>", and omits any combine note. | Part 1 reads dates (`added`, `changed`) only; combine is part 4. |
 | D11 | Tapping Video loads `https://www.youtube-nocookie.com/embed/...` on first tap instead of the mock's placeholder message. | Real player behavior, deferred until first tap. |
+| D12 | Offline (`one-song--offline`): no "Songs need a connection." line in the song page or panel. | Reason line for the disabled Add to service and Edit buttons (part 2 controls, same as D2). |
+| D13 | The song's dark green top bar is slightly shorter than the mock's panel bar from 1180, and under 1180 its Back arrow sits slightly further left. | Uses the app's service screen bar (`v3-svc-top` / `v3-svc-bar`) from `main`. |
+| D14 | The rail shows the app's orange current-page bar (`shell.css`) instead of the mock's tint-only highlight, and `tablet-step--song-video` stops slightly higher in the scroll. | App shell style; `scrollIntoViewIfNeeded()` stops earlier without the part 2 action row. |
+
+From 1180 with a song open, the page heading "Songs", its sub line, Find and the table share one left edge (checked at 1180, 1440 and 1920 in `tests/songs-669/songs.pw.ts`). The service song sheet dialogs at 390, 820 and 1440 match the stamped pictures (only the library buttons behind the scrim differ, D1/D3/D4).
 
 ## Not in the stamped pictures
 
