@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 import '@testing-library/jest-dom';
 import { act, render, waitFor } from '@testing-library/react';
+import { DRAFT_ID_PATTERN } from '@/lib/v3/plan/draft/types';
 import type { ServicePlan } from '@/lib/v3/plan/types';
 import { TITLE_FIELD_KEY } from '@/lib/v3/plan/types';
 import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
@@ -216,4 +217,112 @@ it('K1: moves a title key out in ONE saveDraft call for the other service while 
     res = await capturedDraft!.applyKeyToOtherService!(ready, 'F');
   });
   expect(res).toEqual({ ok: true });
+});
+
+it('K3: sends a distinct valid saveKey on every tap and across mounts', async () => {
+  const source = makePlan(2291, {
+    songKeysEnabled: true,
+    activities: fixturePlan({ canEdit: true }).activities.map((a) =>
+      a.id === ACT.fastSongs ? { ...a, songItemId: 555, siblingKey: 'sib-1' } : a,
+    ),
+  });
+  const target4pm = makePlan(2293, {
+    songKeysEnabled: true,
+    activities: [{ ...source.activities[0], id: 901, songItemId: 555, songKeys: 'G', siblingKey: 'sib-1', fields: { ...source.activities[0].fields, SONGITEMID: '555', SONGKEYS: 'G' } }],
+  });
+  mockListApplyTargets.mockResolvedValue({ success: true, targets: [{ channelId: 2293, name: 'MNL Sunday // Dec 13 // 4PM', time: '4PM' }] });
+  mockGetServicePlan.mockResolvedValue({ success: true, plan: target4pm });
+  mockSaveDraft.mockImplementation(async (input) => ({
+    status: 'saved',
+    items: input.fields.map((f: { itemId: number; field: string }) => ({ target: { kind: 'field', itemId: f.itemId, field: f.field }, state: 'stored' })),
+    newIds: {},
+    changes: [],
+    conflicts: [],
+    history: { recorded: false, reason: 'unchanged' },
+  }));
+
+  const first = render(
+    <ConnectedWorkspace
+      plan={source}
+      title="Sunday Service"
+      sub="Manila"
+      songs={{}}
+      schedule={{ dateKey: '2026-12-13', timeZone: 'Asia/Manila', campusName: 'Manila' }}
+      clock={{ dateKey: '2026-12-13', minutes: 587 }}
+      identity={{ personId: 1, campus: 'MNL' }}
+    />,
+  );
+  act(() => {
+    capturedDraft?.onKeySet?.();
+  });
+  await waitFor(() => expect(capturedDraft?.otherServiceKeyTargets?.(555, ACT.fastSongs)).toHaveLength(1));
+  const target1 = capturedDraft!.otherServiceKeyTargets!(555, ACT.fastSongs)[0];
+  await act(async () => {
+    await capturedDraft!.applyKeyToOtherService!(target1, 'E');
+    await capturedDraft!.applyKeyToOtherService!(target1, 'E');
+  });
+  first.unmount();
+
+  renderWorkspace(source);
+  act(() => {
+    capturedDraft?.onKeySet?.();
+  });
+  await waitFor(() => expect(capturedDraft?.otherServiceKeyTargets?.(555, ACT.fastSongs)).toHaveLength(1));
+  const target2 = capturedDraft!.otherServiceKeyTargets!(555, ACT.fastSongs)[0];
+  await act(async () => {
+    await capturedDraft!.applyKeyToOtherService!(target2, 'E');
+  });
+
+  const keys = mockSaveDraft.mock.calls.map((call) => call[0].saveKey);
+  expect(keys).toHaveLength(3);
+  expect(new Set(keys).size).toBe(3);
+  for (const key of keys) expect(key).toMatch(DRAFT_ID_PATTERN);
+});
+
+it('K4: clears otherLoadStarted when listApplyTargets or getServicePlan fails so the next key set retries', async () => {
+  const source = makePlan(2291, {
+    songKeysEnabled: true,
+    activities: fixturePlan({ canEdit: true }).activities.map((a) =>
+      a.id === ACT.fastSongs ? { ...a, songItemId: 555, siblingKey: 'sib-1' } : a,
+    ),
+  });
+  const target4pm = makePlan(2293, {
+    songKeysEnabled: true,
+    activities: [{ ...source.activities[0], id: 901, songItemId: 555, songKeys: 'G', siblingKey: 'sib-1', fields: { ...source.activities[0].fields, SONGITEMID: '555', SONGKEYS: 'G' } }],
+  });
+
+  // 1st attempt: listApplyTargets fails.
+  mockListApplyTargets.mockResolvedValueOnce({ success: false, error: 'Temporarily down.' });
+  // 2nd attempt: listApplyTargets succeeds, getServicePlan fails.
+  mockListApplyTargets.mockResolvedValueOnce({ success: true, targets: [{ channelId: 2293, name: 'MNL Sunday // Dec 13 // 4PM', time: '4PM' }] });
+  mockGetServicePlan.mockResolvedValueOnce({ success: false, error: 'Could not read 4PM.' });
+  // 3rd attempt: both succeed.
+  mockListApplyTargets.mockResolvedValueOnce({ success: true, targets: [{ channelId: 2293, name: 'MNL Sunday // Dec 13 // 4PM', time: '4PM' }] });
+  mockGetServicePlan.mockResolvedValueOnce({ success: true, plan: target4pm });
+
+  renderWorkspace(source);
+  act(() => {
+    capturedDraft?.onKeySet?.();
+  });
+  await waitFor(() => expect(mockListApplyTargets).toHaveBeenCalledTimes(1));
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(capturedDraft?.otherServiceKeyTargets?.(555, ACT.fastSongs)).toEqual([]);
+
+  act(() => {
+    capturedDraft?.onKeySet?.();
+  });
+  await waitFor(() => expect(mockGetServicePlan).toHaveBeenCalledTimes(1));
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(capturedDraft?.otherServiceKeyTargets?.(555, ACT.fastSongs)).toEqual([]);
+
+  act(() => {
+    capturedDraft?.onKeySet?.();
+  });
+  await waitFor(() => expect(capturedDraft?.otherServiceKeyTargets?.(555, ACT.fastSongs)).toHaveLength(1));
+  expect(mockListApplyTargets).toHaveBeenCalledTimes(3);
+  expect(mockGetServicePlan).toHaveBeenCalledTimes(2);
 });

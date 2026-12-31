@@ -80,7 +80,7 @@ test.describe('S251-edit song key controls', () => {
     await keyE.focus();
     await page.keyboard.press('Enter');
     await expect(dialog).toBeHidden();
-    await expect(page.getByRole('button', { name: /^Change key E for / }).first()).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Change key E-B for / }).first()).toBeVisible();
     const offer = page.getByRole('button', { name: 'Also set for 4PM' }).first();
     await expect(offer).toBeVisible();
     await offer.click();

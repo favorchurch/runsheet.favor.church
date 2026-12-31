@@ -6,12 +6,12 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import type { CampusClock } from '@/lib/runsheetLiveProgress';
 import { prepareSaveFieldInput } from '@/lib/v3/plan/clientSave';
-import { DRAFT_ID_PATTERN } from '@/lib/v3/plan/draft/types';
 import { htmlToPlainText } from '@/lib/richText';
 import type { PlanKeyRole, ServicePlan } from '@/lib/v3/plan/types';
 import { TITLE_FIELD_KEY } from '@/lib/v3/plan/types';
 import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
 import { keyEditWrites, type OtherServiceKeyResult, type OtherServiceKeyTarget } from '@/v3/songs/key';
+import { newOpId } from '@/v3/offline/draft';
 import {
   addActivity,
   deleteActivity,
@@ -304,7 +304,6 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
   const otherPlansRef = useRef(otherServicePlans);
   otherPlansRef.current = otherServicePlans;
   const otherLoadStarted = useRef<number | null>(null);
-  const otherSaveSeq = useRef(0);
   useEffect(() => {
     otherLoadStarted.current = null;
     setOtherServicePlans([]);
@@ -322,19 +321,33 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
           import('@/server-actions/v3/plan/getServicePlan'),
         ]);
         const listed = await listApplyTargets(requestedChannel);
-        if (otherLoadStarted.current !== requestedChannel || !listed.success) return;
+        if (otherLoadStarted.current !== requestedChannel) return;
+        if (!listed.success) {
+          otherLoadStarted.current = null;
+          return;
+        }
+        let anyFailed = false;
         const results = await Promise.all(
           listed.targets.map(async (target) => {
-            const read = await getServicePlan(target.channelId);
-            if (!read.success || !read.plan.songKeysEnabled) return null;
-            return { channelId: target.channelId, time: target.time || target.name, plan: read.plan };
+            try {
+              const read = await getServicePlan(target.channelId);
+              if (!read.success) {
+                anyFailed = true;
+                return null;
+              }
+              return read.plan.songKeysEnabled ? { channelId: target.channelId, time: target.time || target.name, plan: read.plan } : null;
+            } catch {
+              anyFailed = true;
+              return null;
+            }
           }),
         );
         if (otherLoadStarted.current === requestedChannel) {
           setOtherServicePlans(results.filter((item): item is { channelId: number; time: string; plan: ServicePlan } => item !== null));
+          if (anyFailed) otherLoadStarted.current = null;
         }
       } catch {
-        // Leave the offer hidden when sibling services cannot be loaded.
+        if (otherLoadStarted.current === requestedChannel) otherLoadStarted.current = null;
       }
     })();
   }, [loaded.canEdit, loaded.songKeysEnabled, channelId, held]);
@@ -368,16 +381,13 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
       const activity = other?.plan.activities.find((a) => a.id === target.itemId);
       if (!other || !activity) return { ok: false, error: `Could not find that song in ${target.time}.` };
       const writes = keyEditWrites(activity, keys);
-      otherSaveSeq.current += 1;
-      const saveKey = `sk-${target.channelId}-${target.itemId}-${otherSaveSeq.current}`.slice(0, 40);
-      const safeSaveKey = DRAFT_ID_PATTERN.test(saveKey) ? saveKey : `sk-${otherSaveSeq.current}`;
       const { saveDraft } = await import('@/server-actions/v3/plan/saveDraft');
       const result = await saveDraft(
         prepareDraftInput(
           { columns: other.plan.columns },
           {
             channelId: target.channelId,
-            saveKey: safeSaveKey,
+            saveKey: newOpId(),
             baseOrder: other.plan.activities.map((a) => a.id),
             fields: writes.map(([field, value]) => ({
               itemId: target.itemId,
