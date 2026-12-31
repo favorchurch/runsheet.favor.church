@@ -248,6 +248,7 @@ describe('saved copies', () => {
         const { getOfflineStore } = await import('../store');
         const { clearOfflineData } = await import('../OfflineSupport');
         const copies = await import('../savedCopies');
+        const { newDocumentForTests } = await import('../deviceTurn');
         await (await getOfflineStore()).ensureIdentity(MARA.personId);
         await copies.saveHome(MARA, HOME);
         await copies.saveTabService(MARA, { channelId: CHANNEL, timeZone: 'Asia/Manila' }, NOW);
@@ -258,6 +259,8 @@ describe('saved copies', () => {
         expect(factory.raw(OFFLINE_DB_NAME)).not.toContain('view|');
         expect(await copies.loadHome(MARA)).toBeNull();
         expect(await copies.loadTabService(MARA, NOW)).toBeNull();
+        // Closes the link to the other tabs, which would keep Node running.
+        newDocumentForTests();
       });
     } finally {
       delete (globalThis as { indexedDB?: IDBFactory }).indexedDB;
