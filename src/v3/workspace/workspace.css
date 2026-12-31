@@ -1354,13 +1354,15 @@
 
 /* ================= issue 670: the second bar =================
    The services of the day lead it as tabs, Cards and Table are at its end. One row. */
-/* With many services the strip scrolls inside itself; nothing beside it moves. The look is the Roster's tabs. */
+/* With many services the strip scrolls inside itself; nothing beside it moves. */
 .v3 .v3-day {
   display: flex;
   flex: 0 1 auto;
   align-self: stretch;
-  gap: var(--s4);
+  box-sizing: border-box;
+  gap: var(--s1);
   min-width: 0;
+  padding-top: var(--mark);
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-x: contain;
@@ -1369,37 +1371,46 @@
 .v3 .v3-day::-webkit-scrollbar {
   display: none;
 }
+/* Tabs that stand on the bar's lower edge (Rico, 31 Dec): the open one light green, the others outlined. */
 .v3 .v3-day-tab {
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
   gap: var(--s1);
+  box-sizing: border-box;
   min-width: var(--touch);
-  padding: 0 var(--nudge);
-  border-top: var(--mark) solid transparent;
-  border-bottom: var(--mark) solid transparent;
-  color: var(--muted);
+  padding: 0 var(--s3);
+  border: 1px solid color-mix(in srgb, var(--nav-ink) 45%, transparent);
+  border-bottom: 0;
+  border-radius: var(--r1) var(--r1) 0 0;
+  background: var(--nav-cur);
+  color: var(--nav-ink);
   font-size: var(--t-m);
   text-decoration: none;
   white-space: nowrap;
 }
 .v3 .v3-day-tab[aria-current] {
-  border-bottom-color: currentColor;
-  color: var(--ink);
+  border-color: var(--ok-soft);
+  background: var(--ok-soft);
+  color: var(--nav-bg);
   font-weight: 700;
 }
 .v3 .v3-day-tab[aria-disabled] {
-  /* still 4.5:1 on the dark header */
-  opacity: 0.75;
+  border-style: dashed;
+  background: transparent;
+  color: var(--nav-muted);
   cursor: not-allowed;
 }
 .v3 .v3-day-tab:focus-visible {
   outline-offset: calc(var(--ring) * -1);
 }
+.v3 .v3-ws-top .v3-day-tab[aria-current]:focus-visible {
+  outline-color: var(--nav-bg);
+}
 @media (hover: hover) {
   .v3 .v3-day-tab:hover:not([aria-current]):not([aria-disabled]) {
-    background: var(--sunk);
+    background: color-mix(in srgb, var(--nav-ink) 20%, var(--nav-bg));
   }
 }
 /* Changes there wait for Save. */
@@ -1409,6 +1420,9 @@
   height: var(--s2);
   border-radius: 50%;
   background: var(--accent);
+}
+.v3 .v3-day-tab[aria-current] .v3-day-dot {
+  background: var(--accent-text);
 }
 .v3 .v3-wsbar-lay {
   display: flex;
