@@ -1,0 +1,158 @@
+{
+ "Try it": [
+  [
+   "Songs, as an admin",
+   ""
+  ],
+  [
+   "As an editor",
+   "as=editor"
+  ],
+  [
+   "As a reader",
+   "as=reader"
+  ]
+ ],
+ "The library": [
+  [
+   "Doubles",
+   "show=doubles"
+  ],
+  [
+   "Missing an original key",
+   "missing=original+key"
+  ],
+  [
+   "Original key G, last sung first",
+   "key=G&sort=last"
+  ],
+  [
+   "Archived",
+   "show=archived"
+  ],
+  [
+   "Nothing found",
+   "q=zzz"
+  ],
+  [
+   "Loading",
+   "state=loading"
+  ],
+  [
+   "Could not load",
+   "state=error"
+  ],
+  [
+   "No songs yet",
+   "state=empty"
+  ],
+  [
+   "Offline",
+   "state=offline"
+  ],
+  [
+   "While a service is live",
+   "state=live"
+  ]
+ ],
+ "One song": [
+  [
+   "A song",
+   "song=1001"
+  ],
+  [
+   "As an editor",
+   "as=editor&song=1001"
+  ],
+  [
+   "As a reader",
+   "as=reader&song=1001"
+  ],
+  [
+   "Nothing filled in, not sung",
+   "song=1024"
+  ],
+  [
+   "Long title, many themes",
+   "song=1030"
+  ],
+  [
+   "Archived song",
+   "song=1004"
+  ],
+  [
+   "Sung opened",
+   "song=1001&sung=1"
+  ],
+  [
+   "Sung, number still loading",
+   "song=1001&state=countloading"
+  ],
+  [
+   "Sung, list loading",
+   "song=1001&state=songloading"
+  ],
+  [
+   "Sung, list did not load",
+   "song=1001&state=songerror"
+  ],
+  [
+   "Offline",
+   "song=1001&state=offline"
+  ]
+ ],
+ "Edit and add": [
+  [
+   "Edit a song",
+   "song=1002&edit=1"
+  ],
+  [
+   "New song",
+   "new=1"
+  ],
+  [
+   "Check before saving",
+   "song=1001&edit=1&state=invalid"
+  ],
+  [
+   "Not saved (press Save)",
+   "song=1002&edit=1&state=savefail"
+  ],
+  [
+   "Someone else changed it (press Save)",
+   "song=1002&edit=1&state=conflict"
+  ]
+ ],
+ "Sheets": [
+  [
+   "Add to a service",
+   "song=1001&do=add"
+  ],
+  [
+   "Add to a service, as an editor",
+   "as=editor&song=1003&do=add"
+  ],
+  [
+   "Combine two doubles",
+   "show=doubles&do=combine"
+  ],
+  [
+   "Combine three",
+   "song=1016&do=combine"
+  ],
+  [
+   "Combine with another",
+   "song=1002&do=pick"
+  ]
+ ],
+ "In a service (existing screens)": [
+  [
+   "Song sheet with the way into Songs",
+   "sheet=1001"
+  ],
+  [
+   "Song sheet of an archived song",
+   "sheet=1004"
+  ]
+ ]
+}

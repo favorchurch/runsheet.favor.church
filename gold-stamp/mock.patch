@@ -1,0 +1,1495 @@
+diff --git a/src/v3/actions/SongSheet.tsx b/src/v3/actions/SongSheet.tsx
+index 1c484a61..34d2adae 100644
+--- a/src/v3/actions/SongSheet.tsx
++++ b/src/v3/actions/SongSheet.tsx
+@@ -1,7 +1,7 @@
+ 'use client';
+ 
+-import { DocumentTextIcon, PlayCircleIcon } from '@heroicons/react/24/outline';
+-import { Button, Dialog, Note, Spinner } from '@/v3/ui';
++import { ArchiveBoxIcon, DocumentTextIcon, MusicalNoteIcon, PlayCircleIcon } from '@heroicons/react/24/outline';
++import { Button, Dialog, Note, Spinner, Tag } from '@/v3/ui';
+ import type { SongDetails } from '@/types/Song';
+ import type { ServiceActionsApi } from './types';
+ import { useLoad } from './useLoad';
+@@ -39,6 +39,8 @@ export function SongSheet({
+   bpm,
+   api,
+   onClose,
++  libraryHref,
++  archived = false,
+ }: {
+   songId: number | string;
+   title: string;
+@@ -46,6 +48,10 @@ export function SongSheet({
+   bpm?: string | number;
+   api: Pick<ServiceActionsApi, 'loadSong'>;
+   onClose: () => void;
++  /** Issue 669 mock: the song's own page in Songs. */
++  libraryHref?: string;
++  /** Issue 669 mock: the song is archived in the library. */
++  archived?: boolean;
+ }) {
+   const loaded = useLoad(() => api.loadSong({ songId, title }), `${songId}`);
+   const state = loaded.state;
+@@ -85,6 +91,7 @@ export function SongSheet({
+     body = (
+       <>
+         {song.artist ? <p className="v3-muted">{song.artist}</p> : null}
++        {archived ? <p className="v3-act-gap"><Tag tone="quiet" icon={<ArchiveBoxIcon aria-hidden="true" className="v3-ic-s" />}>Archived in Songs</Tag></p> : null}
+         <Facts song={song} fallbackKey={songKey} fallbackBpm={bpm} />
+         {youtubeHref ? (
+           <div className="v3-act-files">
+@@ -118,7 +125,7 @@ export function SongSheet({
+   }
+ 
+   return (
+-    <Dialog open onClose={onClose} title={song?.title || title}>
++    <Dialog open onClose={onClose} title={song?.title || title} footer={libraryHref && song ? <a className="v3-btn v3-btn-quiet" href={libraryHref}><MusicalNoteIcon aria-hidden="true" className="v3-ic" />Open in Songs</a> : undefined}>
+       {body}
+     </Dialog>
+   );
+diff --git a/src/v3/shell/destinations.ts b/src/v3/shell/destinations.ts
+index 8b768dde..15381cfd 100644
+--- a/src/v3/shell/destinations.ts
++++ b/src/v3/shell/destinations.ts
+@@ -1,11 +1,12 @@
+ import {
+   CalendarDaysIcon,
+   HomeIcon,
++  MusicalNoteIcon,
+   QueueListIcon,
+ } from '@heroicons/react/24/outline';
+ import type { ComponentType, SVGProps } from 'react';
+ 
+-export type DestinationId = 'home' | 'roster' | 'services';
++export type DestinationId = 'home' | 'roster' | 'services' | 'songs';
+ 
+ export interface Destination {
+   id: DestinationId;
+@@ -18,7 +19,9 @@ export interface Destination {
+ export const DESTINATIONS: readonly Destination[] = [
+   { id: 'home', label: 'Home', href: '/', Icon: HomeIcon },
+   { id: 'roster', label: 'Roster', href: '/roster', Icon: CalendarDaysIcon },
+-  { id: 'services', label: 'Services', href: '/services', Icon: QueueListIcon },];
++  { id: 'services', label: 'Services', href: '/services', Icon: QueueListIcon },
++  { id: 'songs', label: 'Songs', href: '/songs', Icon: MusicalNoteIcon },
++];
+ 
+ function under(pathname: string, base: string): boolean {
+   return pathname === base || pathname.startsWith(`${base}/`);
+diff --git a/src/v3/shell/shell.css b/src/v3/shell/shell.css
+index 1a6d9683..5fccd773 100644
+--- a/src/v3/shell/shell.css
++++ b/src/v3/shell/shell.css
+@@ -208,7 +208,7 @@
+     height: calc(var(--tab-h) + env(safe-area-inset-bottom));
+     padding-bottom: env(safe-area-inset-bottom);
+     display: grid;
+-    grid-template-columns: repeat(3, minmax(0, 1fr));
++    grid-template-columns: repeat(4, minmax(0, 1fr));
+     background: var(--nav-bg);
+     border-top: 1px solid var(--nav-rule);
+   }
+@@ -230,7 +230,7 @@
+   .v3 .v3-tabbar .v3-mark {
+     top: calc(var(--s1) * -0.25);
+     left: 0;
+-    width: 33.3334%;
++    width: 25%;
+     height: var(--mark);
+     transform: translateX(calc(var(--i) * 100%));
+   }
+@@ -574,10 +574,10 @@
+ 
+ @media (max-width: 899px) {
+   .v3 .v3-tabbar[data-runsheet-tab] {
+-    grid-template-columns: repeat(4, minmax(0, 1fr));
++    grid-template-columns: repeat(5, minmax(0, 1fr));
+   }
+   .v3 .v3-tabbar[data-runsheet-tab] .v3-mark {
+-    width: 25%;
++    width: 20%;
+   }
+ }
+ 
+diff --git a/src/v3/songs/Songs.tsx b/src/v3/songs/Songs.tsx
+new file mode 100644
+index 00000000..93cd96ee
+--- /dev/null
++++ b/src/v3/songs/Songs.tsx
+@@ -0,0 +1,984 @@
++'use client';
++/** Issue 669 design mock: the Songs destination. Simulated only: nothing is read from or written to Rock. */
++import { ArchiveBoxIcon, ArrowLeftIcon, ArrowUturnLeftIcon, ArrowsPointingInIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, DocumentTextIcon, EllipsisHorizontalIcon, PencilIcon, PlayCircleIcon, PlusIcon, MagnifyingGlassIcon, TrashIcon, XMarkIcon } from '@heroicons/react/24/outline';
++import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
++import { OfflineStrip } from '@/v3/roster/OfflineStrip';
++import { AppShell } from '@/v3/shell/AppShell';
++import { PageHeader } from '@/v3/shell/PageHeader';
++import { LeaveDialog } from '@/v3/draft/ui/LeaveDialog';
++import { Button, ConflictChoice, Dialog, EmptyValue, IconButton, Menu, MiniLoading, Note, Select, Spinner, Tag, TextField, Toast, cx } from '@/v3/ui';
++import { toneOf } from '@/v3/services/filter/tone';
++import '@/v3/services/services.css';
++import '@/v3/roster/roster.css';
++import '@/v3/actions/actions.css';
++import '@/v3/draft/ui/draft.css';
++import { SongSheet } from '@/v3/actions/SongSheet';
++import './library.css';
++import { CAMPUS_NAME, GAPS, MAJOR, MINOR, NOW, PEOPLE, SECTION_NAMES, TEMPO_LABEL, TIMES, gapsOf, norm, seed, shortDate, tempoOf, weekday, type Campus, type Section, type Service, type Song, type Use } from './data';
++
++type Role = 'reader' | 'editor' | 'admin';
++const USERS: Record<Role, { name: string; initials: string; campus: string; email: string }> = {
++  admin: { name: PEOPLE.admin, initials: 'MS', campus: 'Manila', email: 'mara.santos@example.org' },
++  editor: { name: PEOPLE.editor, initials: 'JR', campus: 'Manila', email: 'jo.reyes@example.org' },
++  reader: { name: PEOPLE.reader, initials: 'BV', campus: 'Manila', email: 'bea.villanueva@example.org' },
++};
++const OFFLINE_NOTE = 'Songs need a connection.';
++/** Scene: a service is running now, so the live Runsheet tab shows on Songs as on every screen. */
++const liveReader = async () => [{ id: 5101, name: 'MNL 10 AM', title: 'Sunday Service', dateKey: new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date()), timeZone: 'Asia/Manila', campusName: 'Manila', window: { start: 0, end: 24 * 60 } }] as never;
++const WIDE = 1180;
++
++/* ---------- the address holds the view (Back steps through it) ---------- */
++type Params = Record<string, string>;
++const readParams = (): Params => Object.fromEntries(new URLSearchParams(window.location.search));
++function useAddress(guard: React.MutableRefObject<(() => boolean) | null>) {
++  const [params, setParams] = useState<Params | null>(null);
++  const depth = useRef(0);
++  const skip = useRef(false);
++  useEffect(() => {
++    setParams(readParams());
++    const onPop = () => {
++      if (skip.current) { skip.current = false; return; }
++      // Unsaved changes: go forward to the edit again, and ask.
++      if (guard.current?.()) { skip.current = true; window.history.go(1); return; }
++      depth.current = Math.max(0, depth.current - 1);
++      setParams(readParams());
++    };
++    window.addEventListener('popstate', onPop);
++    return () => window.removeEventListener('popstate', onPop);
++  }, [guard]);
++  const go = useCallback((patch: Record<string, string | null>, how: 'push' | 'replace' = 'push') => {
++    const next = { ...readParams() };
++    for (const [k, v] of Object.entries(patch)) { if (v === null || v === '') delete next[k]; else next[k] = v; }
++    const q = new URLSearchParams(next).toString();
++    window.history[how === 'push' ? 'pushState' : 'replaceState'](null, '', window.location.pathname + (q ? '?' + q : ''));
++    if (how === 'push') depth.current += 1;
++    setParams(next);
++  }, []);
++  /** Leaves the view the way Back does when this page opened it, or rewrites the address when it was opened by a link. */
++  const back = useCallback((patch: Record<string, string | null>) => { if (depth.current > 0) window.history.back(); else go(patch, 'replace'); }, [go]);
++  return [params, go, back] as const;
++}
++function useWide() {
++  const [wide, setWide] = useState(true);
++  useEffect(() => {
++    const m = window.matchMedia('(min-width: ' + WIDE + 'px)');
++    const on = () => setWide(m.matches);
++    on(); m.addEventListener('change', on);
++    return () => m.removeEventListener('change', on);
++  }, []);
++  return wide;
++}
++
++/* ---------- small parts ---------- */
++const Dash = ({ label }: { label: string }) => <EmptyValue label={label} />;
++function KeyPlayed({ use, song }: { use: Use; song: Song }) {
++  if (!use.key) return <span className="sg-k"><Dash label="Key not recorded" /></span>;
++  if (use.key === 'orig') return song.key ? <span className="sg-k v3-muted">original {song.key}</span> : <span className="sg-k"><Dash label="Key not recorded" /></span>;
++  return <span className="sg-k"><b>Key {use.key}</b></span>;
++}
++function DayDate({ iso, year }: { iso: string; year?: boolean }) {
++  const d = weekday(iso);
++  return <span className="sg-date"><span className={cx('sg-day', d === 'Sat' && 'sg-sat', d === 'Sun' && 'sg-sun')}>{d.toUpperCase()}</span> {shortDate(iso, year)}</span>;
++}
++const ThemePill = ({ t }: { t: string }) => <span className={cx('v3-pill', 'v3-tone-' + toneOf(t))}>{t}</span>;
++
++interface Stats { past: Use[]; coming: Use[]; last?: Use }
++function statsOf(uses: Use[], id: number): Stats {
++  const mine = uses.filter((u) => u.songId === id).sort((a, b) => (a.date < b.date ? 1 : -1));
++  const past = mine.filter((u) => u.date <= NOW);
++  return { past, coming: mine.filter((u) => u.date > NOW).reverse(), last: past[0] };
++}
++
++/* ---------- the prototype ---------- */
++export function SongsPrototype() {
++  const guard = useRef<(() => boolean) | null>(null);
++  const [params, go, back] = useAddress(guard);
++  const wide = useWide();
++  const [db, setDb] = useState(seed);
++  const [loaded, setLoaded] = useState(false);
++  const [toast, setToast] = useState<{ text: string; undo?: () => void; id: number } | null>(null);
++  const [add, setAdd] = useState<Song | null>(null);
++  const [combine, setCombine] = useState<number[] | null>(null);
++  const [pickOther, setPickOther] = useState<Song | null>(null);
++  const [dirty, setDirty] = useState(false);
++  const [ask, setAsk] = useState<null | (() => void)>(null);
++  const scrollBack = useRef(0);
++
++  const state = params?.state ?? '';
++  const role: Role = params?.as === 'reader' || params?.as === 'editor' ? params.as : 'admin';
++  const me = USERS[role];
++  const canEdit = role !== 'reader';
++  const isAdmin = role === 'admin';
++  const offline = state === 'offline';
++  const songId = params?.song ? Number(params.song) : null;
++  const editing = Boolean(params?.edit || params?.new);
++  const open = songId !== null || Boolean(params?.new);
++
++  useEffect(() => {
++    if (!params || state === 'loading') return;
++    const t = setTimeout(() => setLoaded(true), 450);
++    return () => clearTimeout(t);
++  }, [params, state]);
++  useEffect(() => {
++    if (!toast) return;
++    const t = setTimeout(() => setToast((now) => (now?.id === toast.id ? null : now)), toast.undo ? 9000 : 4000);
++    return () => clearTimeout(t);
++  }, [toast]);
++  useEffect(() => { if (!open && !wide && scrollBack.current) { const y = scrollBack.current; scrollBack.current = 0; requestAnimationFrame(() => window.scrollTo(0, y)); } }, [open, wide]);
++  const say = (text: string, undo?: () => void) => setToast({ text, undo, id: Date.now() });
++
++  // Leaving an edit with changes asks first, on every way out.
++  const leave = (then: () => void) => { if (dirty) setAsk(() => then); else then(); };
++  const armed = useCallback(() => { setAsk(() => () => window.history.back()); return true; }, []);
++  guard.current = dirty ? armed : null;
++  // Armed in the same tick as the first change: Back can arrive before the next render.
++  const markDirty = useCallback((d: boolean) => { setDirty(d); guard.current = d ? armed : null; }, [armed, guard]);
++
++  const stats = useMemo(() => new Map(db.songs.map((s) => [s.id, statsOf(db.uses, s.id)])), [db]);
++  const active = useMemo(() => db.songs.filter((s) => !s.into && !s.archived), [db]);
++  const doubles = useMemo(() => {
++    const by = new Map<string, Song[]>();
++    for (const s of active) by.set(norm(s.title), [...(by.get(norm(s.title)) ?? []), s]);
++    return [...by.values()].filter((g) => g.length > 1);
++  }, [active]);
++  const doubleIds = useMemo(() => new Set(doubles.flat().map((s) => s.id)), [doubles]);
++  // Scenes: a sheet open from the address, for the fixed states of the index.
++  const did = useRef(false);
++  useEffect(() => {
++    if (!params || !loaded || did.current || !params.do) return;
++    did.current = true;
++    const s = db.songs.find((x) => x.id === Number(params.song));
++    if (params.do === 'add' && s) setAdd(s);
++    if (params.do === 'pick' && s) setPickOther(s);
++    if (params.do === 'combine') { const g = (s && doubles.find((x) => x.some((y) => y.id === s.id))) || doubles[0]; if (g) setCombine(g.map((x) => x.id)); }
++  }, [params, loaded, db, doubles]);
++
++  if (!params) return null;
++
++  const show = params.show ?? '';
++  const q = (params.q ?? '').trim().toLowerCase();
++  const sort = params.sort ?? 'az';
++  const sorter = (a: Song, b: Song) => {
++    if (sort === 'last') return (stats.get(b.id)!.last?.date ?? '').localeCompare(stats.get(a.id)!.last?.date ?? '') || a.title.localeCompare(b.title);
++    if (sort === 'most') return stats.get(b.id)!.past.length - stats.get(a.id)!.past.length || a.title.localeCompare(b.title);
++    if (sort === 'new') return b.added.localeCompare(a.added);
++    return a.title.localeCompare(b.title) || a.id - b.id;
++  };
++  const base = show === 'archived' ? db.songs.filter((s) => s.archived || s.into) : show === 'doubles' ? active.filter((s) => doubleIds.has(s.id)) : active;
++  const rows = (state === 'empty' ? [] : base).filter((s) =>
++    (!q || [s.title, s.artist, s.ccli, s.themes.join(' '), s.sections.map((x) => x.content).join(' ')].join(' ').toLowerCase().includes(q)) &&
++    (!params.key || (params.key === 'none' ? !s.key : s.key === params.key)) &&
++    (!params.tempo || tempoOf(s.bpm) === params.tempo) &&
++    (!params.theme || s.themes.includes(params.theme)) &&
++    (!params.missing || GAPS.find(([n]) => n === params.missing)?.[1](s)),
++  ).sort(sorter);
++  const filtering = Boolean(q || show || params.key || params.tempo || params.theme || params.missing);
++  const clear = () => go({ q: null, show: null, key: null, tempo: null, theme: null, missing: null });
++  const song = songId !== null ? db.songs.find((s) => s.id === songId) ?? null : null;
++
++  const openSong = (id: number) => leave(() => {
++    setDirty(false); guard.current = null;
++    if (!open && !wide) scrollBack.current = window.scrollY;
++    go({ song: String(id), edit: null, new: null }, open ? 'replace' : 'push');
++    if (!wide) window.scrollTo(0, 0);
++  });
++  const closeSong = () => leave(() => {
++    setDirty(false); guard.current = null;
++    back({ song: null, edit: null, new: null });
++  });
++  const patchSong = (id: number, patch: Partial<Song>) => setDb((d) => ({ ...d, songs: d.songs.map((s) => (s.id === id ? { ...s, ...patch } : s)) }));
++
++  const archive = (s: Song) => {
++    patchSong(s.id, { archived: { at: NOW, by: me.name } });
++    const c = stats.get(s.id)!.coming.length;
++    say('Archived' + (c ? '. Still in ' + c + ' coming ' + (c === 1 ? 'service' : 'services') : ''), () => patchSong(s.id, { archived: undefined }));
++  };
++  const restore = (s: Song) => { patchSong(s.id, { archived: undefined }); say('Restored'); };
++  const doCombine = (keep: Song, others: Song[], kept: Partial<Song>) => {
++    const ids = others.map((o) => o.id);
++    const moved = db.uses.filter((u) => ids.includes(u.songId)).length;
++    const before: Partial<Song> = {}; for (const k of Object.keys(kept) as Array<keyof Song>) (before as Record<string, unknown>)[k] = keep[k];
++    setDb((d) => ({
++      ...d,
++      songs: d.songs.map((s) => (s.id === keep.id ? { ...s, ...kept, combined: { at: NOW, by: me.name, ids, before, moved } } : ids.includes(s.id) ? { ...s, into: keep.id } : s)),
++      uses: d.uses.map((u) => (ids.includes(u.songId) ? { ...u, from: u.songId, songId: keep.id } : u)),
++    }));
++    setCombine(null);
++    go({ song: String(keep.id), show: null, edit: null }, open ? 'replace' : 'push');
++    say('Combined ' + (ids.length + 1) + ' songs', () => undoCombine(keep.id));
++  };
++  const undoCombine = (keepId: number) => {
++    setDb((d) => {
++      const keep = d.songs.find((s) => s.id === keepId);
++      if (!keep?.combined) return d;
++      const { ids, before } = keep.combined;
++      return {
++        ...d,
++        songs: d.songs.map((s) => (s.id === keepId ? { ...s, ...before, combined: undefined } : ids.includes(s.id) ? { ...s, into: undefined } : s)),
++        uses: d.uses.map((u) => (u.from && ids.includes(u.from) ? { ...u, songId: u.from, from: undefined } : u)),
++      };
++    });
++    say('Combine undone. The songs are separate again');
++  };
++  const addToService = (s: Song, service: Service, rowId: number | 'new', key: string) => {
++    const id = Date.now();
++    setDb((d) => ({
++      ...d,
++      uses: [...d.uses, { id, songId: s.id, date: service.date, campus: service.campus, time: service.time, name: service.name, venue: service.venue, key: key || 'orig' }],
++      services: d.services.map((v) => (v.id !== service.id ? v : { ...v, rows: rowId === 'new' ? [...v.rows, { id, at: '', title: s.title, song: s.title }] : v.rows.map((r) => (r.id === rowId ? { ...r, song: s.title } : r)) })),
++    }));
++    setAdd(null);
++    say('Added to ' + service.campus + ' ' + service.time + ', ' + shortDate(service.date), () => setDb((d) => ({ ...d, uses: d.uses.filter((u) => u.id !== id), services: d.services.map((v) => (v.id !== service.id ? v : service)) })));
++  };
++  const save = (draft: Song, isNew: boolean) => {
++    setDirty(false); guard.current = null;
++    if (isNew) {
++      const id = Math.max(...db.songs.map((s) => s.id)) + 1;
++      setDb((d) => ({ ...d, songs: [...d.songs, { ...draft, id, added: NOW }] }));
++      go({ new: null, edit: null, song: String(id) }, 'replace');
++      say('Song added for every campus');
++    } else {
++      patchSong(draft.id, { ...draft, changed: { at: NOW, by: me.name } });
++      back({ edit: null });
++      say('Saved for every campus');
++    }
++  };
++
++  const total = active.length;
++  const sub = state === 'error' ? 'One library for every campus' : loaded ? total + ' songs · one library for every campus' : 'One library for every campus';
++  const paneOpen = open && (song !== null || Boolean(params.new));
++
++  return (
++    <AppShell user={me} rosterCount={1} current="songs" readLiveNav={state === 'live' ? liveReader : undefined} homeCampus={state === 'live' ? 'MNL' : null}>
++      <div className="sg" data-pane={paneOpen ? '' : undefined}>
++        <div className="sg-main">
++          {offline ? <OfflineStrip loadedAt="9:41AM" /> : null}
++          <PageHeader title="Songs" sub={sub} />
++          <div className="v3-page v3-svcs sg-page">
++            {state === 'error' ? (
++              <div className="v3-svcs-err" role="alert">
++                <Note tone="bad"><span><b>Could not load the songs.</b> Check your connection and try again.</span></Note>
++                <Button onClick={() => go({ state: null }, 'replace')}>Try again</Button>
++              </div>
++            ) : (
++              <>
++                <Tools params={params} go={go} songs={active} canEdit={canEdit} isAdmin={isAdmin} doubles={doubles.length} waiting={!loaded} offline={offline}
++                  onNew={() => leave(() => { setDirty(false); guard.current = null; if (!open && !wide) scrollBack.current = window.scrollY; go({ new: '1', song: null, edit: null }, open ? 'replace' : 'push'); if (!wide) window.scrollTo(0, 0); })} />
++                {!loaded ? <MiniLoading label="Loading songs" rows={8} /> : rows.length === 0 ? (
++                  <div className="v3-svcs-empty">
++                    {filtering ? (
++                      <>
++                        <p className="v3-b">{show === 'doubles' ? 'No doubles. Every title is in the library once.' : show === 'archived' && !q ? 'No archived songs.' : 'No songs match' + (q ? ' “' + params.q + '”' : ' these filters') + '.'}</p>
++                        <Button variant="quiet" className="v3-fl-clear" onClick={clear}>Clear filter</Button>
++                      </>
++                    ) : (
++                      <>
++                        <p className="v3-b">No songs yet.</p>
++                        <p className="v3-small v3-muted">{canEdit ? 'New song adds the first one, for every campus.' : 'Songs your team adds appear here.'}</p>
++                      </>
++                    )}
++                  </div>
++                ) : (
++                  <SongList rows={rows} stats={stats} selected={songId} onOpen={openSong} grouped={show === 'doubles' ? doubles : null} isAdmin={isAdmin} canEdit={canEdit} doubleIds={doubleIds} offline={offline}
++                    onCombine={(ids) => setCombine(ids)} sort={sort} onSort={(s) => go({ sort: s === 'az' ? null : s }, 'replace')} songs={db.songs} />
++                )}
++              </>
++            )}
++          </div>
++        </div>
++        {paneOpen ? (
++          <aside className="sg-pane" aria-label={song ? song.title : 'New song'}>
++            {editing && canEdit ? (
++              <Editor key={song?.id ?? 'new'} song={song} songs={active} state={state} offline={offline}
++                onDirty={markDirty} onOpen={openSong}
++                onCancel={() => leave(() => { setDirty(false); guard.current = null; back(params.new ? { new: null } : { edit: null }); })}
++                onSave={save} />
++            ) : song ? (
++              <SongView song={song} stats={stats.get(song.id)!} songs={db.songs} role={role} offline={offline} state={state}
++                onClose={closeSong} onEdit={() => go({ edit: '1' })} onAdd={() => setAdd(song)}
++                onArchive={() => archive(song)} onRestore={() => restore(song)} onOpen={openSong}
++                onCombine={() => { const g = doubles.find((x) => x.some((y) => y.id === song.id)); if (g) setCombine(g.map((x) => x.id)); else setPickOther(song); }}
++                onUndoCombine={(id) => undoCombine(id)} />
++            ) : null}
++          </aside>
++        ) : null}
++      </div>
++      {add ? <AddSheet song={add} services={db.services.filter((v) => isAdmin || v.campus === 'MNL')} multi={isAdmin} onClose={() => setAdd(null)} onAdd={addToService} /> : null}
++      {combine ? <CombineSheet songs={combine.map((id) => db.songs.find((s) => s.id === id)!)} stats={stats} onClose={() => setCombine(null)} onCombine={doCombine} /> : null}
++      {pickOther ? <PickOther song={pickOther} songs={active} onClose={() => setPickOther(null)} onPick={(o) => { setPickOther(null); setCombine([pickOther.id, o.id]); }} /> : null}
++      {params.sheet && db.songs.find((s) => s.id === Number(params.sheet)) ? (() => {
++        const s = db.songs.find((x) => x.id === Number(params.sheet))!;
++        return (
++          <SongSheet songId={s.id} title={s.title} songKey={s.key} bpm={s.bpm} archived={Boolean(s.archived)} libraryHref={'/songs?song=' + s.id + (role === 'admin' ? '' : '&as=' + role)} onClose={() => go({ sheet: null }, 'replace')}
++            api={{ loadSong: async () => ({ success: true, song: { id: s.id, title: s.title, cleanTitle: s.title, artist: s.artist, key: s.key, bpm: s.bpm, timeSignature: s.time, ccli: s.ccli, rockUrl: '', sheetMusicLinks: s.sheets, sections: s.sections, youtubeUrl: s.youtube } }) }} />
++        );
++      })() : null}
++      <LeaveDialog open={ask !== null} count={1} copy={{ title: 'Leave without saving?', body: 'Your changes to this song are not saved yet.' }} canSave={false}
++        onKeep={() => setAsk(null)} onDiscard={() => { const then = ask; setAsk(null); setDirty(false); guard.current = null; then?.(); }} onSave={() => undefined} />
++      {toast ? (
++        <Toast key={toast.id} action={toast.undo ? <button type="button" onClick={() => { const u = toast.undo; setToast(null); u?.(); }}>Undo</button> : undefined}>{toast.text}</Toast>
++      ) : null}
++    </AppShell>
++  );
++}
++
++/* ---------- the one tools line: filter box, filter words, New song ---------- */
++function Tools({ params, go, songs, canEdit, isAdmin, doubles, waiting, offline, onNew }: { params: Params; go: (p: Record<string, string | null>, how?: 'push' | 'replace') => void; songs: Song[]; canEdit: boolean; isAdmin: boolean; doubles: number; waiting: boolean; offline: boolean; onNew: () => void }) {
++  const inputRef = useRef<HTMLInputElement>(null);
++  const stripRef = useRef<HTMLDivElement>(null);
++  const [edge, setEdge] = useState({ left: false, right: false });
++  const measure = useCallback(() => {
++    const el = stripRef.current;
++    if (!el) return;
++    const next = { left: el.scrollLeft > 1, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 1 };
++    setEdge((was) => (was.left === next.left && was.right === next.right ? was : next));
++  }, []);
++  useEffect(() => {
++    const el = stripRef.current;
++    const chosen = el?.querySelector<HTMLElement>('[aria-pressed="true"], .sg-chip-on');
++    if (el && chosen && chosen.offsetLeft + chosen.offsetWidth > el.scrollLeft + el.clientWidth - 32) el.scrollLeft = chosen.offsetLeft + chosen.offsetWidth - el.clientWidth + 32;
++  }, [params.show, params.key, params.tempo, params.theme, params.missing, waiting]);
++  useEffect(() => {
++    measure();
++    const el = stripRef.current;
++    if (!el || typeof ResizeObserver === 'undefined') return;
++    const watch = new ResizeObserver(measure);
++    watch.observe(el);
++    return () => watch.disconnect();
++  });
++  const count = <T extends string>(of: (s: Song) => T[]) => { const m = new Map<T, number>(); for (const s of songs) for (const k of of(s)) m.set(k, (m.get(k) ?? 0) + 1); return m; };
++  const keys = count((s) => [s.key ?? 'none']);
++  const themes = count((s) => s.themes);
++  const tempos = count((s) => [tempoOf(s.bpm)]);
++  const item = (param: string, value: string, label: ReactNode) => ({ id: value || 'any', label, selected: (params[param] ?? '') === value, onSelect: () => go({ [param]: value || null }) });
++  const n = (c?: number) => <span className="sg-n">{c ?? 0}</span>;
++  const chip = (param: string, word: string, shown: string | undefined, items: ReturnType<typeof item>[]) => (
++    <Menu key={param} label={word} selectable viewportAnchored triggerClassName={cx('v3-fl-chip sg-chip', shown && 'sg-chip-on')}
++      trigger={<>{shown ?? word}<ChevronDownIcon aria-hidden="true" className="sg-chev" /></>} items={items} />
++  );
++  const keyOrder = [...MAJOR, ...MINOR].filter((k) => keys.has(k));
++  const typed = Boolean(params.q);
++  const toggle = (name: string) => go({ show: params.show === name ? null : name });
++  return (
++    <div className="v3-svcs-tools">
++      <div className="v3-fl" role="search" aria-label="Find songs" data-typed={typed ? '' : undefined}>
++        <div className="v3-fl-in">
++          <MagnifyingGlassIcon aria-hidden="true" className="v3-ic-s" />
++          <input ref={inputRef} type="search" aria-label="Find songs" placeholder="Find" disabled={waiting} value={params.q ?? ''}
++            onChange={(e) => go({ q: e.target.value }, 'replace')}
++            onKeyDown={(e) => { if (e.key === 'Escape' && params.q) { e.preventDefault(); go({ q: null }, 'replace'); } }} />
++          {typed ? <button type="button" className="v3-fl-x" aria-label="Clear" onClick={() => { go({ q: null }, 'replace'); inputRef.current?.focus(); }}><XMarkIcon aria-hidden="true" className="v3-ic-s" /></button> : null}
++        </div>
++        {waiting ? null : (
++          <div className="v3-fl-strip" ref={stripRef} onScroll={measure} data-left={edge.left || undefined} data-right={edge.right || undefined} role="group" aria-label="Show only">
++            {chip('key', 'Key', params.key ? (params.key === 'none' ? 'No original key' : 'Original ' + params.key) : undefined, [item('key', '', 'Any original key'), ...keyOrder.map((k) => item('key', k, <>{k} {n(keys.get(k))}</>)), item('key', 'none', <>Not set {n(keys.get('none'))}</>)])}
++            {chip('tempo', 'Tempo', params.tempo ? TEMPO_LABEL[params.tempo] : undefined, [item('tempo', '', 'Any tempo'), item('tempo', 'slow', <>Slow, under 80 {n(tempos.get('slow'))}</>), item('tempo', 'mid', <>Mid, 80 to 120 {n(tempos.get('mid'))}</>), item('tempo', 'fast', <>Fast, over 120 {n(tempos.get('fast'))}</>), item('tempo', 'none', <>No BPM {n(tempos.get('none'))}</>)])}
++            {chip('theme', 'Theme', params.theme, [item('theme', '', 'Any theme'), ...[...themes.keys()].sort().map((t) => item('theme', t, <>{t} {n(themes.get(t))}</>))])}
++            {chip('sort', 'Sort', undefined, [['az', 'Title, A to Z'], ['last', 'Last sung'], ['most', 'Most sung'], ['new', 'Newest in the library']].map(([v, l]) => ({ id: v, label: l, selected: (params.sort ?? 'az') === v, onSelect: () => go({ sort: v === 'az' ? null : v }, 'replace') })))}
++            {canEdit ? chip('missing', 'Missing', params.missing ? 'No ' + params.missing : undefined, [item('missing', '', 'Nothing chosen'), ...GAPS.map(([name, miss]) => item('missing', name, <>{name[0].toUpperCase() + name.slice(1)} {n(songs.filter(miss).length)}</>))]) : null}
++            {isAdmin && doubles > 0 ? <button type="button" className="v3-fl-chip" aria-pressed={params.show === 'doubles'} onClick={() => toggle('doubles')}>Doubles <span className="sg-n">{doubles}</span></button> : null}
++            {canEdit ? <button type="button" className="v3-fl-chip v3-fl-chip-last" aria-pressed={params.show === 'archived'} onClick={() => toggle('archived')}>Archived</button> : null}
++          </div>
++        )}
++      </div>
++      {canEdit ? (
++        <div className="v3-svcs-acts">
++          <Button variant="primary" className="v3-svcs-new" icon={<PlusIcon aria-hidden="true" className="v3-ic" />} disabled={waiting || offline} disabledReason={offline ? OFFLINE_NOTE : undefined} onClick={onNew}>New song</Button>
++        </div>
++      ) : null}
++    </div>
++  );
++}
++
++/* ---------- the list: a table from 600, two-line rows under it ---------- */
++function SongList({ rows, stats, selected, onOpen, grouped, isAdmin, canEdit, doubleIds, onCombine, sort, onSort, songs, offline }: { rows: Song[]; stats: Map<number, Stats>; selected: number | null; onOpen: (id: number) => void; grouped: Song[][] | null; isAdmin: boolean; canEdit: boolean; doubleIds: Set<number>; onCombine: (ids: number[]) => void; sort: string; onSort: (s: string) => void; songs: Song[]; offline: boolean }) {
++  const groups: Array<{ head?: Song[]; rows: Song[] }> = grouped
++    ? grouped.map((g) => ({ head: g, rows: rows.filter((r) => g.some((x) => x.id === r.id)) })).filter((g) => g.rows.length > 0)
++    : [{ rows }];
++  const th = (label: string, key?: string, cls?: string) => (
++    <th scope="col" className={cls} aria-sort={key && sort === key ? (key === 'az' ? 'ascending' : 'descending') : undefined}>
++      {key ? <button type="button" onClick={() => onSort(key)}>{label}{sort === key ? (key === 'az' ? <ChevronUpIcon aria-hidden="true" className="sg-chev" /> : <ChevronDownIcon aria-hidden="true" className="sg-chev" />) : null}</button> : label}
++    </th>
++  );
++  const state = (s: Song) => (s.into ? 'Combined into ' + (songs.find((x) => x.id === s.into)?.title ?? 'another song') : s.archived ? 'Archived ' + shortDate(s.archived.at) : null);
++  const head = (g: Song[]) => (
++    <span className="sg-grp">
++      <span><b>{g[0].title}</b> <span className="v3-muted">· {g.length} alike</span></span>
++      {isAdmin ? <Button className="sg-btn-s" disabled={offline} icon={<ArrowsPointingInIcon aria-hidden="true" className="v3-ic-s" />} onClick={() => onCombine(g.map((x) => x.id))}>Combine</Button> : null}
++    </span>
++  );
++  return (
++    <>
++      <div className="sg-tbl-wrap">
++        <table className="sg-tbl">
++          <thead>
++            <tr>
++              {th('Title', 'az')}{th('Artist', undefined, 'sg-c-artist')}{th('Original key')}{th('BPM')}{th('Time', undefined, 'sg-c-x')}{th('Themes', undefined, 'sg-c-x')}{th('Last sung', 'last')}{th('Sung', 'most', 'sg-num')}
++            </tr>
++          </thead>
++          <tbody>
++            {groups.map((g, gi) => (
++              <Fragment key={gi}>
++                {g.head ? <tr className="sg-grp-row"><td colSpan={8}>{head(g.head)}</td></tr> : null}
++                {g.rows.map((s) => {
++                  const st = stats.get(s.id)!;
++                  const off = state(s);
++                  return (
++                    <tr key={s.id} className={cx(off && 'sg-off')} aria-selected={selected === s.id || undefined} onClick={() => onOpen(s.id)}>
++                      <th scope="row">
++                        <button type="button" className="sg-t" onClick={(e) => { e.stopPropagation(); onOpen(s.id); }}>{s.title}</button>
++                        {off ? <span className="sg-mark">{off}</span> : canEdit && !grouped && doubleIds.has(s.id) ? <span className="sg-mark">Double</span> : null}
++                        <span className="sg-under">{s.artist ?? ''}</span>
++                      </th>
++                      <td className="sg-c-artist">{s.artist ?? <Dash label="No artist" />}</td>
++                      <td>{s.key ?? <Dash label="No original key" />}</td>
++                      <td>{s.bpm ?? <Dash label="No BPM" />}</td>
++                      <td className="sg-c-x">{s.time ?? <Dash label="No time signature" />}</td>
++                      <td className="sg-c-x"><span className="sg-themes">{s.themes.length ? s.themes.map((t) => <ThemePill key={t} t={t} />) : <Dash label="No themes" />}</span></td>
++                      <td>{st.last ? <>{shortDate(st.last.date)} <span className="v3-muted">· {st.last.campus}</span></> : <Dash label="Not sung yet" />}</td>
++                      <td className="sg-num">{st.past.length || <Dash label="Not sung yet" />}</td>
++                    </tr>
++                  );
++                })}
++              </Fragment>
++            ))}
++          </tbody>
++        </table>
++      </div>
++      <div className="sg-rows">
++        {groups.map((g, gi) => (
++          <Fragment key={gi}>
++            {g.head ? <div className="sg-grp-row">{head(g.head)}</div> : null}
++            <ul className="v3-list">
++              {g.rows.map((s) => {
++                const st = stats.get(s.id)!;
++                const off = state(s);
++                const meta = [s.artist, s.key ? 'original ' + s.key : null, s.bpm ? s.bpm + ' BPM' : null].filter(Boolean).join(' · ');
++                return (
++                  <li key={s.id}>
++                    <button type="button" className={cx('sg-row', off && 'sg-off')} onClick={() => onOpen(s.id)}>
++                      <span className="sg-row-main">
++                        <span className="v3-row-t">{s.title}{off ? null : canEdit && !grouped && doubleIds.has(s.id) ? <span className="sg-mark">Double</span> : null}</span>
++                        <span className="v3-row-m">{off ?? (meta || 'No details yet')}</span>
++                      </span>
++                      <span className="sg-row-end">
++                        {st.last ? <><span>{shortDate(st.last.date)}</span><span className="v3-muted">{st.last.campus} · {st.past.length}×</span></> : <span className="v3-muted">Not sung</span>}
++                      </span>
++                    </button>
++                  </li>
++                );
++              })}
++            </ul>
++          </Fragment>
++        ))}
++      </div>
++    </>
++  );
++}
++
++/* ---------- one song ---------- */
++function PaneBar({ title, sub, onClose, backLabel = 'Back to Songs', tools }: { title: ReactNode; sub?: ReactNode; onClose: () => void; backLabel?: string; tools?: ReactNode }) {
++  return (
++    <header className="v3-svc-top sg-bar">
++      <div className="v3-svc-bar">
++        <IconButton className="sg-back" label={backLabel} icon={<ArrowLeftIcon aria-hidden="true" className="v3-ic" />} onClick={onClose} />
++        <div className="v3-svc-ttl">
++          <h1>{title}</h1>
++          {sub ? <p className="v3-svc-sub">{sub}</p> : null}
++        </div>
++        <div className="v3-svc-tools">
++          {tools}
++          <IconButton className="sg-x" label="Close" icon={<XMarkIcon aria-hidden="true" className="v3-ic" />} onClick={onClose} />
++        </div>
++      </div>
++    </header>
++  );
++}
++
++function SongView({ song, stats, songs, role, offline, state, onClose, onEdit, onAdd, onArchive, onRestore, onCombine, onUndoCombine, onOpen }: { song: Song; stats: Stats; songs: Song[]; role: Role; offline: boolean; state: string; onClose: () => void; onEdit: () => void; onAdd: () => void; onArchive: () => void; onRestore: () => void; onCombine: () => void; onUndoCombine: (id: number) => void; onOpen: (id: number) => void }) {
++  const canEdit = role !== 'reader';
++  const isAdmin = role === 'admin';
++  const [campus, setCampus] = useState<Campus | null>(null);
++  const [all, setAll] = useState(false);
++  // Sung is one closed line. The number arrives on its own, the list of services is read on the first opening.
++  const [open, setOpen] = useState(false);
++  const [count, setCount] = useState<'wait' | 'ok' | 'fail'>('wait');
++  const [list, setList] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
++  const retried = useRef(false);
++  useEffect(() => {
++    setCampus(null); setAll(false); setCount('wait'); setList('idle'); retried.current = false;
++    setOpen(state === 'songloading' || state === 'songerror' || new URLSearchParams(window.location.search).get('sung') === '1');
++    if (state === 'countloading') return;
++    const t = setTimeout(() => setCount(state === 'countfail' ? 'fail' : 'ok'), 300);
++    return () => clearTimeout(t);
++  }, [song.id, state]);
++  useEffect(() => { if (open && list === 'idle') setList('loading'); }, [open, list]);
++  useEffect(() => {
++    if (list !== 'loading' || state === 'songloading') return;
++    const t = setTimeout(() => setList(state === 'songerror' && !retried.current ? 'error' : 'ready'), 500);
++    return () => clearTimeout(t);
++  }, [list, state]);
++  const into = song.into ? songs.find((s) => s.id === song.into) : null;
++  const off = Boolean(song.archived || song.into);
++  const past = stats.past.filter((u) => !campus || u.campus === campus);
++  const byCampus = (['MNL', 'BNE', 'SEL'] as Campus[]).map((c) => [c, stats.past.filter((u) => u.campus === c).length] as const).filter(([, c]) => c > 0);
++  const keyCount = new Map<string, number>();
++  for (const u of stats.past) { const k = u.key === 'orig' ? song.key ?? '' : u.key ?? ''; keyCount.set(k, (keyCount.get(k) ?? 0) + 1); }
++  const known = [...keyCount.entries()].filter(([k]) => k).sort((a, b) => b[1] - a[1]);
++  const unknown = keyCount.get('') ?? 0;
++  const shown = all ? past : past.slice(0, 5);
++  const facts: Array<[string, string | undefined, string]> = [['Original key', song.key, 'Not set'], ['BPM', song.bpm, 'Not set'], ['Time', song.time, 'Not set'], ['CCLI', song.ccli, 'Not set']];
++  const menu = [
++    ...(song.combined ? [{ id: 'undo', label: 'Undo combine', icon: <ArrowUturnLeftIcon aria-hidden="true" className="v3-ic" />, onSelect: () => onUndoCombine(song.id) }] : []),
++    { id: 'combine', label: 'Combine with another', icon: <ArrowsPointingInIcon aria-hidden="true" className="v3-ic" />, onSelect: onCombine },
++    { id: 'archive', label: 'Archive', icon: <ArchiveBoxIcon aria-hidden="true" className="v3-ic" />, onSelect: onArchive, separatorBefore: true },
++  ];
++  const useRow = (u: Use) => (
++    <li key={u.id}>
++      <a className="sg-use" href={'/services/' + (500 + (u.id % 7) + 1)}>
++        <DayDate iso={u.date} />
++        <span className="sg-use-w"><b>{u.campus}</b> {u.time}</span>
++        <span className="sg-use-n v3-muted">{u.name}</span>
++        <KeyPlayed use={u} song={song} />
++        <ChevronRightIcon aria-hidden="true" className="v3-ic-s sg-use-c" />
++      </a>
++    </li>
++  );
++  return (
++    <>
++      <PaneBar title={song.title} sub={song.artist ?? 'No artist yet'} onClose={onClose} />
++      <div className="sg-body">
++        {into ? (
++          <Note>
++            <span><b>Combined into “{into.title}”</b> on {shortDate(songs.find((s) => s.id === into.id)!.combined?.at ?? NOW)}. Services that used this song now show that one.</span>
++            <div className="sg-note-acts">
++              <Button className="sg-btn-s" onClick={() => onOpen(into.id)}>Open it</Button>
++              {isAdmin ? <Button className="sg-btn-s" disabled={offline} onClick={() => onUndoCombine(into.id)}>Undo</Button> : null}
++            </div>
++          </Note>
++        ) : song.archived ? (
++          <Note>
++            <span><b>Archived</b> {shortDate(song.archived.at)} by {song.archived.by}. Not offered for new picks. Services that used it still show it.</span>
++            {isAdmin ? <div className="sg-note-acts"><Button className="sg-btn-s" disabled={offline} onClick={onRestore}>Restore</Button></div> : null}
++          </Note>
++        ) : canEdit ? (
++          <div className="sg-acts">
++            <Button variant="primary" disabled={offline} icon={<PlusIcon aria-hidden="true" className="v3-ic" />} onClick={onAdd}>Add to service</Button>
++            <Button disabled={offline} icon={<PencilIcon aria-hidden="true" className="v3-ic" />} onClick={onEdit}>Edit</Button>
++            {isAdmin && !offline ? <Menu label="More" viewportAnchored triggerClassName="v3-btn v3-btn-icon sg-more" trigger={<EllipsisHorizontalIcon aria-hidden="true" className="v3-ic" />} items={menu} /> : null}
++            {offline ? <span className="v3-reason sg-reason">{OFFLINE_NOTE}</span> : null}
++          </div>
++        ) : null}
++
++        <dl className="v3-act-facts sg-facts">
++          {facts.map(([label, value, none]) => (
++            <div key={label} className="v3-act-fact">
++              <dt className="v3-muted">{label}</dt>
++              <dd>{value ?? <Dash label={none} />}</dd>
++            </div>
++          ))}
++        </dl>
++        {song.themes.length ? <p className="sg-themes sg-gap">{song.themes.map((t) => <ThemePill key={t} t={t} />)}</p> : null}
++        {song.sheets.length ? (
++          <div className="v3-act-files">
++            {song.sheets.map((l) => <a key={l.url} className="v3-btn" href={l.url} onClick={(e) => e.preventDefault()}><DocumentTextIcon aria-hidden="true" className="v3-ic" />{l.label}</a>)}
++          </div>
++        ) : null}
++
++        <section className="sg-sec" aria-labelledby="sg-sung">
++          <h2 className="sg-h sg-sung-h">
++            {count === 'ok' && stats.past.length === 0 && stats.coming.length === 0 ? <span id="sg-sung" className="sg-sung-t">Not sung yet</span> : (
++              <button type="button" className="sg-sung-b" aria-expanded={open} aria-controls="sg-sung-list" onClick={() => setOpen(!open)}>
++                <span id="sg-sung">{count !== 'ok' ? 'Sung' : stats.past.length ? 'Sung ' + stats.past.length + (stats.past.length === 1 ? ' time' : ' times') : 'Not sung yet'}</span>
++                {count === 'wait' ? <Spinner className="sg-sung-w" /> : null}
++                <span className="sg-sung-sub v3-muted">{count === 'fail' ? 'number not loaded' : count === 'wait' ? '' : stats.last ? 'last ' + shortDate(stats.last.date, true) : stats.coming.length + ' coming'}</span>
++                <ChevronDownIcon aria-hidden="true" className="v3-ic-s sg-sung-c" />
++              </button>
++            )}
++          </h2>
++          {!open ? null : <div id="sg-sung-list" className="sg-sung-list">{list === 'error' ? (
++            <div role="alert" className="v3-svcs-err"><Note tone="bad"><span><b>Could not load where this song was sung.</b> Check your connection and try again.</span></Note><Button onClick={() => { retried.current = true; setList('loading'); }}>Try again</Button></div>
++          ) : list !== 'ready' ? <MiniLoading label="Loading services" rows={3} /> : (
++            <>
++              {stats.last ? (
++                <p className="sg-last">Last <DayDate iso={stats.last.date} year /> · <b>{stats.last.campus}</b> {stats.last.time}{stats.last.key && !(stats.last.key === 'orig' && !song.key) ? <> · <KeyPlayed use={stats.last} song={song} /></> : null}</p>
++              ) : stats.coming.length === 0 ? <p className="v3-muted v3-small">It shows here once a service has it.</p> : null}
++              {stats.past.length ? (
++                <p className="sg-keys">
++                  {known.length ? <span className="sg-keys-l">Played in {known.map(([k, c], i) => <Fragment key={k}>{i ? ' · ' : ''}<span className="sg-nb"><b>{k}</b> ×{c}{k === song.key ? <span className="v3-muted"> (original)</span> : null}</span></Fragment>)}</span> : null}
++                  {unknown ? <span className="v3-muted sg-keys-l">Key not recorded for {unknown} older {unknown === 1 ? 'service' : 'services'}</span> : null}
++                </p>
++              ) : null}
++              {stats.coming.length ? (
++                <>
++                  <h3 className="sg-h3">Coming</h3>
++                  <ul className="sg-uses">{stats.coming.map(useRow)}</ul>
++                </>
++              ) : null}
++              {stats.past.length ? (
++                <>
++                  <div className="sg-past-h">
++                    <h3 className="sg-h3">Past</h3>
++                    {byCampus.length > 1 ? (
++                      <div className="sg-camp" role="group" aria-label="Campus">
++                        {byCampus.map(([c, count]) => (
++                          <button key={c} type="button" className="v3-fl-chip" title={CAMPUS_NAME[c]} aria-pressed={campus === c} onClick={() => { setCampus(campus === c ? null : c); setAll(false); }}>{c} <span className="sg-n">{count}</span></button>
++                        ))}
++                      </div>
++                    ) : null}
++                  </div>
++                  <ul className="sg-uses">{shown.map(useRow)}</ul>
++                  {past.length > 5 ? <Button variant="quiet" className="sg-all" onClick={() => setAll(!all)}>{all ? 'Show fewer' : 'Show all ' + past.length}</Button> : null}
++                </>
++              ) : null}
++            </>
++          )}</div>}
++        </section>
++
++        <section className="sg-sec" aria-labelledby="sg-lyr">
++          <h2 id="sg-lyr" className="sg-h">Lyrics</h2>
++          {song.sections.length === 0 ? <p className="v3-muted v3-small">No lyrics yet.</p> : song.sections.map((s, i) => (
++            <div key={i} className="v3-act-song-sec">
++              <div className="v3-act-small v3-muted v3-act-bold">{s.title}</div>
++              <p className="v3-act-lyrics">{s.content}</p>
++            </div>
++          ))}
++        </section>
++
++        {song.youtube ? (
++          <section className="sg-sec" aria-labelledby="sg-vid">
++            <h2 id="sg-vid" className="sg-h">Video</h2>
++            <Video key={song.id} title={song.title} artist={song.artist} />
++          </section>
++        ) : null}
++
++        <p className="sg-foot v3-muted">
++          In the library since {shortDate(song.added, true)}{song.changed ? '. Changed ' + shortDate(song.changed.at) + ' by ' + song.changed.by : ''}.
++          {song.combined ? <> Combined with {song.combined.ids.length} {song.combined.ids.length === 1 ? 'double' : 'doubles'} on {shortDate(song.combined.at)} by {song.combined.by}: {song.combined.moved} {song.combined.moved === 1 ? 'service' : 'services'} moved here.{isAdmin ? <> <button type="button" className="sg-link" onClick={() => onUndoCombine(song.id)}>Undo</button></> : null}</> : null}
++        </p>
++        {off ? null : <span />}
++      </div>
++    </>
++  );
++}
++
++/** The song's YouTube video, in the page. The mock draws the player's first frame: the build loads YouTube's own player on the first tap. */
++function Video({ title, artist }: { title: string; artist?: string }) {
++  const [on, setOn] = useState(false);
++  return (
++    <button type="button" className="sg-yt" data-on={on || undefined} aria-label={(on ? 'Pause ' : 'Play ') + title + ' on YouTube'} onClick={() => setOn(!on)}>
++      <span className="sg-yt-t">{title}{artist ? <span> · {artist}</span> : null}</span>
++      {on ? <span className="sg-yt-note">YouTube plays here. Made-up link, so the mock shows no video.</span> : <PlayCircleIcon aria-hidden="true" className="sg-yt-play" />}
++      <span className="sg-yt-brand">YouTube</span>
++    </button>
++  );
++}
++
++/* ---------- edit and new ---------- */
++const BLANK: Song = { id: 0, title: '', themes: [], sheets: [], sections: [{ title: 'Verse 1', content: '' }], added: NOW };
++const HEAD = /^\s*\[?((verse|chorus|bridge|pre-?chorus|tag|intro|outro)( ?\d+)?)\]?:?\s*$/i;
++function splitLyrics(text: string): Section[] | null {
++  const lines = text.replace(/\r/g, '').split('\n');
++  if (lines.filter((l) => HEAD.test(l)).length < 2) return null;
++  const out: Section[] = [];
++  for (const line of lines) {
++    const m = HEAD.exec(line);
++    if (m) out.push({ title: m[1][0].toUpperCase() + m[1].slice(1).toLowerCase(), content: '' });
++    else if (out.length) out[out.length - 1].content += (out[out.length - 1].content ? '\n' : '') + line;
++  }
++  return out.map((s) => ({ ...s, content: s.content.trim() }));
++}
++
++function Editor({ song, songs, state, offline, onDirty, onCancel, onSave, onOpen }: { song: Song | null; songs: Song[]; state: string; offline: boolean; onDirty: (d: boolean) => void; onCancel: () => void; onSave: (s: Song, isNew: boolean) => void; onOpen: (id: number) => void }) {
++  const isNew = !song;
++  const [d, setD] = useState<Song>(() => state === 'invalid' && song ? { ...song, title: '', bpm: '7200', youtube: 'youtube.example/watch', sections: song.sections.map((s) => ({ ...s })), sheets: song.sheets.map((s) => ({ ...s })) } : song ? { ...song, sections: song.sections.map((s) => ({ ...s })), sheets: song.sheets.map((s) => ({ ...s })) } : BLANK);
++  const [theme, setTheme] = useState('');
++  const [errors, setErrors] = useState<Record<string, string>>(() => (state === 'invalid' ? { title: 'Give the song a title.', bpm: 'A number from 30 to 300.', youtube: 'Start the link with https://' } : {}));
++  const [phase, setPhase] = useState<'idle' | 'saving' | 'failed' | 'conflict'>('idle');
++  const [tries, setTries] = useState(0);
++  const [mine, setMine] = useState(true);
++  const first = useRef(JSON.stringify(d));
++  useEffect(() => { if (song && song.sections.length === 0) { const withOne = { ...d, sections: [{ title: 'Verse 1', content: '' }] }; first.current = JSON.stringify(withOne); setD(withOne); } /* eslint-disable-next-line */ }, []);
++  const dirty = JSON.stringify(d) !== first.current;
++  useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
++  const set = (patch: Partial<Song>) => { setD((x) => ({ ...x, ...patch })); if (phase === 'failed') setPhase('idle'); };
++  const setSection = (i: number, patch: Partial<Section>) => set({ sections: d.sections.map((s, k) => (k === i ? { ...s, ...patch } : s)) });
++  const move = (i: number, by: number) => { const next = [...d.sections]; const [x] = next.splice(i, 1); next.splice(i + by, 0, x); set({ sections: next }); };
++  const allThemes = [...new Set(songs.flatMap((s) => s.themes))].sort();
++  const addTheme = (t: string) => { const v = t.trim().replace(/,$/, ''); if (v && !d.themes.includes(v)) set({ themes: [...d.themes, v] }); setTheme(''); };
++  const twin = isNew && d.title.trim() ? songs.find((s) => norm(s.title) === norm(d.title)) : undefined;
++  const link = (v?: string) => !v || /^https:\/\/\S+$/.test(v);
++  const submit = () => {
++    const e: Record<string, string> = {};
++    if (!d.title.trim()) e.title = 'Give the song a title.';
++    if (d.bpm && !(/^\d+$/.test(d.bpm) && Number(d.bpm) >= 30 && Number(d.bpm) <= 300)) e.bpm = 'A number from 30 to 300.';
++    if (d.ccli && !/^\d+$/.test(d.ccli)) e.ccli = 'Digits only.';
++    if (!link(d.youtube)) e.youtube = 'Start the link with https://';
++    d.sheets.forEach((s, i) => { if (!link(s.url) || !s.url) e['sheet' + i] = 'Start the link with https://'; });
++    setErrors(e);
++    if (Object.keys(e).length) { requestAnimationFrame(() => document.querySelector<HTMLElement>('.sg-form [aria-invalid="true"]')?.focus()); return; }
++    setPhase('saving');
++    setTimeout(() => {
++      if (state === 'savefail' && tries === 0) { setTries(1); setPhase('failed'); return; }
++      if (state === 'conflict' && tries === 0) { setTries(1); setPhase('conflict'); return; }
++      const clean = { ...d, title: d.title.trim(), artist: d.artist?.trim() || undefined, bpm: d.bpm || undefined, ccli: d.ccli || undefined, youtube: d.youtube || undefined, key: d.key || undefined, time: d.time || undefined, sections: d.sections.filter((s) => s.content.trim()) };
++      onSave(phase === 'conflict' && !mine ? { ...clean, key: 'A' } : clean, isNew);
++    }, 800);
++  };
++  const busy = phase === 'saving';
++  return (
++    <>
++      <PaneBar title={isNew ? 'New song' : 'Edit song'} sub={isNew ? undefined : song.title} onClose={onCancel} backLabel="Cancel" />
++      <form className="sg-body sg-form" noValidate onSubmit={(e) => { e.preventDefault(); submit(); }}>
++        <TextField label="Title" value={d.title} error={errors.title} autoFocus={isNew} onChange={(e) => set({ title: e.target.value })} />
++        {twin ? (
++          <Note tone="warn">
++            <span><b>Already in the library:</b> {twin.title}{twin.artist ? ' · ' + twin.artist : ''}{twin.key ? ', original key ' + twin.key : ''}.</span>
++            <div className="sg-note-acts"><Button className="sg-btn-s" onClick={() => onOpen(twin.id)}>Open it</Button></div>
++          </Note>
++        ) : null}
++        <TextField label="Artist" value={d.artist ?? ''} onChange={(e) => set({ artist: e.target.value })} />
++        <div className="sg-two">
++          <div className="sg-sel">
++            <Select label="Original key" value={d.key ?? ''} onChange={(e) => set({ key: e.target.value })}>
++              <option value="">Not set</option>
++              <optgroup label="Major">{MAJOR.map((k) => <option key={k}>{k}</option>)}</optgroup>
++              <optgroup label="Minor">{MINOR.map((k) => <option key={k}>{k}</option>)}</optgroup>
++            </Select>
++          </div>
++          <TextField label="BPM" inputMode="numeric" value={d.bpm ?? ''} error={errors.bpm} onChange={(e) => set({ bpm: e.target.value.trim() })} />
++          <div className="sg-sel">
++            <Select label="Time" value={d.time ?? ''} onChange={(e) => set({ time: e.target.value })}>
++              <option value="">Not set</option>
++              {TIMES.map((t) => <option key={t}>{t}</option>)}
++            </Select>
++          </div>
++          <TextField label="CCLI" inputMode="numeric" value={d.ccli ?? ''} error={errors.ccli} onChange={(e) => set({ ccli: e.target.value.trim() })} />
++        </div>
++        <p className="v3-small v3-muted sg-hint">The original key is the song’s own. The key for one service is set in that service.</p>
++
++        <div className="v3-field">
++          <label className="v3-lab" htmlFor="sg-theme"><span>Themes</span></label>
++          <div className="sg-tags">
++            {d.themes.map((t) => (
++              <span key={t} className={cx('v3-pill sg-tag', 'v3-tone-' + toneOf(t))}>{t}<button type="button" aria-label={'Remove ' + t} onClick={() => set({ themes: d.themes.filter((x) => x !== t) })}><XMarkIcon aria-hidden="true" className="v3-ic-s" /></button></span>
++            ))}
++            <input id="sg-theme" className="v3-inp" list="sg-theme-list" placeholder={d.themes.length ? 'Add another' : 'Add a theme'} value={theme}
++              onChange={(e) => (/,$/.test(e.target.value) || allThemes.includes(e.target.value) ? addTheme(e.target.value) : setTheme(e.target.value))}
++              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addTheme(theme); } }} onBlur={() => addTheme(theme)} />
++            <datalist id="sg-theme-list">{allThemes.filter((t) => !d.themes.includes(t)).map((t) => <option key={t} value={t} />)}</datalist>
++          </div>
++        </div>
++
++        <TextField label="YouTube link" type="url" inputMode="url" placeholder="https://" value={d.youtube ?? ''} error={errors.youtube} onChange={(e) => set({ youtube: e.target.value.trim() })} />
++
++        <fieldset className="sg-set">
++          <legend className="v3-lab"><span>Chord sheets</span></legend>
++          {d.sheets.map((s, i) => (
++            <div key={i} className="sg-sheet">
++              <input className="v3-inp" aria-label={'Name of link ' + (i + 1)} placeholder="Name" value={s.label} onChange={(e) => set({ sheets: d.sheets.map((x, k) => (k === i ? { ...x, label: e.target.value } : x)) })} />
++              <input className="v3-inp" aria-label={'Address of link ' + (i + 1)} aria-invalid={errors['sheet' + i] ? true : undefined} type="url" inputMode="url" placeholder="https://" value={s.url} onChange={(e) => set({ sheets: d.sheets.map((x, k) => (k === i ? { ...x, url: e.target.value.trim() } : x)) })} />
++              <IconButton className="v3-btn-quiet" label={'Remove ' + (s.label || 'link')} icon={<XMarkIcon aria-hidden="true" className="v3-ic" />} onClick={() => set({ sheets: d.sheets.filter((_, k) => k !== i) })} />
++              {errors['sheet' + i] ? <p className="v3-err sg-sheet-err">{errors['sheet' + i]}</p> : null}
++            </div>
++          ))}
++          <button type="button" className="sg-addrow" onClick={() => set({ sheets: [...d.sheets, { label: d.sheets.length ? '' : 'Chord chart', url: '' }] })}><span>Add a link</span><PlusIcon aria-hidden="true" className="v3-ic" /></button>
++        </fieldset>
++
++        <fieldset className="sg-set">
++          <legend className="v3-lab"><span>Lyrics</span></legend>
++          <datalist id="sg-sec-list">{SECTION_NAMES.map((t) => <option key={t} value={t} />)}</datalist>
++          {d.sections.map((s, i) => (
++            <div key={i} className="sg-lyr">
++              <div className="sg-lyr-h">
++                <input className="v3-inp" list="sg-sec-list" aria-label={'Name of section ' + (i + 1)} value={s.title} onChange={(e) => setSection(i, { title: e.target.value })} />
++                <Menu label={'More for ' + s.title} viewportAnchored triggerClassName="v3-btn v3-btn-icon v3-btn-quiet" trigger={<EllipsisHorizontalIcon aria-hidden="true" className="v3-ic" />} items={[
++                  { id: 'up', label: 'Move up', icon: <ChevronUpIcon aria-hidden="true" className="v3-ic" />, disabled: i === 0, onSelect: () => move(i, -1) },
++                  { id: 'down', label: 'Move down', icon: <ChevronDownIcon aria-hidden="true" className="v3-ic" />, disabled: i === d.sections.length - 1, onSelect: () => move(i, 1) },
++                  { id: 'remove', label: 'Remove', icon: <TrashIcon aria-hidden="true" className="v3-ic" />, danger: true, separatorBefore: true, onSelect: () => set({ sections: d.sections.filter((_, k) => k !== i) }) },
++                ]} />
++              </div>
++              <textarea className="v3-inp" aria-label={'Words of ' + s.title} placeholder={d.sections.length === 1 ? 'Type, or paste the whole song. It splits at Verse, Chorus and Bridge.' : undefined} rows={Math.max(3, s.content.split('\n').length)} value={s.content}
++                onChange={(e) => setSection(i, { content: e.target.value })}
++                onPaste={(e) => { const parts = splitLyrics(e.clipboardData.getData('text')); if (parts && !s.content.trim()) { e.preventDefault(); set({ sections: [...d.sections.slice(0, i), ...parts, ...d.sections.slice(i + 1)] }); } }} />
++            </div>
++          ))}
++          <button type="button" className="sg-addrow" onClick={() => { const used = d.sections.map((s) => s.title); set({ sections: [...d.sections, { title: SECTION_NAMES.find((n) => !used.includes(n)) ?? 'Section', content: '' }] }); }}><span>Add a section</span><PlusIcon aria-hidden="true" className="v3-ic" /></button>
++        </fieldset>
++
++        {phase === 'failed' ? <div role="alert"><Note tone="bad"><span><b>Not saved.</b> Check your connection and try again. What you typed is kept.</span></Note></div> : null}
++        {phase === 'conflict' ? (
++          <div role="alert" className="sg-conf">
++            <Note tone="warn"><span><b>{PEOPLE.other} changed this song while you were editing.</b> Choose the original key to keep. Your other changes are saved either way.</span></Note>
++            <div role="radiogroup" aria-label="Original key" className="sg-conf-o">
++              <ConflictChoice who="Yours" value={'Original key ' + (d.key || 'not set')} checked={mine} onChoose={() => setMine(true)} />
++              <ConflictChoice who={PEOPLE.other + ', 2 min ago'} value="Original key A" checked={!mine} onChoose={() => setMine(false)} />
++            </div>
++          </div>
++        ) : null}
++      </form>
++      <div className="sg-save">
++        <p className="sg-save-msg" role="status">{offline ? OFFLINE_NOTE : isNew ? 'One library: the song is added for every campus.' : 'One library: this changes the song for every campus.'}</p>
++        <Button disabled={busy} onClick={onCancel}>Cancel</Button>
++        <Button variant="primary" busy={busy} busyLabel="Saving" disabled={offline || (!dirty && phase === 'idle')} onClick={submit}>{phase === 'failed' ? 'Try again' : 'Save'}</Button>
++      </div>
++    </>
++  );
++}
++
++/* ---------- add to a service ---------- */
++function AddSheet({ song, services, multi, onClose, onAdd }: { song: Song; services: Service[]; multi: boolean; onClose: () => void; onAdd: (s: Song, v: Service, row: number | 'new', key: string) => void }) {
++  const [service, setService] = useState<Service | null>(null);
++  const [campus, setCampus] = useState<Campus | null>(null);
++  const [row, setRow] = useState<number | 'new' | null>(null);
++  const [key, setKey] = useState('');
++  const list = services.filter((v) => !campus || v.campus === campus);
++  const campuses = [...new Set(services.map((v) => v.campus))];
++  const groups = song.key?.endsWith('m') ? [['Minor', MINOR], ['Major', MAJOR]] as const : [['Major', MAJOR], ['Minor', MINOR]] as const;
++  const chosen = service?.rows.find((r) => r.id === row);
++  return (
++    <Dialog open onClose={onClose} title={service ? 'Where in the service' : 'Add to a service'}
++      footer={service ? (
++        <>
++          <Button variant="quiet" onClick={() => { setService(null); setRow(null); }}>Back</Button>
++          <Button variant="primary" disabled={row === null} onClick={() => onAdd(song, service, row!, key)}>{chosen?.song ? 'Replace' : 'Add'}</Button>
++        </>
++      ) : undefined}>
++      <p className="sg-add-song"><b>{song.title}</b>{song.key ? <span className="v3-muted"> · original key {song.key}</span> : null}</p>
++      {!service ? (
++        services.length === 0 ? <p className="v3-muted">No coming services you can edit.</p> : (
++          <>
++            {multi && campuses.length > 1 ? (
++              <div className="sg-camp" role="group" aria-label="Campus">
++                {campuses.map((c) => <button key={c} type="button" className="v3-fl-chip" aria-pressed={campus === c} onClick={() => setCampus(campus === c ? null : c)}>{c}</button>)}
++              </div>
++            ) : null}
++            <ul className="sg-pick">
++              {list.map((v) => (
++                <li key={v.id}>
++                  <button type="button" onClick={() => { setService(v); setRow(v.rows.find((r) => /song/i.test(r.title) && !r.song)?.id ?? null); }}>
++                    <DayDate iso={v.date} />
++                    <span className="sg-pick-t"><b>{v.campus}</b> {v.time} <span className="v3-muted">· {v.name}</span>{v.rows.some((r) => r.song === song.title) ? <span className="sg-mark">Has it</span> : null}</span>
++                    <ChevronRightIcon aria-hidden="true" className="v3-ic-s" />
++                  </button>
++                </li>
++              ))}
++            </ul>
++          </>
++        )
++      ) : (
++        <>
++          <p className="v3-small v3-muted sg-add-svc"><DayDate iso={service.date} /> · <b>{service.campus}</b> {service.time} · {service.name}</p>
++          <div role="radiogroup" aria-label="Activity" className="sg-slots">
++            {service.rows.map((r) => (
++              <button key={r.id} type="button" role="radio" aria-checked={row === r.id} className="sg-slot" onClick={() => setRow(r.id)}>
++                <span className="v3-rd" aria-hidden="true" />
++                <span className="sg-slot-at">{r.at}</span>
++                <span className="sg-slot-t"><b>{r.title}</b>{r.song ? <span className="v3-muted"> · {row === r.id ? 'replaces ' : ''}{r.song}</span> : null}</span>
++              </button>
++            ))}
++            <button type="button" role="radio" aria-checked={row === 'new'} className="sg-slot sg-slot-new" onClick={() => setRow('new')}>
++              <span className="v3-rd" aria-hidden="true" />
++              <span className="sg-slot-at" />
++              <span className="sg-slot-t v3-muted">New activity at the end</span>
++              <PlusIcon aria-hidden="true" className="v3-ic" />
++            </button>
++          </div>
++          <div className="v3-skey sg-sel">
++            <Select label="Key for this service" value={key} onChange={(e) => setKey(e.target.value)}>
++              <option value="">{song.key ? 'Original, ' + song.key : 'Not set'}</option>
++              {groups.map(([label, keys]) => <optgroup key={label} label={label}>{keys.map((k) => <option key={k} value={k}>{k}{k === song.key ? ' (original)' : ''}</option>)}</optgroup>)}
++            </Select>
++          </div>
++        </>
++      )}
++    </Dialog>
++  );
++}
++
++/* ---------- combine doubles ---------- */
++const FIELDS: Array<[keyof Song, string]> = [['title', 'Title'], ['artist', 'Artist'], ['key', 'Original key'], ['bpm', 'BPM'], ['time', 'Time'], ['ccli', 'CCLI'], ['youtube', 'YouTube link']];
++function CombineSheet({ songs, stats, onClose, onCombine }: { songs: Song[]; stats: Map<number, Stats>; onClose: () => void; onCombine: (keep: Song, others: Song[], kept: Partial<Song>) => void }) {
++  const best = [...songs].sort((a, b) => stats.get(b.id)!.past.length - stats.get(a.id)!.past.length || gapsOf(a).length - gapsOf(b).length)[0];
++  const [keepId, setKeepId] = useState(best.id);
++  const [choice, setChoice] = useState<Record<string, string>>({});
++  const keep = songs.find((s) => s.id === keepId)!;
++  const others = songs.filter((s) => s.id !== keepId);
++  const uses = others.flatMap((o) => [...stats.get(o.id)!.past, ...stats.get(o.id)!.coming]);
++  const coming = others.reduce((n, o) => n + stats.get(o.id)!.coming.length, 0);
++  const kept: Partial<Song> = {};
++  const rows = FIELDS.map(([field, label]) => {
++    const own = keep[field] as string | undefined;
++    const values = [...new Set([own, ...others.map((o) => o[field] as string | undefined)].filter(Boolean))] as string[];
++    const value = choice[field] ?? own ?? values[0];
++    if (value !== own) (kept as Record<string, unknown>)[field] = value;
++    return { field, label, values, value, filled: !own && Boolean(value) };
++  }).filter((r) => r.values.length > 1 || r.filled);
++  const themes = [...new Set(songs.flatMap((s) => s.themes))];
++  const sheets = [...new Map(songs.flatMap((s) => s.sheets).map((l) => [l.url, l])).values()];
++  const words = (s: Song) => JSON.stringify(s.sections);
++  const withLyrics = [keep, ...others].filter((s, i, all) => s.sections.length > 0 && all.findIndex((x) => words(x) === words(s)) === i);
++  const lyricsFrom = Number(choice.lyrics ?? withLyrics[0]?.id ?? 0);
++  if (themes.length !== keep.themes.length) kept.themes = themes;
++  if (sheets.length !== keep.sheets.length) kept.sheets = sheets;
++  if (lyricsFrom && lyricsFrom !== keep.id) kept.sections = songs.find((s) => s.id === lyricsFrom)!.sections;
++  const differs = rows.length > 0 || themes.length !== keep.themes.length || sheets.length !== keep.sheets.length || withLyrics.length > 1 || (withLyrics.length === 1 && withLyrics[0].id !== keep.id);
++  const label = (s: Song) => [s.artist ?? 'No artist', s.key ? 'original ' + s.key : 'no original key', stats.get(s.id)!.past.length ? 'sung ' + stats.get(s.id)!.past.length + '×' : 'not sung'].join(' · ');
++  return (
++    <Dialog open onClose={onClose} size="wide" title={'Combine ' + songs.length + ' songs'}
++      footer={<><Button variant="quiet" onClick={onClose}>Cancel</Button><Button variant="primary" onClick={() => onCombine(keep, others, kept)}>Combine</Button></>}>
++      <h3 className="sg-h3 sg-h3-first">Song to keep</h3>
++      <div role="radiogroup" aria-label="Song to keep" className="sg-slots">
++        {songs.map((s) => (
++          <button key={s.id} type="button" role="radio" aria-checked={keepId === s.id} className="sg-slot" onClick={() => { setKeepId(s.id); setChoice({}); }}>
++            <span className="v3-rd" aria-hidden="true" />
++            <span className="sg-slot-t"><b>{s.title}</b><span className="sg-slot-m v3-muted">{label(s)}</span></span>
++          </button>
++        ))}
++      </div>
++      <h3 className="sg-h3">Details kept</h3>
++      <dl className="sg-kept" hidden={!differs}>
++        {rows.map((r) => (
++          <div key={r.field}>
++            <dt className="v3-muted">{r.label}</dt>
++            <dd>
++              {r.values.length > 1 ? (
++                <span className="sg-sel sg-sel-s"><select className="v3-inp" aria-label={r.label + ' to keep'} value={r.value} onChange={(e) => setChoice({ ...choice, [r.field]: e.target.value })}>{r.values.map((v) => <option key={v}>{v}</option>)}</select></span>
++              ) : r.value ? <>{r.field === 'youtube' ? 'Kept' : r.value}{r.filled ? <span className="sg-mark">from the other</span> : null}</> : <Dash label="Not set on any" />}
++            </dd>
++          </div>
++        ))}
++        {themes.length !== keep.themes.length ? <div><dt className="v3-muted">Themes</dt><dd><span className="sg-themes">{themes.map((t) => <ThemePill key={t} t={t} />)}</span></dd></div> : null}
++        {sheets.length !== keep.sheets.length ? <div><dt className="v3-muted">Chord sheets</dt><dd>{sheets.length} {sheets.length === 1 ? 'link' : 'links'}, all kept</dd></div> : null}
++        {withLyrics.length > 1 ? (
++          <div>
++            <dt className="v3-muted">Lyrics</dt>
++            <dd><span className="sg-sel sg-sel-s"><select className="v3-inp" aria-label="Lyrics to keep" value={lyricsFrom} onChange={(e) => setChoice({ ...choice, lyrics: e.target.value })}>{withLyrics.map((s) => <option key={s.id} value={s.id}>{(s.artist ?? s.title) + (s.key ? ', ' + s.key : '') + ': ' + s.sections.length + ' sections'}</option>)}</select></span></dd>
++          </div>
++        ) : withLyrics.length === 1 && withLyrics[0].id !== keep.id ? <div><dt className="v3-muted">Lyrics</dt><dd>{withLyrics[0].sections.length} sections<span className="sg-mark">from the other</span></dd></div> : null}
++      </dl>
++      <p className="v3-small v3-muted sg-same">{differs ? 'Every other detail is the same, or only the song kept has it.' : 'The songs hold the same details. Nothing is lost.'}</p>
++      <h3 className="sg-h3">What happens</h3>
++      <ul className="sg-what">
++        <li><b>{uses.length} {uses.length === 1 ? 'service moves' : 'services move'}</b> to the song kept{uses.length ? ': ' + [uses.length - coming ? uses.length - coming + ' past' : '', coming ? coming + ' coming' : ''].filter(Boolean).join(', ') : ''}.{uses.length ? ' Each keeps the key it was played in.' : ''}</li>
++        <li>{others.length === 1 ? 'The other song leaves' : 'The other ' + others.length + ' songs leave'} the library and the song search.</li>
++        <li>Nothing is deleted. Undo puts every song and service back as it was.</li>
++      </ul>
++    </Dialog>
++  );
++}
++function PickOther({ song, songs, onClose, onPick }: { song: Song; songs: Song[]; onClose: () => void; onPick: (s: Song) => void }) {
++  const [q, setQ] = useState('');
++  const found = songs.filter((s) => s.id !== song.id && (!q.trim() || (s.title + ' ' + (s.artist ?? '')).toLowerCase().includes(q.trim().toLowerCase()))).slice(0, 8);
++  return (
++    <Dialog open onClose={onClose} title="Combine with another">
++      <p className="sg-add-song"><b>{song.title}</b>{song.artist ? <span className="v3-muted"> · {song.artist}</span> : null}</p>
++      <TextField label="The double" placeholder="Find by title or artist" value={q} onChange={(e) => setQ(e.target.value)} />
++      <ul className="sg-pick">
++        {found.map((s) => (
++          <li key={s.id}><button type="button" onClick={() => onPick(s)}><span className="sg-pick-t"><b>{s.title}</b> <span className="v3-muted">· {[s.artist, s.key ? 'original ' + s.key : null].filter(Boolean).join(' · ') || 'No details yet'}</span></span><ChevronRightIcon aria-hidden="true" className="v3-ic-s" /></button></li>
++        ))}
++      </ul>
++    </Dialog>
++  );
++}
+diff --git a/src/v3/songs/data.ts b/src/v3/songs/data.ts
+new file mode 100644
+index 00000000..88d99d07
+--- /dev/null
++++ b/src/v3/songs/data.ts
+@@ -0,0 +1,156 @@
++/** Issue 669 design mock: made-up songs, people and services. Nothing here is real data. */
++export type Campus = 'MNL' | 'BNE' | 'SEL';
++export interface Section { title: string; content: string }
++export interface Sheet { label: string; url: string }
++export interface Song {
++  id: number; title: string; artist?: string; key?: string; bpm?: string; time?: string; ccli?: string;
++  themes: string[]; youtube?: string; sheets: Sheet[]; sections: Section[];
++  added: string; changed?: { at: string; by: string };
++  archived?: { at: string; by: string };
++  /** Set while this song is folded into another by a combine. */
++  into?: number;
++  /** On the song kept: what the last combine did, for Undo. */
++  combined?: { at: string; by: string; ids: number[]; before: Partial<Song>; moved: number };
++}
++export interface Use { id: number; songId: number; from?: number; date: string; campus: Campus; time: string; name: string; venue: string; key?: string }
++export interface Service { id: number; date: string; campus: Campus; time: string; name: string; venue: string; rows: Array<{ id: number; at: string; title: string; song?: string }> }
++
++export const NOW = '2026-12-31';
++export const CAMPUS_NAME: Record<Campus, string> = { MNL: 'Manila', BNE: 'Brisbane', SEL: 'Seoul' };
++export const MAJOR = ['C', 'C#', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
++export const MINOR = ['Cm', 'C#m', 'Dm', 'D#m', 'Ebm', 'Em', 'Fm', 'F#m', 'Gm', 'G#m', 'Abm', 'Am', 'Bbm', 'Bm'];
++export const TIMES = ['4/4', '3/4', '6/8', '12/8', '2/4'];
++export const SECTION_NAMES = ['Verse 1', 'Verse 2', 'Verse 3', 'Pre-chorus', 'Chorus', 'Bridge', 'Tag', 'Intro', 'Outro'];
++export const PEOPLE = { admin: 'Mara Santos', editor: 'Jo Reyes', reader: 'Bea Villanueva', other: 'Paolo Lim' };
++
++const L = (a: string, b: string): Section[] => [
++  { title: 'Verse 1', content: a },
++  { title: 'Chorus', content: b },
++  { title: 'Verse 2', content: 'Made-up second verse line one\nMade-up second verse line two\nA third line for the mock\nAnd a last one to close' },
++  { title: 'Bridge', content: 'Made-up bridge, sung twice\nMade-up bridge, sung twice' },
++];
++const V = 'First light over the harbour wall\nI lift my eyes, I hear the call\nEvery shadow has to move\nWhen the morning speaks of you';
++const C = 'You are near, you are near\nIn the quiet, in the fear\nAll my days are held right here\nYou are near';
++
++type Row = [string, string | undefined, string | undefined, string | undefined, string | undefined, string | undefined, string];
++// title, artist, original key, BPM, time, CCLI, themes
++const ROWS: Row[] = [
++  ['All My Days', 'Harbor Street', 'G', '72', '4/4', '7104412', 'Trust, Devotion'],
++  ['Anchor Deep', 'Northfield Collective', 'D', undefined, undefined, '7098821', 'Hope'],
++  ['Bright Morning', 'Harbor Street', 'A', '128', '4/4', '7110034', 'Praise, Joy'],
++  ['Come and See', 'Lantern House', 'E', undefined, undefined, '7087716', 'Invitation'],
++  ['Even in the Valley', 'Northfield Collective', 'Bb', '68', '6/8', '7120951', 'Trust, Lament'],
++  ['Every Table', 'Lantern House', 'C', undefined, undefined, '7093340', 'Communion'],
++  ['Faithful Through It All', 'Cedar Row', 'G', undefined, undefined, '7101187', 'Thanksgiving'],
++  ['Faithful Through It All', 'Cedar Row Music', undefined, undefined, undefined, undefined, ''],
++  ['Glory in the Highest Place', 'Harbor Street', 'F', '140', '4/4', '7077302', 'Christmas, Praise'],
++  ['Hold Fast', 'Cedar Row', 'D', undefined, undefined, '7115520', 'Trust'],
++  ['House of Mercy', 'Northfield Collective', 'A', '76', '4/4', '7099003', 'Mercy, Communion'],
++  ['I Will Wait', 'Lantern House', undefined, undefined, undefined, '7083390', 'Hope'],
++  ['Joy Has Come', 'Harbor Street', 'B', '132', '4/4', '7124478', 'Joy, Christmas'],
++  ['Kind Shepherd', 'Cedar Row', 'E', undefined, '3/4', '7090215', 'Devotion'],
++  ['Light of the City', 'Northfield Collective', 'C', undefined, undefined, '7106694', 'Mission'],
++  ['Morning by Morning', 'Lantern House', 'G', '84', '4/4', '7112209', 'Thanksgiving, Devotion'],
++  ['Morning by Morning', 'Lantern House', 'A', undefined, undefined, '7112209', 'Thanksgiving'],
++  ['Morning By Morning (Live)', undefined, 'G', undefined, undefined, undefined, ''],
++  ['Name Above', 'Harbor Street', 'D', undefined, undefined, '7095561', 'Praise'],
++  ['Nothing Between', 'Cedar Row', 'F#m', '64', '4/4', '7088147', 'Lament, Prayer'],
++  ['Only You Remain', 'Northfield Collective', 'Ab', undefined, undefined, undefined, 'Devotion'],
++  ['Open the Gates', 'Harbor Street', 'E', '136', '4/4', '7118832', 'Praise, Opening'],
++  ['Quiet Waters', 'Lantern House', 'C', '60', '6/8', '7091126', 'Prayer, Rest'],
++  ['Rest in This', undefined, undefined, undefined, undefined, undefined, ''],
++  ['River Wide', 'Cedar Row', 'G', undefined, undefined, '7102245', 'Baptism'],
++  ['Sing It Out', 'Harbor Street', 'A', '144', '4/4', '7126610', 'Praise, Youth'],
++  ['Steady Hands', 'Northfield Collective', 'D', undefined, undefined, '7108873', 'Trust'],
++  ['Table of Grace', 'Lantern House', 'F', '70', '4/4', '7094402', 'Communion, Mercy'],
++  ['The Long Way Home', 'Cedar Row', 'Em', undefined, undefined, '7081159', 'Invitation'],
++  ['This Is the Day We Have Waited For All Year Long', 'Harbor Street and the Northfield Collective Choir', 'Eb', '118', '4/4', '7129987', 'Christmas, Joy, Praise, Opening'],
++  ['Under Your Wings', 'Northfield Collective', 'B', undefined, undefined, '7097730', 'Rest'],
++  ['Unfailing', 'Cedar Row', 'G', '74', '4/4', '7113318', 'Trust, Thanksgiving'],
++  ['Unfailing', 'Cedar Row', 'G', undefined, undefined, '7113318', 'Trust'],
++  ['We Are Sent', 'Lantern House', 'D', '126', '4/4', '7121046', 'Mission, Closing'],
++  ['Where You Lead', 'Harbor Street', 'C', undefined, undefined, '7086625', 'Devotion'],
++  ['Wide Open Heaven', 'Northfield Collective', 'A', undefined, undefined, '7119204', 'Praise'],
++  ['With Every Breath', 'Cedar Row', 'E', '80', '4/4', '7105537', 'Devotion, Prayer'],
++  ['Yours Forever', 'Lantern House', 'G', undefined, undefined, '7092918', 'Closing'],
++];
++
++function rng(seed: number) { let s = seed >>> 0; return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296); }
++const pad = (n: number) => String(n).padStart(2, '0');
++const VENUE: Record<Campus, string> = { MNL: 'Main Auditorium', BNE: 'Riverside Hall', SEL: 'Hangang Room' };
++const SUNG_TIMES: Record<Campus, string[]> = { MNL: ['9AM', '11AM', '4PM'], BNE: ['10AM'], SEL: ['11AM', '2PM'] };
++
++export function seed(): { songs: Song[]; uses: Use[]; services: Service[] } {
++  const r = rng(669);
++  const songs: Song[] = ROWS.map(([title, artist, key, bpm, time, ccli, themes], i) => ({
++    id: 1001 + i, title, artist, key, bpm, time, ccli,
++    themes: themes ? themes.split(', ') : [],
++    youtube: bpm ? 'https://youtube.example/watch?v=mock' + i : undefined,
++    sheets: key && i % 3 !== 1 ? [{ label: 'Chord chart', url: 'https://files.example/chart-' + i + '.pdf' }, ...(i % 4 === 0 ? [{ label: 'Vocal parts', url: 'https://files.example/vocals-' + i + '.pdf' }] : [])] : [],
++    sections: title === 'Rest in This' || !artist ? [] : L(V, C),
++    added: '202' + (4 + (i % 3)) + '-' + pad(1 + (i * 5) % 12) + '-' + pad(1 + (i * 7) % 27),
++    changed: i % 4 === 0 ? { at: '2026-12-0' + (1 + (i % 8)), by: i % 8 === 0 ? PEOPLE.editor : PEOPLE.other } : undefined,
++  }));
++  // Three songs already archived, as in the real library.
++  for (const t of ['Come and See', 'The Long Way Home', 'Light of the City']) {
++    const s = songs.find((x) => x.title === t)!; s.archived = { at: '2026-10-04', by: PEOPLE.admin };
++  }
++  const uses: Use[] = [];
++  let uid = 1;
++  const KEYS_UP: Record<string, string[]> = { G: ['G', 'A', 'G', 'F'], A: ['A', 'G', 'A', 'Bb-B'], D: ['D', 'E', 'D', 'C'], E: ['E', 'D', 'E'], C: ['C', 'D', 'C'], F: ['F', 'G'], B: ['B', 'A', 'Bb-B-C'], Bb: ['Bb', 'A'], Eb: ['Eb', 'D'] };
++  songs.forEach((s, i) => {
++    const never = ['Rest in This', 'Only You Remain', 'Morning By Morning (Live)'].includes(s.title);
++    const n = never ? 0 : s.bpm ? 6 + Math.floor(r() * 12) : 1 + Math.floor(r() * 6);
++    for (let k = 0; k < n; k += 1) {
++      const back = Math.floor(r() * 96);            // weeks back from today
++      const d = new Date(Date.UTC(2026, 11, 27) - back * 7 * 864e5);
++      const campus: Campus = r() < 0.62 ? 'MNL' : r() < 0.6 ? 'BNE' : 'SEL';
++      const times = SUNG_TIMES[campus];
++      const date = d.toISOString().slice(0, 10);
++      // Keys per service exist from the start of 251. Older ones are known from the title, or not at all.
++      const pool = (s.key && KEYS_UP[s.key]) || (s.key ? [s.key] : []);
++      // 'orig' stands for a service that has no key of its own.
++      const key = back < 6 ? pool[Math.floor(r() * pool.length)] : r() < 0.45 ? pool[0] : undefined;
++      uses.push({ id: uid++, songId: s.id, date, campus, time: times[Math.floor(r() * times.length)], name: 'Sunday Service', venue: VENUE[campus], key });
++    }
++    // A few songs are already planned.
++    if (!never && !s.archived && i % 5 === 0) uses.push({ id: uid++, songId: s.id, date: '2027-01-03', campus: 'MNL', time: i % 2 ? '11AM' : '9AM', name: 'Sunday Service', venue: VENUE.MNL, key: i % 2 ? 'orig' : s.key });
++    if (!never && !s.archived && i % 9 === 2) uses.push({ id: uid++, songId: s.id, date: '2027-01-10', campus: 'BNE', time: '10AM', name: 'Sunday Service', venue: VENUE.BNE, key: 'orig' });
++  });
++  const svc = (id: number, date: string, campus: Campus, time: string, name: string, songsIn: Array<string | undefined>): Service => {
++    const base = time === '9AM' ? 9 : time === '11AM' ? 11 : time === '10AM' ? 10 : time === '7PM' ? 19 : 16;
++    const t = (m: number) => { const h = base + Math.floor(m / 60); const mm = m % 60; return (h > 12 ? h - 12 : h) + (mm ? ':' + pad(mm) : '') + (h >= 12 ? 'PM' : 'AM'); };
++    const titles = ['Countdown', 'Song 1', 'Song 2', 'Welcome', 'Song 3', 'Message', 'Response song', 'Closing'];
++    const mins = [0, 5, 10, 15, 20, 26, 66, 72];
++    let k = 0;
++    return { id, date, campus, time, name, venue: VENUE[campus], rows: titles.map((title, i) => ({ id: id * 10 + i, at: t(mins[i]), title, song: /song/i.test(title) ? songsIn[k++] : undefined })) };
++  };
++  const services: Service[] = [
++    svc(501, '2027-01-03', 'MNL', '9AM', 'Sunday Service', ['Open the Gates', 'All My Days', undefined, undefined]),
++    svc(502, '2027-01-03', 'MNL', '11AM', 'Sunday Service', ['Open the Gates', undefined, undefined, undefined]),
++    svc(503, '2027-01-03', 'MNL', '4PM', 'Sunday Service', [undefined, undefined, undefined, undefined]),
++    svc(504, '2027-01-08', 'MNL', '7PM', 'Favor Youth Night', ['Sing It Out', undefined, undefined, undefined]),
++    svc(505, '2027-01-10', 'MNL', '9AM', 'Sunday Service', [undefined, undefined, undefined, undefined]),
++    svc(506, '2027-01-10', 'BNE', '10AM', 'Sunday Service', ['Bright Morning', undefined, undefined, undefined]),
++    svc(507, '2027-01-10', 'SEL', '11AM', 'Sunday Service', [undefined, undefined, undefined, undefined]),
++  ];
++  return { songs, uses, services };
++}
++
++const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
++const DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
++/** "20 Dec" this year, "20 Dec 2025" otherwise. */
++export function shortDate(iso: string, year = false): string {
++  const [y, m, d] = iso.split('-').map(Number);
++  return d + ' ' + MON[m - 1] + (year || String(y) !== NOW.slice(0, 4) ? ' ' + y : '');
++}
++export const weekday = (iso: string) => DAY[new Date(iso + 'T00:00:00Z').getUTCDay()];
++export const norm = (t: string) => t.toLowerCase().replace(/\(.*?\)/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
++export const tempoOf = (bpm?: string) => (!bpm ? 'none' : Number(bpm) < 80 ? 'slow' : Number(bpm) <= 120 ? 'mid' : 'fast');
++export const TEMPO_LABEL: Record<string, string> = { slow: 'Slow', mid: 'Mid', fast: 'Fast', none: 'No BPM' };
++/** What a complete song has. Lyrics count as one. */
++export const GAPS: Array<[string, (s: Song) => boolean]> = [
++  ['artist', (s) => !s.artist], ['original key', (s) => !s.key], ['BPM', (s) => !s.bpm], ['time', (s) => !s.time],
++  ['CCLI', (s) => !s.ccli], ['themes', (s) => s.themes.length === 0], ['lyrics', (s) => s.sections.length === 0],
++];
++export const gapsOf = (s: Song) => GAPS.filter(([, miss]) => miss(s)).map(([name]) => name);
+diff --git a/src/v3/songs/library.css b/src/v3/songs/library.css
+new file mode 100644
+index 00000000..c57f7e5b
+--- /dev/null
++++ b/src/v3/songs/library.css
+@@ -0,0 +1,222 @@
++/* Issue 669 design mock: Songs. Tokens only, no new colours. */
++.v3 .sg-n { font-weight: 400; opacity: 0.75; margin-left: var(--s1); font-variant-numeric: tabular-nums; }
++.v3 .sg-chev { width: var(--s3); height: var(--s3); margin-left: var(--s1); vertical-align: -1px; stroke-width: 2.5; }
++.v3 .sg-chip-on { background: var(--ink); border-color: var(--ink); color: var(--bg); }
++.v3 .v3-fl-strip .sg-chip { display: inline-flex; align-items: center; }
++.v3 .v3-pop .sg-n { margin-left: var(--s2); }
++.v3 .sg-mark { display: inline-block; margin-left: var(--s2); padding: 0 var(--s1); border: var(--hair) solid var(--rule-2); border-radius: var(--tip-r); color: var(--muted); font-size: var(--t-badge); font-weight: 400; line-height: 1.45; vertical-align: 1px; white-space: nowrap; }
++.v3 .sg-btn-s { min-height: var(--s6); padding: 0 var(--s3); font-size: var(--t-s); }
++.v3 .sg-link { padding: 0; border: 0; background: none; color: var(--link); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
++.v3 .sg-themes { display: flex; flex-wrap: wrap; gap: var(--s1); }
++.v3 .sg-themes .v3-pill { margin-right: 0; }
++.v3 .sg-day { font-size: var(--t-badge); font-weight: 700; letter-spacing: var(--track-caps); color: var(--muted); }
++.v3 .sg-sat { color: var(--day-sat); }
++.v3 .sg-sun { color: var(--day-sun); }
++.v3 .sg-date { white-space: nowrap; font-variant-numeric: tabular-nums; }
++
++/* ---------- the table, from 600 ---------- */
++.v3 .sg-tbl-wrap { display: none; }
++.v3 .sg-rows { margin-top: var(--s3); }
++.v3 .sg-rows .v3-list + .sg-grp-row { margin-top: var(--s3); }
++.v3 .sg-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s3); align-items: center; width: 100%; min-height: var(--row-quiet); padding: var(--s2) var(--s4); border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
++.v3 .sg-row:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: calc(var(--ring) * -1); }
++.v3 .sg-row .v3-row-t, .v3 .sg-row .v3-row-m { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.v3 .sg-row .v3-row-t { font-size: var(--t-m); }
++.v3 .sg-row-end { display: grid; justify-items: end; font-size: var(--t-xs); line-height: 1.4; white-space: nowrap; font-variant-numeric: tabular-nums; }
++.v3 .sg-off .v3-row-t, .v3 .sg-off .sg-t { color: var(--muted); font-weight: 400; }
++.v3 .sg-rows .sg-off { background: var(--sunk); }
++.v3 .sg-grp { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: var(--touch); font-size: var(--t-m); }
++.v3 .sg-rows .sg-grp-row { padding: var(--s1) 0; }
++@media (min-width: 600px) {
++  .v3 .sg-rows { display: none; }
++  .v3 .sg-tbl-wrap { display: block; margin-top: var(--s3); border: var(--hair) solid var(--rule); border-radius: var(--r2); background: var(--surface); }
++  .v3 .sg-tbl { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--t-s); line-height: 1.35; }
++  .v3 .sg-tbl th, .v3 .sg-tbl td { padding: var(--s2) var(--s3); text-align: left; vertical-align: middle; border-bottom: var(--hair) solid var(--rule); font-weight: 400; }
++  .v3 .sg-tbl tbody tr:last-child > * { border-bottom: 0; }
++  .v3 .sg-tbl tbody tr:last-child > :first-child { border-bottom-left-radius: var(--r2); }
++  .v3 .sg-tbl tbody tr:last-child > :last-child { border-bottom-right-radius: var(--r2); }
++  /* only the column header stays while scrolling */
++  .v3 .sg-tbl thead th { position: sticky; top: var(--bar-h); z-index: 2; background: var(--cmp-lab-bg); color: var(--muted); font-size: var(--t-xs); font-weight: 700; white-space: nowrap; border-bottom-color: var(--rule-2); }
++  .v3 .sg-tbl thead th:first-child { border-top-left-radius: var(--r2); }
++  .v3 .sg-tbl thead th:last-child { border-top-right-radius: var(--r2); }
++  .v3 .sg-tbl thead button { display: inline-flex; align-items: center; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
++  .v3 .sg-tbl thead [aria-sort] { color: var(--ink); }
++  .v3 .sg-tbl tbody tr { cursor: pointer; height: var(--cell); }
++  .v3 .sg-tbl tbody th { width: 34%; }
++  .v3 .sg-t { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; font-size: var(--t-m); text-align: left; cursor: pointer; }
++  .v3 .sg-t:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: var(--ring-offset); border-radius: var(--tip-r); }
++  .v3 .sg-under { display: none; color: var(--muted); font-size: var(--t-xs); }
++  .v3 .sg-num { text-align: right !important; font-variant-numeric: tabular-nums; }
++  .v3 .sg-tbl td { font-variant-numeric: tabular-nums; white-space: nowrap; }
++  .v3 .sg-tbl td.sg-c-artist { white-space: normal; color: var(--muted); }
++  .v3 .sg-tbl .sg-c-x { display: none; }
++  .v3 .sg-tbl tr[aria-selected] > * { background: var(--sunk); }
++  .v3 .sg-tbl tr[aria-selected] > :first-child { box-shadow: inset var(--mark) 0 0 var(--accent); }
++  .v3 .sg-tbl .sg-grp-row { cursor: default; }
++  .v3 .sg-tbl .sg-grp-row td { background: var(--cmp-lab-bg); padding-block: var(--s1); }
++  .v3 .sg-tbl tr.sg-off > * { background: var(--bg); }
++  @media (hover: hover) { .v3 .sg-tbl tbody tr:not(.sg-grp-row):hover > * { background: var(--sunk); } }
++}
++@media (min-width: 600px) and (max-width: 1179px) {
++  .v3 .sg-tbl .sg-c-artist { display: none; }
++  .v3 .sg-under { display: block; }
++}
++@media (min-width: 1180px) {
++  .v3 .sg:not([data-pane]) .sg-tbl .sg-c-x { display: table-cell; }
++  .v3 .sg:not([data-pane]) .sg-tbl tbody th { width: 24%; }
++  .v3 .sg-tbl td.sg-c-x { white-space: normal; }
++}
++
++/* ---------- one song: a page under 1180, a panel beside the list from 1180 ---------- */
++.v3 .sg-pane { background: var(--bg); min-height: 100vh; }
++.v3 .sg[data-pane] > .sg-main { display: none; }
++.v3 .sg-bar .sg-x { display: none; }
++.v3 .sg-bar .v3-svc-bar { padding-inline: var(--s2) var(--s4); }
++.v3 .sg-bar h1 { font-size: var(--t-l); }
++.v3 .sg-body { padding: var(--s4) var(--s4) var(--s7); max-width: calc(var(--side) * 2); margin: 0 auto; }
++.v3 .sg-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
++.v3 .sg-acts .sg-more { border-color: var(--rule-2); margin-left: auto; }
++.v3 .sg-reason { flex-basis: 100%; }
++.v3 .sg-facts { grid-template-columns: repeat(2, minmax(0, auto)); margin-top: var(--s4); }
++.v3 .sg-gap { margin-top: var(--s3); }
++.v3 .sg-note-acts { display: flex; gap: var(--s2); margin-top: var(--s2); }
++.v3 .sg-sec { margin-top: var(--s5); padding-top: var(--s4); border-top: var(--hair) solid var(--rule); }
++.v3 .sg-h { font-size: var(--t-b); font-weight: 700; }
++.v3 .sg-h3 { margin: var(--s4) 0 var(--s1); font-size: var(--t-xs); font-weight: 700; color: var(--muted); }
++.v3 .sg-h3-first { margin-top: 0; }
++.v3 .sg-sung-h { margin: calc(var(--s2) * -1) 0; }
++.v3 .sg-sung-t { display: flex; align-items: center; min-height: var(--cell); }
++.v3 .sg-sung-b { display: flex; align-items: center; gap: var(--s2); width: 100%; min-height: var(--cell); padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
++.v3 .sg-sung-w { color: var(--muted); }
++.v3 .sg-sung-sub { margin-left: auto; font-size: var(--t-s); font-weight: 400; white-space: nowrap; }
++.v3 .sg-sung-c { flex: none; color: var(--muted); }
++.v3 .sg-sung-b[aria-expanded='true'] .sg-sung-c { transform: rotate(180deg); }
++.v3 .sg-sung-list { padding-top: var(--s2); }
++.v3 .sg-last { margin-top: var(--s1); font-size: var(--t-m); }
++.v3 .sg-keys { margin-top: var(--s1); font-size: var(--t-s); line-height: 1.5; }
++.v3 .sg-keys-l { display: block; }
++.v3 .sg-nb { white-space: nowrap; }
++.v3 .sg-camp { display: flex; flex-wrap: wrap; gap: var(--s2); }
++.v3 .sg-past-h { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s3); margin: var(--s4) 0 var(--s2); }
++.v3 .sg-past-h .sg-h3 { margin: 0; }
++.v3 .sg-past-h .v3-fl-chip { height: calc(var(--s5) + var(--s1)); padding: 0 var(--s2); font-size: var(--t-xs); }
++.v3 .v3-sheet .sg-camp { margin-top: var(--s3); }
++.v3 .sg-uses { margin: 0 calc(var(--s4) * -1); border-top: var(--hair) solid var(--rule); }
++.v3 .sg-uses > li { border-bottom: var(--hair) solid var(--rule); }
++.v3 .sg-use { display: grid; grid-template-columns: calc(var(--s7) * 2 + var(--s4)) auto minmax(0, 1fr) auto var(--ic-s); gap: var(--s2); align-items: center; min-height: var(--cell); padding: 0 var(--s4); font-size: var(--t-s); color: inherit; text-decoration: none; }
++.v3 .sg-use-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.v3 .sg-use-c { color: var(--muted); }
++.v3 .sg-k { white-space: nowrap; }
++@media (hover: hover) { .v3 .sg-use:hover { background: var(--sunk); } }
++.v3 .sg-all { padding-inline: 0; }
++.v3 .sg-foot { margin-top: var(--s5); font-size: var(--t-xs); line-height: 1.5; }
++@media (min-width: 900px) {
++  .v3 .sg-bar .v3-svc-bar { padding-inline: var(--s4) var(--s5); max-width: none; }
++  .v3 .sg-body { padding-inline: var(--s6); }
++  .v3 .sg-uses { margin-inline: 0; }
++  .v3 .sg-use { padding-inline: var(--s2); }
++}
++@media (min-width: 1180px) {
++  .v3 .sg[data-pane] > .sg-main { display: block; margin-right: var(--side); }
++  .v3 .sg-pane { position: fixed; top: 0; right: 0; bottom: 0; width: var(--side); min-height: 0; display: flex; flex-direction: column; background: var(--surface); border-left: var(--hair) solid var(--rule-2); z-index: var(--z-fab); }
++  .v3 .sg-pane .v3-svc-top { position: static; }
++  .v3 .sg-bar .sg-back { display: none; }
++  .v3 .sg-bar .sg-x { display: inline-flex; }
++  .v3 .sg-bar .v3-svc-bar { padding: var(--s3) var(--s3) var(--s3) var(--s5); }
++  .v3 .sg-body { flex: 1; min-height: 0; overflow-y: auto; width: 100%; padding: var(--s4) var(--s5) var(--s6); }
++  .v3 .sg-use { grid-template-columns: calc(var(--s7) * 2 + var(--s4)) auto minmax(0, 1fr) auto var(--ic-s); }
++  .v3 .sg-use-n { visibility: hidden; }
++}
++@media (max-width: 599px) {
++  .v3 .sg-use { grid-template-columns: calc(var(--s7) * 2 + var(--s4)) minmax(0, 1fr) auto var(--ic-s); }
++  .v3 .sg-use-n { display: none; }
++}
++
++/* ---------- edit and new ---------- */
++.v3 .sg-page { padding-top: 0; }
++.v3 .sg-form .v3-field + .v3-field { margin-top: 0; }
++.v3 .sg-form { display: grid; gap: var(--s3); align-content: start; }
++.v3 .sg-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); align-items: start; }
++.v3 .sg-hint { margin-top: calc(var(--s1) * -1); }
++.v3 .sg-sel { position: relative; }
++.v3 .sg-sel select.v3-inp { appearance: none; -webkit-appearance: none; height: var(--touch); padding-right: calc(var(--s6) + var(--s1)); }
++.v3 .sg-sel::after { content: ''; position: absolute; right: var(--s4); bottom: calc(var(--touch) / 2 - var(--s1) / 2); width: var(--s2); height: var(--s2); border-right: 2px solid var(--ink); border-bottom: 2px solid var(--ink); transform: rotate(45deg) translate(-25%, -25%); pointer-events: none; }
++.v3 .sg-sel-s { display: inline-block; min-width: calc(var(--s7) * 3); max-width: 100%; }
++.v3 .sg-sel-s select.v3-inp { height: var(--ws-chip-h); min-height: 0; padding-block: 0; font-size: var(--t-s); }
++.v3 .sg-sel-s::after { bottom: calc(var(--ws-chip-h) / 2 - var(--s1) / 2); right: var(--s3); }
++.v3 .sg-tags { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
++.v3 .sg-tags .v3-inp { flex: 1 1 calc(var(--s7) * 3); width: auto; }
++.v3 .sg-tag { display: inline-flex; align-items: center; margin-right: 0; padding-right: 0; line-height: 1.9; }
++.v3 .sg-tag button { display: grid; place-items: center; width: var(--s5); height: var(--s5); padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
++.v3 .sg-set { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: var(--s2); }
++.v3 .sg-set legend { width: 100%; padding: 0; }
++.v3 .sg-sheet { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) var(--touch); gap: var(--s2); }
++.v3 .sg-sheet-err { grid-column: 1 / -1; margin: 0; }
++.v3 .sg-lyr { display: grid; gap: var(--s1); }
++.v3 .sg-lyr-h { display: grid; grid-template-columns: minmax(0, 1fr) var(--touch); align-items: center; gap: var(--s1); }
++.v3 .sg-same { margin-top: var(--s2); }
++.v3 .sg-kept[hidden] + .sg-same { margin-top: 0; }
++.v3 .sg-lyr-h .v3-inp { font-weight: 700; }
++.v3 .sg-lyr textarea.v3-inp { line-height: 1.45; }
++/* a create action is the whole row, with a muted plus at the right */
++.v3 .sg-addrow { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: var(--touch); padding: 0 var(--s3); border: var(--hair) dashed var(--rule-2); border-radius: var(--r1); background: none; color: var(--muted); font: inherit; font-size: var(--t-m); cursor: pointer; }
++.v3 .sg-addrow:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: var(--ring-offset); }
++@media (hover: hover) { .v3 .sg-addrow:hover { background: var(--sunk); color: var(--ink); } }
++.v3 .sg-conf-o { margin-top: var(--s2); border: var(--hair) solid var(--rule-2); border-radius: var(--r1); overflow: hidden; }
++.v3 .sg-save { position: sticky; bottom: calc(var(--tab-h) + env(safe-area-inset-bottom)); z-index: var(--z-fab); display: flex; align-items: center; gap: var(--s2); padding: var(--s2) var(--s4); background: var(--surface); border-top: var(--hair) solid var(--rule-2); }
++.v3 .sg-save-msg { flex: 1; min-width: 0; font-size: var(--t-s); line-height: 1.3; color: var(--muted); }
++@media (min-width: 900px) { .v3 .sg-save { bottom: 0; padding-inline: var(--s6); } }
++@media (min-width: 1180px) { .v3 .sg-save { position: static; padding-inline: var(--s5); } }
++
++/* ---------- sheets: add to a service, combine ---------- */
++.v3 .sg-add-song { font-size: var(--t-b); }
++.v3 .sg-add-svc { margin: var(--s1) 0 var(--s3); }
++.v3 .sg-pick { margin: var(--s3) calc(var(--s4) * -1) 0; border-top: var(--hair) solid var(--rule); }
++.v3 .sg-pick > li { border-bottom: var(--hair) solid var(--rule); }
++.v3 .sg-pick button { display: grid; grid-template-columns: auto minmax(0, 1fr) var(--ic-s); gap: var(--s3); align-items: center; width: 100%; min-height: var(--touch); padding: 0 var(--s4); border: 0; background: none; color: inherit; font: inherit; font-size: var(--t-m); text-align: left; cursor: pointer; }
++.v3 .sg-pick button:has(> :nth-child(2):last-child) { grid-template-columns: minmax(0, 1fr) var(--ic-s); }
++.v3 .sg-pick-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.v3 .sg-pick button:focus-visible, .v3 .sg-slot:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: calc(var(--ring) * -1); }
++@media (hover: hover) { .v3 .sg-pick button:hover, .v3 .sg-slot:hover { background: var(--sunk); } }
++.v3 .sg-slots { border: var(--hair) solid var(--rule-2); border-radius: var(--r1); overflow: hidden; }
++.v3 .sg-slot { display: flex; align-items: center; gap: var(--s3); width: 100%; min-height: var(--cell); padding: var(--s1) var(--s3); border: 0; border-top: var(--hair) solid var(--rule); background: none; color: inherit; font: inherit; font-size: var(--t-m); text-align: left; cursor: pointer; }
++.v3 .sg-slot:first-child { border-top: 0; }
++.v3 .sg-slot .v3-rd { flex: none; margin-top: 0; }
++.v3 .sg-slot[aria-checked='true'] { background: var(--sunk); }
++.v3 .sg-slot[aria-checked='true'] .v3-rd::after { content: ''; width: calc(var(--ic) / 2); height: calc(var(--ic) / 2); border-radius: 50%; background: var(--ink); }
++.v3 .sg-slot-at { flex: none; width: calc(var(--s7) + var(--s2)); color: var(--muted); font-size: var(--t-s); font-variant-numeric: tabular-nums; }
++.v3 .sg-slot-t { flex: 1; min-width: 0; }
++.v3 .sg-slot-m { display: block; font-size: var(--t-s); }
++.v3 .sg-slot-new { border-top-style: dashed; }
++.v3 .sg-slot-new > svg { color: var(--muted); }
++.v3 .v3-sheet .v3-skey { margin-top: var(--s4); }
++.v3 .sg-kept { display: grid; margin: 0; border: var(--hair) solid var(--rule-2); border-radius: var(--r1); }
++.v3 .sg-kept > div { display: grid; grid-template-columns: calc(var(--s7) * 2 + var(--s3)) minmax(0, 1fr); gap: var(--s3); align-items: center; min-height: var(--cell); padding: var(--s1) var(--s3); border-top: var(--hair) solid var(--rule); font-size: var(--t-m); }
++.v3 .sg-kept > div:first-child { border-top: 0; }
++.v3 .sg-kept dt { font-size: var(--t-s); }
++.v3 .sg-kept dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
++.v3 .sg-what { display: grid; gap: var(--s1); padding-left: var(--cmp-list-indent); list-style: disc; font-size: var(--t-m); line-height: 1.45; }
++
++/* ---------- the YouTube video, last on the song ---------- */
++.v3 .sg-yt { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 9; margin-top: var(--s3); padding: 0; border: 0; border-radius: var(--r2); overflow: hidden; background: var(--nav-bg); color: var(--nav-ink); font: inherit; cursor: pointer; }
++.v3 .sg-yt:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: var(--ring-offset); }
++.v3 .sg-yt-t { position: absolute; top: var(--s3); left: var(--s3); right: var(--s3); font-size: var(--t-s); font-weight: 700; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.v3 .sg-yt-t span { font-weight: 400; color: var(--nav-muted); }
++.v3 .sg-yt-play { width: var(--row-min); height: var(--row-min); stroke-width: 1; }
++.v3 .sg-yt-note { max-width: 80%; font-size: var(--t-s); color: var(--nav-muted); }
++.v3 .sg-yt-brand { position: absolute; right: var(--s3); bottom: var(--s2); font-size: var(--t-xs); font-weight: 700; color: var(--nav-muted); }
++
++/* The song's top bar is deep green at every width, as the service screen's bars are (Rico, 2026-12-31). Under 900 the app does this already. */
++@media (min-width: 900px) {
++  .v3 .sg-pane .v3-svc-top { --ink: var(--nav-ink); --muted: var(--nav-muted); --sunk: var(--nav-cur); --focus: var(--focus-on-dark); color: var(--nav-ink); background: var(--nav-bg); border-bottom-color: var(--nav-rule); }
++  .v3 .sg-pane .v3-svc-top :focus-visible { outline-color: var(--focus-on-dark); }
++}
++
++/* The offline strip sits under the page bar under 900, as on Services (the shell's page bar slot). */
++@media (max-width: 899px) {
++  .v3 .sg-main:has(> .v3-offline-strip) { display: flex; flex-direction: column; }
++  .v3 .sg-main:has(> .v3-offline-strip) > * { width: 100%; }
++  .v3 .sg-main:has(> .v3-offline-strip) > .v3-top { order: -2; }
++  .v3 .sg-main:has(> .v3-offline-strip) > .v3-offline-strip { order: -1; position: sticky; top: var(--bar-h); z-index: calc(var(--z-fab) - 1); }
++}
++@media (min-width: 900px) { .v3 .sg-page .v3-svcs-acts .v3-reason { display: none; } }

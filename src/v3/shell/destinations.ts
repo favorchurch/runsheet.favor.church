@@ -1,11 +1,12 @@
 import {
   CalendarDaysIcon,
   HomeIcon,
+  MusicalNoteIcon,
   QueueListIcon,
 } from '@heroicons/react/24/outline';
 import type { ComponentType, SVGProps } from 'react';
 
-export type DestinationId = 'home' | 'roster' | 'services';
+export type DestinationId = 'home' | 'roster' | 'services' | 'songs';
 
 export interface Destination {
   id: DestinationId;
@@ -18,7 +19,9 @@ export interface Destination {
 export const DESTINATIONS: readonly Destination[] = [
   { id: 'home', label: 'Home', href: '/', Icon: HomeIcon },
   { id: 'roster', label: 'Roster', href: '/roster', Icon: CalendarDaysIcon },
-  { id: 'services', label: 'Services', href: '/services', Icon: QueueListIcon },];
+  { id: 'services', label: 'Services', href: '/services', Icon: QueueListIcon },
+  { id: 'songs', label: 'Songs', href: '/songs', Icon: MusicalNoteIcon },
+];
 
 function under(pathname: string, base: string): boolean {
   return pathname === base || pathname.startsWith(`${base}/`);

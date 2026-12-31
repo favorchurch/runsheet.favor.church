@@ -208,7 +208,7 @@
     height: calc(var(--tab-h) + env(safe-area-inset-bottom));
     padding-bottom: env(safe-area-inset-bottom);
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     background: var(--nav-bg);
     border-top: 1px solid var(--nav-rule);
   }
@@ -230,7 +230,7 @@
   .v3 .v3-tabbar .v3-mark {
     top: calc(var(--s1) * -0.25);
     left: 0;
-    width: 33.3334%;
+    width: 25%;
     height: var(--mark);
     transform: translateX(calc(var(--i) * 100%));
   }
@@ -574,10 +574,10 @@
 
 @media (max-width: 899px) {
   .v3 .v3-tabbar[data-runsheet-tab] {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
   }
   .v3 .v3-tabbar[data-runsheet-tab] .v3-mark {
-    width: 25%;
+    width: 20%;
   }
 }
 

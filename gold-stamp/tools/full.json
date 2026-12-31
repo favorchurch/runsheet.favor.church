@@ -1,0 +1,290 @@
+[
+ {
+  "name": "try-it--songs-as-an-admin",
+  "q": "",
+  "settle": 1200
+ },
+ {
+  "name": "try-it--as-an-editor",
+  "q": "as=editor",
+  "settle": 1200
+ },
+ {
+  "name": "try-it--as-a-reader",
+  "q": "as=reader",
+  "settle": 1200
+ },
+ {
+  "name": "the-library--doubles",
+  "q": "show=doubles",
+  "settle": 1200
+ },
+ {
+  "name": "the-library--missing-an-original-key",
+  "q": "missing=original+key",
+  "settle": 1200
+ },
+ {
+  "name": "the-library--original-key-g-last-sung-first",
+  "q": "key=G&sort=last",
+  "settle": 1200
+ },
+ {
+  "name": "the-library--archived",
+  "q": "show=archived",
+  "settle": 1200
+ },
+ {
+  "name": "the-library--nothing-found",
+  "q": "q=zzz",
+  "settle": 1200
+ },
+ {
+  "name": "the-library--loading",
+  "q": "state=loading",
+  "settle": 1200
+ },
+ {
+  "name": "the-library--could-not-load",
+  "q": "state=error",
+  "settle": 1200
+ },
+ {
+  "name": "the-library--no-songs-yet",
+  "q": "state=empty",
+  "settle": 1200
+ },
+ {
+  "name": "the-library--offline",
+  "q": "state=offline",
+  "settle": 1200
+ },
+ {
+  "name": "the-library--while-a-service-is-live",
+  "q": "state=live",
+  "settle": 1200
+ },
+ {
+  "name": "one-song--a-song",
+  "q": "song=1001",
+  "settle": 1200
+ },
+ {
+  "name": "one-song--as-an-editor",
+  "q": "as=editor&song=1001",
+  "settle": 1200
+ },
+ {
+  "name": "one-song--as-a-reader",
+  "q": "as=reader&song=1001",
+  "settle": 1200
+ },
+ {
+  "name": "one-song--nothing-filled-in-not-sung",
+  "q": "song=1024",
+  "settle": 1200
+ },
+ {
+  "name": "one-song--long-title-many-themes",
+  "q": "song=1030",
+  "settle": 1200
+ },
+ {
+  "name": "one-song--archived-song",
+  "q": "song=1004",
+  "settle": 1200
+ },
+ {
+  "name": "one-song--history-open",
+  "q": "song=1001&sung=1",
+  "settle": 1500
+ },
+ {
+  "name": "one-song--sung-number-loading",
+  "q": "song=1001&state=countloading",
+  "settle": 1200
+ },
+ {
+  "name": "one-song--history-loading",
+  "q": "song=1001&state=songloading",
+  "settle": 1200
+ },
+ {
+  "name": "one-song--history-did-not-load",
+  "q": "song=1001&state=songerror",
+  "settle": 1200
+ },
+ {
+  "name": "one-song--offline",
+  "q": "song=1001&state=offline",
+  "settle": 1200
+ },
+ {
+  "name": "edit-and-add--edit-a-song",
+  "q": "song=1002&edit=1",
+  "settle": 1200
+ },
+ {
+  "name": "edit-and-add--new-song",
+  "q": "new=1",
+  "settle": 1200
+ },
+ {
+  "name": "edit-and-add--check-before-saving",
+  "q": "song=1001&edit=1&state=invalid",
+  "settle": 1200
+ },
+ {
+  "name": "edit-and-add--not-saved-press-save",
+  "q": "song=1002&edit=1&state=savefail",
+  "settle": 1200
+ },
+ {
+  "name": "edit-and-add--someone-else-changed-it-press-save",
+  "q": "song=1002&edit=1&state=conflict",
+  "settle": 1200
+ },
+ {
+  "name": "sheets--add-to-a-service",
+  "q": "song=1001&do=add",
+  "settle": 1200
+ },
+ {
+  "name": "sheets--add-to-a-service-as-an-editor",
+  "q": "as=editor&song=1003&do=add",
+  "settle": 1200
+ },
+ {
+  "name": "sheets--combine-two-doubles",
+  "q": "show=doubles&do=combine",
+  "settle": 1200
+ },
+ {
+  "name": "sheets--combine-three",
+  "q": "song=1016&do=combine",
+  "settle": 1200
+ },
+ {
+  "name": "sheets--combine-with-another",
+  "q": "song=1002&do=pick",
+  "settle": 1200
+ },
+ {
+  "name": "in-a-service-existing-screens--song-sheet-with-the-way-into-songs",
+  "q": "sheet=1001",
+  "settle": 1200
+ },
+ {
+  "name": "in-a-service-existing-screens--song-sheet-of-an-archived-song",
+  "q": "sheet=1004",
+  "settle": 1200
+ },
+ {
+  "name": "after--combined",
+  "q": "show=doubles&do=combine",
+  "actions": [
+   {
+    "click": ".v3-sheet .v3-btn-primary",
+    "wait": 700
+   }
+  ]
+ },
+ {
+  "name": "after--archived",
+  "q": "song=1002",
+  "actions": [
+   {
+    "click": ".sg-more"
+   },
+   {
+    "click": ".v3-opt:last-child",
+    "wait": 600
+   }
+  ]
+ },
+ {
+  "name": "after--added",
+  "q": "song=1003&do=add",
+  "actions": [
+   {
+    "click": ".sg-pick li:nth-child(2) button"
+   },
+   {
+    "click": ".v3-sheet .v3-btn-primary",
+    "wait": 700
+   }
+  ]
+ },
+ {
+  "name": "step--where-in-the-service",
+  "q": "song=1003&do=add",
+  "actions": [
+   {
+    "click": ".sg-pick li:nth-child(2) button",
+    "wait": 500
+   }
+  ]
+ },
+ {
+  "name": "step--more-menu",
+  "q": "song=1001",
+  "actions": [
+   {
+    "click": ".sg-more"
+   }
+  ]
+ },
+ {
+  "name": "step--key-menu",
+  "q": "",
+  "actions": [
+   {
+    "click": ".sg-chip"
+   }
+  ]
+ },
+ {
+  "name": "step--leave-with-changes",
+  "q": "song=1002&edit=1",
+  "actions": [
+   {
+    "click": ".sg-form input"
+   },
+   {
+    "type": " x"
+   },
+   {
+    "click": ".sg-save .v3-btn:not(.v3-btn-primary)",
+    "wait": 500
+   }
+  ]
+ },
+ {
+  "name": "step--lyrics",
+  "q": "song=1001&edit=1",
+  "actions": [
+   {
+    "eval": "document.querySelector('.sg-lyr').scrollIntoView()"
+   }
+  ]
+ },
+ {
+  "name": "step--song-video",
+  "q": "song=1001",
+  "actions": [
+   {
+    "eval": "document.querySelector('.sg-yt').scrollIntoView({block:'center'})"
+   }
+  ]
+ },
+ {
+  "name": "around--service",
+  "path": "/services/501",
+  "q": ""
+ },
+ {
+  "name": "around--services",
+  "path": "/services",
+  "q": ""
+ }
+]

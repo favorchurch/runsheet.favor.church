@@ -1,0 +1,6 @@
+studio/.next/
+studio/.next-*/
+studio/next-env.d.ts
+studio/tsconfig.tsbuildinfo
+server.log
+*.log

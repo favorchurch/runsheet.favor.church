@@ -1,0 +1,242 @@
+{
+ "engine": "webkit",
+ "failed": 0,
+ "checks": [
+  {
+   "label": "Nothing scrolls sideways at 360 (every scene)",
+   "pass": true
+  },
+  {
+   "label": "Nothing scrolls sideways at 390 (every scene)",
+   "pass": true
+  },
+  {
+   "label": "Nothing scrolls sideways at 820 (every scene)",
+   "pass": true
+  },
+  {
+   "label": "Nothing scrolls sideways at 1440 (every scene)",
+   "pass": true
+  },
+  {
+   "label": "Songs is the fourth tab on a phone, and current",
+   "pass": true
+  },
+  {
+   "label": "Songs is fourth in the rail",
+   "pass": true
+  },
+  {
+   "label": "While a service is live the phone bar holds five tabs, Runsheet last",
+   "pass": true
+  },
+  {
+   "label": "Reader: no New song, Edit, Add, More, Missing, Doubles or Archived",
+   "pass": true
+  },
+  {
+   "label": "Editor: New song, Edit and Add to service",
+   "pass": true
+  },
+  {
+   "label": "Editor: no Doubles, no More menu",
+   "pass": true
+  },
+  {
+   "label": "Admin: Doubles and the More menu",
+   "pass": true
+  },
+  {
+   "label": "The song opens with its words: Original key",
+   "pass": true
+  },
+  {
+   "label": "Save is off until something changes",
+   "pass": true
+  },
+  {
+   "label": "The save bar says it is for every campus",
+   "pass": true
+  },
+  {
+   "label": "Saved: the song shows the new key and BPM",
+   "pass": true
+  },
+  {
+   "label": "A toast confirms it",
+   "pass": true
+  },
+  {
+   "label": "Back returns to the list, filter kept",
+   "pass": true
+  },
+  {
+   "label": "Back with unsaved changes asks first",
+   "pass": true
+  },
+  {
+   "label": "Keep editing keeps what was typed",
+   "pass": true
+  },
+  {
+   "label": "Opening another song asks too",
+   "pass": true
+  },
+  {
+   "label": "Discard opens the other song",
+   "pass": true
+  },
+  {
+   "label": "A title already in the library is pointed out",
+   "pass": true
+  },
+  {
+   "label": "A wrong BPM is caught before saving",
+   "pass": true
+  },
+  {
+   "label": "A pasted song splits into its sections",
+   "pass": true
+  },
+  {
+   "label": "The new song opens, with its lyrics",
+   "pass": true
+  },
+  {
+   "label": "Combine says first what will happen",
+   "pass": true
+  },
+  {
+   "label": "The most sung song is kept by default",
+   "pass": true
+  },
+  {
+   "label": "Two songs fewer in the library",
+   "pass": true
+  },
+  {
+   "label": "The kept song has the moved services",
+   "pass": true
+  },
+  {
+   "label": "The toast offers Undo",
+   "pass": true
+  },
+  {
+   "label": "Undo also stays on the song, in More and at the foot",
+   "pass": true
+  },
+  {
+   "label": "Undo puts songs and services back",
+   "pass": true
+  },
+  {
+   "label": "Archived: out of the list, the song says so",
+   "pass": true
+  },
+  {
+   "label": "Its services are still listed on it",
+   "pass": true
+  },
+  {
+   "label": "It is under Archived",
+   "pass": true
+  },
+  {
+   "label": "Restore brings it back",
+   "pass": true
+  },
+  {
+   "label": "Sung is one closed line with the number",
+   "pass": true
+  },
+  {
+   "label": "The services are read only on opening, with a loading line",
+   "pass": true
+  },
+  {
+   "label": "Last sung: when, where, in which key",
+   "pass": true
+  },
+  {
+   "label": "Keys played are counted, the original marked",
+   "pass": true
+  },
+  {
+   "label": "A campus filters the past services",
+   "pass": true
+  },
+  {
+   "label": "Show all lists every service",
+   "pass": true
+  },
+  {
+   "label": "It closes again",
+   "pass": true
+  },
+  {
+   "label": "The song page does not wait for the number",
+   "pass": true
+  },
+  {
+   "label": "A failed list says so inside the line",
+   "pass": true
+  },
+  {
+   "label": "Try again loads the list",
+   "pass": true
+  },
+  {
+   "label": "A song never sung has no line to open",
+   "pass": true
+  },
+  {
+   "label": "An editor sees only services of their campus",
+   "pass": true
+  },
+  {
+   "label": "The first free song row is chosen",
+   "pass": true
+  },
+  {
+   "label": "The key field is the service key, starting on the original",
+   "pass": true
+  },
+  {
+   "label": "Added: a toast with Undo",
+   "pass": true
+  },
+  {
+   "label": "The song lists the service under Coming, in the key chosen",
+   "pass": true
+  },
+  {
+   "label": "Key filter: only songs in G, the chip says so",
+   "pass": true
+  },
+  {
+   "label": "The filter is in the address",
+   "pass": true
+  },
+  {
+   "label": "Back clears the filter",
+   "pass": true
+  },
+  {
+   "label": "Offline: controls are off and say why",
+   "pass": true
+  },
+  {
+   "label": "Not saved: says so, keeps what was typed, offers Try again",
+   "pass": true
+  },
+  {
+   "label": "Try again saves",
+   "pass": true
+  },
+  {
+   "label": "Changed by someone else: a choice between the two values",
+   "pass": true
+  }
+ ]
+}
