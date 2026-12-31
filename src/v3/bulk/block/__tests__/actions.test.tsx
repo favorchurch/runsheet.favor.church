@@ -232,7 +232,9 @@ describe('a held key', () => {
   it('formats once, and a chord with Shift or Alt formats nothing', () => {
     render(<Harness />);
     block('6:3', '6:4');
+    // Looked at after each chord: two that toggle would undo one another.
     key('6:3', 'b', { ctrlKey: true, shiftKey: true });
+    expect(barText()).toBe('');
     key('6:3', 'b', { ctrlKey: true, altKey: true });
     expect(barText()).toBe('');
     key('6:3', 'b', { ctrlKey: true });
