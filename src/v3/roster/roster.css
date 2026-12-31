@@ -559,3 +559,70 @@
     margin-top: 0;
   }
 }
+
+/* ---------- the calendar's toggle (the service page's panel toggle) and its hidden state ---------- */
+.v3 .v3-cal-tog {
+  display: none;
+}
+@media (min-width: 900px) {
+  .v3 .v3-cal-tog {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: var(--touch);
+    height: var(--touch);
+    border: 1px solid transparent;
+    border-radius: var(--r1);
+    background: transparent;
+    color: var(--ink);
+  }
+  .v3 .v3-cal-tog[aria-pressed='true'] {
+    border-color: var(--muted);
+    background: var(--sunk);
+  }
+  .v3 .v3-cal-tog:active {
+    background: var(--rule);
+  }
+  /* hidden: the column takes no width and the list fills it, with no width animation, as on the service page */
+  .v3 .v3-roster[data-calendar='hidden'] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s4);
+  }
+  .v3 .v3-roster[data-calendar='hidden'] .v3-roster-side,
+  .v3 .v3-roster[data-calendar='hidden'] .v3-roster-main {
+    grid-column: 1;
+    grid-row: auto;
+    position: static;
+  }
+  .v3 .v3-roster[data-calendar='hidden'] .v3-roster-cal {
+    display: none;
+  }
+}
+@media (hover: hover) and (min-width: 900px) {
+  .v3 .v3-cal-tog[aria-pressed='false']:hover {
+    background: var(--sunk);
+  }
+}
+/* beside the team views the column starts at 1180 */
+@media (max-width: 1179px) {
+  .v3 .v3-cal-tog[data-team] {
+    display: none;
+  }
+}
+
+/* ---------- declined: still listed, muted, never red, so nobody is taken for someone who serves ---------- */
+.v3 .v3-declined,
+.v3 .v3-declined .v3-row-t,
+.v3 .v3-declined .v3-dt,
+.v3 .v3-declined .v3-dt *,
+.v3 .v3-declined strong,
+.v3 .v3-lr-line.v3-declined small,
+.v3 .v3-declined .v3-tag {
+  color: var(--muted);
+  font-weight: 400;
+}
+.v3 .v3-declined .v3-face {
+  opacity: 0.55;
+  filter: grayscale(1);
+}
