@@ -15,6 +15,7 @@ const FIELD_TYPES: Record<string, number> = {
 export interface FakeChannel {
   Id: number;
   Name: string;
+  Guid?: string;
   ContentChannelTypeId: number;
 }
 

@@ -1,8 +1,8 @@
 /**
  * Text and highlight colours a runsheet cell can carry. These are content, stored in Rock inside the
  * rich text (`style="color: …"`), not interface colours, so they are not design tokens: they are the
- * exact values the current runsheet editor writes (src/components/runsheet/RichTextToolbar.tsx), so
- * text coloured in either editor reads the same in both. Kept as RGB triples; __tests__/palette.test.ts
+ * exact values the removed Classic editor wrote, so
+ * text it coloured still reads the same. Kept as RGB triples; __tests__/palette.test.ts
  * pins them to the legacy hex values.
  */
 

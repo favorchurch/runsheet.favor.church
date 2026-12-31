@@ -3,7 +3,7 @@ import { BackgroundColor, Color, TextStyle } from '@tiptap/extension-text-style'
 import StarterKit from '@tiptap/starter-kit';
 
 /**
- * The same Tiptap schema as the current runsheet cell editor (src/components/runsheet/RichTextCell.tsx):
+ * The Tiptap schema of a runsheet cell, the same as the removed Classic editor's:
  * bold, italic, underline, strikethrough, bulleted and numbered lists, hard breaks, text colour,
  * highlight and paragraph alignment. Keeping the schema identical is what makes every stored format
  * round-trip: anything the old editor wrote, this one reads and writes back unchanged. Headings, code,

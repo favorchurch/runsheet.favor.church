@@ -9,7 +9,6 @@ import {
   setPreacherNotesAttributeValue,
 } from '@/server-actions/internal/rockPreacherNotesAttribute';
 import { WRITE_LOCK_BUSY_MESSAGE, WRITE_LOCK_UNAVAILABLE_MESSAGE } from '@/server-actions/internal/writeLock';
-import { rockUnlinkPreacherNote } from '@/server-actions/rockPreacherNotes';
 import { fakeRedis } from '@/server-actions/v3/plan/__fixtures__/fakeRedis';
 import { DELETE as deleteNote } from './route';
 import { POST as postUpload } from './upload/route';
@@ -93,7 +92,6 @@ const removeByRoute = async () =>
       new Request(`http://localhost/api/runsheet-notes?channelId=${CHANNEL}&path=${encodeURIComponent(KEPT.path)}`, { method: 'DELETE' }),
     ),
   );
-const removeByAction = () => rockUnlinkPreacherNote(CHANNEL, KEPT.path);
 
 /** The access check, then the list read and write under the lock. */
 const removeRequests = [READ, `lock ${KEY}`, READ, ...FIND_ATTRIBUTE, WRITE, `unlock ${KEY}`];
@@ -114,14 +112,6 @@ const actions = [
     run: removeByRoute,
     saved: { status: 200, body: { success: true, notes: [] } },
     refused: (error: string) => ({ status: 500, body: { error } }),
-    free: removeRequests,
-    sentBeforeTheLock: [],
-  },
-  {
-    name: 'remove by action',
-    run: removeByAction,
-    saved: { success: true, notes: [] },
-    refused: (error: string) => ({ success: false, error }),
     free: removeRequests,
     sentBeforeTheLock: [],
   },
@@ -190,18 +180,10 @@ describe('a caller who may not write', () => {
   it.each([
     ['upload', upload, { status: 403, body: { error: REFUSED } }, [READ, READ]],
     ['remove by route', removeByRoute, { status: 403, body: { error: REFUSED } }, [READ]],
-    ['remove by action', removeByAction, { success: false, error: REFUSED }, [READ]],
   ])('%s asks for no lock and writes nothing', async (_name, run, answered, requests) => {
     await expect(refusedRun(run as () => Promise<unknown>)).resolves.toEqual(answered);
 
     expect(fakeRedis.log).toEqual(requests);
-  });
-
-  it('is not told that removing a note which is not listed is done', async () => {
-    await expect(refusedRun(() => rockUnlinkPreacherNote(CHANNEL, 'BinaryFile/not-listed'))).resolves.toEqual({
-      success: false,
-      error: REFUSED,
-    });
   });
 
   it('is refused by the list write itself, before anything is looked up', async () => {

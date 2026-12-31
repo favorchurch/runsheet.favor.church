@@ -86,7 +86,7 @@ function SignedInAs({ email }: { email?: string }) {
  *
  * Issue 624: an automatic start shows the asked page's skeleton instead of the card. The card comes back when
  * the start is offline, takes too long, or is returned to with Back. A tab pressed meanwhile is kept: it opens
- * when that sign-in comes back, or is where the card's own button goes. A page outside V3 (the classic editor)
+ * when that sign-in comes back, or is where the card's own button goes. A page outside V3 (the consent page)
  * has no skeleton and keeps the card, busy.
  */
 export function SignInScreen({

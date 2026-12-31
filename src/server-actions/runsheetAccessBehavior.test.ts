@@ -8,8 +8,6 @@ import { rockBulkSaveRunsheetItems } from './rockBulkSaveRunsheetItems';
 import { rockGetAvailableRunsheetChannels } from './rockGetAvailableRunsheetChannels';
 import { rockGetRunsheetDetails } from './rockGetRunsheetDetails';
 import { rockSearchSongs } from './rockSearchSongs';
-import { getRockContentChannelOptions } from './getRockContentChannelOptions';
-import { rockGetScheduleOptions } from './rockGetScheduleOptions';
 import { searchRockPeople } from './searchRockPeople';
 
 jest.mock('@/auth0-hooks/server/getRockSession', () => ({
@@ -308,16 +306,12 @@ describe('server-action access enforcement', () => {
     mockRockGet.mockResolvedValue([]);
 
     expect((await rockSearchSongs('')).success).toBe(true);
-    expect((await getRockContentChannelOptions()).success).toBe(true);
-    expect((await rockGetScheduleOptions()).success).toBe(true);
   });
 
   it('rejects viewer-level reads for a principal without runsheet access', async () => {
     mockGetRockSession.mockResolvedValue({ rolesMap: {}, access: { runsheetCampuses: [] } } as any);
 
     expect((await rockSearchSongs('')).success).toBe(false);
-    expect((await getRockContentChannelOptions()).success).toBe(false);
-    expect((await rockGetScheduleOptions()).success).toBe(false);
     expect((await rockGetAvailableRunsheetChannels()).success).toBe(false);
     expect((await rockGetRunsheetDetails(42)).success).toBe(false);
     expect(mockRockGet).not.toHaveBeenCalled();

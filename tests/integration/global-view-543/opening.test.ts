@@ -9,10 +9,8 @@ import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheet
 import { rockCreateServiceRunsheet } from '@/server-actions/rockCreateServiceRunsheet';
 import { rockDeleteServiceRunsheet } from '@/server-actions/rockDeleteServiceRunsheet';
 import { rockGetAvailableRunsheetChannels } from '@/server-actions/rockGetAvailableRunsheetChannels';
-import { rockGetPreacherNotes, rockUnlinkPreacherNote } from '@/server-actions/rockPreacherNotes';
 import { rockGetRosterAssignments } from '@/server-actions/rockGetRosterAssignments';
 import { rockGetRunsheetDetails } from '@/server-actions/rockGetRunsheetDetails';
-import { rockGetRunsheetDetailsBatch } from '@/server-actions/rockGetRunsheetDetailsBatch';
 import { createGlobalRunsheet } from '@/server-actions/v3/global/createGlobalRunsheet';
 import { listGlobalEvents } from '@/server-actions/v3/global/listGlobalEvents';
 import { addActivity, deleteActivity } from '@/server-actions/v3/plan/activities';
@@ -91,11 +89,7 @@ describe('C1: a campus viewer opens a Global runsheet, read only', () => {
   it('C1 Compare: a Global runsheet is offered and read beside a campus one', async () => {
     const offered = await rockGetAvailableRunsheetChannels(true);
     expect(offered.channels.map(({ id }) => id)).toEqual(expect.arrayContaining([500, 520]));
-    const read = await rockGetRunsheetDetailsBatch([520, 500]);
-    expect(read.map(({ channelId, success }) => [channelId, success])).toEqual([
-      [520, true],
-      [500, true],
-    ]);
+    for (const id of [520, 500]) await expect(getServicePlan(id)).resolves.toMatchObject({ success: true });
   });
 
   it('C1 roster names: the people and key roles on the runsheet are named', async () => {
@@ -153,13 +147,11 @@ const noteReads = () =>
 describe('limit: preacher notes stay closed', () => {
   beforeEach(() => as(campusViewer('MNL')));
 
-  it('on screen: the plan carries none, and the notes themselves are refused', async () => {
+  it('on screen: the plan carries none, and they are not read', async () => {
     const result = await getServicePlan(500);
     if (!result.success) throw new Error(result.error);
     expect(result.plan.preacherNotes).toBeUndefined();
     expect(JSON.stringify(result)).not.toContain(SECRET);
-    await expect(rockGetPreacherNotes(500)).resolves.toMatchObject({ success: false });
-    await expect(rockUnlinkPreacherNote(500, 'BinaryFile/11111111-1111-4111-8111-111111111111')).resolves.toMatchObject({ success: false });
     expect(noteReads()).toEqual([]);
 
     // The notes are there to be had: an editor of a campus gets them.
@@ -184,9 +176,6 @@ describe('limit: preacher notes stay closed', () => {
       expect(plan).toMatchObject({ success: true });
       expect(JSON.stringify(plan)).not.toContain(ITEM_SECRET);
     }
-    const batch = await rockGetRunsheetDetailsBatch([500]);
-    expect(batch[0]).toMatchObject({ success: true });
-    expect(JSON.stringify(batch)).not.toContain(ITEM_SECRET);
   });
 
   it('kept as an item column: an editor still reads it in the classic view, and no PDF prints it', async () => {

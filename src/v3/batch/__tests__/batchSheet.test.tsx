@@ -8,7 +8,7 @@ import { NewServiceSheet, type NewServiceSheetProps } from '@/v3/services/NewSer
 import { FIXTURE_TEMPLATES, fixturePlanning } from '@/v3/services/fixtures/data';
 import type { NewServiceForm } from '@/v3/services/model';
 import type { ServiceActions } from '@/v3/services/types';
-import { FIXTURE_KNOWN, fixtureBatchActions, sundayOptions } from '../fixtures/data';
+import { FIXTURE_KNOWN, GROW_CHOICES, GROW_DATES, fixtureBatchActions, growKnown, growOptions, sundayOptions } from '../fixtures/data';
 
 const refresh = jest.fn();
 const push = jest.fn();
@@ -174,6 +174,39 @@ describe('Create for', () => {
     await waitFor(() => expect(createFor()).toBeInTheDocument());
     expect(screen.getByRole('radio', { name: /This service only/ })).toBeChecked();
     expect(screen.queryByRole('group', { name: 'What will be created' })).toBeNull();
+  });
+
+  it('lets a Grow-only editor create one session or the rest of the course, with existing runsheets marked', async () => {
+    const known = growKnown();
+    const create = jest.fn(async (input: CreateBatchInput): Promise<CreateBatchResult> => {
+      const r = growOptions().course!.find((x) => x.key === input.only![0])!;
+      return { ok: true, rows: [{ ...r, status: 'created', channelId: 900, startApplied: true }] };
+    });
+    const actions: ServiceActions = {
+      ...fixtureBatchActions(),
+      getScheduleChoices: async () => ({ ok: true, choices: GROW_CHOICES, canAddSchedule: false, timeZone: 'Asia/Manila' }),
+      createBatch: create,
+    };
+    setup({
+      actions,
+      planning: fixturePlanning(false).filter((p) => p.campus === 'MNL').map((p) => ({ ...p, types: ['grow'] })),
+      initialForm: { campus: 'MNL', type: 'grow', date: GROW_DATES[0], startFrom: 'empty' },
+      knownRunsheets: known,
+    });
+    expect(within(screen.getByLabelText('Type')).getAllByRole('option').map((o) => o.textContent)).toEqual(['Grow']);
+    await waitFor(() => expect(screen.getByRole('radio', { name: /Grow Class/ })).toBeInTheDocument());
+    pick(/Grow Class/);
+    await waitFor(() => expect(createFor()).toBeInTheDocument());
+    expect(within(createFor()!).getByRole('radio', { name: /This service only/ })).toBeChecked();
+    expect(primary()).toHaveTextContent('Create runsheet');
+    pick(/All remaining sessions of this course/);
+    expect(primary()).toHaveTextContent('Create 3 runsheets');
+    fireEvent.click(primary());
+    expect(await screen.findByRole('heading', { name: /3 runsheets created/ })).toBeInTheDocument();
+    // The session that has a runsheet is never sent.
+    expect(create.mock.calls.map(([input]) => [input.mode, input.only])).toEqual(
+      growOptions().course!.slice(1).map((r) => ['course', [r.key]]),
+    );
   });
 
   it('disables Create when every runsheet already exists', async () => {

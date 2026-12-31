@@ -22,8 +22,6 @@ import { rockDeleteServiceRunsheet } from './rockDeleteServiceRunsheet';
 import { rockDuplicateServiceRunsheet } from './rockDuplicateServiceRunsheet';
 import { rockEnsureRunsheetTemplate } from './rockEnsureRunsheetTemplate';
 import { rockGetRunsheetDetails } from './rockGetRunsheetDetails';
-import { rockGetRunsheetDetailsBatch } from './rockGetRunsheetDetailsBatch';
-import { rockGetPreacherNotes, rockUnlinkPreacherNote } from './rockPreacherNotes';
 import { rockSyncRosterRole } from './rockSyncRosterRole';
 
 jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn() }));
@@ -181,14 +179,12 @@ describe.each(TIERS)('$label', (tier) => {
 
     beforeEach(() => routeRock(campus));
 
-    it(`${canView ? 'reads' : 'is denied'} detail, batch and export`, async () => {
+    it(`${canView ? 'reads' : 'is denied'} detail and export`, async () => {
       const detail = await rockGetRunsheetDetails(CHANNEL_ID);
-      const [batch] = await rockGetRunsheetDetailsBatch([CHANNEL_ID]);
       const exported = await exportStatus();
 
       if (canView) {
         expect(detail.success).toBe(true);
-        expect(batch.success).toBe(true);
         expect(exported.status).toBe(200);
         return;
       }
@@ -196,7 +192,6 @@ describe.each(TIERS)('$label', (tier) => {
       // Byte-identical to a missing id, with no name, campus or content.
       routeRock('missing');
       expect(detail).toEqual(await rockGetRunsheetDetails(CHANNEL_ID));
-      expect(batch).toEqual((await rockGetRunsheetDetailsBatch([CHANNEL_ID]))[0]);
       expect(exported).toEqual(await exportStatus());
       expect(detail).toEqual({ success: false, error: 'Runsheet not found.' });
       expect(exported).toEqual({ status: 404, body: JSON.stringify({ error: 'Runsheet not found.' }) });
@@ -218,11 +213,9 @@ describe.each(TIERS)('$label', (tier) => {
       expectNoRockWrites();
     });
 
-    it(`${canEdit ? 'may' : 'may not'} bulk save, sync a roster role or touch preacher notes`, async () => {
+    it(`${canEdit ? 'may' : 'may not'} bulk save, sync a roster role or upload preacher notes`, async () => {
       const save = await rockBulkSaveRunsheetItems(CHANNEL_ID, [], []);
       const roster = await rockSyncRosterRole({ channelName: channelName(campus), roleTitle: 'Roster: Service Director', personIds: [] });
-      const notes = await rockGetPreacherNotes(CHANNEL_ID);
-      const unlink = await rockUnlinkPreacherNote(CHANNEL_ID, `PreacherNotes/${campus}/notes.pdf`);
       const upload = await uploadPreacherNote(uploadRequest());
 
       if (canEdit) {
@@ -234,8 +227,6 @@ describe.each(TIERS)('$label', (tier) => {
           people: [],
           error: campus === 'MNL' ? 'This runsheet does not match a Rock service.' : 'This role is not linked to Rock.',
         });
-        expect(notes.success).toBe(true);
-        expect(unlink.success).toBe(true);
         expect(upload.status).toBe(200);
         return;
       }
@@ -246,8 +237,6 @@ describe.each(TIERS)('$label', (tier) => {
       const titleDenial = isEditor ? CAMPUS_DENIAL : EDIT_DENIAL;
       expect(save.error).toBe(idDenial);
       expect(roster.error).toBe(titleDenial);
-      expect(notes.error).toBe(idDenial);
-      expect(unlink.error).toBe(idDenial);
       expect(upload.status).toBe(isEditor && !canView ? 404 : 403);
       expect((await upload.json()).error).toBe(idDenial);
       expectNoRockWrites();
@@ -255,7 +244,6 @@ describe.each(TIERS)('$label', (tier) => {
       if (idDenial === EDIT_NOT_FOUND) {
         routeRock('missing');
         expect(save).toEqual(await rockBulkSaveRunsheetItems(CHANNEL_ID, [], []));
-        expect(notes).toEqual(await rockGetPreacherNotes(CHANNEL_ID));
       }
     });
 
@@ -298,8 +286,6 @@ describe('Global view-only staff', () => {
         await rockBulkSaveRunsheetItems(CHANNEL_ID, [], []),
         await rockEnsureRunsheetTemplate(campus),
         await rockSyncRosterRole({ channelName: channelName(campus), roleTitle: 'Roster: Service Director', personIds: [] }),
-        await rockGetPreacherNotes(CHANNEL_ID),
-        await rockUnlinkPreacherNote(CHANNEL_ID, `PreacherNotes/${campus}/notes.pdf`),
       ];
       for (const result of writes) expect(result).toMatchObject({ success: false, error: EDIT_DENIAL });
       expect((await uploadPreacherNote(uploadRequest())).status).toBe(403);
@@ -320,16 +306,13 @@ describe('strict campus isolation for cross-campus rosters (#100 Decision A)', (
     access: { runsheetCampuses: [], runsheetEditCampuses: [], campusIds: campusId ? [campusId] : [] },
   });
 
-  it('does not reveal another campus by detail, batch, or export, even when rostered there', async () => {
+  it('does not reveal another campus by detail or export, even when rostered there', async () => {
     mockGetRockSession.mockResolvedValue(rostered(1) as any);
     routeRock('BNE');
     const detail = await rockGetRunsheetDetails(CHANNEL_ID);
-    const [batch] = await rockGetRunsheetDetailsBatch([CHANNEL_ID]);
     const exported = await exportStatus();
 
     expect(detail).toEqual({ success: false, error: 'Runsheet not found.' });
-    // The batch row echoes only the caller's own id around the same denial.
-    expect(batch).toEqual({ channelId: CHANNEL_ID, ...detail, data: undefined });
     expect(exported.status).toBe(404);
     expectNoRockWrites();
   });

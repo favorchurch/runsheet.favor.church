@@ -11,7 +11,7 @@ import type { EventMatch } from '@/lib/runsheetEvents';
 import { V3SuggestEventForm } from '@/v3/events/EventForms';
 import type { SuggestEventActions } from '@/v3/events/useSuggestEvent';
 
-/** The V3 suggest form: the same flows the classic suggest form is tested for, with fake actions. */
+/** The suggest form, with fake actions. */
 const searchEvents = jest.fn() as jest.MockedFunction<SuggestEventActions['searchEvents']>;
 const suggestEvent = jest.fn() as jest.MockedFunction<SuggestEventActions['suggestEvent']>;
 const actions: SuggestEventActions = { searchEvents, suggestEvent };

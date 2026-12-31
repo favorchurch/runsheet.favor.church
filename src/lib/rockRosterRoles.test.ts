@@ -1,5 +1,4 @@
 import { describe, expect, it } from '@jest/globals';
-import { VITAL_ROLES } from '@/components/runsheet/EventTeamRosterCard';
 import {
   getRockRosterRole,
   isRockLinkedCampus,
@@ -9,10 +8,11 @@ import {
 } from './rockRosterRoles';
 
 describe('ROCK_ROSTER_ROLES', () => {
-  it('maps every vital role exactly once', () => {
-    expect(ROCK_ROSTER_ROLES.map((r) => r.roleTitle).sort()).toEqual(
-      VITAL_ROLES.map((r) => `Roster: ${r}`).sort(),
-    );
+  it('maps every role once', () => {
+    const titles = ROCK_ROSTER_ROLES.map((r) => r.roleTitle);
+    expect(titles).toHaveLength(10);
+    expect(new Set(titles).size).toBe(titles.length);
+    for (const title of titles) expect(title).toMatch(/^Roster: \S/);
   });
 
   it('lists the five Group Scheduler groups', () => {

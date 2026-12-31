@@ -4,6 +4,7 @@ import { rockDelete, rockGet, rockPatch, rockPost } from '@/server-actions/inter
 import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheetItems';
 import { rockGetRunsheetDetails } from '@/server-actions/rockGetRunsheetDetails';
 import { revalidatePath } from 'next/cache';
+import { GROW_CLASS_NIGHT_TEMPLATE_GUIDS } from '@/lib/runsheetChannelAccess';
 import { TEMPLATE_ATTRIBUTES } from '@/lib/v3/templates/model';
 import { FakeRock } from '@/lib/v3/templates/testing/fakeRock';
 import {
@@ -147,6 +148,43 @@ describe('authorization before any Rock write', () => {
     expect(await setDefaultTemplate(growId)).toEqual(expect.objectContaining({ success: false, denied: true }));
     expect(await updateTemplateSettings(mnlYouth, { type: 'grow' })).toEqual(expect.objectContaining({ success: false, denied: true }));
     expect(fake.writes()).toHaveLength(writesBefore);
+  });
+});
+
+describe('a Grow-only editor', () => {
+  const growNight = (campus: Campus) => {
+    const id = fake.addChannel(`${campus} // Grow class night // Runsheet Master Template`, campus === 'MNL' ? 12 : 22);
+    fake.setValue(id, TYPE, 'grow');
+    fake.setValue(id, DEFAULT, 'True');
+    fake.setValue(id, NAME, 'Grow class night');
+    if (campus === 'MNL') fake.channels.get(id)!.Guid = GROW_CLASS_NIGHT_TEMPLATE_GUIDS[0];
+    return id;
+  };
+
+  it('is listed the Grow class night template of their campus as the Grow default, and no other template', async () => {
+    const mine = growNight('MNL');
+    growNight('BNE');
+    const other = fake.addChannel('MNL // Grow graduation // Runsheet Master Template', 13);
+    fake.setValue(other, TYPE, 'grow');
+    mockSession.mockResolvedValue({ ...growOnly, contact: { campusId: 1 } });
+    const result = await listTemplates();
+    expect(result).toMatchObject({ success: true, defaults: [{ campus: 'MNL', type: 'grow', templateId: mine }] });
+    expect(result.success && result.templates.map((t) => [t.id, t.canEdit])).toEqual([[mine, false]]);
+  });
+
+  it('cannot change, copy, delete or set that template as the default', async () => {
+    const mine = growNight('MNL');
+    mockSession.mockResolvedValue({ ...growOnly, contact: { campusId: 1 } });
+    for (const run of [
+      () => updateTemplateSettings(mine, { name: 'Renamed' }),
+      () => duplicateTemplate(mine),
+      () => deleteTemplate(mine),
+      () => setDefaultTemplate(mine),
+    ]) {
+      expect(await run()).toEqual(expect.objectContaining({ success: false, denied: true }));
+    }
+    expect(fake.writes()).toEqual([]);
+    expect(mockBulkSave).not.toHaveBeenCalled();
   });
 });
 

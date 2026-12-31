@@ -1,13 +1,11 @@
 /**
  * rockBulkSaveRunsheetItems writes SECTION only when the row carries it (runsheet 255): a whole-row
- * save, a Classic save of another cell and a recreated row never blank it. All data is made up.
+ * save, a save of another cell and a recreated row never blank it. All data is made up.
  */
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
-import { classicSaveLockCells } from '@/lib/v3/plan/classicSaveLocks';
 import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheetItems';
 import { rockGetRunsheetDetails } from '@/server-actions/rockGetRunsheetDetails';
-import { rockSaveRunsheetItemsFromTable } from '@/server-actions/rockSaveRunsheetItemsFromTable';
 import { saveField } from '@/server-actions/v3/plan/saveField';
 import type { RunsheetItemRow } from '@/types/Runsheet';
 import { OUTLINE, SECTION_ATTRIBUTE, editor, rock } from './rock';
@@ -84,7 +82,7 @@ describe('a whole-row save', () => {
   });
 });
 
-describe('a Classic save of another cell', () => {
+describe('a save of another cell', () => {
   it('leaves the section values alone', async () => {
     const data = await load();
     const rows = data.items.map((row) => ({
@@ -92,7 +90,7 @@ describe('a Classic save of another cell', () => {
       attributeValues: { ...row.attributeValues, AUDIO: 'Click' },
       changedKeys: ['AUDIO', 'order'],
     }));
-    const result = await rockSaveRunsheetItemsFromTable(SERVICE, rows, [], data.columns);
+    const result = await rockBulkSaveRunsheetItems(SERVICE, rows, [], data.columns);
     expect(result.success).toBe(true);
     expect(rock.value(FAST_SONGS, 'AUDIO')).toBe('Click');
     expect(rock.outline(SERVICE)).toEqual(OUTLINE);
@@ -105,15 +103,6 @@ describe('a Classic save of another cell', () => {
     await save([{ ...row, attributeValues: { ...row.attributeValues, SECTION: '' }, changedKeys: ['SECTION'] }]);
     expect(rock.value(FAST_SONGS, 'SECTION')).toBe('');
     expect(rock.value(UNKNOWN, 'SECTION')).toBe('someday');
-  });
-
-  it('locks the section cell of a whole row that carries a value', () => {
-    const fields = (attributeValues: Record<string, string>) => {
-      const row = { id: 1, attributeValues };
-      return classicSaveLockCells([row]).map((cell) => cell.field);
-    };
-    expect(fields({ SECTION: 'end:75' })).toContain('SECTION');
-    expect(fields({})).not.toContain('SECTION');
   });
 });
 

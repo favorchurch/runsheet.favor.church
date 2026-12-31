@@ -96,7 +96,7 @@ export interface RunsheetExportModel {
 }
 
 /**
- * Computes dynamic column list and order, mirroring RunsheetTableEditor.
+ * Computes dynamic column list and order.
  * - Filters out reserved columns (ACTIVITYTITLE, TITLE)
  * - Leaves preacher notes out for everyone: a PDF is passed on.
  * - If columnMetadata.order is provided, stored order wins, and unlisted keys go last.

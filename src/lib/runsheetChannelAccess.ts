@@ -20,6 +20,7 @@ import { GLOBAL_STAFF_GROUP_ID } from './runsheetAccessPolicy';
 import { getRunsheetKind, isGrowRunsheetTitle } from './runsheetKind';
 import { globalRunsheetGuid, matchGlobalRunsheetTitle } from './v3/global/identity';
 import type { GlobalSchedule } from './v3/global/types';
+import { isTemplateChannelName } from './v3/templates/model';
 
 export type ChannelAccessSession = {
   rolesMap?: AuthRolesMap;
@@ -233,14 +234,26 @@ export function canViewGlobalOccurrence(
   return canViewGlobalRunsheet(session, undefined, { scheduleId, date: manilaDate });
 }
 
+/**
+ * Rock's fixed Guid of each "Grow class night" template. The Guid stays when the template is renamed, and a copy or
+ * another channel with the same name has another one. Only MNL has the template: another campus's is added here.
+ */
+export const GROW_CLASS_NIGHT_TEMPLATE_GUIDS: readonly string[] = [
+  '68aba0b3-2137-4fb3-9801-d2124b685c7e', // MNL
+];
+
+function isGrowClassNightTemplate(channelName: string, channelGuid: string | null | undefined): boolean {
+  return isTemplateChannelName(channelName) && GROW_CLASS_NIGHT_TEMPLATE_GUIDS.includes((channelGuid ?? '').trim().toLowerCase());
+}
+
 export function canViewRunsheetChannel(
   session: ChannelAccessSession,
   channelName: string,
   growSchedules: GrowSchedule[],
-  globalContext?: GlobalChannelMatchContext,
+  context?: GlobalChannelMatchContext,
 ): boolean {
   if (isGlobalRunsheetTitle(channelName)) {
-    return canViewGlobalRunsheet(session, channelName, globalContext);
+    return canViewGlobalRunsheet(session, channelName, context);
   }
 
   // A roster, Grow assignment or secondary campus role cannot cross home campus.
@@ -259,6 +272,9 @@ export function canViewRunsheetChannel(
     if (has(session, GROW_EDITOR_ROLE)) return true;
     return (session?.rolesMap?.[GROW_VIEWER_ROLE] || []).includes(growOccurrenceKey(match.scheduleId, match.date));
   }
+  // The one template a Grow editor may see and start from, at their own campus. Every other template,
+  // the campus master included, stays closed to them, and this never lets them edit it.
+  if (has(session, GROW_EDITOR_ROLE) && isGrowClassNightTemplate(channelName, context?.channelGuid)) return true;
   // A Grow-looking title that matches no known schedule fails closed.
   if (getRunsheetKind(channelName) === 'grow') return false;
 
