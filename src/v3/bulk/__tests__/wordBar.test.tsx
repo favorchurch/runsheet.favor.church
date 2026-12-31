@@ -319,7 +319,9 @@ describe('the small bar beside the selected words (issue 671)', () => {
     const { editor } = await openCell();
     await select(editor, 1, 6);
     expect(words(editor)).toBe('Final');
-    expect(bar()).not.toBeInTheDocument();
+    // The small bar stays away: on a touch keyboard its tools are the cell bar's (issue 671 G).
+    expect(document.querySelector('.v3-wb')).toBeNull();
+    expect(within(screen.getByRole('toolbar', { name: 'Cell navigation' })).getByRole('toolbar', { name: 'Format the selected words' })).toBeInTheDocument();
   });
 
   it('does not show for view-only people, whose cells never open', async () => {
