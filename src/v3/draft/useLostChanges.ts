@@ -3,6 +3,8 @@
 import { useEffect, useState } from 'react';
 import type { CachedServicePlan, OfflineIdentity } from '@/v3/offline/types';
 import { getDraftDevice, type DraftDevice } from './device/store';
+import { offlineKey } from '@/v3/offline/store';
+import { keptDraft, unkeep } from './kept';
 import type { ReadLegacy } from './legacy';
 import { readLostChanges, type LostChanges } from './lost';
 import { getDraftTabs } from './tabs';
@@ -23,8 +25,12 @@ export function useLostChanges(
     let live = true;
     setLost(null);
     if (canEdit || !identity) return;
-    void device()
-      .then((opened) => readLostChanges(plan, identity, opened, legacy, getDraftTabs()))
+    // Not kept to go on with (issue 670): nothing asks about it, and it cannot come back. The device has it.
+    const key = offlineKey(identity, plan.channelId);
+    const kept = keptDraft(key);
+    unkeep(key);
+    void Promise.all([device(), kept?.written()])
+      .then(([opened]) => readLostChanges(plan, identity, opened, legacy, getDraftTabs()))
       .then((found) => {
         if (live) setLost(found);
       })

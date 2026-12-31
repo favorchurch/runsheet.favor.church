@@ -5,6 +5,7 @@ import { PrefetchKind } from 'next/dist/client/components/router-reducer/router-
 import { useRouter } from 'next/navigation';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import type { CampusClock } from '@/lib/runsheetLiveProgress';
+import { sendAsMine } from '@/v3/offline/deviceTurn';
 import { prepareSaveFieldInput } from '@/lib/v3/plan/clientSave';
 import type { PlanKeyRole, ServicePlan } from '@/lib/v3/plan/types';
 import {
@@ -307,7 +308,7 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
       broughtBack: apply.broughtBack,
       send: apply.wrapDraft(async (input) => {
         const { saveDraft } = await import('@/server-actions/v3/plan/saveDraft');
-        return saveDraft(prepareDraftInput({ columns }, input));
+        return sendAsMine(() => saveDraft(prepareDraftInput({ columns }, input)));
       }),
     }),
     [personId, campus, columns, apply],

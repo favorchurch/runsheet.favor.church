@@ -10,6 +10,7 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, u
 import { flushSync } from 'react-dom';
 import { ConnectAi as OwnConnectAi } from '@/connect-ai/own/react';
 import { ConnectAi } from '@/connect-ai/react';
+import { forgetKept } from '@/v3/draft/kept';
 import { guardRouter } from '@/v3/draft/leave/guardRouter';
 import { holdDevice, sayWhoIsIn, watchDevice } from '@/v3/offline/deviceTurn';
 import { KeptLeaveDialog } from '@/v3/service-day/KeptLeaveDialog';
@@ -257,6 +258,11 @@ export function AppShell({ user: signedIn, confirmed = null, readAt, children, p
     if (letIn && readAt) sayWhoIsIn(letIn, readAt);
   }, [letIn, readAt]);
 
+  // The page that went may just have left its draft to be kept. It would stop the full load and be asked about.
+  useLayoutEffect(() => {
+    if (ended) forgetKept();
+  }, [ended]);
+
   // After the pages are gone, the compares this tab remembered go too.
   useEffect(() => {
     if (ended) clearCompareReturns();
@@ -361,7 +367,7 @@ export function AppShell({ user: signedIn, confirmed = null, readAt, children, p
           </AssistantDotContext.Provider>
         )}
         {/* Here, not in the runsheet: it is asked on whatever screen follows the service with the changes (issue 670). */}
-        <KeptLeaveDialog onOpen={(id) => guardedRouter?.push('/services/' + id)} />
+        {ended ? null : <KeptLeaveDialog onOpen={(id) => guardedRouter?.push('/services/' + id)} />}
         {welcome ? <Welcome path={pathname} live={campusKnown ? answer : 'unknown'} /> : null}
       </ShellContext.Provider>
     </AppRouterContext.Provider>
