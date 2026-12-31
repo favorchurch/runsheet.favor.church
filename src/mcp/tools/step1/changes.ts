@@ -3,6 +3,7 @@ import 'server-only';
 import { z } from 'zod';
 import type { CallerSession } from '@/auth0-hooks/server/callerSession';
 import { getRunsheetTimeZone } from '@/lib/runsheetLiveProgress';
+import { isRestrictedChangeFieldKey, sanitizeChangeEntry } from '@/lib/v3/store/redaction';
 import type { V3ChangeLogEntry } from '@/lib/v3/store/types';
 import { v3GetChannelAwareness } from '@/server-actions/v3/store/awareness';
 import { v3GetChangeLog } from '@/server-actions/v3/store/changeLog';
@@ -24,6 +25,10 @@ function wholeVersions(entries: V3ChangeLogEntry[]): V3ChangeLogEntry[] {
   const whole = entries.filter(({ revision }) => revision !== last);
   return whole.length ? whole : entries;
 }
+
+/** The store cuts restricted notes out as it writes. Cut again here, so that this answer does not rest on every row being so. */
+const unrestricted = (entry: V3ChangeLogEntry): V3ChangeLogEntry =>
+  isRestrictedChangeFieldKey(entry.fieldKey) ? { ...entry, ...sanitizeChangeEntry(entry) } : entry;
 
 export const changes: McpTool<CallerSession, Input> = {
   name: 'runsheet_changes',
@@ -53,7 +58,7 @@ export const changes: McpTool<CallerSession, Input> = {
 
     const now = new Date();
     const timeZone = getRunsheetTimeZone(plan.name);
-    const read = [...(log.entries ?? [])].sort(newestFirst);
+    const read = (log.entries ?? []).map(unrestricted).sort(newestFirst);
     const entries = wholeVersions(read);
     const all = groupVersions(entries.filter((entry) => !isApplyRecord(entry)), plan);
     const limit = page?.limit ?? PAGE_DEFAULT;
