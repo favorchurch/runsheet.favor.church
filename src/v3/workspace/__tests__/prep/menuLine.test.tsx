@@ -5,7 +5,7 @@ import '@testing-library/jest-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import type { ServicePlan } from '@/lib/v3/plan/types';
-import { dayTabs, pressCompare } from '@/v3/actions/__fixtures__/compareMenu';
+import { dayBar, pressCompare } from '@/v3/actions/__fixtures__/compareMenu';
 import { FIXTURE_NOW, fixtureServiceApi, sourcePlan } from '@/v3/actions/fixtures/data';
 import { useCompareSet } from '@/v3/actions/useCompareSet';
 import { clearMedia, DURING, MANILA, mockMedia } from '@/v3/bulk/__fixtures__/harness';
@@ -158,14 +158,14 @@ describe('is not there', () => {
   it('in compare, which has no prep sheet, and it is back after', async () => {
     const plan = sourcePlan(true);
     render(<Compared plan={plan} />);
-    await dayTabs();
+    await dayBar();
     pressCompare('11:00 AM');
     await screen.findByRole('region', { name: 'Compare' });
     openMenu();
     expect(screen.getByRole('menuitem', { name: 'Duplicate' })).toBeInTheDocument();
     expect(line()).toBeNull();
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
-    fireEvent.click(within(await dayTabs()).getByRole('link', { name: '9AM' }));
+    pressCompare('11:00 AM', false);
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Compare' })).toBeNull());
     openMenu();
     expect(line()).toBeInTheDocument();
