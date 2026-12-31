@@ -45,7 +45,7 @@ interface Options extends ScreenProps {
 function Page({ w, server, isTemplate = false, withCompare = false, running = false, offline = false, ...props }: Omit<Options, 'server'> & { w: ReturnType<typeof world>; server: Server }) {
   const { ResetContext, ResetSheet, readAt, useReset } = modules();
   const [{ rows, reads }, setRead] = useState(() => ({ rows: server.rows(), reads: 0 }));
-  const plan = useMemo(() => ({ ...w.plan, name: 'MNL Sunday Service // December 13, 2026 // 9AM', sectionsEnabled: true as const, loadedAt: readAt(w.plan.loadedAt, reads), activities: retime(rows, w.plan.serviceStartMinutes) }), [w, rows, reads]);
+  const plan = useMemo(() => ({ ...w.plan, name: 'MNL Sunday Service // December 13, 2026 // 9AM', sectionsEnabled: true as const, loadedAt: readAt(w.plan.loadedAt, reads), activities: retime(rows, w.plan.serviceStartMinutes) }), [w, rows, reads, readAt]);
   const [unsaved, setUnsaved] = useState(false);
   const compare = useCompareSet({ plan, api: useMemo(() => fixtureServiceApi(), []), now: FIXTURE_NOW, offline: false });
   const { reset } = useReset({ channelId: plan.channelId, connect: () => server.client, enabled: plan.canEdit && !isTemplate, offline, unsaved, onChanged: () => setRead((was) => ({ rows: server.rows(), reads: was.reads + 1 })) });

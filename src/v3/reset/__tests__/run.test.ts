@@ -6,8 +6,10 @@ const BUSY = { status: 'stopped', reason: 'busy', changed: true, error: 'Someone
 
 /** Plays the answers in turn, the last one again and again; an Error is a call without an answer. */
 function play(answers: Array<StepResetResult | Error>) {
-  const step = jest.fn(async () => {
-    const answer = answers[Math.min(step.mock.calls.length, answers.length) - 1];
+  let sent = 0;
+  const step = jest.fn(async (_revision: number): Promise<StepResetResult> => {
+    sent += 1;
+    const answer = answers[Math.min(sent, answers.length) - 1];
     if (answer instanceof Error) throw answer;
     return answer;
   });
