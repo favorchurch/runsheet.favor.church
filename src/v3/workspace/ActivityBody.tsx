@@ -15,6 +15,7 @@ import {
   TrashIcon,
 } from '@heroicons/react/24/outline';
 import { RichTextContent } from '@/components/runsheet/RichTextContent';
+import { titleKeys } from '@/lib/v3/songs/titleKey';
 import { isRichTextEmpty } from '@/lib/richText';
 import type { PlanActivity } from '@/lib/v3/plan/types';
 import { Button, cx, Menu, type MenuItem } from '@/v3/ui';
@@ -82,6 +83,7 @@ export function ActivityBody({
   const hasDetail = !isRichTextEmpty(activity.detail || '');
   const title = activity.titleText || 'Untitled activity';
 
+  const hasTitleKeys = Boolean(titleKeys(activity.titleText));
   return (
     <>
       {change ? (
@@ -106,9 +108,9 @@ export function ActivityBody({
                   <MusicalNoteIcon aria-hidden="true" className="v3-ic" />
                   <span className="v3-ws-trunc">{song.title}</span>
                 </span>
-                {song.key || song.bpm ? (
+                {(song.key && !hasTitleKeys) || song.bpm ? (
                   <span className="v3-ws-meta">
-                    {[song.key ? `Key ${song.key}` : '', song.bpm ? `${song.bpm} BPM` : ''].filter(Boolean).join(' · ')}
+                    {[song.key && !hasTitleKeys ? `Original key ${song.key}` : '', song.bpm ? `${song.bpm} BPM` : ''].filter(Boolean).join(' · ')}
                   </span>
                 ) : null}
               </li>

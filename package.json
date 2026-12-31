@@ -1,6 +1,6 @@
 {
   "name": "runsheet-favor-church",
-  "version": "2.19.7",
+  "version": "2.19.8",
   "private": true,
   "ts-node": {
     "esm": true,
