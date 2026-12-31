@@ -1206,6 +1206,44 @@
 }
 
 /*
+ * Add song (issue 251, add-song): the line an activity with no song shows where a song would be. It takes the same
+ * place, so showing or hiding it moves no row: it is seen on the row under the mouse and on the selected row, and on a
+ * touch screen on the selected row only. Keyboard focus shows a ring. The song line is a 44px target on touch.
+ */
+.v3 .v3-bk-grid .v3-bk-song-add {
+  opacity: 0;
+  pointer-events: none;
+}
+.v3 .v3-bk-grid tr:has([data-selected]) .v3-bk-song-add {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: hover) {
+  .v3 .v3-bk-grid tbody tr:hover .v3-bk-song-add {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .v3 button.v3-bk-song-add:not(:disabled):hover span {
+    text-decoration: underline;
+  }
+}
+.v3 .v3-bk-grid .v3-bk-song-add:focus-visible {
+  opacity: 1;
+  outline: 2px solid var(--focus);
+  outline-offset: calc(var(--s1) * -1);
+}
+.v3 button.v3-bk-song-add:disabled {
+  cursor: default;
+}
+@media (hover: none) {
+  .v3 button.v3-bk-song {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
+
+/*
  * Cell links (issue 351 R3): "Paste a link, then Enter" inside the open cell, and a chip showing the site name
  * that opens in a new tab without opening the editor, with a remove button while the cell is open.
  */
