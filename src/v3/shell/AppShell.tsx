@@ -64,7 +64,7 @@ function countLabel(count: number): string {
   return count === 1 ? '1 needs a response' : `${count} need a response`;
 }
 
-/** The three destinations, or the fourth Runsheet link of the selected service. */
+/** The four destinations, or the fifth Runsheet link of the selected service. */
 export type ActiveNavigation = DestinationId | 'runsheet';
 
 /**

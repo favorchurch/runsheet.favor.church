@@ -19,9 +19,9 @@ jest.mock('next/link', () => ({
   default: ({ prefetch, children, ...rest }: { prefetch?: boolean; children: React.ReactNode }) => <a data-prefetch={String(prefetch)} {...rest}>{children}</a>,
 }));
 
-const PAGES = ['/', '/services', '/roster', '/runsheet', '/services/42'];
+const PAGES = ['/', '/services', '/songs', '/roster', '/runsheet', '/services/42'];
 /** Every word the page part may hold: the app's own titles and states. Nothing from a person or a service. */
-const OWN_WORDS = ['Home', 'Runsheet', 'Services', 'Roster', 'Your Rock roster assignments', 'Signing in', 'Loading', 'Loading home', 'services', 'roster', 'Loading the runsheet'];
+const OWN_WORDS = ['Home', 'Runsheet', 'Services', 'Roster', 'Your Rock roster assignments', 'Signing in', 'Loading', 'Loading home', 'services', 'roster', 'Loading the runsheet', 'Songs', 'One library for every campus', 'songs'];
 
 function texts(root: Element): string[] {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -34,7 +34,8 @@ describe('the shell before anybody is confirmed', () => {
   it.each(PAGES)('%s carries no person, count, live tab or account control', (page) => {
     const { container } = render(<ArrivalShell path={page} />);
     expect(container.querySelectorAll('.v3-me-n, .v3-count, .v3-tab-live, .v3-photo, .v3-connect-ai, [role="dialog"]')).toHaveLength(0);
-    expect(container.innerHTML).not.toMatch(/Account|@|campus|Manila|Brisbane|Seoul/);
+    // Songs' own line names no campus, only that there is one library for all of them.
+    expect(container.innerHTML.replace('One library for every campus', '')).not.toMatch(/Account|@|campus|Manila|Brisbane|Seoul/);
     for (const text of texts(screen.getByRole('main'))) expect(OWN_WORDS).toContain(text);
   });
 
@@ -73,6 +74,7 @@ describe('the shell before anybody is confirmed', () => {
   it.each([
     ['/', '.v3-hd-grid', 'Runsheet Home'],
     ['/services', '.v3-pg-sk', 'Services'],
+    ['/songs?key=G', '.v3-pg-sk', 'Songs'],
     ['/roster/', '.v3-pg-sk', 'Roster'],
     ['/runsheet', '.v3-ws-tab', 'Loading the runsheet'],
     ['/services/42?view=Band', '.v3-ws-sk-list', 'Loading the runsheet'],

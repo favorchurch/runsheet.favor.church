@@ -1,0 +1,88 @@
+'use client';
+
+import { useLayoutEffect } from 'react';
+import { AppShell } from '@/v3/shell/AppShell';
+import type { ReadLiveNav } from '@/v3/shell/liveNavigation';
+import type { ShellUser } from '@/v3/shell/shellUser';
+import { SongsScreen, type SongsLoaders } from '../SongsScreen';
+import { FIXTURE_NOW, fixtureLibrary, fixtureUsage, fixtureWords, manySongs } from './data';
+import '@/v3/shell/shell.css';
+import '@/v3/workspace/workspace.css';
+import '@/v3/roster/roster.css';
+import '@/v3/services/services.css';
+import '@/v3/ui/mini-loading.css';
+import '../library.css';
+
+const ADMIN: ShellUser = { name: 'Mara Santos', initials: 'MS', campus: 'Manila' };
+const EDITOR: ShellUser = { name: 'Jo Reyes', initials: 'JR', campus: 'Manila' };
+const READER: ShellUser = { name: 'Bea Villanueva', initials: 'BV', campus: 'Manila' };
+
+const never = () => new Promise<never>(() => undefined);
+
+function loaders(canEdit: boolean, over: Partial<SongsLoaders> = {}): SongsLoaders {
+  return {
+    library: async () => ({ ok: true, canEdit, songs: fixtureLibrary(canEdit) }),
+    words: async () => ({ ok: true, words: fixtureWords() }),
+    usage: async () => ({ ok: true, usage: fixtureUsage() }),
+    ...over,
+  };
+}
+
+const EDITS = loaders(true);
+const READS = loaders(false);
+const LOADING = loaders(true, { library: never });
+const FAILED = loaders(true, { library: async () => ({ ok: false, error: 'Could not load songs from Rock. Try again.' }) });
+const EMPTY = loaders(true, { library: async () => ({ ok: true, canEdit: true, songs: [] }) });
+const USAGE_LOADING = loaders(true, { usage: never });
+const USAGE_FAILED = loaders(true, { usage: async () => ({ ok: false, error: 'Could not load songs from Rock. Try again.' }) });
+const FIVE_HUNDRED = loaders(true, { library: async () => ({ ok: true, canEdit: true, songs: fixtureLibrary(true, manySongs(500)) }) });
+
+/** A service running all of today, so the live Runsheet tab shows on Songs as on every screen. */
+const runningService: ReadLiveNav = async () => [
+  {
+    id: 5101,
+    name: 'MNL 10 AM',
+    title: 'Sunday Service',
+    dateKey: new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date()),
+    timeZone: 'Asia/Manila',
+    campusName: 'Manila',
+    window: { start: 0, end: 24 * 60 },
+  },
+];
+
+interface SceneProps {
+  user?: ShellUser;
+  data?: SongsLoaders;
+  /** The view the scene opens on, unless the address already holds one. */
+  view?: string;
+  online?: boolean;
+  live?: boolean;
+}
+
+function Scene({ user = ADMIN, data = EDITS, view, online, live = false }: SceneProps) {
+  // Before the screen reads its address, which it does in an effect.
+  useLayoutEffect(() => {
+    if (view && !window.location.search) window.history.replaceState(window.history.state, '', `${window.location.pathname}?${view}`);
+  }, [view]);
+  return (
+    <AppShell user={user} rosterCount={1} current="songs" readLiveNav={live ? runningService : undefined} homeCampus={live ? 'MNL' : null}>
+      <SongsScreen loaders={data} online={online} now={FIXTURE_NOW} />
+    </AppShell>
+  );
+}
+
+export const Library = () => <Scene />;
+export const LibraryEditor = () => <Scene user={EDITOR} />;
+export const LibraryReader = () => <Scene user={READER} data={READS} />;
+export const LibraryMissingKey = () => <Scene view="missing=original+key" />;
+export const LibraryKeyGLastSung = () => <Scene view="key=G&sort=last" />;
+export const LibraryArchived = () => <Scene view="archived=1" />;
+export const LibraryNothingFound = () => <Scene view="find=zzz" />;
+export const LibraryLoading = () => <Scene data={LOADING} />;
+export const LibraryError = () => <Scene data={FAILED} />;
+export const LibraryEmpty = () => <Scene data={EMPTY} />;
+export const LibraryOffline = () => <Scene online={false} />;
+export const LibraryLive = () => <Scene live />;
+export const LibraryUsageLoading = () => <Scene data={USAGE_LOADING} />;
+export const LibraryUsageError = () => <Scene data={USAGE_FAILED} />;
+export const LibraryFiveHundred = () => <Scene data={FIVE_HUNDRED} />;

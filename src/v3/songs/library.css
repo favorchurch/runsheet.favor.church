@@ -1,0 +1,86 @@
+/*
+ * Songs (issue 669), after Gold Stamp revision 3: the list, and the place the open song takes. Tokens
+ * only. The filter line and its states are the Services ones (services.css).
+ */
+.v3 .sg-page { padding-top: 0; }
+.v3 .sg-n { font-weight: 400; opacity: 0.75; margin-left: var(--s1); font-variant-numeric: tabular-nums; }
+.v3 .sg-chev { width: var(--s3); height: var(--s3); margin-left: var(--s1); vertical-align: -1px; stroke-width: 2.5; }
+.v3 .sg-chip-on { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+.v3 .v3-fl-strip .sg-chip { display: inline-flex; align-items: center; }
+.v3 .v3-pop .sg-n { margin-left: var(--s2); }
+.v3 .sg-mark { display: inline-block; margin-left: var(--s2); padding: 0 var(--s1); border: var(--hair) solid var(--rule-2); border-radius: var(--tip-r); color: var(--muted); font-size: var(--t-badge); font-weight: 400; line-height: 1.45; vertical-align: 1px; white-space: nowrap; }
+.v3 .sg-themes { display: flex; flex-wrap: wrap; gap: var(--s1); }
+.v3 .sg-themes .v3-pill { margin-right: 0; }
+.v3 .sg-note { margin-top: var(--s3); }
+
+/* ---------- two-line rows, under 600 ---------- */
+.v3 .sg-rows { margin-top: var(--s3); }
+.v3 .sg-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s3); align-items: center; width: 100%; min-height: var(--row-quiet); padding: var(--s2) var(--s4); border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.v3 .sg-row:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: calc(var(--ring) * -1); }
+.v3 .sg-row-main { min-width: 0; }
+.v3 .sg-row .v3-row-t, .v3 .sg-row .v3-row-m { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v3 .sg-row .v3-row-t { font-size: var(--t-m); }
+.v3 .sg-row-end { display: grid; justify-items: end; font-size: var(--t-xs); line-height: 1.4; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.v3 .sg-off .v3-row-t, .v3 .sg-off .sg-t { color: var(--muted); font-weight: 400; }
+.v3 .sg-rows .sg-off { background: var(--sunk); }
+
+/* ---------- the table, from 600 ---------- */
+.v3 .sg-tbl-wrap { margin-top: var(--s3); border: var(--hair) solid var(--rule); border-radius: var(--r2); background: var(--surface); }
+.v3 .sg-tbl { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--t-s); line-height: 1.35; }
+.v3 .sg-tbl th, .v3 .sg-tbl td { padding: var(--s2) var(--s3); text-align: left; vertical-align: middle; border-bottom: var(--hair) solid var(--rule); font-weight: 400; }
+.v3 .sg-tbl tbody tr:last-child > * { border-bottom: 0; }
+.v3 .sg-tbl tbody tr:last-child > :first-child { border-bottom-left-radius: var(--r2); }
+.v3 .sg-tbl tbody tr:last-child > :last-child { border-bottom-right-radius: var(--r2); }
+/* only the column header stays while scrolling */
+.v3 .sg-tbl thead th { position: sticky; top: var(--bar-h); z-index: 2; background: var(--cmp-lab-bg); color: var(--muted); font-size: var(--t-xs); font-weight: 700; white-space: nowrap; border-bottom-color: var(--rule-2); }
+.v3 .sg-tbl thead th:first-child { border-top-left-radius: var(--r2); }
+.v3 .sg-tbl thead th:last-child { border-top-right-radius: var(--r2); }
+.v3 .sg-tbl thead button { display: inline-flex; align-items: center; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.v3 .sg-tbl thead [aria-sort] { color: var(--ink); }
+.v3 .sg-tbl tbody tr { cursor: pointer; height: var(--cell); }
+.v3 .sg-tbl tbody th { width: 34%; }
+.v3 .sg-t { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; font-size: var(--t-m); text-align: left; cursor: pointer; }
+.v3 .sg-t:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: var(--ring-offset); border-radius: var(--tip-r); }
+.v3 .sg-under { display: none; color: var(--muted); font-size: var(--t-xs); }
+.v3 .sg-tbl .sg-num { text-align: right; }
+.v3 .sg-tbl td { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.v3 .sg-tbl td.sg-c-artist { white-space: normal; color: var(--muted); }
+.v3 .sg-tbl .sg-c-x { display: none; }
+.v3 .sg-tbl tr[aria-selected] > * { background: var(--sunk); }
+.v3 .sg-tbl tr[aria-selected] > :first-child { box-shadow: inset var(--mark) 0 0 var(--accent); }
+.v3 .sg-tbl tr.sg-off > * { background: var(--bg); }
+@media (hover: hover) { .v3 .sg-tbl tbody tr:hover > * { background: var(--sunk); } }
+
+@media (max-width: 1179px) {
+  .v3 .sg-tbl .sg-c-artist { display: none; }
+  .v3 .sg-under { display: block; }
+}
+@media (min-width: 1180px) {
+  .v3 .v3-main:not(:has(> .sg-pane)) .sg-tbl .sg-c-x { display: table-cell; }
+  .v3 .v3-main:not(:has(> .sg-pane)) .sg-tbl tbody th { width: 24%; }
+  .v3 .sg-tbl td.sg-c-x { white-space: normal; }
+}
+
+/* ---------- the open song: a page under 1180, a panel beside the list from 1180 ---------- */
+.v3 .sg-pane { background: var(--bg); min-height: 100vh; }
+.v3 .sg-bar .sg-x { display: none; }
+.v3 .sg-bar .v3-svc-bar { padding-inline: var(--s2) var(--s4); }
+.v3 .sg-bar h1 { font-size: var(--t-l); }
+@media (max-width: 1179px) {
+  .v3 .v3-main:has(> .sg-pane) > :not(.sg-pane) { display: none; }
+}
+@media (min-width: 900px) {
+  .v3 .sg-bar .v3-svc-bar { padding-inline: var(--s4) var(--s5); max-width: none; }
+}
+@media (min-width: 1180px) {
+  .v3 .v3-main:has(> .sg-pane) > :not(.sg-pane) { margin-right: var(--side); }
+  .v3 .sg-pane { position: fixed; top: 0; right: 0; bottom: 0; width: var(--side); min-height: 0; display: flex; flex-direction: column; background: var(--surface); border-left: var(--hair) solid var(--rule-2); z-index: var(--z-fab); }
+  .v3 .sg-pane .v3-svc-top { position: static; }
+  .v3 .sg-bar .sg-back { display: none; }
+  .v3 .sg-bar .sg-x { display: inline-flex; }
+  .v3 .sg-bar .v3-svc-bar { padding: var(--s3) var(--s3) var(--s3) var(--s5); }
+}
+
+@media (min-width: 900px) {
+  .v3 .sg-page .v3-svcs-err { max-width: calc(var(--side) * 2); }
+}
