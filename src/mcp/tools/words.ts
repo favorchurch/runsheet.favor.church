@@ -57,7 +57,14 @@ export const appOrigin = (): string => new URL(process.env.AUTH0_BASE_URL ?? '')
 
 /** Whether part of what decides this person's access could not be read, so that something of theirs may be missing. */
 export const accessIncomplete = ({ rosterLookupFailed, partial }: CallerSession): boolean => Boolean(rosterLookupFailed || partial);
-export const ACCESS_INCOMPLETE = 'Your roster could not be read from Rock just now, so services you are only rostered on may be missing. Try again in a moment.';
+export const ACCESS_INCOMPLETE = 'Your roster or access could not be read from Rock just now, so services or rights of yours may be missing. Try again in a moment.';
+
+/** Goes before a refusal or an empty answer that rests on this person's access: when that is unread, neither is certain. */
+export function refuseUnread(session: CallerSession): void {
+  if (accessIncomplete(session)) {
+    throw new ToolRefusal('Your roster or access could not be read from Rock just now, so Runsheet cannot tell what you may see or do here. Try again in a moment.');
+  }
+}
 
 /** The refusal for a service that is not there or not this person's to see. An unread roster is never told as either. */
 export function refuseService(session: CallerSession): never {

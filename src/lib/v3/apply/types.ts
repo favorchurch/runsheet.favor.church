@@ -67,7 +67,8 @@ export type ApplyOutcome =
   | { id: string; status: 'saved' | 'same' }
   | { id: string; status: 'left'; reason: string; current?: string };
 
-export type ListApplyTargetsResult = { success: true; targets: ApplyTarget[] } | { success: false; error: string };
+/** `incomplete`: a service could not be read, so it may be missing from `targets`. */
+export type ListApplyTargetsResult = { success: true; targets: ApplyTarget[]; incomplete?: true } | { success: false; error: string };
 export type ReadApplyTargetResult = { success: true; fits: ApplyFit[] } | { success: false; error: string };
 /** `outcomes` has one entry per selected change, in the order given. */
 export type ApplyToTargetResult = { success: true; outcomes: ApplyOutcome[] } | { success: false; error: string };
