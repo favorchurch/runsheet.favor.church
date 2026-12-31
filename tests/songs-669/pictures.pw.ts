@@ -32,6 +32,20 @@ const SCENES: Array<[stamped: string, fixture: string, act?: (page: Page) => Pro
   ['the-library--offline', 'library-offline'],
   ['the-library--while-a-service-is-live', 'library-live'],
   ['step--key-menu', 'library', (page) => page.getByRole('button', { name: 'Key', exact: true }).click()],
+  ['one-song--a-song', 'song'],
+  ['one-song--as-an-editor', 'song-editor'],
+  ['one-song--as-a-reader', 'song-reader'],
+  ['one-song--archived-song', 'song-archived'],
+  ['one-song--long-title-many-themes', 'song-long'],
+  ['one-song--nothing-filled-in-not-sung', 'song-empty'],
+  ['one-song--offline', 'song-offline'],
+  ['one-song--sung-number-loading', 'song-count-loading'],
+  ['one-song--history-open', 'song-history-open'],
+  ['one-song--history-loading', 'song-history-loading'],
+  ['one-song--history-did-not-load', 'song-history-error'],
+  ['step--song-video', 'song', (page) => page.locator('button.sg-yt').scrollIntoViewIfNeeded()],
+  ['in-a-service-existing-screens--song-sheet-with-the-way-into-songs', 'song-sheet'],
+  ['in-a-service-existing-screens--song-sheet-of-an-archived-song', 'song-sheet-archived'],
 ];
 
 /** Both pictures side by side, and the share of pixels that differ. */
@@ -75,16 +89,23 @@ for (const { name, width, height, hasTouch, isMobile } of SIZES) {
         test.skip(!STAMPED, 'SONGS_STAMPED names no folder of stamped pictures');
         test.skip(browserName !== 'chromium', 'The stamped pictures were taken in Chromium');
         await page.goto(`/dev/v3/S669-${fixture}`);
-        await expect(page.locator('.v3-top-sub')).toBeVisible();
+        const readySelector = fixture.startsWith('song-sheet')
+          ? '[role="dialog"]'
+          : fixture.startsWith('song')
+            ? '.sg-pane'
+            : '.v3-top-sub';
+        await expect(page.locator(readySelector).first()).toBeVisible();
         // The Next.js development badge is not part of the app.
         await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
         await page.evaluate(() => document.fonts.ready.then(() => undefined));
         await page.waitForTimeout(800);
         await act?.(page);
         await page.waitForTimeout(400);
+        const stampedPath = path.join(STAMPED!, `${name}-${stamped}.png`);
+        if (!fs.existsSync(stampedPath)) test.skip(true, `No stamped image ${name}-${stamped}.png`);
         const built = (await page.screenshot()).toString('base64');
         const sheet = await context.newPage();
-        const share = await beside(sheet, fs.readFileSync(path.join(STAMPED!, `${name}-${stamped}.png`)).toString('base64'), built, width, height);
+        const share = await beside(sheet, fs.readFileSync(stampedPath).toString('base64'), built, width, height);
         fs.mkdirSync(OUT, { recursive: true });
         await sheet.screenshot({ path: path.join(OUT, `${name}-${stamped}.jpg`), type: 'jpeg', quality: 80 });
         console.log(`DIFF ${name}-${stamped} ${(share * 100).toFixed(2)}%`);

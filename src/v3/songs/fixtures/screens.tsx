@@ -2,17 +2,29 @@
 
 import { usePathname } from 'next/navigation';
 import { useLayoutEffect } from 'react';
+import { SongSheet } from '@/v3/actions/SongSheet';
 import { AppShell } from '@/v3/shell/AppShell';
 import { PageHeader } from '@/v3/shell/PageHeader';
 import { useShellLiveNavScope } from '@/v3/shell/ShellContext';
 import type { ReadLiveNav } from '@/v3/shell/liveNavigation';
 import type { ShellUser } from '@/v3/shell/shellUser';
 import { SongsScreen, type SongsLoaders } from '../SongsScreen';
-import { FIXTURE_NOW, fixtureLibrary, fixtureUsage, fixtureWords, manySongs, manyUsage } from './data';
+import {
+  FIXTURE_NOW,
+  fixtureHistory,
+  fixtureLibrary,
+  fixtureSong,
+  fixtureSongDetails,
+  fixtureUsage,
+  fixtureWords,
+  manySongs,
+  manyUsage,
+} from './data';
 import '@/v3/shell/shell.css';
 import '@/v3/workspace/workspace.css';
 import '@/v3/roster/roster.css';
 import '@/v3/services/services.css';
+import '@/v3/actions/actions.css';
 import '../library.css';
 
 const ADMIN: ShellUser = { name: 'Mara Santos', initials: 'MS', campus: 'Manila' };
@@ -26,6 +38,14 @@ function loaders(canEdit: boolean, over: Partial<SongsLoaders> = {}): SongsLoade
     library: async () => ({ ok: true, canEdit, songs: fixtureLibrary(canEdit) }),
     words: async () => ({ ok: true, words: fixtureWords() }),
     usage: async () => ({ ok: true, usage: fixtureUsage() }),
+    song: async (songId) => {
+      const song = fixtureSong(songId, canEdit);
+      return song ? { ok: true, canEdit, song } : { ok: false, error: 'Not found.', notFound: true };
+    },
+    history: async (songId) => {
+      const history = fixtureHistory(songId);
+      return history ? { ok: true, history } : { ok: false, error: 'Not found.', notFound: true };
+    },
     ...over,
   };
 }
@@ -37,6 +57,11 @@ const FAILED = loaders(true, { library: async () => ({ ok: false, error: 'Could 
 const EMPTY = loaders(true, { library: async () => ({ ok: true, canEdit: true, songs: [] }) });
 const USAGE_LOADING = loaders(true, { usage: never });
 const USAGE_FAILED = loaders(true, { usage: async () => ({ ok: false, error: 'Could not load songs from Rock. Try again.' }) });
+const HISTORY_LOADING = loaders(true, { history: never });
+const HISTORY_FAILED = loaders(true, {
+  history: async () => ({ ok: false, error: 'Could not load where this song was sung. Try again.' }),
+});
+const SONG_FAILED = loaders(true, { song: async () => ({ ok: false, error: 'Could not load this song. Try again.' }) });
 const FIVE_HUNDRED = loaders(true, {
   library: async () => ({ ok: true, canEdit: true, songs: fixtureLibrary(true, manySongs(500)) }),
   usage: async () => ({ ok: true, usage: manyUsage(500) }),
@@ -62,16 +87,17 @@ interface SceneProps {
   view?: string;
   online?: boolean;
   live?: boolean;
+  initialSungOpen?: boolean;
 }
 
-function Scene({ user = ADMIN, data = EDITS, view, online, live = false }: SceneProps) {
+function Scene({ user = ADMIN, data = EDITS, view, online, live = false, initialSungOpen = false }: SceneProps) {
   // Before the screen reads its address, which it does in an effect.
   useLayoutEffect(() => {
     if (view && !window.location.search) window.history.replaceState(window.history.state, '', `${window.location.pathname}?${view}`);
   }, [view]);
   return (
     <AppShell user={user} rosterCount={1} current="songs" readLiveNav={live ? runningService : undefined} homeCampus={live ? 'MNL' : null}>
-      <SongsScreen loaders={data} online={online} now={FIXTURE_NOW} />
+      <SongsScreen loaders={data} online={online} now={FIXTURE_NOW} initialSungOpen={initialSungOpen} />
     </AppShell>
   );
 }
@@ -87,6 +113,25 @@ function OpenService({ live = false }: { live?: boolean }) {
   return (
     <AppShell user={ADMIN} rosterCount={1} readLiveNav={live ? runningService : async () => []}>
       <NamesService id={5101} />
+    </AppShell>
+  );
+}
+
+function ServiceSongSheetScene({ songId, archived = false }: { songId: number; archived?: boolean }) {
+  const details = fixtureSongDetails(songId);
+  return (
+    <AppShell user={ADMIN} rosterCount={1} current="songs">
+      <SongsScreen loaders={EDITS} now={FIXTURE_NOW} />
+      <SongSheet
+        songId={songId}
+        title={details?.title ?? 'Song'}
+        songKey={details?.key}
+        bpm={details?.bpm}
+        api={{ loadSong: async () => ({ success: true, song: details }) }}
+        onClose={() => undefined}
+        libraryHref={`/songs?song=${songId}`}
+        archived={archived}
+      />
     </AppShell>
   );
 }
@@ -108,3 +153,20 @@ export const LibraryLive = () => <Scene live />;
 export const LibraryUsageLoading = () => <Scene data={USAGE_LOADING} />;
 export const LibraryUsageError = () => <Scene data={USAGE_FAILED} />;
 export const LibraryFiveHundred = () => <Scene data={FIVE_HUNDRED} />;
+
+export const SongAdmin = () => <Scene view="song=1001" />;
+export const SongEditor = () => <Scene user={EDITOR} view="song=1001" />;
+export const SongReaderScene = () => <Scene user={READER} data={READS} view="song=1001" />;
+export const SongArchived = () => <Scene view="song=1004" />;
+export const SongReaderArchived = () => <Scene user={READER} data={READS} view="song=1004" />;
+export const SongLong = () => <Scene view="song=1030" />;
+export const SongEmpty = () => <Scene view="song=1024" />;
+export const SongOffline = () => <Scene view="song=1001" online={false} />;
+export const SongCountLoading = () => <Scene data={USAGE_LOADING} view="song=1001" />;
+export const SongCountError = () => <Scene data={USAGE_FAILED} view="song=1001" />;
+export const SongHistoryOpen = () => <Scene view="song=1001" initialSungOpen />;
+export const SongHistoryLoading = () => <Scene data={HISTORY_LOADING} view="song=1001" initialSungOpen />;
+export const SongHistoryError = () => <Scene data={HISTORY_FAILED} view="song=1001" initialSungOpen />;
+export const SongError = () => <Scene data={SONG_FAILED} view="song=1001" />;
+export const ServiceSongSheet = () => <ServiceSongSheetScene songId={1001} />;
+export const ServiceSongSheetArchived = () => <ServiceSongSheetScene songId={1004} archived />;

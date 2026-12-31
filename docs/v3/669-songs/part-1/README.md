@@ -26,12 +26,21 @@ SONGS_STAMPED=<design checkout>/gold-stamp/evidence \
 With the part 2 and part 4 buttons drawn into the built page by hand, the list scenes differ from the
 stamped pictures in under 0.1% of pixels, apart from D2, D5 and D6/D7.
 
+## One song and the song sheet
+
+| # | Difference | Reason |
+|---|---|---|
+| D8 | No Add to service, Edit, More, or Restore buttons. | Part 2–4 controls. |
+| D9 | An archived song reads "Archived. Not offered for new picks. Services that used it still show it." with no date or name. | Rock does not record who archived the three existing archived songs or when. |
+| D10 | The small last line omits "by <name>" and any combine note. | Part 1 reads dates (`added`, `changed`) only; combine is part 4. |
+| D11 | Tapping Video loads `https://www.youtube-nocookie.com/embed/...` on first tap instead of the mock's placeholder message. | Real player behavior, deferred until first tap. |
+
 ## Not in the stamped pictures
 
 - "Could not load when songs were sung." over the list, when the numbers cannot be read.
 - "Could not search the lyrics." over the list, when Find cannot read them.
-- The open song is part of the next task. Its place is here: the dark bar with Back under 1180, the
-  400 panel with Close from 1180.
+- "Sung · number not loaded" on the closed Sung line when the usage read fails (still opens).
+- "Could not load this song." with Try again when `readSong` fails.
 
 ## For the designer
 

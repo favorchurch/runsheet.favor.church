@@ -1,8 +1,16 @@
 'use client';
 
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { SIGNED_OUT_MESSAGE } from '@/lib/signedOut';
-import type { LibraryAnswer, LibrarySong, LibraryWordsAnswer, SongUsageAnswer, SongUsageSummary } from '@/lib/v3/songs/types';
+import type {
+  LibraryAnswer,
+  LibrarySong,
+  LibraryWordsAnswer,
+  SongAnswer,
+  SongHistoryAnswer,
+  SongUsageAnswer,
+  SongUsageSummary,
+} from '@/lib/v3/songs/types';
 import { OfflineStrip } from '@/v3/roster/OfflineStrip';
 import { useOnline } from '@/v3/services/useOnline';
 import { PageHeader } from '@/v3/shell/PageHeader';
@@ -10,6 +18,7 @@ import { restoreScroll } from '@/v3/shell/scrollMemory';
 import { Button, MiniLoading, Note } from '@/v3/ui';
 import { SongList } from './SongList';
 import { SongPaneBar } from './SongPaneBar';
+import { SongReader } from './SongReader';
 import { SongsTools } from './SongsTools';
 import { useAnswer } from './useAnswer';
 import { useSongsAddress } from './useSongsAddress';
@@ -31,6 +40,8 @@ export interface SongsLoaders {
   library: () => Promise<LibraryAnswer>;
   words: () => Promise<LibraryWordsAnswer>;
   usage: () => Promise<SongUsageAnswer>;
+  song?: (songId: number) => Promise<SongAnswer>;
+  history?: (songId: number) => Promise<SongHistoryAnswer>;
 }
 
 /** What the slot for the open song is given. */
@@ -50,6 +61,8 @@ export interface SongsScreenProps {
   loaders: SongsLoaders;
   /** The open song: its page under 1180, the panel beside the list from 1180. */
   renderSong?: (open: OpenSong) => ReactNode;
+  /** Fixtures: open the Sung section on the first song shown. */
+  initialSungOpen?: boolean;
   /** Fixtures: force the connection state; otherwise the browser's. */
   online?: boolean;
   /** Fixtures: the clock. */
@@ -137,7 +150,7 @@ export function SongsPending() {
  * people who can edit runsheets Missing and Archived. The list shows as soon as the library is read;
  * Last sung and Sung arrive after it.
  */
-export function SongsScreen({ loaders, renderSong, online: forcedOnline, now }: SongsScreenProps) {
+export function SongsScreen({ loaders, renderSong, initialSungOpen = false, online: forcedOnline, now }: SongsScreenProps) {
   const online = useOnline(forcedOnline);
   const phone = usePhone();
   const { address: asked, change, closeSong } = useSongsAddress();
@@ -163,14 +176,83 @@ export function SongsScreen({ loaders, renderSong, online: forcedOnline, now }: 
   const year = (now ?? new Date()).getFullYear();
 
   const remember = useListPlace(asked.song);
+  const songHeadingId = useId();
+  const backRef = useRef<HTMLButtonElement | null>(null);
+  const closeRef = useRef<HTMLButtonElement | null>(null);
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
+  const focusPending = useRef(false);
+  const returnToId = useRef<number | null>(null);
+  const wasSongOpen = useRef(false);
+
+  const focusSongPane = useCallback(() => {
+    const target = besideTheList() ? closeRef.current : backRef.current;
+    (target ?? headingRef.current)?.focus();
+  }, []);
+
   const openSong = useCallback(
     (songId: number) => {
       remember();
+      returnToId.current = songId;
+      if (address.song === songId) {
+        focusPending.current = false;
+        focusSongPane();
+        return;
+      }
+      focusPending.current = true;
       change({ song: songId });
     },
-    [remember, change],
+    [remember, address.song, focusSongPane, change],
   );
   const sortBy = useCallback((sort: SongSort) => change({ sort }), [change]);
+
+  // Keyboard focus follows the song when the user opens or closes it, never on a direct link load.
+  useEffect(() => {
+    const isOpen = address.song !== null && Boolean(songs);
+    const wasOpen = wasSongOpen.current;
+    wasSongOpen.current = isOpen;
+    if (isOpen && focusPending.current) {
+      focusPending.current = false;
+      focusSongPane();
+    } else if (!isOpen) {
+      focusPending.current = false;
+      if (wasOpen) {
+        const id = returnToId.current;
+        returnToId.current = null;
+        if (id !== null) {
+          const button = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-song-id]')).find(
+            (el) => el.dataset.songId === String(id),
+          );
+          if (button?.isConnected) button.focus();
+        }
+      }
+    }
+  }, [address.song, songs, focusSongPane]);
+
+  // Crossing 1180px swaps which bar control (Back vs Close) is visible; keep focus on the visible one.
+  useEffect(() => {
+    if (address.song === null || !songs) return;
+    const list = media(BESIDE);
+    if (!list) return;
+    const onResize = (event: MediaQueryListEvent) => {
+      if (event.matches && document.activeElement === backRef.current) closeRef.current?.focus();
+      else if (!event.matches && document.activeElement === closeRef.current) backRef.current?.focus();
+    };
+    list.addEventListener('change', onResize);
+    return () => list.removeEventListener('change', onResize);
+  }, [address.song, songs]);
+
+  // Escape closes the open song when no dialog or menu above it handles Escape first.
+  useEffect(() => {
+    if (address.song === null || !songs) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (document.querySelector('[role="dialog"], [role="menu"]')) return;
+      event.preventDefault();
+      closeSong();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [address.song, songs, closeSong]);
 
   const sub = songs ? `${total} ${total === 1 ? 'song' : 'songs'} · one library for every campus` : SUB;
 
@@ -248,6 +330,18 @@ export function SongsScreen({ loaders, renderSong, online: forcedOnline, now }: 
   }
 
   const open = songs?.find((song) => song.id === address.song);
+  const openSongProps: OpenSong | null =
+    address.song !== null && songs
+      ? {
+          songId: address.song,
+          song: open,
+          canEdit,
+          online,
+          usage: usage ? 'ready' : usageFailed ? 'failed' : 'loading',
+          summary: usage?.[address.song],
+          onClose: closeSong,
+        }
+      : null;
 
   return (
     <>
@@ -255,20 +349,31 @@ export function SongsScreen({ loaders, renderSong, online: forcedOnline, now }: 
         {body}
       </Frame>
       {/* Under 1180 the song takes the screen: until the library is read, its loading and error states keep it. */}
-      {address.song !== null && songs ? (
-        <aside className="sg-pane" aria-label={open?.title ?? 'Song'}>
+      {openSongProps ? (
+        <aside className="sg-pane" aria-labelledby={renderSong ? undefined : songHeadingId} aria-label={renderSong ? (open?.title ?? 'Song') : undefined}>
           {renderSong ? (
-            renderSong({
-              songId: address.song,
-              song: open,
-              canEdit,
-              online,
-              usage: usage ? 'ready' : usageFailed ? 'failed' : 'loading',
-              summary: usage?.[address.song],
-              onClose: closeSong,
-            })
+            renderSong(openSongProps)
+          ) : loaders.song && loaders.history ? (
+            <SongReader
+              open={openSongProps}
+              loadSong={loaders.song}
+              loadHistory={loaders.history}
+              year={year}
+              initialSungOpen={initialSungOpen}
+              backRef={backRef}
+              closeRef={closeRef}
+              headingRef={headingRef}
+              headingId={songHeadingId}
+            />
           ) : (
-            <SongPaneBar title={open?.title ?? 'Song'} onClose={closeSong} />
+            <SongPaneBar
+              title={open?.title ?? 'Song'}
+              onClose={closeSong}
+              backRef={backRef}
+              closeRef={closeRef}
+              headingRef={headingRef}
+              headingId={songHeadingId}
+            />
           )}
         </aside>
       ) : null}

@@ -4,9 +4,10 @@
  * real, and nothing reads Rock.
  */
 import { doubleIds, lyricWords } from '@/lib/v3/songs/library';
-import type { LibrarySong, MissingDetail, SongUsageSummary } from '@/lib/v3/songs/types';
+import type { LibrarySong, MissingDetail, SongHistory, SongPage, SongUsageSummary } from '@/lib/v3/songs/types';
+import { historyOf, type SongUse } from '@/lib/v3/songs/usage';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
-import type { SongSection } from '@/types/Song';
+import type { SheetMusicLink, SongDetails, SongSection } from '@/types/Song';
 
 export const FIXTURE_TODAY = '2026-12-31';
 /** 9:41AM in Manila on the fixtures' day. */
@@ -67,11 +68,21 @@ const SECTIONS: SongSection[] = [
 /** Archived already, as three songs of the real library are. */
 const ARCHIVED = ['Come and See', 'The Long Way Home', 'Light of the City'];
 const NEVER_SUNG = ['Rest in This', 'Only You Remain', 'Morning By Morning (Live)'];
+const SUNG_TIMES: Record<RunsheetCampusCode, string[]> = { MNL: ['9AM', '11AM', '4PM'], BNE: ['10AM'], SEL: ['11AM', '2PM'] };
+const KEYS_UP: Record<string, string[]> = {
+  G: ['G', 'A', 'G', 'F'],
+  A: ['A', 'G', 'A', 'Bb-B'],
+  D: ['D', 'E', 'D', 'C'],
+  E: ['E', 'D', 'E'],
+  C: ['C', 'D', 'C'],
+  F: ['F', 'G'],
+  B: ['B', 'A', 'Bb-B-C'],
+  Bb: ['Bb', 'A'],
+  Eb: ['Eb', 'D'],
+};
 
-interface Use {
+interface Use extends SongUse {
   songId: number;
-  date: string;
-  campus: RunsheetCampusCode;
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -84,15 +95,32 @@ function random(seed: number) {
 interface Seed {
   songs: LibrarySong[];
   sections: Map<number, SongSection[]>;
+  sheets: Map<number, SheetMusicLink[]>;
+  youtube: Map<number, string>;
+  changed: Map<number, string>;
   uses: Use[];
 }
 
 function seed(): Seed {
   const next = random(669);
   const sections = new Map<number, SongSection[]>();
+  const sheets = new Map<number, SheetMusicLink[]>();
+  const youtube = new Map<number, string>();
+  const changed = new Map<number, string>();
   const songs = ROWS.map(([title, artist, key, bpm, time, ccli, themes], i): LibrarySong => {
     const id = 1001 + i;
     sections.set(id, title === 'Rest in This' || !artist ? [] : SECTIONS);
+    sheets.set(
+      id,
+      key && i % 3 !== 1
+        ? [
+            { label: 'Chord chart', url: `https://files.example/chart-${i}.pdf` },
+            ...(i % 4 === 0 ? [{ label: 'Vocal parts', url: `https://files.example/vocals-${i}.pdf` }] : []),
+          ]
+        : [],
+    );
+    if (bpm) youtube.set(id, 'https://www.youtube.com/watch?v=M7lc1UVf-VE');
+    if (i % 4 === 0) changed.set(id, `2026-12-0${1 + (i % 8)}`);
     return {
       id,
       title,
@@ -107,23 +135,48 @@ function seed(): Seed {
     };
   });
   const uses: Use[] = [];
+  let serviceId = 5001;
   songs.forEach((song, i) => {
     const never = NEVER_SUNG.includes(song.title);
     const times = never ? 0 : song.bpm ? 6 + Math.floor(next() * 12) : 1 + Math.floor(next() * 6);
+    const pool = (song.key && KEYS_UP[song.key]) || (song.key ? [song.key] : []);
     for (let k = 0; k < times; k += 1) {
       const back = Math.floor(next() * 96); // weeks back from today
       const date = new Date(Date.UTC(2026, 11, 27) - back * 7 * 864e5).toISOString().slice(0, 10);
       const campus: RunsheetCampusCode = next() < 0.62 ? 'MNL' : next() < 0.6 ? 'BNE' : 'SEL';
-      // The mock then draws a key and a service time: the draws are kept so the same songs come out.
-      next();
-      next();
-      uses.push({ songId: song.id, date, campus });
+      const campusTimes = SUNG_TIMES[campus];
+      // Same two draws as the mock so the rows match bit-for-bit.
+      const key = back < 6 ? pool[Math.floor(next() * pool.length)] : next() < 0.45 ? pool[0] : undefined;
+      const time = campusTimes[Math.floor(next() * campusTimes.length)];
+      uses.push({ songId: song.id, serviceId: serviceId++, date, campus, time, name: 'Sunday Service', ...(key ? { key } : {}), past: true });
     }
     // A few songs are already planned.
-    if (!never && !song.archived && i % 5 === 0) uses.push({ songId: song.id, date: '2027-01-03', campus: 'MNL' });
-    if (!never && !song.archived && i % 9 === 2) uses.push({ songId: song.id, date: '2027-01-10', campus: 'BNE' });
+    if (!never && !song.archived && i % 5 === 0) {
+      uses.push({
+        songId: song.id,
+        serviceId: serviceId++,
+        date: '2027-01-03',
+        campus: 'MNL',
+        time: i % 2 ? '11AM' : '9AM',
+        name: 'Sunday Service',
+        ...(song.key ? { key: song.key } : {}),
+        past: false,
+      });
+    }
+    if (!never && !song.archived && i % 9 === 2) {
+      uses.push({
+        songId: song.id,
+        serviceId: serviceId++,
+        date: '2027-01-10',
+        campus: 'BNE',
+        time: '10AM',
+        name: 'Sunday Service',
+        ...(song.key ? { key: song.key } : {}),
+        past: false,
+      });
+    }
   });
-  return { songs, sections, uses };
+  return { songs, sections, sheets, youtube, changed, uses };
 }
 
 const SEED = seed();
@@ -149,6 +202,59 @@ export function fixtureLibrary(canEdit: boolean, songs: LibrarySong[] = SEED.son
       .map(([name]) => name),
     ...(doubles.has(song.id) ? { double: true as const } : {}),
   }));
+}
+
+/** One song page as `readSong` returns it. Archived songs open for everyone. */
+export function fixtureSong(songId: number, canEdit: boolean): SongPage | undefined {
+  const base = SEED.songs.find((song) => song.id === songId);
+  if (!base) return undefined;
+  const doubles = canEdit ? doubleIds(SEED.songs) : new Set<number>();
+  return {
+    ...base,
+    ...(canEdit
+      ? {
+          missing: facts(base)
+            .filter(([, value]) => !value)
+            .map(([name]) => name),
+          ...(doubles.has(base.id) ? { double: true as const } : {}),
+        }
+      : {}),
+    ...(SEED.changed.get(base.id) ? { changed: SEED.changed.get(base.id) } : {}),
+    sections: SEED.sections.get(base.id) ?? [],
+    sheets: SEED.sheets.get(base.id) ?? [],
+    ...(SEED.youtube.get(base.id) ? { youtubeUrl: SEED.youtube.get(base.id) } : {}),
+  };
+}
+
+/** One song as the service's song sheet (`loadSong`) returns it. */
+export function fixtureSongDetails(songId: number): SongDetails | null {
+  const page = fixtureSong(songId, false);
+  if (!page) return null;
+  return {
+    id: page.id,
+    title: page.title,
+    cleanTitle: page.title,
+    artist: page.artist,
+    key: page.key,
+    bpm: page.bpm,
+    timeSignature: page.time,
+    ccli: page.ccli,
+    themes: page.themes.join(', ') || undefined,
+    rockUrl: `https://rock.favor.church/ContentChannelItem/${page.id}`,
+    sheetMusicLinks: page.sheets,
+    sections: page.sections,
+    youtubeUrl: page.youtubeUrl,
+  };
+}
+
+/** One song's history as `readSongHistory` returns it. */
+export function fixtureHistory(songId: number): SongHistory | undefined {
+  const song = SEED.songs.find((candidate) => candidate.id === songId);
+  if (!song) return undefined;
+  return historyOf(
+    SEED.uses.filter((use) => use.songId === songId),
+    song.key,
+  );
 }
 
 /** `count` songs: the mock's, over and over, each title its own. */

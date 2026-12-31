@@ -375,3 +375,139 @@ test.describe('the address and Back', () => {
     expect(param(page, 'key')).toBe('D');
   });
 });
+
+const SONG_SCENES = [
+  'song',
+  'song-editor',
+  'song-reader',
+  'song-archived',
+  'song-reader-archived',
+  'song-long',
+  'song-empty',
+  'song-offline',
+  'song-count-loading',
+  'song-count-error',
+  'song-history-open',
+  'song-history-loading',
+  'song-history-error',
+  'song-error',
+  'song-sheet',
+  'song-sheet-archived',
+];
+
+test.describe('one song', () => {
+  test('dark green top bar at every width, page under 1180 and 400 px panel from 1180', async ({ page }) => {
+    for (const size of [PHONE, TABLET]) {
+      await open(page, 'song', size);
+      await expect(page.locator('.sg-facts')).toBeVisible();
+      await expect(page.locator('.sg-bar')).toHaveCSS('background-color', 'rgb(24, 41, 31)');
+      await expect(page.locator('.sg-bar .sg-back')).toBeVisible();
+      await expect(page.locator('.sg-bar .sg-x')).toBeHidden();
+      expect((await page.locator('.sg-pane').boundingBox())!.width).toBe(size.width);
+      expect(await sideways(page), `song at ${size.width}`).toBeLessThanOrEqual(0);
+    }
+    for (const size of [{ width: 1180, height: 800 }, DESKTOP]) {
+      await open(page, 'song', size);
+      await expect(page.locator('.sg-facts')).toBeVisible();
+      await expect(page.locator('.sg-bar')).toHaveCSS('background-color', 'rgb(24, 41, 31)');
+      await expect(page.locator('.sg-bar .sg-back')).toBeHidden();
+      await expect(page.locator('.sg-bar .sg-x')).toBeVisible();
+      expect((await page.locator('.sg-pane').boundingBox())!.width).toBe(400);
+      await expect(page.locator('.sg-tbl tr[aria-selected]')).toContainText('All My Days');
+      expect(await sideways(page), `song at ${size.width}`).toBeLessThanOrEqual(0);
+    }
+  });
+
+  test('no song scene or song sheet scrolls sideways at 360, 390, 820 or 1440', async ({ page }) => {
+    for (const scene of SONG_SCENES) {
+      for (const size of [SMALL, PHONE, TABLET, DESKTOP]) {
+        await open(page, scene, size);
+        await expect(page.locator('.sg-pane, [role="dialog"]').first()).toBeVisible();
+        expect(await sideways(page), `${scene} at ${size.width}`).toBeLessThanOrEqual(0);
+      }
+    }
+  });
+
+  test('Sung opens history, filters by campus, expands rows, and Video defers YouTube until first tap', async ({ page }) => {
+    await open(page, 'song', DESKTOP);
+    await expect(page.locator('.sg-facts')).toContainText('Original key');
+    const sungBtn = page.locator('.sg-sung-b');
+    await expect(sungBtn).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.locator('.sg-pane iframe')).toHaveCount(0);
+
+    await sungBtn.click();
+    await expect(sungBtn).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.locator('.sg-pane .sg-last')).toContainText('Last');
+    await expect(page.locator('.sg-keys')).toContainText('(original)');
+    await expect(page.locator('.sg-day.sg-sun').first()).toBeVisible();
+    await expect(page.locator('.sg-use').first()).toHaveAttribute('href', /^\/services\/\d+/);
+
+    const pastRows = page.locator('.sg-pane .sg-uses').last().locator('li');
+    await expect(pastRows).toHaveCount(5);
+
+    const campusBtn = page.locator('.sg-camp button').nth(1);
+    await expect(campusBtn).toBeVisible();
+    await campusBtn.click();
+    await expect(campusBtn).toHaveAttribute('aria-pressed', 'true');
+    const filteredCount = await pastRows.count();
+    expect(filteredCount).toBeGreaterThan(0);
+    expect(filteredCount).toBeLessThan(5);
+    await campusBtn.click();
+    await expect(campusBtn).toHaveAttribute('aria-pressed', 'false');
+    await expect(pastRows).toHaveCount(5);
+
+    const showAll = page.locator('.sg-all');
+    await expect(showAll).toBeVisible();
+    await showAll.click();
+    await expect(showAll).toHaveText('Show fewer');
+    expect(await pastRows.count()).toBeGreaterThan(5);
+
+    await page.locator('button.sg-yt').scrollIntoViewIfNeeded();
+    await page.locator('button.sg-yt').click();
+    await expect(page.locator('.sg-pane iframe')).toHaveAttribute('src', /^https:\/\/www\.youtube-nocookie\.com\/embed\//);
+  });
+
+  test('archived song omits date and author, empty song says Not sung yet, and count error still opens', async ({ page }) => {
+    await open(page, 'song-archived', DESKTOP);
+    const archivedNote = page.locator('.sg-pane .v3-note');
+    await expect(archivedNote).toContainText('Archived.');
+    await expect(archivedNote).not.toContainText(/Oct|Mara Santos|by /i);
+
+    await open(page, 'song-empty', PHONE);
+    await expect(page.locator('.sg-sung-t')).toHaveText('Not sung yet');
+    await expect(page.locator('.sg-sung-b')).toHaveCount(0);
+
+    await open(page, 'song-count-error', PHONE);
+    await expect(page.locator('.sg-sung-b')).toContainText('number not loaded');
+    await page.locator('.sg-sung-b').click();
+    await expect(page.locator('.sg-pane .sg-last')).toBeVisible();
+  });
+
+  test('keyboard opens the song, moves focus into it, shows focus rings, and returns focus to the row on Escape', async ({ page }) => {
+    await open(page, 'library', DESKTOP);
+    await ready(page);
+    const firstRow = page.locator('.sg-t').first();
+    await firstRow.focus();
+    await page.keyboard.press('Enter');
+    const closeBtn = page.locator('.sg-bar .sg-x');
+    await expect(closeBtn).toBeFocused();
+    await expect(closeBtn).toHaveCSS('outline-style', 'solid');
+    await expect(page.locator('.sg-facts')).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.sg-pane')).toHaveCount(0);
+    await expect(firstRow).toBeFocused();
+  });
+
+  test('service song sheet gains Open in Songs and Archived in Songs', async ({ page }) => {
+    await open(page, 'song-sheet', DESKTOP);
+    const dialog = page.getByRole('dialog', { name: 'All My Days' });
+    await expect(dialog.getByRole('link', { name: 'Open in Songs' })).toHaveAttribute('href', '/songs?song=1001');
+    await expect(dialog.getByText('Archived in Songs')).toHaveCount(0);
+
+    await open(page, 'song-sheet-archived', DESKTOP);
+    const archivedDialog = page.getByRole('dialog', { name: 'Come and See' });
+    await expect(archivedDialog.getByText('Archived in Songs')).toBeVisible();
+    await expect(archivedDialog.getByRole('link', { name: 'Open in Songs' })).toHaveAttribute('href', '/songs?song=1004');
+  });
+});

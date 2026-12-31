@@ -48,6 +48,8 @@ export interface SongRef {
   title: string;
   key?: string;
   bpm?: string | number;
+  /** The song is archived in Songs (issue 669). */
+  archived?: boolean;
 }
 
 /** What the host hands the workspace: its header menu entries, its Share button and the song opener. */
@@ -275,7 +277,18 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
           onDeleted={() => leave('/services')}
         />
       ) : null}
-      {song ? <SongSheet songId={song.id} title={song.title} songKey={song.key} bpm={song.bpm} api={api} onClose={() => setSong(null)} /> : null}
+      {song ? (
+        <SongSheet
+          songId={song.id}
+          title={song.title}
+          songKey={song.key}
+          bpm={song.bpm}
+          api={api}
+          onClose={() => setSong(null)}
+          libraryHref={Number.isSafeInteger(Number(song.id)) && Number(song.id) > 0 ? `/songs?song=${Number(song.id)}` : undefined}
+          archived={song.archived}
+        />
+      ) : null}
       {toast ? <Toast>{toast}</Toast> : null}
     </>
   );

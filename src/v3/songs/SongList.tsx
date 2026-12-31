@@ -51,6 +51,7 @@ const TableRow = memo(function TableRow({ song, summary, counted, selected, onOp
         <button
           type="button"
           className="sg-t"
+          data-song-id={song.id}
           onClick={(event) => {
             event.stopPropagation();
             onOpen(song.id);
@@ -98,7 +99,7 @@ const PhoneRow = memo(function PhoneRow({ song, summary, counted, selected, onOp
   const meta = [song.artist, song.key ? 'original ' + song.key : null, song.bpm ? song.bpm + ' BPM' : null].filter(Boolean).join(' · ');
   return (
     <li>
-      <button type="button" className={cx('sg-row', song.archived && 'sg-off')} aria-current={selected || undefined} onClick={() => onOpen(song.id)}>
+      <button type="button" className={cx('sg-row', song.archived && 'sg-off')} data-song-id={song.id} aria-current={selected || undefined} onClick={() => onOpen(song.id)}>
         <span className="sg-row-main">
           <span className="v3-row-t">
             {song.title}

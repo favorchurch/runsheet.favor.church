@@ -335,6 +335,32 @@ describe('SongSheet (M37)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('Favor Worship')).toBeInTheDocument();
   });
+
+  it('shows Open in Songs in the footer and Archived in Songs when requested (issue 669)', async () => {
+    const { rerender } = render(
+      <SongSheet songId={4} title="Steadfast" api={api()} onClose={() => undefined} libraryHref="/songs?song=4" archived />,
+    );
+    expect(await screen.findByText('Archived in Songs')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open in Songs' })).toHaveAttribute('href', '/songs?song=4');
+
+    rerender(<SongSheet songId={4} title="Steadfast" api={api()} onClose={() => undefined} libraryHref="/songs?song=4" />);
+    expect(screen.queryByText('Archived in Songs')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Open in Songs' })).toHaveAttribute('href', '/songs?song=4');
+  });
+
+  it('omits Open in Songs when the song is not found in Rock', async () => {
+    render(
+      <SongSheet
+        songId={4}
+        title="Steadfast"
+        api={api({ loadSong: async () => ({ success: true, song: null }) })}
+        onClose={() => undefined}
+        libraryHref="/songs?song=4"
+      />,
+    );
+    expect(await screen.findByText(/not in the Rock song library/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open in Songs' })).toBeNull();
+  });
 });
 
 describe('ServiceActionsHost', () => {
@@ -438,10 +464,20 @@ describe('ServiceActionsHost', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('opens the song sheet through openSong', async () => {
+  it('opens the song sheet through openSong with Open in Songs and Archived in Songs', async () => {
     const { parts } = renderHost();
-    act(() => parts().openSong({ id: 4, title: 'Steadfast' }));
+    act(() => parts().openSong({ id: 4, title: 'Steadfast', archived: true }));
     expect(await screen.findByRole('dialog', { name: 'Steadfast' })).toBeInTheDocument();
+    expect(await screen.findByText('Archived in Songs')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open in Songs' })).toHaveAttribute('href', '/songs?song=4');
+  });
+
+  it.each(['s4', 0, -1, '', 1.5])('omits Open in Songs when openSong receives invalid id %p', async (id) => {
+    const { parts } = renderHost();
+    act(() => parts().openSong({ id, title: 'Steadfast' }));
+    expect(await screen.findByRole('dialog', { name: 'Steadfast' })).toBeInTheDocument();
+    expect(await screen.findByText('Favor Worship')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open in Songs' })).toBeNull();
   });
 
   it('deletes the service, then leaves for the services list', async () => {
