@@ -3,14 +3,15 @@ import 'server-only';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { ledGroupIds, leaderRoleIds, SERVING_TEAM_GROUP_TYPE_ID } from '@/lib/v3/roster/leader/leaderRules';
 import type { LeaderRefusal, LeaderScope, LeaderTeam, LookupNotice } from '@/lib/v3/roster/leader/leaderTypes';
-import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
+import { peopleSearchScope } from '@/lib/peopleSearchScope';
+import { ALL_CAMPUSES, type RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { campusTimeZone } from '@/lib/v3/roster/rosterModel';
 import { NO_PERSON, SIGNED_OUT } from '@/v3/roster/responseMessages';
 import { readAll, readByIds, readSoft, refusalStatus, refusedFailure, rockRead } from '@/server-actions/v3/roster/leader/read/leaderRockReads';
 import { resolveGroupCampuses } from '@/server-actions/v3/roster/leader/scope/groupCampus';
 
 export type LeaderIdentity =
-  | { ok: true; personId: number }
+  | { ok: true; personId: number; editsEveryCampus: boolean }
   | { ok: false; kind: 'signed-out' | 'no-person' | 'read-failed'; error: string }
   | LeaderRefusal;
 
@@ -23,7 +24,8 @@ export const LEADER_READ_FAILED = 'Could not read your teams from Rock. Try agai
  * The signed-in person, by their resolved Rock identity only. Household ids in
  * `personIds` never widen whose teams are read, and nothing on the session's
  * runsheet access (edit roles, campuses) is consulted: leadership is Rock
- * group membership and nothing else.
+ * group membership and nothing else. `editsEveryCampus` marks a Global editor;
+ * it never makes anyone a leader and only sets how far a guest search reaches.
  */
 export async function signedInLeaderCandidate(): Promise<LeaderIdentity> {
   let session: Awaited<ReturnType<typeof getRockSession>>;
@@ -39,7 +41,7 @@ export async function signedInLeaderCandidate(): Promise<LeaderIdentity> {
   }
   const personId = Number(session?.contact?.id);
   if (!Number.isInteger(personId) || personId <= 0) return { ok: false, kind: 'no-person', error: NO_PERSON };
-  return { ok: true, personId };
+  return { ok: true, personId, editsEveryCampus: peopleSearchScope(session) === ALL_CAMPUSES };
 }
 
 /**

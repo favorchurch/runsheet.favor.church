@@ -12,6 +12,7 @@ import { ConnectAi as OwnConnectAi } from '@/connect-ai/own/react';
 import { ConnectAi } from '@/connect-ai/react';
 import { guardRouter } from '@/v3/draft/leave/guardRouter';
 import { holdDevice, sayWhoIsIn, watchDevice } from '@/v3/offline/deviceTurn';
+import { KeptLeaveDialog } from '@/v3/service-day/KeptLeaveDialog';
 import { Avatar, cx, RunsheetIcon, SidebarIcon, SkipLink, Spinner } from '@/v3/ui';
 import { RefusedShapes } from '@/v3/arrival/AccessGate';
 import { clearCompareReturns } from '@/v3/workspace/compareReturn';
@@ -359,6 +360,8 @@ export function AppShell({ user: signedIn, confirmed = null, readAt, children, p
             <AccountDialog open={accountOpen} onClose={() => setAccountOpen(false)} user={user} connectAi={buttonMode === 'legacy'} ownButton={buttonMode === 'own'} assistants={assistants} />
           </AssistantDotContext.Provider>
         )}
+        {/* Here, not in the runsheet: it is asked on whatever screen follows the service with the changes (issue 670). */}
+        <KeptLeaveDialog onOpen={(id) => guardedRouter?.push('/services/' + id)} />
         {welcome ? <Welcome path={pathname} live={campusKnown ? answer : 'unknown'} /> : null}
       </ShellContext.Provider>
     </AppRouterContext.Provider>

@@ -25,7 +25,7 @@ jest.mock('@/server-actions/v3/plan/activities', () => ({}));
 jest.mock('@/server-actions/rockGetAvailableRunsheetChannels', () => ({ rockGetAvailableRunsheetChannels: jest.fn() }));
 jest.mock('@/server-actions/v3/plan/getServicePlan', () => ({ getServicePlan: jest.fn() }));
 jest.mock('@/v3/workspace/loadSongs', () => ({ loadWorkspaceSongs: jest.fn(async () => ({})) }));
-jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: jest.fn(), replace: jest.fn(), push: jest.fn() }), usePathname: () => '/runsheet' }));
+jest.mock('next/navigation', () => ({ useRouter: () => ({ prefetch: jest.fn(), refresh: jest.fn(), replace: jest.fn(), push: jest.fn() }), usePathname: () => '/runsheet' }));
 jest.mock('@/v3/editor/styles', () => ({}));
 jest.mock('@/v3/draft/ui/styles', () => ({}));
 jest.mock('@/v3/apply/styles', () => ({}));

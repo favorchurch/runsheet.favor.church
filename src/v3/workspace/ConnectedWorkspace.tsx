@@ -1,6 +1,7 @@
 'use client';
 
 import { ClockIcon } from '@heroicons/react/24/outline';
+import { PrefetchKind } from 'next/dist/client/components/router-reducer/router-reducer-types';
 import { useRouter } from 'next/navigation';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import type { CampusClock } from '@/lib/runsheetLiveProgress';
@@ -19,6 +20,7 @@ import { connectServiceActions } from '@/v3/actions/connected';
 import type { EditorServices } from '@/v3/editor/types';
 import { useActivityEditing, type UseActivityEditingOptions } from '@/v3/editor/useActivityEditing';
 import { askToLeave } from '@/v3/draft/leave/guard';
+import { onKeptSettled } from '@/v3/draft/kept';
 import { legacyChanges } from '@/v3/draft/legacy';
 import { describeLostChanges } from '@/v3/draft/lost';
 import { LostChangesNote } from '@/v3/draft/ui/LostChangesNote';
@@ -301,6 +303,7 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
     () => ({
       identity: personId === undefined || campus === undefined ? null : { personId, campus },
       legacy: legacyChanges(),
+      keep: true,
       broughtBack: apply.broughtBack,
       send: apply.wrapDraft(async (input) => {
         const { saveDraft } = await import('@/server-actions/v3/plan/saveDraft');
@@ -393,6 +396,19 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
   }, [held]);
   const navigate = useCallback((href: string) => router.push(href), [router]);
 
+  // Issue 670: the day's other services. The Runsheet tab stays the tab for those it can open.
+  const serviceHref = useCallback(
+    (id: number) => {
+      if (entry === 'tab' && services?.some((service) => service.id === id)) return `/runsheet?service=${id}`;
+      return `/services/${id}${backHref === '/' ? '?from=home' : ''}`;
+    },
+    [entry, services, backHref],
+  );
+  // The whole page, plan included, so that a switch shows it at once.
+  const preload = useCallback((href: string) => router.prefetch(href, { kind: PrefetchKind.FULL }), [router]);
+  // A Save of a service switched away from has ended: the pages read ahead are from before it.
+  useEffect(() => onKeptSettled(reload), [reload]);
+
   return (
     <PersonContext.Provider value={identity?.personId}>
     <ApplyContext.Provider value={apply}>
@@ -443,6 +459,8 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
             // end T12
             // Rico (compare R5): compare's links open a service in the app, at an activity.
             navigate,
+            serviceHref,
+            preload,
             focusActivityId: openActivityId,
             draft: draftHost,
             notice: lostText === null ? undefined : <LostChangesNote text={lostText} onDelete={removeLost} />,

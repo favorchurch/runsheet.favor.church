@@ -24,6 +24,7 @@ import { getOfflineStore, toCachedServicePlan, type OfflineStore } from './store
 import { OfflineStrip } from './Strips';
 import { formatClockTime } from './time';
 import type { CachedServicePlan, OfflineIdentity } from './types';
+import { layoutFor } from '@/v3/service-day/place';
 
 const CACHE_PAUSE_MS = 1_000;
 
@@ -62,6 +63,9 @@ export interface OfflineWorkspaceProps
     | 'compare'
     | 'focusActivityId'
     | 'navigate'
+    // Issue 670: switching between the services of the day.
+    | 'serviceHref'
+    | 'preload'
     // Runsheet 542: Save and Cancel.
     | 'draft'
     | 'onDraftChange'
@@ -249,7 +253,7 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
     [],
   );
 
-  const [layout, setLayout] = useState<WorkspaceLayout>('timeline');
+  const [layout, setLayout] = useState<WorkspaceLayout>(() => layoutFor(channelId));
 
   // The editor and grid styles load with the editing feature, as in the live editor.
   useEffect(() => {
@@ -357,6 +361,8 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
         compare={online ? props.compare : undefined}
         focusActivityId={props.focusActivityId}
         navigate={props.navigate}
+        serviceHref={props.serviceHref}
+        preload={props.preload}
         flash={props.flash}
         editing={props.editing}
         onEditingChange={props.onEditingChange}

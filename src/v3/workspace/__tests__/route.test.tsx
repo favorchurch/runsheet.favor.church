@@ -41,7 +41,7 @@ jest.mock('../loadSongs', () => ({ loadWorkspaceSongs: jest.fn() }));
 const mockRefresh = jest.fn();
 jest.mock('next/navigation', () => ({
   usePathname: () => '/services/42',
-  useRouter: () => ({ refresh: mockRefresh, push: jest.fn(), replace: jest.fn() }),
+  useRouter: () => ({ prefetch: jest.fn(), refresh: mockRefresh, push: jest.fn(), replace: jest.fn() }),
 }));
 
 const mockPlan = jest.mocked(getServicePlan);

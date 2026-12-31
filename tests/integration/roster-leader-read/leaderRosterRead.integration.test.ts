@@ -82,11 +82,10 @@ describe('a leader filling a gap, start to finish', () => {
     expect(mnlGrid.occurrences.some((o) => o.service.startsWith('BNE'))).toBe(false);
   });
 
-  it('a Brisbane guest search reaches people on every campus', async () => {
+  it('a guest search reaches the campuses the leader has teams in, and no other', async () => {
     const picker = ok(await searchLeaderPicker({ groupId: 5002, locationId: 1003, scheduleId: 600, date: '2026-12-06', query: 'reyes' }));
     expect(picker.candidates.map((c) => [c.name, c.source, c.campus])).toEqual([
       ['Ana Reyes', 'guest', 'MNL'],
-      ['Greta Reyes', 'guest', 'SEL'],
     ]);
   });
 });
