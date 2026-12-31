@@ -1210,7 +1210,8 @@
  * so it takes no height and no row grows. It is clear of the drag grip and shows on the row under the mouse and on the
  * selected row (on a touch screen, the selected row only). From 900px it is the plus with the word "Song". Under 900px it
  * is the music note with the plus, never the word; at text size 1 the plus alone; at text size 2 and 3, no button. A row
- * whose start time has a pencil or a day tag shows none under 900px, and none at text size 2 and 3 from 900px. A tiny
+ * whose start time has a day tag shows none at any width or text size; a pencil row shows none under 900px, and none at text
+ * size 2 and 3 from 900px. A tiny
  * Activity column (under 360px, data-tiny) shows none. Touch: it ends where the title box begins, and it is as wide as the
  * room beside the start time, never wider.
  */
@@ -1271,7 +1272,11 @@
 .v3 button.v3-bk-song-add:disabled {
   cursor: default;
 }
-/* Under 900px: the note with the plus, no padding; the plus alone at text size 1; none at text size 2 and 3; none beside a pencil or day tag. */
+/* A row whose start time has a day tag shows no button, at any width or text size: the tag is where the word would be. */
+.v3 .v3-bk-grid th:has(.tc-act-time .v3-prep-day-tag) button.v3-bk-song-add {
+  display: none;
+}
+/* Under 900px: the note with the plus, no padding; the plus alone at text size 1; none at text size 2 and 3; none beside a pencil. */
 @media (max-width: 899px) {
   .v3 .v3-bk-grid button.v3-bk-song-add {
     padding: 0;
@@ -1287,17 +1292,14 @@
   }
   html[data-tc-size='2'] .v3 .v3-bk-grid button.v3-bk-song-add,
   html[data-tc-size='3'] .v3 .v3-bk-grid button.v3-bk-song-add,
-  .v3 .v3-bk-grid th:has(.tc-act-time .v3-prep-pencil-tbl) button.v3-bk-song-add,
-  .v3 .v3-bk-grid th:has(.tc-act-time .v3-prep-day-tag) button.v3-bk-song-add {
+  .v3 .v3-bk-grid th:has(.tc-act-time .v3-prep-pencil-tbl) button.v3-bk-song-add {
     display: none;
   }
 }
-/* From 900px: the word; a pencil or day-tag row loses it at text size 2 and 3. */
+/* From 900px: the word; a pencil row loses it at text size 2 and 3. */
 @media (min-width: 900px) {
   html[data-tc-size='2'] .v3 .v3-bk-grid th:has(.tc-act-time .v3-prep-pencil-tbl) button.v3-bk-song-add,
-  html[data-tc-size='2'] .v3 .v3-bk-grid th:has(.tc-act-time .v3-prep-day-tag) button.v3-bk-song-add,
-  html[data-tc-size='3'] .v3 .v3-bk-grid th:has(.tc-act-time .v3-prep-pencil-tbl) button.v3-bk-song-add,
-  html[data-tc-size='3'] .v3 .v3-bk-grid th:has(.tc-act-time .v3-prep-day-tag) button.v3-bk-song-add {
+  html[data-tc-size='3'] .v3 .v3-bk-grid th:has(.tc-act-time .v3-prep-pencil-tbl) button.v3-bk-song-add {
     display: none;
   }
 }
@@ -1311,7 +1313,7 @@
   .v3 .v3-bk-grid button.v3-bk-song-add {
     top: 0;
     height: calc(var(--s2) + var(--t-s) * 1.25);
-    width: min(44px, max(0px, calc(var(--v3-bk-act) - var(--s6) - var(--s1) - var(--s3) - 60px)));
+    width: min(var(--touch), max(calc(var(--s1) * 0), calc(var(--v3-bk-act) - var(--s6) - var(--s1) - var(--s3) - calc(var(--s6) * 2 - var(--s1)))));
     align-items: flex-start;
     justify-content: flex-end;
     padding: var(--s2) var(--s1) 0;
@@ -1320,7 +1322,7 @@
 /* A real song's line on touch: 44px tall, its text flowing as it does with a mouse. */
 @media (hover: none) {
   .v3 button.v3-bk-song {
-    min-height: 44px;
+    min-height: var(--touch);
   }
 }
 
