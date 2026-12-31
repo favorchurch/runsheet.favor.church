@@ -5,7 +5,6 @@ import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { RESET_MARK_FIELD_KEY, RESET_POINT_FIELD_KEY, type PutBackPreview } from '@/lib/v3/reset/types';
 import type { V3ChangeLogEntry } from '@/lib/v3/store/types';
-import type { PutBackEnd } from '@/v3/reset/controller';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
 import { groupVersions, planRestore } from '../model';
 import { VersionHistory } from '../VersionHistory';
@@ -13,6 +12,13 @@ import { VersionHistory } from '../VersionHistory';
 /* Issue 309: a reset in version history, and Restore on the versions before it. */
 
 const plan = fixturePlan({ canEdit: true });
+/** How the reset's controller says a put back ended (its PutBackEnd). */
+type PutBackEnd =
+  | { how: 'done' }
+  | { how: 'differs'; activities: string[] }
+  | { how: 'unchanged'; error?: string }
+  | { how: 'stopped'; replaced?: true; error?: string }
+  | { how: 'changed'; preview: PutBackPreview };
 let id = 1;
 const entry = (revision: number, fieldKey: string, summary: string, more: Partial<V3ChangeLogEntry> = {}): V3ChangeLogEntry => ({
   id: id++,

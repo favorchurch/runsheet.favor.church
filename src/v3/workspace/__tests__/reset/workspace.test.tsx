@@ -8,10 +8,6 @@ import { dayBar, pressCompare } from '@/v3/actions/__fixtures__/compareMenu';
 import { FIXTURE_NOW, fixtureServiceApi } from '@/v3/actions/fixtures/data';
 import { useCompareSet } from '@/v3/actions/useCompareSet';
 import { clearMedia, DURING, MANILA, mockMedia } from '@/v3/bulk/__fixtures__/harness';
-import { fakeResetServer, type FakeResetOptions } from '@/v3/reset/fixtures/fakeServer';
-import { readAt, sectionTemplateRows, templateRows } from '@/v3/reset/fixtures/rows';
-import { ResetSheet } from '@/v3/reset/ResetSheet';
-import { ResetContext, useReset } from '@/v3/reset/useReset';
 import type { MenuItem } from '@/v3/ui';
 import { OVERLAY_KEY } from '@/v3/ui/overlayHistory';
 import { openEditorOn, press, rowMenu, Screen, titles, type as typeInEditor, world, type ScreenProps } from '../../__fixtures__/cardsDraft';
@@ -21,7 +17,15 @@ jest.mock('@/v3/editor/styles', () => ({}));
 jest.mock('@/v3/draft/ui/styles', () => ({}));
 configure({ asyncUtilTimeout: 8000 });
 
-/* Issue 309: Reset to template on the workspace, over a made-up server. */
+/* Issue 309: Reset to template on the workspace, over a made-up server. The reset's own modules are read in each test,
+ * so one that is missing fails the test and not the file. */
+const modules = () => ({
+  ...jest.requireActual('@/v3/reset/fixtures/fakeServer'),
+  ...jest.requireActual('@/v3/reset/fixtures/rows'),
+  ...jest.requireActual('@/v3/reset/ResetSheet'),
+  ...jest.requireActual('@/v3/reset/useReset'),
+});
+type Server = ReturnType<typeof modules>;
 
 const MENU: MenuItem[] = [
   { id: 'pdf', label: 'Export PDF' },
@@ -32,13 +36,14 @@ const MENU: MenuItem[] = [
 ];
 
 interface Options extends ScreenProps {
-  server?: Partial<FakeResetOptions>;
+  server?: Record<string, unknown>;
   isTemplate?: boolean;
   withCompare?: boolean;
   running?: boolean;
 }
 
-function Page({ w, server, isTemplate = false, withCompare = false, running = false, offline = false, ...props }: Omit<Options, 'server'> & { w: ReturnType<typeof world>; server: ReturnType<typeof fakeResetServer> }) {
+function Page({ w, server, isTemplate = false, withCompare = false, running = false, offline = false, ...props }: Omit<Options, 'server'> & { w: ReturnType<typeof world>; server: Server }) {
+  const { ResetContext, ResetSheet, readAt, useReset } = modules();
   const [{ rows, reads }, setRead] = useState(() => ({ rows: server.rows(), reads: 0 }));
   const plan = useMemo(() => ({ ...w.plan, name: 'MNL Sunday Service // December 13, 2026 // 9AM', sectionsEnabled: true as const, loadedAt: readAt(w.plan.loadedAt, reads), activities: retime(rows, w.plan.serviceStartMinutes) }), [w, rows, reads]);
   const [unsaved, setUnsaved] = useState(false);
@@ -53,7 +58,8 @@ function Page({ w, server, isTemplate = false, withCompare = false, running = fa
 }
 
 function show({ server: options, ...props }: Options = {}, w = world()) {
-  const server = fakeResetServer({ rows: w.plan.activities, template: { name: 'Sunday Service', rows: templateRows(w.plan.activities[0]) }, ...options });
+  const { fakeResetServer, templateRows } = modules();
+  const server: Server = fakeResetServer({ rows: w.plan.activities, template: { name: 'Sunday Service', rows: templateRows(w.plan.activities[0]) }, ...options });
   const view = render(<Page w={w} server={server} {...props} />);
   return { w, server, view, again: () => render(<Page w={w} server={server} {...props} />) };
 }
@@ -161,7 +167,7 @@ it('cannot be closed while it works, then shows the template’s rows with Undo'
   await pressUndo();
   await waitFor(() => expect(toast()).toHaveTextContent('Your runsheet is back as it was.'));
   expect(titles()).toHaveLength(13);
-  expect(server.rows().map((row) => row.titleText)).toEqual(w.plan.activities.map((row) => row.titleText));
+  expect(server.rows().map((row: { titleText: string }) => row.titleText)).toEqual(w.plan.activities.map((row) => row.titleText));
 });
 
 it('the page’s Undo forgets the steps on rows that are gone', async () => {
@@ -290,7 +296,7 @@ it('Undo while someone is editing says what they can lose', async () => {
 });
 
 it('section ends and the start time read as the template’s rows and the start give them', async () => {
-  show({ server: { template: { name: 'Sunday Service', rows: sectionTemplateRows() } } });
+  show({ server: { template: { name: 'Sunday Service', rows: modules().sectionTemplateRows() } } });
   await resetNow();
   await waitFor(() => expect(toast()).toHaveTextContent('Reset to Sunday Service.'));
   const rows = [...screen.getByRole('list', { name: 'Service flow' }).querySelectorAll<HTMLElement>(':scope > li')];

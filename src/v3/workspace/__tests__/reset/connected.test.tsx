@@ -7,14 +7,13 @@ import type { V3ChangeLogEntry } from '@/lib/v3/store/types';
 import { serverApplyClient } from '@/v3/apply/client';
 import { awarenessClient } from '@/v3/awareness/client';
 import { historyClient } from '@/v3/history/client';
-import { connectReset } from '@/v3/reset/client';
-import { fakeResetServer, type FakeResetOptions } from '@/v3/reset/fixtures/fakeServer';
-import { readAt, templateRows } from '@/v3/reset/fixtures/rows';
 import { OVERLAY_KEY } from '@/v3/ui/overlayHistory';
 import { ConnectedWorkspace } from '@/v3/workspace/ConnectedWorkspace';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
 
-/* Issue 309: the reset on the real route's workspace, its server calls answered by a made-up server. */
+/* Issue 309: the reset on the real route's workspace, its server calls answered by a made-up server. The reset's own
+ * modules are read in each test, so one that is missing fails the test and not the file. */
+const modules = () => ({ ...jest.requireActual('@/v3/reset/fixtures/fakeServer'), ...jest.requireActual('@/v3/reset/fixtures/rows') });
 
 configure({ asyncUtilTimeout: 8000 });
 
@@ -23,7 +22,7 @@ jest.mock('@/v3/draft/ui/styles', () => ({}));
 jest.mock('@/v3/apply/styles', () => ({}));
 jest.mock('@/v3/offline/styles', () => ({}));
 jest.mock('@/v3/workspace/workspace.css', () => ({}));
-jest.mock('@/v3/reset/client', () => ({ connectReset: jest.fn() }));
+jest.mock('@/v3/reset/client', () => ({ connectReset: jest.fn() }), { virtual: true });
 jest.mock('@/v3/apply/client', () => ({ serverApplyClient: { list: jest.fn(), read: jest.fn(), apply: jest.fn(), phase: jest.fn() } }));
 jest.mock('@/v3/history/client', () => ({ historyClient: { listChanges: jest.fn(), saveField: jest.fn() } }));
 jest.mock('@/v3/actions/connected', () => ({ connectServiceActions: () => ({}) }));
@@ -52,10 +51,11 @@ jest.mock('@/v3/awareness/client', () => {
 
 const SCHEDULE = { dateKey: '2026-12-20', timeZone: 'Asia/Manila', campusName: 'Manila' };
 
-function show({ canEdit = true, template = false, identity = false, ...options }: Partial<FakeResetOptions> & { canEdit?: boolean; identity?: boolean; template?: never | boolean } = {}) {
+function show({ canEdit = true, template = false, identity = false, ...options }: { next?: 'stop'; canEdit?: boolean; identity?: boolean; template?: never | boolean } = {}) {
   const plan = fixturePlan({ canEdit });
+  const { fakeResetServer, readAt, templateRows } = modules();
   const server = fakeResetServer({ rows: plan.activities, ...options, template: { name: 'Sunday Service', rows: templateRows(plan.activities[0]) } });
-  jest.mocked(connectReset).mockReturnValue(server.client);
+  jest.requireMock('@/v3/reset/client').connectReset.mockReturnValue(server.client);
   jest.mocked(historyClient.listChanges).mockImplementation(async () => ({ success: true, available: true, currentRevision: 9, entries: [...server.entries(), OLDER] }));
   const schedule = template ? { ...SCHEDULE, dateKey: null, template: true } : SCHEDULE;
   const person = { personId: 7, campus: 'Manila' };
