@@ -4,6 +4,7 @@
  */
 import type { Page } from 'playwright/test';
 import {
+  compare,
   editor,
   expect,
   openEditor,
@@ -81,7 +82,7 @@ for (const route of ['/services', '/runsheet'] as const satisfies readonly Route
 
     test('the editor over Compare', async ({ page, screens }) => {
       const services = await screens.open(route);
-      await page.getByRole('button', { name: /^Compare with / }).first().click();
+      await compare(page);
       await page.getByRole('link', { name: /, open Welcome in 9\s?PM$/ }).first().click();
       await expect(editor(page).locator('.v3-ed-b:not([inert])')).toBeVisible();
       await editor(page).getByRole('textbox', { name: 'Title' }).fill('Welcome and prayer');

@@ -19,6 +19,10 @@ export interface LeaveScreen {
   discard: () => void | Promise<void>;
   /** Set once the person answered, until the screen reports a change of `dirty`. */
   released: boolean;
+  /** True for an address where its changes wait unlost: another service of the same day (issue 670). */
+  keeps?: (href: string) => boolean;
+  /** Its service is not on screen: it is asked about only when a way out leaves the day. */
+  kept?: { channelId: number; name: string; count: () => number };
 }
 
 export interface Pending {
@@ -29,6 +33,8 @@ export interface Pending {
   running: 'save' | 'discard' | null;
   /** The way out closes this screen only: what lies under it is not asked about. */
   own?: boolean;
+  /** The address the way out leads to, where it is one. */
+  to?: string;
 }
 
 const screens: LeaveScreen[] = [];
@@ -46,9 +52,16 @@ let releaseScroll: (() => void) | null = null;
 let returning = false;
 let afterReturn: (() => void) | null = null;
 
-/** The screen to ask: the one opened last that has unsaved changes. */
-function dirtyScreen(): LeaveScreen | undefined {
-  for (let i = screens.length - 1; i >= 0; i -= 1) if (!screens[i].released && screens[i].dirty()) return screens[i];
+/**
+ * The screen to ask: the one opened last that has unsaved changes. On the way `to` an address, those it keeps are
+ * not asked about; without one the person stays in this service, which a kept one has nothing to do with.
+ */
+function dirtyScreen(to?: string): LeaveScreen | undefined {
+  for (let i = screens.length - 1; i >= 0; i -= 1) {
+    const screen = screens[i];
+    if (screen.released || (to === undefined ? screen.kept : screen.keeps?.(to)) || !screen.dirty()) continue;
+    return screen;
+  }
   return undefined;
 }
 
@@ -63,13 +76,13 @@ function placeOf(href: string): string {
   return url.origin + url.pathname + '?' + url.searchParams.toString();
 }
 
-export function hasUnsaved(): boolean {
-  return dirtyScreen() !== undefined;
+export function hasUnsaved(to?: string): boolean {
+  return dirtyScreen(to) !== undefined;
 }
 
 /** True when there are unsaved changes and `href` is somewhere else. */
 export function wouldLose(href: string): boolean {
-  return hasUnsaved() && placeOf(href) !== placeOf(window.location.href);
+  return placeOf(href) !== placeOf(window.location.href) && hasUnsaved(href);
 }
 
 function setPending(next: Pending | null) {
@@ -87,14 +100,14 @@ export function subscribe(listener: () => void): () => void {
 }
 
 /** Runs `action` at once when nothing is unsaved. Otherwise asks, and runs it after Discard or a save. */
-export function askToLeave(action: () => void): void {
-  const screen = dirtyScreen();
+export function askToLeave(action: () => void, to?: string): void {
+  const screen = dirtyScreen(to);
   if (!screen) {
     action();
     return;
   }
   // Asked again while the question is open: the latest destination wins.
-  setPending(pending?.screen === screen ? { ...pending, action, own: false } : { id: (seq += 1), screen, action, running: null });
+  setPending(pending?.screen === screen ? { ...pending, action, own: false, to } : { id: (seq += 1), screen, action, running: null, to });
 }
 
 /**
@@ -110,9 +123,9 @@ export function askScreen(screen: LeaveScreen, action: () => void): void {
 }
 
 /** What the person asked for, once the screen that was asked about is settled. */
-function goOn({ action, own }: Pending): void {
+function goOn({ action, own, to }: Pending): void {
   if (own) action();
-  else askToLeave(action);
+  else askToLeave(action, to);
 }
 
 /**
@@ -193,7 +206,7 @@ export function discardAndLeave(id: number): Promise<void> {
 }
 
 function warn(event: BeforeUnloadEvent) {
-  if (!hasUnsaved()) return;
+  if (!screens.some((screen) => !screen.released && screen.dirty())) return;
   event.preventDefault();
   event.returnValue = '';
 }
@@ -243,7 +256,7 @@ function onClick(event: MouseEvent) {
     // The same click again, so the link does what it would have done (a step back, a router push, a full load).
     if (anchor.isConnected) anchor.click();
     else window.location.assign(anchor.href);
-  });
+  }, anchor.href);
 }
 
 function stepOf(state: unknown): number | undefined {
@@ -280,10 +293,11 @@ function onPop(event: PopStateEvent) {
     holdScroll();
     return;
   }
-  const leaves = placeOf(window.location.href) !== placeOf(address);
+  const there = window.location.href;
+  const leaves = placeOf(there) !== placeOf(address);
   // Back with the question (or a sheet under it) open answers Keep editing.
   const dismisses = pending !== null && (leaves || openOverlayCount() > 0);
-  if (!dismisses && (!leaves || !hasUnsaved())) {
+  if (!dismisses && (!leaves || !hasUnsaved(there))) {
     arrived(step);
     return;
   }
@@ -297,7 +311,7 @@ function onPop(event: PopStateEvent) {
   afterReturn = null;
   window.history.go(position - to);
   if (dismisses) keepEditing();
-  else askToLeave(() => whenBack(() => window.history.go(to - position)));
+  else askToLeave(() => whenBack(() => window.history.go(to - position)), there);
 }
 
 /** Numbers every history entry this app writes, without adding any. */

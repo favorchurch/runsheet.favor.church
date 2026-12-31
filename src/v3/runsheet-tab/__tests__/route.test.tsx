@@ -31,7 +31,7 @@ jest.mock('@/v3/workspace/loadSongs', () => ({ loadWorkspaceSongs: jest.fn() }))
 const mockRefresh = jest.fn();
 const mockReplace = jest.fn();
 jest.mock('next/navigation', () => ({
-  useRouter: () => ({ refresh: mockRefresh, replace: mockReplace }),
+  useRouter: () => ({ prefetch: jest.fn(), refresh: mockRefresh, replace: mockReplace }),
   usePathname: () => '/runsheet',
 }));
 
