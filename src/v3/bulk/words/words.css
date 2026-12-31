@@ -172,6 +172,7 @@
 }
 .v3 .v3-pk-wide {
   flex: 2.4 1 0;
+  max-width: none;
   font-size: 16px;
 }
 .v3 .v3-pk-space {
