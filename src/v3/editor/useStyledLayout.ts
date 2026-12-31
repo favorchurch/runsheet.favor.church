@@ -52,7 +52,11 @@ export function useStyledLayout(initial: () => WorkspaceLayout) {
     setWaiting(true);
     // The first of the two shows it; the other finds it shown.
     void loadStyles().then(show);
-    window.setTimeout(show, STYLES_WAIT_MS);
+    window.setTimeout(() => {
+      // Waited for once: the next press does not wait again.
+      ready = true;
+      show();
+    }, STYLES_WAIT_MS);
   }, []);
 
   return { layout, onLayoutChange: choose, layoutWaiting: waiting };

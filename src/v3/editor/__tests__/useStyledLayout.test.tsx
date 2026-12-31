@@ -70,6 +70,9 @@ it('shows the Table when the styles never come', async () => {
     expect(now()).toMatchObject({ layout: 'timeline', layoutWaiting: true });
     act(() => void jest.advanceTimersByTime(1_500));
     expect(now()).toMatchObject({ layout: 'bulk', layoutWaiting: false });
+    act(() => now().onLayoutChange('timeline'));
+    act(() => now().onLayoutChange('bulk'));
+    expect(now()).toMatchObject({ layout: 'bulk', layoutWaiting: false });
   } finally {
     jest.useRealTimers();
   }

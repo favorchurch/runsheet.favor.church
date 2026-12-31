@@ -257,12 +257,12 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
     }
   };
 
+  /** The device answered too late: what it says now is for the next visit. */
+  let late = false;
   /**
    * Puts what the older version kept into the kept draft, once, and returns the draft to offer. The old copies
    * go only after the device holds the new one.
    */
-  /** The device answered too late: what it says now is for the next visit. */
-  let late = false;
   const takeLegacy = async (copy: DraftDevice, record: DraftRecord | null): Promise<DraftRecord | null> => {
     const old = options.legacy ? await options.legacy(identity!, channelId).catch(() => null) : null;
     if (!old || late) return record;
@@ -349,7 +349,9 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
             changedAt = record.updatedAt;
             told = record.told;
             if (draftCount(draft) > 0) return set({ ready: true, found: { draft, view: record.view, updatedAt: record.updatedAt, told } });
-            deviceFailed(await copy.remove(identity, channelId));
+            const removed = await copy.remove(identity, channelId);
+            if (late) return;
+            deviceFailed(removed);
           }
         } catch {
           if (late) return;
