@@ -739,7 +739,7 @@ describe('Cancel, Saving and what did not save', () => {
     render(<WithCompare />);
     fireEvent.click(screen.getByRole('button', { name: 'Table' }));
     typeMinutes('All-In Huddle', '20');
-    await dayTabs();
+    await dayBar();
     await act(async () => void fireEvent.click(barButton('Cancel')));
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Compare' }));
