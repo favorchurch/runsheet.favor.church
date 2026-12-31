@@ -10,6 +10,8 @@ import {
   servicesClash,
   type ExclusionRow,
 } from '@/lib/v3/roster/leader/leaderRules';
+import { ROCK_CAMPUS_CODES } from '@/lib/rosterAccess';
+import { ALL_CAMPUSES, type RunsheetCampusCode } from '@/lib/runsheetCampus';
 import type {
   LeaderTeam,
   LookupNotice,
@@ -112,9 +114,21 @@ async function readRoleNames(
   );
 }
 
-async function readGuests(query: string, exclude: ReadonlySet<number>): Promise<{ people: Person[]; truncated: boolean }> {
+/** Whose people a guest search may find (issue 491): everyone for a Global editor, otherwise these campuses. */
+export type GuestCampuses = typeof ALL_CAMPUSES | readonly RunsheetCampusCode[];
+
+async function readGuests(
+  query: string,
+  exclude: ReadonlySet<number>,
+  campuses: GuestCampuses,
+): Promise<{ people: Person[]; truncated: boolean }> {
   const words = query.split(' ').filter(Boolean).slice(0, GUEST_MAX_WORDS);
   if (query.length < GUEST_MIN_QUERY || words.length === 0) return { people: [], truncated: false };
+  const everyCampus = campuses === ALL_CAMPUSES;
+  const campusIds = Object.keys(ROCK_CAMPUS_CODES).map(Number).filter((id) => !everyCampus && campuses.includes(ROCK_CAMPUS_CODES[id]));
+  // No campus means no guests, never everyone.
+  if (!everyCampus && campusIds.length === 0) return { people: [], truncated: false };
+  const inCampus = everyCampus ? '' : ` and (${campusIds.map((id) => `PrimaryCampusId eq ${id}`).join(' or ')})`;
   const matchesWord = (word: string) => {
     const w = escapeOData(word);
     return `(substringof('${w}', FirstName) or substringof('${w}', NickName) or substringof('${w}', LastName))`;
@@ -122,7 +136,7 @@ async function readGuests(query: string, exclude: ReadonlySet<number>): Promise<
   const rows = (await rockRead(
     '/People',
     {
-      $filter: `${ACTIVE_PERSON} and ${words.map(matchesWord).join(' and ')}`,
+      $filter: `${ACTIVE_PERSON}${inCampus} and ${words.map(matchesWord).join(' and ')}`,
       $select: PERSON_SELECT,
       $orderby: 'LastName asc',
       $top: GUEST_LIMIT + exclude.size + 1,
@@ -130,6 +144,8 @@ async function readGuests(query: string, exclude: ReadonlySet<number>): Promise<
     true,
   )) as any[] | null;
   const people = (rows || [])
+    // Checked again here, so a malformed reply can never show someone of another campus.
+    .filter((row) => everyCampus || campusIds.includes(Number(row?.PrimaryCampusId)))
     .map((row) => toPerson(row, 'guest'))
     .filter((p): p is Person => p !== null && !exclude.has(p.personId) && nameMatches(p.searchText, query));
   return { people: people.slice(0, GUEST_LIMIT), truncated: people.length > GUEST_LIMIT };
@@ -181,7 +197,7 @@ async function readAssignmentsOn(date: string, aliasToPerson: ReadonlyMap<number
 
 /**
  * Candidates for one position at one service: the team's members first, then
- * (from `GUEST_MIN_QUERY` characters) guests from anywhere in Rock. Each is
+ * (from `GUEST_MIN_QUERY` characters) guests from `guestCampuses`. Each is
  * checked against Rock's scheduler blackouts (unassignable, with the reason)
  * and against their other assignments that overlap the service (a conflict
  * entry, a warning rather than a block). Only the name and campus of anyone is
@@ -193,6 +209,7 @@ export async function loadPicker(
   team: LeaderTeam,
   target: { locationId: number; scheduleId: number; date: string },
   query: string,
+  guestCampuses: GuestCampuses,
   notices: LookupNotice[],
 ): Promise<PickerResult | null> {
   const structure = await loadTeamStructure(team, notices);
@@ -204,7 +221,7 @@ export async function loadPicker(
   const occurrence = { scheduleId: schedule.id, service: schedule.name, date: target.date, ...clock, timeZone: team.timeZone };
 
   const members = await readTeamMembers(team, query);
-  const guests = await readGuests(query, members.matchedIds);
+  const guests = await readGuests(query, members.matchedIds, guestCampuses);
   const people = [...members.people, ...guests.people];
 
   const aliasRows = await readByIds('/PersonAlias', people.map((p) => p.personId), 'Id,PersonId', { property: 'PersonId', noCache: true });
