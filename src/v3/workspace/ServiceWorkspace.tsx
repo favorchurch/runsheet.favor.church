@@ -522,6 +522,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     apply: (target) => {
       if (target.view === 'compare') {
         compare?.apply(target.with);
+        // An address names Compare and not the view under it. That is Cards, as on a reload.
+        if (bulk) onLayoutChange?.('timeline');
         return;
       }
       compare?.clear();

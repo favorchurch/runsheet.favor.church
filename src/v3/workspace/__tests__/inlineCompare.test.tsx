@@ -137,6 +137,13 @@ describe('compare in the workspace (issue 303, Rico compare R4)', () => {
     view('Table');
     inTable();
     expect(screen.getByText('grid')).toBeInTheDocument();
+    // Back to that Compare: its Cards control is back with it.
+    act(() => window.history.back());
+    await screen.findByRole('table');
+    inCards();
+    expect(comparedServices()).toEqual(['11AM']);
+    view('Table');
+    inTable();
     // Compare opened from the Table keeps the tabs; the open one goes back to the Table.
     pressCompare(ELEVEN);
     await screen.findByRole('table');

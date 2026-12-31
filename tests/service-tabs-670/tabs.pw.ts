@@ -126,6 +126,17 @@ for (const size of SIZES) {
     await inTable();
     await toCards(page);
     await inCards();
+
+    // Compare, then the Table, then Back: Compare again, with the control it was opened from.
+    await four.click();
+    await expect(compared(page)).toBeVisible();
+    await toTable(page);
+    await inTable();
+    await page.waitForTimeout(500);
+    await page.goBack();
+    await expect(compared(page)).toBeVisible();
+    await inCards();
+    await expect(four).toHaveAttribute('aria-pressed', 'true');
   });
 
   test(`${size.width}: a tab opens its service in the same view, and Back returns`, async ({ page }) => {
