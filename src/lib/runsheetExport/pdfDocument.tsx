@@ -238,17 +238,16 @@ function RosterGrid({ entries, perRow }: { entries: RunsheetExportRosterEntry[];
   );
 }
 
-/** About half a page of notes. A heading with more has to break across pages. */
+/** The lines a section heading, title and notes, may be kept whole at. One with more has to break across pages. */
 const UNBROKEN_HEADING_LINES = 30;
-/** Roughly what one line of the notes holds across the page. */
-const NOTE_LINE_CHARS = 150;
 
 /** A section heading across the table: its title and set time, then its people and notes. */
-function SectionHeading({ title, setTime, notes }: { title: string; setTime: string; notes: string }) {
-  const lines = notes.split('\n').reduce((sum, line) => sum + Math.ceil(line.length / NOTE_LINE_CHARS), 0);
+function SectionHeading({ title, setTime, notes, wholeLines }: { title: string; setTime: string; notes: string; wholeLines: number }) {
+  // Its set time takes up to a fifth of the title's line.
+  const lines = Math.ceil((mostHeight(title, CONTENT_WIDTH * 0.8, 10) + mostHeight(notes, CONTENT_WIDTH, 7.5) + 12) / CELL_LINE);
   return (
     // Stays whole, and keeps room for the first row under it, so it is not left at the foot of a page.
-    <View wrap={lines > UNBROKEN_HEADING_LINES} minPresenceAhead={30} style={styles.sectionRow}>
+    <View wrap={lines > Math.min(UNBROKEN_HEADING_LINES, wholeLines)} minPresenceAhead={30} style={styles.sectionRow}>
       <View style={styles.sectionLine}>
         <Text style={styles.sectionTitle}>{title}</Text>
         {setTime ? <Text style={styles.sectionSetTime}>{setTime}</Text> : null}
@@ -256,6 +255,73 @@ function SectionHeading({ title, setTime, notes }: { title: string; setTime: str
       {notes ? <Text style={styles.sectionNote}>{notes}</Text> : null}
     </View>
   );
+}
+
+/**
+ * How many lines a row may be counted at and still be kept whole, of about 45 on a page with a usual header. A row
+ * kept whole that is taller than the space under the page's header makes react-pdf add pages without end, so lines
+ * are never counted low, and a tall header lowers this (`wholeRowLines`).
+ */
+const WHOLE_ROW_LINES = 32;
+/** A line of a cell, and the page between its top and bottom padding. */
+const CELL_LINE = 10.3;
+const PAGE_ROOM = 595.28 - 24 - 36;
+/** Noto Sans: a line is 1.37 times the letter size. */
+const LINE_RATIO = 1.37;
+const CELL_PADDING = 8;
+/** The hyphenation callback above cuts words longer than 16 letters into parts of 12. */
+const LONG_WORD = 16;
+const WORD_PART = 12;
+
+/** The widest a letter of its kind is in Noto Sans at the cells' 7.5pt. Anything not listed counts as a full square. */
+function letterWidth(char: string): number {
+  if (char === ' ') return 2;
+  if (/[a-ln-vx-z.,:;'"!?()/-]/.test(char)) return 4.7;
+  if (/[A-LN-VX-Z0-9]/.test(char)) return 5.9;
+  return 7.5;
+}
+const textWidth = (text: string) => [...text].reduce((sum, char) => sum + letterWidth(char), 0);
+
+/** The most lines the text can take in a cell this wide. */
+function mostLines(text: string, width: number): number {
+  const room = Math.max(1, width - CELL_PADDING);
+  let lines = 0;
+  for (const line of text.split('\n')) {
+    lines += 1;
+    let used = 0;
+    for (const word of line.split(' ')) {
+      const parts = word.length > LONG_WORD ? (word.match(new RegExp(`.{1,${WORD_PART}}`, 'gu')) ?? [word]) : [word];
+      parts.forEach((part, i) => {
+        const size = textWidth(part) + (i === 0 && used > 0 ? letterWidth(' ') : 0) + (i < parts.length - 1 ? letterWidth('-') : 0);
+        if (used > 0 && used + size > room) {
+          lines += 1;
+          used = 0;
+        }
+        used += size;
+        // One part wider than the cell: count it as if it broke anywhere.
+        while (used > room) {
+          lines += 1;
+          used -= room;
+        }
+      });
+    }
+  }
+  return lines;
+}
+
+/** The most height a text of another size can take in `width`. Bold letters are a little wider. */
+function mostHeight(text: string, width: number, fontSize: number): number {
+  if (!text) return 0;
+  return mostLines(text, (width * 7.5) / (fontSize * 1.1)) * fontSize * LINE_RATIO;
+}
+
+/** The lines a row may be kept whole at, given what repeats at the top of every page of this export. */
+function wholeRowLines(model: RunsheetExportModel, meta: string, columns: { name: string; width: number }[]): number {
+  // The title and the meta line share one line and may each be squeezed to half of it.
+  const titleBar = Math.max(mostHeight(model.title || model.name || 'Runsheet', CONTENT_WIDTH / 2, 13), mostHeight(meta, CONTENT_WIDTH / 2, 8.5)) + 10.5;
+  const header = titleBar + mostHeight(model.scope, CONTENT_WIDTH, 9) + 2 + mostHeight(model.subtitle, CONTENT_WIDTH, 8) + 4 + 8;
+  const headings = Math.max(CELL_LINE, ...columns.map(({ name, width }) => mostHeight(name, width, 7.5))) + 10;
+  return Math.min(WHOLE_ROW_LINES, Math.floor((PAGE_ROOM - header - headings - 8) / CELL_LINE));
 }
 
 interface RunsheetPdfDocumentProps {
@@ -280,6 +346,7 @@ export function RunsheetPdfDocument({ model }: RunsheetPdfDocumentProps): React.
   if (model.time) metaParts.push(model.time);
   if (model.totalDuration) metaParts.push(`Total: ${model.totalDuration}`);
   const metaString = metaParts.join(' • ');
+  const wholeLines = wholeRowLines(model, metaString, dynamicCols.map((col) => ({ name: col.name, width: dynamicColWidth })));
 
   return (
     <Document title={model.name || 'Runsheet'}>
@@ -340,22 +407,34 @@ export function RunsheetPdfDocument({ model }: RunsheetPdfDocumentProps): React.
 
         {/* Table Rows */}
         <View style={styles.table}>
-          {model.rows.map((row, idx) => row.section ? (
-            <SectionHeading
-              key={row.id || idx}
-              title={row.activityTitle}
-              setTime={row.section.setTime}
-              notes={dynamicCols.filter((col) => row.values[col.key]).map((col) => `${col.name}: ${row.values[col.key]}`).join('  ·  ')}
-            />
-          ) : (
-            <View key={row.id || idx} wrap style={styles.tableRow}>
-              <Text wrap style={[styles.tableCell, { width: startWidth }]}>
+          {model.rows.map((row, idx) => {
+            if (row.section) {
+              return (
+                <SectionHeading
+                  key={row.id || idx}
+                  title={row.activityTitle}
+                  setTime={row.section.setTime}
+                  wholeLines={wholeLines}
+                  notes={dynamicCols.filter((col) => row.values[col.key]).map((col) => `${col.name}: ${row.values[col.key]}`).join('  ·  ')}
+                />
+              );
+            }
+            // An activity moves to the next page whole (issue 522). One that may be too long for a page breaks, and
+            // its start, duration and title ("fixed") print again on each page it goes on to.
+            const breaks =
+              Math.max(
+                mostLines(row.activityTitle, activityWidth),
+                ...dynamicCols.map((col) => mostLines(row.values[col.key] || '', dynamicColWidth)),
+              ) > wholeLines;
+            return (
+            <View key={row.id || idx} wrap={breaks} style={styles.tableRow}>
+              <Text fixed={breaks} wrap style={[styles.tableCell, { width: startWidth }]}>
                 {row.start}
               </Text>
-              <Text wrap style={[styles.tableCell, { width: durationWidth }]}>
+              <Text fixed={breaks} wrap style={[styles.tableCell, { width: durationWidth }]}>
                 {row.duration}
               </Text>
-              <Text wrap style={[styles.tableCell, { width: activityWidth }]}>
+              <Text fixed={breaks} wrap style={[styles.tableCell, { width: activityWidth }]}>
                 {row.activityTitle}
               </Text>
               {dynamicCols.map((col) => (
@@ -368,7 +447,8 @@ export function RunsheetPdfDocument({ model }: RunsheetPdfDocumentProps): React.
                 </Text>
               ))}
             </View>
-          ))}
+            );
+          })}
         </View>
 
         {/* Page numbers in footer */}

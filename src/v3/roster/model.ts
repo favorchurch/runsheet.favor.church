@@ -10,6 +10,7 @@ import type {
   RosterResponse,
 } from '@/lib/v3/roster/rosterModel';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
+import { setUpLabel, type SetUpNamed } from '@/lib/v3/roster/setUpTimes';
 
 export type { AssignmentStatus, MyAssignment, RespondToAssignmentResult, RosterResponse };
 
@@ -94,14 +95,22 @@ export function clockLabel(hhmm: string | null | undefined): string {
 /** Rock schedule names often end in the start time ("MNL Crowne 11:30AM"); the time is shown on its own. */
 const TRAILING_TIME = /\s*\b\d{1,2}(?::\d{2})?\s*(?:am|pm)$/i;
 
-export function serviceName(a: Pick<MyAssignment, 'service'>): string {
+/** The service's name without its time. An ingress or egress is the word alone. */
+export function serviceName(a: SetUpNamed): string {
+  const setUp = setUpLabel(a);
+  if (setUp) return setUp;
   const name = a.service.replace(TRAILING_TIME, '').trim();
   return name || a.service.trim();
 }
 
-/** "Sunday Service · 9:00 AM", or the name alone when Rock has no time for the schedule. */
-export function serviceTitle(a: Pick<MyAssignment, 'service' | 'startTime'>): string {
-  const time = clockLabel(a.startTime);
+/** The start time to show, "9AM". Empty for an ingress or egress, and when Rock has no time for the schedule. */
+export function startLabel(a: SetUpNamed & Pick<MyAssignment, 'startTime'>): string {
+  return setUpLabel(a) ? '' : clockLabel(a.startTime);
+}
+
+/** "Sunday Service · 9AM", or the name alone when there is no time to show. */
+export function serviceTitle(a: SetUpNamed & Pick<MyAssignment, 'startTime'>): string {
+  const time = startLabel(a);
   return time ? `${serviceName(a)} · ${time}` : serviceName(a);
 }
 
