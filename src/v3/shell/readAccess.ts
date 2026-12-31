@@ -76,11 +76,15 @@ export function takeRead(was: ReadAccess, stamp: string | null, readAt: string |
   return { ...was, newest, revokedBy: was.newest?.stamp === by ? was.revokedBy : by };
 }
 
-/** Takes the layout of a load or a refresh, unless it is refused. */
+/**
+ * Takes the layout of a load or a refresh, unless it is refused. One for another person than the newest read ends this
+ * document, as a page's read does: a draft of the earlier person may be on screen, kept, or on its way to a Save.
+ */
 export function takeLayout(was: ReadAccess, stamp: string | null | undefined, readAt: string | undefined): ReadAccess {
   if (isOver(was)) return ENDED;
   if (isRefused(was, stamp ?? null, readAt)) return { revokedBy: was.newest?.stamp ?? was.revokedBy, newest: was.newest, layoutRefused: true };
   if (!stamp) return NOTHING_LEARNED;
+  if (isOfAnother(was, stamp)) return ENDED;
   return { revokedBy: was.revokedBy === undefined ? undefined : stamp, newest: later(was.newest, stamp, readAt) };
 }
 

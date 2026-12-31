@@ -9,6 +9,7 @@ import { prepEvent } from '@/v3/prep/model';
 import { PageHeader } from '@/v3/shell/PageHeader';
 import { Button } from '@/v3/ui';
 import type { DraftHost } from '@/v3/workspace/cardsDraft/useCardsDraft';
+import { sendAsMine } from './deviceTurn';
 import { OfflineWorkspace } from './OfflineWorkspace';
 import { createServerBindings } from './serverBindings';
 import { getOfflineStore } from './store';
@@ -45,7 +46,7 @@ function CachedWorkspace({ cached, back, onDraftChange, onStored }: { cached: Ca
       identity: { personId: cached.personId, campus: cached.campus },
       send: async (input) => {
         const { saveDraft } = await import('@/server-actions/v3/plan/saveDraft');
-        return saveDraft(prepareDraftInput({ columns: cached.plan.columns }, input));
+        return sendAsMine(() => saveDraft(prepareDraftInput({ columns: cached.plan.columns }, input)));
       },
     }),
     [cached],

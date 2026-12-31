@@ -9,7 +9,7 @@ import { askToLeave, hasUnsaved, keepEditing } from '@/v3/draft/leave/guard';
 import { useLostChanges } from '@/v3/draft/useLostChanges';
 import { useRunsheetDraft } from '@/v3/draft/useRunsheetDraft';
 import { createFakeIndexedDb } from '@/v3/offline/__fixtures__/fakeIndexedDb';
-import { DEVICE_TURN_KEY } from '@/v3/offline/deviceTurn';
+import { DEVICE_TURN_KEY, sendAsMine } from '@/v3/offline/deviceTurn';
 import { AppShell } from '@/v3/shell/AppShell';
 import { resetReadAccessForTests } from '@/v3/shell/readAccess';
 import { stored } from '@/v3/workspace/__fixtures__/cardsDraft';
@@ -24,15 +24,22 @@ jest.mock('next/navigation', () => ({ usePathname: () => '/services/1', useRoute
 jest.mock('@/v3/shell/loadAgain', () => ({ loadAgain: jest.fn() }));
 
 const PERSON = { personId: 4021, campus: 'MNL' };
+const NEXT = { personId: 5033, campus: 'MNL' };
 const plans = new Map([1, 2].flatMap((id) => [true, false].map((canEdit) => [`${id} ${canEdit}`, fixturePlan({ canEdit, channelId: id })] as const)));
 const send = jest.fn(async (input: SaveDraftInput) => stored(input));
+/** What a Save waits for before it is sent, as for its code. */
+let loaded = Promise.resolve();
+const sendWhenLoaded = async (input: SaveDraftInput) => {
+  await loaded;
+  return sendAsMine(() => send(input));
+};
 let device: DraftDevice;
 const openDevice = async () => device;
 
-function Service({ id, canEdit = true }: { id: number; canEdit?: boolean }) {
+function Service({ id, canEdit = true, person = PERSON }: { id: number; canEdit?: boolean; person?: typeof PERSON }) {
   const plan = plans.get(`${id} ${canEdit}`)!;
-  const { controller, count, ready } = useRunsheetDraft({ plan, identity: canEdit ? PERSON : null, view: 'table', send, device, tabs: null, keep: true });
-  const { lost, remove } = useLostChanges(plan, PERSON, undefined, openDevice);
+  const { controller, count, ready } = useRunsheetDraft({ plan, identity: canEdit ? person : null, view: 'table', send: sendWhenLoaded, device, tabs: null, keep: true });
+  const { lost, remove } = useLostChanges(plan, person, undefined, openDevice);
   const marks = useKeptMarks();
   return (
     <>
@@ -40,6 +47,7 @@ function Service({ id, canEdit = true }: { id: number; canEdit?: boolean }) {
         {id}: {count} changed, kept {[...marks].join() || 'none'}, {lost ? 'lost some' : 'lost none'}{ready ? '' : ', reading'}
       </p>
       <button onClick={() => controller.apply({ kind: 'set', id: ACT.mc2, field: TITLE_FIELD_KEY, value: 'New ' + id })}>Type</button>
+      <button onClick={() => void controller.save()}>Save</button>
       <button onClick={() => void remove()}>Delete</button>
     </>
   );
@@ -52,6 +60,8 @@ const asksToClose = () => !window.dispatchEvent(new Event('beforeunload', { canc
 beforeEach(async () => {
   window.localStorage.clear();
   resetReadAccessForTests();
+  send.mockClear();
+  loaded = Promise.resolve();
   global.fetch = jest.fn(async () => ({ ok: false, json: async () => null })) as unknown as typeof fetch;
   device = await openDraftDevice(createFakeIndexedDb() as never);
   rememberDay(1, [
@@ -106,6 +116,52 @@ describe('when the device has another person', () => {
     await changeHands();
     expect(screen.queryByText(/10AM/)).toBeNull();
     expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe('when a refresh brings another person', () => {
+  const page = (layout: typeof PERSON, id: number, person: typeof PERSON) => (
+    <AppShell
+      user={{ name: layout === NEXT ? 'Sam Cruz' : 'Rina Torres', initials: 'RT', campus: 'Manila' }}
+      confirmed={{ personId: layout.personId, campuses: ['MNL'], accessStamp: layout.personId + '.access' }}
+      readAt={layout === NEXT ? '2026-12-12T00:01:00.000Z' : '2026-12-12T00:00:01.000Z'}
+    >
+      <Service key={`${person.personId} ${id}`} id={id} person={person} />
+    </AppShell>
+  );
+
+  it.each([
+    ['on screen when both come together', 1, NEXT],
+    ['on screen when the layout comes first', 1, PERSON],
+    ['of a service switched away from', 2, NEXT],
+  ])('nothing is asked about or sent any more of a draft %s', async (_name, last, pageOf) => {
+    const { rerender } = render(page(PERSON, 1, PERSON));
+    await settled();
+    await press('Type');
+    await act(async () => rerender(page(PERSON, last, PERSON)));
+    await settled();
+
+    await act(async () => rerender(page(NEXT, 1, pageOf)));
+    expect(screen.queryByRole('button', { name: 'Type' })).toBeNull();
+    expect(hasUnsaved('/roster')).toBe(false);
+    expect(asksToClose()).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['another person', NEXT, 0],
+    ['the same person', PERSON, 1],
+  ])('sends a Save that was still waiting only for the person who pressed it: %s', async (_name, layout, sent) => {
+    let ready = () => {};
+    loaded = new Promise((resolve) => (ready = resolve));
+    const { rerender } = render(page(PERSON, 1, PERSON));
+    await settled();
+    await press('Type');
+    await press('Save');
+    await act(async () => rerender(page(layout, 1, layout)));
+    await act(async () => ready());
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 20))));
+    expect(send).toHaveBeenCalledTimes(sent);
   });
 });
 

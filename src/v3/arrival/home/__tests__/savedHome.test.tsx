@@ -581,9 +581,8 @@ describe('an account switch in another tab (issue 595)', () => {
     expect(screen.getByText('Rina 5101')).toBeInTheDocument();
 
     // A refresh with another stamp: layout and page come in one commit, and the day is slow.
-    await act(async () => mockStore.ensureIdentity(BEA.contact!.id));
     const slow = deferred();
-    const next = await watched(await page(slow.promise, BEA), BEA);
+    const next = await watched(await page(slow.promise, RINA_NARROWED), RINA_NARROWED);
     commits.length = 0;
     view.rerender(next);
     expect(view.container).not.toHaveTextContent('Rina 5101');
@@ -593,10 +592,30 @@ describe('an account switch in another tab (issue 595)', () => {
     expect(view.container).not.toHaveTextContent('Rina 5101');
     expect(skeleton()).toBeInTheDocument();
 
-    await act(async () => slow.resolve(ready('Bea')));
+    await act(async () => slow.resolve(ready('Narrowed')));
     await settle();
+    expect(screen.getByText('Narrowed 5101')).toBeInTheDocument();
+    expect(await kept(RINA_NARROWED)).toMatchObject({ day: ready('Narrowed') });
+  });
+
+  it('shows nobody\'s day any more once a refresh brings another person, until the app loads again', async () => {
+    await mockStore.ensureIdentity(RINA.contact!.id);
+    const view = render(await app(await page(ready('Rina'))));
+    await settle();
+    expect(screen.getByText('Rina 5101')).toBeInTheDocument();
+
+    view.rerender(await app(await page(ready('Bea'), BEA), BEA));
+    expect(view.container).not.toHaveTextContent('Rina 5101');
+    await settle();
+    expect(view.container).not.toHaveTextContent(/Rina 5101|Bea 5101/);
+    expect(skeleton()).toBeInTheDocument();
+    expect(await kept(BEA)).toBeNull();
+
+    // As the full load it asks for.
+    view.unmount();
+    newLoadForTests();
+    await open(await page(ready('Bea'), BEA), BEA);
     expect(screen.getByText('Bea 5101')).toBeInTheDocument();
-    expect(await kept(BEA)).toMatchObject({ day: ready('Bea') });
   });
 
   it('takes the first person’s copy off the open tab, and off every view after', async () => {
