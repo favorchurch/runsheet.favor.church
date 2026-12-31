@@ -374,6 +374,20 @@ describe('a song change', () => {
     expect(await saveField({ channelId: TEN, ...key, songItemId: SONG_A })).toMatchObject({ status: 'saved' });
   });
 
+  it('saves a title when Rock already holds the requested key', async () => {
+    const oldTitle = fakeRock.value(2, 'ACTIVITYTITLE');
+    const fields = [field(2, 'ACTIVITYTITLE', oldTitle, 'Changed'), field(2, 'SONGKEYS', '', 'Bb-B')];
+    expect(await saveDraft(draft({ fields }))).toMatchObject({ status: 'saved' });
+    expect(fakeRock.value(2, 'ACTIVITYTITLE')).toBe('Changed');
+  });
+
+  it.each(['0', ''])('accepts a null song id when Rock holds %j', async (songId) => {
+    fakeRock.setValue(2, 'SONGITEMID', songId);
+    const key = { ...field(2, 'SONGKEYS', 'Bb-B', 'E'), songItemId: null };
+    expect(await saveDraft(draft({ fields: [key] }))).toMatchObject({ status: 'saved' });
+    expect(fakeRock.value(2, 'SONGKEYS')).toBe('E');
+  });
+
   it('checks the song after the same draft changes it', async () => {
     const key = { ...field(2, 'SONGKEYS', 'Bb-B', 'E'), songItemId: SONG_B };
     expect(await saveDraft(draft({ fields: [key, song] }))).toMatchObject({ status: 'saved' });

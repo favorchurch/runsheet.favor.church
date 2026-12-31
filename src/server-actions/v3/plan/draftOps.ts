@@ -42,6 +42,7 @@ import { endsTooEarly, endTooEarlyError } from '@/lib/v3/sections/change/timing'
 import type { ApplySectionChangeInput } from '@/lib/v3/sections/change/types';
 import type { V3ChangeEntryInput, V3ChangeLogEntry } from '@/lib/v3/store/types';
 import { rockGet, rockPatch, rockPost } from '@/server-actions/internal/rockFetch';
+import { songNumber } from '@/server-actions/v3/internal/songKeys';
 import { invalidatePlanCache } from '@/server-actions/v3/internal/planCache';
 import { getV3StoreConfig } from '@/server-actions/v3/internal/postgrestClient';
 import { fetchChannelChangeLog, fetchChannelVersionHistory } from '@/server-actions/v3/internal/storeRepository';
@@ -554,7 +555,7 @@ async function check(save: Save): Promise<void> {
     const row = byId.get(field.itemId);
     const pendingSong = songFieldToWrite(save, field.itemId);
     if (field.kind === 'songKeys' && field.songItemId !== undefined && row && !pendingSong &&
-        !holds(row, 'song', SONG_FIELD_KEY, String(field.songItemId ?? ''))) {
+        songNumber(storedRaw(row, SONG_FIELD_KEY)) !== (field.songItemId ?? 0)) {
       await valueConflict(field.target, row, field.kind, field.key, field.value);
       continue;
     }
@@ -739,7 +740,7 @@ async function writeFields(save: Save): Promise<void> {
     if (field.done || field.unchanged || field.before === null) continue;
     const row = byId.get(field.itemId)!;
     const { kind, key, value, base } = field;
-    const pendingKey = kind === 'title' && save.fields.find((one) => one.itemId === field.itemId && one.kind === 'songKeys' && !one.done && !one.unchanged && !one.ok);
+    const pendingKey = kind === 'title' && save.fields.find((one) => one.itemId === field.itemId && one.kind === 'songKeys' && !one.done && !one.unchanged && one.before !== null && !one.ok);
     if (pendingKey) {
       field.error = pendingKey.error ?? SAVE_FAILED_ERROR;
       continue;
@@ -764,7 +765,7 @@ async function writeFields(save: Save): Promise<void> {
         staleness: async (latest) => {
           const stored = storedValue(latest, kind, key);
           if (kind === 'songKeys' && field.songItemId !== undefined &&
-              !holds(latest, 'song', SONG_FIELD_KEY, String(field.songItemId ?? ''))) {
+              songNumber(storedRaw(latest, SONG_FIELD_KEY)) !== (field.songItemId ?? 0)) {
             return { status: 'conflict', itemId: latest.Id, field: key, theirs: stored.display, by: null };
           }
           if (holds(latest, kind, key, value)) return { status: 'saved', itemId: latest.Id, field: key, value: stored.display, history: { recorded: false } };

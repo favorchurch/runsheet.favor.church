@@ -232,7 +232,33 @@ describe('backfill preconditions', () => {
     expect(t.rock.state.writes).toHaveLength(0);
     expect(t.output.join('\n')).toContain('in the past');
   });
-  it('refuses services that passed since the list was made', async () => {
+  it('uses the current Rock date when a renamed service passes during the run', async () => {
+    const t = harness();
+    const path = await t.dryRun();
+    t.rock.state.channels.get(2).Name = 'MNL Crowne // January 1, 2027 // 10AM';
+    let reads = 0;
+    t.rock.state.intercept = (method: string, request: string) => {
+      if (method === 'GET' && request === '/ContentChannelItems') reads++;
+      return undefined;
+    };
+    t.deps.now = () => new Date(reads >= 5 ? '2027-01-02T01:00:00Z' : '2026-12-31T08:00:00Z');
+    expect(await t.apply(path)).not.toBe(0);
+    expect(t.report().services.find((s: { channelId: number }) => s.channelId === 2).state).toBe('left');
+    expect(t.rock.state.items.get(201).values.get('SONGKEYS')).toBeUndefined();
+  });
+  it('leaves a past service and saves the future services from the same list', async () => {
+    const t = harness();
+    const path = await t.dryRun();
+    t.deps.now = () => new Date('2027-01-01T01:00:00Z');
+    expect(await t.apply(path)).not.toBe(0);
+    const services = t.report().services;
+    expect(services.find((s: { channelId: number }) => s.channelId === 1).state).toBe('left');
+    expect(services.find((s: { channelId: number }) => s.channelId === 2).state).toBe('saved');
+    expect(services.find((s: { channelId: number }) => s.channelId === 3).state).toBe('saved');
+    expect(t.rock.state.items.get(102).values.get('SONGKEYS')).toBeUndefined();
+    expect(t.rock.state.items.get(201).values.get('SONGKEYS').Value).toBe('D');
+  });
+  it('leaves all services that passed since the list was made without a backup', async () => {
     const t = harness();
     const path = await t.dryRun();
     t.deps.now = () => new Date('2027-01-04T01:00:00Z');

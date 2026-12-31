@@ -83,15 +83,14 @@ export function accessLines({ person, problem, refused }: AccessCheck): string[]
 }
 
 /** Why this runsheet is not one the backfill writes, or null. */
-function notAService(channel: Channel | undefined, now: Date): string | null {
+function notAService(channel: Channel | undefined): string | null {
   if (!channel) return 'is not a runsheet in Rock';
   if (isTemplateChannelName(channel.Name)) return 'is a template';
   if (isGlobalRunsheetTitle(channel.Name) && hasActiveFillToken(channel)) return 'is still being made';
   const date = formatChannelDateSortKey(channel.Name);
   // A date without its year is read as this year's, which is wrong around New Year.
   if (!/\b\d{4}\b/.test(channel.Name) || date === '9999-99-99') return 'has no date with a year';
-  if (date < FIRST_SERVICE_DATE) return `is dated before ${FIRST_SERVICE_DATE}`;
-  return date < campusToday('MNL', now) ? 'is in the past' : null;
+  return date < FIRST_SERVICE_DATE ? `is dated before ${FIRST_SERVICE_DATE}` : null;
 }
 
 const PART = { [TITLE_KEY]: 'title', [SONG_KEY]: 'song', [SONG_KEYS_KEY]: 'keys' } as Record<string, 'title' | 'song' | 'keys'>;
@@ -306,12 +305,21 @@ export async function applyList({ deps, rock, app, target, list, listPath, dir, 
   });
   const byId = new Map(channels.map((channel) => [channel.Id, channel]));
   const wrong = sheets.flatMap((sheet) => {
-    const why = notAService(byId.get(sheet.channelId), deps.now());
+    const why = notAService(byId.get(sheet.channelId));
     return why ? [`${byId.get(sheet.channelId)?.Name ?? sheet.name} (${sheet.channelId}) ${why}.`] : [];
   });
   if (wrong.length) throw new CliRefusal(`The list names what the backfill does not write:\n${wrong.join('\n')}`);
 
-  const { runner, check } = await checkAccess(app, sheets);
+  const today = campusToday('MNL', deps.now());
+  const eligible = sheets.filter((sheet) => formatChannelDateSortKey(byId.get(sheet.channelId)!.Name) >= today);
+  const eligibleIds = new Set(eligible.map((sheet) => sheet.channelId));
+  const services: ServiceOutcome[] = sheets.filter((sheet) => !eligibleIds.has(sheet.channelId)).map((sheet) => ({
+    channelId: sheet.channelId, name: sheet.name, state: 'left', detail: ['is in the past'],
+  }));
+  for (const service of services) deps.log(`${service.name} (${service.channelId}): left, is in the past`);
+  if (!eligible.length) return EXIT_FAILED;
+
+  const { runner, check } = await checkAccess(app, eligible);
   if (!runner || check.refused.length) throw new CliRefusal(accessLines(check).join('\n'));
   const { person } = runner;
   deps.log(`Writing as ${person.name} (person ${person.id}), the person of the API key in use. Version history shows "${app.author}".`);
@@ -326,7 +334,7 @@ export async function applyList({ deps, rock, app, target, list, listPath, dir, 
   const stamp = createdAt.replace(/[:.]/g, '-');
   const backupPath = `${dir}/song-key-backfill-backup-${target.env}-${stamp}.json`;
   const reportPath = `${dir}/song-key-backfill-apply-${target.env}-${stamp}.json`;
-  const before = await snapshot(rock, sheets);
+  const before = await snapshot(rock, eligible);
   // A minute is how long a lock that a stopped run left behind lasts.
   const ifStopped =
     `If this run stops for any reason, wait a minute, then apply this same list again: ${listPath}. ` +
@@ -334,17 +342,16 @@ export async function applyList({ deps, rock, app, target, list, listPath, dir, 
   const backup = JSON.stringify({ kind: 'song-key-backfill-backup', ...run, ifStopped, ...before });
   await deps.writeFile(backupPath, `${backup}\n`);
   if ((await deps.readFile(backupPath)) !== `${backup}\n`) throw new Error(`The backup at ${backupPath} does not read back as written.`);
-  deps.log(`Backup of ${sheets.length} service(s) written and read back: ${backupPath}`);
+  deps.log(`Backup of ${eligible.length} service(s) written and read back: ${backupPath}`);
   deps.log(ifStopped);
 
-  const services: ServiceOutcome[] = [];
   let stopped: string | null = null;
-  for (const sheet of sheets) {
+  for (const sheet of eligible) {
     if (stopped) {
       services.push({ channelId: sheet.channelId, name: sheet.name, state: 'not-reached', detail: [] });
       continue;
     }
-    const { stop, ...outcome } = await writeService(rock, runner, list, sheet, () => formatChannelDateSortKey(sheet.name) < campusToday('MNL', deps.now()));
+    const { stop, ...outcome } = await writeService(rock, runner, list, sheet, () => formatChannelDateSortKey(byId.get(sheet.channelId)!.Name) < campusToday('MNL', deps.now()));
     services.push(outcome);
     stopped = stop ?? null;
     deps.log(`${outcome.name} (${outcome.channelId}): ${outcome.state}`);
@@ -355,7 +362,7 @@ export async function applyList({ deps, rock, app, target, list, listPath, dir, 
   const written = new Set(services.filter((s) => s.state === 'saved' || s.state === 'already-stored').map((s) => s.channelId));
   let problems: string[];
   try {
-    problems = differences(before, await snapshot(rock, sheets), sheets, written);
+    problems = differences(before, await snapshot(rock, eligible), eligible, written);
   } catch (error) {
     problems = [`Could not read everything again: ${message(error)}`];
   }
