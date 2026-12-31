@@ -49,6 +49,7 @@ import { prepFixtures } from '@/v3/prep/fixtures';
 import { arrivalSkeletonFixtures } from '@/v3/arrival/skeleton/fixtureIndex';
 import { arrivalHomeFixtures } from '@/v3/arrival/home/fixtureIndex';
 import { arrivalRunsheetFixtures } from '@/v3/arrival/runsheet/fixtureIndex';
+import { resetFixtures } from '@/v3/reset/fixtures';
 
 /**
  * Render id (SPEC section 9, e.g. "D16") -> fixture screen for /dev/v3/[render].
@@ -110,4 +111,5 @@ export const fixtureRegistry: Record<string, ComponentType> = {
   ...arrivalSkeletonFixtures,
   ...arrivalHomeFixtures,
   ...arrivalRunsheetFixtures,
+  ...resetFixtures,
 };

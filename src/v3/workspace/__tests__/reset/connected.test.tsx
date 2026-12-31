@@ -1,0 +1,153 @@
+/**
+ * @jest-environment jsdom
+ */
+import '@testing-library/jest-dom';
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { V3ChangeLogEntry } from '@/lib/v3/store/types';
+import { serverApplyClient } from '@/v3/apply/client';
+import { awarenessClient } from '@/v3/awareness/client';
+import { historyClient } from '@/v3/history/client';
+import { connectReset } from '@/v3/reset/client';
+import { fakeResetServer, type FakeResetOptions } from '@/v3/reset/fixtures/fakeServer';
+import { templateRows } from '@/v3/reset/fixtures/rows';
+import { OVERLAY_KEY } from '@/v3/ui/overlayHistory';
+import { ConnectedWorkspace } from '@/v3/workspace/ConnectedWorkspace';
+import { fixturePlan } from '@/v3/workspace/fixtures/data';
+
+/* Issue 309: the reset on the real route's workspace, its server calls answered by a made-up server. */
+
+configure({ asyncUtilTimeout: 8000 });
+
+jest.mock('@/v3/editor/styles', () => ({}));
+jest.mock('@/v3/draft/ui/styles', () => ({}));
+jest.mock('@/v3/apply/styles', () => ({}));
+jest.mock('@/v3/offline/styles', () => ({}));
+jest.mock('@/v3/workspace/workspace.css', () => ({}));
+jest.mock('@/v3/reset/client', () => ({ connectReset: jest.fn() }));
+jest.mock('@/v3/apply/client', () => ({ serverApplyClient: { list: jest.fn(), read: jest.fn(), apply: jest.fn(), phase: jest.fn() } }));
+jest.mock('@/v3/history/client', () => ({ historyClient: { listChanges: jest.fn(), saveField: jest.fn() } }));
+jest.mock('@/v3/actions/connected', () => ({ connectServiceActions: () => ({}) }));
+jest.mock('@/server-actions/v3/plan/activities', () => ({}));
+const mockRefresh = jest.fn();
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ prefetch: jest.fn(), refresh: mockRefresh, push: jest.fn(), replace: jest.fn() }),
+  usePathname: () => '/services/2291',
+}));
+jest.mock('@/v3/awareness/client', () => {
+  const ok = { success: true, available: true } as const;
+  const mara = { channelId: 2291, personId: 1, displayName: 'Mara Santos', mode: 'viewing', editingItemId: null, lastHeartbeatAt: '', expiresAt: '' };
+  return {
+    awarenessClient: {
+      heartbeat: jest.fn(async () => ({ ...ok, entry: mara, activeUsers: [mara] })),
+      getAwareness: jest.fn(async () => ({ ...ok, awareness: { channelId: 2291, currentRevision: 0, activeUsers: [], seenMarker: null, seenMarkers: [], hasUnseenChanges: false } })),
+      getChanges: jest.fn(async () => ({ ...ok, currentRevision: 0, entries: [] })),
+      markSeen: jest.fn(async () => ({ ...ok, seenMarker: null })),
+      leave: jest.fn(async () => ({ ...ok, entry: null })),
+    },
+  };
+});
+
+const SCHEDULE = { dateKey: '2026-12-20', timeZone: 'Asia/Manila', campusName: 'Manila' };
+
+function show({ canEdit = true, template = false, identity = false, ...options }: Partial<FakeResetOptions> & { canEdit?: boolean; identity?: boolean; template?: never | boolean } = {}) {
+  const plan = fixturePlan({ canEdit });
+  const server = fakeResetServer({ rows: plan.activities, ...options, template: { name: 'Sunday Service', rows: templateRows(plan.activities[0]) } });
+  jest.mocked(connectReset).mockReturnValue(server.client);
+  jest.mocked(historyClient.listChanges).mockImplementation(async () => ({ success: true, available: true, currentRevision: 9, entries: [...server.entries(), OLDER] }));
+  const schedule = template ? { ...SCHEDULE, dateKey: null, template: true } : SCHEDULE;
+  const person = { personId: 7, campus: 'Manila' };
+  const page = () => (
+    <ConnectedWorkspace plan={{ ...plan, activities: server.rows() }} title="Sunday Service" sub="Manila" songs={{}} schedule={schedule} clock={{ dateKey: '2026-12-13', minutes: 587 }} identity={identity ? (person as never) : undefined} />
+  );
+  const view = render(page());
+  mockRefresh.mockImplementation(() => view.rerender(page()));
+  return { server, view, page };
+}
+const OLDER: V3ChangeLogEntry = { id: 1, channelId: 2291, revision: 5, entryIndex: 0, actorPersonId: 1, actorDisplayName: 'Paolo Reyes', changedAt: '2026-12-12T23:48:00.000Z', itemId: null, fieldKey: 'activity', beforeValue: null, afterValue: null, summary: 'Created from template.' };
+
+const pause = (ms: number) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+const menu = async (item: RegExp) => {
+  fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: item }));
+};
+const reset = async () => {
+  await pause(1200);
+  await menu(/^Reset to template/);
+  const sheet = await screen.findByRole('dialog', { name: 'Reset to template?' });
+  await within(sheet).findByText('Replaced');
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Reset to template' }));
+};
+const rows = () => screen.getByRole('list', { name: 'Service flow' }).querySelectorAll(':scope > li .v3-act-title').length;
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  window.localStorage.clear();
+  window.history.replaceState(null, '', '/');
+  jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+});
+afterEach(async () => {
+  cleanup();
+  await waitFor(() => expect(window.history.state?.[OVERLAY_KEY]).toBeUndefined());
+  await pause(30);
+});
+
+it.each([
+  ['the Runsheet tab’s workspace', false],
+  ['a service link’s workspace, which also works offline', true],
+])('%s resets, reads the plan again and offers nothing to the day’s other services', async (_name, identity) => {
+  show({ identity });
+  await reset();
+  await screen.findByText('Reset to Sunday Service.');
+  await waitFor(() => expect(rows()).toBe(18));
+  expect(mockRefresh).toHaveBeenCalled();
+  expect(serverApplyClient.list).not.toHaveBeenCalled();
+});
+
+it('Restore on the version before the reset puts the runsheet back', async () => {
+  const { server } = show();
+  await reset();
+  await screen.findByText('Reset to Sunday Service.');
+  await pause(50);
+  await menu(/^Version history/);
+  fireEvent.click(await screen.findByRole('button', { name: /^Restore the version/ }));
+  const confirm = await screen.findByRole('dialog', { name: 'Restore this version?' });
+  await within(confirm).findByText(/All 13 activities come back as they were/);
+  fireEvent.click(within(confirm).getByRole('button', { name: 'Restore version' }));
+  await screen.findByText(/^Restored the version from/);
+  expect(server.rows()).toHaveLength(13);
+  await waitFor(() => expect(rows()).toBe(13));
+  expect(historyClient.saveField).not.toHaveBeenCalled();
+  expect(serverApplyClient.list).not.toHaveBeenCalled();
+});
+
+it('opens on a reset that stopped on another device', async () => {
+  const plan = fixturePlan({ canEdit: true });
+  const { server, view } = show({ next: 'stop' });
+  view.unmount();
+  const started = await server.client.start({ requestKey: 'another-device', seen: (await server.client.read() as { seen: string }).seen });
+  if (started.status !== 'started') throw new Error('It did not start.');
+  await server.client.step(started.revision);
+  await server.client.step(started.revision);
+  render(<ConnectedWorkspace plan={plan} title="Sunday Service" sub="Manila" songs={{}} schedule={SCHEDULE} clock={{ dateKey: '2026-12-13', minutes: 587 }} />);
+  expect(await screen.findByRole('dialog', { name: 'Reset stopped part way' })).toHaveTextContent('Rock stopped answering.');
+});
+
+it('looks again when someone else changed the runsheet', async () => {
+  const { server } = show();
+  await pause(1200);
+  const look = jest.spyOn(server.client, 'readOpen');
+  const theirs: V3ChangeLogEntry = { ...OLDER, id: 2, revision: 6, actorPersonId: 2, fieldKey: 'reset-point', summary: 'Reset to template "Sunday Service".' };
+  jest.mocked(awarenessClient.getChanges).mockResolvedValue({ success: true, available: true, currentRevision: 6, entries: [theirs] });
+  act(() => void document.dispatchEvent(new Event('visibilitychange')));
+  await waitFor(() => expect(look).toHaveBeenCalled());
+});
+
+it.each([
+  ['a viewer', { canEdit: false }],
+  ['a template', { template: true as never }],
+])('asks the server nothing for %s', async (_who, options) => {
+  const { server } = show(options);
+  const calls = [jest.spyOn(server.client, 'readOpen'), jest.spyOn(server.client, 'read')];
+  await pause(1200);
+  for (const call of calls) expect(call).not.toHaveBeenCalled();
+});
