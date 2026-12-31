@@ -1230,7 +1230,14 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
         pasteRef.current(at, undefined, asked);
       }
       // Not prevented, so that the browser's own paste event follows. Where none comes, the clipboard is read.
-      else keyPaste.current = window.setTimeout(() => pasteRef.current(at, undefined, asked), wait);
+      else {
+        // The activity, not the row it was in: rows can move while the key waits.
+        const { id } = rows[at.row];
+        keyPaste.current = window.setTimeout(() => {
+          const row = rowsNow.current.findIndex((activity) => activity.id === id);
+          if (row >= 0) pasteRef.current({ row, col: at.col }, undefined, asked);
+        }, wait);
+      }
       return;
     }
     if (clipKey) {

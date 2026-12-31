@@ -247,6 +247,8 @@ describe("the browser's paste event", () => {
     act(() => cell('3:3').focus());
     realKey(source().PASTE_EVENT_MS);
     key('3:3', 'v', { metaKey: true });
+    // What the grid asks with: a Cmd key waits longer than a Ctrl key.
+    expect(keyWait).toHaveBeenLastCalledWith({ isTrusted: false, metaKey: true });
     await settle(30);
     pasteEvent({ 'text/plain': 'From elsewhere' });
     await settle(source().PASTE_EVENT_MS + 100);
@@ -263,6 +265,7 @@ describe("the browser's paste event", () => {
     act(() => cell('3:3').focus());
     realKey(0);
     key('3:3', 'v', { ctrlKey: true });
+    expect(keyWait).toHaveBeenLastCalledWith({ isTrusted: false, metaKey: false });
     await settle(10);
     expect(readText).toHaveBeenCalled();
     pasteEvent({ 'text/plain': 'From the event' });
@@ -368,6 +371,21 @@ describe('where a paste lands', () => {
     expect(cell('6:3')).toHaveAttribute('data-selected');
   });
 
+  it("keeps to its activity when rows move while the key waits for the browser's paste event", async () => {
+    render(<Harness />);
+    select('8:3');
+    key('8:3', 'c', { ctrlKey: true });
+    select('3:3');
+    realKey(200);
+    key('3:3', 'v', { ctrlKey: true });
+    // No paste event comes, and a row goes in above before the clipboard is read.
+    fireEvent.contextMenu(cell('1:3'));
+    fireEvent.click(screen.getByRole('button', { name: 'Insert above' }));
+    await settle(300);
+    expect(cell('4:3')).toHaveTextContent('Tithes and offerings');
+    expect(cell('3:3')).not.toHaveTextContent('Tithes and offerings');
+  });
+
   it('keeps the library key of a song picked in this service when its copy is pasted', async () => {
     const found: WorkspaceSong = { id: '3', title: 'Even Here', key: 'C' };
     render(<Harness services={{ searchSongs: async () => [found] }} />);
@@ -443,10 +461,17 @@ describe('the same content pasted again on the block a paste made', () => {
     key('3:4', 'v', { ctrlKey: true });
     await settle();
   };
+  /** Empties the two cells and keeps the block, so that a paste has to write to be seen. */
+  const empty = (byName: (string | null)[]) => {
+    key('3:4', 'Delete');
+    expect(held()[0]).not.toBe(byName[0]);
+    expect(held()[1]).not.toBe(byName[1]);
+  };
 
   it('repeats that paste: every column lands by name again, and the block stays where it is', async () => {
     const { byName } = await pastedByName();
     for (let i = 0; i < 2; i += 1) {
+      empty(byName);
       await pasteAgain();
       expect(held()).toEqual(byName);
       expect(marked()).toEqual(['3:4', '3:5']);
@@ -469,6 +494,7 @@ describe('the same content pasted again on the block a paste made', () => {
     env.IS_REACT_ACT_ENVIRONMENT = true;
     await waitFor(() => expect(marked()).toEqual(['3:4', '3:5']));
     const byName = held();
+    empty(byName);
     await pasteAgain();
     expect(held()).toEqual(byName);
   });
@@ -477,6 +503,7 @@ describe('the same content pasted again on the block a paste made', () => {
     const { byName } = await pastedByName();
     let answer: (items: unknown[]) => void = () => undefined;
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { read: () => new Promise<unknown[]>((done) => (answer = done)) } });
+    empty(byName);
     await pasteAgain();
     key('3:4', 'ArrowDown');
     await act(async () => answer([]));
@@ -517,6 +544,13 @@ describe('the same content pasted again on the block a paste made', () => {
     select('3:4');
     // The same two cells by hand are no block a paste has just made.
     key('3:4', 'ArrowRight', { shiftKey: true });
+    await pasteAgain();
+    expect(held()).toEqual([byName[1], byName[0]]);
+  });
+
+  it('goes by the normal rule once the block is another one', async () => {
+    const { byName } = await pastedByName();
+    key('3:4', 'ArrowDown', { shiftKey: true });
     await pasteAgain();
     expect(held()).toEqual([byName[1], byName[0]]);
   });
