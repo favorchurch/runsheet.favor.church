@@ -135,8 +135,9 @@ it('over an editor with a change asks the released question first', async () => 
 
 describe('is not there', () => {
   it('for a viewer', () => {
-    show({ w: world({ canEdit: false }), moreItems: PLANNER.slice(0, 1) });
+    show({ w: world({ canEdit: false }) });
     openMenu();
+    expect(screen.getByRole('menuitem', { name: 'Duplicate' })).toBeInTheDocument();
     expect(line()).toBeNull();
   });
 
