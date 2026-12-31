@@ -333,6 +333,28 @@ describe('KeyPicker', () => {
     expect(trigger).toHaveFocus();
   });
 
+  it('H4: dialog is focusable (tabIndex -1) so Escape and Tab still work after clicking its heading', () => {
+    render(<KeyPicker songKeys="D" activityTitle="Song" onChange={jest.fn()} />);
+    const trigger = screen.getByRole('button', { name: 'Change key D' });
+    fireEvent.click(trigger);
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveAttribute('tabindex', '-1');
+
+    const heading = within(dialog).getByRole('heading', { name: 'Key for this service' });
+    fireEvent.mouseDown(heading);
+    dialog.focus();
+    expect(dialog).toHaveFocus();
+
+    const buttons = within(dialog).getAllByRole('button');
+    fireEvent.keyDown(dialog, { key: 'Tab' });
+    expect(buttons[0]).toHaveFocus();
+
+    dialog.focus();
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
   it('closes when disabled flips true and blocks clicks while disabled', () => {
     const onChange = jest.fn();
     const { rerender } = render(<KeyPicker songKeys="D" activityTitle="Song" onChange={onChange} />);

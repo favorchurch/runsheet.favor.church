@@ -390,9 +390,15 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
         pendingOtherTitlesRef.current.delete(pendingKey);
         rememberedTitle = undefined;
       }
-      // G2: on a retry with a remembered title, re-read this one service before writing so an
-      // unchanged key value cannot falsely report "stored" when someone else changed Rock.
-      if (rememberedTitle !== undefined) {
+      const rawKey = (a: PlanActivity) => a.fields[SONG_KEYS_FIELD_KEY] ?? a.songKeys ?? '';
+      const rawTitle = (a: PlanActivity) => a.fields[TITLE_FIELD_KEY] ?? a.title;
+      const writes = keyEditWrites(activity, keys);
+      const keyWrite = writes.find(([field]) => field === SONG_KEYS_FIELD_KEY);
+      const keyUnchanged = keyWrite !== undefined && keyWrite[1] === rawKey(activity);
+      // G2 / H1: re-read this one service before writing when a remembered title is active or when
+      // the key write would send equal base and value, so unchanged key values cannot falsely report
+      // "stored" after someone else changed Rock.
+      if (rememberedTitle !== undefined || keyUnchanged) {
         let freshActivity: PlanActivity | undefined;
         try {
           const { getServicePlan } = await import('@/server-actions/v3/plan/getServicePlan');
@@ -404,8 +410,6 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
         }
         if (!freshActivity) return { ok: false, error: `Could not save key for ${target.time}.` };
         const freshRow = freshActivity;
-        const rawKey = (a: PlanActivity) => a.fields[SONG_KEYS_FIELD_KEY] ?? a.songKeys ?? '';
-        const rawTitle = (a: PlanActivity) => a.fields[TITLE_FIELD_KEY] ?? a.title;
         const keyChanged = rawKey(freshRow) !== rawKey(activity);
         const titleChanged = rawTitle(freshRow) !== rawTitle(activity);
         const songChanged = (freshRow.songItemId ?? null) !== (activity.songItemId ?? null);
@@ -429,7 +433,6 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
           return { ok: false, error: `${what} changed in ${target.time} by someone else.` };
         }
       }
-      const writes = keyEditWrites(activity, keys);
       if (rememberedTitle !== undefined && !writes.some(([field]) => field === TITLE_FIELD_KEY)) {
         if (currentTitle === rememberedTitle.value) pendingOtherTitlesRef.current.delete(pendingKey);
         else writes.push([TITLE_FIELD_KEY, rememberedTitle.value]);

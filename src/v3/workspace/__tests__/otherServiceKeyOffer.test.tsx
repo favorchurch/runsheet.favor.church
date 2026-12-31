@@ -210,16 +210,7 @@ it('K1: moves a title key out in ONE saveDraft call for the other service while 
   });
   expect(res).toEqual({ ok: false, error: 'Title locked in 4PM.' });
 
-  // Clean save succeeds when both items are stored (Rock holds E from the partial save above).
-  mockGetServicePlan.mockImplementationOnce(async () => ({
-    success: true,
-    plan: {
-      ...target4pm,
-      activities: target4pm.activities.map((a) =>
-        a.id === 901 ? { ...a, songKeys: 'E', fields: { ...a.fields, SONGKEYS: 'E' } } : a,
-      ),
-    },
-  }));
+  // Clean save succeeds when both items are stored.
   mockSaveDraft.mockResolvedValueOnce({
     status: 'saved',
     items: [
@@ -776,4 +767,157 @@ it('G2: retry drops remembered title when title or song changed, and writes noth
   expect(mockSaveDraft.mock.calls[1][0].fields).toEqual([
     expect.objectContaining({ itemId: 901, field: SONG_KEYS_FIELD_KEY, baseValue: 'C', value: 'Bb', songItemId: 555 }),
   ]);
+});
+
+it('H1 (a): after a retry drops the remembered title because their title changed, a tap when their key changed to C reads 4PM, calls no saveDraft, shows conflict and "now C"', async () => {
+  offerKeys = 'Bb';
+  const source = makePlan(2291, {
+    songKeysEnabled: true,
+    activities: fixturePlan({ canEdit: true }).activities.map((a) =>
+      a.id === ACT.fastSongs ? { ...a, songItemId: 555, siblingKey: 'sib-1' } : a,
+    ),
+  });
+  const baseRow = source.activities[0];
+  let rock4pmKeys = '';
+  let rock4pmTitle = '<p>Song (G)</p>';
+  mockListApplyTargets.mockResolvedValue({
+    success: true,
+    targets: [{ channelId: 2293, name: 'MNL Sunday // Dec 13 // 4PM', time: '4PM' }],
+  });
+  mockGetServicePlan.mockImplementation(async () => ({
+    success: true,
+    plan: makePlan(2293, {
+      songKeysEnabled: true,
+      activities: [
+        {
+          ...baseRow,
+          id: 901,
+          title: rock4pmTitle,
+          titleText: rock4pmTitle.replace(/<\/?p>/g, ''),
+          songItemId: 555,
+          songKeys: rock4pmKeys || undefined,
+          siblingKey: 'sib-1',
+          fields: { ...baseRow.fields, ACTIVITYTITLE: rock4pmTitle, SONGITEMID: '555', SONGKEYS: rock4pmKeys },
+        },
+      ],
+    }),
+  }));
+
+  // Partial save: key Bb stored, title refused.
+  mockSaveDraft.mockResolvedValueOnce({
+    status: 'partial',
+    items: [
+      { target: { kind: 'field', itemId: 901, field: SONG_KEYS_FIELD_KEY }, state: 'stored' },
+      { target: { kind: 'field', itemId: 901, field: TITLE_FIELD_KEY }, state: 'not-stored', error: 'Title locked.' },
+    ],
+    newIds: {},
+    changes: [],
+    conflicts: [],
+    history: { recorded: false, reason: 'unchanged' },
+  });
+
+  renderWorkspace(source);
+  act(() => {
+    capturedDraft?.onKeySet?.();
+  });
+  fireEvent.click(await screen.findByRole('button', { name: 'Also set for 4PM, now G' }));
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Title locked.'));
+  expect(mockSaveDraft).toHaveBeenCalledTimes(1);
+
+  // Their title changes in Rock: retry read detects title change, drops remembered title, no saveDraft.
+  rock4pmKeys = 'Bb';
+  rock4pmTitle = '<p>Song - acoustic (G)</p>';
+  fireEvent.click(screen.getByRole('button', { name: 'Also set for 4PM' }));
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Title changed in 4PM by someone else.'));
+  expect(mockSaveDraft).toHaveBeenCalledTimes(1);
+
+  // Now their key changes to C while rememberedTitle is already dropped: must STILL re-read 4PM.
+  rock4pmKeys = 'C';
+  fireEvent.click(screen.getByRole('button', { name: 'Also set for 4PM' }));
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Key changed in 4PM by someone else.'));
+  expect(mockSaveDraft).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('button', { name: 'Also set for 4PM, now C' })).toBeInTheDocument();
+});
+
+it('H1 (b): after a reload brought their title in and dropped the remembered title, a tap when their key changed to C reads 4PM, calls no saveDraft, shows conflict and "now C"', async () => {
+  offerKeys = 'Bb';
+  const source = makePlan(2291, {
+    songKeysEnabled: true,
+    activities: fixturePlan({ canEdit: true }).activities.map((a) =>
+      a.id === ACT.fastSongs ? { ...a, songItemId: 555, siblingKey: 'sib-1' } : a,
+    ),
+  });
+  const baseRow = source.activities[0];
+  let rock4pmKeys = '';
+  let rock4pmTitle = '<p>Song (G)</p>';
+  // Second service always fails so anyFailed lets onKeySet reload 4PM.
+  mockListApplyTargets.mockResolvedValue({
+    success: true,
+    targets: [
+      { channelId: 2293, name: 'MNL Sunday // Dec 13 // 4PM', time: '4PM' },
+      { channelId: 2294, name: 'MNL Sunday // Dec 13 // 6PM', time: '6PM' },
+    ],
+  });
+  mockGetServicePlan.mockImplementation(async (id: number) =>
+    id === 2293
+      ? {
+          success: true,
+          plan: makePlan(2293, {
+            songKeysEnabled: true,
+            activities: [
+              {
+                ...baseRow,
+                id: 901,
+                title: rock4pmTitle,
+                titleText: rock4pmTitle.replace(/<\/?p>/g, ''),
+                songItemId: 555,
+                songKeys: rock4pmKeys || undefined,
+                siblingKey: 'sib-1',
+                fields: { ...baseRow.fields, ACTIVITYTITLE: rock4pmTitle, SONGITEMID: '555', SONGKEYS: rock4pmKeys },
+              },
+            ],
+          }),
+        }
+      : { success: false, error: '6PM down.' },
+  );
+
+  // Partial save: key Bb stored, title refused.
+  mockSaveDraft.mockResolvedValueOnce({
+    status: 'partial',
+    items: [
+      { target: { kind: 'field', itemId: 901, field: SONG_KEYS_FIELD_KEY }, state: 'stored' },
+      { target: { kind: 'field', itemId: 901, field: TITLE_FIELD_KEY }, state: 'not-stored', error: 'Title locked.' },
+    ],
+    newIds: {},
+    changes: [],
+    conflicts: [],
+    history: { recorded: false, reason: 'unchanged' },
+  });
+
+  renderWorkspace(source);
+  act(() => {
+    capturedDraft?.onKeySet?.();
+  });
+  fireEvent.click(await screen.findByRole('button', { name: 'Also set for 4PM, now G' }));
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Title locked.'));
+  expect(mockSaveDraft).toHaveBeenCalledTimes(1);
+
+  // Reload brings their title (and key Bb) into the local copy.
+  rock4pmKeys = 'Bb';
+  rock4pmTitle = '<p>Song - acoustic (G)</p>';
+  const readsBeforeReload = mockGetServicePlan.mock.calls.length;
+  act(() => {
+    capturedDraft?.onKeySet?.();
+  });
+  await waitFor(() => expect(mockGetServicePlan.mock.calls.length).toBeGreaterThan(readsBeforeReload));
+  await act(async () => {
+    await Promise.resolve();
+  });
+
+  // Then their key changes to C in Rock before the user taps again.
+  rock4pmKeys = 'C';
+  fireEvent.click(screen.getByRole('button', { name: 'Also set for 4PM' }));
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Key changed in 4PM by someone else.'));
+  expect(mockSaveDraft).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('button', { name: 'Also set for 4PM, now C' })).toBeInTheDocument();
 });

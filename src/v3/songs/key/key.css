@@ -73,6 +73,11 @@
   cursor: not-allowed;
 }
 
+.v3-sk-pop:focus,
+.v3-sk-pop:focus-visible {
+  outline: none;
+}
+
 .v3-sk-scrim {
   position: fixed;
   inset: 0;

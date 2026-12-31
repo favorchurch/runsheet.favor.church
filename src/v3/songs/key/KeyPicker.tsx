@@ -200,11 +200,11 @@ export function KeyPicker({
       const last = focusable[focusable.length - 1];
       const active = document.activeElement as HTMLElement | null;
       if (event.shiftKey) {
-        if (!active || !panel.contains(active) || active === first) {
+        if (!active || active === panel || !panel.contains(active) || active === first) {
           event.preventDefault();
           last.focus();
         }
-      } else if (!active || !panel.contains(active) || active === last) {
+      } else if (!active || active === panel || !panel.contains(active) || active === last) {
         event.preventDefault();
         first.focus();
       }
@@ -256,6 +256,7 @@ export function KeyPicker({
             ref={panelRef}
             className="v3-sk-pop"
             role="dialog"
+            tabIndex={-1}
             aria-labelledby={labelId}
             data-bulk-song=""
             data-song-key-dialog=""
