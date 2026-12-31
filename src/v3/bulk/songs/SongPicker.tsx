@@ -171,7 +171,7 @@ export function SongPicker({
                 <span className="v3-ws-song">
                   <MusicalNoteIcon aria-hidden="true" className="v3-ic" />
                   <span className="v3-ws-trunc">{song.title}</span>
-                  {song.key ? <span className="v3-ws-meta">Key {song.key}</span> : null}
+                  {song.key ? <span className="v3-ws-meta">Original key {song.key}</span> : null}
                 </span>
                 <IconButton
                   label={'Remove ' + song.title}
@@ -197,7 +197,7 @@ export function SongPicker({
             search={async (query) =>
               (await search(query)).map((song) => {
                 found.current.set(String(song.id), song);
-                return { id: String(song.id), label: song.title, meta: song.key ? 'Key ' + song.key : undefined };
+                return { id: String(song.id), label: song.title, meta: song.key ? 'Original key ' + song.key : undefined };
               })
             }
             onClose={() => onClose(true)}

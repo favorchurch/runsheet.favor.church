@@ -3,9 +3,10 @@
  */
 import '@testing-library/jest-dom';
 import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { dayTabs, pressCompare } from '@/v3/actions/__fixtures__/compareMenu';
 import { StrictMode, useState } from 'react';
-import { FIXTURE_NOW, fixtureServiceApi, SERVICES, sourcePlan } from '@/v3/actions/fixtures/data';
-import { compareLabel, compareService, useCompareSet } from '@/v3/actions/useCompareSet';
+import { FIXTURE_NOW, fixtureServiceApi, sourcePlan } from '@/v3/actions/fixtures/data';
+import { useCompareSet } from '@/v3/actions/useCompareSet';
 import type { ServiceActionsApi } from '@/v3/actions/types';
 import { fixtureActions } from '../fixtures/data';
 import { ServiceWorkspace, type WorkspaceLayout } from '../ServiceWorkspace';
@@ -145,15 +146,8 @@ describe('the view is in the address (issue 336)', () => {
     const push = jest.spyOn(window.history, 'pushState');
     try {
       render(<Workspace />);
-      const group = await screen.findByRole('group', { name: 'Services on the same day' });
-      const chip = (channelId: number) => {
-        const option = SERVICES.find((s) => s.channelId === channelId)!;
-        return 'Remove ' + compareLabel(compareService(option, FIXTURE_NOW)) + ' from compare';
-      };
-      for (const channelId of [2292, 2293, 2290]) {
-        await waitFor(() => expect(within(group).getByRole('button', { name: chip(channelId) })).toHaveAttribute('aria-pressed', 'true'));
-      }
-      expect(screen.getByRole('table')).toBeInTheDocument();
+      // Activity, this service and the three others.
+      await waitFor(() => expect(within(screen.getByRole('table').querySelector('thead')!).getAllByRole('columnheader')).toHaveLength(5));
       // The address settles on what is on screen by replacing its entry: this service is left out, nothing is pushed.
       await waitFor(() => expect(new URLSearchParams(here()).get('with')).toBe('2292,2293,2290'));
       expect(new URLSearchParams(here()).get('view')).toBe('compare');
@@ -168,7 +162,7 @@ describe('the view is in the address (issue 336)', () => {
     const push = jest.spyOn(window.history, 'pushState');
     try {
       render(<Workspace />);
-      await screen.findByRole('group', { name: 'Services on the same day' });
+      await dayTabs();
       await waitFor(() => expect(here()).toBe(''));
       expect(screen.queryByRole('table')).not.toBeInTheDocument();
       expect(push).not.toHaveBeenCalled();
@@ -193,9 +187,8 @@ describe('the view is in the address (issue 336)', () => {
 
   it('compare goes in the address with its services; Back leaves it and Forward returns', async () => {
     render(<Workspace />);
-    const group = await screen.findByRole('group', { name: 'Services on the same day' });
-    await waitFor(() => expect(within(group).getAllByRole('button').length).toBeGreaterThan(1));
-    fireEvent.click(within(group).getAllByRole('button')[0]);
+    await dayTabs();
+    pressCompare('11:00 AM');
     await waitFor(() => expect(here()).toMatch(/^\?from=home&view=compare&with=\d+/));
     const compareUrl = '/services/1' + here();
     await waitFor(() => expect(screen.getByRole('table')).toBeInTheDocument());
@@ -219,7 +212,7 @@ describe('the view is in the address (issue 336)', () => {
     window.history.replaceState(null, '', '/services/1?view=compare&with=2292');
     render(<Workspace />);
     goTo('/services/1');
-    await screen.findByRole('group', { name: 'Services on the same day' });
+    await dayTabs();
     await waitFor(() => expect(screen.getByRole('list', { name: 'Service flow' })).toBeInTheDocument());
     await new Promise((resolve) => setTimeout(resolve, 2500));
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
