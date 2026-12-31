@@ -256,8 +256,9 @@ describe('starting twice', () => {
     await begin();
     const lock = await acquireFieldLock(SHEET, 0, 'reset');
     mockSession.mockResolvedValue(editor(9, 'Paolo Reyes') as any);
-    expect(await startReset({ channelId: SHEET, requestKey: newKey(), seen: 'x' })).toEqual({ status: 'busy', by: 'Ada Editor' });
+    const answer = await startReset({ channelId: SHEET, requestKey: newKey(), seen: 'x' });
     await lock!();
+    expect(answer).toEqual({ status: 'busy', by: 'Ada Editor' });
   });
 
   it('a reset that never began holds others off for two minutes, whatever they do to the runsheet', async () => {
@@ -300,6 +301,8 @@ describe('the reset', () => {
     expect(points()[0]).toMatchObject({ revision, summary: 'Reset to template "Sunday Service". 6 activities replaced by 4.' });
     await putBack(revision);
     const shown = (await v3GetChangeLog(SHEET)).entries!.filter((entry) => !isApplyRecord(entry));
+    // Said here as well: the grouping would hide a second line of the same words.
+    expect(shown.map((entry) => entry.fieldKey)).toEqual(['reset-point', 'reset-point']);
     expect(groupVersions(shown).map((version) => version.summary)).toEqual([
       'Put the runsheet back from before "Sunday Service". 6 activities came back, 4 removed.',
       'Reset to template "Sunday Service". 6 activities replaced by 4.',
