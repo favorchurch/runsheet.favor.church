@@ -31,6 +31,46 @@
    "pass": true
   },
   {
+   "label": "Open service at 360: five tabs, Runsheet last and marked",
+   "pass": true
+  },
+  {
+   "label": "Open service at 360: no cut label, every tab at least 44 px, roster number readable, nothing sideways",
+   "pass": true
+  },
+  {
+   "label": "Live service at 360: Runsheet is the live tab, its dot shows",
+   "pass": true
+  },
+  {
+   "label": "Open service at 390: five tabs, Runsheet last and marked",
+   "pass": true
+  },
+  {
+   "label": "Open service at 390: no cut label, every tab at least 44 px, roster number readable, nothing sideways",
+   "pass": true
+  },
+  {
+   "label": "Live service at 390: Runsheet is the live tab, its dot shows",
+   "pass": true
+  },
+  {
+   "label": "Open service on a tablet: five tabs, Runsheet marked",
+   "pass": true
+  },
+  {
+   "label": "Open service on desktop: Runsheet is the marked link in the rail",
+   "pass": true
+  },
+  {
+   "label": "Back in Songs with no live service: four tabs",
+   "pass": true
+  },
+  {
+   "label": "A service opened from a song has the Runsheet tab, marked",
+   "pass": true
+  },
+  {
    "label": "Reader: no New song, Edit, Add, More, Missing, Doubles or Archived",
    "pass": true
   },

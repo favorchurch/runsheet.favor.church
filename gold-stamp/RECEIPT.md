@@ -1,6 +1,6 @@
 # Receipt · Runsheet Songs (issue 669)
 
-Status: GOLD STAMPED
+Status: GOLD STAMPED on R2. Correction R3 (the Runsheet tab on an open service) awaits Rico's yes, because the hash changed.
 
 - Intent: Rico, typed, 2026-12-31: "Runsheet songs, I want a song manager as well for runsheet. We had one in v1. /design-grilling then we gold stamp via fable after." Mission: issue 669 and ~/Git/rico-mode/state/briefs/runsheet-song-manager-stamp-1231.md.
 - Added during the design, relayed in the session on 2026-12-31: YouTube embeds for songs that have a link, kept below. The top bars dark green on desktop too, Songs drawn to match. "Wait for my stamp", no build before it.
@@ -26,6 +26,15 @@ Status: GOLD STAMPED
 - Not named on the card and stamped as drawn: G1 (a song opens beside the list from 1180), G3 (Missing picks one gap), G5 (only the song's top bar is dark green on desktop).
 - Known limits at the stamp: no physical phone, no screen reader, a drawn YouTube player, 38 made-up songs instead of 479.
 - This is a design approval. Push, merge, deploy and writes to production Rock are separate permissions.
+
+## Correction after the stamp: R3
+- Rico, typed, 2026-12-31 18:17, with a phone screenshot of the open Sunday Service in the prototype: "Wait I'm on a live runsheet yet there's no runsheet tab". Source: the "Added 18:17" part of ~/Git/rico-mode/state/briefs/song-manager-stamped-1231.md.
+- Cause: the prototype's open service did not name its service to the shell. The app's shell was right and is untouched.
+- Corrected: an open service shows five tabs on phone and tablet with Runsheet last and marked, the soft orange live tab while it runs, and Runsheet marked in the desktop rail. Also when the service is opened from a song. Songs with no live service keeps four tabs. No Songs screen changed.
+- R3 hash: sha256 of MANIFEST.sha256 = 6f2b9469c0fa6f905520f8cda4cf4fdafe6c17a37755842a761314f930b6cc7c (164 files). R2, stamped, is commit b156037979bba8b0f0f608d124f5f8dfc4ac9251 on branch design/669-song-manager, unchanged.
+- Evidence: 144 captures (48 scenes and steps at 390, 820, 1440). 69 checks in Chromium and the same 69 in WebKit, 0 failed. Ten of them are new: five tabs at 360 and 390 with no cut label, every tab at least 44 px, the roster number and the live dot inside the screen.
+- Pictures for Rico's yes: evidence/phone-around--service.png, evidence/phone-around--service-live.png, evidence/desktop-around--service.png.
+- Rico's yes on R3: not given yet.
 
 ## After the stamp
 - Handoff: HANDOFF.md beside this file, also posted on issue 669.

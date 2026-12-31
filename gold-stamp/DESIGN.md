@@ -1,4 +1,4 @@
-# Runsheet Songs · the song manager · R2
+# Runsheet Songs · the song manager · R3
 
 Designer: Fable 5.2. Status at hand-over: AWAITING GOLD STAMP. Issue: favorchurch/runsheet.favor.church 669.
 
@@ -6,6 +6,9 @@ Designer: Fable 5.2. Status at hand-over: AWAITING GOLD STAMP. Issue: favorchurc
 - Scene list: /review. "Try it" is the working prototype for each role, the rest are fixed states.
 - Made-up songs, people and services. Nothing saves, nothing reaches Rock. Reload starts over.
 - Home, Roster, Services and an open service are the app's own fixture screens, so the navigation works.
+
+## What changed in R3
+Rico, 2026-12-31, on the open service in the prototype: "Wait I'm on a live runsheet yet there's no runsheet tab". A fault of the prototype, not a new design. The fixture screen of an open service did not name its service to the shell, so the bar showed four tabs with Services marked. Corrected to the app's own rule, already in A1: while a service is open or live the phone and tablet bar holds five tabs, Runsheet last. Inside the service Runsheet is the marked one, as a soft orange tile with a dot while that service is running. In the desktop rail Runsheet is the marked link. Back in Songs with no live service the bar has four tabs again. Nothing else changed: no Songs screen moved.
 
 ## What changed in R2
 Rico on R1, 2026-12-31: "Sung x times - make it expandable first, collapsed by default, loading in bg then load only when expanded". Only A3 changed, with its states. Everything else is R1.
@@ -100,7 +103,7 @@ Loading (the page bar and tools stay, one loading line). Could not load, with Tr
 - W3 no extra chrome: pass. No view switch, no Done, one-word buttons, create actions are rows with a muted plus, Archive has no confirm step, Combine shows only what differs.
 - W4 v1 parity: pass, table above.
 - W5 platform conventions: pass. Filters, the open song and Edit are in the address. Back steps through them. Sheets close back to their view. Native lists for keys.
-- W6 live at a glance: pass. The live Runsheet tab is untouched and shows on Songs as on every screen.
+- W6 live at a glance: pass. The live Runsheet tab is untouched and shows on Songs as on every screen. R3: an open service shows the Runsheet tab, marked, and live when it runs. Checked at 360 and 390: five tabs, no cut label, every tab at least 44 px, the roster number and the live dot inside the screen.
 - W7 Favor's conventions: pass. MNL, BNE, SEL. 9AM. SAT blue and SUN red on the day word. Keys as Favor types them (Bb, F#m, Bb-B-C).
 - W8 density: pass. 40 px table rows, 13 px cells, 52 px phone rows, 12 px secondary text.
 

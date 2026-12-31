@@ -49,6 +49,58 @@ index 1c484a61..34d2adae 100644
        {body}
      </Dialog>
    );
+diff --git a/src/v3/live-edit/fixtures/screens.tsx b/src/v3/live-edit/fixtures/screens.tsx
+index 13149d48..23e58933 100644
+--- a/src/v3/live-edit/fixtures/screens.tsx
++++ b/src/v3/live-edit/fixtures/screens.tsx
+@@ -16,7 +16,8 @@ import { HISTORY_NOW, HISTORY_TIME_ZONE, fixtureHistoryClient } from '@/v3/histo
+ import { NoServiceToday } from '@/v3/runsheet-tab/states';
+ import { AppShell } from '@/v3/shell/AppShell';
+ import '@/v3/shell/shell.css';
+-import { useShell } from '@/v3/shell/ShellContext';
++import { useShell, useShellLiveNavScope } from '@/v3/shell/ShellContext';
++import { usePathname } from 'next/navigation';
+ import type { FieldSaveTransport } from '@/v3/sync/fieldSync';
+ import '@/v3/sync/sync.css';
+ import type { MenuItem } from '@/v3/ui';
+@@ -165,6 +166,11 @@ const QUEUE = [
+ type Role = 'planner' | 'volunteer' | 'brisbane';
+ 
+ export interface R6Options {
++  /**
++   * Prototype 669: the open service names itself to the shell, as the real service route does, so
++   * the Runsheet link is there and current. 'live' also reads this service as running now.
++   */
++  selected?: boolean | 'live';
+   role?: Role;
+   entry?: 'tab' | 'link';
+   service?: ServiceId;
+@@ -541,6 +547,12 @@ function tabDefault(options: R6Options): ServiceId {
+   return (phases.find((p) => p.running) ?? phases.find((p) => p.upcoming) ?? phases[phases.length - 1]).id;
+ }
+ 
++/** Prototype 669: what the real service route does for the shell's Runsheet link. */
++function SelectedService({ id }: { id: number }) {
++  useShellLiveNavScope(usePathname() ?? '', 'MNL', id);
++  return null;
++}
++
+ export function R6Screen(options: R6Options) {
+   const role = options.role ?? 'planner';
+   const [serviceId, setServiceId] = useState<ServiceId>(() => (options.entry === 'tab' ? tabDefault(options) : (options.service ?? 'sun9')));
+@@ -552,8 +564,11 @@ export function R6Screen(options: R6Options) {
+     setPicked(true);
+     setServiceId(next);
+   };
++  const selectedId = SERVICES[serviceId].id;
++  const runningNow = useMemo(() => async () => [{ id: selectedId, name: 'MNL 9 AM', title: 'Sunday Service', dateKey: new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date()), timeZone: 'Asia/Manila', campusName: 'Manila', window: { start: 0, end: 24 * 60 } }] as never, [selectedId]);
+   return (
+-    <AppShell user={user} rosterCount={rosterCount} current="services">
++    <AppShell user={user} rosterCount={rosterCount} current={options.selected ? undefined : 'services'} readLiveNav={options.selected === 'live' ? runningNow : undefined}>
++      {options.selected ? <SelectedService id={SERVICES[serviceId].id} /> : null}
+       {/* A new service is a new visit, as on the real route. */}
+       <Workspace key={serviceId} options={options} serviceId={serviceId} picked={picked} onPick={onPick} />
+     </AppShell>
 diff --git a/src/v3/shell/destinations.ts b/src/v3/shell/destinations.ts
 index 8b768dde..15381cfd 100644
 --- a/src/v3/shell/destinations.ts

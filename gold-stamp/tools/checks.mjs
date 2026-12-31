@@ -41,6 +41,28 @@ await section('nav', async () => {
   await open('state=live', 390, 844); await p.waitForTimeout(1500);
   ok('While a service is live the phone bar holds five tabs, Runsheet last', (await p.locator('.v3-tabbar .v3-tab').count()) === 5 && (await p.locator('.v3-tabbar .v3-tab').last().innerText()).trim() === 'Runsheet' && (await sideways()) <= 0, await p.locator('.v3-tabbar').innerText());
 });
+await section('open service', async () => {
+  const bar = async () => p.evaluate(() => { const tabs = [...document.querySelectorAll('.v3-tabbar .v3-tab')]; return { names: tabs.map((t) => t.querySelector('.v3-lbl').textContent.trim()), current: document.querySelector('.v3-tabbar [aria-current=page] .v3-lbl')?.textContent.trim(), small: tabs.filter((t) => { const r = t.getBoundingClientRect(); return r.width < 44 || r.height < 44; }).length, cut: tabs.filter((t) => { const l = t.querySelector('.v3-lbl'); return l.scrollWidth > l.clientWidth + 1 || l.getBoundingClientRect().right > t.getBoundingClientRect().right + 0.5 || l.getBoundingClientRect().left < t.getBoundingClientRect().left - 0.5; }).length, count: (() => { const c = document.querySelector('.v3-tabbar .v3-count'); if (!c) return null; const r = c.getBoundingClientRect(); return { text: c.textContent.trim(), w: r.width, inside: r.left >= 0 && r.right <= innerWidth }; })(), live: (() => { const d = document.querySelector('.v3-tabbar .v3-live-dot'); if (!d) return null; const r = d.getBoundingClientRect(); return { w: r.width, h: r.height, inside: r.left >= 0 && r.right <= innerWidth }; })() }; });
+  for (const w of [360, 390]) {
+    await open('', w, 800, '/services/501'); await p.waitForTimeout(600);
+    let b = await bar();
+    ok('Open service at ' + w + ': five tabs, Runsheet last and marked', b.names.join('|') === 'Home|Roster|Services|Songs|Runsheet' && b.current === 'Runsheet', JSON.stringify(b));
+    ok('Open service at ' + w + ': no cut label, every tab at least 44 px, roster number readable, nothing sideways', b.cut === 0 && b.small === 0 && b.count && b.count.text === '1' && b.count.inside && b.count.w >= 14 && (await sideways()) <= 0, JSON.stringify(b));
+    await open('live=1', w, 800, '/services/501'); await p.waitForTimeout(1200);
+    b = await bar();
+    ok('Live service at ' + w + ': Runsheet is the live tab, its dot shows', b.names.length === 5 && b.current === 'Runsheet' && (await p.locator('.v3-tabbar .v3-tab-live').count()) === 1 && b.live && b.live.w >= 6 && b.live.inside && b.cut === 0 && b.small === 0 && (await sideways()) <= 0, JSON.stringify(b));
+  }
+  await open('', 820, 1180, '/services/501'); await p.waitForTimeout(600);
+  ok('Open service on a tablet: five tabs, Runsheet marked', (await bar()).names.length === 5 && (await bar()).current === 'Runsheet');
+  await open('', 1440, 900, '/services/501'); await p.waitForTimeout(600);
+  ok('Open service on desktop: Runsheet is the marked link in the rail', (await txt('.v3-rail [aria-current=page]')) === 'Runsheet', await p.locator('.v3-rail [aria-current=page]').allInnerTexts());
+  await open('as=editor&song=1003', 390, 844);
+  ok('Back in Songs with no live service: four tabs', (await p.locator('.v3-tabbar .v3-tab').count()) === 4 && (await txt('.v3-tabbar [aria-current=page]')) === 'Songs');
+  await p.locator('.sg-sung-b').tap(); await p.waitForTimeout(900);
+  await p.locator('.sg-use').first().tap(); await p.waitForURL(/\/services\//, { timeout: 15000 }); await p.waitForTimeout(1200);
+  const b2 = await bar();
+  ok('A service opened from a song has the Runsheet tab, marked', b2.names.length === 5 && b2.current === 'Runsheet', JSON.stringify(b2));
+});
 await section('roles', async () => {
   await open('as=reader&song=1001');
   ok('Reader: no New song, Edit, Add, More, Missing, Doubles or Archived', (await p.getByRole('button', { name: /New song|^Edit$|Add to service|^More$|Missing|Doubles|Archived/ }).count()) === 0);

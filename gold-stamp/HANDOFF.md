@@ -6,24 +6,26 @@ Written by the designer (Fable 5.2) after the Gold Stamp. This is one self-conta
 - Intent, Rico, typed, 2026-12-31: "Runsheet songs, I want a song manager as well for runsheet. We had one in v1. /design-grilling then we gold stamp via fable after." The mission and its seven locked points are the body of issue 669.
 - Added by Rico during the design: "I want Youtube embeds for those with youtube, but keep it below." The top bars dark green on desktop too, as on the phone. On revision 1: "Sung x times - make it expandable first, collapsed by default, loading in bg then load only when expanded".
 - Gold Stamp: Rico, 2026-12-31, by 18:15 Manila, on revision 2: "Yes, Gold Stamp (Recommended)". The date on the closed Sung line: "Keep the date (Recommended)". The build: "Take it now (Recommended)". The full record is `gold-stamp/RECEIPT.md`.
-- Stamped revision: R2. sha256 of `gold-stamp/MANIFEST.sha256` = `ff671a874e1a58e1c792e1cd373d091dcae68efa6b4f4d879bdd8b93ab2eb3e8`. The manifest lists 161 files with their own hashes.
+- Stamped revision: R2. sha256 of `gold-stamp/MANIFEST.sha256` = `ff671a874e1a58e1c792e1cd373d091dcae68efa6b4f4d879bdd8b93ab2eb3e8`, commit `b156037979bba8b0f0f608d124f5f8dfc4ac9251`.
+- Build from R3: R2 plus one correction of the prototype, the Runsheet tab on an open service (Rico, 2026-12-31: "Wait I'm on a live runsheet yet there's no runsheet tab"). No Songs screen changed. R3 hash: `6f2b9469c0fa6f905520f8cda4cf4fdafe6c17a37755842a761314f930b6cc7c` (164 files). Rico's yes on the R3 hash is asked for separately and is recorded in `gold-stamp/RECEIPT.md`.
 
 ## 2. The design to build from
-- Branch `design/669-song-manager`, commit `b156037979bba8b0f0f608d124f5f8dfc4ac9251` (the stamped files, unchanged). Base: origin/main `3180844c`. The branch is not for merging.
+- Branch `design/669-song-manager`, its head. Commit `b156037979bba8b0f0f608d124f5f8dfc4ac9251` is R2 as stamped. Base: origin/main `3180844c`. The branch is not for merging.
 - `gold-stamp/DESIGN.md`: the design in words, A1 to A9, the states, who sees what.
-- `gold-stamp/evidence/`: 141 pictures, 47 scenes and steps, each at 390x844 (`phone-`), 820x1180 (`tablet-`) and 1440x900 (`desktop-`). These are the pixel target.
+- `gold-stamp/evidence/`: 144 pictures, 48 scenes and steps, each at 390x844 (`phone-`), 820x1180 (`tablet-`) and 1440x900 (`desktop-`). These are the pixel target.
 - `gold-stamp/studio`: the clickable prototype. `gold-stamp/tools`: the picture and check scripts. `gold-stamp/mock.patch`: every mock edit.
-- Mock source: `src/v3/songs/Songs.tsx`, `library.css`, `data.ts`. It shows the exact markup, class names, tokens and wording. It is not the implementation: it holds everything in memory and fakes loading with timers.
+- Mock source: `src/v3/songs/Songs.tsx`, `library.css`, `data.ts`. Four small mock edits to existing files are in `mock.patch`. It shows the exact markup, class names, tokens and wording. It is not the implementation: it holds everything in memory and fakes loading with timers.
 
 Open it:
 - Running now, tailnet only: https://osmanthus.taileb0cbd.ts.net:8669/review . On the designer's Mac: http://127.0.0.1:8669/review . `/review` lists every scene. "Try it" is the working prototype per role (`?as=editor`, `?as=reader`, admin by default).
-- From the branch: `cd gold-stamp/studio && DIST=.next-r1 <repo>/node_modules/.bin/next build && DIST=.next-r1 <repo>/node_modules/.bin/next start -p 8669 -H 127.0.0.1`, where `<repo>` is a checkout with dependencies installed. Then `node gold-stamp/tools/shot.mjs <out> gold-stamp/tools/full.json` for the pictures and `node gold-stamp/tools/checks.mjs` (`ENGINE=webkit` for WebKit) for the 59 behaviour checks.
+- From the branch: `cd gold-stamp/studio && DIST=.next-r1 <repo>/node_modules/.bin/next build && DIST=.next-r1 <repo>/node_modules/.bin/next start -p 8669 -H 127.0.0.1`, where `<repo>` is a checkout with dependencies installed. Then `node gold-stamp/tools/shot.mjs <out> gold-stamp/tools/full.json` for the pictures and `node gold-stamp/tools/checks.mjs` (`ENGINE=webkit` for WebKit) for the 69 behaviour checks.
 - Limit: `studio/next.config.mjs` and the two tools name `/Users/rico/Git/runsheet.favor.church` as the place of `node_modules`. They are part of the stamped files and were left as they are. On another machine, run from a copy with that path changed.
 
 ## 3. Coverage map
 | Job | Design | Scenes in /review | Pictures (`evidence/<size>-…`) |
 |---|---|---|---|
-| Songs as fourth destination, list, find, filters, sort | A1 | Try it, The library | `try-it--*`, `the-library--*`, `step--key-menu`, `around--services`, `around--service` |
+| Songs as fourth destination, list, find, filters, sort | A1 | Try it, The library | `try-it--*`, `the-library--*`, `step--key-menu`, `around--services` |
+| The Runsheet tab on an open service | A1, R3 | Services, then a service. `/services/501?live=1` for a running one | `around--service`, `around--service-live` |
 | One song | A2 | One song | `one-song--a-song`, `--as-an-editor`, `--as-a-reader`, `--nothing-filled-in-not-sung`, `--long-title-many-themes`, `step--lyrics`, `step--song-video`, `step--more-menu` |
 | Sung, the history | A3 | One song: Sung opened, number still loading, list loading, list did not load | `one-song--a-song` (closed), `one-song--history-open`, `one-song--sung-number-loading`, `one-song--history-loading`, `one-song--history-did-not-load` |
 | Edit and New song | A4 | Edit and add | `edit-and-add--*`, `step--leave-with-changes` |
@@ -36,7 +38,8 @@ Open it:
 
 ## 4. Acceptance: what it must look like
 Pixel-perfect against the pictures at 390, 820 and 1440, with the same kind of data in the same state. No reinterpretation. Made-up names, titles and counts are fixture content. Structure, order, wording, type, colour, spacing and sizes are the design.
-- V1 Navigation: Home, Roster, Services, Songs, with the music note icon. Rail from 900, bottom bar under it. Four tabs in the phone bar, five while a service is open or live, Runsheet last.
+- V1 Navigation: Home, Roster, Services, Songs, with the music note icon. Rail from 900, bottom bar under it.
+- V1a The five-tab rule (Rico, 17 Dec, issue 267, and the app's `AppShell.tsx` today). Under 900 the bar has four tabs: Home, Roster, Services, Songs. While a service is open, or one is running for the person's campus, it has five, Runsheet last. Inside an open service Runsheet is the marked tab, not Services. While that service is running the tab is the soft orange tile with the play icon and the dot. Back in Songs with no running service the fifth tab is gone. In the rail from 900 Runsheet is always the fifth link and is the marked one inside a service. Songs must not break any of this: adding the fourth destination changes only the column count (4, and 5 with Runsheet) and the width of the mark (25%, and 20%). At 360 and 390 with five tabs: no cut label, every tab at least 44 px, the roster number and the live dot readable.
 - V2 List: a table from 600 with Title, Artist, Original key, BPM, Time, Themes, Last sung, Sung. 40 px rows, 13 px cells, only the column header stays while scrolling. From 600 to 1179, and while a song is open beside it, Time and Themes drop. Under 1180 the artist sits under the title. Under 600: two-line 52 px rows that touch the screen sides.
 - V3 One song: its own page under 1180, a 400 px panel beside the list from 1180. Its top bar is dark green at every width and matches the service screen's bar of lane w15N:p3. Order: actions, facts, themes, chord sheets, Sung, Lyrics, Video, the small last line.
 - V4 Words for keys: the library key is always "Original key" or "original G". The key of a service is "Key A", bold. The two never share a word or a weight.
@@ -45,7 +48,7 @@ Pixel-perfect against the pictures at 390, 820 and 1440, with the same kind of d
 - V7 Favor's conventions: MNL, BNE, SEL. Times as 9AM. SAT blue and SUN red on the day word. Keys as Favor types them (Bb, F#m, Bb-B-C). Empty values are the app's muted dash.
 
 ## 5. Acceptance: what it must do
-The 59 checks in `gold-stamp/tools/checks.mjs` name each behaviour and pass in Chromium and WebKit on the prototype. The build passes the same behaviours against test data.
+The 69 checks in `gold-stamp/tools/checks.mjs` name each behaviour and pass in Chromium and WebKit on the prototype. The build passes the same behaviours against test data.
 - B1 Find, Key, Tempo, Theme, Sort, Missing, Doubles, Archived, the open song and Edit are in the address. Back steps through them and returns to the list with its filter kept. Sheets close back to their view.
 - B2 Rights, checked on the server. Readers: find, filter, open, history, lyrics, video. Editors also: New song, Edit, Add to service, Missing, the Archived list. Admins also: Doubles, Combine, Archive, Restore, Undo combine. A control a person may not use is not drawn.
 - B3 Sung is one closed line, closed each time a song is opened. The song page never waits for it. The number and the last date arrive in the background ("Sung" with a small spinner until then, "number not loaded" if it fails, and the line still opens). The list of services is requested only on the first opening, with "Loading services" or "Could not load where this song was sung." and Try again inside the line. Opening again does not request it twice. A song never sung and not planned reads "Not sung yet" with nothing to open.
