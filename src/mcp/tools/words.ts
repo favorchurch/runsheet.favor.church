@@ -1,10 +1,13 @@
 import 'server-only';
 
-import type { ZodType, ZodTypeDef } from 'zod';
+import { z, type ZodType, type ZodTypeDef } from 'zod';
 import type { CallerSession } from '@/auth0-hooks/server/callerSession';
 import { extractCellUrl } from '@/lib/richText';
 import { noteLine } from '@/v3/workspace/model';
 import { ToolInputError, ToolNotFound, ToolRefusal } from '../kernel/app-mcp';
+
+/** The id of a record in Rock. */
+export const id = z.number().int().positive().max(2_147_483_647);
 
 /** The arguments, or a sentence that says which one is wrong. */
 export function parsed<T>(schema: ZodType<T, ZodTypeDef, unknown>, raw: Record<string, unknown>): T {

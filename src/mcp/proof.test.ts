@@ -130,7 +130,16 @@ async function sameAnswer(app: ProofApp, role: Role): Promise<void> {
 }
 
 /** Tools listed to any of the made-up people that have no case in `tools.proof.test.ts`. A new tool adds its cases there. */
-const CASED = ['runsheet_me', 'runsheet_order', 'runsheet_service_details', 'runsheet_services'];
+const CASED = [
+  'runsheet_changes',
+  'runsheet_compare',
+  'runsheet_me',
+  'runsheet_order',
+  'runsheet_planning_options',
+  'runsheet_service_details',
+  'runsheet_services',
+  'runsheet_songs',
+];
 const SHARED_TOOL = /^[a-z]+_(?:guide|change_status)$/;
 async function withoutCase(app: ProofApp): Promise<string[]> {
   const missing = new Set<string>();
