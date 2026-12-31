@@ -13,13 +13,12 @@ jest.mock('@/server-actions/internal/rockGrowSchedules', () => ({ fetchGrowSched
 const mockSession = jest.mocked(getRockSession);
 const originalEnv = { ...process.env };
 const originalFetch = global.fetch;
-let store: ReturnType<typeof configureStore>;
 
 beforeEach(() => {
   jest.clearAllMocks();
   fakeDataCache.reset();
   seed();
-  store = configureStore();
+  configureStore();
   mockSession.mockResolvedValue(editor() as any);
   quiet();
 });
@@ -37,7 +36,7 @@ const HOW = ['refused', 'silent'] as const;
 async function atEveryWrite(how: (typeof HOW)[number], prepare: () => Promise<number>, scenario: (revision: number, at: number) => Promise<void>): Promise<number> {
   for (let at = 0; ; at++) {
     seed();
-    store = configureStore();
+    configureStore();
     const revision = await prepare();
     const fault = failWrite(at, how);
     const end = await run(revision);
