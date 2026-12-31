@@ -114,6 +114,20 @@ describe('Bulk edit Add song line (issue 251, add-song)', () => {
     expect(add).toHaveAttribute('title', 'Songs need a connection.');
   });
 
+  it('shows no Add song while a Save is in progress', async () => {
+    const hang = jest.fn(() => new Promise<SaveDraftResult>(() => undefined));
+    render(<Harness send={hang} services={{ searchSongs }} />);
+    fireEvent.click(addLine(activityCell(3), NAME));
+    const dialog = await screen.findByRole('dialog', { name: 'Song, ' + NAME });
+    fireEvent.click(await within(dialog).findByRole('button', { name: /Cedar Field Morning/ }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /Song,/ })).not.toBeInTheDocument());
+    expect(addLines().length).toBeGreaterThan(0);
+
+    await pressSave();
+    await waitFor(() => expect(hang).toHaveBeenCalled());
+    await waitFor(() => expect(addLines()).toHaveLength(0));
+  });
+
   it('moves on to the next cell with Tab when Add song is not laid out (a phone or large text)', () => {
     jest.spyOn(Element.prototype, 'getClientRects').mockReturnValue([] as unknown as DOMRectList);
     render(<Harness services={{ searchSongs }} />);

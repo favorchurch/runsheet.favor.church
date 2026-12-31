@@ -211,13 +211,14 @@ test.describe('The rows with the prep pencil', () => {
     await expect(row.locator('td').first()).toHaveAttribute('data-selected', '');
   });
 
-  for (const width of [900, 1440] as const) {
-    test(`the pencil-only row, with the day tag removed, at ${width}px: shown and clear at normal and size 1, not at 2 and 3`, async ({ page }) => {
+  for (const width of [390, 899, 900, 1440] as const) {
+    test(`the pencil-only row, day tag removed, at ${width}px: ${width >= 900 ? 'shown and clear at normal and size 1, none at 2 and 3' : 'no button at any text size'}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: width < 600 ? 844 : 900 });
       for (const size of SIZES) {
         await openTable(page, size);
         await page.evaluate(() => document.querySelectorAll('.v3-prep-day-tag').forEach((el) => el.remove()));
         const shown = await checkRow(pencilRow(page), `pencil-only ${width}px size ${size || 'normal'}`);
-        expect(shown, `pencil-only ${width}px size ${size || 'normal'} shown`).toBe(size !== '2' && size !== '3');
+        expect(shown, `pencil-only ${width}px size ${size || 'normal'} shown`).toBe(width >= 900 && size !== '2' && size !== '3');
       }
     });
   }
