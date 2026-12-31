@@ -62,7 +62,7 @@ describe('Bulk edit Add song line (issue 251, add-song)', () => {
   });
 
   it('gives no Add song line to a heading or to a viewer', () => {
-    const heading = { ...PLAN, activities: PLAN.activities.map((a) => (a.id === PLAN.activities[2].id ? { ...a, section: true } : a)) };
+    const heading = { ...PLAN, activities: PLAN.activities.map((a) => (a.id === PLAN.activities[2].id ? { ...a, section: {} as NonNullable<(typeof PLAN.activities)[number]['section']> } : a)) };
     const { unmount } = render(<Harness plan={heading} services={{ searchSongs }} />);
     expect(addLines()).toHaveLength(PLAN.activities.length - 1);
     unmount();
