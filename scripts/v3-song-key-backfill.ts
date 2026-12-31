@@ -15,6 +15,7 @@
  * Without --apply it only reads. Files go to .scratch/v3-song-key-backfill/ unless --backup-dir is
  * given. Exit 0 ok, 1 failed or something was left, 2 refused.
  */
+/* eslint-disable @typescript-eslint/no-var-requires -- the app's modules load after the loader and the environment are set */
 import { loadEnvConfig } from '@next/env';
 import Module from 'module';
 import { join } from 'path';
