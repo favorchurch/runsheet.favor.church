@@ -52,8 +52,17 @@ import { CellLinkChip, CellLinkField } from './links/CellLink';
 import { SongLine } from './songs/SongLine';
 import { SONG_PICKER_ATTR, SongPicker } from './songs/SongPicker';
 import { locateLeft, moreColumnsStep, scrollState, tableColumns, teamEmphasis, type TableColumn } from './layout';
+import { BlockHandles, type BlockEnd } from './block/BlockHandles';
+import { BlockMenu } from './block/BlockMenu';
+import { clipData, takeBlock } from './block/format';
+import { cellCount, cellKeyAt, edgesOf, findCell, grownCorner, holdsCell, isOneCell, rectBetween, spokenBlock, type BlockRect } from './block/model';
+import { revealCell } from './block/reveal';
+import { useBlockDrag } from './block/useBlockDrag';
+import { useCellBlock } from './block/useCellBlock';
+import { writeClipboard } from './block/writeClipboard';
+import './block/styles';
 import { CellMenu, type RowAction } from './menu/CellMenu';
-import { NOTHING_TO_PASTE, clipboardShortcut, copyCell, pasteInto, type CellClip } from './menu/clipboard';
+import { NOTHING_TO_PASTE, clipboardShortcut, copyCell, pasteInto, shortcutLetter, type CellClip } from './menu/clipboard';
 import { useLongPress } from './menu/useLongPress';
 import { dropEdge } from './rows/drag';
 import { PinToggle } from './zoom/PinToggle';
@@ -207,16 +216,20 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
   const [peopleQuery, setPeopleQuery] = useState<string | undefined>();
   /** Why the open cell cannot be left (a Duration that is not a duration). */
   const [problem, setProblem] = useState<string | null>(null);
-  /** The closed cell whose menu is open (M1). It stays selected. */
-  const [menu, setMenu] = useState<CellRef | null>(null);
+  /** The closed cell whose menu is open (M1). It stays selected. With `block`, the menu is the whole block's. */
+  const [menu, setMenu] = useState<(CellRef & { block?: boolean }) | null>(null);
   /** The open section sheet. */
   const [sheet, setSheet] = useState<TableSheetAsk | null>(null);
   /** The activity whose Song picker is open (R2). */
   const [songFor, setSongFor] = useState<number | null>(null);
   /** Whether the open text cell's link field ("Paste a link, then Enter") is open (R3). */
   const [linkOpen, setLinkOpen] = useState(false);
-  /** The copied cell, outlined dashed until something is pasted (M5), and what it held. */
-  const [copied, setCopied] = useState<CellRef | null>(null);
+  /** The block of cells that starts from the selected one (issue 671 A), and the copied mark (M5). */
+  const cellBlock = useCellBlock({ rows, table, sel, editing, tableRef, wrapRef });
+  const { setCopied } = cellBlock;
+  /** A click that only ends a drag or a Shift+click: it is no click on a cell. */
+  const swallowClick = useRef(false);
+  /** What the one copied cell held, for a paste here; null after a block is copied. */
   const clip = useRef<CellClip | null>(null);
   /** The text the system clipboard got from the last copy here: other text there was copied in another app since. */
   const clipText = useRef<string | null>(null);
@@ -333,6 +346,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     setPeopleQuery(undefined);
     setLinkOpen(false);
     typed.current = null;
+    cellBlock.end();
     focusCell(at, options);
   };
 
@@ -345,6 +359,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     settle();
     setSel((prev) => (prev && prev.id === row.id && prev.col === at.col ? prev : { id: row.id, col: at.col }));
     setEditing(true);
+    cellBlock.end();
     setProblem(null);
     setNotice(null);
     setSongFor(null);
@@ -536,17 +551,12 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     // After the editor's own focus scroll, which ignores the sticky column's margin.
     const timer = window.setTimeout(() => {
       const el = tableRef.current?.querySelector('[data-cell="' + selKey + '"]');
-      if (!el || typeof el.scrollIntoView !== 'function') return;
-      el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-      // A cell wider than the room beside Activity shows its start, never hides it under Activity.
-      const sticky = heads.current.get(TITLE_FIELD_KEY);
-      const wrap = wrapRef.current;
-      if (!pinnedRef.current || !sticky || !wrap || el === sticky || el.classList.contains('v3-bk-sticky')) return;
-      const hidden = sticky.getBoundingClientRect().right - el.getBoundingClientRect().left;
-      if (hidden > 0) wrap.scrollLeft -= hidden;
+      if (el) reveal(el);
     }, CARET_SETTLE_MS);
     return () => window.clearTimeout(timer);
   }, [selKey, editing]);
+
+  const reveal = (el: Element) => revealCell(el, wrapRef.current, pinnedRef.current ? heads.current.get(TITLE_FIELD_KEY) : null);
 
   // Issue 670: where the person is, for the service of the day they switch to; and, switched here, the same place.
   const readPlace = (): GridPlace | null => {
@@ -590,7 +600,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     wrap.scrollTop = line ? wrap.scrollTop + line.getBoundingClientRect().top - from.top : from.scrollTop;
     const col = from.selected ? table.findIndex((column) => column.key === from.selected!.column) : -1;
     const { at } = lineOf(from.selected?.row ?? null);
-    if (!readOnly && at >= 0 && col >= 0) select({ row: at, col }, { preventScroll: true });
+    if (at >= 0 && col >= 0) select({ row: at, col }, { preventScroll: true });
     syncScroll();
     // Once, on open.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -810,10 +820,19 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [landing, rows]);
 
-  /** Right-click, a held finger or Shift+F10 on a closed cell (M1): it is selected and its menu opens. */
+  /**
+   * Right-click, a held finger or Shift+F10 on a closed cell (M1): it is selected and its menu opens. On a cell of
+   * the block the menu is the block's, and the block stays.
+   */
   const openMenu = (at: At) => {
     const row = rows[at.row];
-    if (readOnly || locked || !row || isDeleted(row) || heldByDuration()) return;
+    if (locked || !row) return;
+    if (cellBlock.rect && holdsCell(cellBlock.rect, at)) {
+      seal();
+      setMenu({ id: row.id, col: at.col, block: true });
+      return;
+    }
+    if (isDeleted(row) || heldByDuration()) return;
     select(at);
     // What the menu formats is one step for Undo, whatever was done to the cell before.
     seal();
@@ -831,17 +850,97 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     if (at) openMenuRef.current(at);
   });
 
-  /** Copy keeps the cell (and the system clipboard gets its text); cut empties it as Delete does. */
+  // ---- the block of cells (issue 671 A, B, E and I) -----------------------------------------
+  const oneCell = (at: At) => rectBetween(at, at);
+  /** Makes the block from the selected cell to `to` and brings that end into view. */
+  const growTo = (to: At) => {
+    if (!selAt) return;
+    cellBlock.span(selAt, to);
+    const el = cells.current.get(cellId(to.row, to.col));
+    if (el) reveal(el);
+  };
+  const selectAll = () => {
+    const first = { row: 0, col: 0 };
+    const last = { row: rows.length - 1, col: table.length - 1 };
+    // The whole table is taken where it is scrolled: the first cell's own scroll would leave it.
+    if (selKey !== cellId(first.row, first.col)) stays.current = cellId(first.row, first.col);
+    select(first, { preventScroll: true });
+    cellBlock.span(first, last);
+  };
+
+  const blockDrag = useBlockDrag({ wrapRef, tableRef, pinnedWidth: stickyWidth, bottomEdge: roomEdge });
+  const dragging = (on: boolean) => frameRef.current?.toggleAttribute('data-block-drag', on);
+  /** Selects the end a drag starts from without moving the table under the pointer. */
+  const anchorAt = (at: At) => {
+    if (selKey !== cellId(at.row, at.col)) stays.current = cellId(at.row, at.col);
+    select(at, { preventScroll: true });
+  };
+
+  /** A mouse press on a cell: Shift+click makes the block, and a drag across cells draws one. */
+  const startBlock = (at: At, event: ReactMouseEvent) => {
+    swallowClick.current = false;
+    if (event.button !== 0 || (editing && isHere(at.row, at.col)) || (event.target as Element).closest?.('button, a')) return;
+    if (event.shiftKey && selAt && !editing) {
+      // No text is selected and the focus stays on the cell the block starts from.
+      event.preventDefault();
+      swallowClick.current = true;
+      growTo(at);
+      focusCell(selAt, { preventScroll: true });
+      return;
+    }
+    let drawn = false;
+    blockDrag({
+      x: event.clientX,
+      y: event.clientY,
+      onCell: (to) => {
+        if (!drawn && to.row === at.row && to.col === at.col) return;
+        if (!drawn) {
+          drawn = true;
+          anchorAt(at);
+          dragging(true);
+          window.getSelection()?.removeAllRanges();
+        }
+        cellBlock.span(at, to);
+      },
+      onEnd: () => {
+        if (!drawn) return;
+        dragging(false);
+        // Released over the cell it started on, the browser would click it and end the block.
+        swallowClick.current = true;
+        window.setTimeout(() => (swallowClick.current = false), 0);
+      },
+    });
+  };
+
+  /** A finger on a dot: the opposite corner stays, and the block follows the finger. */
+  const grabDot = (rect: BlockRect, end: BlockEnd, corner: { x: number; y: number }, event: ReactPointerEvent) => {
+    const fixed = end === 'end' ? { row: rect.r0, col: rect.c0 } : { row: rect.r1, col: rect.c1 };
+    const moving = end === 'end' ? { row: rect.r1, col: rect.c1 } : { row: rect.r0, col: rect.c0 };
+    anchorAt(fixed);
+    cellBlock.span(fixed, moving);
+    // Just inside the block from its corner, so that nothing changes before the finger moves.
+    const into = end === 'end' ? -4 : 4;
+    blockDrag({
+      x: event.clientX,
+      y: event.clientY,
+      pointer: true,
+      offset: { x: corner.x + into - event.clientX, y: corner.y + into - event.clientY },
+      onCell: (to) => cellBlock.span(fixed, to),
+    });
+  };
+
+  /** Copy keeps the cells (the system clipboard gets text and a table); cut empties a cell as Delete does. */
   const copyAt = (at: At, cut: boolean) => {
     // A set time is no duration to paste on another row.
-    const activity = isSetTime(at) ? undefined : rows[at.row];
-    const taken = activity ? copyCell(table[at.col], activity, valueOf) : null;
-    if (!activity || !taken) return;
-    clip.current = taken;
-    clipText.current = taken.text;
-    setCopied(cut ? null : { id: activity.id, col: at.col });
+    if (!cellBlock.rect && (isSetTime(at) || !rows[at.row])) return;
+    const rect = cellBlock.rect ?? oneCell(at);
+    const data = clipData(takeBlock(rect, { rows, columns: table, valueOf, songs, readOnly }));
+    // One cell also keeps what a paste here puts back (M5).
+    clip.current = isOneCell(rect) ? copyCell(table[at.col], rows[at.row], valueOf) : null;
+    clipText.current = clip.current ? data.text : null;
+    setCopied(cut ? null : { anchor: cellKeyAt({ row: rect.r0, col: rect.c0 }, rows, table), corner: cellKeyAt({ row: rect.r1, col: rect.c1 }, rows, table) });
     setNotice(null);
-    navigator.clipboard?.writeText?.(taken.text)?.catch(() => undefined);
+    writeClipboard(data);
     if (cut) clear(at);
   };
 
@@ -874,6 +973,8 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
   };
 
   const runClip = (action: 'cut' | 'copy' | 'paste', at: At) => {
+    // Someone who may only read copies and no more; a block's cut and paste are still to come.
+    if (action !== 'copy' && (readOnly || cellBlock.rect)) return;
     if (action === 'paste') void pasteAt(at);
     else copyAt(at, action === 'cut');
   };
@@ -944,12 +1045,30 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     scrollWrapTo(0, true, 0);
   };
 
+  /** The keys that make and end a block (HANDOFF 671 section 7). True when the key was one of them. */
+  const onBlockKey = (event: ReactKeyboardEvent): boolean => {
+    const mod = event.ctrlKey || event.metaKey;
+    if (event.shiftKey && !event.altKey && event.key.startsWith('Arrow') && selAt) {
+      growTo(grownCorner(cellBlock.corner ?? selAt, event.key, mod, { rows: rows.length, cols: table.length }));
+    } else if (mod && !event.shiftKey && !event.altKey && shortcutLetter(event) === 'a') {
+      selectAll();
+    } else if (event.key === 'Escape' && (cellBlock.rect || cellBlock.copied)) {
+      cellBlock.end();
+      setCopied(null);
+      event.stopPropagation();
+    } else if (cellBlock.rect && (event.key === 'Delete' || event.key === 'Backspace' || (mod && ['b', 'i', 'u'].includes(shortcutLetter(event))))) {
+      // Clearing and formatting a block are still to come: nothing may happen to its first cell alone.
+    } else return false;
+    event.preventDefault();
+    return true;
+  };
+
   /** Keys of a selected cell (A1, A2): the selection moves, F2 or typing opens, Delete clears. */
   const onGridKey = (event: ReactKeyboardEvent) => {
     const el = event.target as HTMLElement;
-    if (readOnly || !el.hasAttribute?.('data-cell')) return;
+    if (!el.hasAttribute?.('data-cell')) return;
     const at = parseCell(el);
-    if (!at) return;
+    if (!at || onBlockKey(event)) return;
     if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
       event.preventDefault();
       openMenu(at);
@@ -968,6 +1087,16 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
       return;
     }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
+    // Any other key that does something ends the block and acts on its first cell (D14).
+    if (selectionMove(event) || event.key === 'F2' || typedCharacter(event)) cellBlock.end();
+    // Someone who may only read moves the selection with the arrows; Tab leaves the table and nothing opens.
+    if (readOnly) {
+      const to = event.key.startsWith('Arrow') ? selectionMove(event) : null;
+      if (!to) return;
+      event.preventDefault();
+      go(at, to);
+      return;
+    }
     // Enter opens Section timing from a heading's Duration; on every other cell it moves down.
     if (event.key === 'Enter' && !event.shiftKey && sectionsOn && isSetTime(at) && !isDeleted(rows[at.row])) {
       event.preventDefault();
@@ -1107,8 +1236,13 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
 
   /** A click or tap selects; a second one, or one while another cell is open, opens it (A1, A3). */
   const onCellClick = (at: At) => (event: ReactMouseEvent) => {
+    if (swallowClick.current) {
+      swallowClick.current = false;
+      return;
+    }
     if (longPress.swallow()) return;
-    if (readOnly || (editing && isHere(at.row, at.col)) || heldByDuration()) return;
+    if (readOnly) return select(at);
+    if ((editing && isHere(at.row, at.col)) || heldByDuration()) return;
     const key = cellId(at.row, at.col);
     const time = Date.now();
     const again = lastTap.current.key === key && time - lastTap.current.time < DOUBLE_TAP_MS;
@@ -1121,13 +1255,14 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     else select(at);
   };
 
-  const onCellDoubleClick = (at: At) => () => {
-    if (!readOnly && !(editing && isHere(at.row, at.col))) activate(at);
+  const onCellDoubleClick = (at: At) => (event: ReactMouseEvent) => {
+    if (!readOnly && !event.shiftKey && !(editing && isHere(at.row, at.col))) activate(at);
   };
 
-  /** A press on another cell keeps focus in an open Duration that cannot be left. */
+  /** A press on another cell keeps focus in an open Duration that cannot be left; else it may start a block. */
   const onCellMouseDown = (at: At) => (event: ReactMouseEvent) => {
     if (!isHere(at.row, at.col) && heldByDuration()) event.preventDefault();
+    else startBlock(at, event);
   };
 
   /**
@@ -1149,7 +1284,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
       putTyped();
     }
     const row = rows[at.row];
-    if (readOnly || editing || !row || event.target !== event.currentTarget) return;
+    if (editing || !row || event.target !== event.currentTarget) return;
     setSel((prev) => (prev && prev.id === row.id && prev.col === at.col ? prev : { id: row.id, col: at.col }));
   };
 
@@ -1179,14 +1314,21 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     else heads.current.delete(key);
   };
 
-  /** What every editable or selectable cell carries: one tab stop on the selected cell, its state, its gestures. */
+  const copiedRect = cellBlock.copiedRect;
+  const copiedOne = copiedRect && isOneCell(copiedRect) ? findCell(cellBlock.copied!.anchor, rows, table) : null;
+  const copiedMany = copiedRect && !isOneCell(copiedRect) ? copiedRect : null;
+
+  /** What every selectable cell carries: one tab stop on the selected cell, its state, its gestures. */
   const cellProps = (at: At) => ({
     ref: registerCell(at.row, at.col),
     'data-cell': cellId(at.row, at.col),
     tabIndex: isHere(at.row, at.col) || (!selAt && at.row === 0 && at.col === 0) ? 0 : -1,
     'data-selected': isHere(at.row, at.col) ? '' : undefined,
     'data-editing': isHere(at.row, at.col) && editing ? '' : undefined,
-    'data-copied': copied && copied.id === rows[at.row]?.id && copied.col === at.col ? '' : undefined,
+    // One copied cell keeps its dashed outline; a block, copied or selected, is drawn by its edges.
+    'data-copied': copiedOne && copiedOne.row === at.row && copiedOne.col === at.col ? '' : undefined,
+    'data-cp': copiedMany ? edgesOf(copiedMany, at.row, at.col) : undefined,
+    'data-rg': edgesOf(cellBlock.rect, at.row, at.col),
     'aria-keyshortcuts': 'Shift+F10',
     onContextMenu: onCellContextMenu(at),
     onPointerDown: (event: ReactPointerEvent<HTMLElement>) => {
@@ -1385,7 +1527,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
       const shown = readOnly ? peopleNames(activity).join(', ') : peopleCellText(activity.people.map((cell) => valueOf(activity, cell.key)));
       const drafted = draftMarkOf(activity, activity.people.map((cell) => cell.key));
       return (
-        <td key={column.key} {...(readOnly ? {} : cellProps(at))} className={cx('v3-bk-ro', 'v3-bk-ppl', tone, draftClass(drafted))}>
+        <td key={column.key} {...cellProps(at)} className={cx('v3-bk-ro', 'v3-bk-ppl', tone, draftClass(drafted))}>
           {shown ? shown : activity.section ? null : <EmptyValue label="None" />}
           {draftNote(activity, drafted)}
           {said}
@@ -1397,7 +1539,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
       const times = headings.get(activity.id);
       const drafted = draftMarkOf(activity, [SECTION_FIELD_KEY, DURATION_FIELD_KEY]);
       return (
-        <td key={column.key} {...(readOnly ? {} : cellProps(at))} className={cx('v3-bk-num', draftClass(drafted))}>
+        <td key={column.key} {...cellProps(at)} className={cx('v3-bk-num', draftClass(drafted))}>
           <div className="v3-bk-sec-t">
             {times?.setTime ? <span>{times.setTime}</span> : <VisuallyHidden>No set time</VisuallyHidden>}
             {/* "3 min over" and "3 min free" are for those who can act on them. */}
@@ -1412,7 +1554,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     if (readOnly) {
       if (column.kind === 'title') {
         return (
-          <th scope="row" key={column.key} className="v3-bk-sticky v3-bk-title">
+          <th scope="row" key={column.key} {...cellProps(at)} className="v3-bk-sticky v3-bk-title">
             {startLine}
             <div className="v3-bk-view">{activity.titleText || <span className="v3-muted">Untitled activity</span>}</div>
             <SongLine activityTitle={activity.titleText} songs={songs?.[activity.id] ?? []} songItemId={activity.songItemId} readOnly />
@@ -1421,7 +1563,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
       }
       if (column.kind === 'minutes') {
         return (
-          <td key={column.key} className="v3-bk-num">
+          <td key={column.key} {...cellProps(at)} className="v3-bk-num">
             <div className="tc-dur">
               {activity.durationMinutes > 0 ? (
                 <>
@@ -1439,7 +1581,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
       const roValue = valueOf(activity, column.key);
       const roParsed = extractCellUrl(roValue);
       return (
-        <td key={column.key} className={cx('v3-bk-rich', tone)}>
+        <td key={column.key} {...cellProps(at)} className={cx('v3-bk-rich', tone)}>
           <div className="v3-bk-view">
             <RichTextContent value={roParsed.contentHtml} />
           </div>
@@ -1768,7 +1910,35 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
           onMove={onBarMove}
         />
       ) : null}
-      {menu && menuAt && host ? (
+      {/* The size of a block, said when it changes. */}
+      <div className="v3-vh" aria-live="polite" aria-atomic="true">
+        {cellBlock.rect ? spokenBlock(cellBlock.rect, rows, table) : ''}
+      </div>
+      {selAt && !editing && !menu && !sheet && songFor === null ? (
+        <BlockHandles
+          rect={cellBlock.rect ?? oneCell(selAt)}
+          cell={(row, col) => cells.current.get(cellId(row, col))}
+          wrapRef={wrapRef}
+          zoom={zoomStore}
+          pinnedWidth={stickyWidth}
+          bottomEdge={roomEdge}
+          onGrab={(end, corner, event) => grabDot(cellBlock.rect ?? oneCell(selAt), end, corner, event)}
+        />
+      ) : null}
+      {menu && menuAt && host && (menu.block || readOnly) ? (
+        <BlockMenu
+          key={menu.id + ':' + menu.col}
+          label={readOnly ? 'Selected cells' : cellCount(cellBlock.rect ?? oneCell(menuAt)) + ' selected cells'}
+          cell={() => cells.current.get(cellId(menuAt.row, menuAt.col)) ?? null}
+          host={host}
+          onCopy={() => {
+            closeMenu(true);
+            runClip('copy', menuAt);
+          }}
+          onClose={closeMenu}
+        />
+      ) : null}
+      {menu && menuAt && host && !menu.block && !readOnly ? (
         <CellMenu
           key={menu.id + ':' + menu.col}
           column={table[menuAt.col].label}

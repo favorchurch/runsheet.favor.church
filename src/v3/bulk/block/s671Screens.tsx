@@ -1,0 +1,157 @@
+'use client';
+
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { useCallback, useEffect, useMemo } from 'react';
+import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
+import type { ServicePlan } from '@/lib/v3/plan/types';
+import { R6Screen, type R6Options } from '@/v3/live-edit/fixtures/screens';
+import type { DraftHost } from '@/v3/workspace/cardsDraft/useCardsDraft';
+import { FIXTURE_SONGS } from '@/v3/workspace/fixtures/data';
+
+/**
+ * The scenes of issue 671, /dev/v3/S671-*: the three services of Sunday 13 December with the made-up data of the
+ * design's prototype, each at its own address (?service=2292). 9 AM is full, 11 AM is new from a template and
+ * 4 PM has a Kids column and no Main instrument. A scene's state is made by pressing the grid, as a person would;
+ * tests use real presses, not these.
+ */
+
+export type S671State = 'table' | 'block' | 'copied' | 'scrolled' | 'viewer';
+
+const DAY: Record<string, NonNullable<R6Options['service']>> = { '2291': 'sun9', '2292': 'sun11', '2293': 'sun16' };
+const PERSON = { personId: 9, campus: 'MNL' } as const;
+
+/** The fixture's songs with the number ids Rock's songs have. */
+const SONGS = Object.fromEntries(
+  Object.entries(FIXTURE_SONGS).map(([id, songs]) => [id, songs.map((song) => ({ ...song, id: 910 + Number(String(song.id).replace(/\D/g, '')) }))]),
+);
+const NO_SONGS = {};
+
+/** 11 AM: activity names and lengths only. */
+const fromTemplate = (plan: ServicePlan): ServicePlan => ({
+  ...plan,
+  activities: plan.activities.map((activity) => ({
+    ...activity,
+    detail: '',
+    fields: {},
+    people: activity.people.map((cell) => ({ ...cell, names: [] })),
+    teamNotes: activity.teamNotes.map((note) => ({ ...note, value: '' })),
+  })),
+});
+
+/** 4 PM: a Kids column, and no Main instrument. */
+const withKids = (plan: ServicePlan): ServicePlan => ({
+  ...plan,
+  columns: [...plan.columns.filter((column) => column.key !== 'MAININSTRUMENT'), { key: 'KIDS', name: 'Kids', kind: 'richText' }],
+  activities: plan.activities.map((activity) => ({
+    ...activity,
+    teamNotes: [...activity.teamNotes.filter((note) => note.key !== 'MAININSTRUMENT'), { key: 'KIDS', label: 'Kids', value: '' }],
+  })),
+});
+
+const stored = (input: SaveDraftInput): SaveDraftResult =>
+  ({
+    status: 'saved',
+    saveKey: input.saveKey,
+    items: input.fields.map(({ itemId, field }) => ({ target: { kind: 'field', itemId, field }, state: 'stored' })),
+    conflicts: [],
+    newIds: {},
+    changes: [],
+  }) as unknown as SaveDraftResult;
+
+/** Cells are `row:column`; rows 5 to 8 are Fast Songs to MC2, columns 0 Activity, 1 Duration, 2 People, 3 Detail. */
+interface Scene {
+  from: string;
+  to: string;
+  copy?: true;
+  /** Right-click this cell of the block. */
+  menu?: string;
+  /** Where the table is scrolled: a column beside Activity, or its right end. */
+  left?: 'detail' | 'end';
+  top?: number;
+}
+
+/** The states of the design's pictures: from 700 px wide the desktop one, else the phone's. */
+function sceneOf(state: Exclude<S671State, 'table'>, wide: boolean): Scene {
+  if (!wide) return { from: '0:3', to: '2:3', left: 'detail', copy: state === 'copied' || undefined, menu: state === 'viewer' ? '1:3' : undefined };
+  switch (state) {
+    case 'block':
+      return { from: '5:2', to: '8:4', top: 16 };
+    case 'copied':
+      return { from: '5:0', to: '8:4', copy: true, top: 16 };
+    case 'scrolled':
+      return { from: '5:0', to: '8:6', left: 'end', top: 16 };
+    case 'viewer':
+      return { from: '5:0', to: '8:3', menu: '6:2' };
+  }
+}
+
+/** Presses the grid into a scene's state once it is drawn. */
+function useScene(state: S671State) {
+  useEffect(() => {
+    if (state === 'table') return;
+    const scene = sceneOf(state, window.innerWidth >= 700);
+    const cell = (at: string) => document.querySelector<HTMLElement>('.v3-bk-grid [data-cell="' + at + '"]');
+    const mouse = (at: string, type: string, init: MouseEventInit = {}) => cell(at)?.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, ...init }));
+    const steps = [
+      () => mouse(scene.from, 'click'),
+      () => {
+        mouse(scene.to, 'mousedown', { shiftKey: true, button: 0 });
+        mouse(scene.to, 'click', { shiftKey: true });
+      },
+      () => {
+        if (scene.copy) cell(scene.from)?.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', ctrlKey: true, bubbles: true, cancelable: true }));
+      },
+      () => {
+        const wrap = document.querySelector<HTMLElement>('.v3-bk-wrap');
+        if (!wrap) return;
+        const head = (key: string) => wrap.querySelector<HTMLElement>('thead th[data-key="' + key + '"]');
+        if (scene.left === 'end') wrap.scrollLeft = wrap.scrollWidth;
+        else wrap.scrollLeft = scene.left ? (head('DESCRIPTION')?.offsetLeft ?? 0) - (head('ACTIVITYTITLE')?.offsetWidth ?? 0) : 0;
+        wrap.scrollTop = scene.top ?? 0;
+      },
+      () => {
+        if (scene.menu) mouse(scene.menu, 'contextmenu');
+      },
+    ];
+    let timer = 0;
+    let waited = 0;
+    const run = (step: number) => {
+      // The grid is drawn once its own chunks have loaded.
+      if (!cell(scene.from) && waited++ < 100) {
+        timer = window.setTimeout(() => run(step), 100);
+        return;
+      }
+      steps[step]();
+      if (step + 1 < steps.length) timer = window.setTimeout(() => run(step + 1), 150);
+    };
+    timer = window.setTimeout(() => run(0), 300);
+    return () => window.clearTimeout(timer);
+  }, [state]);
+}
+
+export function S671Screen({ state }: { state: S671State }) {
+  const router = useRouter();
+  const path = usePathname();
+  const id = useSearchParams().get('service') ?? '2291';
+  const href = useCallback((to: number) => `${path}?service=${to}`, [path]);
+  const viewer = state === 'viewer';
+  const draft = useMemo<DraftHost>(() => ({ identity: PERSON, keep: true, send: async (input) => stored(input) }), []);
+  useScene(state);
+  return (
+    <R6Screen
+      key={id}
+      service={DAY[id] ?? 'sun9'}
+      role={viewer ? 'volunteer' : 'planner'}
+      clock="before"
+      top
+      bulk
+      compare
+      quiet
+      reshape={id === '2292' ? fromTemplate : id === '2293' ? withKids : undefined}
+      songs={id === '2292' ? NO_SONGS : SONGS}
+      editing={!viewer}
+      draft={viewer ? undefined : draft}
+      tabs={{ href, navigate: (to) => router.push(to, { scroll: false }) }}
+    />
+  );
+}

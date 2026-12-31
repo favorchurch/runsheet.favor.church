@@ -1,0 +1,340 @@
+import { expect, test, type Browser, type BrowserContext, type Page } from 'playwright/test';
+
+/**
+ * Issue 671: a block of cells selected by mouse, keys and touch, and copied. Over /dev/v3/S671-table (three
+ * services of one day) with real presses. Cells are `row:column`: rows 5 to 8 are Fast Songs, MC1, Slow Songs and
+ * MC2; columns 0 Activity, 1 Duration, 2 People, 3 Detail, 4 Main instrument.
+ */
+
+const HERE = '/dev/v3/S671-table';
+/** The room for the table today, at rest (HANDOFF AC2): px under the headings and whole activities. */
+const ROOMS = {
+  390: { height: 844, room: 573, whole: 7 },
+  820: { height: 1180, room: 909, whole: 11 },
+  1440: { height: 900, room: 625, whole: 8 },
+} as const;
+type Width = keyof typeof ROOMS;
+const WIDTHS: Width[] = [390, 820, 1440];
+
+const cell = (page: Page, at: string) => page.locator('.v3-bk-grid [data-cell="' + at + '"]');
+const marked = (page: Page) => page.locator('.v3-bk-grid [data-rg]');
+const status = (page: Page) => page.locator('.v3-bk [aria-live="polite"][aria-atomic="true"]');
+const dot = (page: Page, end: 'start' | 'end') => page.locator('.v3-bk-dot[data-end="' + end + '"]');
+const blockMenu = (page: Page) => page.getByRole('group', { name: /selected cells$/i });
+
+let contexts: BrowserContext[] = [];
+let errors: string[] = [];
+test.beforeEach(() => {
+  errors = [];
+});
+test.afterEach(async () => {
+  for (const context of contexts.splice(0)) await context.close();
+  expect(errors).toEqual([]);
+});
+
+interface Look {
+  touch?: boolean;
+  path?: string;
+}
+
+async function open(browser: Browser, baseURL: string | undefined, width: Width, { touch = false, path = HERE }: Look = {}): Promise<Page> {
+  const context = await browser.newContext({ baseURL, viewport: { width, height: ROOMS[width].height }, hasTouch: touch, isMobile: touch && width < 600 });
+  contexts.push(context);
+  const page = await context.newPage();
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto(path);
+  await expect(page.locator('.v3-bk-wrap, .v3-ws-top').first()).toBeVisible();
+  return page;
+}
+
+async function table(browser: Browser, baseURL: string | undefined, width: Width, look: Look = {}) {
+  const page = await open(browser, baseURL, width, look);
+  await expect(cell(page, '0:0')).toBeVisible();
+  // The block's stylesheet is in, and the fonts that size the rows.
+  await page.evaluate(() => document.fonts.ready);
+  return page;
+}
+
+const centre = async (page: Page, at: string) => {
+  const box = (await cell(page, at).boundingBox())!;
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+};
+
+async function drag(page: Page, from: string, to: string) {
+  await cell(page, from).scrollIntoViewIfNeeded();
+  const start = await centre(page, from);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  const end = await centre(page, to);
+  await page.mouse.move(end.x, end.y, { steps: 8 });
+  await page.mouse.up();
+}
+
+/** A press of a cell that is in view, on its own ground: the middle of an Activity cell can hold a song button. */
+const press = (page: Page, at: string, init: Parameters<ReturnType<typeof cell>['click']>[0] = {}) => cell(page, at).click({ position: { x: 8, y: 8 }, ...init });
+
+/** What is on the clipboard, read as a paste would: both forms. */
+async function pasted(page: Page): Promise<{ text: string; html: string }> {
+  await page.evaluate(() => {
+    const probe = document.createElement('textarea');
+    probe.id = 'paste-probe';
+    probe.style.cssText = 'position:fixed;top:0;left:0;z-index:999';
+    probe.addEventListener('paste', (event) => {
+      (window as unknown as { pasted: unknown }).pasted = { text: event.clipboardData!.getData('text/plain'), html: event.clipboardData!.getData('text/html') };
+      event.preventDefault();
+    });
+    document.body.append(probe);
+    probe.focus();
+  });
+  await page.keyboard.press('ControlOrMeta+v');
+  const read = await page.waitForFunction(() => (window as unknown as { pasted?: { text: string; html: string } }).pasted);
+  const value = (await read.jsonValue()) as { text: string; html: string };
+  await page.evaluate(() => {
+    document.getElementById('paste-probe')?.remove();
+    delete (window as unknown as { pasted?: unknown }).pasted;
+  });
+  return value;
+}
+
+/** The px of table under the headings and the whole activities in it, as the design measured them. */
+const room = (page: Page) =>
+  page.evaluate(() => {
+    const wrap = document.querySelector('.v3-bk-wrap')!;
+    const box = wrap.getBoundingClientRect();
+    const head = wrap.querySelector('.v3-bk-grid thead th')!.getBoundingClientRect();
+    const over = [...document.querySelectorAll('.v3-dbar, .v3-bk-foot, .v3-cb-layer, .v3-tabbar')]
+      .map((el) => el.getBoundingClientRect())
+      .filter((r) => r.height > 0 && r.top > innerHeight / 2 && r.top < box.bottom);
+    const floor = Math.min(box.bottom, ...over.map((r) => r.top));
+    const rows = [...wrap.querySelectorAll('tbody tr[data-row]')].map((r) => r.getBoundingClientRect());
+    return { room: Math.round(floor - Math.max(head.bottom, box.top)), whole: rows.filter((r) => r.top >= head.bottom - 0.5 && r.bottom <= floor + 0.5).length };
+  });
+
+const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+const scrolled = (page: Page) => page.locator('.v3-bk-wrap').evaluate((el) => ({ left: el.scrollLeft, top: el.scrollTop, pageY: window.scrollY }));
+const edge = (page: Page, at: string) =>
+  cell(page, at).evaluate((el) => {
+    const style = getComputedStyle(el, '::before');
+    return { top: style.borderTopWidth + ' ' + style.borderTopStyle, fill: style.backgroundColor, z: style.zIndex };
+  });
+
+for (const width of WIDTHS) {
+  test(`${width}: the table has today's room, and the page never scrolls sideways, with and without a block`, async ({ browser, baseURL }) => {
+    const page = await table(browser, baseURL, width, { touch: width < 900 });
+    const { room: px, whole } = ROOMS[width];
+    expect(await room(page)).toEqual({ room: px, whole });
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    await press(page, '0:3');
+    await page.keyboard.press('Shift+ArrowDown');
+    await expect(marked(page)).toHaveCount(2);
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+  });
+
+  test(`${width}: a drag and the keys make a block, and Escape ends it`, async ({ browser, baseURL }) => {
+    const page = await table(browser, baseURL, width);
+    await press(page, '0:3');
+    await drag(page, '0:3', '2:3');
+    await expect(marked(page)).toHaveCount(3);
+    await expect(status(page)).toHaveText('3 rows by 1 column selected, Runsheet Huddle Detail to All Teams Prep, Doors Open Detail');
+    await expect(cell(page, '0:3')).toHaveAttribute('data-selected', '');
+    expect(await page.evaluate(() => String(window.getSelection()))).toBe('');
+    await page.keyboard.press('Escape');
+    await expect(marked(page)).toHaveCount(0);
+    await page.keyboard.press('Shift+ArrowDown');
+    await page.keyboard.press('Shift+ArrowDown');
+    await expect(marked(page)).toHaveCount(3);
+    await page.keyboard.press('ControlOrMeta+a');
+    await expect(status(page)).toContainText('13 rows by 9 columns selected');
+    await page.keyboard.press('ArrowDown');
+    await expect(marked(page)).toHaveCount(0);
+  });
+
+  test(`${width}: touch dots grow the block, and are hidden under its menu`, async ({ browser, baseURL, browserName }) => {
+    const page = await table(browser, baseURL, width, { touch: true });
+    await cell(page, '0:3').tap({ position: { x: 8, y: 8 } });
+    await expect(dot(page, 'start')).toBeVisible();
+    await expect(dot(page, 'end')).toBeVisible();
+    const circle = (await dot(page, 'end').boundingBox())!;
+    expect([circle.width, circle.height]).toEqual([14, 14]);
+    // The target is 44px: 20px off the middle of the circle is still the dot.
+    const middle = { x: circle.x + 7, y: circle.y + 7 };
+    expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.getAttribute('data-end'), { x: middle.x, y: middle.y + 20 })).toBe('end');
+
+    const to = (await cell(page, '2:3').boundingBox())!;
+    const target = { x: to.x + to.width / 2, y: to.y + to.height / 2 };
+    if (browserName === 'chromium') {
+      // A finger: touch events, from which the browser makes the pointer events.
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [middle] });
+      for (let i = 1; i <= 8; i++) {
+        const at = { x: middle.x + ((target.x - middle.x) * i) / 8, y: middle.y + ((target.y - middle.y) * i) / 8 };
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [at] });
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    } else {
+      await page.mouse.move(middle.x, middle.y);
+      await page.mouse.down();
+      await page.mouse.move(target.x, target.y, { steps: 8 });
+      await page.mouse.up();
+    }
+    await expect(marked(page)).toHaveCount(3);
+
+    if (browserName === 'chromium') {
+      const cdp = await page.context().newCDPSession(page);
+      const held = (await cell(page, '1:3').boundingBox())!;
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: held.x + 30, y: held.y + 20 }] });
+      await page.waitForTimeout(700);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    } else await cell(page, '1:3').dispatchEvent('contextmenu');
+    await expect(blockMenu(page)).toBeVisible();
+    await expect(blockMenu(page)).toHaveAccessibleName('3 selected cells');
+    await expect(marked(page)).toHaveCount(3);
+    await expect(dot(page, 'end')).toHaveCount(0);
+  });
+}
+
+test('390: a finger that pans still scrolls the table and selects nothing', async ({ browser, baseURL, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Only Chromium can be sent a real touch.');
+  const page = await table(browser, baseURL, 390, { touch: true });
+  const from = await centre(page, '4:3');
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.synthesizeScrollGesture', { x: from.x, y: from.y, yDistance: -250, gestureSourceType: 'touch' });
+  await expect.poll(async () => (await scrolled(page)).top).toBeGreaterThan(100);
+  await expect(marked(page)).toHaveCount(0);
+  await expect(page.locator('.v3-bk-grid [data-selected]')).toHaveCount(0);
+});
+
+test('1440: the block looks as drawn, Shift+click and the edge keys reach it, and Enter acts on the first cell', async ({ browser, baseURL }) => {
+  const page = await table(browser, baseURL, 1440);
+  await press(page, '5:2');
+  await press(page, '8:4', { modifiers: ['Shift'] });
+  await expect(marked(page)).toHaveCount(12);
+  await expect(status(page)).toHaveText('4 rows by 3 columns selected, Fast Songs People to MC2 Main instrument');
+  expect(await edge(page, '5:3')).toMatchObject({ top: '2px solid', z: 'auto' });
+  expect((await edge(page, '6:3')).fill).not.toBe('rgba(0, 0, 0, 0)');
+  // The cell the block started from stays white, with its outline.
+  expect((await edge(page, '5:2')).fill).toBe('rgba(0, 0, 0, 0)');
+  await page.keyboard.press('Shift+ControlOrMeta+ArrowRight');
+  await expect(status(page)).toContainText('4 rows by 7 columns selected');
+  await page.keyboard.press('Enter');
+  await expect(marked(page)).toHaveCount(0);
+  await expect(cell(page, '6:2')).toHaveAttribute('data-selected', '');
+});
+
+test('1440: a copy puts tabbed text and a table on the clipboard, from the keys and from the menu', async ({ browser, baseURL }) => {
+  const page = await table(browser, baseURL, 1440);
+  await press(page, '5:0');
+  await press(page, '6:2', { modifiers: ['Shift'] });
+  await page.keyboard.press('ControlOrMeta+c');
+  await expect(page.locator('.v3-bk-grid [data-cp]')).toHaveCount(6);
+  expect((await edge(page, '5:0')).top).toBe('2px dashed');
+  const keys = await pasted(page);
+  // A song is a second line of its cell, quoted, and without the library's key.
+  expect(keys.text.split('\t')[0]).toBe('"Fast Songs\nMorning Mercies"');
+  expect(keys.text).toContain('\t15\tAna Lopez, Carlo Mendoza');
+  expect(keys.html).toContain('data-runsheet=');
+  expect(keys.html).toContain('<table');
+
+  await press(page, '5:3');
+  await press(page, '5:3');
+  await page.keyboard.press('Escape');
+  await press(page, '8:3');
+  await press(page, '8:4', { modifiers: ['Shift'] });
+  await cell(page, '8:3').click({ button: 'right', position: { x: 8, y: 8 } });
+  await expect(blockMenu(page)).toHaveAccessibleName('2 selected cells');
+  await blockMenu(page).getByRole('button', { name: 'Copy' }).click();
+  const menu = await pasted(page);
+  expect(menu.text).toContain('Pray out of worship');
+  expect(menu.text).toContain('\tKeys pad continues');
+  expect(menu.html).toContain('<strong>');
+});
+
+test('1440: one cell copies as it did, with a table beside its text', async ({ browser, baseURL }) => {
+  const page = await table(browser, baseURL, 1440);
+  await press(page, '5:1');
+  await page.keyboard.press('ControlOrMeta+c');
+  await expect(cell(page, '5:1')).toHaveAttribute('data-copied', '');
+  const clip = await pasted(page);
+  expect(clip.text).toBe('15');
+  expect(clip.html).toContain('data-runsheet=');
+});
+
+/** Sets the table's zoom as a Ctrl+scroll does, until it is at or past `scale`. */
+async function zoomTo(page: Page, scale: number) {
+  const now = () => page.locator('.v3-bk-grid').evaluate((el) => Number((el as HTMLElement).style.zoom || 1));
+  for (let i = 0; i < 80; i++) {
+    const at = await now();
+    if (Math.abs(at - scale) < 0.03) return;
+    await page.locator('.v3-bk-wrap').dispatchEvent('wheel', { deltaY: at > scale ? 8 : -8, ctrlKey: true, clientX: 700, clientY: 500 });
+    await page.waitForTimeout(30);
+  }
+  expect(await now()).toBeCloseTo(scale, 1);
+}
+
+for (const scale of [1, 0.6, 2]) {
+  for (const pinned of [true, false]) {
+    test(`1440: a drag held at an edge scrolls the table on, zoom ${scale * 100}%, Activity ${pinned ? 'pinned' : 'not pinned'}`, async ({ browser, baseURL }) => {
+      const page = await table(browser, baseURL, 1440);
+      if (!pinned) await page.getByRole('button', { name: 'Pin the Activity column' }).click();
+      if (scale !== 1) await zoomTo(page, scale);
+      await page.locator('.v3-bk-wrap').evaluate((el) => el.scrollTo(0, 0));
+      const start = await centre(page, '0:1');
+      const wrap = (await page.locator('.v3-bk-wrap').boundingBox())!;
+      const foot = (await page.locator('.v3-bk-foot').boundingBox())!;
+      const low = Math.min(wrap.y + wrap.height, foot.y) - 4;
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await page.mouse.move(wrap.x + wrap.width - 4, low, { steps: 8 });
+      const most = () => page.locator('.v3-bk-wrap').evaluate((el) => ({ left: el.scrollWidth - el.clientWidth, top: el.scrollHeight - el.clientHeight }));
+      // It goes on while the pointer is still.
+      await expect.poll(async () => (await scrolled(page)).left).toBeGreaterThanOrEqual((await most()).left - 1);
+      await expect.poll(async () => (await scrolled(page)).top).toBeGreaterThan(100);
+      const far = await marked(page).count();
+      expect(far).toBeGreaterThan(8);
+      // And back: up and to the left of where the pointer has been.
+      await page.mouse.move(wrap.x + 4, wrap.y + 30, { steps: 8 });
+      await expect.poll(async () => (await scrolled(page)).left).toBe(0);
+      await expect.poll(async () => (await scrolled(page)).top).toBeLessThan(5);
+      await page.mouse.up();
+      expect(await page.evaluate(() => String(window.getSelection()))).toBe('');
+      expect((await scrolled(page)).pageY).toBe(0);
+      // No row was lifted by it.
+      await expect(page.locator('.v3-bk-grid tr[data-lifted]')).toHaveCount(0);
+    });
+  }
+}
+
+test('1440: someone who may only read selects and copies, and nothing else responds', async ({ browser, baseURL }) => {
+  const page = await open(browser, baseURL, 1440, { path: '/dev/v3/S670-viewer?view=bulk' });
+  if (!(await page.locator('.v3-bk-grid').isVisible())) await page.getByRole('button', { name: 'Table', exact: true }).click();
+  await expect(cell(page, '0:0')).toBeVisible();
+  await press(page, '5:2');
+  await press(page, '6:3', { modifiers: ['Shift'] });
+  await expect(marked(page)).toHaveCount(4);
+  await page.keyboard.press('ControlOrMeta+c');
+  expect((await pasted(page)).text).toContain('Ana Lopez, Carlo Mendoza');
+
+  await press(page, '5:3');
+  const before = await page.locator('.v3-bk-grid').innerText();
+  for (const key of ['Delete', 'Backspace', 'ControlOrMeta+x', 'ControlOrMeta+v', 'ControlOrMeta+b', 'q', 'Enter', 'F2']) await page.keyboard.press(key);
+  await cell(page, '5:3').dblclick();
+  await expect(page.locator('.v3-bk-grid').locator('input, textarea, [contenteditable="true"]')).toHaveCount(0);
+  expect(await page.locator('.v3-bk-grid').innerText()).toBe(before);
+  await cell(page, '5:3').click({ button: 'right' });
+  await expect(blockMenu(page)).toHaveAccessibleName('Selected cells');
+  await expect(blockMenu(page).getByRole('button')).toHaveText(['Copy']);
+});
+
+test('the scenes open in the state of their picture', async ({ browser, baseURL }) => {
+  const scene = async (name: string) => table(browser, baseURL, 1440, { path: '/dev/v3/S671-' + name });
+  let page = await scene('block');
+  await expect(marked(page)).toHaveCount(12);
+  page = await scene('copied');
+  await expect(page.locator('.v3-bk-grid [data-cp]')).toHaveCount(20);
+  page = await scene('scrolled');
+  await expect.poll(async () => (await scrolled(page)).left).toBeGreaterThan(100);
+  await expect(marked(page)).toHaveCount(28);
+  page = await scene('viewer');
+  await expect(blockMenu(page)).toHaveAccessibleName('Selected cells');
+  await expect(marked(page)).toHaveCount(16);
+});

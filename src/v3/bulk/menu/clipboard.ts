@@ -85,11 +85,15 @@ export function pasteInto(column: TableColumn, activity: PlanActivity, clip: Cel
   }
 }
 
+/** The letter a shortcut was pressed with: a layout without Latin letters reports the key's place. */
+export function shortcutLetter(event: { key: string; code?: string }): string {
+  const key = event.key.toLowerCase();
+  return /^[a-z]$/.test(key) ? key : (/^Key([A-Z])$/.exec(event.code ?? '')?.[1].toLowerCase() ?? key);
+}
+
 /** The clipboard key a press on a selected cell stands for: Ctrl/Cmd+X, C or V. */
 export function clipboardShortcut(event: { key: string; code?: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }): 'cut' | 'copy' | 'paste' | null {
   if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return null;
-  const key = event.key.toLowerCase();
-  // A layout without Latin letters reports the key's place.
-  const letter = /^[a-z]$/.test(key) ? key : (/^Key([A-Z])$/.exec(event.code ?? '')?.[1].toLowerCase() ?? key);
+  const letter = shortcutLetter(event);
   return letter === 'x' ? 'cut' : letter === 'c' ? 'copy' : letter === 'v' ? 'paste' : null;
 }
