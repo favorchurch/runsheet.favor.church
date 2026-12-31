@@ -474,23 +474,31 @@ test('the scenes open in the state of their picture', async ({ browser, baseURL 
 
 /** What a cell reads: the title box of an Activity cell, then its song line or other words. */
 const holds = (page: Page, at: string) => cell(page, at).evaluate((el) => (el.querySelector<HTMLTextAreaElement>('textarea')?.value ?? '') + ' ' + el.textContent);
+/** The table takes changes once the draft kept on the device has been read. */
+const ready = (page: Page) => expect(page.getByRole('button', { name: /^Add (activity|row)$/ })).toBeEnabled();
 /** Another service of the day, by its tab, once its table is up. */
 async function toService(page: Page, name: '9AM' | '11AM' | '4PM') {
   const tab = page.locator('.v3-day-tab', { hasText: name });
   await tab.click();
   await expect(tab).toHaveAttribute('aria-current', 'page');
   await expect(cell(page, '8:4')).toBeVisible();
+  await ready(page);
 }
 
 test('1440: a block copied in 9AM pastes into 11AM with people and songs with key, one Undo takes it all back, and 4PM names the missing column', async ({ browser, baseURL }) => {
   const page = await table(browser, baseURL, 1440);
   // A key typed for 9 AM, as the runsheet holds a played key today.
+  await ready(page);
   await press(page, '5:0');
   await page.keyboard.press('F2');
   await page.keyboard.press('End');
   await page.keyboard.type(' (G)');
   await page.keyboard.press('Enter');
-  await blockOf(page, '5:0', '8:4');
+  await expect.poll(() => holds(page, '5:0')).toContain('Fast Songs (G)');
+  // Back up by key: a second click on the cell this soon would be a double tap, which opens it.
+  await page.keyboard.press('ArrowUp');
+  await press(page, '8:4', { modifiers: ['Shift'] });
+  await expect(marked(page)).toHaveCount(20);
   await page.keyboard.press('ControlOrMeta+c');
   const copied = (await pasted(page)).html;
   expect(decodeURIComponent(copied.match(/data-runsheet="([^"]+)"/)![1])).toContain('"title":"Morning Mercies","key":"G"');
