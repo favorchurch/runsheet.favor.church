@@ -115,7 +115,10 @@ for (const [width, height] of WIDTHS) {
     expect(await grounds(SECTIONS)).toEqual(['rgb(216, 226, 212)']);
     expect(await grounds('.v3-cmp-tb thead th')).toEqual(['rgb(232, 238, 229)']);
 
-    await page.evaluate(() => document.documentElement.setAttribute('data-look', 'classic'));
+    // The page puts back a look that is only an attribute: save it as the Aa sheet does.
+    await page.evaluate(() => localStorage.setItem('runsheet.look.v1', 'classic'));
+    await openCompare(page, 'S255-compare', 2);
+    await expect(page.locator('html')).toHaveAttribute('data-look', 'classic');
     for (const rows of [TITLES, TIMES]) expect(await grounds(rows)).toEqual(['rgb(252, 252, 251)']);
     expect(await grounds('.v3-cmp-tb tr.v3-cmp-fr th')).toEqual(['rgb(244, 244, 242)']);
     expect(await grounds('.v3-cmp-tb tr.v3-cmp-fr td')).toEqual(['rgb(255, 255, 255)']);

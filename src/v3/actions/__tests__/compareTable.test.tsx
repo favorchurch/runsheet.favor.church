@@ -436,6 +436,16 @@ describe('section headings in the compare table (issue 255)', () => {
     expect(strip()).toHaveTextContent('Highlighted = different in 11AM');
   });
 
+  it('keeps the "Paired by its place" note green under a heading, and not under an activity', () => {
+    const second = eleven();
+    const renamed: Record<string, string> = { 'Slow Songs': 'Slow Worship', 'Runsheet Huddle': 'Runsheet Briefing' };
+    table(nine(), { ...second, activities: second.activities.map((a) => (renamed[a.titleText] ? { ...a, title: renamed[a.titleText], titleText: renamed[a.titleText] } : a)) });
+    const note = (title: string) => activityRows(title).find((tr) => tr.textContent?.startsWith('Paired by its place'));
+    expect(note('Slow Songs')).toHaveClass('v3-cmp-secnote');
+    expect(note('Runsheet Huddle')).toHaveClass('v3-cmp-when');
+    expect(note('Runsheet Huddle')).not.toHaveClass('v3-cmp-secnote');
+  });
+
   it('says a heading a service does not have is not in it', () => {
     const second = eleven();
     table(nine(), { ...second, activities: second.activities.filter((a) => a.titleText !== 'Slow Songs') });

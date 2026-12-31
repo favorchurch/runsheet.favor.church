@@ -936,6 +936,11 @@
   background: var(--sunk);
   white-space: normal;
 }
+/* the "Paired by its place" note under a section heading stays green with it */
+.v3 .v3-cmp-t .v3-cmp-tb tbody tr.v3-cmp-when.v3-cmp-secnote,
+.v3 .v3-cmp-t .v3-cmp-tb tbody tr.v3-cmp-when.v3-cmp-secnote td {
+  background: var(--bg);
+}
 .v3 .v3-cmp-t .v3-cmp-end {
   background: var(--bg);
 }
