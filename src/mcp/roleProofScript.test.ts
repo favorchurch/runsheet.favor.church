@@ -13,6 +13,21 @@ const SECRET = 'made-up-server-secret';
 const BYPASS = 'made-up-bypass-secret';
 const SCRIPT = path.join(process.cwd(), 'scripts/mcp-role-proof.mjs');
 
+/** The tools of the made-up server, and the list each answers with. */
+const LISTS: Record<string, string> = {
+  runsheet_me: 'tools',
+  runsheet_services: 'services',
+  runsheet_order: 'segments',
+  runsheet_service_details: 'activities',
+  runsheet_changes: 'changes',
+  runsheet_compare: 'services',
+  runsheet_songs: 'songs',
+  runsheet_planning_options: 'templates',
+  runsheet_my_roster: 'assignments',
+  runsheet_team_roster: 'teams',
+};
+const OF_A_SERVICE = ['runsheet_order', 'runsheet_service_details', 'runsheet_changes', 'runsheet_compare'];
+
 type Seen = { url: string; authorization?: string; bypass?: string; body: string };
 const seen: Seen[] = [];
 let server: Server;
@@ -32,8 +47,9 @@ const reachedElsewhere: string[] = [];
 let other = '';
 
 /**
- * Person 1 has a tool, 2 has no access, 3 is no test person, 4 breaks `/mcp`, 5 gets an answer that is not JSON, 6 has the
- * connection to `/mcp` cut, and at `/mcp` 7 is sent on to another server. 8 and 9 have three reading tools, and for 9 one fails.
+ * Person 1 has the tools and no service, 2 has no access, 3 is no test person, 4 breaks `/mcp`, 5 gets an answer that is not JSON, 6 has the
+ * connection to `/mcp` cut, and at `/mcp` 7 is sent on to another server. 8 and 9 have services and
+ * no planning, for 9 the songs fail, and 10 is not offered the songs.
  */
 beforeAll(async () => {
   elsewhere = createServer((request, response) => {
@@ -59,13 +75,15 @@ beforeAll(async () => {
       if (bearer === `Bearer ${passOf(7)}`) return response.writeHead(307, { location: `${other}/mcp` }).end();
       const { method, params } = JSON.parse(body) as { method: string; params?: { name: string; arguments: { serviceId?: number } } };
       const result = (json: object) => answer(200, { jsonrpc: '2.0', id: 1, result: json });
-      const reads = bearer === `Bearer ${passOf(8)}` || bearer === `Bearer ${passOf(9)}`;
+      const is = (...ids: number[]) => ids.some((id) => bearer === `Bearer ${passOf(id)}`);
       if (method === 'tools/list') {
-        return result({ tools: (reads ? ['runsheet_order', 'runsheet_services', 'runsheet_songs'] : ['runsheet_made_up']).map((name) => ({ name })) });
+        const offered = Object.keys(LISTS).filter((name) => !(is(8, 9) && name === 'runsheet_planning_options') && !(is(10) && name === 'runsheet_songs'));
+        return result({ tools: offered.map((name) => ({ name })) });
       }
-      if (params?.name === 'runsheet_services') return result({ structuredContent: { services: [{ serviceId: 5, name: 'Made-up name' }, { serviceId: 6 }] } });
-      if (params?.name === 'runsheet_order' && params.arguments.serviceId === 5) return result({ structuredContent: { segments: [1, 2, 3] } });
-      if (params?.name === 'runsheet_songs' && bearer === `Bearer ${passOf(8)}`) return result({ structuredContent: { songs: [] } });
+      const name = params?.name ?? '';
+      if (name === 'runsheet_services') return result({ structuredContent: { services: is(1) ? [] : [{ serviceId: 5, name: 'Made-up name' }, { serviceId: 6 }] } });
+      const rightService = !OF_A_SERVICE.includes(name) || params?.arguments.serviceId === 5;
+      if (LISTS[name] && rightService && !(is(9) && name === 'runsheet_songs')) return result({ structuredContent: { [LISTS[name]]: [1, 2, 3] } });
       return result({ isError: true, content: [{ type: 'text', text: 'Made-up reason' }] });
     }
     return answer(200, {});
@@ -106,11 +124,17 @@ describe('mcp-role-proof', () => {
       CRON_SECRET: SECRET,
       VERCEL_AUTOMATION_BYPASS_SECRET: BYPASS,
     });
-    expect(out).toBe('campus-editor: pass, 1 tools\nno-role: pass, no access\n2 roles: 1 answered, 1 without access, 0 failed\n');
+    // Without a service there is nothing to ask four of the tools about, and the line says so.
+    const unasked = ['order', 'service_details', 'changes', 'compare'].map((tool) => `${tool} not asked, no service`).join(', ');
+    expect(out).toBe(
+      `campus-editor: pass, 10 tools, me 3, services 0, ${unasked}, songs 3, planning_options 3, my_roster 3, team_roster 3\n` +
+        'no-role: pass, no access\n2 roles: 1 answered, 1 without access, 0 failed\n',
+    );
     expect(code).toBe(0);
     for (const hidden of [SECRET, BYPASS, passOf(1), passOf(2)]) expect(out + err).not.toContain(hidden);
+    // One list and six questions for the first, the refused list for the second.
     expect(seen.map(({ url }) => url)).toEqual(
-      Array(2).fill(['/api/mcp-auth/test-pass', '/mcp', '/api/mcp-auth/revoke']).flat(),
+      [7, 1].flatMap((asked) => ['/api/mcp-auth/test-pass', ...Array(asked).fill('/mcp'), '/api/mcp-auth/revoke']),
     );
     expect(seen.every((request) => request.bypass === BYPASS)).toBe(true);
     expect(seen.filter(({ url }) => url === '/api/mcp-auth/revoke').map(({ body }) => body)).toEqual([
@@ -123,12 +147,13 @@ describe('mcp-role-proof', () => {
     );
   });
 
-  it('counts what each reading tool gives, and fails when one does not answer, without printing what it said', async () => {
-    const { code, out, err } = await run([PREVIEW, 'campus-editor=8', 'campus-viewer=9']);
+  it('counts what each reading tool gives, and fails when one does not answer or is missing, without printing what it said', async () => {
+    const { code, out, err } = await run([PREVIEW, 'rostered=8', 'campus-viewer=9', 'campus-editor=10']);
+    const line = (tools: number, songs: string, planning: string) =>
+      `pass, ${tools} tools, me 3, services 2, order 3, service_details 3, changes 3, compare 3, songs ${songs}, planning_options ${planning}, my_roster 3, team_roster 3\n`;
     expect(out).toBe(
-      'campus-editor: pass, 3 tools, services 2, order 3, songs 0\n' +
-        'campus-viewer: pass, 3 tools, services 2, order 3, songs FAILED\n' +
-        '2 roles: 1 answered, 0 without access, 1 failed\n',
+      `rostered: ${line(9, '3', 'not offered')}campus-viewer: ${line(9, 'FAILED', 'not offered')}campus-editor: ${line(9, 'MISSING', '3')}` +
+        '3 roles: 1 answered, 0 without access, 2 failed\n',
     );
     expect(code).toBe(1);
     expect(out + err).not.toMatch(/Made-up (?:name|reason)/);

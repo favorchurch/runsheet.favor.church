@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * Asks the preview deployment, role by role, whether a pass for a test person opens `/mcp`, how many tools it lists, and
- * how much each reading tool gives. Compare the counts with what the same person sees when signed in to the preview.
+ * how much each reading tool gives. It names every tool of its list that it could not ask. Finding people and the guides
+ * are not on that list: check those by hand. Compare the counts with what the same person sees when signed in to the preview.
  *
  *   CRON_SECRET=… node scripts/mcp-role-proof.mjs https://preview.runsheet.favor.church campus-editor=123 no-role=456
  *
@@ -11,7 +12,10 @@
  */
 const PREVIEW_HOST = 'preview.runsheet.favor.church';
 const TIMEOUT_MS = 30_000;
-/** What each reading tool is asked, and the list in its answer that is counted. `service`: the first service listed. */
+/**
+ * What each reading tool is asked, and the list in its answer that is counted. `service`: the first service listed.
+ * `someRoles`: not every role is offered it. Any other that is not offered is a failure.
+ */
 const QUESTIONS = [
   { tool: 'runsheet_me', count: 'tools' },
   { tool: 'runsheet_services', args: { limit: 100 }, count: 'services' },
@@ -20,7 +24,7 @@ const QUESTIONS = [
   { tool: 'runsheet_changes', service: true, count: 'changes' },
   { tool: 'runsheet_compare', service: true, count: 'services' },
   { tool: 'runsheet_songs', count: 'songs' },
-  { tool: 'runsheet_planning_options', args: { about: 'templates' }, count: 'templates' },
+  { tool: 'runsheet_planning_options', someRoles: true, args: { about: 'templates' }, count: 'templates' },
   { tool: 'runsheet_my_roster', count: 'assignments' },
   { tool: 'runsheet_team_roster', args: { limit: 100 }, count: 'teams' },
 ];
@@ -101,13 +105,22 @@ async function prove(personId) {
     const found = [];
     let failed = false;
     let serviceId;
-    for (const { tool, args, service, count } of QUESTIONS) {
-      if (!names.has(tool) || (service && !serviceId)) continue;
+    for (const { tool, args, service, someRoles, count } of QUESTIONS) {
+      const short = tool.replace('runsheet_', '');
+      if (!names.has(tool)) {
+        if (!someRoles) failed = true;
+        found.push(`${short} ${someRoles ? 'not offered' : 'MISSING'}`);
+        continue;
+      }
+      if (service && !serviceId) {
+        found.push(`${short} not asked, no service`);
+        continue;
+      }
       const { answer: given } = await ask('tools/call', { name: tool, arguments: { ...args, ...(service ? { serviceId } : {}) } });
       const list = given?.result?.isError ? null : given?.result?.structuredContent?.[count];
       if (!Array.isArray(list)) failed = true;
       else if (tool === 'runsheet_services') serviceId = list[0]?.serviceId;
-      found.push(`${tool.replace('runsheet_', '')} ${Array.isArray(list) ? list.length : 'FAILED'}`);
+      found.push(`${short} ${Array.isArray(list) ? list.length : 'FAILED'}`);
     }
     return { kind: failed ? 'failed' : 'answered', says: [`pass, ${tools.length} tools`, ...found].join(', ') };
   } finally {
