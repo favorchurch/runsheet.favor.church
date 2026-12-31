@@ -6,6 +6,7 @@ import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types'
 import { createFakeIndexedDb } from '@/v3/offline/__fixtures__/fakeIndexedDb';
 import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
 import { openDraftDevice } from '../device/store';
+import { readLostChanges } from '../lost';
 import type { DraftOp } from '../model';
 import type { TabChannel } from '../tabs';
 import { createDraftController } from '../useRunsheetDraft';
@@ -64,8 +65,25 @@ async function world() {
     return controller;
   };
   const cells = async () => Object.keys((await device.load(MARA, plan.channelId))?.draft.edits.cells ?? {});
-  return { device, send, page, cells };
+  return { device, send, page, cells, tab };
 }
+
+it('is not written back by a tab that held it once someone who lost edit access deleted it (issue 555)', async () => {
+  const w = await world();
+  const holder = await w.page('one');
+  holder.apply(EDIT);
+  await tick();
+  const lost = (await readLostChanges({ ...plan, canEdit: false }, MARA, w.device, undefined, w.tab('two')))!;
+  expect(await lost.remove()).toBe(true);
+  // It writes its draft again: at once, before the notices are in, and after them.
+  holder.setView('cards');
+  await tick();
+  holder.setView('table');
+  await tick();
+  expect(await w.cells()).toEqual([]);
+  await holder.save();
+  expect(w.send).not.toHaveBeenCalled();
+});
 
 type Page = Awaited<ReturnType<Awaited<ReturnType<typeof world>>['page']>>;
 const write = async (controller: Page, op: DraftOp) => {

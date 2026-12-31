@@ -5,6 +5,7 @@ import type { CachedServicePlan, OfflineIdentity } from '@/v3/offline/types';
 import { getDraftDevice, type DraftDevice } from './device/store';
 import type { ReadLegacy } from './legacy';
 import { readLostChanges, type LostChanges } from './lost';
+import { getDraftTabs } from './tabs';
 
 /**
  * The unsaved changes this person has here for a runsheet they may no longer edit, or null. With edit access the
@@ -23,7 +24,7 @@ export function useLostChanges(
     setLost(null);
     if (canEdit || !identity) return;
     void device()
-      .then((opened) => readLostChanges(plan, identity, opened, legacy))
+      .then((opened) => readLostChanges(plan, identity, opened, legacy, getDraftTabs()))
       .then((found) => {
         if (live) setLost(found);
       })

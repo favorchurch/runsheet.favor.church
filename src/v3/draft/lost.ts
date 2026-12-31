@@ -8,9 +8,11 @@ import { SONG_FIELD_KEY, TITLE_FIELD_KEY } from '@/lib/v3/plan/types';
 import { sectionWords } from '@/lib/v3/sections/change/words';
 import { activityTitle, displayValue, fieldLabel } from '@/v3/offline/draft';
 import type { CachedServicePlan, OfflineIdentity } from '@/v3/offline/types';
+import { offlineKey } from '@/v3/offline/store';
 import type { DraftDevice } from './device/store';
 import type { ReadLegacy } from './legacy';
 import { createDraft, draftCount, draftPlan, rebaseDraft, UNPICKED_SONG, type RunsheetDraft } from './model';
+import type { DraftTabs } from './tabs';
 
 export interface LostChanges {
   draft: RunsheetDraft;
@@ -19,7 +21,7 @@ export interface LostChanges {
 }
 
 /** What is kept here for this person and runsheet and is not stored in Rock, or null. */
-export async function readLostChanges(plan: CachedServicePlan, identity: OfflineIdentity, device: DraftDevice, legacy?: ReadLegacy): Promise<LostChanges | null> {
+export async function readLostChanges(plan: CachedServicePlan, identity: OfflineIdentity, device: DraftDevice, legacy?: ReadLegacy, tabs: DraftTabs | null = null): Promise<LostChanges | null> {
   const [record, old] = await Promise.all([device.load(identity, plan.channelId).catch(() => null), legacy ? legacy(identity, plan.channelId).catch(() => null) : null]);
   const kept: RunsheetDraft = record ? { ...record.draft, past: [], future: [], reported: [] } : createDraft(plan);
   const joined = rebaseDraft(plan, kept);
@@ -28,8 +30,19 @@ export async function readLostChanges(plan: CachedServicePlan, identity: Offline
   return {
     draft,
     async remove() {
-      const removed = await device.remove(identity, plan.channelId);
-      if (!removed.ok) return false;
+      const key = offlineKey(identity, plan.channelId);
+      const alone = <T>(name: string, work: () => Promise<T>) => (tabs ? tabs.alone(`${name}|${key}`, work) : work());
+      const removed = await alone('send', async () => {
+        // As Discard does: a tab opened before access was lost may still hold them, and would write them back.
+        if (tabs) {
+          await alone('write', () => device.take(identity, plan.channelId, tabs.id));
+          tabs.post(key, 'taken');
+        }
+        const result = await alone('write', () => device.remove(identity, plan.channelId, tabs?.id));
+        if (result.ok) tabs?.post(key, 'removed');
+        return result.ok;
+      }).catch(() => false);
+      if (!removed) return false;
       return old ? old.clear().then(() => true, () => false) : true;
     },
   };
