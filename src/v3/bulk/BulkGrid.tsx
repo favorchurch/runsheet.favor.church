@@ -49,7 +49,7 @@ import { useDurationDraft } from './useDurationDraft';
 import { PEOPLE_PICKER_ATTR, PeoplePicker } from './people/PeoplePicker';
 import { peopleCellText, personRoles } from './people/peopleModel';
 import { CellLinkChip, CellLinkField } from './links/CellLink';
-import { SongLine } from './songs/SongLine';
+import { shownActivitySongs, SongLine } from './songs/SongLine';
 import { SONG_PICKER_ATTR, SongPicker } from './songs/SongPicker';
 import { locateLeft, moreColumnsStep, scrollState, tableColumns, teamEmphasis, type TableColumn } from './layout';
 import { CellMenu, type RowAction } from './menu/CellMenu';
@@ -888,6 +888,35 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     else setSongFor(activity.id);
   };
 
+  /** An activity with no song gets the Add song line (issue 251): not a heading, not a deleted row, not for a viewer. */
+  const songAddable = (activity: PlanActivity | undefined): activity is PlanActivity =>
+    activity !== undefined &&
+    !activity.section &&
+    !readOnly &&
+    !locked &&
+    !isDeleted(activity) &&
+    shownActivitySongs(songs?.[activity.id], activity.songItemId).length === 0;
+
+  /** Keys on the Add song button: Tab and the arrows move the selection as from the cell, Shift+Tab goes back to it, typing starts the title. Enter and Space press it. */
+  const onSongAddKey = (event: ReactKeyboardEvent, at: At) => {
+    // Ctrl, Cmd and Alt belong to the browser, as they do on the cell.
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const move = selectionMove(event);
+    if (move && move !== 'Enter' && move !== 'ShiftEnter') {
+      event.preventDefault();
+      if (move === 'ShiftTab') focusCell(at);
+      else go(at, move);
+      return;
+    }
+    // Space presses the button, as on any button: only a character that is not Space starts the title.
+    if (event.key === ' ') return;
+    const text = typedCharacter({ key: event.key, ctrlKey: event.ctrlKey, metaKey: event.metaKey, altKey: event.altKey, isComposing: event.nativeEvent.isComposing });
+    if (text !== null) {
+      event.preventDefault();
+      activate(at, text);
+    }
+  };
+
   /** A row action from the menu. Delete asks first; an inserted row opens its title; a moved row stays selected. */
   const onRowAction = (action: RowAction) => {
     const activity = menuAt ? rows[menuAt.row] : undefined;
@@ -974,6 +1003,10 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
       openTiming(at);
       return;
     }
+    // The Add song button after a selected title is the next tab stop: Tab goes to it, not to the next cell.
+    // The Add song button after a selected title is the next tab stop when it is laid out; a phone or large text hides it, and then Tab goes on to the next cell.
+    const addButton = el.querySelector<HTMLElement>('.v3-bk-song-add');
+    if (event.key === 'Tab' && !event.shiftKey && at.col === titleCol && !offline && songAddable(rows[at.row]) && addButton?.getClientRects().length) return;
     const move = selectionMove(event);
     if (move) {
       // Tab at the first or last cell leaves the grid; the other keys stay in it.
@@ -1472,6 +1505,11 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
             songItemId={activity.songItemId}
             readOnly={isDeleted(activity)}
             onOpen={() => openSongFor(activity, rowIndex)}
+            add={
+              songAddable(activity)
+                ? { selected: isHere(rowIndex, colIndex), offline, onAdd: () => openSongFor(activity, rowIndex), onKey: (event) => onSongAddKey(event, at) }
+                : undefined
+            }
           />
           {rowTag(activity)}
           {draftNote(activity, drafted)}

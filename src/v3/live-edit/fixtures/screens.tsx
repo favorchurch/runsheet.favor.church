@@ -45,6 +45,19 @@ import { useLiveService } from '../useLiveService';
 
 /** A heading has no songs of its own, so the section scenes show none. */
 const NO_SONGS = {};
+/** The S251 routes show made-up songs only, so the song-key pictures carry no real titles. */
+const MADE_UP_SONGS: typeof FIXTURE_SONGS = {
+  [ACT.fastSongs]: [
+    { id: 'm1', title: 'Paper Lantern Road', key: 'G', bpm: 120 },
+    { id: 'm2', title: 'Tin Harbour Light', key: 'A', bpm: 126 },
+    { id: 'm3', title: 'Cedar Field Morning', key: 'B', bpm: 132 },
+  ],
+  [ACT.slowSongs]: [
+    { id: 'm4', title: 'Glass River Hymn Through The Long Quiet Evening Service', key: 'G', bpm: 68 },
+    { id: 'm5', title: 'Lantern Tide', key: 'E', bpm: 72 },
+    { id: 'm6', title: 'Quiet Orchard Hymn', key: 'C', bpm: 64 },
+  ],
+};
 /** The names the three same-day services need for the workspace bar to offer its compare toggles. */
 const SAME_DAY: Partial<Record<number, string>> = { 2291: '9AM', 2292: '11AM', 2293: '4PM' };
 const TODAY = '2026-12-13';
@@ -377,18 +390,20 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
     return { ...base, activities: base.activities.map((a) => ({ ...a, detail: '', people: a.people.map((p) => ({ ...p, names: [] })), teamNotes: a.teamNotes.map((n) => ({ ...n, value: '' })) })) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canEdit, service, options.empty]);
-  const [prepStart, setPrepStart] = useState(options.prep?.start ?? service.start);
+  /** The S251 table shows the prep pencil and its day tag on the first activity, as an editor sees them before the service. */
+  const prepOpt = options.prep ?? (options.songKeys && options.bulk ? { start: 23 * 60 + 30 } : undefined);
+  const [prepStart, setPrepStart] = useState(prepOpt?.start ?? service.start);
   const plan = useMemo(() => withStart(planned, prepStart), [planned, prepStart]);
   const prep = useMemo<PrepHost | undefined>(() => {
-    if (!options.prep) return undefined;
+    if (!prepOpt) return undefined;
     const event = service.time ? parseTimeToMinutes(service.time) : null;
     return {
       event,
       dateKey: service.schedule.dateKey,
-      personId: options.prep.personId,
-      client: fixturePrepClient({ start: options.prep.start ?? service.start, event, answer: options.prep.answer, delayMs: 300 }),
+      personId: prepOpt.personId,
+      client: fixturePrepClient({ start: prepOpt.start ?? service.start, event, answer: prepOpt.answer, delayMs: 300 }),
       onStart: setPrepStart,
-      initial: options.prep.sheet,
+      initial: prepOpt.sheet,
     };
     // The made-up Rock lasts as long as the scene.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -424,7 +439,7 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
   const editing = useActivityEditing({
     plan,
     save,
-    songs: options.sections ? NO_SONGS : FIXTURE_SONGS,
+    songs: options.sections ? NO_SONGS : options.songKeys ? MADE_UP_SONGS : FIXTURE_SONGS,
     savedAt: '9:46 AM',
     offline,
     initial: {
@@ -479,7 +494,7 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
             date={service.date}
             sub={service.sub}
             savedAt="9:46 AM"
-            songs={options.sections ? NO_SONGS : FIXTURE_SONGS}
+            songs={options.sections ? NO_SONGS : options.songKeys ? MADE_UP_SONGS : FIXTURE_SONGS}
             compare={options.compare || (options.sections && service.schedule.dateKey !== null) ? parts.compare : undefined}
             actions={actions}
             offline={offline}
