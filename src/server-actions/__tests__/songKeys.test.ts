@@ -474,7 +474,7 @@ describe('the key goes with the song', () => {
   it('through a service created from a template', async () => {
     const redis = fakeRedis();
     jest.mocked(isRedisEnabled).mockReturnValue(true);
-    jest.mocked(redisCommand).mockImplementation(redis.command);
+    jest.mocked(redisCommand).mockImplementation(redis.command as typeof redisCommand);
     fakeRock.addChannel(700, 'MNL // Runsheet Master Template');
     fakeRock.addItem(700, 701, 1, { ACTIVITYTITLE: '<p>Opening</p>', SONGITEMID: '555', SONGKEYS: 'Bb-B' }, 'Opening');
     jest.mocked(rockCreateServiceRunsheet).mockImplementation(async (title) => {
@@ -491,10 +491,10 @@ describe('the key goes with the song', () => {
     expect(held(rowOf(600, 'Opening'))).toEqual(['555', 'Bb-B']);
   });
 
-  it.each([
+  it.each<['service' | 'template', Array<string | undefined>]>([
     ['service', ['0', undefined]],
     ['template', ['555', 'Bb-B']],
-  ] as const)('through a template copied from a %s as that source allows', async (source, expected) => {
+  ])('through a template copied from a %s as that source allows', async (source, expected) => {
     const { data } = await rockGetRunsheetDetails(TEN);
     fakeRock.addChannel(800, 'MNL // Copy // Runsheet Master Template');
     await rockBulkSaveRunsheetItems(800, buildTemplateCopyRows(data!.items, data!.columns, source), [], data!.columns);
@@ -531,7 +531,7 @@ describe('the key goes with the song', () => {
     const result = await copy(from, [2], ['2:SONGITEMID']);
     expect(result).toMatchObject({ failures: [] });
     expect(held(102)).toEqual(['555', 'Bb-B']);
-    expect((result as { updatedRows: Array<{ fields: unknown[] }> }).updatedRows[0].fields).toEqual(
+    expect((result as unknown as { updatedRows: Array<{ fields: unknown[] }> }).updatedRows[0].fields).toEqual(
       expect.arrayContaining([{ key: 'SONGKEYS', before: there, now: 'Bb-B' }]),
     );
   });

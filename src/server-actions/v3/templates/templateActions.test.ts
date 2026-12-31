@@ -403,7 +403,7 @@ describe('create, duplicate and delete', () => {
   it('a service copy drops the song and its key, a template copy keeps both', async () => {
     const source = await mockDetails(mnlService);
     mockDetails.mockResolvedValue({
-      ...source,
+      success: true,
       data: { ...source.data!, items: [{ id: 3, title: 'Worship', order: 1, duration: 20, songItemId: 555, attributeValues: { SONGKEYS: 'Bb-B' } }] },
     });
     await createTemplate({ name: 'From Sunday', campus: 'MNL', type: 'sunday', startFrom: { kind: 'service', channelId: mnlService } });
