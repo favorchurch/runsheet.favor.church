@@ -7,6 +7,8 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState, type Mut
 import type { CampusClock } from '@/lib/runsheetLiveProgress';
 import { prepareSaveFieldInput } from '@/lib/v3/plan/clientSave';
 import type { PlanKeyRole, ServicePlan } from '@/lib/v3/plan/types';
+import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
+import type { OtherServiceKeyResult, OtherServiceKeyTarget } from '@/v3/songs/key';
 import {
   addActivity,
   deleteActivity,
@@ -78,7 +80,7 @@ const EDITOR_SERVICES: EditorServices = {
     const { rockSearchSongs } = await import('@/server-actions/rockSearchSongs');
     const result = await rockSearchSongs(query);
     if (!result.success) throw new Error(result.error ?? 'Song search failed.');
-    return result.songs.map((song) => ({ id: song.id, title: song.cleanTitle }));
+    return result.songs.map((song) => ({ id: song.id, title: song.cleanTitle, ...(song.key ? { key: song.key } : {}) }));
   },
 };
 
@@ -293,6 +295,127 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
     return { ...bound, actions: { ...bound.actions, applySectionChange: sectionChange } };
   }, [identity, channelId, columns, reload, apply, sectionChange]);
 
+  // Runsheet 251: other same-day services that share a song, for the "Also set for 4PM" offer.
+  const [otherServicePlans, setOtherServicePlans] = useState<Array<{ channelId: number; time: string; plan: ServicePlan }>>([]);
+  useEffect(() => {
+    if (!loaded.canEdit || !loaded.songKeysEnabled || held) {
+      setOtherServicePlans([]);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [{ listApplyTargets }, { getServicePlan }] = await Promise.all([
+          import('@/server-actions/v3/apply/listApplyTargets'),
+          import('@/server-actions/v3/plan/getServicePlan'),
+        ]);
+        const listed = await listApplyTargets(channelId);
+        if (cancelled || !listed.success) return;
+        const results = await Promise.all(
+          listed.targets.map(async (target) => {
+            const read = await getServicePlan(target.channelId);
+            if (!read.success || !read.plan.songKeysEnabled) return null;
+            return { channelId: target.channelId, time: target.time || target.name, plan: read.plan };
+          }),
+        );
+        if (!cancelled) setOtherServicePlans(results.filter((item): item is { channelId: number; time: string; plan: ServicePlan } => item !== null));
+      } catch {
+        // Leave the offer hidden when sibling services cannot be loaded.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [loaded.canEdit, loaded.songKeysEnabled, channelId, held]);
+
+  const otherServiceKeyTargets = useCallback(
+    (songItemId: number, currentItemId: number): readonly OtherServiceKeyTarget[] => {
+      const siblingKey = loaded.activities.find((a) => a.id === currentItemId)?.siblingKey;
+      const matches: OtherServiceKeyTarget[] = [];
+      for (const other of otherServicePlans) {
+        const sameSong = other.plan.activities.filter((a) => a.songItemId === songItemId);
+        if (sameSong.length === 0) continue;
+        // Match unambiguously: exact siblingKey match, or the only occurrence of that song in the other service.
+        const chosen = (siblingKey ? sameSong.find((a) => a.siblingKey === siblingKey) : undefined) ?? (sameSong.length === 1 ? sameSong[0] : undefined);
+        if (!chosen) continue;
+        matches.push({
+          channelId: other.channelId,
+          time: other.time,
+          itemId: chosen.id,
+          songItemId,
+          currentKeys: chosen.fields[SONG_KEYS_FIELD_KEY] ?? chosen.songKeys ?? '',
+        });
+      }
+      return matches;
+    },
+    [loaded.activities, otherServicePlans],
+  );
+
+  const applyKeyToOtherService = useCallback(
+    async (target: OtherServiceKeyTarget, keys: string): Promise<OtherServiceKeyResult> => {
+      const { saveField } = await import('@/server-actions/v3/plan/saveField');
+      const result = await saveField({
+        channelId: target.channelId,
+        itemId: target.itemId,
+        field: SONG_KEYS_FIELD_KEY,
+        baseValue: target.currentKeys,
+        value: keys,
+        songItemId: target.songItemId,
+      });
+      if (result.status === 'saved') {
+        setOtherServicePlans((prev) =>
+          prev.map((other) =>
+            other.channelId !== target.channelId
+              ? other
+              : {
+                  ...other,
+                  plan: {
+                    ...other.plan,
+                    activities: other.plan.activities.map((a) =>
+                      a.id !== target.itemId
+                        ? a
+                        : {
+                            ...a,
+                            songKeys: keys || undefined,
+                            fields: { ...a.fields, [SONG_KEYS_FIELD_KEY]: keys },
+                          },
+                    ),
+                  },
+                },
+          ),
+        );
+        return { ok: true };
+      }
+      if (result.status === 'conflict') {
+        // Refresh cached currentKeys to Rock's value so a retry can use the up-to-date baseValue.
+        setOtherServicePlans((prev) =>
+          prev.map((other) =>
+            other.channelId !== target.channelId
+              ? other
+              : {
+                  ...other,
+                  plan: {
+                    ...other.plan,
+                    activities: other.plan.activities.map((a) =>
+                      a.id !== target.itemId
+                        ? a
+                        : {
+                            ...a,
+                            songKeys: result.theirs || undefined,
+                            fields: { ...a.fields, [SONG_KEYS_FIELD_KEY]: result.theirs },
+                          },
+                    ),
+                  },
+                },
+          ),
+        );
+        return { ok: false, error: `Changed in ${target.time} by someone else.` };
+      }
+      return { ok: false, error: result.error || `Could not save key for ${target.time}.` };
+    },
+    [],
+  );
+
   // Runsheet 542: the one Save of a draft. Both routes have the person, so both keep the draft on the device.
   const personId = (identity ?? draftIdentity)?.personId;
   const campus = (identity ?? draftIdentity)?.campus;
@@ -302,12 +425,14 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
       legacy: legacyChanges(),
       keep: true,
       broughtBack: apply.broughtBack,
+      otherServiceKeyTargets,
+      applyKeyToOtherService,
       send: apply.wrapDraft(async (input) => {
         const { saveDraft } = await import('@/server-actions/v3/plan/saveDraft');
         return saveDraft(prepareDraftInput({ columns }, input));
       }),
     }),
-    [personId, campus, columns, apply],
+    [personId, campus, columns, apply, otherServiceKeyTargets, applyKeyToOtherService],
   );
 
   // Issue 543: the prep start. Everyone reads it, and only those who may edit can change it.

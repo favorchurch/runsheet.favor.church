@@ -10,6 +10,7 @@ import { FIXTURE_NOW, fixtureServiceApi } from '@/v3/actions/fixtures/data';
 import { PresenceAvatars } from '@/v3/awareness/PresenceAvatars';
 import '@/v3/bulk/bulk.css';
 import '@/v3/editor/editor.css';
+import '@/v3/songs/key/key.css';
 import { useActivityEditing } from '@/v3/editor/useActivityEditing';
 import { VersionHistory } from '@/v3/history/VersionHistory';
 import { HISTORY_NOW, HISTORY_TIME_ZONE, fixtureHistoryClient } from '@/v3/history/fixtures/data';
@@ -179,6 +180,8 @@ type Role = 'planner' | 'volunteer' | 'brisbane';
 
 export interface R6Options {
   songKeys?: boolean;
+  /** Enables interactive song key editing (SONGKEYS field + made-up 4PM sibling offer) for /dev/v3/S251-edit. */
+  songKeysEdit?: boolean;
   role?: Role;
   entry?: 'tab' | 'link';
   service?: ServiceId;
@@ -364,7 +367,33 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
 
   const planned = useMemo(() => {
     const base = fixturePlan({ canEdit, startMinutes: service.start, channelId: service.id, roles: service.roles, entitled: canEdit && Boolean(service.busy) });
-    if (options.songKeys) return { ...base, activities: base.activities.map((a) => a.id === ACT.fastSongs ? { ...a, title: 'A Long Made Up Song Title For The Service (Bb-B-C-D)', titleText: 'A Long Made Up Song Title For The Service (Bb-B-C-D)' } : a) };
+    if (options.songKeys) {
+      return {
+        ...base,
+        ...(options.songKeysEdit ? { songKeysEnabled: true as const } : {}),
+        activities: base.activities.map((a) => {
+          if (a.id === ACT.fastSongs) {
+            return {
+              ...a,
+              title: 'A Long Made Up Song Title For The Service (Bb-B-C-D)',
+              titleText: 'A Long Made Up Song Title For The Service (Bb-B-C-D)',
+              ...(options.songKeysEdit ? { songItemId: 9001, fields: { ...a.fields, SONGITEMID: '9001', SONGKEYS: '' } } : {}),
+            };
+          }
+          if (options.songKeysEdit && a.id === ACT.slowSongs) {
+            return {
+              ...a,
+              title: 'Evening Worship Set',
+              titleText: 'Evening Worship Set',
+              songItemId: 9002,
+              songKeys: 'Bb-B',
+              fields: { ...a.fields, ACTIVITYTITLE: 'Evening Worship Set', SONGITEMID: '9002', SONGKEYS: 'Bb-B' },
+            };
+          }
+          return a;
+        }),
+      };
+    }
     if (options.empty) return { ...base, activities: [] };
     if (options.sections) {
       const sameDay = SAME_DAY[service.id];
@@ -436,10 +465,65 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
     const transport = fixtureSave(options.saveFail ? 'fail' : options.conflict ? 'conflict' : 'ok');
     return onWrite ? (request) => (onWrite('saveField'), transport(request)) : transport;
   }, [options.conflict, options.saveFail, onWrite]);
+  const songs = options.sections
+    ? NO_SONGS
+    : options.songKeysEdit
+      ? {
+          [ACT.fastSongs]: [{ id: 9001, title: 'Paper Lantern Road', key: 'G', bpm: 120 }],
+          [ACT.slowSongs]: [{ id: 9002, title: 'Glass River Hymn Through The Long Quiet Evening Service', key: 'Ab', bpm: 68 }],
+        }
+      : options.songKeys
+        ? MADE_UP_SONGS
+        : FIXTURE_SONGS;
+  const fixtureDraft = useMemo<DraftHost | undefined>(() => {
+    if (options.draft) return options.draft;
+    if (!options.songKeysEdit) return undefined;
+    const siblingKeys = new Map<number, string>([[9001, ''], [9002, 'G']]);
+    return {
+      identity: null,
+      tabs: null,
+      send: async (input) => ({
+        status: 'saved',
+        items: [
+          ...input.fields.map((f) => ({ target: { kind: 'field' as const, itemId: f.itemId, field: f.field }, state: 'stored' as const })),
+          ...input.moves.map((m) => ({ target: { kind: 'move' as const, itemId: m.itemId }, state: 'stored' as const })),
+        ],
+        newIds: {},
+        changes: input.fields.map((f) => ({ kind: 'field' as const, itemId: f.itemId, field: f.field, before: f.baseValue ?? '', after: f.value })),
+        conflicts: [],
+        history: { recorded: false, reason: 'unchanged' as const },
+      }),
+      otherServiceKeyTargets: (songItemId) =>
+        siblingKeys.has(songItemId)
+          ? [{ channelId: 2293, time: '4PM', itemId: 90000 + songItemId, songItemId, currentKeys: siblingKeys.get(songItemId) ?? '' }]
+          : [],
+      applyKeyToOtherService: async (target, keys) => {
+        siblingKeys.set(target.songItemId, keys);
+        return { ok: true };
+      },
+    };
+  }, [options.draft, options.songKeysEdit]);
+  const fixtureServices = useMemo(() => {
+    if (!options.songKeysEdit) return undefined;
+    const library = [
+      { id: 9001, title: 'Paper Lantern Road', key: 'G', bpm: 120 },
+      { id: 9002, title: 'Glass River Hymn Through The Long Quiet Evening Service', key: 'Ab', bpm: 68 },
+      { id: 9003, title: 'Cedar Field Morning', key: 'B', bpm: 132 },
+      { id: 9004, title: 'Quiet Orchard Hymn', key: 'C', bpm: 64 },
+    ];
+    return {
+      searchPeople: async () => [],
+      searchSongs: async (query: string) => {
+        const q = query.trim().toLowerCase();
+        return q ? library.filter((s) => s.title.toLowerCase().includes(q)) : library;
+      },
+    };
+  }, [options.songKeysEdit]);
   const editing = useActivityEditing({
     plan,
     save,
-    songs: options.sections ? NO_SONGS : options.songKeys ? MADE_UP_SONGS : FIXTURE_SONGS,
+    songs,
+    services: fixtureServices,
     savedAt: '9:46 AM',
     offline,
     initial: {
@@ -524,7 +608,7 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
               sheet: options.sheet,
             }}
             motionPreference={options.motion}
-            draft={options.draft}
+            draft={fixtureDraft}
             serviceHref={options.tabs?.href}
             navigate={options.tabs?.navigate}
             prep={prep}

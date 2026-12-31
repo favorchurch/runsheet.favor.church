@@ -14,6 +14,8 @@ import { SECTION_FIELD_KEY, walkRows } from '@/lib/v3/plan/sections';
 import type { SectionChange } from '@/lib/v3/sections/change/types';
 import { sectionWords } from '@/lib/v3/sections/change/words';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type ActivitySnapshot, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
+import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
+import type { OtherServiceKeyResult, OtherServiceKeyTarget } from '@/v3/songs/key';
 import { DURATION_HINT } from '@/v3/bulk/cells';
 import type { TableDraft } from '@/v3/bulk/tableDraft';
 import type { DraftDevice, DraftView } from '@/v3/draft/device/store';
@@ -63,6 +65,10 @@ export interface DraftHost {
   savedMs?: number;
   /** Fixtures: runs once when the draft is ready, to put a scene on screen. */
   onReady?: (screen: DraftScreen) => void;
+  /** Other same-day services that have the same song and support SONGKEYS. */
+  otherServiceKeyTargets?: (songItemId: number, itemId: number) => readonly OtherServiceKeyTarget[];
+  /** Applies a key to another service through its own save, access check, and lock. */
+  applyKeyToOtherService?: (target: OtherServiceKeyTarget, keys: string) => Promise<OtherServiceKeyResult>;
 }
 
 export interface DraftScreen {
@@ -276,13 +282,36 @@ export function useCardsDraft(options: CardsDraftOptions) {
     if (on) import('@/v3/draft/ui/styles').catch(nothing);
   }, [on]);
 
-  /** The stored rows in the draft's order, with its new rows at their places. Stored rows keep what is stored. */
+  /** The stored rows in the draft's order, with its new rows at their places. Drafted song and song keys show immediately. */
   const listRows = useMemo(() => {
     if (!on || draftCount(draft) === 0) return rows;
     const stored = new Map(rows.map((row) => [row.id, row]));
     const shown = draftPlan({ ...base, activities: rows }, draft).activities;
     return retime(
-      shown.flatMap((row) => (row.id < 0 ? [row] : stored.has(row.id) ? [stored.get(row.id)!] : [])),
+      shown.flatMap((row) => {
+        if (row.id < 0) return [row];
+        const original = stored.get(row.id);
+        if (!original) return [];
+        const hasSongDraft = draft.edits.cells[fieldKey(row.id, SONG_FIELD_KEY)] !== undefined;
+        const hasKeyDraft = draft.edits.cells[fieldKey(row.id, SONG_KEYS_FIELD_KEY)] !== undefined;
+        if (!hasSongDraft && !hasKeyDraft) return [original];
+        const hasTitleDraft = draft.edits.cells[fieldKey(row.id, TITLE_FIELD_KEY)] !== undefined;
+        const { songKeys: _old, ...rest } = original;
+        return [
+          {
+            ...rest,
+            ...(hasSongDraft ? { songItemId: row.songItemId } : {}),
+            ...(row.songKeys ? { songKeys: row.songKeys } : {}),
+            ...(hasTitleDraft ? { title: row.title, titleText: row.titleText } : {}),
+            fields: {
+              ...rest.fields,
+              ...(hasSongDraft ? { [SONG_FIELD_KEY]: row.fields[SONG_FIELD_KEY] ?? '' } : {}),
+              [SONG_KEYS_FIELD_KEY]: row.fields[SONG_KEYS_FIELD_KEY] ?? '',
+              ...(hasTitleDraft ? { [TITLE_FIELD_KEY]: row.fields[TITLE_FIELD_KEY] ?? row.title } : {}),
+            },
+          },
+        ];
+      }),
       base.serviceStartMinutes,
     );
   }, [on, rows, base, draft]);
@@ -664,6 +693,8 @@ export function useCardsDraft(options: CardsDraftOptions) {
       newHeading: (itemId) => draft.edits.groups.some((group) => group.id === itemId && group.insert !== undefined),
       songs: Object.fromEntries(shownInTable.map((row) => [row.id, songList(row)])),
       onSongPicked: (song) => known.set(Number(song.id), song),
+      otherServiceKeyTargets: host.otherServiceKeyTargets,
+      applyKeyToOtherService: host.applyKeyToOtherService,
       invalid,
       bar: {
         state,
@@ -722,6 +753,15 @@ export function useCardsDraft(options: CardsDraftOptions) {
         songs: songList(activity),
         onSongPicked: (song) => known.set(Number(song.id), song),
         set: (field, value) => setField(id, field, value, `${id}:${canonicalFieldKey(field)}`),
+        setMany: (writes) => {
+          sealed.current += 1;
+          const step = `ed:${sealed.current}:${id}`;
+          for (const [field, value] of writes) setField(id, field, value, step);
+          sealed.current += 1;
+        },
+        songKeysEnabled: Boolean(base.songKeysEnabled),
+        otherServiceKeyTargets: host.otherServiceKeyTargets,
+        applyKeyToOtherService: host.applyKeyToOtherService,
         changed: (field) => !isNew && (marks.get(keyOf(field)) === 'changed' || marks.get(keyOf(field)) === 'review'),
         notSaved: (field) => marks.get(keyOf(field)) === 'notSaved',
         invalid: (field) => (bad.has(field) ? (rawOf(field) ?? '').trim() : undefined),
@@ -920,6 +960,25 @@ export function useCardsDraft(options: CardsDraftOptions) {
     },
     /** A value typed into a field of a stored or new row, outside the editor (the section sheet of a new one). */
     set: (id: number, field: string, value: string) => setField(id, field, value, `${id}:${canonicalFieldKey(field)}`),
+    /** Several field edits on one row recorded as one Undo step (e.g. moving a key out of the title). */
+    setMany: (id: number, writes: ReadonlyArray<readonly [string, string]>) => {
+      sealed.current += 1;
+      const step = `cd:${sealed.current}:${id}`;
+      for (const [field, value] of writes) setField(id, field, value, step);
+      sealed.current += 1;
+    },
+    /** Several field edits across one or more rows recorded as a single draft Undo step. */
+    setBatch: (writes: ReadonlyArray<readonly [number, string, string]>) => {
+      sealed.current += 1;
+      const step = `batch:${sealed.current}`;
+      for (const [id, field, value] of writes) setField(id, field, value, step);
+      sealed.current += 1;
+    },
+    cancelTable,
+    conflictCount: conflicts.length,
+    openReview: () => setReviewOpen(true),
+    otherServiceKeyTargets: host.otherServiceKeyTargets,
+    applyKeyToOtherService: host.applyKeyToOtherService,
     /** A section change as one step of the draft. */
     section: (change: SectionChange): boolean => apply(sectionOp(change, resolve)),
     /** A new section above the stored row `before` (null: at the end). Its draft id, or null when it was not added. */

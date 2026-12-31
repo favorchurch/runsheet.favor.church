@@ -1071,6 +1071,16 @@ export function toSaveInput(plan: Plan, draft: RunsheetDraft): SaveDraftInput | 
     return number ? { edit: number } : {};
   };
 
+  const songIdFor = (itemId: number): number | null => {
+    const changedSong = edits.cells[fieldKey(itemId, SONG_FIELD_KEY)];
+    if (changedSong !== undefined) {
+      const id = Number(changedSong.value);
+      return Number.isSafeInteger(id) && id > 0 ? id : null;
+    }
+    const loaded = plan.activities.find((one) => one.id === itemId)?.songItemId;
+    return typeof loaded === 'number' && Number.isSafeInteger(loaded) && loaded > 0 ? loaded : null;
+  };
+
   const fields = Object.values(edits.cells)
     .filter((c) => !gone.has(c.itemId))
     .map((c) => ({
@@ -1078,6 +1088,7 @@ export function toSaveInput(plan: Plan, draft: RunsheetDraft): SaveDraftInput | 
       field: c.field,
       baseValue: baseOf(c),
       value: c.value,
+      ...(c.field === SONG_KEYS_FIELD_KEY ? { songItemId: songIdFor(c.itemId) } : {}),
       ...(c.restoring ? { restoring: true } : {}),
       ...editOf({ kind: 'field', itemId: c.itemId, field: c.field }),
     }));

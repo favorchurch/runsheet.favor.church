@@ -29,6 +29,7 @@ export const workspaceFixtures: Record<string, ComponentType> = {
   T03: dynamic(() => screens().then((m) => m.M14Timeline)),
   S02: dynamic(() => screens().then((m) => m.M14Timeline)),
   'S251-read': dynamic(() => import('@/v3/live-edit/fixtures/screens').then((m) => ({ default: () => createElement(m.R6Screen, { service: 'sun9b', clock: 'before', editing: true, songKeys: true, top: true }) }))),
+  'S251-edit': dynamic(() => import('@/v3/live-edit/fixtures/screens').then((m) => ({ default: () => createElement(m.R6Screen, { service: 'sun9b', clock: 'before', editing: true, songKeys: true, songKeysEdit: true, expanded: [6, 8], top: true }) }))),
   'S251-editor': dynamic(() => import('@/v3/live-edit/fixtures/screens').then((m) => ({ default: () => createElement(m.R6Screen, { service: 'sun9b', clock: 'before', editing: true, songKeys: true, expanded: [6], editorOpen: 6, reveal: 6 }) }))),
   'S251-table': dynamic(() => import('@/v3/live-edit/fixtures/screens').then((m) => ({ default: () => createElement(m.R6Screen, { service: 'sun9b', clock: 'before', editing: true, songKeys: true, bulk: true }) }))),
   // Issue 422: the Global Timeline with unlinked key roles.

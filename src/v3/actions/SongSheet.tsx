@@ -5,23 +5,36 @@ import { Button, Dialog, Note, Spinner } from '@/v3/ui';
 import type { SongDetails } from '@/types/Song';
 import type { ServiceActionsApi } from './types';
 import { useLoad } from './useLoad';
-import { titleKeys } from '@/lib/v3/songs/titleKey';
+import { currentServiceKeys } from '@/v3/songs/key/model';
 import { safeHref } from '@/lib/safeHref';
 
-function Facts({ song, fallbackKey, fallbackBpm, activityTitle }: { song: Partial<SongDetails>; fallbackKey?: string; fallbackBpm?: string | number; activityTitle?: string }) {
-  const facts: Array<[string, string | undefined]> = [
-    ['Key for this service', titleKeys(activityTitle ?? '')?.text],
-    ['Original key', song.key ?? fallbackKey],
+function Facts({
+  song,
+  fallbackKey,
+  fallbackBpm,
+  activityTitle,
+  songKeys,
+}: {
+  song: Partial<SongDetails>;
+  fallbackKey?: string;
+  fallbackBpm?: string | number;
+  activityTitle?: string;
+  songKeys?: string;
+}) {
+  const playedKey = currentServiceKeys({ songKeys, titleText: activityTitle ?? '' }).text || undefined;
+  const facts: Array<[string, string | undefined, boolean?]> = [
+    ['Key for this service', playedKey],
+    ['Original key', song.key ?? fallbackKey, true],
     ['BPM', song.bpm ?? (fallbackBpm === undefined ? undefined : String(fallbackBpm))],
     ['Time', song.timeSignature],
     ['CCLI', song.ccli],
   ];
-  const shown = facts.filter((fact): fact is [string, string] => Boolean(fact[1]));
+  const shown = facts.filter((fact): fact is [string, string, boolean?] => Boolean(fact[1]));
   if (shown.length === 0) return null;
   return (
     <dl className="v3-act-facts">
-      {shown.map(([label, value]) => (
-        <div key={label} className="v3-act-fact">
+      {shown.map(([label, value, muted]) => (
+        <div key={label} className={muted ? 'v3-act-fact v3-act-small v3-muted' : 'v3-act-fact'}>
           <dt className="v3-muted">{label}</dt>
           <dd>{value}</dd>
         </div>
@@ -37,6 +50,7 @@ function Facts({ song, fallbackKey, fallbackBpm, activityTitle }: { song: Partia
 export function SongSheet({
   songId,
   activityTitle,
+  songKeys,
   title,
   songKey,
   bpm,
@@ -45,6 +59,8 @@ export function SongSheet({
 }: {
   songId: number | string;
   activityTitle?: string;
+  /** Stored SONGKEYS for this activity: read before the title (final review H2). */
+  songKeys?: string;
   title: string;
   songKey?: string;
   bpm?: string | number;
@@ -60,7 +76,7 @@ export function SongSheet({
   if (state.status === 'loading') {
     body = (
       <>
-        <Facts activityTitle={activityTitle} song={{}} fallbackKey={songKey} fallbackBpm={bpm} />
+        <Facts activityTitle={activityTitle} songKeys={songKeys} song={{}} fallbackKey={songKey} fallbackBpm={bpm} />
         <p className="v3-act-status" role="status">
           <Spinner /> Loading song
         </p>
@@ -69,7 +85,7 @@ export function SongSheet({
   } else if (state.status === 'error' || !state.data.success) {
     body = (
       <div role="alert">
-        <Facts activityTitle={activityTitle} song={{}} fallbackKey={songKey} fallbackBpm={bpm} />
+        <Facts activityTitle={activityTitle} songKeys={songKeys} song={{}} fallbackKey={songKey} fallbackBpm={bpm} />
         <Note tone="bad">
           <b>Could not load this song.</b> Check your connection and try again.
         </Note>
@@ -81,7 +97,7 @@ export function SongSheet({
   } else if (!song) {
     body = (
       <>
-        <Facts activityTitle={activityTitle} song={{}} fallbackKey={songKey} fallbackBpm={bpm} />
+        <Facts activityTitle={activityTitle} songKeys={songKeys} song={{}} fallbackKey={songKey} fallbackBpm={bpm} />
         <p className="v3-muted">This song is not in the Rock song library, so there are no chords or lyrics to show.</p>
       </>
     );
@@ -89,7 +105,7 @@ export function SongSheet({
     body = (
       <>
         {song.artist ? <p className="v3-muted">{song.artist}</p> : null}
-        <Facts activityTitle={activityTitle} song={song} fallbackKey={songKey} fallbackBpm={bpm} />
+        <Facts activityTitle={activityTitle} songKeys={songKeys} song={song} fallbackKey={songKey} fallbackBpm={bpm} />
         {youtubeHref ? (
           <div className="v3-act-files">
             <a className="v3-btn" href={youtubeHref} target="_blank" rel="noopener noreferrer">

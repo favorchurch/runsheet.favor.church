@@ -6,6 +6,7 @@ import type { PlanActivity } from '@/lib/v3/plan/types';
 import type { SectionChange } from '@/lib/v3/sections/change/types';
 import type { DraftCellMark, DraftRowMark } from '@/v3/draft/model';
 import type { DraftBarState } from '@/v3/draft/ui/words';
+import type { OtherServiceKeyResult, OtherServiceKeyTarget } from '@/v3/songs/key';
 import type { WorkspaceSong } from '@/v3/workspace/types';
 
 export interface TableDraft {
@@ -48,6 +49,8 @@ export interface TableDraft {
   newHeading: (itemId: number) => boolean;
   songs: Readonly<Record<number, readonly WorkspaceSong[]>>;
   onSongPicked: (song: WorkspaceSong) => void;
+  otherServiceKeyTargets?: (songItemId: number, itemId: number) => readonly OtherServiceKeyTarget[];
+  applyKeyToOtherService?: (target: OtherServiceKeyTarget, keys: string) => Promise<OtherServiceKeyResult>;
   /** The cell Save stopped at, to be opened with its words. `press` changes with each Save. */
   invalid: { id: number; field: string; message: string; press: number } | null;
   bar: {

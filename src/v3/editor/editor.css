@@ -57,6 +57,30 @@
 .v3 .v3-ed-songs {
   margin-bottom: var(--s2);
 }
+.v3 button.v3-ed-song-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.v3 button.v3-ed-song-btn:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+  border-radius: var(--r1);
+}
+@media (hover: hover) {
+  .v3 button.v3-ed-song-btn:hover .v3-ws-trunc {
+    text-decoration: underline;
+  }
+}
 
 /* A draft's duration box (runsheet 542, B5): the number and "min" sit together in the middle cell. */
 .v3 .v3-ed .v3-ed-num {

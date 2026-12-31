@@ -15,6 +15,7 @@ import {
 } from '@/lib/v3/plan/types';
 import { HistoryContext } from '@/v3/bulk/history/historyContext';
 import type { TableHistory } from '@/v3/bulk/history/tableHistory';
+import { keyEditWrites, KeyPicker, OtherServiceKeyOffer } from '@/v3/songs/key';
 import { SectionEditorContext } from '@/v3/sections/sheet/editorContext';
 import { headingTimes } from '@/v3/sections/timeline/heading';
 import { detailColumnKey, shownValue } from '@/v3/sync/overlay';
@@ -244,16 +245,25 @@ function DraftedEditor({ activity, plan, services, onSongPicked, onClose, pose, 
           {holds(SONG_FIELD_KEY) ? (
             <div className="v3-field" data-ed-field={SONG_FIELD_KEY}>
               <SongField
+                activity={activity}
                 songs={songs}
                 songItemId={activity.songItemId}
+                songKeysEnabled={Boolean(draft.songKeysEnabled)}
                 status={status(SONG_FIELD_KEY)}
                 online={online}
                 search={services?.searchSongs}
+                otherServiceKeyTargets={draft.otherServiceKeyTargets}
+                applyKeyToOtherService={draft.applyKeyToOtherService}
                 onPick={(song) => {
                   // Named at once in the draft, and by the host after the Save.
                   draft.onSongPicked(song);
                   onSongPicked?.(song);
                   edit(SONG_FIELD_KEY, String(song.id));
+                }}
+                onKeyChange={(nextKeys) => {
+                  const writes = keyEditWrites(activity, nextKeys);
+                  if (draft.setMany && writes.length > 1) draft.setMany(writes);
+                  else for (const [field, value] of writes) edit(field, value);
                 }}
                 onRemove={() => edit(SONG_FIELD_KEY, '')}
               />
@@ -507,25 +517,39 @@ function PeopleField({
 }
 
 function SongField({
+  activity,
   songs,
   songItemId,
+  songKeysEnabled,
   status,
   online,
   search,
+  otherServiceKeyTargets,
+  applyKeyToOtherService,
   onPick,
+  onKeyChange,
   onRemove,
 }: {
+  activity: PlanActivity;
   songs: readonly WorkspaceSong[];
   songItemId: number | null;
+  songKeysEnabled: boolean;
   status: ReactNode;
   online: boolean;
   search?: EditorServices['searchSongs'];
+  otherServiceKeyTargets?: EditorDraft['otherServiceKeyTargets'];
+  applyKeyToOtherService?: EditorDraft['applyKeyToOtherService'];
   onPick: (song: WorkspaceSong) => void;
+  onKeyChange: (nextKeys: string) => void;
   onRemove: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [justSetKey, setJustSetKey] = useState<string | undefined>(undefined);
   const addRef = useRef<HTMLButtonElement>(null);
   const found = useRef(new Map<string, WorkspaceSong>());
+  useEffect(() => {
+    setJustSetKey(undefined);
+  }, [activity.id]);
   const close = () => {
     setOpen(false);
     addRef.current?.focus();
@@ -533,6 +557,22 @@ function SongField({
   /** A song the library no longer names still shows as a card, so it can be removed. */
   const shown: readonly Pick<WorkspaceSong, 'id' | 'title' | 'key'>[] =
     songs.length > 0 ? songs : songItemId !== null ? [{ id: songItemId, title: 'Song from the library' }] : [];
+  const canChange = Boolean(search) && online;
+  const activeKey = justSetKey !== undefined ? justSetKey : (activity.songKeys ?? '');
+  const targets =
+    songKeysEnabled && songItemId !== null && activeKey && otherServiceKeyTargets && applyKeyToOtherService
+      ? otherServiceKeyTargets(songItemId, activity.id)
+      : [];
+  const offer =
+    targets.length > 0 && applyKeyToOtherService ? (
+      <OtherServiceKeyOffer
+        targets={targets}
+        keys={activeKey}
+        disabled={!online}
+        onApply={applyKeyToOtherService}
+      />
+    ) : null;
+
   return (
     <>
       <div className="v3-lab">
@@ -543,28 +583,59 @@ function SongField({
         <ul className="v3-ws-songs v3-ed-songs">
           {shown.map((song) => (
             <li key={song.id}>
-              <span className="v3-ws-song">
-                <MusicalNoteIcon aria-hidden="true" className="v3-ic" />
-                <span className="v3-ws-trunc">{song.title}</span>
-                {song.key ? <span className="v3-ws-meta">Original key {song.key}</span> : null}
-              </span>
+              {canChange ? (
+                <button
+                  ref={addRef}
+                  type="button"
+                  className="v3-ws-song v3-ed-song-btn"
+                  aria-label={`Change song ${song.title}`}
+                  aria-expanded={open}
+                  onClick={() => setOpen((v) => !v)}
+                >
+                  <MusicalNoteIcon aria-hidden="true" className="v3-ic" />
+                  <span className="v3-ws-trunc">{song.title}</span>
+                  {song.key ? <span className="v3-ws-meta">Original key {song.key}</span> : null}
+                </button>
+              ) : (
+                <span className="v3-ws-song">
+                  <MusicalNoteIcon aria-hidden="true" className="v3-ic" />
+                  <span className="v3-ws-trunc">{song.title}</span>
+                  {song.key ? <span className="v3-ws-meta">Original key {song.key}</span> : null}
+                </span>
+              )}
+              {songKeysEnabled && songItemId !== null ? (
+                <KeyPicker
+                  songKeys={activity.songKeys}
+                  activityTitle={activity.titleText}
+                  originalKey={song.key}
+                  songTitle={song.title}
+                  disabled={!online}
+                  onChange={(nextKeys) => {
+                    setJustSetKey(nextKeys);
+                    onKeyChange(nextKeys);
+                  }}
+                  after={offer}
+                />
+              ) : null}
               <IconButton label={`Remove ${song.title}`} icon={<XMarkIcon aria-hidden="true" className="v3-ic" />} className="v3-btn-quiet" disabled={!online} onClick={onRemove} />
             </li>
           ))}
         </ul>
       ) : null}
-      {search && songItemId === null ? (
+      {search ? (
         <div className="v3-menu-wrap">
-          <Button
-            ref={addRef}
-            icon={<PlusIcon aria-hidden="true" className="v3-ic" />}
-            aria-expanded={open}
-            disabled={!online}
-            disabledReason="Songs need a connection."
-            onClick={() => setOpen((v) => !v)}
-          >
-            Add song
-          </Button>
+          {songItemId === null ? (
+            <Button
+              ref={addRef}
+              icon={<PlusIcon aria-hidden="true" className="v3-ic" />}
+              aria-expanded={open}
+              disabled={!online}
+              disabledReason="Songs need a connection."
+              onClick={() => setOpen((v) => !v)}
+            >
+              Add song
+            </Button>
+          ) : null}
           {open ? (
             <SearchPopover
               label="Search the song library"
@@ -579,7 +650,10 @@ function SongField({
               onClose={close}
               onPick={(option) => {
                 const picked = found.current.get(option.id);
-                if (picked) onPick(picked);
+                if (picked) {
+                  setJustSetKey(undefined);
+                  onPick(picked);
+                }
                 close();
               }}
             />

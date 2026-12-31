@@ -1,6 +1,10 @@
 'use client';
 
+import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
 import { titleKeys } from '@/lib/v3/songs/titleKey';
+import { currentServiceKeys, keyEditWrites, OtherServiceKeyOffer } from '@/v3/songs/key';
+import { SaveBar } from '@/v3/draft/ui/SaveBar';
+import { recordSavedFieldChanges } from './cardsDraft/savedSongKeys';
 
 import {
   ArrowsRightLeftIcon,
@@ -48,7 +52,7 @@ import { SectionEditorContext } from '@/v3/sections/sheet/editorContext';
 import { removalMoves, rowsUnder } from '@/v3/sections/sheet/model';
 import { useSectionChanges, type SectionSheetAsk } from '@/v3/sections/sheet/useSectionChanges';
 import { foldedHeadingIndex, headingTimes } from '@/v3/sections/timeline/heading';
-import { cellValue, cellWriter, fieldName, readsAsOneOf, recordCellChange, sameFor, type CellSync, type RefusedStep } from '@/v3/sync/fieldCells';
+import { cellValue, cellWriter, fieldName, readsAsOneOf, sameFor, type CellSync, type RefusedStep } from '@/v3/sync/fieldCells';
 import { fieldKey, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
 import { detailColumnKey, storedValue } from '@/v3/sync/overlay';
 import { newOpId } from '@/v3/offline/draft';
@@ -355,22 +359,35 @@ function toggled<T>(set: ReadonlySet<T>, key: T): Set<T> {
 }
 
 /**
- * A title whose song key reads as a small outlined badge after it (Dec 2026 prototype). The typed
- * key prefix and suffix remain in the text for screen readers and copy, hidden from sight.
+ * A title whose played song key reads as a small outlined badge after it (final review H2):
+ * reads the stored SONGKEYS value first, and the title only when none is stored.
  */
-function TitleWithKey({ title }: { title: string }) {
-  const parts = titleKeys(title);
-  if (!parts) return <>{title}</>;
-  return (
-    <>
-      {parts.name}{' '}
-      <span className="v3-act-key">
-        <span className="v3-vh">{parts.lead}</span>
-        {parts.text}
-        <span className="v3-vh">{parts.tail}</span>
-      </span>
-    </>
-  );
+function TitleWithKey({ activity }: { activity: Pick<PlanActivity, 'titleText' | 'songKeys' | 'fields'> }) {
+  const current = currentServiceKeys(activity);
+  if (current.source === 'stored') {
+    return (
+      <>
+        {activity.titleText}{' '}
+        <span className="v3-act-key">{current.text}</span>
+      </>
+    );
+  }
+  if (current.source === 'title') {
+    const parts = titleKeys(activity.titleText);
+    if (parts) {
+      return (
+        <>
+          {parts.name}{' '}
+          <span className="v3-act-key">
+            <span className="v3-vh">{parts.lead}</span>
+            {parts.text}
+            <span className="v3-vh">{parts.tail}</span>
+          </span>
+        </>
+      );
+    }
+  }
+  return <>{activity.titleText}</>;
 }
 
 /**
@@ -1326,7 +1343,14 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   /** Every value of a row, as it reads over `snapshot`. */
   const valuesOf = (row: PlanActivity, snapshot: FieldSyncSnapshot): Record<string, string> => {
     const source = { snapshot, columns: plan.columns, songs: cells.current.songs };
-    const keys = [TITLE_FIELD_KEY, DURATION_FIELD_KEY, SONG_FIELD_KEY, ...plan.columns.map((column) => column.key), ...(row.section ? [SECTION_FIELD_KEY] : [])];
+    const keys = [
+      TITLE_FIELD_KEY,
+      DURATION_FIELD_KEY,
+      SONG_FIELD_KEY,
+      ...(plan.songKeysEnabled ? [SONG_KEYS_FIELD_KEY] : []),
+      ...plan.columns.map((column) => column.key),
+      ...(row.section ? [SECTION_FIELD_KEY] : []),
+    ];
     return Object.fromEntries(keys.map((key) => [key, cellValue(row, key, source)]));
   };
 
@@ -1509,12 +1533,29 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     const headingIds = new Set(changed.flatMap((one) => one.headingId ?? []));
     // Undo takes the newest step first, and each needs the rows as the steps recorded after it leave them: typed
     // values are recorded first, then the section changes, the rows taken out, the moves, and the rows made last.
-    for (const change of result.changes) {
-      if (change.kind !== 'field' || !fieldSync || inSection.has(fieldKey(change.itemId, change.field))) continue;
-      const row = held.find((one) => one.id === change.itemId);
-      if (!row) continue;
-      recordCellChange(history, row, change.field, change.after, { snapshot, columns: plan.columns, songs });
-      history.seal();
+    if (fieldSync) {
+      recordSavedFieldChanges({
+        history,
+        result,
+        held,
+        merged,
+        inSection,
+        snapshot,
+        columns: plan.columns,
+        songs,
+        read: () => ({
+          rows: rowsRef.current,
+          columns: plan.columns,
+          fieldSync,
+          inTableDraft: inTableDraft.current,
+          draftWriteBatch: (writes) => {
+            if (!tableDraft || writes.some(([id]) => !rowNow(id))) return false;
+            draft.setBatch(writes);
+            return true;
+          },
+        }),
+        refused: (step) => refusedRef.current(step),
+      });
     }
     for (const one of changed) sections.record(one.id, one.forward, one.back, one.headingId);
     const gone = result.changes.flatMap((change) => {
@@ -2130,7 +2171,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
           </aside>
         ) : null}
         {sectionSheet}
-        {draft.elements}
+      {draft.elements}
       </div>
     );
   }
@@ -2175,7 +2216,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
         <TypeControls surface="grid" />
         {toastEl}
         {prep.elements}
-        {draft.elements}
+      {draft.elements}
       </div>
     );
   }
@@ -2256,7 +2297,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
         {props.saved?.note('float')}
         {toastEl}
         {prep.elements}
-        {draft.elements}
+      {draft.elements}
       </div>
     );
   }
@@ -2292,7 +2333,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     if (past && line?.kind === 'detail') line = null;
     const change = changeByItem.get(activity.id);
     const names = peopleNames(activity);
-    const plainTitle = activity.titleText ? <TitleWithKey title={activity.titleText} /> : <span className="v3-muted">Untitled activity</span>;
+    const plainTitle = activity.titleText ? <TitleWithKey activity={activity} /> : <span className="v3-muted">Untitled activity</span>;
     // T12: "<name> is editing" beside the title of an activity someone else has open.
     const editor = editingBy?.[activity.id];
     const title = isDraft ? (
@@ -2407,6 +2448,27 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
           view={view}
           songs={activitySongs}
           change={change}
+          keyControl={
+            canEdit && plan.songKeysEnabled && activity.songItemId !== null
+              ? {
+                  songKeysEnabled: true,
+                  offline,
+                  onKeyChange: (nextKeys) => {
+                    const writes = keyEditWrites(activity, nextKeys);
+                    draft.setMany(activity.id, writes);
+                  },
+                  otherServiceOffer:
+                    activity.songKeys && draft.otherServiceKeyTargets && draft.applyKeyToOtherService ? (
+                      <OtherServiceKeyOffer
+                        targets={draft.otherServiceKeyTargets(activity.songItemId, activity.id)}
+                        keys={activity.songKeys}
+                        disabled={offline}
+                        onApply={draft.applyKeyToOtherService}
+                      />
+                    ) : undefined,
+                }
+              : undefined
+          }
           edit={
             canEdit
               ? {
@@ -2617,6 +2679,24 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       {toastEl}
       {sectionSheet}
       {prep.elements}
+      {!bulk && editingId === null && !reorder.active && draft.dirty ? (
+        <SaveBar
+          state={
+            draft.saving
+              ? { kind: 'saving', count: draft.count }
+              : draft.conflictCount > 0
+                ? { kind: 'review', review: draft.conflictCount, count: draft.count }
+                : draft.failed
+                  ? { kind: 'failed', count: draft.count }
+                  : offline
+                    ? { kind: 'offline', count: draft.count }
+                    : { kind: 'changed', count: draft.count }
+          }
+          onCancel={() => draft.cancelTable()}
+          onSave={() => void draft.save()}
+          onReview={() => draft.openReview()}
+        />
+      ) : null}
       {draft.elements}
     </div>
   );

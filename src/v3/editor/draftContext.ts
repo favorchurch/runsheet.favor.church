@@ -2,6 +2,7 @@
 
 import { createContext, type ReactNode } from 'react';
 import type { PlanActivity } from '@/lib/v3/plan/types';
+import type { OtherServiceKeyResult, OtherServiceKeyTarget } from '@/v3/songs/key';
 import type { WorkspaceSong } from '@/v3/workspace/types';
 
 /**
@@ -16,6 +17,14 @@ export interface EditorDraft {
   songs: readonly WorkspaceSong[];
   onSongPicked: (song: WorkspaceSong) => void;
   set: (field: string, value: string) => void;
+  /** Several field edits recorded as one Undo step (e.g. moving a key out of the title into SONGKEYS). */
+  setMany?: (writes: ReadonlyArray<[field: string, value: string]>) => void;
+  /** True when the runsheet has the SONGKEYS field and the key control may be shown. */
+  songKeysEnabled?: boolean;
+  /** Other same-day services that hold the same song and support SONGKEYS. */
+  otherServiceKeyTargets?: (songItemId: number, itemId: number) => readonly OtherServiceKeyTarget[];
+  /** Applies the key to another service through that service's own save, access check, and lock. */
+  applyKeyToOtherService?: (target: OtherServiceKeyTarget, keys: string) => Promise<OtherServiceKeyResult>;
   changed: (field: string) => boolean;
   notSaved: (field: string) => boolean;
   /** The draft's value of a field that would be refused, as typed. */

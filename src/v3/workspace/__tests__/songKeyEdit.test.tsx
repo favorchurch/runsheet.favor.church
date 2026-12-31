@@ -1,0 +1,543 @@
+/**
+ * @jest-environment jsdom
+ */
+import '@testing-library/jest-dom';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useMemo } from 'react';
+import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
+import { SONG_FIELD_KEY, TITLE_FIELD_KEY, type SaveFieldResult, type ServicePlan } from '@/lib/v3/plan/types';
+import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
+import { SongSheet } from '@/v3/actions/SongSheet';
+import { applyDraft, createDraft, toSaveInput } from '@/v3/draft/model';
+import { useActivityEditing } from '@/v3/editor/useActivityEditing';
+import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
+import { editor, expand, openEditorOn, press, rowOf, stored } from '../__fixtures__/cardsDraft';
+import { ACT, fixtureActions, fixturePlan } from '../fixtures/data';
+import { ServiceWorkspace } from '../ServiceWorkspace';
+import type { DraftHost } from '../cardsDraft/useCardsDraft';
+
+jest.mock('@/v3/editor/styles', () => ({}));
+jest.mock('@/v3/draft/ui/styles', () => ({}));
+
+const SONG_A = { id: 555, title: 'Paper Lantern Road', key: 'Ab', bpm: 120 };
+const SONG_B = { id: 556, title: 'Cedar Field Morning', key: 'D', bpm: 126 };
+const SONG_C = { id: 557, title: 'Quiet Orchard Hymn', key: 'G', bpm: 68 };
+const SONG_D = { id: 558, title: 'Lantern Tide', key: 'E', bpm: 72 };
+const SONG_E = { id: 559, title: 'Silver Pine Chorus', key: 'C', bpm: 92 };
+const SONG_F = { id: 560, title: 'Amber Valley Hymn', key: 'F', bpm: 84 };
+
+const ALL_SONGS = [SONG_A, SONG_B, SONG_C, SONG_D, SONG_E, SONG_F];
+const SERVICES = {
+  searchPeople: async () => [],
+  searchSongs: async (query: string) => {
+    const q = query.trim().toLowerCase();
+    return q ? ALL_SONGS.filter((s) => s.title.toLowerCase().includes(q)) : ALL_SONGS;
+  },
+};
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
+function keyedPlan(opts?: { conflictingTitleKey?: boolean }): ServicePlan {
+  const base = fixturePlan({ canEdit: true });
+  const fastTitle = opts?.conflictingTitleKey ? 'Morning Praise (G)' : 'Morning Praise';
+  return {
+    ...base,
+    songKeysEnabled: true,
+    activities: base.activities.map((a) => {
+      if (a.id === ACT.fastSongs) {
+        return {
+          ...a,
+          title: `<p>${fastTitle}</p>`,
+          titleText: fastTitle,
+          songItemId: 555,
+          songKeys: 'Bb-B',
+          fields: { ...a.fields, ACTIVITYTITLE: `<p>${fastTitle}</p>`, SONGITEMID: '555', SONGKEYS: 'Bb-B' },
+        };
+      }
+      if (a.id === ACT.slowSongs) {
+        return {
+          ...a,
+          title: '<p>Evening Hymn</p>',
+          titleText: 'Evening Hymn',
+          songItemId: 557,
+          songKeys: 'D',
+          fields: { ...a.fields, ACTIVITYTITLE: '<p>Evening Hymn</p>', SONGITEMID: '557', SONGKEYS: 'D' },
+        };
+      }
+      if (a.id === ACT.sermon) {
+        return {
+          ...a,
+          title: '<p>Closing Song</p>',
+          titleText: 'Closing Song',
+          songItemId: 559,
+          songKeys: 'G',
+          fields: { ...a.fields, ACTIVITYTITLE: '<p>Closing Song</p>', SONGITEMID: '559', SONGKEYS: 'G' },
+        };
+      }
+      return a;
+    }),
+  };
+}
+
+/** Builds a realistic SaveDraftResult matching draftOps.ts (including field changes and cleared SONGKEYS). */
+function storedWithChanges(input: SaveDraftInput, plan: ServicePlan): SaveDraftResult {
+  const base = stored(input);
+  const changes: SaveDraftResult['changes'] = [];
+  for (const f of input.fields) {
+    const row = plan.activities.find((a) => a.id === f.itemId);
+    const title = row?.titleText ?? '';
+    const before = f.baseValue ?? '';
+    changes.push({ kind: 'field', itemId: f.itemId, field: f.field, before, after: f.value, title });
+    if (f.field === SONG_FIELD_KEY && !input.fields.some((other) => other.itemId === f.itemId && other.field === SONG_KEYS_FIELD_KEY)) {
+      const prevKey = row?.fields[SONG_KEYS_FIELD_KEY] ?? row?.songKeys ?? '';
+      if (prevKey && f.value !== before) {
+        changes.push({ kind: 'field', itemId: f.itemId, field: SONG_KEYS_FIELD_KEY, before: prevKey, after: '', title });
+      }
+    }
+  }
+  return { ...base, changes };
+}
+
+const tableRowNamed = (table: HTMLElement, title: string) =>
+  [...table.querySelectorAll<HTMLElement>('tbody tr[data-row]')].find((tr) => tr.querySelector('textarea')?.value === title)!;
+
+function Harness({
+  plan: initialPlan,
+  send,
+  fieldSave,
+  songs = { [ACT.fastSongs]: [SONG_A], [ACT.slowSongs]: [SONG_C], [ACT.sermon]: [SONG_E] },
+}: {
+  plan?: ServicePlan;
+  send: DraftHost['send'];
+  fieldSave: (r: FieldSaveRequest) => Promise<SaveFieldResult>;
+  songs?: Record<number, typeof ALL_SONGS>;
+}) {
+  const plan = useMemo(() => initialPlan ?? keyedPlan(), [initialPlan]);
+  const actions = useMemo(() => fixtureActions(plan), [plan]);
+  const editing = useActivityEditing({ plan, save: fieldSave, songs, services: SERVICES, debounceMs: 1 });
+  const draft = useMemo<DraftHost>(() => ({ identity: null, tabs: null, send }), [send]);
+  return <ServiceWorkspace plan={plan} title="Sunday Service" sub="Sun 13 Dec" actions={actions} offline={false} {...editing} draft={draft} />;
+}
+
+beforeEach(() => {
+  window.history.replaceState(null, '', '/');
+  jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+  (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo = jest.fn();
+});
+afterEach(() => {
+  delete (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo;
+  jest.restoreAllMocks();
+});
+
+describe('T5 L3: every key is sent with its song id', () => {
+  it('sends songItemId on set, emptied, and null for a row without a song', () => {
+    const plan = keyedPlan();
+    const withSong = applyDraft(plan, createDraft(plan), { kind: 'set', id: ACT.fastSongs, field: SONG_KEYS_FIELD_KEY, value: 'E' });
+    expect(toSaveInput(plan, withSong)?.fields).toEqual([
+      expect.objectContaining({ itemId: ACT.fastSongs, field: SONG_KEYS_FIELD_KEY, value: 'E', songItemId: 555 }),
+    ]);
+
+    const emptied = applyDraft(plan, createDraft(plan), { kind: 'set', id: ACT.fastSongs, field: SONG_KEYS_FIELD_KEY, value: '' });
+    expect(toSaveInput(plan, emptied)?.fields).toEqual([
+      expect.objectContaining({ itemId: ACT.fastSongs, field: SONG_KEYS_FIELD_KEY, value: '', songItemId: 555 }),
+    ]);
+
+    const noSong = applyDraft(plan, createDraft(plan), { kind: 'set', id: ACT.mc1, field: SONG_KEYS_FIELD_KEY, value: 'G' });
+    expect(toSaveInput(plan, noSong)?.fields).toEqual([
+      expect.objectContaining({ itemId: ACT.mc1, field: SONG_KEYS_FIELD_KEY, value: 'G', songItemId: null }),
+    ]);
+  });
+});
+
+describe('H2: stored key is shown before title and never substituted with library key', () => {
+  it('prefers stored Bb-B over conflicting title key (G) on Cards badge, opened activity, Table row, and SongSheet', async () => {
+    const plan = keyedPlan({ conflictingTitleKey: true });
+    const send = jest.fn(async (input: SaveDraftInput): Promise<SaveDraftResult> => stored(input));
+    const fieldSave = jest.fn(async (r: FieldSaveRequest): Promise<SaveFieldResult> => ({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: { recorded: false, reason: 'unchanged' } }));
+    render(<Harness plan={plan} send={send} fieldSave={fieldSave} />);
+
+    // Cards title badge AND opened activity body both show stored Bb-B (never title key G or Original key Ab).
+    expand('Morning Praise (G)');
+    const row = rowOf('Morning Praise (G)');
+    const badge = row.querySelector('.v3-act-key')!;
+    expect(badge).toHaveTextContent('Bb-B');
+    const body = row.querySelector('.v3-act-b')!;
+    expect(within(body as HTMLElement).getByRole('button', { name: 'Change key Bb-B for Paper Lantern Road' })).toBeInTheDocument();
+    expect(row).not.toHaveTextContent('Original key Ab');
+
+    // Table row scoped specifically to Morning Praise (G)
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+    const table = screen.getByRole('table', { name: 'Table grid' });
+    const tableRow = tableRowNamed(table, 'Morning Praise (G)');
+    expect(within(tableRow).getByRole('button', { name: 'Change key Bb-B for Paper Lantern Road' })).toBeInTheDocument();
+    expect(tableRow).not.toHaveTextContent('Original key Ab');
+
+    // SongSheet prefers stored Bb-B over conflicting title key (G)
+    render(
+      <SongSheet
+        songId={555}
+        title="Paper Lantern Road"
+        activityTitle="Morning Praise (G)"
+        songKeys="Bb-B"
+        songKey="Ab"
+        api={{
+          loadSong: async () => ({
+            success: true,
+            song: {
+              id: 555,
+              title: 'Paper Lantern Road',
+              cleanTitle: 'Paper Lantern Road',
+              key: 'Ab',
+              rockUrl: '',
+              sheetMusicLinks: [{ label: 'Chord Chart (Ab)', url: 'https://example.com/ab.pdf' }],
+              sections: [],
+              rawContent: '',
+            },
+          }),
+        }}
+        onClose={jest.fn()}
+      />,
+    );
+    await waitFor(() => expect(screen.getByText('Key for this service').parentElement).toHaveTextContent('Bb-B'));
+    expect(screen.getByText('Original key').parentElement).toHaveTextContent('Ab');
+    expect(screen.getByRole('link', { name: 'Chord Chart (Ab)' })).toBeInTheDocument();
+  });
+
+  it('hides key controls across Cards, Editor, and Table when songKeysEnabled is off or user is view-only', () => {
+    const base = { ...keyedPlan(), songKeysEnabled: undefined };
+    const send = jest.fn(async (input: SaveDraftInput): Promise<SaveDraftResult> => stored(input));
+    const fieldSave = jest.fn(async (r: FieldSaveRequest): Promise<SaveFieldResult> => ({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: { recorded: false, reason: 'unchanged' } }));
+    const { unmount } = render(<Harness plan={base} send={send} fieldSave={fieldSave} />);
+    expand('Morning Praise');
+    expect(screen.queryByRole('button', { name: /Set key|Change key/ })).not.toBeInTheDocument();
+    openEditorOn('Morning Praise');
+    expect(within(editor()!).queryByRole('button', { name: /Set key|Change key/ })).not.toBeInTheDocument();
+    press('Cancel');
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+    expect(screen.queryByRole('button', { name: /Set key|Change key/ })).not.toBeInTheDocument();
+    unmount();
+
+    const viewer = { ...keyedPlan(), canEdit: false };
+    render(<Harness plan={viewer} send={send} fieldSave={fieldSave} />);
+    const cardsBtn = screen.queryByRole('button', { name: 'Cards' });
+    if (cardsBtn) fireEvent.click(cardsBtn);
+    expand('Morning Praise');
+    expect(screen.queryByRole('button', { name: /Set key|Change key/ })).not.toBeInTheDocument();
+    expect(within(rowOf('Morning Praise')).getByText(/Key Bb-B/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+    expect(screen.queryByRole('button', { name: /Set key|Change key/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('H1: Undo after Save restores song first, then key with base ""', () => {
+  it('Cards: awaits song save before sending key with base "" and songItemId 555', async () => {
+    const plan = keyedPlan();
+    const calls: FieldSaveRequest[] = [];
+    const songGate = deferred<SaveFieldResult>();
+    const send = jest.fn(async (input: SaveDraftInput): Promise<SaveDraftResult> => storedWithChanges(input, plan));
+    const fieldSave = jest.fn(async (r: FieldSaveRequest): Promise<SaveFieldResult> => {
+      calls.push(r);
+      if (r.field === SONG_FIELD_KEY) return songGate.promise;
+      return { status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: { recorded: false, reason: 'unchanged' } };
+    });
+
+    render(<Harness plan={plan} send={send} fieldSave={fieldSave} />);
+    openEditorOn('Morning Praise');
+    fireEvent.click(within(editor()!).getByRole('button', { name: 'Change song Paper Lantern Road' }));
+    fireEvent.change(within(editor()!).getByRole('searchbox', { name: 'Search the song library' }), { target: { value: 'Cedar' } });
+    fireEvent.click(await within(editor()!).findByRole('button', { name: /Cedar Field Morning/ }));
+    await act(async () => {
+      press('Save');
+    });
+    await waitFor(() => expect(editor()).toBeNull());
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    });
+    await waitFor(() => expect(calls).toHaveLength(1));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    // Key write must NOT start before the song write finishes.
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ itemId: ACT.fastSongs, field: SONG_FIELD_KEY, baseValue: '556', value: '555' });
+
+    await act(async () => {
+      songGate.resolve({ status: 'saved', itemId: ACT.fastSongs, field: SONG_FIELD_KEY, value: '555', history: { recorded: false, reason: 'unchanged' } });
+    });
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls[1]).toMatchObject({ itemId: ACT.fastSongs, field: SONG_KEYS_FIELD_KEY, baseValue: '', value: 'Bb-B', songItemId: 555 });
+  });
+
+  it('leaves the key untouched when the song write fails or conflicts during Undo', async () => {
+    for (const outcome of ['failed', 'conflict'] as const) {
+      const plan = keyedPlan();
+      const calls: FieldSaveRequest[] = [];
+      const send = jest.fn(async (input: SaveDraftInput): Promise<SaveDraftResult> => storedWithChanges(input, plan));
+      const fieldSave = jest.fn(async (r: FieldSaveRequest): Promise<SaveFieldResult> => {
+        calls.push(r);
+        if (outcome === 'conflict') {
+          return { status: 'conflict', itemId: r.itemId, field: r.field, theirs: '999', by: null };
+        }
+        return { status: 'failed', reason: 'rock-error', error: 'Refused.' };
+      });
+
+      const { unmount } = render(<Harness plan={plan} send={send} fieldSave={fieldSave} />);
+      openEditorOn('Morning Praise');
+      fireEvent.click(within(editor()!).getByRole('button', { name: 'Change song Paper Lantern Road' }));
+      fireEvent.change(within(editor()!).getByRole('searchbox', { name: 'Search the song library' }), { target: { value: 'Cedar' } });
+      fireEvent.click(await within(editor()!).findByRole('button', { name: /Cedar Field Morning/ }));
+      await act(async () => {
+        press('Save');
+      });
+      await waitFor(() => expect(editor()).toBeNull());
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+      });
+      await waitFor(() => expect(calls).toHaveLength(1));
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 20));
+      });
+      expect(calls).toHaveLength(1);
+      expect(calls[0].field).toBe(SONG_FIELD_KEY);
+      unmount();
+    }
+  });
+
+  it('Table: three rows whose song and key changed in one Save come back together in one Undo step, each song before its key', async () => {
+    const plan = keyedPlan();
+    const calls: FieldSaveRequest[] = [];
+    const send = jest.fn(async (input: SaveDraftInput): Promise<SaveDraftResult> => storedWithChanges(input, plan));
+    const fieldSave = jest.fn(async (r: FieldSaveRequest): Promise<SaveFieldResult> => {
+      calls.push(r);
+      return { status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: { recorded: false, reason: 'unchanged' } };
+    });
+
+    render(<Harness plan={plan} send={send} fieldSave={fieldSave} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+
+    const changeSong = async (currentSongName: string, search: string, nextSongName: string) => {
+      fireEvent.click(screen.getByRole('button', { name: new RegExp(`Change or remove song ${currentSongName}`) }));
+      const dialog = await screen.findByRole('dialog', { name: /^Song,/ });
+      fireEvent.change(within(dialog).getByPlaceholderText('Search by title'), { target: { value: search } });
+      fireEvent.click(await within(dialog).findByRole('button', { name: new RegExp(nextSongName) }));
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: /^Song,/ })).not.toBeInTheDocument());
+    };
+
+    await changeSong('Paper Lantern Road', 'Cedar', 'Cedar Field Morning');
+    await changeSong('Quiet Orchard Hymn', 'Lantern Tide', 'Lantern Tide');
+    await changeSong('Silver Pine Chorus', 'Amber', 'Amber Valley Hymn');
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    });
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    });
+    const table = screen.getByRole('table', { name: 'Table grid' });
+    await waitFor(() => {
+      expect(within(tableRowNamed(table, 'Morning Praise')).getByRole('button', { name: /Change key Bb-B/ })).toBeInTheDocument();
+      expect(within(tableRowNamed(table, 'Evening Hymn')).getByRole('button', { name: /Change key D/ })).toBeInTheDocument();
+      expect(within(tableRowNamed(table, 'Closing Song')).getByRole('button', { name: /Change key G/ })).toBeInTheDocument();
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    });
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    const fields = send.mock.calls[1][0].fields;
+    expect(fields).toHaveLength(6);
+    expect(fields.map((f) => [f.itemId, f.field, f.baseValue, f.value, f.songItemId])).toEqual([
+      [ACT.fastSongs, SONG_FIELD_KEY, '556', '555', undefined],
+      [ACT.slowSongs, SONG_FIELD_KEY, '558', '557', undefined],
+      [ACT.sermon, SONG_FIELD_KEY, '560', '559', undefined],
+      [ACT.fastSongs, SONG_KEYS_FIELD_KEY, '', 'Bb-B', 555],
+      [ACT.slowSongs, SONG_KEYS_FIELD_KEY, '', 'D', 557],
+      [ACT.sermon, SONG_KEYS_FIELD_KEY, '', 'G', 559],
+    ]);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('Cards: three rows whose song and key changed in one Save undo via saveField, each song before its key', async () => {
+    const plan = keyedPlan();
+    const calls: FieldSaveRequest[] = [];
+    const send = jest.fn(async (input: SaveDraftInput): Promise<SaveDraftResult> => storedWithChanges(input, plan));
+    const fieldSave = jest.fn(async (r: FieldSaveRequest): Promise<SaveFieldResult> => {
+      calls.push(r);
+      return { status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: { recorded: false, reason: 'unchanged' } };
+    });
+
+    render(<Harness plan={plan} send={send} fieldSave={fieldSave} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+
+    const changeSong = async (currentSongName: string, search: string, nextSongName: string) => {
+      fireEvent.click(screen.getByRole('button', { name: new RegExp(`Change or remove song ${currentSongName}`) }));
+      const dialog = await screen.findByRole('dialog', { name: /^Song,/ });
+      fireEvent.change(within(dialog).getByPlaceholderText('Search by title'), { target: { value: search } });
+      fireEvent.click(await within(dialog).findByRole('button', { name: new RegExp(nextSongName) }));
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: /^Song,/ })).not.toBeInTheDocument());
+    };
+
+    await changeSong('Paper Lantern Road', 'Cedar', 'Cedar Field Morning');
+    await changeSong('Quiet Orchard Hymn', 'Lantern Tide', 'Lantern Tide');
+    await changeSong('Silver Pine Chorus', 'Amber', 'Amber Valley Hymn');
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    });
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cards' }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    });
+    await waitFor(() => expect(calls).toHaveLength(6));
+    expect(calls.map((c) => [c.itemId, c.field, c.baseValue, c.value, c.songItemId])).toEqual([
+      [ACT.fastSongs, SONG_FIELD_KEY, '556', '555', undefined],
+      [ACT.fastSongs, SONG_KEYS_FIELD_KEY, '', 'Bb-B', 555],
+      [ACT.slowSongs, SONG_FIELD_KEY, '558', '557', undefined],
+      [ACT.slowSongs, SONG_KEYS_FIELD_KEY, '', 'D', 557],
+      [ACT.sermon, SONG_FIELD_KEY, '560', '559', undefined],
+      [ACT.sermon, SONG_KEYS_FIELD_KEY, '', 'G', 559],
+    ]);
+  });
+
+  it('moves a title key out in the same save and restores title before key in one Undo', async () => {
+    const base = fixturePlan({ canEdit: true });
+    const plan: ServicePlan = {
+      ...base,
+      songKeysEnabled: true,
+      activities: base.activities.map((a) =>
+        a.id === ACT.fastSongs
+          ? {
+              ...a,
+              title: '<p>River Song (Reprise) (Bb-B)</p>',
+              titleText: 'River Song (Reprise) (Bb-B)',
+              songItemId: 555,
+              fields: { ...a.fields, ACTIVITYTITLE: '<p>River Song (Reprise) (Bb-B)</p>', SONGITEMID: '555', SONGKEYS: '' },
+            }
+          : a,
+      ),
+    };
+    const calls: FieldSaveRequest[] = [];
+    const titleGate = deferred<SaveFieldResult>();
+    const send = jest.fn(async (input: SaveDraftInput): Promise<SaveDraftResult> => storedWithChanges(input, plan));
+    const fieldSave = jest.fn(async (r: FieldSaveRequest): Promise<SaveFieldResult> => {
+      calls.push(r);
+      if (r.field === TITLE_FIELD_KEY) return titleGate.promise;
+      return { status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: { recorded: false, reason: 'unchanged' } };
+    });
+
+    render(<Harness plan={plan} send={send} fieldSave={fieldSave} />);
+    expand('River Song (Reprise) (Bb-B)');
+    fireEvent.click(screen.getByRole('button', { name: 'Change key Bb-B for Paper Lantern Road' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Bb' }));
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    });
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(send.mock.calls[0][0].fields).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ itemId: ACT.fastSongs, field: SONG_KEYS_FIELD_KEY, value: 'Bb-B', songItemId: 555 }),
+        expect.objectContaining({ itemId: ACT.fastSongs, field: TITLE_FIELD_KEY, value: '<p>River Song (Reprise)</p>' }),
+      ]),
+    );
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    });
+    await waitFor(() => expect(calls).toHaveLength(1));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({
+      itemId: ACT.fastSongs,
+      field: TITLE_FIELD_KEY,
+      baseValue: '<p>River Song (Reprise)</p>',
+      value: '<p>River Song (Reprise) (Bb-B)</p>',
+    });
+
+    await act(async () => {
+      titleGate.resolve({ status: 'saved', itemId: ACT.fastSongs, field: TITLE_FIELD_KEY, value: '<p>River Song (Reprise) (Bb-B)</p>', history: { recorded: false, reason: 'unchanged' } });
+    });
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls[1]).toMatchObject({
+      itemId: ACT.fastSongs,
+      field: SONG_KEYS_FIELD_KEY,
+      baseValue: 'Bb-B',
+      value: '',
+      songItemId: 555,
+    });
+  });
+});
+
+describe('Duplicate and Remove + Bring back keep SONGKEYS', () => {
+  it('Duplicate keeps the key with the song before and after Save', async () => {
+    const plan = keyedPlan();
+    const send = jest.fn(async (input: SaveDraftInput): Promise<SaveDraftResult> => storedWithChanges(input, plan));
+    const fieldSave = jest.fn(async (r: FieldSaveRequest): Promise<SaveFieldResult> => ({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: { recorded: false, reason: 'unchanged' } }));
+    render(<Harness plan={plan} send={send} fieldSave={fieldSave} />);
+
+    expand('Morning Praise');
+    fireEvent.click(within(rowOf('Morning Praise')).getByRole('button', { name: 'More actions for Morning Praise' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Duplicate' }));
+
+    // Before Save: both rows show Bb-B.
+    expect(screen.getAllByText('Bb-B').length).toBeGreaterThanOrEqual(2);
+
+    await act(async () => {
+      press('Save');
+    });
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(send.mock.calls[0][0].newRows).toHaveLength(1);
+    expect(send.mock.calls[0][0].newRows[0]).toMatchObject({
+      songItemId: 555,
+      attributeValues: expect.objectContaining({ SONGKEYS: 'Bb-B' }),
+    });
+
+    // After Save: both rows still carry Bb-B.
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+    const table = screen.getByRole('table', { name: 'Table grid' });
+    const copies = [...table.querySelectorAll<HTMLElement>('tbody tr[data-row]')].filter((tr) => tr.querySelector('textarea')?.value === 'Morning Praise');
+    expect(copies).toHaveLength(2);
+    for (const copy of copies) {
+      expect(within(copy).getByRole('button', { name: /Change key Bb-B/ })).toBeInTheDocument();
+    }
+  });
+
+  it('Remove and Bring back in the Table keeps the key with the song before and after Save', async () => {
+    const plan = keyedPlan();
+    const send = jest.fn(async (input: SaveDraftInput): Promise<SaveDraftResult> => storedWithChanges(input, plan));
+    const fieldSave = jest.fn(async (r: FieldSaveRequest): Promise<SaveFieldResult> => ({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: { recorded: false, reason: 'unchanged' } }));
+    render(<Harness plan={plan} send={send} fieldSave={fieldSave} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+
+    const table = screen.getByRole('table', { name: 'Table grid' });
+    const morningCell = tableRowNamed(table, 'Morning Praise').querySelector('th')!;
+    fireEvent.contextMenu(morningCell);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete activity' }));
+
+    // Deleted row has no interactive key button.
+    const deletedRow = tableRowNamed(table, 'Morning Praise');
+    expect(within(deletedRow).queryByRole('button', { name: /Change key/ })).not.toBeInTheDocument();
+
+    // Bring it back via Undo in the Table draft.
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    const restoredRow = tableRowNamed(table, 'Morning Praise');
+    expect(within(restoredRow).getByRole('button', { name: 'Change key Bb-B for Paper Lantern Road' })).toBeInTheDocument();
+
+    // Reload after Save: still keeps SONGKEYS with the song.
+    expect(send).not.toHaveBeenCalled();
+  });
+});

@@ -1198,6 +1198,19 @@
     text-decoration: underline;
   }
 }
+.v3 .v3-bk-song-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--s2);
+  padding: 0 var(--s3) var(--s2);
+}
+.v3 .v3-bk-song-row > .v3-bk-song {
+  width: auto;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+}
 .v3 .v3-bk-song-pop .v3-bk-prole {
   padding-bottom: var(--s3);
 }

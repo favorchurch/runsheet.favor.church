@@ -1,0 +1,323 @@
+/* Song key control and R1 key list (runsheet 251). Tokens only (src/v3/ui/__tests__/tokens.test.ts). */
+
+.v3-sk-wrap {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1);
+  vertical-align: middle;
+  max-width: 100%;
+}
+
+.v3-sk-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1);
+  max-width: 100%;
+}
+
+.v3-sk-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s1);
+  padding: var(--nudge) var(--s2);
+  border: 1px solid var(--rule-2);
+  border-radius: var(--r1);
+  background: var(--surface);
+  color: var(--ink);
+  font: 700 var(--t-xs) / 1.4 var(--f-ui);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.v3-sk-btn.is-empty {
+  font-weight: 500;
+  color: var(--muted);
+  background: transparent;
+  border-style: dashed;
+}
+
+.v3-sk-btn.is-compact {
+  padding: 1px var(--s1);
+  font-size: var(--t-xs);
+  line-height: 1.35;
+}
+
+.v3-sk-btn:hover:not(:disabled) {
+  border-color: var(--ink);
+}
+
+.v3-sk-btn:focus-visible,
+.v3-sk-extra-rm:focus-visible,
+.v3-sk-add:focus-visible,
+.v3-sk-opt:focus-visible,
+.v3-sk-act:focus-visible,
+.v3-sk-close:focus-visible,
+.v3-sk-offer:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: var(--nudge);
+}
+
+.v3-sk-btn:disabled,
+.v3-sk-extra-rm:disabled,
+.v3-sk-add:disabled,
+.v3-sk-offer:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.v3-sk-extra {
+  display: inline-flex;
+  align-items: center;
+}
+
+.v3-sk-extra-rm {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--nudge);
+  padding: 1px var(--s1);
+  border: 1px solid var(--rule);
+  border-radius: var(--r1);
+  background: transparent;
+  color: var(--muted);
+  font: 500 var(--t-xs) / 1.3 var(--f-ui);
+  cursor: pointer;
+}
+
+.v3-sk-extra-rm:hover:not(:disabled) {
+  color: var(--ink);
+  border-color: var(--rule-2);
+}
+
+.v3-sk-add {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--nudge);
+  padding: var(--nudge) var(--s1);
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: 500 var(--t-xs) / 1.3 var(--f-ui);
+  cursor: pointer;
+}
+
+.v3-sk-add:hover:not(:disabled) {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+.v3-sk-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-scrim);
+  background: var(--scrim);
+}
+
+.v3-sk-pop {
+  position: fixed;
+  z-index: var(--z-pop);
+  width: min(calc(var(--s7) * 7 + var(--s5)), calc(100vw - var(--s5)));
+  max-height: calc(100dvh - var(--s5));
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: var(--s3);
+  border: 1px solid var(--rule-2);
+  border-radius: var(--r2);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+  font-family: var(--f-ui);
+}
+
+.v3-sk-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s2);
+  margin-bottom: var(--s3);
+}
+
+.v3-sk-title {
+  margin: 0;
+  font-size: var(--t-m);
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.v3-sk-orig {
+  margin: var(--nudge) 0 0;
+  font-size: var(--t-xs);
+  line-height: 1.3;
+  color: var(--muted);
+}
+
+.v3-sk-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--s6);
+  height: var(--s6);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r1);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.v3-sk-close:hover {
+  color: var(--ink);
+  background: var(--sunk);
+}
+
+.v3-sk-groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+
+.v3-sk-lab {
+  margin-bottom: var(--s1);
+  font-size: var(--t-badge);
+  font-weight: 700;
+  letter-spacing: var(--track-caps);
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.v3-sk-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--s1);
+}
+
+.v3-sk-opt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: var(--tc-h);
+  padding: var(--s1) var(--nudge);
+  border: 1px solid var(--rule);
+  border-radius: var(--r1);
+  background: var(--surface);
+  color: var(--ink);
+  font: 500 var(--t-s) / 1.2 var(--f-ui);
+  cursor: pointer;
+}
+
+.v3-sk-opt:hover {
+  border-color: var(--ink);
+}
+
+.v3-sk-opt.is-active {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--surface);
+  font-weight: 700;
+}
+
+.v3-sk-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  margin-top: var(--s3);
+  padding-top: var(--s3);
+  border-top: 1px solid var(--rule);
+}
+
+.v3-sk-act {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  min-height: var(--tc-h);
+  padding: var(--s1) var(--s2);
+  border: 1px solid var(--rule-2);
+  border-radius: var(--r1);
+  background: transparent;
+  color: var(--ink);
+  font: 500 var(--t-xs) / 1.2 var(--f-ui);
+  cursor: pointer;
+}
+
+.v3-sk-clear {
+  color: var(--muted);
+}
+
+.v3-sk-offers {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1);
+}
+
+.v3-sk-offer-item {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1);
+}
+
+.v3-sk-offer {
+  padding: var(--nudge) var(--s2);
+  border: 1px solid var(--rule-2);
+  border-radius: var(--r1);
+  background: transparent;
+  color: var(--ink);
+  font: 500 var(--t-xs) / 1.3 var(--f-ui);
+  cursor: pointer;
+}
+
+.v3-sk-offer:hover:not(:disabled) {
+  border-color: var(--ink);
+}
+
+.v3-sk-offer-done {
+  font-size: var(--t-xs);
+  color: var(--muted);
+}
+
+.v3-sk-offer-err {
+  font-size: var(--t-xs);
+  color: var(--bad);
+}
+
+@media (max-width: 599px) {
+  .v3-sk-pop {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    top: auto;
+    width: 100%;
+    max-width: 100vw;
+    border-radius: var(--r2) var(--r2) 0 0;
+    border-left: 0;
+    border-right: 0;
+    border-bottom: 0;
+    padding: var(--s3) var(--s3) max(var(--s3), env(safe-area-inset-bottom));
+  }
+
+  .v3-sk-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: var(--s1);
+  }
+
+  .v3-sk-opt,
+  .v3-sk-act,
+  .v3-sk-close {
+    min-height: var(--touch);
+  }
+
+  .v3-sk-close {
+    min-width: var(--touch);
+  }
+}
+
+@media (min-width: 600px) {
+  .v3-sk-scrim {
+    background: transparent;
+  }
+}
