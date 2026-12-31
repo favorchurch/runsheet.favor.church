@@ -5,6 +5,7 @@ import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import V3Layout from '@/app/(v3)/layout';
 import type { TodayService } from '@/v3/runsheet-tab/schedule';
 import { AppShell } from '../AppShell';
+import { resetReadAccessForTests } from '../readAccess';
 import { useShellLiveNavScope } from '../ShellContext';
 import { useLiveNavigation } from '../useLiveNavigation';
 
@@ -34,6 +35,8 @@ const settle = () => act(async () => {});
 const reader = (services: TodayService[]) => jest.fn(async () => services);
 
 beforeEach(() => {
+  // Each case is a page load of its own.
+  resetReadAccessForTests();
   mockPath = '/roster';
   window.localStorage.clear();
   jest.useFakeTimers({ doNotFake: ['performance'] });
