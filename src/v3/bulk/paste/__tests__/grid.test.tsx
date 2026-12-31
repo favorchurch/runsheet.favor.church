@@ -20,7 +20,8 @@ jest.mock('@/v3/editor/styles', () => ({}));
 jest.mock('@/v3/draft/ui/styles', () => ({}));
 // A test's keys are made by a script, which no paste event follows. A test of that event says how long the key
 // waits. The module is reached through the mock alone, so that the file also loads over a tree without it, where each
-// test fails by what the grid does.
+// test fails by what the grid does. Virtual only there: Jest keeps module ids for every file a worker runs, so a virtual
+// mock of a file that exists is passed over by a grid that an earlier file has loaded.
 jest.mock(
   '../source',
   () => {
@@ -31,10 +32,13 @@ jest.mock(
       return { PASTE_EVENT_MS: 400, forgetCopy: (): void => undefined, pasteKeyWait: jest.fn() };
     }
   },
-  { virtual: true },
+  // eslint-disable-next-line @typescript-eslint/no-var-requires -- this call runs before the imports
+  { virtual: !require('node:fs').existsSync(require('node:path').join(__dirname, '../source.ts')) },
 );
 const source = () => jest.requireMock<typeof import('../source')>('../source');
-const realKey = (wait: number) => jest.mocked(source().pasteKeyWait).mockReturnValueOnce(wait);
+const keyWait = jest.mocked(source().pasteKeyWait);
+const scriptWait = keyWait.getMockImplementation()!;
+const realKey = (wait: number) => keyWait.mockReturnValueOnce(wait);
 
 const BASE = fixturePlan({ canEdit: true });
 const SONGS = { [ACT.fastSongs]: [{ id: 911, title: 'Morning Mercies', key: 'E' }], [ACT.slowSongs]: [{ id: 912, title: 'Steadfast', key: 'D' }] };
@@ -102,6 +106,8 @@ function pasteEvent(forms: Record<string, string>) {
 }
 
 beforeEach(() => {
+  // A wait that a failed test set and no key took would be the next test's.
+  keyWait.mockReset().mockImplementation(scriptWait);
   source().forgetCopy();
   jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
   (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo = jest.fn();
