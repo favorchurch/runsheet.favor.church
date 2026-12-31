@@ -5,10 +5,11 @@ import '@testing-library/jest-dom';
 import { act, cleanup, configure, fireEvent, render, screen, within } from '@testing-library/react';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
 import { Harness, barText, clearMedia, mockMedia } from '../../__fixtures__/harness';
-import { BLOCK_ATTR } from '../format';
-import { readBlock } from '../read';
 
-/* Issue 671, a block of cells on the real workspace and grid: selecting it, copying it, and view-only people. */
+/*
+ * Issue 671, a block of cells on the real workspace and grid: selecting it, copying it, and view-only people.
+ * Through the screen and the clipboard only: the block's own modules have their tests beside this one.
+ */
 
 configure({ asyncUtilTimeout: 4000 });
 jest.mock('@/v3/editor/styles', () => ({}));
@@ -23,6 +24,12 @@ const marked = (attr = 'data-rg') => Array.from(grid().querySelectorAll('[' + at
 const status = () => document.querySelector('.v3-bk [aria-live="polite"][aria-atomic="true"]')!.textContent;
 const selected = () => grid().querySelector('[data-selected]')?.getAttribute('data-cell');
 const menu = (name: RegExp) => screen.queryByRole('group', { name });
+/** The block the table form of a copy carries for Runsheet. */
+const held = (html: string) =>
+  JSON.parse(decodeURIComponent(new DOMParser().parseFromString(html, 'text/html').querySelector('table[data-runsheet]')!.getAttribute('data-runsheet')!)) as {
+    columns: Array<{ key: string }>;
+    rows: unknown[];
+  };
 
 /** What each copy put on the clipboard, through the copy event a browser raises for it. */
 let copies: Array<Record<string, string>>;
@@ -216,8 +223,7 @@ describe('copying a block', () => {
     const lines = copies[0]['text/plain'].split('\n');
     expect(lines).toHaveLength(2);
     expect(lines[0].split('\t')).toHaveLength(2);
-    expect(copies[0]['text/html']).toContain(BLOCK_ATTR);
-    expect(readBlock(copies[0]['text/html'])?.columns.map((column) => column.key)).toEqual(['DURATION', 'PEOPLE']);
+    expect(held(copies[0]['text/html']).columns.map((column) => column.key)).toEqual(['DURATION', 'PEOPLE']);
     expect(marked('data-cp')).toEqual(['5:1', '5:2', '6:1', '6:2']);
     // A dashed edge stays when the block ends, until Escape.
     key('5:1', 'ArrowDown');
@@ -231,9 +237,20 @@ describe('copying a block', () => {
     select('5:1');
     key('5:1', 'c', { metaKey: true });
     expect(copies[0]['text/plain']).toBe('15');
-    expect(readBlock(copies[0]['text/html'])?.rows).toHaveLength(1);
+    expect(held(copies[0]['text/html']).rows).toHaveLength(1);
     expect(cell('5:1')).toHaveAttribute('data-copied');
     expect(marked('data-cp')).toEqual([]);
+  });
+
+  it('copies a value from before the editor as the cell shows it', () => {
+    const plan = fixturePlan({ canEdit: true });
+    const old = '**Sermon**\nNotes';
+    plan.activities[6] = { ...plan.activities[6], detail: old, fields: { ...plan.activities[6].fields, DESCRIPTION: old } };
+    render(<Harness plan={plan} />);
+    select('6:3');
+    key('6:3', 'c', { ctrlKey: true });
+    expect(copies[0]['text/plain']).toBe('Sermon\nNotes');
+    expect(copies[0]['text/html']).toContain('<strong>Sermon</strong>');
   });
 
   it('opens one menu for the whole block, with Copy, and keeps the block', () => {
