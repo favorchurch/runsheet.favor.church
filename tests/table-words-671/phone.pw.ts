@@ -101,9 +101,10 @@ test('adds a link to the selected words the same way, and the cell keeps the foc
   await tool(page, 'Attach link').tap();
   const field = page.getByPlaceholder(LINK_PLACEHOLDER);
   await expect(field).toBeVisible();
-  await field.fill('https://favor.church/');
+  await field.fill('https://example.org/eve');
   await field.press('Enter');
-  await expect(editor(page).locator('a')).toHaveAttribute('href', /favor\.church/);
+  // The link belongs to the cell, as in the desktop bar: its chip shows in the cell.
+  await expect(cellAt(page, LAST_ROW, DETAIL).getByRole('link', { name: 'Open example.org' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollLeft)).toBe(0);
 });
 
