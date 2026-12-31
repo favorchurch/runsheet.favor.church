@@ -2,6 +2,7 @@ import { formatChannelDateDisplay, extractChannelTime, extractChannelTitleDispla
 import { getRunsheetDateKey, getRunsheetTimeZone, getSegmentProgress, readCampusClock } from '@/lib/runsheetLiveProgress';
 import { formatDuration } from '@/lib/v3/plan/duration';
 import { buildServicePlan } from '@/lib/v3/plan/planModel';
+import type { ServicePlan } from '@/lib/v3/plan/types';
 import { planClock } from '@/lib/v3/prep/model';
 import type { SectionTiming } from '@/lib/v3/plan/sections';
 import type { ServiceGroup, ServiceRow } from '@/lib/v3/services/serviceList';
@@ -15,9 +16,9 @@ import type { ChatResult, Row } from './chat-app';
 export const SERVICES_TOOL = 'runsheet_services';
 export const ORDER_TOOL = 'runsheet_order';
 
-const when = (title: string) => [formatChannelDateDisplay(title), extractChannelTime(title)].filter(Boolean).join(', ');
+export const when = (title: string) => [formatChannelDateDisplay(title), extractChannelTime(title)].filter(Boolean).join(', ');
 /** The same words from a listed row's own date and time; an undated row keeps what its name says. */
-const rowWhen = (row: ServiceRow) => [formatChannelDateDisplay(row.date ?? row.title), row.time].filter(Boolean).join(', ');
+export const rowWhen = (row: ServiceRow) => [formatChannelDateDisplay(row.date ?? row.title), row.time].filter(Boolean).join(', ');
 
 export interface ServicesQuery {
   campus?: string;
@@ -87,7 +88,10 @@ function setTimeText(section: SectionTiming, serviceStartMinutes: number): strin
 
 export function orderAnswer(details: RunsheetDetails, segmentId: number | undefined, now: Date, appOrigin: string | undefined): ChatResult {
   // The plan model drops roster rows and the restricted columns. Only plain title and time fields of it go any further.
-  const plan = buildServicePlan({ details, canEdit: false, roster: null, now });
+  return planOrderAnswer(buildServicePlan({ details, canEdit: false, roster: null, now }), segmentId, now, appOrigin);
+}
+
+export function planOrderAnswer(plan: ServicePlan, segmentId: number | undefined, now: Date, appOrigin: string | undefined): ChatResult {
   const dateKey = getRunsheetDateKey(plan.name);
   const campus = readCampusClock(now, getRunsheetTimeZone(plan.name));
   const clock = dateKey ? planClock(dateKey, plan.serviceStartMinutes, titleStartMinutes(plan.name), campus) : campus;
@@ -128,7 +132,7 @@ export function orderAnswer(details: RunsheetDetails, segmentId: number | undefi
   const selected = segments.find((segment) => segment.segmentId === segmentId);
   const gone = segmentId !== undefined && !selected;
   const goneText = 'That item is no longer in this runsheet.';
-  const serviceId = details.channelId;
+  const serviceId = plan.channelId;
 
   const row = (segment: Segment): Row => ({
     id: String(segment.segmentId),

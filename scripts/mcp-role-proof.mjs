@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 /**
- * Asks the preview deployment, role by role, whether a pass for a test person opens `/mcp`, and how many tools it lists.
+ * Asks the preview deployment, role by role, whether a pass for a test person opens `/mcp`, how many tools it lists, and
+ * how much each reading tool gives. A person with no service is asked about one that is not there, which each tool must
+ * refuse. Finding people and the guides are not asked here: check those by hand. Compare the counts with what the same
+ * person sees when signed in to the preview.
  *
  *   CRON_SECRET=… node scripts/mcp-role-proof.mjs https://preview.runsheet.favor.church campus-editor=123 no-role=456
  *
@@ -10,6 +13,26 @@
  */
 const PREVIEW_HOST = 'preview.runsheet.favor.church';
 const TIMEOUT_MS = 30_000;
+/**
+ * What each reading tool is asked, and the list in its answer that is counted. `service`: the first service listed.
+ * `someRoles`: not every role is offered it. Any other that is not offered is a failure.
+ */
+const QUESTIONS = [
+  { tool: 'runsheet_me', count: 'tools' },
+  { tool: 'runsheet_services', args: { limit: 100 }, count: 'services' },
+  { tool: 'runsheet_order', service: true, count: 'segments' },
+  { tool: 'runsheet_service_details', service: true, args: { limit: 100 }, count: 'activities' },
+  { tool: 'runsheet_changes', service: true, count: 'changes' },
+  { tool: 'runsheet_compare', service: true, count: 'services' },
+  { tool: 'runsheet_songs', count: 'songs' },
+  { tool: 'runsheet_planning_options', someRoles: true, args: { about: 'templates' }, count: 'templates' },
+  { tool: 'runsheet_my_roster', count: 'assignments' },
+  { tool: 'runsheet_team_roster', args: { limit: 100 }, count: 'teams' },
+];
+/** An id no service has: the highest one Rock could give. */
+const NO_SERVICE = 2_147_483_647;
+/** What `src/mcp/appMcp.ts` answers about it. Any other error says nothing about access, such as a read that failed. */
+const NOT_FOUND = 'That service was not found, or you cannot see it.';
 const USAGE = `Usage: node scripts/mcp-role-proof.mjs https://${PREVIEW_HOST} <role>=<person id> [<role>=<person id> …]`;
 
 /** Ends with a message of this script's own. Nothing that arrived from outside is ever part of it. */
@@ -69,17 +92,45 @@ async function prove(personId) {
   const pass = (await asked.json()).access_token;
   if (typeof pass !== 'string' || !pass) return { kind: 'failed', says: 'no pass in the answer' };
 
-  try {
-    const listed = await post(
+  const ask = async (method, params) => {
+    const answered = await post(
       '/mcp',
       { authorization: `Bearer ${pass}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
-      JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+      JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
     );
-    const answer = await listed.json().catch(() => null);
-    if (listed.status === 403 && answer?.error === 'access_ended') return { kind: 'without access', says: 'pass, no access' };
+    return { status: answered.status, answer: await answered.json().catch(() => null) };
+  };
+  try {
+    const { status, answer } = await ask('tools/list');
+    if (status === 403 && answer?.error === 'access_ended') return { kind: 'without access', says: 'pass, no access' };
     const tools = answer?.result?.tools;
-    if (listed.status !== 200 || !Array.isArray(tools)) return { kind: 'failed', says: `pass, /mcp answered ${listed.status}` };
-    return { kind: 'answered', says: `pass, ${tools.length} tools` };
+    if (status !== 200 || !Array.isArray(tools)) return { kind: 'failed', says: `pass, /mcp answered ${status}` };
+
+    const names = new Set(tools.map(({ name }) => name));
+    const found = [];
+    let failed = false;
+    let serviceId;
+    for (const { tool, args, service, someRoles, count } of QUESTIONS) {
+      const short = tool.replace('runsheet_', '');
+      if (!names.has(tool)) {
+        if (!someRoles) failed = true;
+        found.push(`${short} ${someRoles ? 'not offered' : 'MISSING'}`);
+        continue;
+      }
+      const { status: said, answer: given } = await ask('tools/call', { name: tool, arguments: { ...args, ...(service ? { serviceId: serviceId ?? NO_SERVICE } : {}) } });
+      if (service && !serviceId) {
+        // This person has no service, so there is none to count. The tool must then refuse one that is not there.
+        const refused = said === 200 && given?.result?.isError === true && given.result.content?.[0]?.text === NOT_FOUND;
+        if (!refused) failed = true;
+        found.push(`${short} ${refused ? 'refused' : 'FAILED'}`);
+        continue;
+      }
+      const list = said !== 200 || given?.result?.isError ? null : given?.result?.structuredContent?.[count];
+      if (!Array.isArray(list)) failed = true;
+      else if (tool === 'runsheet_services') serviceId = list[0]?.serviceId;
+      found.push(`${short} ${Array.isArray(list) ? list.length : 'FAILED'}`);
+    }
+    return { kind: failed ? 'failed' : 'answered', says: [`pass, ${tools.length} tools`, ...found].join(', ') };
   } finally {
     const ended = await post(
       '/api/mcp-auth/revoke',

@@ -97,8 +97,28 @@ export const ROLE_RUNSHEETS = {
   global: { Id: 108, Name: 'Global Prayer Night // Dec 27, 2026 // 6PM' },
 };
 
-/** The made-up Rock of the role proof: it answers for the people of `testPeople.ts`. Reads only. */
-export function roleRock() {
+/** An attendance's id is this and the person's alias id. */
+export const ASSIGNED = 5000;
+/** The Ushers, with one position at the Sunday service. */
+export const ROSTERED_TEAM = 910;
+export const POSITION = 7001;
+/** Who comes up in a search by name: one person of Manila and one of Brisbane. */
+export const SEARCHED = [
+  { Id: 950, FirstName: 'Made-up', LastName: 'Found', PrimaryCampusId: 1 },
+  { Id: 951, FirstName: 'Made-up', LastName: 'Found', PrimaryCampusId: 2 },
+];
+const SONG_CHANNEL = 18;
+export const SONGS = [{ Id: 901, Title: 'Made-up Song', Content: '' }];
+export const NOTE_NAME = 'Made-up sermon.pdf';
+const NOTES = JSON.stringify([{ name: NOTE_NAME, path: 'BinaryFile/00000000-0000-4000-8000-000000000001' }]);
+
+/**
+ * The made-up Rock of the role proof: it answers for the people of `testPeople.ts`. Reads only. `broken` holds the paths
+ * it fails on, and `reads` every path it was asked for.
+ */
+export function roleRock(options: { items?: unknown[] } = {}) {
+  const broken = new Set<string>();
+  const reads: string[] = [];
   const removed = new Set<number>();
   const people: [string, MadeUpPerson][] = ROLES.map((role) => [emailOf(role), PEOPLE[role]]);
   const records = people.flatMap(([email, person]) =>
@@ -120,11 +140,20 @@ export function roleRock() {
     const asked = (field: string) => [...filter.matchAll(new RegExp(`\\b${field} eq (\\d+)`, 'g'))].map((match) => Number(match[1]));
     switch (path) {
       case '/People': {
+        // A search by name, of the campuses it names or of all.
+        if (/startswith|substringof/.test(filter)) {
+          return SEARCHED.filter((one) => !asked('PrimaryCampusId').length || asked('PrimaryCampusId').includes(one.PrimaryCampusId));
+        }
         const email = /\bEmail eq '([^']*)'/.exec(filter)?.[1];
         const found = records.filter((one) => (email ? one.Email === email : asked('Id').includes(one.Id)));
         return filter.includes('RecordStatusValueId eq 3') ? found.filter((one) => one.RecordStatusValueId === 3) : found;
       }
       case '/GroupMembers': {
+        if (asked('GroupId').length) {
+          return people.flatMap(([, { id, teams = [] }]) =>
+            teams.filter(([team]) => asked('GroupId').includes(team.Id)).map(([team, GroupRoleId]) => ({ Id: id * 100 + team.Id, PersonId: id, GroupId: team.Id, GroupRoleId })),
+          );
+        }
         const [recordId] = asked('PersonId');
         const teams = removed.has(recordId) ? [] : (holderOf(recordId)?.teams ?? []);
         return teams.map(([team, GroupRoleId]) => ({
@@ -138,15 +167,41 @@ export function roleRock() {
       case '/Groups':
         return asked('GroupTypeId').length
           ? GROUPS.filter((one) => asked('GroupTypeId').includes(one.GroupTypeId))
-          : SERVING_GROUPS.filter((one) => asked('Id').includes(one.Id));
+          : [...SERVING_GROUPS, ...GROUPS].filter((one) => asked('Id').includes(one.Id));
+      case '/ContentChannels':
+        // Newest first, a page at a time: everything is on the first.
+        return / Id lt /.test(filter) ? [] : Object.values(ROLE_RUNSHEETS);
+      case '/Attributes':
+        return ATTRIBUTES;
+      case '/ContentChannelItems':
+        return asked('ContentChannelId').includes(SONG_CHANNEL) ? SONGS.filter((one) => !asked('Id').length || asked('Id').includes(one.Id)) : options.items ?? ITEMS;
+      case '/GroupLocations':
+        return asked('GroupId').includes(ROSTERED_TEAM) ? [{ GroupId: ROSTERED_TEAM, LocationId: POSITION, Schedules: [SERVICE_SCHEDULE] }] : [];
+      case '/People/Search':
+      case '/AttributeValues':
+      case '/GroupTypes':
+      case '/PersonScheduleExclusions':
+        return [];
       case '/GroupTypeRoles':
         return ROLE_NAMES;
       case '/PersonAlias':
-        return asked('PersonId').map((id) => ({ Id: id * 10 }));
+        return [...asked('PersonId'), ...asked('Id').map((id) => id / 10)].map((id) => ({ Id: id * 10, PersonId: id }));
       case '/Attendances':
         return asked('PersonAliasId').flatMap((aliasId) => {
           const serves = serving(aliasId);
-          return serves ? [{ OccurrenceId: OCCURRENCES[serves].Id, CampusId: 1, StartDateTime: OCCURRENCES[serves].OccurrenceDate }] : [];
+          return serves ? [
+                {
+                  Id: ASSIGNED + aliasId,
+                  PersonAliasId: aliasId,
+                  OccurrenceId: OCCURRENCES[serves].Id,
+                  CampusId: 1,
+                  StartDateTime: OCCURRENCES[serves].OccurrenceDate,
+                  RequestedToAttend: true,
+                  ScheduledToAttend: true,
+                  RSVP: 3,
+                },
+              ]
+            : [];
         });
       case '/AttendanceOccurrences':
         return Object.values(OCCURRENCES).filter((one) => asked('Id').includes(one.Id));
@@ -167,13 +222,16 @@ export function roleRock() {
   const fetchFake = async (input: unknown): Promise<Response> => {
     const url = new URL(String(input), 'https://rock.example.test');
     const path = url.pathname.replace(/^\/api/, '');
+    reads.push(path);
+    const withNotes = url.searchParams.get('loadAttributes') && path.startsWith('/ContentChannels/');
+    if (broken.has(path) || (withNotes && broken.has('notes'))) return new Response('down', { status: 500 });
     const one = /^\/ContentChannels\/(\d+)$/.exec(path);
     const found = one
       ? Object.values(ROLE_RUNSHEETS).find(({ Id }) => Id === Number(one[1]))
       : rows(path, url.searchParams.get('$filter') ?? '');
     if (!found) return new Response('not in the made-up Rock', { status: 404 });
-    return new Response(JSON.stringify(one ? { ...found, ContentChannelTypeId: 13 } : found));
+    return new Response(JSON.stringify(one ? { ...found, ContentChannelTypeId: 13, ...(withNotes ? { AttributeValues: { PreacherNotes: { Value: NOTES } } } : {}) } : found));
   };
 
-  return { fetchFake, takeRoleAway: (recordId: number) => void removed.add(recordId) };
+  return { fetchFake, broken, reads, takeRoleAway: (recordId: number) => void removed.add(recordId) };
 }

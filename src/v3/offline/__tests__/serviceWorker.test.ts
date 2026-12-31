@@ -556,6 +556,37 @@ describe('v3 service worker', () => {
     }
   });
 
+  describe('the logo of the offline page (issue 659)', () => {
+    const LOGO = '/v3/logo/runsheet-icon-on-dark.svg';
+    const WITH_LOGO = SHELL_HTML.replace('shell</div>', `<img src="${LOGO}" alt=""/>shell</div>`);
+    const site = (logoUp: () => boolean) => async (input: string | FakeRequest) => {
+      const url = typeof input === 'string' ? input : new URL(input.url).pathname;
+      if (url === LOGO) return logoUp() ? new FakeResponse('logo') : new FakeResponse('down', { status: 503 });
+      return new FakeResponse(url === '/offline' ? WITH_LOGO : 'asset');
+    };
+
+    it('is kept from the first visit, though the page loaded it before the worker was there', async () => {
+      // An empty browser. The page's own request for the logo does not reach the worker.
+      const sw = boot(site(() => true));
+      await sw.dispatch('install');
+      await sw.dispatch('activate');
+      sw.fetch.mockImplementation(offline);
+      expect(await (await sw.dispatchFetch(request('/', { mode: 'navigate' }))).response!.text()).toBe(WITH_LOGO);
+      expect(await (await sw.dispatchFetch(request(LOGO))).response!.text()).toBe('logo');
+    });
+
+    it('does not keep the page from being stored when it cannot be loaded, and comes with the next refresh', async () => {
+      let up = false;
+      const sw = boot(site(() => up));
+      await sw.dispatch('install');
+      expect(await sw.caches.match('/offline')).toBeDefined();
+      expect(await sw.caches.match(LOGO)).toBeUndefined();
+      up = true;
+      await sw.dispatch('message', { type: 'cache-shell', force: true });
+      expect(await sw.caches.match(LOGO)).toBeDefined();
+    });
+  });
+
   it('drops the assets of an older shell when the shell is refreshed', async () => {
     let html = SHELL_HTML;
     const sw = boot(async (input) => new FakeResponse(typeof input === 'string' && input === '/offline' ? html : 'asset'));

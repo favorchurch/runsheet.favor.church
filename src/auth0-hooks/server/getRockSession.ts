@@ -91,13 +91,8 @@ function buildUnionPersonIds(personId: number, personFound: unknown, claimedPers
   return [personId, ...claimedPersonIds.filter((id) => id !== personId)];
 }
 
-async function resolveRockSession(): Promise<RockSession> {
-  const session = await getServerSession();
-  if (!session?.user) {
-    throw new SignedOutError();
-  }
-
-  const profile = session.user as Record<string, any>;
+/** What a sign-in's claims say about who it is: the inputs `rockResolveAccess` turns into a Rock person. */
+export function signInIdentity(profile: Record<string, any>) {
   const { personId, personFound } = resolvePersonIdFromClaims(profile);
   const claimedPersonIds = parseRockPersonIds(profile[ROCK_PERSON_IDS_CLAIM], personId);
   // Authorization id set (may be `[personId]`/`[]` when ungated) — computed
@@ -114,6 +109,16 @@ async function resolveRockSession(): Promise<RockSession> {
   // claim; every other shape, absence included, fails closed.
   const isEmailVerified = emailVerifiedClaim === true || emailVerifiedClaim === 'true';
   const email = isEmailVerified ? rawEmail : '';
+  return { personId, claimedPersonIds, unionPersonIds, email };
+}
+
+async function resolveRockSession(): Promise<RockSession> {
+  const session = await getServerSession();
+  if (!session?.user) {
+    throw new SignedOutError();
+  }
+
+  const { personId, claimedPersonIds, unionPersonIds, email } = signInIdentity(session.user as Record<string, any>);
 
   // Check cache first if valid personId
   if (personId > 0) {
@@ -194,14 +199,11 @@ export async function invalidateRockSession(): Promise<void> {
     const session = await getServerSession();
     if (!session?.user) return;
 
-    const profile = session.user as Record<string, any>;
-    const { personId, personFound } = resolvePersonIdFromClaims(profile);
+    // Re-derive the same union set `getRockSession` would have written
+    // with, through the same helper, so logout/profile-change clears the
+    // key a session actually wrote instead of one nothing wrote.
+    const { personId, unionPersonIds } = signInIdentity(session.user as Record<string, any>);
     if (personId > 0) {
-      // Re-derive the same union set `getRockSession` would have written
-      // with, through the same helpers, so logout/profile-change clears the
-      // key a session actually wrote instead of one nothing wrote.
-      const claimedPersonIds = parseRockPersonIds(profile[ROCK_PERSON_IDS_CLAIM], personId);
-      const unionPersonIds = buildUnionPersonIds(personId, personFound, claimedPersonIds);
       await clearSessionCache(personId, unionPersonIds);
     }
   } catch {
