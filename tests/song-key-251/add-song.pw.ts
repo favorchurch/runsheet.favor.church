@@ -59,8 +59,13 @@ async function openTable(page: Page, size = '') {
     ['runsheet.typeControls.v1', size ? JSON.stringify({ v: 2, size: Number(size) }) : ''],
   );
   await page.goto(TABLE, { timeout: 240_000 });
-  if (size) await page.waitForFunction((s) => document.documentElement.getAttribute('data-tc-size') === s, size);
   await withAdd(page).first().waitFor({ state: 'attached', timeout: 240_000 });
+  // React has mounted and attached its handlers when a title cell carries its props; under 360px the table is also tagged tiny.
+  await page.waitForFunction(() => {
+    const th = document.querySelector('.v3-bk-grid tbody th[data-cell]');
+    return Boolean(th) && Object.keys(th as object).some((key) => key.startsWith('__reactProps'));
+  });
+  if ((page.viewportSize()?.width ?? 1440) < 360) await page.waitForSelector('.v3-ws-bulk[data-tiny]');
   await page.mouse.move(1, 1);
 }
 
@@ -200,10 +205,10 @@ test.describe('The rows with the prep pencil', () => {
     await expect(row.locator('.v3-prep-day-tag').first()).toBeVisible();
     expect(await displayOf(row.locator('.v3-bk-song-add'))).toBe('none');
     await titleOf(row).click();
+    await expect(titleOf(row)).toHaveAttribute('data-selected', '');
     await page.keyboard.press('Tab');
-    const onButton = await page.evaluate(() => document.activeElement?.classList.contains('v3-bk-song-add') ?? false);
-    expect(onButton).toBe(false);
-    expect(await page.evaluate(() => Boolean(document.activeElement?.closest('.v3-bk-grid')))).toBe(true);
+    await expect(titleOf(row)).not.toHaveAttribute('data-selected', '');
+    await expect(row.locator('td').first()).toHaveAttribute('data-selected', '');
   });
 
   for (const width of [900, 1440] as const) {
