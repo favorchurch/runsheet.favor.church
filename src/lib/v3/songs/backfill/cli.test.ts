@@ -34,6 +34,7 @@ function fake(answer?: (path: string, filter: string) => unknown) {
       author: 'Song key update',
       storeProblem: async () => null,
       locksAreShared: () => true,
+      locksReached: async () => true,
       signIn: async () => 'Rock names no person for the API key in use.',
     }),
     env: { ROCK_API_URL: PROD, ROCK_API_KEY: 'test-key' },

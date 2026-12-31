@@ -23,7 +23,7 @@ import {
 } from '../../templates/cli';
 import { RUNSHEET_CONTENT_CHANNEL_TYPE_ID, isTemplateChannelName } from '../../templates/model';
 import type { TemplateRock } from '../../templates/rock';
-import { accessLines, applyList, checkAccess, lockProblem, type BackfillApp } from './apply';
+import { accessLines, applyList, checkAccess, checkLocks, lockProblem, type BackfillApp } from './apply';
 import { LIST_KIND, readList, sealList, type BackfillReport, type RunsheetReport } from './list';
 import { indexSongs, planActivity, type LibrarySong } from './plan';
 import { SONG_LIBRARY_CHANNEL_ID, itemValues, readAll, readItems, type Channel } from './read';
@@ -34,7 +34,8 @@ const USAGE = `Usage: scripts/v3-song-key-backfill.ts --env preview|prod [--firs
        scripts/v3-song-key-backfill.ts --env preview|prod --apply --list FILE [--first YYYY-MM-DD] [--backup-dir DIR]
 Without --apply: lists what the song backfill would change, and what a person must decide. It only reads.
 --apply writes the list a dry run made, as the person of the API key, one Save per service.
---first names the day whose services come first.`;
+--first names the day whose services come first.
+Run --env prod from the same commit as the live app, with its REDIS_URL, and its REDIS_KEY_PREFIX if it sets one.`;
 
 export interface BackfillDeps extends CliDeps {
   /** The app's own code, loaded when first asked for: its modules read the environment as they load. */
@@ -66,7 +67,8 @@ function sortChannels(channels: Channel[], now: Date, first: string | null) {
 const cell = (text: string) => text.replace(/\s+/g, ' ').replace(/\|/g, '\\|');
 
 /** What else would make --apply refuse, besides the access. */
-const problemLines = ({ lockProblem: locks, storeProblem: store }: BackfillReport) => [
+const problemLines = ({ lockProblem: locks, locksReached, storeProblem: store }: BackfillReport) => [
+  ...(locksReached ? ['Locks: reached.'] : []),
   ...(locks ? [`Locks: --apply would be refused. ${locks}`] : []),
   ...(store ? [`Version store: --apply would be refused. ${store}`] : []),
 ];
@@ -184,7 +186,9 @@ async function addChecks(report: BackfillReport, deps: BackfillDeps, target: Tar
   const sheets = report.runsheets.filter((sheet) => sheet.fields.length > 0);
   try {
     const app = deps.app();
-    report.lockProblem = lockProblem(app, target.env);
+    const locks = await checkLocks(app, target.env);
+    report.locksReached = locks === 'reached';
+    report.lockProblem = lockProblem(locks, target.env);
     report.access = (await checkAccess(app, sheets)).check;
     if (sheets.length) report.storeProblem = await app.storeProblem(target.env, sheets[0].channelId);
   } catch (error) {

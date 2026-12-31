@@ -43,6 +43,7 @@ export interface BackfillReport {
   access?: AccessCheck;
   /** Why --apply would refuse the locks, when it would. */
   lockProblem?: string | null;
+  locksReached?: boolean;
   /** Why --apply would refuse the version store, when it would. */
   storeProblem?: string | null;
 }

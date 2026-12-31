@@ -1,9 +1,15 @@
 /**
  * @jest-environment node
  */
-import { describe, expect, it } from '@jest/globals';
-import { ESLint } from 'eslint';
+import { describe, expect, it, jest } from '@jest/globals';
 import { join } from 'path';
+
+interface Result {
+  filePath: string;
+  messages: Array<{ severity: number; line: number; ruleId: string | null }>;
+}
+// eslint has no types here.
+const { ESLint } = jest.requireActual<{ ESLint: new (options: { cwd: string }) => { lintFiles(patterns: string[]): Promise<Result[]> } }>('eslint');
 
 // `next build` lints all of src, test files included, so one error here stops the app's deploy.
 describe('the backfill\'s files', () => {

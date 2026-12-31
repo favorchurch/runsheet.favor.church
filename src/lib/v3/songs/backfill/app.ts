@@ -6,6 +6,7 @@
 import { runAsCaller, type CallerSession } from '@/auth0-hooks/server/callerSession';
 import { ROCK_API_KEY, ROCK_API_URL, REDIS_URL } from '@/constants/server';
 import { PRODUCTION_V3_STORE_TABLE_PREFIX } from '@/lib/v3/store/config';
+import { acquireFieldLock } from '@/lib/v3/fieldLock';
 import { rockResolveAccess } from '@/server-actions/internal/rockResolveAccess';
 import { requireV3ChannelEditAccess } from '@/server-actions/v3/internal/channelAccess';
 import { getV3StoreConfig } from '@/server-actions/v3/internal/postgrestClient';
@@ -59,7 +60,20 @@ function isThisMachine(url: string): boolean {
   }
 }
 
+/** The Redis client connects on its first use, so one refusal is not yet an answer. */
+const LOCK_CHECK_MS = 8_000;
+
+/** The Redis client's warnings can name its host. This process prints none of their text. */
+function hideRedisDetails(): void {
+  for (const level of ['warn', 'error'] as const) {
+    const print = console[level].bind(console);
+    console[level] = (...args: unknown[]) =>
+      String(args[0]).startsWith('[redis]') ? print('[redis] a Redis connection or command failed.') : print(...args);
+  }
+}
+
 export function createBackfillApp(): BackfillApp {
+  hideRedisDetails();
   return {
     author: BACKFILL_AUTHOR,
 
@@ -81,6 +95,22 @@ export function createBackfillApp(): BackfillApp {
     },
 
     locksAreShared: (env) => Boolean(REDIS_URL) && (env !== 'prod' || !isThisMachine(REDIS_URL)),
+
+    async locksReached() {
+      const deadline = Date.now() + LOCK_CHECK_MS;
+      try {
+        do {
+          const release = await acquireFieldLock(0, 0, 'backfill-check');
+          if (release) {
+            await release();
+            return true;
+          }
+        } while (Date.now() < deadline);
+      } catch {
+        // A URL the client cannot take. Its error can hold the address, so it is not shown.
+      }
+      return false;
+    },
 
     async signIn() {
       const personId = await keyPersonId();

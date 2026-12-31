@@ -14,22 +14,37 @@ import { sealList } from './list';
 const { createFakeRock, KEY } = require('../../../../../tests/song-key-backfill/fakeRock.cjs');
 
 // Stands in for the Redis client, so that a test with a REDIS_URL reaches no Redis.
+const mockRedis = { downUntil: 0 };
 jest.mock('redis', () => {
   const held = new Map<string, string>();
+  const refused = () => new Error('connect ECONNREFUSED redis.secret.example:6379');
   return {
-    createClient: () => ({
-      isReady: true,
-      on: () => undefined,
-      connect: async () => undefined,
-      sendCommand: async ([command, key, value]: string[]) => {
-        if (command === 'GET') return held.get(key) ?? null;
-        if (command === 'EVAL') return 1;
-        if (command !== 'SET') return 'OK';
-        if (held.has(key)) return null;
-        held.set(key, value);
-        return 'OK';
-      },
-    }),
+    createClient: () => {
+      let onError: (error: Error) => void = () => undefined;
+      return {
+        get isReady() {
+          return Date.now() >= mockRedis.downUntil;
+        },
+        on: (_event: string, handler: (error: Error) => void) => void (onError = handler),
+        connect: async () => {
+          if (Date.now() >= mockRedis.downUntil) return;
+          onError(refused());
+          throw refused();
+        },
+        sendCommand: async ([command, key, value, ...rest]: string[]) => {
+          if (command === 'GET') return held.get(key) ?? null;
+          // The release script deletes the lock it is given.
+          if (command === 'EVAL') {
+            if (key.includes("'del'")) held.delete(rest[0]);
+            return 1;
+          }
+          if (command !== 'SET') return 'OK';
+          if (held.has(key)) return null;
+          held.set(key, value);
+          return 'OK';
+        },
+      };
+    },
   };
 });
 
@@ -39,6 +54,7 @@ const originalFetch = global.fetch;
 let logged: string[];
 
 beforeEach(() => {
+  mockRedis.downUntil = 0;
   logged = [];
   for (const level of ['log', 'info', 'warn', 'error', 'debug'] as const) {
     jest.spyOn(console, level).mockImplementation((...args: unknown[]) => void logged.push(args.map(String).join(' ')));
@@ -395,10 +411,35 @@ describe('the locks', () => {
     const t = harness({ prod: true, redis: 'redis://:s3cret@redis.example.invalid:6379' });
     const list = await t.dryRun();
     expect(t.said()).not.toContain('would be refused');
+    expect(t.said()).toContain('Locks: reached.');
     expect(await t.apply(list)).toBe(0);
     expect(t.rock.value(201, 'SONGKEYS')).toBe('D');
     expect([...t.files.values(), ...t.output].join('\n')).not.toContain('s3cret');
   });
+});
+
+describe('a Redis the run cannot reach', () => {
+  const REDIS = 'redis://redis.secret.example:6379';
+
+  it('refuses production before the backup, says so in the dry run, and shows no address', async () => {
+    mockRedis.downUntil = Number.MAX_SAFE_INTEGER;
+    const t = harness({ prod: true, redis: REDIS });
+    const list = await t.dryRun();
+    expect(t.said()).toContain("Locks: --apply would be refused. the live app's locks cannot be reached.");
+    expect(await t.apply(list)).toBe(2);
+    expect(t.said()).toContain("Refused: the live app's locks cannot be reached.");
+    expect(Array.from(t.files.keys()).filter((path) => path.includes('-backup-'))).toEqual([]);
+    expect(t.rock.state.writes).toEqual([]);
+    expect(logged).toContain('[redis] a Redis connection or command failed.');
+    expect([...t.files.values(), ...t.output, ...logged].join('\n')).not.toContain('secret.example');
+  }, 60_000);
+
+  it('tries again when the client is not ready at first', async () => {
+    const t = harness({ prod: true, redis: REDIS });
+    mockRedis.downUntil = Date.now() + 2_500;
+    await t.dryRun();
+    expect(t.said()).toContain('Locks: reached.');
+  }, 60_000);
 });
 
 it('says before the first write what to do if the run stops, and keeps it in the backup', async () => {

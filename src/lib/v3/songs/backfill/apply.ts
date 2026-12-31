@@ -37,15 +37,25 @@ export interface BackfillApp {
   storeProblem(env: RockEnv, channelId: number): Promise<string | null>;
   /** Whether the Save's locks can reach the live app. Production takes a Redis that is not on this machine. */
   locksAreShared(env: RockEnv): boolean;
+  /** Takes and releases one lock that no editor uses. False when it is not granted. */
+  locksReached(): Promise<boolean>;
   /** Asks Rock whose key this is. A string says why nobody can be used. */
   signIn(): Promise<KeyRunner | string>;
 }
 
+export type Locks = 'reached' | 'not-shared' | 'unreachable';
+
+export async function checkLocks(app: BackfillApp, env: RockEnv): Promise<Locks> {
+  if (!app.locksAreShared(env)) return 'not-shared';
+  return (await app.locksReached()) ? 'reached' : 'unreachable';
+}
+
 /** Why production is not written without the live app's locks, or null. Preview goes on with a warning. */
-export function lockProblem(app: BackfillApp, env: RockEnv): string | null {
-  return env === 'prod' && !app.locksAreShared(env)
-    ? 'The locks would not reach the live app: --env prod needs REDIS_URL to name its Redis, and not one on this machine.'
-    : null;
+export function lockProblem(locks: Locks, env: RockEnv): string | null {
+  if (env !== 'prod' || locks === 'reached') return null;
+  return locks === 'unreachable'
+    ? "the live app's locks cannot be reached."
+    : 'The locks would not reach the live app: --env prod needs REDIS_URL to name its Redis, and not one on this machine.';
 }
 
 type Sheet = Pick<RunsheetReport, 'channelId' | 'name' | 'changes' | 'fields'>;
@@ -277,7 +287,8 @@ export async function applyList({ deps, rock, app, target, list, listPath, dir, 
     return EXIT_OK;
   }
 
-  const refusal = lockProblem(app, target.env) ?? (await app.storeProblem(target.env, sheets[0].channelId));
+  const locks = await checkLocks(app, target.env);
+  const refusal = lockProblem(locks, target.env) ?? (await app.storeProblem(target.env, sheets[0].channelId));
   if (refusal) throw new CliRefusal(refusal);
 
   const channels = await readAll<Channel>(rock, '/ContentChannels', `ContentChannelTypeId eq ${RUNSHEET_CONTENT_CHANNEL_TYPE_ID}`, {
@@ -294,10 +305,11 @@ export async function applyList({ deps, rock, app, target, list, listPath, dir, 
   if (!runner || check.refused.length) throw new CliRefusal(accessLines(check).join('\n'));
   const { person } = runner;
   deps.log(`Writing as ${person.name} (person ${person.id}), the person of the API key in use. Version history shows "${app.author}".`);
-  const sharedLocks = app.locksAreShared(target.env);
-  if (!sharedLocks) {
+  const sharedLocks = locks === 'reached';
+  if (locks === 'not-shared') {
     deps.log('No REDIS_URL: the locks do not reach the live app. Only the check for changes made since protects an open editor.');
   }
+  if (locks === 'unreachable') deps.log("The live app's locks cannot be reached, so every service will be left as busy.");
 
   const createdAt = deps.now().toISOString();
   const run = { env: target.env, rockHost: target.host, createdAt, list: listPath, person, author: app.author, sharedLocks };
