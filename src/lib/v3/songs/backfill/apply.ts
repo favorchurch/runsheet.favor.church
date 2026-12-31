@@ -189,8 +189,9 @@ async function writeService(rock: TemplateRock, runner: KeyRunner, list: Backfil
   }
   const moved = movedOn(sheet, items);
   if (moved.length) return outcome('left', ['Changed since the list was made. Nothing was written.', ...moved]);
+  // Sent also when every cell is stored already: the Save writes nothing then, and records a version an
+  // earlier run wrote the cells for and failed to record.
   const pending = unstored(sheet, items);
-  if (!pending.length) return outcome('already-stored');
 
   try {
     const result = await runner.save({
@@ -203,7 +204,10 @@ async function writeService(rock: TemplateRock, runner: KeyRunner, list: Backfil
       moves: [],
       deletes: [],
     });
-    if (result.status === 'failed') return outcome('left', [result.error]);
+    if (result.status === 'failed') {
+      const where = result.target && 'itemId' in result.target ? `Activity ${result.target.itemId}: ` : '';
+      return outcome('left', [`${where}${result.error}`]);
+    }
     if (result.status === 'review') {
       return outcome('left', [
         'Changed since the list was made. Nothing was written.',
@@ -214,21 +218,34 @@ async function writeService(rock: TemplateRock, runner: KeyRunner, list: Backfil
     const stored = pending.filter((field) => !left.includes(field));
     const { history } = result;
     const unrecorded = !history.recorded && (history.reason !== 'unchanged' || stored.length > 0);
-    const notStored = left.map((field) => `Activity ${field.itemId}: ${field.field} is not stored.`);
+    const notStored = left.map((field) => `Activity ${field.itemId}: ${field.field} is not stored (${field.value}).`);
     if (unrecorded) {
-      return outcome('left', ['Its version was not recorded.', ...notStored], `The version of ${sheet.name} (${sheet.channelId}) was not recorded.`);
+      return outcome(
+        'left',
+        ['Its version was not recorded. Apply this same list again once the version store works.', ...notStored],
+        `The version of ${sheet.name} (${sheet.channelId}) was not recorded.`,
+      );
     }
-    if (result.status === 'saved' && !left.length) return outcome('saved');
+    if (result.status === 'saved' && !left.length) {
+      if (pending.length) return outcome('saved');
+      return outcome('already-stored', history.recorded ? ['Its version, missed earlier, is recorded now.'] : []);
+    }
     return outcome('left', [
-      result.status === 'partial' ? 'Saved only in part.' : 'An earlier run stored it and it was changed back since. Make a new list.',
+      ...(result.status === 'partial'
+        ? ['Saved only in part.', SAME_LIST]
+        : ['An earlier run of this list stored it and it was changed since, so the Save leaves it. Check it, then make a new list.']),
       ...result.items.flatMap((one) => (one.error ? [one.error] : [])),
       ...notStored,
     ]);
   } catch (error) {
     const reason = `The save of ${sheet.name} (${sheet.channelId}) failed: ${message(error)}`;
-    return outcome('left', [reason, 'It may be saved in part, and its version is not known.'], reason);
+    return outcome('left', [reason, 'It may be saved in part, and its version is not known.', SAME_LIST], reason);
   }
 }
+
+/** A key is written after its title lost it, so only the list still knows a key that was not stored. */
+const SAME_LIST =
+  'Apply this same list again once the cause is cleared. Do not make a new one: a key that has left its title is not found again.';
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 

@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-var-requires -- modules load after the fake's environment is set */
 /**
  * The song backfill's write run against a fake Rock and a fake version store: the app's own access
  * resolver, edit check and Save, from the dry run's list to the read back. No request leaves the process.
@@ -10,7 +11,6 @@ import { join } from 'path';
 import { runSongBackfillCli, type BackfillDeps } from './cli';
 import { sealList } from './list';
 
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const { createFakeRock, KEY } = require('../../../../../tests/song-key-backfill/fakeRock.cjs');
 
 const AUTHOR = 'Song key update';
@@ -180,22 +180,13 @@ describe('dry run, then --apply', () => {
     expect(await t.apply(list)).toBe(1);
     expect(t.states()).toEqual({ 1: 'left', 2: 'saved', 3: 'saved' });
     expect(t.said()).toContain('Saved only in part.');
-    expect(t.said()).toContain('Activity 102: SONGKEYS is not stored.');
+    expect(t.said()).toContain('Activity 102: SONGKEYS is not stored (E).');
+    expect(t.said()).toContain('Do not make a new one');
     expect(t.rock.value(102, 'SONGKEYS')).toBeUndefined();
 
     t.rock.state.intercept = null;
     expect(await t.apply(list)).toBe(0);
     expect([t.rock.value(102, 'SONGITEMID'), t.rock.value(102, 'SONGKEYS'), t.rock.value(102, 'ACTIVITYTITLE')]).toEqual(['901', 'E', '<p>River Song</p>']);
-  });
-
-  it('says so when a stored change was changed back, instead of calling it saved', async () => {
-    const t = harness();
-    const list = await t.dryRun();
-    expect(await t.apply(list)).toBe(0);
-    t.rock.setValue(201, 'SONGKEYS', '');
-    expect(await t.apply(list)).toBe(1);
-    expect(t.states()[2]).toBe('left');
-    expect(t.said()).toContain('Make a new list.');
   });
 
   it('stops after a service whose version was not recorded', async () => {
@@ -209,23 +200,120 @@ describe('dry run, then --apply', () => {
     expect(t.said()).toContain('was not recorded');
   });
 
-  it.each<[string, (rock: any) => void]>([
-    ['a cell the list does not name', (rock) => rock.setValue(101, 'LIGHTING', 'changed')],
-    ['a library song', (rock) => rock.setValue(901, 'SONGKEYS', 'A')],
-    ['the order', (rock) => void (rock.state.items.get(101).Order = 9)],
-    ['the number of rows', (rock) => void rock.state.items.delete(101)],
-  ])('reads everything again and reports a change to %s', async (_what, meddle) => {
+  it.each<[string, (rock: any) => void, string]>([
+    ['a cell the list does not name', (rock) => rock.setValue(101, 'LIGHTING', 'changed'), 'row 101: LIGHTING changed, and the list does not name it.'],
+    ['a listed cell of a saved service', (rock) => rock.setValue(102, 'SONGKEYS', 'A'), 'row 102: SONGKEYS does not hold the new value.'],
+    ['a listed cell, emptied', (rock) => rock.setValue(102, 'SONGKEYS', ''), 'row 102: SONGKEYS does not hold the new value.'],
+    ['Rock\'s own Title', (rock) => void (rock.state.items.get(101).Title = 'changed'), 'row 101: Title is not as expected.'],
+    ['a library song', (rock) => rock.setValue(901, 'SONGKEYS', 'A'), 'Song library, row 901: SONGKEYS changed'],
+    ['the order', (rock) => void (rock.state.items.get(101).Order = 9), 'row 101: Order changed.'],
+    ['the number of rows', (rock) => void rock.state.items.delete(101), 'the rows are not the same (4 before, 3 after).'],
+  ])('reads everything again and reports a change to %s', async (_what, meddle, problem) => {
     const t = harness();
     const list = await t.dryRun();
+    // As the last service is written, after the first one was saved.
+    t.rock.state.intercept = (method: string, _path: string, body: any) => {
+      if (method === 'POST' && body.EntityId === 301) meddle(t.rock);
+    };
+    expect(await t.apply(list)).toBe(1);
+    expect(t.report().problems.join('\n')).toContain(problem);
+  });
+
+  it('records the missed version when the same list is applied again, and nothing twice after that', async () => {
+    const t = harness();
+    const list = await t.dryRun();
+    t.rock.state.intercept = (method: string, path: string) =>
+      method === 'POST' && path.endsWith('_append_changes') ? new Response('{}', { status: 500 }) : undefined;
+    expect(await t.apply(list)).toBe(1);
+    expect(t.said()).toContain('Apply this same list again once the version store works.');
+    expect(t.rock.value(102, 'SONGKEYS')).toBe('E');
+    expect(t.rock.state.versions).toEqual([]);
+
+    t.rock.state.intercept = null;
+    expect(await t.apply(list)).toBe(0);
+    expect(versionChannels(t.rock)).toEqual([1, 2, 3]);
+    expect(t.said()).toContain('Its version, missed earlier, is recorded now.');
+    expect(t.rock.state.versions[0].p_entries.map((e: any) => e.item_id)).toContain(102);
+    expect(await t.apply(list)).toBe(0);
+    expect(versionChannels(t.rock)).toEqual([1, 2, 3]);
+  });
+
+  it('writes a change again from a new list after it was put back', async () => {
+    const t = harness();
+    const list = await t.dryRun();
+    expect(await t.apply(list)).toBe(0);
+    t.rock.setValue(201, 'ACTIVITYTITLE', 'River Song (D)');
+    t.rock.state.items.get(201).Title = 'River Song (D)';
+    t.rock.setValue(201, 'SONGKEYS', '');
+    t.rock.setValue(201, 'SONGITEMID', '');
+    expect(await t.apply(list)).toBe(1);
+    expect(t.said()).toContain('so the Save leaves it');
+    expect(await t.apply(await t.dryRun())).toBe(0);
+    expect(t.rock.value(201, 'SONGKEYS')).toBe('D');
+  });
+
+  it('stops when a save fails after it wrote', async () => {
+    const t = harness();
+    const list = await t.dryRun();
+    let failures = 2; // the Save's own last read, then the script's
+    t.rock.state.intercept = (method: string, path: string, _body: unknown, query: URLSearchParams) => {
+      const wrote = t.rock.state.writes.some((w: any) => w.body?.EntityId === 201);
+      if (method !== 'GET' || path !== '/ContentChannelItems' || query.get('$filter') !== 'ContentChannelId eq 2') return;
+      return wrote && failures-- > 0 ? new Response('{}', { status: 500 }) : undefined;
+    };
+    expect(await t.apply(list)).toBe(1);
+    expect(t.states()).toEqual({ 1: 'saved', 2: 'left', 3: 'not-reached' });
+    expect(t.report().stopped).toContain('failed');
+    expect(t.said()).toContain('Do not make a new one');
+  });
+
+  // Channel 2 is read for the backup, then again right before its write.
+  it('leaves only the service it cannot read right before the write', async () => {
+    const t = harness();
+    const list = await t.dryRun();
+    let reads = 0;
+    t.rock.state.intercept = (method: string, path: string, _body: unknown, query: URLSearchParams) =>
+      method === 'GET' && path === '/ContentChannelItems' && query.get('$filter') === 'ContentChannelId eq 2' && ++reads === 2
+        ? new Response('{}', { status: 500 })
+        : undefined;
+    expect(await t.apply(list)).toBe(1);
+    expect(t.states()).toEqual({ 1: 'saved', 2: 'left', 3: 'saved' });
+    expect(t.said()).toContain('Could not read it, so nothing was written');
+  });
+
+  it('leaves a service that is changed between the check and the Save, and writes the others', async () => {
+    const t = harness();
+    const list = await t.dryRun();
+    let reads = 0;
     let done = false;
-    t.rock.state.intercept = (method: string) => {
-      if (method !== 'GET' && !done) {
+    t.rock.state.intercept = (method: string, path: string, _body: unknown, query: URLSearchParams) => {
+      if (method === 'GET' && path === '/ContentChannelItems' && query.get('$filter') === 'ContentChannelId eq 2') reads++;
+      else if (reads === 2 && !done && path === '/ContentChannels/2') {
         done = true;
-        meddle(t.rock);
+        t.rock.setValue(201, 'SONGKEYS', 'A');
       }
     };
     expect(await t.apply(list)).toBe(1);
-    expect(t.report().problems.length).toBeGreaterThan(0);
+    expect(t.states()).toEqual({ 1: 'saved', 2: 'left', 3: 'saved' });
+    expect(t.said()).toContain('Activity 201: SONGKEYS');
+    expect(writtenRows(t.rock)).not.toContain(201);
+  });
+
+  it('leaves a service one of whose listed activities is gone', async () => {
+    const t = harness();
+    const list = await t.dryRun();
+    t.rock.state.items.delete(201);
+    expect(await t.apply(list)).toBe(1);
+    expect(t.states()).toEqual({ 1: 'saved', 2: 'left', 3: 'saved' });
+    expect(t.said()).toContain('Activity 201 is no longer there.');
+  });
+
+  it('names the activity the Save refuses', async () => {
+    const t = harness();
+    t.rock.setValue(201, 'ACTIVITYTITLE', '<p>River Song (D)<o:p></o:p></p>');
+    expect(await t.apply(await t.dryRun())).toBe(1);
+    expect(t.states()).toEqual({ 1: 'saved', 2: 'left', 3: 'saved' });
+    expect(t.said()).toContain('Activity 201: Rich text was not sanitised');
   });
 
   it('writes nothing when the backup does not read back as written', async () => {
@@ -251,16 +339,17 @@ describe('who it writes as', () => {
     expect(t.said().split('APPLY against')[1]).toContain('BNE City // January 3, 2027 // 9AM (5)');
   });
 
-  it.each<[string, (rock: any) => void]>([
-    ['names no person for it', (rock) => void (rock.state.keyPerson = null)],
+  it.each<[string, (rock: any) => void, string]>([
+    ['names no person for it', (rock) => void (rock.state.keyPerson = null), 'Rock names no person'],
     ['does not accept it', (rock) => void (rock.state.intercept = (_m: string, path: string) =>
-      path === '/People/GetCurrentPerson' ? new Response('{}', { status: 401 }) : undefined)],
-    ['names someone who is not an active person', (rock) => void (rock.state.keyPerson = 901)],
-  ])('refuses when Rock %s, and falls back to nobody', async (_name, arrange) => {
+      path === '/People/GetCurrentPerson' ? new Response('{}', { status: 401 }) : undefined), 'Rock names no person'],
+    ['names someone who is not an active person', (rock) => void (rock.state.keyPerson = 901), 'who is not an active person in Rock'],
+  ])('refuses when Rock %s, and falls back to nobody', async (_name, arrange, why) => {
     const t = harness();
     arrange(t.rock);
     const list = await t.dryRun();
     expect(t.said()).toContain('Access: --apply would be refused.');
+    expect(t.said()).toContain(why);
     expect(await t.apply(list)).toBe(2);
     expect(t.rock.state.writes).toEqual([]);
   });
@@ -289,6 +378,8 @@ describe('what --apply refuses', () => {
     ['a service before 31 December 2026', (c) => (c.Name = 'MNL Crowne // December 30, 2026 // 5PM'), 'is dated before 2026-12-31'],
     ['a name with no year', (c) => (c.Name = 'MNL Crowne // 1/3 // 4PM'), 'has no date with a year'],
     ['what is not a runsheet', (c) => (c.ContentChannelTypeId = 9), 'is not a runsheet'],
+    ['a name with a year and no date', (c) => (c.Name = 'MNL Crowne // Retreat 2027'), 'has no date with a year'],
+    ['a Global runsheet still being made', (c) => Object.assign(c, { Name: 'Global Prayer Night // January 8, 2027 // 7PM', ForeignId: 77 }), 'is still being made'],
   ])('%s on the list', async (_name, spoil, why) => {
     const t = harness();
     const list = await t.dryRun();
@@ -310,6 +401,24 @@ describe('what --apply refuses', () => {
     spoil();
     expect(await t.apply(list)).toBe(2);
     expect(t.said()).toContain(why);
+    expect(t.rock.state.writes).toEqual([]);
+  });
+
+  it('to start with a version store it cannot read', async () => {
+    const t = harness();
+    const list = await t.dryRun();
+    t.rock.state.intercept = (_m: string, path: string) => (path.endsWith('_version_snapshots') ? new Response('{}', { status: 500 }) : undefined);
+    expect(await t.apply(list)).toBe(2);
+    expect(t.said()).toContain('The version store cannot be read');
+    expect(t.rock.state.writes).toEqual([]);
+  });
+
+  it('--list without --apply', async () => {
+    const t = harness();
+    const list = await t.dryRun();
+    t.rock.state.requests.length = 0;
+    expect(await t.run('--list', list)).toBe(2);
+    expect(t.rock.state.requests).toEqual([]);
     expect(t.rock.state.writes).toEqual([]);
   });
 
