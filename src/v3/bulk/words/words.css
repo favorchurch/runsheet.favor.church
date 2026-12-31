@@ -110,7 +110,8 @@
   border-radius: var(--r1);
   background: none;
   color: var(--ink);
-  font-size: var(--t-l);
+  /* The letters keep their size at every Runsheet text size: --tc-l is the Default step, --t-l scales with the text. */
+  font-size: var(--tc-l);
   line-height: 1;
 }
 .v3 .v3-cb-scroll > button > svg {
