@@ -142,6 +142,21 @@ async function expectAtEnd(page: Page) {
   }
 }
 
+/** The last row stands whole under the headings and just above the cell bar, with Add activity and the foot out of view. */
+async function expectLastRowAtBar(page: Page) {
+  const last = page.locator(`.v3-bk-grid tbody tr[data-row="${LAST_ROW}"]`);
+  const head = page.locator('.v3-bk-grid thead th').first();
+  const gap = async () => (await cellBar(page).boundingBox())!.y - (await last.boundingBox().then((box) => box!.y + box!.height));
+  await expect.poll(gap).toBeGreaterThanOrEqual(-0.5);
+  await expect.poll(gap).toBeLessThanOrEqual(16);
+  const headings = (await head.boundingBox())!;
+  expect((await last.boundingBox())!.y).toBeGreaterThanOrEqual(headings.y + headings.height - 0.5);
+  const bar = (await cellBar(page).boundingBox())!;
+  for (const part of [page.getByRole('button', { name: 'Add activity' }), page.locator('.v3-bk-foot')]) {
+    expect((await part.boundingBox())!.y).toBeGreaterThanOrEqual(bar.y - 0.5);
+  }
+}
+
 /** The tool row: whether tools are off its right edge, and whether its soft end is drawn. */
 const toolRow = (page: Page) =>
   page.locator('.v3-cb-scroll').evaluate((el) => {
@@ -208,7 +223,7 @@ const PICTURES: Record<string, (page: Page) => Promise<void>> = {
   'S671-phone-large': async (page) => {
     await expect(page.locator('html')).toHaveAttribute('data-tc-size', '3');
     await expectWordsInView(page);
-    await expectAtEnd(page);
+    await expectLastRowAtBar(page);
     await expect.poll(() => toolRow(page)).toEqual({ more: true, soft: true });
   },
   'S671-phone-end': async (page) => {

@@ -8,19 +8,24 @@ import './words.css';
 
 export type PhoneScene = 'cell' | 'words' | 'colour' | 'link' | 'large' | 'end';
 
-/** What each picture selects and then does: press a tool, take a Runsheet text size, scroll the tool row to its end. */
-const SCENES: Record<PhoneScene, { chars?: number; press?: string; size?: number; rowEnd?: boolean }> = {
+/**
+ * What each picture selects and then does: press a tool, take a Runsheet text size, scroll the tool row to its end. The
+ * table stands at its end, or with the last row just above the cell bar.
+ */
+const SCENES: Record<PhoneScene, { chars?: number; press?: string; size?: number; rowEnd?: boolean; atRow?: boolean }> = {
   cell: {},
   words: { chars: 13 },
   colour: { chars: 13, press: 'Text colour' },
   link: { chars: 13, press: 'Attach link' },
-  large: { chars: 13, size: 3 },
+  large: { chars: 13, size: 3, atRow: true },
   end: { chars: 13, rowEnd: true },
 };
 const DETAIL_COL = 3;
 const LAST_ROW = 12;
 /** The on-screen keyboard of the pictures, in px, under the 390 wide screen. A picture's test aid, not design. */
 const PICTURE_KEYBOARD = 291;
+/** The space between the last row and the cell bar in the large picture, in px. */
+const PICTURE_ROW_GAP = 12;
 
 /** A Save that stores nothing. */
 const stored = async (input: SaveDraftInput) => ({ status: 'saved', saveKey: input.saveKey, items: [], conflicts: [], newIds: {}, changes: [] }) as unknown as SaveDraftResult;
@@ -41,7 +46,7 @@ function usePictureKeyboard() {
 /** Plays a picture as a person does: scroll to the last row, double-tap the cell, select the words, press a tool. */
 function usePhoneSteps(scene: PhoneScene) {
   useEffect(() => {
-    const { chars, press, size, rowEnd } = SCENES[scene];
+    const { chars, press, size, rowEnd, atRow } = SCENES[scene];
     const root = document.documentElement;
     const before = root.getAttribute('data-tc-size');
     const timers: number[] = [];
@@ -60,12 +65,19 @@ function usePhoneSteps(scene: PhoneScene) {
       const wrap = document.querySelector<HTMLElement>('.v3-bk-wrap');
       if (wrap) wrap.scrollTop = wrap.scrollHeight;
     };
-    /** The keyboard and the link field change the room after a step: the table is held at its end until they have. */
-    const standAtEnd = (ticks = 20) => {
+    const toRow = () => {
+      const wrap = document.querySelector<HTMLElement>('.v3-bk-wrap');
+      const row = cell()?.closest('tr');
+      const bar = document.querySelector('.v3-cb');
+      if (wrap && row && bar) wrap.scrollTop += row.getBoundingClientRect().bottom + PICTURE_ROW_GAP - bar.getBoundingClientRect().top;
+    };
+    /** The keyboard and the link field change the room after a step: the table is held in its place until they have. */
+    const stand = (ticks = 20) => {
       timers.push(
         window.setTimeout(() => {
-          toEnd();
-          if (ticks > 1) standAtEnd(ticks - 1);
+          if (atRow) toRow();
+          else toEnd();
+          if (ticks > 1) stand(ticks - 1);
         }, 100),
       );
     };
@@ -77,7 +89,7 @@ function usePhoneSteps(scene: PhoneScene) {
       when(
         () => document.activeElement?.closest<HTMLElement>('.v3-bk-grid .ProseMirror'),
         (box) => {
-          if (chars === undefined) return standAtEnd();
+          if (chars === undefined) return stand();
           const text = document.createTreeWalker(box, NodeFilter.SHOW_TEXT).nextNode();
           if (!text) return;
           const range = document.createRange();
@@ -92,14 +104,14 @@ function usePhoneSteps(scene: PhoneScene) {
               () => row()?.querySelector<HTMLElement>('[aria-label="' + press + '"]'),
               (button) => {
                 button.click();
-                standAtEnd();
+                stand();
               },
               200,
             );
             return;
           }
           if (rowEnd) when(row, (tools) => void (tools.scrollLeft = tools.scrollWidth), 200);
-          standAtEnd();
+          stand();
         },
         200,
       );
