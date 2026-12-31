@@ -13,4 +13,11 @@ export const s671WordsFixtures: Record<string, ComponentType> = {
   'S671-words-colour': scene('colour'),
   'S671-words-link': scene('link'),
   'S671-words-top': scene('top'),
+  'S671-words-first': scene('first'),
+  'S671-words-lastcol': scene('lastcol'),
+  'S671-words-zoom60': scene('zoom60'),
+  'S671-words-zoom200': scene('zoom200'),
+  'S671-words-small': scene('small'),
+  'S671-words-large': scene('large'),
+  'S671-words-none': scene('none'),
 };

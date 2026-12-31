@@ -53,6 +53,8 @@ function Bar({ editor, wrap, edge, link }: { editor: Editor; wrap: HTMLElement; 
   const { first, rest, swatches, dismiss, close } = useWordTools(editor, link, { side: place?.under ? 'down' : 'up', clear });
   const shown = useRef(false);
   shown.current = place !== null;
+  const swatchesShown = useRef(false);
+  swatchesShown.current = swatches !== null;
   const edgeRef = useRef(edge);
   edgeRef.current = edge;
 
@@ -65,13 +67,19 @@ function Bar({ editor, wrap, edge, link }: { editor: Editor; wrap: HTMLElement; 
       const words = wordsBox(editor);
       chosen.current = words;
       const room = wordRoom(wrap, edgeRef.current(wrap));
-      const field = editor.view.dom.closest('td')?.querySelector('.v3-bk-link')?.getBoundingClientRect();
+      // The link field, or the message under it about a link it would not take.
+      const link = editor.view.dom.closest('td')?.querySelector('.v3-bk-link');
+      const field = (link?.nextElementSibling?.matches('.v3-bk-problem') ? link.nextElementSibling : link)?.getBoundingClientRect();
       const size = { width: el.offsetWidth, height: el.offsetHeight };
       const next = words && placeWordBar(words, room, size, field);
       if (!next) {
         // The second row can be what no longer fits: it shuts rather than take the whole bar away.
         const extra = el.querySelector<HTMLElement>('.v3-wb-more');
-        if (words && extra && placeWordBar(words, room, { ...size, height: size.height - extra.offsetHeight }, field)) return setMore(false);
+        if (words && extra && placeWordBar(words, room, { ...size, height: size.height - extra.offsetHeight }, field)) {
+          // Focus in the row that shuts would be lost with it.
+          if (extra.contains(document.activeElement)) editor.view.focus();
+          return setMore(false);
+        }
         // A hidden button cannot keep the focus: it goes back to the words.
         if (el.contains(document.activeElement)) editor.view.focus();
       }
@@ -82,10 +90,11 @@ function Bar({ editor, wrap, edge, link }: { editor: Editor; wrap: HTMLElement; 
     document.addEventListener('scroll', read, true);
     window.addEventListener('resize', read);
     const sizes = typeof ResizeObserver === 'function' ? new ResizeObserver(read) : null;
-    for (const watched of [el, wrap, wrap.querySelector('.v3-bk-grid')]) if (watched) sizes?.observe(watched);
-    // Zoom and the pin are written on the table itself.
+    // The notice strip moves the rows without resizing the table.
+    for (const watched of [el, wrap, wrap.querySelector('.v3-bk-grid'), wrap.querySelector('.v3-bk-strip')]) if (watched) sizes?.observe(watched);
+    // Zoom and the pin are written on the table itself, and a refused link marks its field.
     const marks = new MutationObserver(read);
-    marks.observe(wrap, { subtree: true, attributes: true, attributeFilter: ['style', 'data-free'] });
+    marks.observe(wrap, { subtree: true, attributes: true, attributeFilter: ['style', 'data-free', 'aria-invalid'] });
     return () => {
       editor.off('transaction', read);
       document.removeEventListener('scroll', read, true);
@@ -101,18 +110,22 @@ function Bar({ editor, wrap, edge, link }: { editor: Editor; wrap: HTMLElement; 
     else dismiss();
   }, [place?.top, place?.left, dismiss, close]);
 
-  // Alt+F10 goes from the words into the bar.
+  // Keys pressed in the words that are the bar's: Alt+F10 goes into it, and Escape shuts swatches a press opened.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'F10' || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-      if (!shown.current || editor.isDestroyed || !editor.view.dom.contains(event.target as Node)) return;
+      if (editor.isDestroyed || !editor.view.dom.contains(event.target as Node)) return;
+      const shut = event.key === 'Escape' && swatchesShown.current;
+      const enter = shown.current && event.key === 'F10' && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+      if (!shut && !enter) return;
+      // Ahead of the cell, whose Escape closes it and drops what was typed.
       event.preventDefault();
       event.stopPropagation();
-      ref.current?.querySelector<HTMLButtonElement>('button')?.focus();
+      if (shut) dismiss();
+      else ref.current?.querySelector<HTMLButtonElement>('button')?.focus();
     };
     document.addEventListener('keydown', onKey, true);
     return () => document.removeEventListener('keydown', onKey, true);
-  }, [editor]);
+  }, [editor, dismiss]);
 
   const onKeyDown = (event: ReactKeyboardEvent) => {
     const handled = () => {

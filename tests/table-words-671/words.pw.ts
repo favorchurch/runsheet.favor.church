@@ -29,10 +29,18 @@ async function openTable(page: Page, address = TABLE) {
   await expect(page.locator('.v3-bk-grid tbody tr[data-row]')).toHaveCount(13);
 }
 
-/** Double-clicks a cell and waits until its editor holds the focus. */
+/**
+ * ProseMirror looks at the selection again 20ms after its editor is focused, and writes its own back over one it has not
+ * read yet. Keys sent with no pause between them hold that timer back until after Shift+Left, which no person can do. A
+ * timer queued now with the same delay fires after it, so this returns once that look has happened.
+ */
+const afterFocusCheck = (page: Page) => page.evaluate(() => new Promise<void>((done) => void setTimeout(done, 20)));
+
+/** Double-clicks a cell and waits until its editor holds the focus and has done with it. */
 async function openCell(page: Page, row: number, col: number) {
   await cellAt(page, row, col).dblclick();
   await expect(editorBox(page)).toBeFocused();
+  await afterFocusCheck(page);
 }
 
 /** The box of the first `chars` characters of the open cell. */
@@ -200,6 +208,60 @@ test.describe('the scenes open in the state of their pictures', () => {
     await expect(page.locator('.v3-wb')).toHaveCSS('visibility', 'hidden');
     await picture(page, 'S671-words-top');
   });
+
+  test('words-first: below the words in the first row, the table not scrolled', async ({ page }) => {
+    await openTable(page, '/dev/v3/S671-words-first');
+    await expectBeside(page, 'below');
+    expect(await selectedText(page)).toBe('Service Producer');
+    await expect.poll(() => page.locator('.v3-bk-wrap').evaluate((el) => [el.scrollTop, el.scrollLeft])).toEqual([0, 0]);
+    await picture(page, 'S671-words-first');
+  });
+
+  test('words-lastcol: the last text column', async ({ page }) => {
+    await openTable(page, '/dev/v3/S671-words-lastcol');
+    await expectBeside(page);
+    expect(await selectedText(page)).toBe('Handheld');
+    const last = (await page.locator('.v3-bk-grid thead th').count()) - 1;
+    await expect(cellAt(page, 1, last).locator('.ProseMirror')).toBeFocused();
+    await picture(page, 'S671-words-lastcol');
+  });
+
+  for (const [name, scale, width] of [
+    ['S671-words-zoom60', 0.6, 1200],
+    ['S671-words-zoom200', 2, 1440],
+  ] as const) {
+    test(`${name}: zoom ${scale * 100}%`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await openTable(page, '/dev/v3/' + name);
+      await expectBeside(page);
+      expect(await selectedText(page)).toBe('Christmas');
+      expect(await page.locator('.v3-bk-grid').evaluate((el) => Number((el as HTMLElement).style.zoom))).toBeCloseTo(scale, 2);
+      await picture(page, name);
+    });
+  }
+
+  for (const [name, size] of [
+    ['S671-words-small', -3],
+    ['S671-words-large', 3],
+  ] as const) {
+    test(`${name}: text size ${size}`, async ({ page }) => {
+      await openTable(page, '/dev/v3/' + name);
+      await expect(page.locator('html')).toHaveAttribute('data-tc-size', String(size));
+      await expectBeside(page);
+      expect(await selectedText(page)).toBe('Christmas Eve');
+      await picture(page, name);
+    });
+  }
+
+  test('words-none: a cell open with nothing selected, and no bar', async ({ page }) => {
+    await openTable(page, '/dev/v3/S671-words-none');
+    await expect(editorBox(page)).toBeFocused();
+    // Past the steps of the other scenes, which select 200ms after the focus.
+    await page.waitForTimeout(600);
+    expect(await selectedText(page)).toBe('');
+    await expect(bar(page)).toHaveCount(0);
+    await picture(page, 'S671-words-none');
+  });
 });
 
 test('the table keeps its room: 779px and 10 activities with a cell open in the last row, and the same with words selected', async ({ page }) => {
@@ -279,6 +341,9 @@ test('below the words when the headings are in the way, gone when the words leav
     .poll(async () => (await bar(page).boundingBox())!.y - (await page.locator('.v3-bk-link').boundingBox().then((b) => b!.y + b!.height)))
     .toBeGreaterThanOrEqual(7.5);
   await tool(page, 'Attach link').click();
+  // The editor takes the focus back a frame later, and the words are selected again only then.
+  await expect(editorBox(page)).toBeFocused();
+  await expect.poll(() => selectedText(page)).toBe('Final');
   await scrollWordsTo(page, -80);
   await expect(bar(page)).toBeHidden();
   await scrollWordsTo(page, 200);
@@ -376,6 +441,44 @@ test('Alt+F10 goes into the bar, the keys move along it, Escape returns to the w
   await expect(editorBox(page)).toHaveCount(0);
 });
 
+test('Escape shuts swatches the mouse opened, and the cell keeps what was typed', async ({ page }) => {
+  await openTable(page);
+  await openCell(page, LAST_ROW, DETAIL);
+  await page.keyboard.type(' Check');
+  await drag(page, 13);
+  await tool(page, 'Text colour').click();
+  const swatches = page.getByRole('dialog', { name: 'Text colour' });
+  await expect(swatches).toBeVisible();
+  await expect(editorBox(page)).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(swatches).toHaveCount(0);
+  await expect(editorBox(page)).toContainText('Check');
+  await expect(editorBox(page)).toBeFocused();
+  expect(await selectedText(page)).toBe('Christmas Eve');
+});
+
+test('a swatch chosen with the keys, and the link field shut again, leave the second row open', async ({ page }) => {
+  await openTable(page);
+  await openCell(page, LAST_ROW, DETAIL);
+  await drag(page, 13);
+  await tool(page, 'More tools').click();
+  await tool(page, 'Highlight').focus();
+  await page.keyboard.press('Enter');
+  const swatches = page.getByRole('dialog', { name: 'Highlight' });
+  await expect(swatches.getByRole('radio').first()).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+  await expect(swatches).toHaveCount(0);
+  await expect(editorBox(page)).toBeFocused();
+  await expect(tool(page, 'Fewer tools')).toHaveAttribute('aria-expanded', 'true');
+  await tool(page, 'Attach link').click();
+  await expect(page.getByPlaceholder('Paste a link, then Enter')).toBeFocused();
+  await tool(page, 'Attach link').click();
+  await expect(editorBox(page)).toBeFocused();
+  await expect(tool(page, 'Fewer tools')).toHaveAttribute('aria-expanded', 'true');
+  expect(await selectedText(page)).toBe('Christmas Eve');
+});
+
 test('Attach link gives the link to the cell', async ({ page }) => {
   await openTable(page);
   await openCell(page, LAST_ROW, DETAIL);
@@ -427,6 +530,7 @@ test.describe('on a touch keyboard', () => {
     await cellAt(page, LAST_ROW, DETAIL).tap();
     await cellAt(page, LAST_ROW, DETAIL).tap();
     await expect(editorBox(page)).toBeFocused();
+    await afterFocusCheck(page);
     for (let i = 0; i < 4; i += 1) await page.keyboard.press('Shift+ArrowLeft');
     await expect.poll(() => selectedText(page)).not.toBe('');
     // The small bar stays away; on a touch keyboard its tools are the cell bar's (issue 671 G).

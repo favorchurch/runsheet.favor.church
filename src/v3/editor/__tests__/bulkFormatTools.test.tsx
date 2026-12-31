@@ -54,6 +54,36 @@ describe('the Bulk edit bar drawn from the one set of tools (issue 671)', () => 
     expect(ran).toHaveLength(4);
   });
 
+  it('gives every tool and swatch its own command', () => {
+    const { editor, ran } = fakeEditor();
+    render(<BulkFormatBar editor={editor} />);
+    const press = (name: string) => {
+      ran.length = 0;
+      fireEvent.click(screen.getByRole('button', { name }));
+      return ran.slice(1);
+    };
+    expect(press('Bold')).toEqual(['toggleBold']);
+    expect(press('Italic')).toEqual(['toggleItalic']);
+    expect(press('Underline')).toEqual(['toggleUnderline']);
+    expect(press('Strikethrough')).toEqual(['toggleStrike']);
+    expect(press('Bulleted list')).toEqual(['toggleBulletList']);
+    expect(press('Numbered list')).toEqual(['toggleOrderedList']);
+    expect(press('Align left')).toEqual(['setTextAlign left']);
+    expect(press('Align centre')).toEqual(['setTextAlign center']);
+    expect(press('Align right')).toEqual(['setTextAlign right']);
+    expect(press('Clear formatting')).toEqual(['unsetAllMarks', 'clearNodes', 'unsetTextAlign']);
+    const choose = (kind: string, index: number) => {
+      fireEvent.click(screen.getByRole('button', { name: kind }));
+      ran.length = 0;
+      fireEvent.click(screen.getAllByRole('radio')[index]!);
+      return ran.slice(1).map((command) => command.split(' ')[0]);
+    };
+    expect(choose('Text colour', 0)).toEqual(['unsetColor']);
+    expect(choose('Text colour', 1)).toEqual(['setColor']);
+    expect(choose('Highlight', 0)).toEqual(['unsetBackgroundColor']);
+    expect(choose('Highlight', 1)).toEqual(['setBackgroundColor']);
+  });
+
   it('opens swatches under its button and shuts them when the row scrolls', () => {
     render(
       <div>
