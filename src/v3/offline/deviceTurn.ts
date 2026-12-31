@@ -103,6 +103,14 @@ export function deviceMoved(): boolean {
   return mine !== null && Date.now() >= quietUntil && read(mine) !== mine;
 }
 
+/**
+ * Sends a change of this page's person. Once the device has changed hands it is not sent, as the server would save it
+ * under the next person's name. It is then never answered either: this page names nobody and loads again.
+ */
+export function sendAsMine<T>(send: () => Promise<T>): Promise<T> {
+  return deviceMoved() ? new Promise<T>(() => undefined) : send();
+}
+
 /** Sign out was pressed here: the page stays as it is until it leaves. */
 export function leaveDevice(href: string): void {
   quietUntil = Date.now() + LEAVE_MS;
