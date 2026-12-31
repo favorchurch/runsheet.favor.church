@@ -1,5 +1,7 @@
 'use client';
 
+import { titleKeys } from '@/lib/v3/songs/titleKey';
+
 import {
   ArrowsRightLeftIcon,
   ArrowsUpDownIcon,
@@ -352,23 +354,20 @@ function toggled<T>(set: ReadonlySet<T>, key: T): Set<T> {
   return next;
 }
 
-/** A song key at the end of a title, as planners type it: "Manger Throne (B)", "(Eb)", "(F#m)". */
-const TITLE_KEY = /^(.*\S)\s+\(([A-G](?:#|b|♯|♭)?m?)\)$/;
-
 /**
- * A title whose song key reads as a small outlined badge after it (Dec 2026 prototype). The brackets
- * stay in the text for screen readers and copy, only hidden from sight.
+ * A title whose song key reads as a small outlined badge after it (Dec 2026 prototype). The typed
+ * key prefix and suffix remain in the text for screen readers and copy, hidden from sight.
  */
 function TitleWithKey({ title }: { title: string }) {
-  const parts = TITLE_KEY.exec(title);
+  const parts = titleKeys(title);
   if (!parts) return <>{title}</>;
   return (
     <>
-      {parts[1]}{' '}
+      {parts.name}{' '}
       <span className="v3-act-key">
-        <span className="v3-vh">(</span>
-        {parts[2]}
-        <span className="v3-vh">)</span>
+        <span className="v3-vh">{parts.lead}</span>
+        {parts.text}
+        <span className="v3-vh">{parts.tail}</span>
       </span>
     </>
   );
