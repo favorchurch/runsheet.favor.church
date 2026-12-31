@@ -304,6 +304,7 @@ describe('listServices and events without a runsheet', () => {
     expect(jest.mocked(rockGet).mock.calls.some(([url]) => url === '/Schedules')).toBe(false);
     const result = await listServices({ awaiting: 'all' });
     expect(result.ok && result.awaiting?.map((r) => r.name)).toEqual(['Global Prayer Night']);
+    expect(result).not.toHaveProperty('awaitingUnread');
     expect(ids(result)).toEqual([1, 2, 7, 3]);
   });
 
@@ -338,6 +339,7 @@ describe('listServices and events without a runsheet', () => {
     }) as never);
     const result = await listServices({ awaiting: 'all' });
     expect(ids(result)).toEqual([1, 2, 7, 3]);
-    expect(result.ok && result.awaiting).toEqual([]);
+    expect(result).toMatchObject({ awaiting: [], awaitingUnread: true });
+    expect(await listServices()).not.toHaveProperty('awaitingUnread');
   });
 });

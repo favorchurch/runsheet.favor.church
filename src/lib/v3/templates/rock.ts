@@ -165,14 +165,14 @@ export async function applyAttributeWrites(rock: TemplateRock, writes: Attribute
 
 /** Every template channel (all campuses), with attribute values, oldest first. */
 export async function listTemplateChannels(rock: TemplateRock): Promise<TemplateChannel[]> {
-  const rows = asArray<TemplateChannel>(
-    await rock.get('/ContentChannels', {
-      $filter: `ContentChannelTypeId eq ${RUNSHEET_CONTENT_CHANNEL_TYPE_ID} and substringof('${TEMPLATE_NAME_SUFFIX}', Name)`,
-      $orderby: 'Id asc',
-      loadAttributes: 'simple',
-    }),
-  );
-  return rows
+  const rows = await rock.get('/ContentChannels', {
+    $filter: `ContentChannelTypeId eq ${RUNSHEET_CONTENT_CHANNEL_TYPE_ID} and substringof('${TEMPLATE_NAME_SUFFIX}', Name)`,
+    $orderby: 'Id asc',
+    loadAttributes: 'simple',
+  });
+  // Rock says "none" with an empty list. Anything else is a failed read.
+  if (!Array.isArray(rows)) throw new Error('Rock API returned an invalid list for /ContentChannels');
+  return (rows as TemplateChannel[])
     .filter((row) => typeof row?.Name === 'string' && isTemplateChannelName(row.Name))
     .sort((a, b) => a.Id - b.Id);
 }

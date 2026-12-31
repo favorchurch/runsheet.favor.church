@@ -22,6 +22,8 @@ export interface RunsheetAccessDecision {
    * outside the caller's view scope. Deliberately indistinguishable.
    */
   notFound?: boolean;
+  /** Rock could not be read, so this refusal does not say that the caller may not. */
+  lookupFailed?: true;
 }
 
 const VIEW_DENIAL = 'You do not have access to runsheets.';
@@ -133,6 +135,6 @@ export async function assertRunsheetEditAccess(
     return { allowed: false, error: CAMPUS_DENIAL };
   } catch (error) {
     console.warn('[runsheet-access] edit access lookup failed', error instanceof Error ? error.message : error);
-    return { allowed: false, error: LOOKUP_FAILED };
+    return { allowed: false, error: LOOKUP_FAILED, lookupFailed: true };
   }
 }

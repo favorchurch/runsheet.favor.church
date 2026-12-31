@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { CallerSession } from '@/auth0-hooks/server/callerSession';
 import { GROW_EDITOR_ROLE } from '@/lib/permissions';
 import { RUNSHEET_CAMPUS_CODES, type RunsheetCampusCode } from '@/lib/runsheetCampus';
+import { plannerCampuses } from '@/lib/v3/services/servicePermissions';
 import { SERVICE_TYPE_LABELS, SERVICE_TYPES, type ServiceType } from '@/lib/v3/schedule/scheduleCategory';
 import { listEventSuggestions } from '@/server-actions/eventSuggestions';
 import { rockSearchEvents } from '@/server-actions/rockSearchEvents';
@@ -11,7 +12,7 @@ import { getScheduleChoices } from '@/server-actions/v3/services/getScheduleChoi
 import { getServicePlanningOptions } from '@/server-actions/v3/services/planningOptions';
 import { listTemplates } from '@/server-actions/v3/templates/templateActions';
 import { ToolInputError, ToolRefusal, type McpTool } from '../../kernel/app-mcp';
-import { day, oneLine, parsed, written } from '../words';
+import { ACCESS_INCOMPLETE, accessIncomplete, day, oneLine, parsed, refuseUnread, written } from '../words';
 
 const ABOUT = ['new_service', 'templates', 'times', 'events', 'suggestions'] as const;
 const input = z
@@ -33,12 +34,13 @@ function needed<T>(value: T | undefined, name: string, about: string): T {
   return value;
 }
 
-/** The app's own sentence for a refusal or a failed read. Neither is ever told as "none". */
-const refuse = (error: string | undefined): never => {
+/** The app's own sentence for a refusal or a failed read. Neither is ever told as "none", nor an unread access as "no". */
+const refuse = (session: CallerSession, error: string | undefined): never => {
+  refuseUnread(session);
   throw new ToolRefusal(oneLine(error) || 'Runsheet could not read that just now. Try again in a moment.');
 };
 
-const ANSWERS: Record<(typeof ABOUT)[number], (asked: Input) => Promise<Found>> = {
+const ANSWERS: Record<(typeof ABOUT)[number], (asked: Input, session: CallerSession) => Promise<Found>> = {
   new_service: async () => {
     const { campuses } = await getServicePlanningOptions();
     return {
@@ -47,9 +49,11 @@ const ANSWERS: Record<(typeof ABOUT)[number], (asked: Input) => Promise<Found>> 
       none: 'You may not start new services.',
     };
   },
-  templates: async ({ campus, type }) => {
+  templates: async ({ campus, type }, session) => {
+    // The Services page gives the templates to these people only.
+    if (plannerCampuses(session).length === 0) return refuse(session, 'Only people who may start new services can see the templates.');
     const read = await listTemplates(campus);
-    if (!read.success) return refuse(read.error);
+    if (!read.success) return refuse(session, read.error);
     const templates = read.templates
       .filter((template) => !type || template.type === type)
       .map((template) => ({
@@ -66,13 +70,13 @@ const ANSWERS: Record<(typeof ABOUT)[number], (asked: Input) => Promise<Found>> 
       none: 'No template that you can see fits.',
     };
   },
-  times: async ({ campus, type, date }) => {
+  times: async ({ campus, type, date }, session) => {
     const read = await getScheduleChoices({
       campus: needed(campus, 'campus', 'times'),
       type: needed(type, 'type', 'times'),
       date: needed(date, 'date', 'times'),
     });
-    if (!read.ok) return refuse(read.error);
+    if (!read.ok) return refuse(session, read.error);
     const times = read.choices.map((choice) => ({ scheduleId: choice.id, name: oneLine(choice.name), time: choice.time }));
     return {
       lines: times.map((one) => `- ${one.time} ${one.name} [scheduleId ${one.scheduleId}]`),
@@ -80,10 +84,10 @@ const ANSWERS: Record<(typeof ABOUT)[number], (asked: Input) => Promise<Found>> 
       none: 'Rock has no time for that campus, type and date.',
     };
   },
-  events: async ({ campus, date, query }) => {
+  events: async ({ campus, date, query }, session) => {
     if (!query && !date) throw new ToolInputError('query: give words or a date to look for events.');
     const read = await rockSearchEvents({ campus: needed(campus, 'campus', 'events'), query: query ?? '', date });
-    if (!read.success) return refuse(read.error);
+    if (!read.success) return refuse(session, read.error);
     const events = read.matches.map((match) => ({
       title: oneLine(match.title),
       date: match.date,
@@ -99,9 +103,9 @@ const ANSWERS: Record<(typeof ABOUT)[number], (asked: Input) => Promise<Found>> 
       none: 'No event fits.',
     };
   },
-  suggestions: async ({ campus }) => {
+  suggestions: async ({ campus }, session) => {
     const read = await listEventSuggestions({ campus: needed(campus, 'campus', 'suggestions') });
-    if (!read.success) return refuse(read.error);
+    if (!read.success) return refuse(session, read.error);
     const suggestions = read.suggestions.map((one) => ({
       suggestionId: one.id,
       title: oneLine(one.title),
@@ -122,7 +126,7 @@ export const planningOptions: McpTool<CallerSession, Input> = {
   name: 'runsheet_planning_options',
   title: 'What a new service can use',
   description:
-    'Gives what is needed to plan a new service: new_service (campuses and types this person may start), templates, times (Rock schedules on a date; needs campus, type and date), events (search by words or date; needs campus) and suggestions (events waiting for an editor; needs campus). It creates nothing.',
+    'Gives what is needed to plan a new service: new_service (campuses and types this person may start), templates (for people who may start one), times (Rock schedules on a date; needs campus, type and date), events (search by words or date; needs campus) and suggestions (events waiting for an editor; needs campus). It creates nothing.',
   step: 1,
   class: 'read',
   inputSchema: {
@@ -140,8 +144,15 @@ export const planningOptions: McpTool<CallerSession, Input> = {
   // Those who see a campus's services, and Grow editors. Someone rostered on one service plans none.
   visibleTo: ({ rolesMap }) => ['editor', 'viewer', GROW_EDITOR_ROLE].some((role) => rolesMap[role]?.length),
   parse: (raw) => parsed(input, raw),
-  run: async (asked) => {
-    const { lines, data, none } = await ANSWERS[asked.about](asked);
-    return { text: (lines.length ? written(lines) : [none]).join('\n'), data: { about: asked.about, ...data }, screen: {} };
+  run: async (asked, { session }) => {
+    const { lines, data, none } = await ANSWERS[asked.about](asked, session);
+    // Times and suggestions do not depend on who asks once they are given at all. The others may leave something out.
+    const incomplete = asked.about !== 'times' && asked.about !== 'suggestions' && accessIncomplete(session);
+    if (!lines.length && incomplete) refuseUnread(session);
+    return {
+      text: [...(lines.length ? written(lines) : [none]), ...(incomplete ? [ACCESS_INCOMPLETE] : [])].join('\n'),
+      data: { about: asked.about, ...data, accessIncomplete: incomplete },
+      screen: {},
+    };
   },
 };
