@@ -321,7 +321,9 @@ function WordBar({ editor, words, wrap, host, link }: { editor: Editor; words: D
     const el = bar.current;
     if (!el) return;
     const frame = wrap.getBoundingClientRect();
-    const ceiling = Math.max(stickyBottom(wrap), frame.top) + 4;
+    // R3: before the table is scrolled the headings stand lower than where they stick. The bar keeps clear of them there too.
+    const heads = wrap.querySelector('.v3-bk-grid thead')?.getBoundingClientRect().bottom ?? 0;
+    const ceiling = Math.max(stickyBottom(wrap), heads, frame.top) + 4;
     const floor = frame.bottom - 4;
     // The words scrolled out of the table's room: the bar goes with them.
     if (words.bottom < ceiling || words.top > floor) return setPlace(null);
@@ -390,6 +392,29 @@ function KbTools({ editor, bar, link }: { editor: Editor; bar: HTMLElement; link
     el?.toggleAttribute('data-end', el.scrollWidth - el.scrollLeft - el.clientWidth < 2);
   };
   useLayoutEffect(onScroll);
+  // R3: swatches open upwards from here. The table moves on until the last line of the selected words is 8px clear of them,
+  // never so far that the line passes under the headings. At the table's end it stays, and the swatches may lie on the words.
+  const open = Boolean(tools.pick);
+  useEffect(() => {
+    if (!open) return;
+    let second = 0;
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(() => {
+        const pop = document.querySelector('.tc-pop');
+        const wrap = (editor.view.dom as HTMLElement).closest<HTMLElement>('.v3-bk-wrap');
+        if (!pop || !wrap || editor.isDestroyed) return;
+        const { from, to } = editor.state.selection;
+        const line = editor.view.coordsAtPos(to, -1);
+        const head = Math.max(stickyBottom(wrap), wrap.getBoundingClientRect().top);
+        const by = Math.min(line.bottom - (pop.getBoundingClientRect().top - 8), editor.view.coordsAtPos(from, 1).top - (head + 8), line.top - (head + 8));
+        if (by > 0) wrap.scrollTop += by;
+      });
+    });
+    return () => {
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(second);
+    };
+  }, [open, editor]);
   return createPortal(
     <div className="p671-kt" role="toolbar" aria-label="Format the selected words" ref={strip} onScroll={onScroll} {...{ [SHARED_BAR_ATTR]: '' }}>
       {tools.first}

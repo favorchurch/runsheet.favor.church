@@ -1,15 +1,25 @@
 # Issue 671: Runsheet table, select many cells and format while typing
 
-Revision R2, content hash b07f1e7220f8. Status: AWAITING GOLD STAMP. Base: branch feat/service-tabs-670 at ec0c0c82 (issue 670, PR 679, version 2.19.8), which holds origin/main up to 834d633d. Mission: https://github.com/favorchurch/runsheet.favor.church/issues/671. Source issues 375 and 525.
+Revision R3, content hash e5130dbfc00f. Status: R2 (hash b07f1e7220f8, commit 6396a713) is GOLD STAMPED by Rico, see STAMP.md. R3 is R2 plus one correction about the colour swatches, and that correction AWAITS RICO'S STAMP. Base: branch feat/service-tabs-670 at ec0c0c82 (issue 670, PR 679, version 2.19.8), which holds origin/main up to 834d633d. Mission: https://github.com/favorchurch/runsheet.favor.church/issues/671. Source issues 375 and 525.
 
-Open `evidence/R2-pictures-1440.jpg` and `evidence/R2-pictures-390.jpg` first. The clickable version is described in PROVENANCE.md.
+Open `evidence/R2-pictures-1440.jpg` and `evidence/R2-pictures-390.jpg` first. For R3: `evidence/r3/R3-swatches-390.jpg` and `evidence/r3/R3-swatches-1440.jpg`. The clickable version is described in PROVENANCE.md.
 
 ## Revisions
 
 | Revision | Hash | Commit | What |
 |---|---|---|---|
 | R1 | 1a48c512349b | 4c6d5247 | First complete design. Rico, 2026-12-31 17:41: a change, no stamp. |
-| R2 | b07f1e7220f8 | this commit | The service times above the table are tabs. The rest of R1 stays. |
+| R2 | b07f1e7220f8 | 6396a713 | The service times above the table are tabs. The rest of R1 stays. Stamped by Rico, 2026-12-31 18:41. |
+| R3 | e5130dbfc00f | this commit | The colour swatches no longer lie on the selected words. The rest of R2 stays. Awaits Rico's stamp. |
+
+### What R3 changes
+
+Found by the build (lane w15N:pK, 2027-01-01). In R2 the swatches of Text colour and Highlight could lie on the selected words. No R2 picture shows it, because both swatch pictures stand at the end of the table. The clickable R2 did it in the middle of a table, on a phone and on a desktop (`evidence/r3/r2-390-gap-sermon.jpg`, `r2-1440-gapd-mc1.jpg`). That goes against part F, "It never covers the selected words".
+
+- R3-1. Phone tools (part G). The swatches still open upwards from the cell bar. When they open, the table moves on until the last line of the selected words is 8px above them. It never moves so far that the first line of the selected words goes under the headings. It does not move back when the swatches close. At the end of the table, where it cannot move, the swatches may lie on the words. No new part on the screen.
+- R3-2. Small bar (part F). The swatches open on the side of the bar away from the words: upwards when the bar is above the words, downwards when it is below them. Where that side has no room in the window they open on the other side.
+- R3-3. A fault of the R2 prototype is fixed. In the first rows of a table that is not scrolled yet, the small bar lay on the column headings. It now goes below the words there, as part F already says.
+- Nothing else moved. All 64 R2 captures are the same pixel for pixel in R3.
 
 ### What R2 changes
 
@@ -35,9 +45,9 @@ Rico on R1: "9am 11am etc should be like ordered tabs, active one light green. D
 
 **E. Copy out.** A copied block reaches Sheets and Excel as plain rows and columns, with bold and lists kept. A duration is its number. People are names with commas. A song rides as a second line in the Activity cell, "Morning Mercies (G)".
 
-**F. The small formatting bar.** While a cell is open and words are selected, a small bar appears beside the words: Bold, Text colour, Bulleted list, Numbered list, Attach link, then "..." for Italic, Underline, Strikethrough, Highlight, the three alignments and Clear formatting. It is gone when nothing is selected. It never covers the selected words, and it stays inside the table's room.
+**F. The small formatting bar.** While a cell is open and words are selected, a small bar appears beside the words: Bold, Text colour, Bulleted list, Numbered list, Attach link, then "..." for Italic, Underline, Strikethrough, Highlight, the three alignments and Clear formatting. It is gone when nothing is selected. It never covers the selected words, and it stays inside the table's room. Its swatches open on the side away from the words (R3).
 
-**G. On a phone.** The same tools take the place of the cell's name and the three arrows in the cell bar above the keyboard, only while words are selected. Done stays where it is. The tools scroll sideways, first ones first. No extra row.
+**G. On a phone.** The same tools take the place of the cell's name and the three arrows in the cell bar above the keyboard, only while words are selected. Done stays where it is. The tools scroll sideways, first ones first. No extra row. When the swatches open, the table moves the selected words clear of them (R3).
 
 **H. Attach link.** In the small bar and in the phone tools. It opens today's link field in the cell ("Paste a link, then Enter"). The link belongs to the cell, as today.
 
@@ -119,6 +129,7 @@ None of the nine was changed. Two notes:
 | Locked while saving | every block action does nothing and the menu closes, as the cell menu does today | not drawn: no new look |
 | Offline | A name this runsheet already holds is taken. Any other pasted name waits with "People search needs a connection." | checks/offline |
 | Empty runsheet | Nothing to select | not drawn: no new look |
+| Swatches and the selected words (R3) | phone tools in mid-table at 390 and 820, small bar in mid-table, small bar below the words in the first row, the two stamped swatch scenes unchanged | evidence/r3 |
 | Service tabs (issue 670's control) | open, others, unsaved mark, with Undo on a phone, view only | single/1440-00-tabs, 390-00-tabs, 820-00-tabs, 1440-03b, 390-04, 1440-11, switch/ |
 | Name to check after a switch | waits, still asked on return, Save opens it | single/1440-13-kept, switch/ |
 
@@ -144,6 +155,7 @@ No fixed row is added. The small bar floats, and the phone tools use the cell ba
 - The eight journeys of the index page, played by script with real key presses and a real clipboard: copy 9AM to 11AM and undo, spreadsheet paste with "Sam R." answered and two undos, clear and undo, Ctrl+B on 12 cells and undo, the small bar, more tools, swatches, link, view-only copy and a refused Delete, paste into 4PM.
 - Shift+arrows, Shift+click, Ctrl+A, Shift+Cmd+arrow, Escape, an arrow ending the block, typing opening the first cell, Paste from the single cell menu, Alt+F10 into the bar and Escape back.
 - R2: all of the above played again on the new base, 66 captures and checks, none failed. Added: paste with "Sam R." open, go to 11AM by its tab (nothing is asked, the 9AM tab carries the unsaved mark), come back (8 changes and the question are still there, Save opens the question, an answer settles it). Back returns to the service before. A view-only person switches by tab at 390.
+- R3: the 66 captures and checks played again, none failed. 64 pictures compared with R2 by pixel, all the same. Eight new captures of the swatches (evidence/r3/gap.json): in none do the swatches lie on the selected words, at 390, 820 and 1440.
 - No page errors in any capture. The page never scrolls sideways.
 - Tabs, from issue 670's tokens: open tab, `--nav-bg` on `--ok-soft`, 11.7:1. Other tabs, `--nav-ink` on `--nav-cur`, 10.0:1.
 - Contrast, computed from the tokens: block edge on white 6.4:1 and on the fill 5.4:1. Text on the fill 15.6:1, muted text 6.8:1. Asked name, `--warn` on `--warn-soft`, 5.8:1. Note, `--bg` on `--ink`, 15.7:1. Bar icons, `--ink` on white, 18.5:1.
@@ -162,7 +174,7 @@ No fixed row is added. The small bar floats, and the phone tools use the cell ba
 
 ## Pre-show checklist
 
-Run again in full for R2.
+Run again in full for R2. Run again for R3 on 2027-01-01: W1 the same base, and 390, 820 and 1440 captured again and compared with R2 by pixel, all 64 the same. W2 the same surfaces. W3 no new part on the screen. W4 nothing of today's table changes. W5 the table moving a line into view is what it does today for the caret. W6, W7, W8 untouched. The lines below are R2's and still hold.
 
 - W1 current app: pass. The real table, header, tabs, cell menu, cell bar, editor and swatches from feat/service-tabs-670 at ec0c0c82, which holds main up to 834d633d. Five files carry mock edits (mock.patch).
 - W1 breakpoints: pass. 390, 820, 1440 captured again and compared with R1 by pixel below the two top bars: only the two screens named under "What R2 changes" differ. Room for the table is the same number at every width.

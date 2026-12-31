@@ -12,6 +12,7 @@ Written by the designer of issue 671 for the people who build it. The design is 
   - On a phone the format tools show only while words are selected.
   - The build may start: "Take it (Recommended)", once the service tabs were live. They are (PR 679, main 30cde616).
 - Two wording changes were made after the stamp, K1 and K2 in section 13. They are rico-mode main's decisions, not Rico's stamp.
+- A correction of the design, R3, waits for Rico's stamp: the colour swatches must not lie on the selected words. Section 14. Do not build it before his yes.
 
 ## 2. The intent, unchanged
 
@@ -210,3 +211,17 @@ Asked for by the build of issue 671 (lane w15N:pK) and decided by rico-mode main
 - K2. A song that has only its library key is copied out without a key. The second line of the Activity cell is then "Morning Mercies", not "Morning Mercies (G)". A song with a key of its own in that service is copied with it: "Morning Mercies (G)". The same holds for a block pasted back into Runsheet: only a service's own key travels. Changes E and D-1 of section 5 and the note on issue 251 in section 10.
 
 Pictures: no picture of an app screen shows either case. No pasted song is asked in any of them, and what is copied to a spreadsheet is not on screen. Three places in the stamped files mention the earlier wording and are not screens to match: the sentence "both songs with their key arrive" on the prototype's index page (`evidence/checks/1440-index.jpg`), the copied text in `evidence/journeys.json` ("Morning Mercies (G)"), and part E of `DESIGN.md`. The song line "Morning Mercies Key G" inside the cells of the pictures is today's table and follows issue 251, not this design.
+
+## 14. R3: the swatches and the selected words (awaits Rico's stamp, do not build yet)
+
+The build (lane w15N:pK) found a gap on 2027-01-01. On a phone the open cell often stands right above the cell bar, and then the swatches of Text colour and Highlight, which open upwards, lie on the selected words. The stamped pictures do not show it, because 390-07-words and 390-09-words-colour stand at the end of the table. The designer checked the stamped prototype: it does the same in the middle of a table, on a phone and also on a desktop, where the swatches open downwards from the small bar onto the words. That goes against part F ("never covers the selected words") and against the reason for the design, to format words where you see them.
+
+The correction is revision R3, content hash e5130dbfc00f. It changes behaviour Rico stamped in the clickable R2, so it needs his stamp for this part. It went to him through rico-mode main. Until his yes, build what the stamped pictures show.
+
+- R3-1. Phone tools (G), every width that uses the cell bar. The swatches still open upwards from the cell bar. When they open, the table moves on until the last line of the selected words is 8px above the swatches. It never moves so far that the first line of the selected words goes under the headings. It does not move back when the swatches close. At the end of the table, where it cannot move further, the swatches may lie on the words. No new part on the screen, no motion. The table's own rule that keeps the caret's line in view (`src/v3/bulk/caretInView.ts`, 8px) is the same kind of move, with the top of the swatches as the lower edge.
+- R3-2. Small bar (F). The swatches open on the side of the bar away from the words: upwards when the bar is above the words, downwards when the bar is below them. Where that side has no room in the window they open on the other side. They keep their place against the button: 4px from it.
+- R3-3. Not a change, a reminder: the small bar goes below the words when the headings are in the way, also in the first rows of a table that is not scrolled yet. The R2 prototype got that wrong there.
+
+Pictures, in `evidence/r3`: `R3-swatches-390.jpg` and `R3-swatches-1440.jpg` show before and after. Singles: `390-gap-sermon`, `390-gap-mc1`, `820-gap-sermon`, `1440-gapd-mc1`, `1440-gapd-sermon`, `1440-gapd-first`. The stamped swatch scenes are unchanged: `390-stamped-09` and `1440-stamped-09` equal R2's pictures pixel for pixel, and so do all 64 R2 captures.
+
+When Rico has stamped R3, this section becomes part of the target, and AC1 gains these scenes. The attach-link field is not touched by this: it opens in the cell, as stamped.

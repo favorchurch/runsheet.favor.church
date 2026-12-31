@@ -94,7 +94,8 @@
 +      ) : null}
        {sheet && draft && host
          ? createPortal(<TableSectionSheet ask={sheet} draft={draft} serviceStart={plan.serviceStartMinutes + shift} onClose={() => setSheet(null)} />, host)
-         : null}--- a/src/v3/workspace/cardsDraft/useCardsDraft.tsx
+         : null}
+--- a/src/v3/workspace/cardsDraft/useCardsDraft.tsx
 +++ b/src/v3/workspace/cardsDraft/useCardsDraft.tsx
 @@ -638,7 +638,15 @@
          sealed.current += 1;
@@ -111,7 +112,8 @@
 +        sealed.current += 1;
        },
        seal: () => {
-         sealed.current += 1;--- a/src/v3/editor/BulkFormatBar.tsx
+         sealed.current += 1;
+--- a/src/v3/editor/BulkFormatBar.tsx
 +++ b/src/v3/editor/BulkFormatBar.tsx
 @@ -35,7 +35,7 @@
  type Picker = 'colour' | 'highlight';
@@ -122,18 +124,24 @@
    kind,
    anchor,
    current,
-@@ -63,7 +63,10 @@
+@@ -63,7 +63,15 @@
    useLayoutEffect(() => {
      const r = anchor.getBoundingClientRect();
      const width = popRef.current?.offsetWidth ?? 0;
 -    setPos({ top: r.bottom + 4, left: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)) });
 +    // 671 mock: from the bar above the keyboard the swatches open upwards.
 +    const height = popRef.current?.offsetHeight ?? 0;
-+    const up = r.bottom + 4 + height > window.innerHeight - 8 || Boolean(anchor.closest('.p671-kt'));
++    // 671 mock, R3: from the small bar beside the words they open on the bar's side away from the words, so they never lie on them.
++    const small = anchor.closest('.p671-wb');
++    let up = small ? !small.hasAttribute('data-under') : r.bottom + 4 + height > window.innerHeight - 8 || Boolean(anchor.closest('.p671-kt'));
++    // Where that side has no room in the window they open on the other side, and may then lie on the words.
++    if (small && up && r.top - 4 - height < 8) up = false;
++    if (small && !up && r.bottom + 4 + height > window.innerHeight - 8 && r.top - 4 - height >= 8) up = true;
 +    setPos({ top: up ? r.top - 4 - height : r.bottom + 4, left: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)) });
    }, [anchor]);
  
-   useEffect(() => refs.current[active]?.focus(), [active]);--- a/src/v3/cell-bar/useTouchKeyboard.ts
+   useEffect(() => refs.current[active]?.focus(), [active]);
+--- a/src/v3/cell-bar/useTouchKeyboard.ts
 +++ b/src/v3/cell-bar/useTouchKeyboard.ts
 @@ -2,6 +2,7 @@
  
@@ -159,7 +167,8 @@
 -  return inset;
 +  // 671 mock: a made-up keyboard of a set height, for pictures.
 +  return active && p671().kb > 0 ? p671().kb : inset;
- }--- a/src/v3/live-edit/fixtures/screens.tsx
+ }
+--- a/src/v3/live-edit/fixtures/screens.tsx
 +++ b/src/v3/live-edit/fixtures/screens.tsx
 @@ -80,8 +80,9 @@
  }
