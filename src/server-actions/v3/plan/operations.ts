@@ -23,6 +23,7 @@ import {
   normalizeDuration,
   planInsertAt,
   planMove,
+  type OrderUpdate,
   resolveFieldKind,
   sortRows,
   validateFieldValue,
@@ -1079,9 +1080,29 @@ export async function appendCopiedActivity(
   return { status: 'saved', itemId: write.createdId, history };
 }
 
+/**
+ * Puts back the orders a failed move did store. Rock is read again first: a row that is gone stays gone, and
+ * nothing is written when someone else has given one of these rows another order since.
+ */
+async function putOrderBack(ctx: PlanWriteContext, before: ReadonlyMap<number, RockItem>, updates: readonly OrderUpdate[]): Promise<void> {
+  try {
+    const now = new Map((await readChannelRows(ctx.channelId)).map((row) => [row.Id, row]));
+    const held = updates.filter((update) => now.has(update.id));
+    const orderOf = (row: RockItem | undefined) => row?.Order ?? 0;
+    if (held.some((update) => ![update.order, orderOf(before.get(update.id))].includes(orderOf(now.get(update.id))))) return;
+    const stored = held.filter((update) => orderOf(now.get(update.id)) !== orderOf(before.get(update.id)));
+    if (stored.length === 0) return;
+    const back = await bulkWrite(ctx, stored.map((update) => orderOnlyRow(now.get(update.id)!, orderOf(before.get(update.id)))));
+    if (back.ok) return;
+  } catch {
+    // Said below, and the move's own failure is what the person reads.
+  }
+  log.warn('Could not put the order back after a failed move.', { channelId: ctx.channelId });
+}
+
 export async function runMoveActivity(
   ctx: PlanWriteContext,
-  input: { itemId: number; direction: MoveDirection; baseAfterItemId?: number | null; passing?: number[] },
+  input: { itemId: number; direction: MoveDirection; baseAfterItemId?: number | null; passing?: number[]; whole?: boolean },
 ): Promise<ActivityActionResult> {
   const owned = await resolveOwnedItem(ctx.channelId, input.itemId);
   if (isFailure(owned)) return owned;
@@ -1108,6 +1129,7 @@ export async function runMoveActivity(
     input.itemId,
     input.direction,
     (row) => !rosterIds.has(row.id),
+    input.whole ? input.passing?.length : 1,
   );
   if (!updates || updates.length === 0) {
     return { status: 'saved', itemId: input.itemId, history: { recorded: false, reason: 'unchanged' } };
@@ -1115,7 +1137,11 @@ export async function runMoveActivity(
 
   const byId = new Map(rows.map((row) => [row.Id, row]));
   const write = await bulkWrite(ctx, updates.map((update) => orderOnlyRow(byId.get(update.id)!, update.order)));
-  if (!write.ok) return write.failure;
+  if (!write.ok) {
+    // Each row's order is a request of its own, so some may be stored: those go back to what they were.
+    if (input.whole && write.failure.reason === 'rock-error') await putOrderBack(ctx, byId, updates);
+    return write.failure;
+  }
 
   const label = htmlToPlainText(itemTitle(owned));
   const history = await recordPlanChanges(ctx, [

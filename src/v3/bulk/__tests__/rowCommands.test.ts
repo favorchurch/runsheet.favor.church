@@ -31,11 +31,12 @@ function plan(ids: number[]) {
       order.splice(afterItemId === null ? 0 : order.indexOf(afterItemId) + 1, 0, id);
       return id;
     }),
-    moveRow: jest.fn(async ({ itemId, direction }: { itemId: number; direction: MoveDirection }) => {
+    moveRow: jest.fn(async ({ itemId, direction, passing }: { itemId: number; direction: MoveDirection; passing?: number[] }) => {
       const i = order.indexOf(itemId);
-      const j = direction === 'up' ? i - 1 : i + 1;
+      const j = i + (direction === 'up' ? -1 : 1) * (passing?.length ?? 1);
       if (no() || i < 0 || j < 0 || j >= order.length) return false;
-      [order[i], order[j]] = [order[j], order[i]];
+      order.splice(i, 1);
+      order.splice(j, 0, itemId);
       return true;
     }),
     deleteRow: jest.fn(async ({ itemId }) => {
@@ -146,7 +147,7 @@ describe('remove', () => {
 });
 
 describe('move', () => {
-  it('moves one place a write, and undo and redo walk the same places back and again', async () => {
+  it('moves one place a write, and undo and redo go back and again in one', async () => {
     const { commands, history, order, ops } = setup();
     expect(await commands.move(1, 'down', 3)).toBe(true);
     expect(order()).toEqual([2, 3, 4, 1, 5]);
@@ -155,6 +156,7 @@ describe('move', () => {
     expect(order()).toEqual([1, 2, 3, 4, 5]);
     await history.redo();
     expect(order()).toEqual([2, 3, 4, 1, 5]);
+    expect(ops.moveRow).toHaveBeenCalledTimes(5);
   });
 
   it('records only the places that went, and nothing when none did', async () => {
@@ -167,14 +169,13 @@ describe('move', () => {
     expect(order()).toEqual([1, 2, 3, 4, 5]);
   });
 
-  it('carries on from where a refused undo stopped', async () => {
+  it('keeps a refused undo, with the activity where it was', async () => {
     const { commands, history, order, refuseNext } = setup();
     await commands.move(5, 'up', 2);
     expect(order()).toEqual([1, 2, 5, 3, 4]);
-    // The first place goes back, the second is refused: the step stays, one place from home.
-    refuseNext(1, 1);
+    refuseNext();
     expect(await history.undo()).toBe('later');
-    expect(order()).toEqual([1, 2, 3, 5, 4]);
+    expect(order()).toEqual([1, 2, 5, 3, 4]);
     expect(await history.undo()).toBe('done');
     expect(order()).toEqual([1, 2, 3, 4, 5]);
     expect(await history.redo()).toBe('done');
@@ -213,29 +214,106 @@ describe('a move of several places', () => {
 
     (ops.moveRow as jest.Mock).mockClear();
     await history.undo();
-    expect((ops.moveRow as jest.Mock).mock.calls.map(([input]) => input.passing)).toEqual([[4, 300, 2], [300, 2], [2]]);
+    expect((ops.moveRow as jest.Mock).mock.calls.map(([input]) => input.passing)).toEqual([[4, 300, 2]]);
     (ops.moveRow as jest.Mock).mockClear();
     await history.redo();
-    expect((ops.moveRow as jest.Mock).mock.calls.map(([input]) => input.passing)).toEqual([[2, 300, 4], [300, 4], [4]]);
+    expect((ops.moveRow as jest.Mock).mock.calls.map(([input]) => input.passing)).toEqual([[2, 300, 4]]);
   });
 
-  it('stops between two writes when an activity further on has changed places since the first', async () => {
-    const { commands, history, order, ops } = setup();
-    // Four places, so two activities stay to be passed after the first write, one beyond the other.
-    await commands.move(1, 'down', 4);
-    const move = ops.moveRow as jest.Mock;
-    const real = move.getMockImplementation()!;
-    move.mockClear();
-    move.mockImplementationOnce(async (input: Parameters<BulkRowOperations['moveRow']>[0]) => {
-      const moved = await real(input);
-      // Not the next one to pass: the one after it.
-      swap(order(), 2, 3);
-      return moved;
+  describe.each(['undo', 'redo'] as const)('after a lost answer to %s', (way) => {
+    /** The write is stored (or not) and its answer never comes. */
+    const lose = (ops: BulkRowOperations, stored: boolean) => {
+      const move = ops.moveRow as jest.Mock;
+      const real = move.getMockImplementation()!;
+      move.mockImplementationOnce(async (input: Parameters<BulkRowOperations['moveRow']>[0]) => {
+        if (stored) await real(input);
+        return false;
+      });
+    };
+    const ready = async () => {
+      const p = setup();
+      await p.commands.move(1, 'down', 3);
+      if (way === 'redo') await p.history.undo();
+      return p;
+    };
+    const there = way === 'undo' ? [1, 2, 3, 4, 5] : [2, 3, 4, 1, 5];
+    const back = way === 'undo' ? [2, 3, 4, 1, 5] : [1, 2, 3, 4, 5];
+
+    it('reads from the order that it was stored, and writes nothing more', async () => {
+      const { history, order, ops } = await ready();
+      lose(ops, true);
+      expect(await history[way]()).toBe('later');
+      const moves = (ops.moveRow as jest.Mock).mock.calls.length;
+
+      expect(await history.step(way)).toEqual({ outcome: 'done', applied: { id: 1 }, skipped: [] });
+      expect(order()).toEqual(there);
+      expect(ops.moveRow).toHaveBeenCalledTimes(moves);
+      // The step now stands on the other side.
+      expect(await history[way === 'undo' ? 'redo' : 'undo']()).toBe('done');
+      expect(order()).toEqual(back);
     });
 
-    expect((await history.step('undo')).skipped).toEqual([{ about: { id: 1 }, reason: 'changed' }]);
-    expect(move).toHaveBeenCalledTimes(1);
-    expect(history.canUndo).toBe(false);
+    it('sends it again when it was not stored', async () => {
+      const { history, order, ops } = await ready();
+      lose(ops, false);
+      expect(await history[way]()).toBe('later');
+      expect(await history[way]()).toBe('done');
+      expect(order()).toEqual(there);
+    });
+
+    it('finishes from the place it reached', async () => {
+      const { history, order, ops } = await ready();
+      lose(ops, false);
+      expect(await history[way]()).toBe('later');
+      order().splice(order().indexOf(1), 1);
+      order().splice(1, 0, 1);
+      expect(await history[way]()).toBe('done');
+      expect(order()).toEqual(there);
+    });
+
+    it('drops the step when someone else has changed the order since', async () => {
+      const { history, order, ops } = await ready();
+      lose(ops, true);
+      expect(await history[way]()).toBe('later');
+      swap(order(), 2, 3);
+      const before = [...order()];
+      expect((await history.step(way)).skipped).toEqual([{ about: { id: 1 }, reason: 'changed' }]);
+      expect(order()).toEqual(before);
+    });
+
+    it('is still settled from the order after a draft took the step and gave it back', async () => {
+      const { history, order, ops } = await ready();
+      const start = [...order()];
+      lose(ops, true);
+      expect(await history[way]()).toBe('later');
+      const rock = [...order()];
+      // The draft's own rows, not reloaded yet, take the step; an emptied draft gives it back.
+      order().splice(0, order().length, ...start);
+      expect((await history.step(way, true)).outcome).toBe('done');
+      history.giveBack();
+      order().splice(0, order().length, ...rock);
+
+      expect(await history[way]()).toBe('done');
+      expect(order()).toEqual(there);
+      expect(await history[way === 'undo' ? 'redo' : 'undo']()).toBe('done');
+      expect(order()).toEqual(back);
+    });
+
+    it('is kept when it was stored after the rows were read', async () => {
+      const { history, ops } = await ready();
+      lose(ops, false);
+      expect(await history[way]()).toBe('later');
+      (ops.moveRow as jest.Mock).mockResolvedValueOnce('changed' as never);
+      expect(await history[way]()).toBe('later');
+    });
+  });
+
+  it('asks for the reload again while a move waits for it', async () => {
+    const { commands, history, ops } = setup();
+    await commands.move(1, 'down', 3);
+    ops.outdated = () => true;
+    expect(await history.undo()).toBe('later');
+    expect(ops.refresh).toHaveBeenCalledTimes(1);
   });
 
   it('keeps every step, move or not, while the rows are out of date', async () => {
@@ -262,6 +340,7 @@ describe('a move of several places', () => {
     ops.outdated = () => true;
 
     expect(await history.undo()).toBe('later');
+    expect(ops.refresh).toHaveBeenCalledTimes(1);
     expect(ops.restoreRow).not.toHaveBeenCalled();
     expect(order()).toEqual([1, 2, 4, 5]);
     expect(history.canUndo).toBe(true);

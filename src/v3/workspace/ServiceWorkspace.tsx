@@ -1274,7 +1274,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
    * Runs one structural write. A refusal leaves the plan as it was and says so. A thrown call may
    * have reached Rock, so the plan reloads before the planner tries again. A row change of Bulk edit
    * or of an undo step (`row`) reloads after a refusal too (issue 351), so the table shows what Rock holds.
-   * `unconfirmed` is a restore's: it can be sent again safely, so its Undo stays. An answer for a service
+   * `unconfirmed` runs when no answer came, for a restore or a move that can be settled later: its Undo stays. An answer for a service
    * that is no longer open is dropped.
    */
   const write = async (
@@ -1475,14 +1475,21 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     actions?.refresh?.();
     return id;
   };
-  /** Moves an activity one place for a step of Undo or Redo. */
+  /** Moves an activity past all of `passing` for a step of Undo or Redo, or one place without it. */
   const moveRow = async ({ itemId, direction, passing }: Parameters<BulkRowOperations['moveRow']>[0]) => {
     const activity = rowsRef.current.find((row) => row.id === itemId);
-    const expectedNeighbour = neighbourId(rowsRef.current, itemId, direction);
-    if (!activity || expectedNeighbour === undefined) return false;
+    const beside = neighbourId(rowsRef.current, itemId, direction);
+    if (!activity || beside === undefined) return false;
+    const past = passing ?? [beside];
     let changed = false;
-    const result = await write(() => actions!.moveActivity({ itemId, direction, ...(passing && { passing }) }), `Could not move "${label(activity)}".`, {
+    const result = await write(() => actions!.moveActivity({ itemId, direction, ...(passing && { passing, whole: true }) }), `Could not move "${label(activity)}".`, {
       row: true,
+      // No answer: it may be stored, so the step waits for the reload and reads Rock's order (issue 467).
+      unconfirmed:
+        passing &&
+        (() => {
+          outdatedRows.current = true;
+        }),
       // The step's own "changed since" message is the one the person reads.
       conflict:
         passing &&
@@ -1494,7 +1501,11 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
         }),
     });
     if (!result) return changed ? 'changed' : false;
-    apply((prev) => (neighbourId(prev, itemId, direction) === expectedNeighbour ? moveLocal(prev, itemId, direction) : prev));
+    apply((prev) =>
+      past.every((id, i) => neighbourId(prev, past[i - 1] ?? itemId, direction) === id)
+        ? past.reduce<PlanActivity[]>((moved) => moveLocal(moved, itemId, direction), prev)
+        : prev,
+    );
     actions?.refresh?.();
     return true;
   };
@@ -1593,11 +1604,11 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   };
   const draftOps: Pick<BulkRowOperations, 'insertRow' | 'moveRow' | 'deleteRow' | 'restoreRow' | 'hasRow' | 'neighbour' | 'untouched'> = {
     insertRow: async ({ afterItemId }) => tableDraft?.add(afterItemId) ?? null,
-    moveRow: async ({ itemId, direction }) => {
+    moveRow: async ({ itemId, direction, passing }) => {
       const all = draft.tableRowsNow();
       const live = liveNow();
       const at = live.findIndex((row) => row.id === itemId);
-      const beside = live[at + (direction === 'up' ? -1 : 1)];
+      const beside = live[at + (direction === 'up' ? -1 : 1) * (passing?.length ?? 1)];
       if (!tableDraft || at < 0 || !beside) return false;
       const besideAt = all.findIndex((row) => row.id === beside.id);
       tableDraft.move(itemId, direction === 'up' ? (all[besideAt - 1]?.id ?? null) : beside.id);
