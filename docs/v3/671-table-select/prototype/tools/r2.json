@@ -53,7 +53,7 @@
     "shot": "a-copied"
    },
    {
-    "click": ".v3-wsbar button:has-text('11AM')",
+    "click": ".v3-day-tab:has-text('11AM')",
     "wait": 1500
    },
    {
@@ -262,7 +262,7 @@
     "wait": 500
    },
    {
-    "click": ".v3-wsbar button:has-text('4PM')",
+    "click": ".v3-day-tab:has-text('4PM')",
     "wait": 1500
    },
    {

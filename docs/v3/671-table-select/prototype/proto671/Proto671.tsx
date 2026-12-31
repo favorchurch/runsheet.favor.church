@@ -47,7 +47,8 @@ const keep = (event: { preventDefault: () => void }) => event.preventDefault();
 const coarse = () => typeof window !== 'undefined' && (window.matchMedia?.('(pointer: coarse)').matches || new URLSearchParams(location.search).get('touch') === '1' || p671().kb > 0);
 let seq = 1;
 /** What was last copied here: it outlives a switch to another service of the day. */
-const held: { block: Block | null } = { block: null };
+/** What outlives a switch to another service of the day: the copied block, and each service's names still to check (they wait with its unsaved changes, issue 670). */
+const held: { block: Block | null; checks: Map<string, Check[]> } = { block: null, checks: new Map() };
 
 function Path({ d }: { d: string }) {
   return (
@@ -501,7 +502,14 @@ export function Proto671({ api }: { api: any }) {
   const [copied, setCopied] = useState<{ ids: number[]; c0: number; c1: number } | null>(null);
   const [menu, setMenu] = useState<At | null>(null);
   const [note, setNote] = useState<{ text: string; n: number } | null>(null);
-  const [checks, setChecks] = useState<Check[]>([]);
+  const svcKey = String(api.serviceName ?? '');
+  const [checks, setChecksState] = useState<Check[]>(() => held.checks.get(svcKey) ?? []);
+  const setChecks = (next: Check[] | ((prev: Check[]) => Check[])) =>
+    setChecksState((prev) => {
+      const value = typeof next === 'function' ? next(prev) : next;
+      held.checks.set(svcKey, value);
+      return value;
+    });
   const [checkOpen, setCheckOpen] = useState<number | null>(null);
   const [fmtOn, setFmtOn] = useState(false);
   const [many, setMany] = useState<Editor[] | null>(null);
@@ -528,12 +536,6 @@ export function Proto671({ api }: { api: any }) {
     return rectOf(rngRef.current) ?? (A.selAt ? { r0: A.selAt.row, r1: A.selAt.row, c0: A.selAt.col, c1: A.selAt.col } : null);
   };
   const refOf = (at: At): Ref => ({ id: apiRef.current.rows[at.row].id, col: at.col });
-
-  // The dark top bars on desktop are another lane's work (w15N:p3); the mock only draws them.
-  useEffect(() => {
-    if (new URLSearchParams(location.search).get('dark') === '0') return;
-    host?.setAttribute('data-p671-dark', '');
-  }, [host]);
 
   // The range belongs to the selected cell: selecting another cell, or opening one, ends it.
   const selKey = selAt ? ck(selAt.row, selAt.col) : '';
@@ -582,6 +584,16 @@ export function Proto671({ api }: { api: any }) {
     if (!note) return;
     const timer = window.setTimeout(() => setNote(null), 7000);
     return () => window.clearTimeout(timer);
+  }, [note]);
+  // The Save bar can appear with the same change that the note speaks of: the note is placed again once it is there.
+  useEffect(() => {
+    if (!note) return;
+    const frame = requestAnimationFrame(() => redraw((n) => n + 1));
+    const later = window.setTimeout(() => redraw((n) => n + 1), 160);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(later);
+    };
   }, [note]);
 
   // ---- growing the range ----

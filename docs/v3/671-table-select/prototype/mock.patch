@@ -1,6 +1,6 @@
 --- a/src/v3/bulk/BulkGrid.tsx
 +++ b/src/v3/bulk/BulkGrid.tsx
-@@ -60,6 +60,8 @@
+@@ -61,6 +61,8 @@
  import { createZoomStore } from './zoom/zoomStore';
  import { stickyBottom, stickyTop } from './stickyTop';
  import { useRowDrag } from './rows/useRowDrag';
@@ -9,7 +9,7 @@
  
  /** Text typed before a text cell's editor was up, put at its end in the order typed. "\n" is a line break. */
  function typeInto(editor: Editor, text: string) {
-@@ -825,6 +827,9 @@
+@@ -874,6 +876,9 @@
    };
  
    const runClip = (action: 'cut' | 'copy' | 'paste', at: At) => {
@@ -19,7 +19,7 @@
      if (action === 'paste') void pasteAt(at);
      else copyAt(at, action === 'cut');
    };
-@@ -1152,6 +1157,10 @@
+@@ -1201,6 +1206,10 @@
      onFocus: onCellFocus(at),
    });
  
@@ -30,7 +30,7 @@
    /** Where the picker, the cell menu and Delete's question are drawn: inside the app's own styles, outside the table. */
    const host = peopleOpen || songOpen || menu || sheet ? (frameRef.current?.closest<HTMLElement>('.v3') ?? document.body) : null;
    const peopleHost = peopleOpen ? host : null;
-@@ -1336,7 +1345,7 @@
+@@ -1385,7 +1394,7 @@
        const shown = readOnly ? peopleNames(activity).join(', ') : peopleCellText(activity.people.map((cell) => valueOf(activity, cell.key)));
        const drafted = draftMarkOf(activity, activity.people.map((cell) => cell.key));
        return (
@@ -39,7 +39,7 @@
            {shown ? shown : activity.section ? null : <EmptyValue label="None" />}
            {draftNote(activity, drafted)}
            {said}
-@@ -1348,7 +1357,7 @@
+@@ -1397,7 +1406,7 @@
        const times = headings.get(activity.id);
        const drafted = draftMarkOf(activity, [SECTION_FIELD_KEY, DURATION_FIELD_KEY]);
        return (
@@ -48,7 +48,7 @@
            <div className="v3-bk-sec-t">
              {times?.setTime ? <span>{times.setTime}</span> : <VisuallyHidden>No set time</VisuallyHidden>}
              {/* "3 min over" and "3 min free" are for those who can act on them. */}
-@@ -1363,7 +1372,7 @@
+@@ -1412,7 +1421,7 @@
      if (readOnly) {
        if (column.kind === 'title') {
          return (
@@ -57,7 +57,7 @@
              {startLine}
              <div className="v3-bk-view">{activity.titleText || <span className="v3-muted">Untitled activity</span>}</div>
              <SongLine songs={songs?.[activity.id] ?? []} songItemId={activity.songItemId} readOnly />
-@@ -1372,7 +1381,7 @@
+@@ -1421,7 +1430,7 @@
        }
        if (column.kind === 'minutes') {
          return (
@@ -66,7 +66,7 @@
              <div className="tc-dur">
                {activity.durationMinutes > 0 ? (
                  <>
-@@ -1390,7 +1399,7 @@
+@@ -1439,7 +1448,7 @@
        const roValue = valueOf(activity, column.key);
        const roParsed = extractCellUrl(roValue);
        return (
@@ -75,7 +75,7 @@
            <div className="v3-bk-view">
              <RichTextContent value={roParsed.contentHtml} />
            </div>
-@@ -1660,6 +1669,7 @@
+@@ -1709,6 +1718,7 @@
              aria-label={readOnly ? 'Runsheet table' : 'Table grid'}
              style={{ ['--v3-bk-w' as string]: width }}
              data-free={pinned ? undefined : ''}
@@ -83,7 +83,7 @@
              onKeyDown={onGridKey}
              onBlur={onGridBlur}
              onInput={() => window.requestAnimationFrame?.(keepCaretInView)}
-@@ -1749,6 +1759,11 @@
+@@ -1798,6 +1808,11 @@
            onClose={closeMenu}
          />
        ) : null}
@@ -94,10 +94,9 @@
 +      ) : null}
        {sheet && draft && host
          ? createPortal(<TableSectionSheet ask={sheet} draft={draft} serviceStart={plan.serviceStartMinutes + shift} onClose={() => setSheet(null)} />, host)
-         : null}
---- a/src/v3/workspace/cardsDraft/useCardsDraft.tsx
+         : null}--- a/src/v3/workspace/cardsDraft/useCardsDraft.tsx
 +++ b/src/v3/workspace/cardsDraft/useCardsDraft.tsx
-@@ -613,7 +613,15 @@
+@@ -638,7 +638,15 @@
          sealed.current += 1;
          const step = `bk:${sealed.current}:${itemId}`;
          for (const [field, value] of writes) setField(itemId, field, value, step);
@@ -112,8 +111,7 @@
 +        sealed.current += 1;
        },
        seal: () => {
-         sealed.current += 1;
---- a/src/v3/editor/BulkFormatBar.tsx
+         sealed.current += 1;--- a/src/v3/editor/BulkFormatBar.tsx
 +++ b/src/v3/editor/BulkFormatBar.tsx
 @@ -35,7 +35,7 @@
  type Picker = 'colour' | 'highlight';
@@ -135,8 +133,7 @@
 +    setPos({ top: up ? r.top - 4 - height : r.bottom + 4, left: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)) });
    }, [anchor]);
  
-   useEffect(() => refs.current[active]?.focus(), [active]);
---- a/src/v3/cell-bar/useTouchKeyboard.ts
+   useEffect(() => refs.current[active]?.focus(), [active]);--- a/src/v3/cell-bar/useTouchKeyboard.ts
 +++ b/src/v3/cell-bar/useTouchKeyboard.ts
 @@ -2,6 +2,7 @@
  
@@ -162,8 +159,7 @@
 -  return inset;
 +  // 671 mock: a made-up keyboard of a set height, for pictures.
 +  return active && p671().kb > 0 ? p671().kb : inset;
- }
---- a/src/v3/live-edit/fixtures/screens.tsx
+ }--- a/src/v3/live-edit/fixtures/screens.tsx
 +++ b/src/v3/live-edit/fixtures/screens.tsx
 @@ -80,8 +80,9 @@
  }
@@ -177,7 +173,7 @@
    sun16: { id: 2293, title: 'Sunday Service', time: '4:00 PM', date: 'Sun 13 Dec', sub: 'Manila · Main Auditorium', schedule: MANILA, start: 15 * 60 },
    sun9b: {
      id: 2300,
-@@ -363,7 +364,19 @@
+@@ -365,7 +366,19 @@
      }
      // The compare toggles are the other services of the day, which are found by the date in the name (runsheet 542).
      const dated = SAME_DAY[service.id];
@@ -198,7 +194,7 @@
      // Reordering renders start after the moves: the same activities in their new order, retimed.
      if (options.reorder?.moves?.length) {
        const moved = options.reorder.moves.reduce<PlanActivity[]>((rows, move) => moveTo(rows, move.from, move.to), base.activities);
-@@ -420,7 +433,7 @@
+@@ -422,7 +435,7 @@
    const editing = useActivityEditing({
      plan,
      save,
@@ -207,7 +203,7 @@
      savedAt: '9:46 AM',
      offline,
      initial: {
-@@ -475,7 +488,7 @@
+@@ -477,7 +490,7 @@
              date={service.date}
              sub={service.sub}
              savedAt="9:46 AM"

@@ -1,0 +1,101 @@
+[
+ {
+  "name": "1440-j1-copy-paste",
+  "q": "svc=9",
+  "notes": [
+   "\"\\\"Fast Songs\\nMorning Mercies (G)\\\"\\t15\\tAna Lopez, Carlo Mendoza\\t\\tElectric guitar lead, full band\\nMC1\\t3\\tLiza Ramos\\tWelcome and invite for prayer.\\tKeys pad in G\\n\\\"Slow Songs\\nSteadfast (D)\\\"\\t20\\tAna Lopez, Hannah Lim\\t\\tKeys lead, acoustic guitar\\nMC2\\t5\\tMigs Fernandez\\t\\\"Pray out of worship\\nTithes and offerings\\nNew people welcome\\nNext steps: Grow Class starts 10 January\\\"\\tKeys pad continues\"",
+   "?capture=1&service=2292&view=bulk",
+   [
+    "5:0=Fast Songs | 11:00 AM / Morning Mercies Key G / Changed",
+    "5:2=Ana Lopez, Carlo Mendoza / Changed",
+    "6:3=Welcome and invite for prayer. / Changed",
+    "8:3=Pray out of worship / Tithes and offerings / New people welcome / Next steps: Grow Class starts 10 January / Changed",
+    "8:4=Keys pad continues / Changed"
+   ],
+   [
+    "5:0=Fast Songs | 11:00 AM",
+    "5:2=– / None",
+    "6:3=",
+    "8:3="
+   ]
+  ],
+  "errs": [
+   "console: A tree hydrated but some attributes of the server rendered HTML didn't match the client properties. This won't be patched up. This can happen if a SSR-ed Client Component used:\n\n- A server/client bran"
+  ]
+ },
+ {
+  "name": "1440-j2-sheet-paste",
+  "q": "svc=9",
+  "notes": [
+   null,
+   [
+    "5:1=12 | min / Changed",
+    "5:2=Ana Lopez, Carlo Mendoza",
+    "5:3=Opening set, no intro / Changed",
+    "6:1=4 | min / Changed",
+    "6:2=None / Changed / Sam R. / ?",
+    "6:3=Welcome and prayer / Changed",
+    "7:2=Hannah Lim, Ana Lopez / Changed"
+   ],
+   [
+    "6:2=Sam Reyes / Changed"
+   ],
+   [
+    "5:1=15 | min",
+    "6:2=Liza Ramos",
+    "6:3=Welcome and invite for prayer."
+   ]
+  ],
+  "errs": [
+   "console: A tree hydrated but some attributes of the server rendered HTML didn't match the client properties. This won't be patched up. This can happen if a SSR-ed Client Component used:\n\n- A server/client bran"
+  ]
+ },
+ {
+  "name": "1440-j3-clear-undo",
+  "q": "svc=9",
+  "notes": [
+   [
+    "5:0=Fast Songs | 9:00 AM / Morning Mercies Key G",
+    "5:1=0 | min / Changed",
+    "5:2=– / None / Changed",
+    "6:3=Changed",
+    "8:3=Changed"
+   ],
+   [
+    "5:0=Fast Songs | 9:00 AM / Morning Mercies Key G",
+    "5:1=15 | min",
+    "5:2=Ana Lopez, Carlo Mendoza",
+    "6:3=Welcome and invite for prayer.",
+    "8:3=Pray out of worship / Tithes and offerings / New people welcome / Next steps: Grow Class starts 10 January"
+   ]
+  ],
+  "errs": [
+   "console: A tree hydrated but some attributes of the server rendered HTML didn't match the client properties. This won't be patched up. This can happen if a SSR-ed Client Component used:\n\n- A server/client bran"
+  ]
+ },
+ {
+  "name": "1440-j4-format",
+  "q": "svc=9",
+  "notes": [
+   13,
+   1
+  ],
+  "errs": [
+   "console: A tree hydrated but some attributes of the server rendered HTML didn't match the client properties. This won't be patched up. This can happen if a SSR-ed Client Component used:\n\n- A server/client bran"
+  ]
+ },
+ {
+  "name": "1440-j7-reader",
+  "q": "svc=9&role=viewer",
+  "notes": [
+   "\"\\\"Fast Songs\\nMorning Mercies (G)\\\"\\t15\\tAna Lopez, Carlo Mendoza\\t\\nMC1\\t3\\tLiza Ramos\\tWelcome and invite for prayer.\\n\\\"Slow Songs\\nSteadfast (D)\\\"\\t20\\tAna Lopez, Hannah Lim\\t\\nMC2\\t5\\tMigs Fernandez\\t\\\"Pray out of worship\\nTithes and offerings\\nNew people welcome\\nNext steps: Grow Class starts 10 January\\\"\"",
+   [
+    "5:2=Ana Lopez, Carlo Mendoza",
+    "6:3=Welcome and invite for prayer."
+   ]
+  ],
+  "errs": [
+   "console: A tree hydrated but some attributes of the server rendered HTML didn't match the client properties. This won't be patched up. This can happen if a SSR-ed Client Component used:\n\n- A server/client bran"
+  ]
+ }
+]

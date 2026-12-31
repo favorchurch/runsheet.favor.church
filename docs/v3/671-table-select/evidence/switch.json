@@ -1,0 +1,87 @@
+[
+ {
+  "name": "1440-kept-check",
+  "q": "svc=9",
+  "notes": [
+   null,
+   {
+    "title": "Sunday Service · 9:00 AM",
+    "tabs": "9AM*[unsaved] 11AM 4PM",
+    "changed": 8,
+    "chip": "Sam R.?",
+    "bar": "8 changes not saved · 1 to checkCancelSave",
+    "url": "?svc=9&capture=1&view=bulk"
+   },
+   {
+    "title": "Sunday Service · 11:00 AM",
+    "tabs": "9AM[unsaved] 11AM* 4PM",
+    "changed": 0,
+    "chip": "",
+    "bar": "",
+    "url": "?capture=1&service=2292&view=bulk"
+   },
+   {
+    "title": "Sunday Service · 9:00 AM",
+    "tabs": "9AM*[unsaved] 11AM 4PM",
+    "changed": 8,
+    "chip": "Sam R.?",
+    "bar": "8 changes not saved · 1 to checkCancelSave",
+    "url": "?capture=1&service=2291&view=bulk"
+   },
+   "Who is Sam R.? | Sam Reyes | Sam Rivera | Add as guest | Leave out",
+   {
+    "title": "Sunday Service · 9:00 AM",
+    "tabs": "9AM*[unsaved] 11AM 4PM",
+    "changed": 8,
+    "chip": "",
+    "bar": "8 changes not savedCancelSave",
+    "url": "?capture=1&service=2291&view=bulk"
+   }
+  ],
+  "errs": [
+   "console: A tree hydrated but some attributes of the server rendered HTML didn't match the client properties. This won't be patched up. This can happen if a SSR-ed Client Component used:\n\n- A server/client bran"
+  ]
+ },
+ {
+  "name": "1440-back",
+  "q": "svc=9",
+  "notes": [
+   {
+    "title": "Sunday Service · 11:00 AM",
+    "tabs": "9AM 11AM* 4PM",
+    "changed": 0,
+    "chip": "",
+    "bar": "",
+    "url": "?capture=1&service=2292&view=bulk"
+   },
+   null,
+   {
+    "title": "Sunday Service · 9:00 AM",
+    "tabs": "9AM* 11AM 4PM",
+    "changed": 0,
+    "chip": "",
+    "bar": "",
+    "url": "?svc=9&capture=1&view=bulk"
+   }
+  ],
+  "errs": [
+   "console: A tree hydrated but some attributes of the server rendered HTML didn't match the client properties. This won't be patched up. This can happen if a SSR-ed Client Component used:\n\n- A server/client bran"
+  ]
+ },
+ {
+  "name": "390-viewer-switch",
+  "q": "svc=9&role=viewer",
+  "notes": [
+   {
+    "title": "Sunday Service · 4:00 PM",
+    "tabs": "9AM 11AM 4PM*",
+    "changed": 0,
+    "chip": "",
+    "url": "?role=viewer&capture=1&service=2293&view=bulk"
+   }
+  ],
+  "errs": [
+   "console: A tree hydrated but some attributes of the server rendered HTML didn't match the client properties. This won't be patched up. This can happen if a SSR-ed Client Component used:\n\n- A server/client bran"
+  ]
+ }
+]

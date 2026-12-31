@@ -1,8 +1,24 @@
 # Issue 671: Runsheet table, select many cells and format while typing
 
-Revision R1, content hash 1a48c512349b. Status: AWAITING GOLD STAMP. Base: origin/main 3180844c (2.19.7). Mission: https://github.com/favorchurch/runsheet.favor.church/issues/671. Source issues 375 and 525.
+Revision R2, content hash b07f1e7220f8. Status: AWAITING GOLD STAMP. Base: branch feat/service-tabs-670 at ec0c0c82 (issue 670, PR 679, version 2.19.8), which holds origin/main up to 834d633d. Mission: https://github.com/favorchurch/runsheet.favor.church/issues/671. Source issues 375 and 525.
 
-Open `evidence/R1-pictures-1440.jpg` and `evidence/R1-pictures-390.jpg` first. The clickable version is described in PROVENANCE.md.
+Open `evidence/R2-pictures-1440.jpg` and `evidence/R2-pictures-390.jpg` first. The clickable version is described in PROVENANCE.md.
+
+## Revisions
+
+| Revision | Hash | Commit | What |
+|---|---|---|---|
+| R1 | 1a48c512349b | 4c6d5247 | First complete design. Rico, 2026-12-31 17:41: a change, no stamp. |
+| R2 | b07f1e7220f8 | this commit | The service times above the table are tabs. The rest of R1 stays. |
+
+### What R2 changes
+
+Rico on R1: "9am 11am etc should be like ordered tabs, active one light green. Don't use "with" so it doesn't look like compare. Make it look like tabs"
+
+- R2-1. The bar above the table shows 9AM, 11AM, 4PM as tabs in time order, the open one light green, no "with". This is the control of issue 670, taken as that lane built it (commits b20fbe8c and ec0c0c82), not a second design. The prototype now runs on that branch, so the tabs, the dark top bars and the kept changes are the real ones.
+- R2-2. Because issue 670 keeps unsaved changes when the editor goes to another service, a pasted name that is still to check waits with them. Back in that service the name is still asked and Save still waits (D15).
+- R2-3. A fault of the R1 prototype is fixed: the note ("Activity names stay.") could sit on the Save bar when both appeared with the same change. It is placed again once the Save bar is there.
+- Nothing else moved. Below the two top bars, 20 of the 22 R1 screens are the same pixel for pixel. The two that differ: the note of R2-3, and the paste into 4PM, where issue 670 keeps the table's scroll place across the switch.
 
 ## The design in one page
 
@@ -47,6 +63,8 @@ Open `evidence/R1-pictures-1440.jpg` and `evidence/R1-pictures-390.jpg` first. T
 | D12 | What the bar holds first | Bold, Text colour, the two lists, Attach link | The five named in the mission. |
 | D13 | Avoiding the words, the caret and the keyboard | Above the selection, 8px away. Below it when the headings are in the way. Hidden while the mouse is still dragging. On touch it is in the cell bar, so the phone's own Copy and Paste bubble stays free | |
 | D14 | Enter, Tab and typing with a block selected | As with one cell today: the block ends, the key acts on the first cell | No new rules to learn. |
+| D15 | A name still to check, when the editor goes to another service (R2) | It waits with that service's unsaved changes. The tab's unsaved mark covers it. Back there, the cell still shows the name with its question mark and Save still opens it first | Issue 670 keeps the changes, so the question must be kept too, or the name would be dropped without a word. |
+| D16 | The copied block and the tabs (R2) | A block copied in one service can be pasted after a switch by tab. The dashed edge is not drawn again on return | The clipboard is what carries it. |
 
 ## Three points for Rico
 
@@ -101,6 +119,8 @@ None of the nine was changed. Two notes:
 | Locked while saving | every block action does nothing and the menu closes, as the cell menu does today | not drawn: no new look |
 | Offline | A name this runsheet already holds is taken. Any other pasted name waits with "People search needs a connection." | checks/offline |
 | Empty runsheet | Nothing to select | not drawn: no new look |
+| Service tabs (issue 670's control) | open, others, unsaved mark, with Undo on a phone, view only | single/1440-00-tabs, 390-00-tabs, 820-00-tabs, 1440-03b, 390-04, 1440-11, switch/ |
+| Name to check after a switch | waits, still asked on return, Save opens it | single/1440-13-kept, switch/ |
 
 ## Room for the table (decision 8)
 
@@ -123,7 +143,9 @@ No fixed row is added. The small bar floats, and the phone tools use the cell ba
 - 390 and 820 with touch, 1440 with mouse and keys, in headless Chromium. Smallest (-3) and largest (+3) text at 390 and 1440.
 - The eight journeys of the index page, played by script with real key presses and a real clipboard: copy 9AM to 11AM and undo, spreadsheet paste with "Sam R." answered and two undos, clear and undo, Ctrl+B on 12 cells and undo, the small bar, more tools, swatches, link, view-only copy and a refused Delete, paste into 4PM.
 - Shift+arrows, Shift+click, Ctrl+A, Shift+Cmd+arrow, Escape, an arrow ending the block, typing opening the first cell, Paste from the single cell menu, Alt+F10 into the bar and Escape back.
+- R2: all of the above played again on the new base, 66 captures and checks, none failed. Added: paste with "Sam R." open, go to 11AM by its tab (nothing is asked, the 9AM tab carries the unsaved mark), come back (8 changes and the question are still there, Save opens the question, an answer settles it). Back returns to the service before. A view-only person switches by tab at 390.
 - No page errors in any capture. The page never scrolls sideways.
+- Tabs, from issue 670's tokens: open tab, `--nav-bg` on `--ok-soft`, 11.7:1. Other tabs, `--nav-ink` on `--nav-cur`, 10.0:1.
 - Contrast, computed from the tokens: block edge on white 6.4:1 and on the fill 5.4:1. Text on the fill 15.6:1, muted text 6.8:1. Asked name, `--warn` on `--warn-soft`, 5.8:1. Note, `--bg` on `--ink`, 15.7:1. Bar icons, `--ink` on white, 18.5:1.
 
 ## Not checked
@@ -135,18 +157,21 @@ No fixed row is added. The small bar floats, and the phone tools use the cell ba
 - N5. A screen reader. The block's size is spoken through a live region; not listened to.
 - N6. Pinch zoom, and table zoom other than 60%.
 - N7. A very large paste (hundreds of rows) for speed.
-- N8. The tabs of issue 670 and the played key of issue 251: the prototype shows main's toggles and one key per song.
+- N8. The played key of issue 251: the prototype shows one key per song. (The tabs of issue 670 are in since R2.)
+- N9. The tabs are issue 670's and still a draft PR. If that lane changes their look again, these pictures are behind it. The tabs are not part of what issue 671 builds.
 
 ## Pre-show checklist
 
-- W1 current app: pass. The real table, header, cell menu, cell bar, editor and swatches from origin/main 3180844c. Five files carry mock edits (mock.patch).
-- W1 breakpoints: pass. 390, 820, 1440 captured. First revision, so nothing accepted earlier could move.
+Run again in full for R2.
+
+- W1 current app: pass. The real table, header, tabs, cell menu, cell bar, editor and swatches from feat/service-tabs-670 at ec0c0c82, which holds main up to 834d633d. Five files carry mock edits (mock.patch).
+- W1 breakpoints: pass. 390, 820, 1440 captured again and compared with R1 by pixel below the two top bars: only the two screens named under "What R2 changes" differ. Room for the table is the same number at every width.
 - W2 surfaces: Table for editors and for view-only people. Cards has no cells and keeps its own editor bar. Compare and Home have no cell editing. Not included: selecting in Compare.
 - W3 chrome: no new fixed row, no Done, no title on the menu, one-word labels (Clear, Copy). The note leaves by itself.
 - W4 parity: see below.
-- W5 conventions: spreadsheet keys, dashed copied edge, corner dots on touch, Escape, the phone's own text bubble left free. Back button and addresses are untouched.
+- W5 conventions: spreadsheet keys, dashed copied edge, corner dots on touch, Escape, the phone's own text bubble left free. The tabs are links: the address follows the service and Back returns to the one before (checked).
 - W6 state: unsaved count, changed marks and "to check" stay visible with a block selected.
-- W7 Favor's conventions: no new times, places or names. Service buttons read 9AM, 11AM, 4PM as on main.
+- W7 Favor's conventions: no new times, places or names. The tabs read 9AM, 11AM, 4PM.
 - W8 density: the block and the asked name follow the Runsheet text size and the table zoom. The small bar keeps a fixed size so it stays a target.
 
 ## What today's table does, and where it is now (W4)
@@ -163,6 +188,7 @@ No fixed row is added. The small bar floats, and the phone tools use the cell ba
 | Paste of other text into People: "Copy a People cell to paste people here." | Replaced: names are matched, unclear ones asked |
 | Undo and Redo, row drag, zoom and pin, section sheet, song picker, people picker | Untouched |
 | View-only table: nothing selectable | A cell or a block can be selected and copied |
+| "9AM with [11AM] [4PM]" opened Compare | Issue 670, not this design: the times are tabs that switch the service, and Compare is in the "..." menu |
 
 ## For the handoff (found while prototyping)
 
@@ -173,3 +199,6 @@ No fixed row is added. The small bar floats, and the phone tools use the cell ba
 - H5. The clipboard: `copy`, `cut` and `paste` events carry both forms without a permission prompt. The menu's Paste has to read the clipboard, which the browser may ask about or refuse. Then it pastes what was last copied here.
 - H6. Formatting a block in the prototype runs each cell through a hidden editor, as the cell menu does for one cell. Toggles go one way for the whole block.
 - H7. Tests at risk: clipboard, cellMenu, cellSelection, viewerTable, journeys, keyboardTop, the People paste hint.
+- H8. Names still to check have to live with the service's draft (issue 670 keeps a draft per person and service in `src/v3/draft/kept.ts`), not with the screen. The prototype keeps them in a list per service beside the copied block.
+- H9. The note is placed against the Save bar, which can mount with the same change. Place it again after that.
+- H10. Build on top of issue 670. Its tabs find a switch by the address (`/services/<id>` or `?service=<id>`).

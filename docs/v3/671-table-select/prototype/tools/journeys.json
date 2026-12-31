@@ -1,0 +1,195 @@
+[
+ {
+  "name": "j1-copy-paste",
+  "sizes": [
+   1440
+  ],
+  "q": "svc=9",
+  "actions": [
+   {
+    "drag": [
+     "5:0",
+     "8:4"
+    ]
+   },
+   {
+    "press": "Meta+c",
+    "wait": 500
+   },
+   {
+    "eval": "JSON.stringify(window.__p671.clip().tsv)",
+    "shot": "a-copied"
+   },
+   {
+    "click": ".v3-day-tab:has-text('11AM')",
+    "wait": 1500
+   },
+   {
+    "eval": "location.search"
+   },
+   {
+    "cell": "5:0"
+   },
+   {
+    "press": "Meta+v",
+    "wait": 900,
+    "shot": "b-pasted"
+   },
+   {
+    "eval": "(()=>{const t=(rc)=>{const el=document.querySelector('[data-cell=\"'+rc+'\"]');if(!el)return null;const f=el.querySelector('textarea,input');return (f?f.value+' | ':'')+el.innerText.replace(/\\n+/g,' / ').trim()};return [\"5:0\",\"5:2\",\"6:3\",\"8:3\",\"8:4\"].map(rc=>rc+'='+t(rc))})()"
+   },
+   {
+    "press": "Meta+z",
+    "wait": 600
+   },
+   {
+    "eval": "(()=>{const t=(rc)=>{const el=document.querySelector('[data-cell=\"'+rc+'\"]');if(!el)return null;const f=el.querySelector('textarea,input');return (f?f.value+' | ':'')+el.innerText.replace(/\\n+/g,' / ').trim()};return [\"5:0\",\"5:2\",\"6:3\",\"8:3\"].map(rc=>rc+'='+t(rc))})()",
+    "shot": "c-undone"
+   }
+  ]
+ },
+ {
+  "name": "j2-sheet-paste",
+  "sizes": [
+   1440
+  ],
+  "q": "svc=9",
+  "actions": [
+   {
+    "cell": "5:1"
+   },
+   {
+    "eval": "window.__p671.paste(\"12\\tAna Lopez, Carlo Mendoza\\tOpening set, no intro\\n4\\tSam R.\\tWelcome and prayer\\n18\\tHannah Lim, Ana Lopez\\tTwo songs, then pads under\")",
+    "wait": 900,
+    "shot": "a-ask"
+   },
+   {
+    "eval": "(()=>{const t=(rc)=>{const el=document.querySelector('[data-cell=\"'+rc+'\"]');if(!el)return null;const f=el.querySelector('textarea,input');return (f?f.value+' | ':'')+el.innerText.replace(/\\n+/g,' / ').trim()};return [\"5:1\",\"5:2\",\"5:3\",\"6:1\",\"6:2\",\"6:3\",\"7:2\"].map(rc=>rc+'='+t(rc))})()"
+   },
+   {
+    "click": ".p671-ask .v3-bk-mi:has-text('Sam Reyes')",
+    "wait": 600,
+    "shot": "b-settled"
+   },
+   {
+    "eval": "(()=>{const t=(rc)=>{const el=document.querySelector('[data-cell=\"'+rc+'\"]');if(!el)return null;const f=el.querySelector('textarea,input');return (f?f.value+' | ':'')+el.innerText.replace(/\\n+/g,' / ').trim()};return [\"6:2\"].map(rc=>rc+'='+t(rc))})()"
+   },
+   {
+    "press": "Meta+z",
+    "wait": 400
+   },
+   {
+    "press": "Meta+z",
+    "wait": 600
+   },
+   {
+    "eval": "(()=>{const t=(rc)=>{const el=document.querySelector('[data-cell=\"'+rc+'\"]');if(!el)return null;const f=el.querySelector('textarea,input');return (f?f.value+' | ':'')+el.innerText.replace(/\\n+/g,' / ').trim()};return [\"5:1\",\"6:2\",\"6:3\"].map(rc=>rc+'='+t(rc))})()"
+   }
+  ]
+ },
+ {
+  "name": "j3-clear-undo",
+  "sizes": [
+   1440
+  ],
+  "q": "svc=9",
+  "actions": [
+   {
+    "drag": [
+     "5:0",
+     "8:3"
+    ]
+   },
+   {
+    "press": "Delete",
+    "wait": 700,
+    "shot": "a-cleared"
+   },
+   {
+    "eval": "(()=>{const t=(rc)=>{const el=document.querySelector('[data-cell=\"'+rc+'\"]');if(!el)return null;const f=el.querySelector('textarea,input');return (f?f.value+' | ':'')+el.innerText.replace(/\\n+/g,' / ').trim()};return [\"5:0\",\"5:1\",\"5:2\",\"6:3\",\"8:3\"].map(rc=>rc+'='+t(rc))})()"
+   },
+   {
+    "press": "Meta+z",
+    "wait": 700,
+    "shot": "b-undone"
+   },
+   {
+    "eval": "(()=>{const t=(rc)=>{const el=document.querySelector('[data-cell=\"'+rc+'\"]');if(!el)return null;const f=el.querySelector('textarea,input');return (f?f.value+' | ':'')+el.innerText.replace(/\\n+/g,' / ').trim()};return [\"5:0\",\"5:1\",\"5:2\",\"6:3\",\"8:3\"].map(rc=>rc+'='+t(rc))})()"
+   }
+  ]
+ },
+ {
+  "name": "j4-format",
+  "sizes": [
+   1440
+  ],
+  "q": "svc=9",
+  "actions": [
+   {
+    "drag": [
+     "5:3",
+     "8:5"
+    ]
+   },
+   {
+    "press": "Meta+b",
+    "wait": 1500,
+    "shot": "a-bold"
+   },
+   {
+    "eval": "document.querySelectorAll('[data-rg] strong').length"
+   },
+   {
+    "press": "Meta+z",
+    "wait": 700
+   },
+   {
+    "eval": "document.querySelectorAll('[data-rg] strong').length"
+   },
+   {
+    "rclick": "6:4",
+    "wait": 1200
+   },
+   {
+    "click": ".v3-bk-menu button[aria-label='Text colour']",
+    "wait": 500,
+    "shot": "b-colour"
+   }
+  ]
+ },
+ {
+  "name": "j7-reader",
+  "sizes": [
+   1440
+  ],
+  "q": "svc=9&role=viewer",
+  "actions": [
+   {
+    "drag": [
+     "5:0",
+     "8:3"
+    ],
+    "wait": 500
+   },
+   {
+    "rclick": "6:2",
+    "wait": 700,
+    "shot": "a-menu"
+   },
+   {
+    "click": ".v3-bk-menu .v3-bk-mi",
+    "wait": 500
+   },
+   {
+    "eval": "JSON.stringify(window.__p671.clip()?.tsv)"
+   },
+   {
+    "press": "Delete",
+    "wait": 400
+   },
+   {
+    "eval": "(()=>{const t=(rc)=>{const el=document.querySelector('[data-cell=\"'+rc+'\"]');if(!el)return null;const f=el.querySelector('textarea,input');return (f?f.value+' | ':'')+el.innerText.replace(/\\n+/g,' / ').trim()};return [\"5:2\",\"6:3\"].map(rc=>rc+'='+t(rc))})()"
+   }
+  ]
+ }
+]
