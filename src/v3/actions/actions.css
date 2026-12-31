@@ -1015,6 +1015,12 @@
   pointer-events: none;
   transform: translateX(-50%);
 }
+/* In the last column it opens leftwards, so while hidden it never widens the sideways scroll (issue 535). */
+.v3 .v3-cmp-t thead th:last-child .v3-cmp-tip {
+  right: 0;
+  left: auto;
+  transform: none;
+}
 @media (hover: hover) {
   .v3 .v3-cmp-t a.v3-cmp-edit:hover .v3-cmp-tip {
     opacity: 1;
