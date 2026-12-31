@@ -8,7 +8,8 @@
  *     scripts/v3-song-key-backfill.ts --env preview [--first YYYY-MM-DD] [--backup-dir DIR]
  *   ... the same with --apply --list FILE.json writes the list that dry run made.
  *
- * Production takes --env prod with VERCEL_ENV=production and the production store prefix.
+ * Production takes --env prod with VERCEL_ENV=production, the production store prefix and the live app's
+ * REDIS_URL: without it, or with a Redis on this machine, --apply refuses.
  * Without --apply it only reads. Files go to .scratch/v3-song-key-backfill/ unless --backup-dir is
  * given. Exit 0 ok, 1 failed or something was left, 2 refused.
  */

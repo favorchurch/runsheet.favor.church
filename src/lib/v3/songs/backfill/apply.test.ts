@@ -13,6 +13,26 @@ import { sealList } from './list';
 
 const { createFakeRock, KEY } = require('../../../../../tests/song-key-backfill/fakeRock.cjs');
 
+// Stands in for the Redis client, so that a test with a REDIS_URL reaches no Redis.
+jest.mock('redis', () => {
+  const held = new Map<string, string>();
+  return {
+    createClient: () => ({
+      isReady: true,
+      on: () => undefined,
+      connect: async () => undefined,
+      sendCommand: async ([command, key, value]: string[]) => {
+        if (command === 'GET') return held.get(key) ?? null;
+        if (command === 'EVAL') return 1;
+        if (command !== 'SET') return 'OK';
+        if (held.has(key)) return null;
+        held.set(key, value);
+        return 'OK';
+      },
+    }),
+  };
+});
+
 const AUTHOR = 'Song key update';
 const originalEnv = { ...process.env };
 const originalFetch = global.fetch;
@@ -31,11 +51,15 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-function harness(options?: { bne: boolean }) {
+function harness(options?: { bne?: boolean; prod?: boolean; redis?: string }) {
+  // The app's modules read the environment as they load, so each run loads them again.
+  jest.resetModules();
   const rock = createFakeRock(options);
   // tests/setup.ts names its own Rock here, which the script would refuse.
   delete process.env.NEXT_PUBLIC_ROCK_API_URL;
-  Object.assign(process.env, rock.env);
+  Object.assign(process.env, rock.env, { REDIS_URL: options?.redis ?? '' });
+  if (options?.prod) Object.assign(process.env, { VERCEL_ENV: 'production', RUNSHEET_V3_STORE_TABLE_PREFIX: 'runsheet_v3_' });
+  const env = options?.prod ? 'prod' : 'preview';
   global.fetch = rock.fetch;
   const files = new Map<string, string>();
   const output: string[] = [];
@@ -58,7 +82,7 @@ function harness(options?: { bne: boolean }) {
     // Loaded here, after the environment is set, as the script does.
     app: () => require('./app').createBackfillApp(),
   };
-  const run = (...argv: string[]) => runSongBackfillCli(['--env', 'preview', ...argv], deps);
+  const run = (...argv: string[]) => runSongBackfillCli(['--env', env, ...argv], deps);
   const latest = (pattern: RegExp) => Array.from(files.keys()).filter((path) => pattern.test(path)).pop()!;
   return {
     rock,
@@ -69,7 +93,7 @@ function harness(options?: { bne: boolean }) {
     /** The dry run, and the list file it saved. */
     async dryRun(...argv: string[]) {
       expect(await run(...argv)).toBe(0);
-      return latest(/song-key-backfill-preview-.*\.json$/);
+      return latest(/song-key-backfill-(preview|prod)-.*\.json$/);
     },
     apply: (list: string, ...argv: string[]) => run('--apply', '--list', list, ...argv),
     report: () => JSON.parse(files.get(latest(/-apply-preview-.*\.json$/))!),
@@ -316,6 +340,18 @@ describe('dry run, then --apply', () => {
     expect(t.said()).toContain('Activity 201: Rich text was not sanitised');
   });
 
+  it('writes nothing when Rock answers with the rows of another runsheet', async () => {
+    const t = harness();
+    const list = await t.dryRun();
+    t.rock.state.intercept = (method: string, path: string, _body: unknown, query: URLSearchParams) =>
+      method === 'GET' && path === '/ContentChannelItems' && query.get('$filter') === 'ContentChannelId eq 2'
+        ? new Response(JSON.stringify([{ Id: 301, ContentChannelId: 3, Title: 'Morning Mercies (G)', Order: 1 }]))
+        : undefined;
+    expect(await t.apply(list)).toBe(1);
+    expect(t.said()).toContain('Rock answered with another runsheet than 2.');
+    expect(t.rock.state.writes).toEqual([]);
+  });
+
   it('writes nothing when the backup does not read back as written', async () => {
     const t = harness();
     const list = await t.dryRun();
@@ -325,6 +361,59 @@ describe('dry run, then --apply', () => {
     expect(t.rock.state.writes).toEqual([]);
     expect(t.said()).toContain('does not read back');
   });
+});
+
+describe('the locks', () => {
+  it('writes preview without Redis, and warns that the locks do not reach the live app', async () => {
+    const t = harness();
+    const list = await t.dryRun();
+    expect(t.said()).not.toContain('Locks: --apply would be refused.');
+    expect(await t.apply(list)).toBe(0);
+    expect(t.said()).toContain('No REDIS_URL: the locks do not reach the live app.');
+  });
+
+  it.each([
+    ['without Redis', ''],
+    ['with Redis on localhost', 'redis://:s3cret@LocalHost:6379'],
+    ['with Redis on 127.0.0.1', 'redis://:s3cret@127.0.0.1:6379'],
+    ['with Redis on ::1', 'redis://:s3cret@[::1]:6379'],
+    ['with a Redis URL that names no host', 's3cret'],
+  ])('refuses production %s, and the dry run says so', async (_name, redis) => {
+    const t = harness({ prod: true, redis });
+    const list = await t.dryRun();
+    const readable = t.files.get(list.replace(/json$/, 'md'))!;
+    for (const said of [t.said(), readable]) expect(said).toContain('Locks: --apply would be refused.');
+    t.rock.state.requests.length = 0;
+    expect(await t.apply(list)).toBe(2);
+    expect(t.said().split('APPLY against')[1]).toContain('Refused: The locks would not reach the live app');
+    expect(t.rock.state.requests).toEqual([]);
+    expect(t.rock.state.writes).toEqual([]);
+    expect([...t.files.values(), ...t.output, ...logged].join('\n')).not.toContain('s3cret');
+  });
+
+  it('writes production with a Redis on another machine', async () => {
+    const t = harness({ prod: true, redis: 'redis://:s3cret@redis.example.invalid:6379' });
+    const list = await t.dryRun();
+    expect(t.said()).not.toContain('would be refused');
+    expect(await t.apply(list)).toBe(0);
+    expect(t.rock.value(201, 'SONGKEYS')).toBe('D');
+    expect([...t.files.values(), ...t.output].join('\n')).not.toContain('s3cret');
+  });
+});
+
+it('says before the first write what to do if the run stops, and keeps it in the backup', async () => {
+  const t = harness();
+  const list = await t.dryRun();
+  let saidBefore = '';
+  t.rock.state.intercept = (method: string) => {
+    if (method !== 'GET') saidBefore ||= t.said();
+  };
+  expect(await t.apply(list)).toBe(0);
+  const instruction =
+    `If this run stops for any reason, wait a minute, then apply this same list again: ${list}. ` +
+    'Do not make a new list, because a key that has left its title is not found again.';
+  expect(saidBefore).toContain(instruction);
+  expect(JSON.parse(t.files.get(t.report().backup)!).ifStopped).toBe(instruction);
 });
 
 describe('who it writes as', () => {
@@ -363,6 +452,8 @@ describe('what --apply refuses', () => {
     ['another environment', (t, list) => t.reseal(list, (l) => (l.env = 'prod')), 'was made for'],
     ['another Rock host', (t, list) => t.reseal(list, (l) => (l.rockHost = 'rock.favor.church')), 'was made for'],
     ['a field it does not write', (t, list) => t.reseal(list, (l) => (l.runsheets[0].fields[0].field = 'LIGHTING')), 'not in the form'],
+    ['a runsheet listed twice', (t, list) => t.reseal(list, (l) => l.runsheets.push(l.runsheets[0])), 'not in the form'],
+    ['a change without its activity', (t, list) => t.reseal(list, (l) => l.runsheets[0].changes.shift()), 'not in the form'],
   ])('%s, before any request', async (_name, spoil, why) => {
     const t = harness();
     const list = await t.dryRun();

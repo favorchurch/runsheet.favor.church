@@ -49,6 +49,16 @@ const namedOnly = (personId: number): CallerSession => ({
   personIds: [personId],
 });
 
+/** Whether a Redis URL names this machine. One that cannot be read is taken to, and is never printed. */
+function isThisMachine(url: string): boolean {
+  try {
+    // Without a host the Redis client connects to localhost.
+    return ['', 'localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname.toLowerCase());
+  } catch {
+    return true;
+  }
+}
+
 export function createBackfillApp(): BackfillApp {
   return {
     author: BACKFILL_AUTHOR,
@@ -70,7 +80,7 @@ export function createBackfillApp(): BackfillApp {
       return null;
     },
 
-    locksAreShared: () => Boolean(REDIS_URL),
+    locksAreShared: (env) => Boolean(REDIS_URL) && (env !== 'prod' || !isThisMachine(REDIS_URL)),
 
     async signIn() {
       const personId = await keyPersonId();

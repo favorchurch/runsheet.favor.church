@@ -41,6 +41,8 @@ export interface BackfillReport {
   undated: Array<{ channelId: number; name: string }>;
   runsheets: RunsheetReport[];
   access?: AccessCheck;
+  /** Why --apply would refuse the locks, when it would. */
+  lockProblem?: string | null;
   /** Why --apply would refuse the version store, when it would. */
   storeProblem?: string | null;
 }

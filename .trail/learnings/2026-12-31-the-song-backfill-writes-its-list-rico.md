@@ -22,7 +22,7 @@ Listing a song link with an empty base value for a music row: Rock stores "0" th
 Linking a song on a row that already holds a key: the Save clears the key when the song changes, so such a row is listed for a person instead.
 
 ## Watch out
-The live app's locks reach the script only with the same REDIS_URL. Without it, only the check for changes made since protects an open editor.
+The live app's locks reach the script only with the same REDIS_URL. Production refuses without one, or with a Redis on this machine. Preview goes on with a warning.
 Production needs VERCEL_ENV=production, or the app refuses the production version store and the script will not start.
 The person behind the key must have edit access to every listed service, or the whole run is refused. The dry run says so beforehand.
 In a Jest run the setup file names its own public Rock URL, which the script refuses as a second Rock.

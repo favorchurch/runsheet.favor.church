@@ -35,10 +35,17 @@ export interface BackfillApp {
   author: string;
   /** Why versions would not be recorded where this environment reads them, or null. */
   storeProblem(env: RockEnv, channelId: number): Promise<string | null>;
-  /** Whether the Save's locks are the live app's, or only this process's. */
-  locksAreShared(): boolean;
+  /** Whether the Save's locks can reach the live app. Production takes a Redis that is not on this machine. */
+  locksAreShared(env: RockEnv): boolean;
   /** Asks Rock whose key this is. A string says why nobody can be used. */
   signIn(): Promise<KeyRunner | string>;
+}
+
+/** Why production is not written without the live app's locks, or null. Preview goes on with a warning. */
+export function lockProblem(app: BackfillApp, env: RockEnv): string | null {
+  return env === 'prod' && !app.locksAreShared(env)
+    ? 'The locks would not reach the live app: --env prod needs REDIS_URL to name its Redis, and not one on this machine.'
+    : null;
 }
 
 type Sheet = Pick<RunsheetReport, 'channelId' | 'name' | 'changes' | 'fields'>;
@@ -270,8 +277,8 @@ export async function applyList({ deps, rock, app, target, list, listPath, dir, 
     return EXIT_OK;
   }
 
-  const storeProblem = await app.storeProblem(target.env, sheets[0].channelId);
-  if (storeProblem) throw new CliRefusal(storeProblem);
+  const refusal = lockProblem(app, target.env) ?? (await app.storeProblem(target.env, sheets[0].channelId));
+  if (refusal) throw new CliRefusal(refusal);
 
   const channels = await readAll<Channel>(rock, '/ContentChannels', `ContentChannelTypeId eq ${RUNSHEET_CONTENT_CHANNEL_TYPE_ID}`, {
     $select: 'Id,Name,ForeignId',
@@ -287,7 +294,7 @@ export async function applyList({ deps, rock, app, target, list, listPath, dir, 
   if (!runner || check.refused.length) throw new CliRefusal(accessLines(check).join('\n'));
   const { person } = runner;
   deps.log(`Writing as ${person.name} (person ${person.id}), the person of the API key in use. Version history shows "${app.author}".`);
-  const sharedLocks = app.locksAreShared();
+  const sharedLocks = app.locksAreShared(target.env);
   if (!sharedLocks) {
     deps.log('No REDIS_URL: the locks do not reach the live app. Only the check for changes made since protects an open editor.');
   }
@@ -298,10 +305,15 @@ export async function applyList({ deps, rock, app, target, list, listPath, dir, 
   const backupPath = `${dir}/song-key-backfill-backup-${target.env}-${stamp}.json`;
   const reportPath = `${dir}/song-key-backfill-apply-${target.env}-${stamp}.json`;
   const before = await snapshot(rock, sheets);
-  const backup = JSON.stringify({ kind: 'song-key-backfill-backup', ...run, ...before });
+  // A minute is how long a lock that a stopped run left behind lasts.
+  const ifStopped =
+    `If this run stops for any reason, wait a minute, then apply this same list again: ${listPath}. ` +
+    'Do not make a new list, because a key that has left its title is not found again.';
+  const backup = JSON.stringify({ kind: 'song-key-backfill-backup', ...run, ifStopped, ...before });
   await deps.writeFile(backupPath, `${backup}\n`);
   if ((await deps.readFile(backupPath)) !== `${backup}\n`) throw new Error(`The backup at ${backupPath} does not read back as written.`);
   deps.log(`Backup of ${sheets.length} service(s) written and read back: ${backupPath}`);
+  deps.log(ifStopped);
 
   const services: ServiceOutcome[] = [];
   let stopped: string | null = null;

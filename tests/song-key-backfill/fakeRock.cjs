@@ -14,7 +14,8 @@ const ATTRIBUTES = [
   [7619, 'LIGHTING'],
 ].map(([Id, Key]) => ({ Id, Key, Name: Key, FieldTypeId: 1 }));
 
-function createFakeRock({ bne = false } = {}) {
+function createFakeRock({ bne = false, prod = false } = {}) {
+  const base = prod ? 'https://rock.favor.church/api' : ROCK;
   const state = {
     keyPerson: PERSON.id,
     channels: new Map(),
@@ -168,7 +169,7 @@ function createFakeRock({ bne = false } = {}) {
     const method = init.method ?? 'GET';
     const body = init.body ? JSON.parse(init.body) : undefined;
     const isStore = url.origin === STORE;
-    if (!isStore && !url.href.startsWith(`${ROCK}/`)) throw new Error(`The fake answers no request to ${url.host}`);
+    if (!isStore && !url.href.startsWith(`${base}/`)) throw new Error(`The fake answers no request to ${url.host}`);
     const path = isStore ? url.pathname : url.pathname.replace(/^\/api/, '');
     state.requests.push(`${method} ${path}`);
     const instead = state.intercept?.(method, path, body, url.searchParams);
@@ -183,7 +184,7 @@ function createFakeRock({ bne = false } = {}) {
     setValue,
     value: (itemId, key) => state.items.get(itemId).values.get(key)?.Value,
     env: {
-      ROCK_API_URL: ROCK,
+      ROCK_API_URL: base,
       ROCK_API_KEY: KEY,
       RUNSHEET_V3_STORE_URL: STORE,
       RUNSHEET_V3_STORE_SERVICE_ROLE_KEY: 'fake-store-key-91c2',

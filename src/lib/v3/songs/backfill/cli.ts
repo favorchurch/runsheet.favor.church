@@ -23,7 +23,7 @@ import {
 } from '../../templates/cli';
 import { RUNSHEET_CONTENT_CHANNEL_TYPE_ID, isTemplateChannelName } from '../../templates/model';
 import type { TemplateRock } from '../../templates/rock';
-import { accessLines, applyList, checkAccess, type BackfillApp } from './apply';
+import { accessLines, applyList, checkAccess, lockProblem, type BackfillApp } from './apply';
 import { LIST_KIND, readList, sealList, type BackfillReport, type RunsheetReport } from './list';
 import { indexSongs, planActivity, type LibrarySong } from './plan';
 import { SONG_LIBRARY_CHANNEL_ID, itemValues, readAll, readItems, type Channel } from './read';
@@ -65,6 +65,12 @@ function sortChannels(channels: Channel[], now: Date, first: string | null) {
 
 const cell = (text: string) => text.replace(/\s+/g, ' ').replace(/\|/g, '\\|');
 
+/** What else would make --apply refuse, besides the access. */
+const problemLines = ({ lockProblem: locks, storeProblem: store }: BackfillReport) => [
+  ...(locks ? [`Locks: --apply would be refused. ${locks}`] : []),
+  ...(store ? [`Version store: --apply would be refused. ${store}`] : []),
+];
+
 /** The list for reading: per runsheet, what changes and what is unclear. */
 export function reportMarkdown(report: BackfillReport): string {
   const lines = [
@@ -73,7 +79,7 @@ export function reportMarkdown(report: BackfillReport): string {
     'Nothing was written.',
     '',
     ...(report.access ? accessLines(report.access) : []),
-    ...(report.storeProblem ? [`Version store: --apply would be refused. ${report.storeProblem}`] : []),
+    ...problemLines(report),
     '',
     '| Count | |',
     '|---|---|',
@@ -178,6 +184,7 @@ async function addChecks(report: BackfillReport, deps: BackfillDeps, target: Tar
   const sheets = report.runsheets.filter((sheet) => sheet.fields.length > 0);
   try {
     const app = deps.app();
+    report.lockProblem = lockProblem(app, target.env);
     report.access = (await checkAccess(app, sheets)).check;
     if (sheets.length) report.storeProblem = await app.storeProblem(target.env, sheets[0].channelId);
   } catch (error) {
@@ -225,7 +232,7 @@ export async function runSongBackfillCli(argv: string[], deps: BackfillDeps): Pr
     await deps.writeFile(`${path}.md`, reportMarkdown(report));
     for (const [name, count] of Object.entries(report.counts)) deps.log(`${name}: ${count}`);
     for (const line of report.access ? accessLines(report.access) : []) deps.log(line);
-    if (report.storeProblem) deps.log(`Version store: --apply would be refused. ${report.storeProblem}`);
+    for (const line of problemLines(report)) deps.log(line);
     deps.log(`Full list: ${path}.md\nFor --apply --list: ${path}.json`);
     return EXIT_OK;
   } catch (error) {
