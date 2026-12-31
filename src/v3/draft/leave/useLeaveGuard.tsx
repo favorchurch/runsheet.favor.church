@@ -21,6 +21,8 @@ export interface LeaveGuardOptions {
   save: () => Promise<boolean>;
   /** Drops the changes. After save or discard, `dirty` is false. */
   discard: () => void | Promise<void>;
+  /** True for an address where these changes wait unlost, so going there asks nothing. */
+  keeps?: (href: string) => boolean;
   /** The dialog for an open question. Its Back answers Keep editing, so it takes no history entry. */
   dialog: (question: LeaveQuestion) => ReactNode;
 }
@@ -46,6 +48,7 @@ export function useLeaveGuard(options: LeaveGuardOptions): LeaveGuard {
     save: () => latest.current.save(),
     discard: () => latest.current.discard(),
     released: false,
+    keeps: (href) => latest.current.keeps?.(href) ?? false,
   }));
 
   useLayoutEffect(() => register(screen), [screen]);

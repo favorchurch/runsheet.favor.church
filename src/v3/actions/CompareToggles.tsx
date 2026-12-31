@@ -6,7 +6,7 @@ import type { CompareSet } from './useCompareSet';
 
 /**
  * The same-day toggles: "9AM with [11AM] [4PM]". Pressed is in compare, with a check. The workspace
- * shows these in its second bar; the full-screen compare in its header.
+ * shows these in its second bar in Cards; the Table has the day's tabs there (issue 670).
  */
 export function CompareToggles({ set, className }: { set: CompareSet; className?: string }) {
   return (
@@ -41,4 +41,3 @@ export function CompareToggles({ set, className }: { set: CompareSet; className?
     </div>
   );
 }
-

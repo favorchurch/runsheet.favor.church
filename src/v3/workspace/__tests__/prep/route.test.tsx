@@ -45,7 +45,7 @@ jest.mock('@/v3/history/client', () => ({ historyClient: {} }));
 const mockRefresh = jest.fn();
 const mockReplace = jest.fn();
 jest.mock('next/navigation', () => ({
-  useRouter: () => ({ refresh: mockRefresh, replace: mockReplace, push: jest.fn() }),
+  useRouter: () => ({ prefetch: jest.fn(), refresh: mockRefresh, replace: mockReplace, push: jest.fn() }),
   usePathname: () => '/runsheet',
 }));
 

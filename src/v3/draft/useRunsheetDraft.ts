@@ -5,12 +5,13 @@
  * change, and only `save` sends anything. With several tabs, one holds the draft. With Save and Cancel
  * off it never touches the device.
  */
-import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import type { DraftConflict, SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import type { CachedServicePlan, OfflineIdentity } from '@/v3/offline/types';
 import { offlineKey } from '@/v3/offline/store';
 import { retime } from '@/v3/workspace/model';
 import { DRAFT_MAX_AGE_MS, getDraftDevice, type DeviceResult, type DraftDevice, type DraftRecord, type DraftView, type ToldTime } from './device/store';
+import { keep as keepDraft, keptDraft, unkeep } from './kept';
 import type { ReadLegacy } from './legacy';
 import {
   applyDraft,
@@ -320,6 +321,8 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
       return () => void listeners.delete(listener);
     },
     getSnapshot: () => state,
+    /** The view the draft was last changed in. */
+    view: (): DraftView => view,
     /** Settles once every write asked for so far has been tried. */
     written: () => writes,
 
@@ -487,31 +490,50 @@ export interface UseRunsheetDraftOptions<P extends CachedServicePlan> {
   tabs?: DraftTabs | null;
   /** What the version before Save and Cancel left on the device. */
   legacy?: ReadLegacy;
+  /** The draft outlives this screen while the person is on another service of the day (issue 670). */
+  keep?: boolean;
 }
 
-export function useRunsheetDraft<P extends CachedServicePlan>({ plan, identity, view, send, device, tabs, legacy }: UseRunsheetDraftOptions<P>) {
-  const sendRef = useRef(send);
-  sendRef.current = send;
+/** The send of the screen that shows a draft, or showed it last. */
+const sends = new WeakMap<object, (input: SaveDraftInput) => Promise<SaveDraftResult>>();
+
+export function useRunsheetDraft<P extends CachedServicePlan>({ plan, identity, view, send, device, tabs, legacy, keep = false }: UseRunsheetDraftOptions<P>) {
   const legacyRef = useRef(legacy);
   legacyRef.current = legacy;
   const personId = identity?.personId;
   const campus = identity?.campus;
 
   // One controller per runsheet and person. A newer plan or another view reaches it below.
-  const controller = useMemo(
-    () =>
-      createDraftController<P>({
+  const keepKey = keep && personId !== undefined && campus !== undefined ? offlineKey({ personId, campus }, plan.channelId) : null;
+  const { controller, returned } = useMemo(
+    () => {
+      const held = keepKey === null ? undefined : (keptDraft(keepKey) as DraftController<P> | undefined);
+      if (held) return { controller: held, returned: held.view() };
+      const made: DraftController<P> = createDraftController<P>({
         plan,
         identity: personId === undefined || campus === undefined ? null : { personId, campus },
         view,
-        send: (input) => sendRef.current(input),
+        send: (input) => sends.get(made)!(input),
         device: () => (device ? Promise.resolve(device) : getDraftDevice()),
         tabs: tabs === undefined ? getDraftTabs() : tabs,
         legacy: async (who, channelId) => (legacyRef.current ? legacyRef.current(who, channelId) : null),
-      }),
+      });
+      return { controller: made, returned: null };
+    },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [plan.channelId, personId, campus, device, tabs],
   );
+  useLayoutEffect(() => void sends.set(controller, send));
+  const { channelId } = plan;
+  useLayoutEffect(() => {
+    if (keepKey === null) return;
+    unkeep(keepKey);
+    return () => keepDraft(keepKey, channelId, controller);
+  }, [controller, keepKey, channelId]);
+  // A draft that was kept stands on the plan as it was then: the new reading comes before the first paint.
+  useLayoutEffect(() => {
+    if (returned) controller.setPlan(plan);
+  }, [controller, returned, plan]);
   useEffect(() => controller.listen(), [controller]);
   useEffect(() => void controller.load(), [controller]);
   useEffect(() => controller.setPlan(plan), [controller, plan]);
@@ -533,5 +555,6 @@ export function useRunsheetDraft<P extends CachedServicePlan>({ plan, identity, 
     };
   }, [snapshot]);
 
-  return { ...snapshot, ...shown, controller };
+  /** `returned`: the view this draft was left in, when it was kept through a switch. */
+  return { ...snapshot, ...shown, controller, returned };
 }

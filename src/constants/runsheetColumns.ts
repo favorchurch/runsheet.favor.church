@@ -31,7 +31,7 @@ export const SIBLINGKEY_ATTRIBUTE_KEY = 'SIBLINGKEY';
 export const SECTION_ATTRIBUTE_KEY = 'SECTION';
 
 /** Attribute keys that exist in Rock but are never rendered as a dynamic grid column. */
-export const HIDDEN_ATTRIBUTE_KEYS = ['DURATION', 'SONGITEMID', SIBLINGKEY_ATTRIBUTE_KEY, SECTION_ATTRIBUTE_KEY];
+export const HIDDEN_ATTRIBUTE_KEYS = ['DURATION', 'SONGITEMID', 'SONGKEYS', SIBLINGKEY_ATTRIBUTE_KEY, SECTION_ATTRIBUTE_KEY];
 
 /** Keys that hold a person's name even when the Rock field type is plain text. */
 const PERSON_KEY_FRAGMENTS = ['PLATFORM', 'ANCHOR', 'PREACHER'];
@@ -48,7 +48,7 @@ export function isPersonColumn(column: Pick<DynamicAttributeColumn, 'key' | 'fie
  * the dynamic attribute loop: the activity title replaces the Title column and
  * duration drives the Start/End/Duration columns.
  */
-export const RESERVED_RUNSHEET_COLUMN_KEYS = ['ACTIVITYTITLE', 'ACTIVITY TITLE', 'TITLE', SECTION_ATTRIBUTE_KEY];
+export const RESERVED_RUNSHEET_COLUMN_KEYS = ['ACTIVITYTITLE', 'ACTIVITY TITLE', 'TITLE', 'SONGKEYS', SECTION_ATTRIBUTE_KEY];
 
 /** Named row fields kept in step with their attribute values. */
 type LegacyRunsheetField =

@@ -29,11 +29,14 @@ function readPlan(): ServicePlan {
 }
 const SONGS = { [ACT.sermon]: [READ] };
 
-function Harness({ send }: { send: DraftHost['send'] }) {
-  const plan = useMemo(readPlan, []);
+function Harness({ send, keyed = false, keyedTitle, fieldSave }: { send: DraftHost['send']; keyed?: boolean; keyedTitle?: string; fieldSave?: (r: FieldSaveRequest) => Promise<SaveFieldResult> }) {
+  const plan = useMemo(() => {
+    const base = readPlan();
+    return keyed || keyedTitle ? { ...base, activities: base.activities.map((a) => a.id === ACT.sermon ? { ...a, titleText: keyedTitle ?? 'Sermon (Bb-B-C-D)' } : a) } : base;
+  }, [keyed, keyedTitle]);
   const actions = useMemo(() => fixtureActions(plan), [plan]);
   const save = async (r: FieldSaveRequest): Promise<SaveFieldResult> => ({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: { recorded: false, reason: 'unchanged' } });
-  const editing = useActivityEditing({ plan, save, songs: SONGS, services: SERVICES });
+  const editing = useActivityEditing({ plan, save: fieldSave ?? save, songs: SONGS, services: SERVICES });
   const draft = useMemo<DraftHost>(() => ({ identity: null, tabs: null, send }), [send]);
   return <ServiceWorkspace plan={plan} title="Sunday Service" sub="Sun 13 Dec" actions={actions} offline={false} {...editing} draft={draft} />;
 }
@@ -90,4 +93,37 @@ it('names a replaced song after Save, in Cards and in the Table', async () => {
   const table = screen.getByRole('table', { name: 'Table grid' });
   expect(table).toHaveTextContent('Oceans');
   expect(table).not.toHaveTextContent('Way Maker');
+});
+
+
+it('opens a keyed service without saving and omits the original key from the opened song', async () => {
+  const send = jest.fn(async (input: SaveDraftInput): Promise<SaveDraftResult> => stored(input));
+  const fieldSave = jest.fn(async (r: FieldSaveRequest): Promise<SaveFieldResult> => ({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: { recorded: false, reason: 'unchanged' } }));
+  render(<Harness send={send} keyed fieldSave={fieldSave} />);
+  expand('Sermon (Bb-B-C-D)');
+  const row = rowOf('Sermon (Bb-B-C-D)');
+  expect(row).toHaveTextContent('Bb-B-C-D');
+  expect(row).toHaveTextContent('Way Maker');
+  expect(row).not.toHaveTextContent('Original key C');
+  openEditorOn('Sermon (Bb-B-C-D)');
+  expect(within(editor()!).getByText('Original key C')).toBeInTheDocument();
+  expect(send).not.toHaveBeenCalled();
+  expect(fieldSave).not.toHaveBeenCalled();
+});
+
+it('shows the original key in an unkeyed opened activity and its editor', () => {
+  setup();
+  expect(sermon()).toHaveTextContent('Original key C');
+  openEditorOn('Sermon');
+  expect(within(editor()!).getByText('Original key C')).toBeInTheDocument();
+});
+
+it('omits the library key from an opened activity with a dash key', () => {
+  const title = 'Made Up Song - Key C#';
+  const send = jest.fn(async (input: SaveDraftInput): Promise<SaveDraftResult> => stored(input));
+  render(<Harness send={send} keyedTitle={title} />);
+  expand(title);
+  const row = rowOf(title);
+  expect(row).toHaveTextContent('Way Maker');
+  expect(row).not.toHaveTextContent('Original key C');
 });

@@ -6,7 +6,7 @@ import { runsheetHomeCampus } from '@/lib/runsheetChannelAccess';
 import { addIsoDays, campusToday } from '@/lib/v3/roster/rosterModel';
 import { getMyAssignments } from '@/server-actions/v3/roster/rosterActions';
 import { ToolRefusal, type McpTool } from '../../kernel/app-mcp';
-import { day, oneLine, parsed, STATUS_WORDS, written } from '../words';
+import { accessIncomplete, day, oneLine, parsed, STATUS_WORDS, written } from '../words';
 
 const STATUSES = ['needs-response', 'confirmed', 'declined'] as const;
 const DAYS_AHEAD = 90;
@@ -53,8 +53,10 @@ export const myRoster: McpTool<CallerSession, Input> = {
       place: oneLine(one.place) || null,
       status: one.status,
       declineReason: oneLine(one.declineReasons.find(({ id }) => id === one.declineReasonId)?.label) || null,
-      ...(one.runsheet ? { serviceId: one.runsheet.channelId } : {}),
+      serviceId: one.runsheet?.channelId,
     }));
+    // The runsheet of an assignment is found through this person's access.
+    const runsheetsUnread = accessIncomplete(session) && assignments.some(({ serviceId }) => !serviceId);
     const waiting = assignments.filter((one) => one.status === 'needs-response').length;
     const left = fitting.length - assignments.length;
     return {
@@ -78,9 +80,10 @@ export const myRoster: McpTool<CallerSession, Input> = {
           : [`You are not rostered from ${from} to ${to}${status ? ' with that status' : ''}.`]),
         ...(waiting ? [`${waiting} still need your answer. Answer them on the Roster page.`] : []),
         ...(left ? [`${left} more are not shown. Ask for fewer days.`] : []),
+        ...(runsheetsUnread ? ['Your access could not be read in full from Rock just now, so the serviceId of some may be missing. Try again in a moment.'] : []),
         ...(assignments.length ? ['Times are on the clock of each campus.'] : []),
       ].join('\n'),
-      data: { from, to, assignments, needAnswer: waiting, notShown: left },
+      data: { from, to, assignments, needAnswer: waiting, notShown: left, runsheetsUnread },
       screen: {},
     };
   },
