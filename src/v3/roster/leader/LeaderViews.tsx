@@ -16,15 +16,21 @@ import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { AssignmentStatus } from '@/lib/v3/roster/rosterModel';
 import type { GridCell, GridOccupant, GridOccurrence, GridPosition, TeamGrid } from '@/lib/v3/roster/leader/leaderTypes';
 import { Button, cx, Tag, VisuallyHidden, type Tone } from '@/v3/ui';
-import { clockLabel } from '../model';
+import { setUpLabel } from '@/lib/v3/roster/setUpTimes';
+import { startLabel } from '../model';
 import {
   cellAt,
   cellName,
+  columnNote,
   dateOption,
   dayLabel,
+  declinedLast,
+  dutyNameStart,
   gapNote,
+  isMuted,
   LEADER_STATUS,
   memberDuties,
+  readsOpen,
   timeLabel,
   type DateGroup,
 } from './leaderModel';
@@ -53,7 +59,7 @@ export function LeaderTabs({ view, onView }: { view: LeaderView; onView: (view: 
   );
 }
 
-const STATUS_TONE: Record<AssignmentStatus, Tone> = { confirmed: 'ok', 'needs-response': 'warn', declined: 'bad' };
+const STATUS_TONE: Record<AssignmentStatus, Tone> = { confirmed: 'ok', 'needs-response': 'warn', declined: 'quiet' };
 const STATUS_ICON = { confirmed: CheckCircleIcon, 'needs-response': ClockIcon, declined: XCircleIcon } as const;
 
 /** Accepted, Pending or Declined: an icon and a word for each person. */
@@ -191,7 +197,7 @@ export function LeaderWorkspace({ leader }: { leader: LeaderRoster }) {
       </section>
       {state?.status === 'ready' && state.grid.unsupportedSchedules.length ? (
         <p className="v3-lr-note">
-          Not listed here: {state.grid.unsupportedSchedules.map((s) => s.service).join(', ')}. Rock repeats{' '}
+          Not listed here: {state.grid.unsupportedSchedules.map((s) => setUpLabel(s) ?? s.service).join(', ')}. Rock repeats{' '}
           {state.grid.unsupportedSchedules.length === 1 ? 'it' : 'them'} monthly or yearly, which this roster cannot show yet.
         </p>
       ) : null}
@@ -254,8 +260,8 @@ function TeamGridBoard({ leader: L, grid }: { leader: LeaderRoster; grid: TeamGr
             {columns.map(({ group, occurrence, first }) => (
               <th key={occurrence.key} scope="col" className={cx('v3-lr-time', first && 'v3-lr-start', group.past && 'v3-lr-old')}>
                 {timeLabel(occurrence)}
-                <span title={`${occurrence.service} · ${group.past ? 'Past' : gapNote(occurrence.gapCount)}`}>
-                  {occurrence.service} · {group.past ? 'Past' : gapNote(occurrence.gapCount)}
+                <span title={columnNote(occurrence, group.past ? 'Past' : gapNote(occurrence.gapCount))}>
+                  {columnNote(occurrence, group.past ? 'Past' : gapNote(occurrence.gapCount))}
                 </span>
               </th>
             ))}
@@ -300,19 +306,24 @@ function GridCellView({
     );
   }
   const active = !past && L.editable;
-  const body = cell.occupants.length
-    ? cell.occupants.map((o) => (
-        <span key={o.attendanceId} className="v3-lr-entry">
+  const open = active && L.edit ? '+ Assign' : 'Open';
+  // A place whose only people declined still reads as open, with them muted under it.
+  const body = cell.occupants.length ? (
+    <>
+      {!past && readsOpen(cell) ? <span className="v3-lr-open">{open}</span> : null}
+      {declinedLast(cell.occupants).map((o) => (
+        <span key={o.attendanceId} className={cx('v3-lr-entry', isMuted(o) && 'v3-declined')}>
           <span className="v3-named">
             <TeamFace groupId={L.team!.groupId} person={o} />
             <span className={cx(isLeaving(o) && 'v3-lr-leaving')}>{o.name}</span>
           </span>
           <EntryStatus occupant={o} />
         </span>
-      ))
-    : active && L.edit
-      ? '+ Assign'
-      : 'Open';
+      ))}
+    </>
+  ) : (
+    open
+  );
   const className = cx('v3-lr-cell', !past && cell.gap && 'v3-lr-gap');
   const held = past ? [] : cell.occupants.filter((o) => savingOf(o)?.undo);
   const control = active ? (
@@ -389,16 +400,13 @@ function MemberBoard({ leader: L, grid }: { leader: LeaderRoster; grid: TeamGrid
               ) : null}
             </div>
             {duties.map(({ occurrence, position, occupant }) => {
-              const time = clockLabel(occurrence.startTime);
               const saving = savingOf(occupant);
+              const line = cx('v3-lr-line', isMuted(occupant) && 'v3-declined');
               const content = (
                 <>
                   <span className="v3-lr-duty">
                     <strong className={cx(isLeaving(occupant) && 'v3-lr-leaving')}>{position.name}</strong>
-                    <small>
-                      {occurrence.service}
-                      {time ? ` · ${time}` : ''}
-                    </small>
+                    <small>{[setUpLabel(occurrence) ?? occurrence.service, startLabel(occurrence)].filter(Boolean).join(' · ')}</small>
                   </span>
                   <EntryStatus occupant={occupant} />
                   {saving?.undo ? (
@@ -415,14 +423,14 @@ function MemberBoard({ leader: L, grid }: { leader: LeaderRoster; grid: TeamGrid
                 <button
                   key={occupant.attendanceId}
                   type="button"
-                  className="v3-lr-line"
-                  aria-label={`${position.name}, ${occurrence.service}${time ? ` ${time}` : ''}, ${LEADER_STATUS[occupant.status]}. Manage ${person.name}`}
+                  className={line}
+                  aria-label={`${dutyNameStart(position, occurrence)}${LEADER_STATUS[occupant.status]}. Manage ${person.name}`}
                   onClick={(e) => L.openDuty(occurrence, position, occupant, e.currentTarget)}
                 >
                   {content}
                 </button>
               ) : (
-                <div key={occupant.attendanceId} className="v3-lr-line">
+                <div key={occupant.attendanceId} className={line}>
                   {content}
                 </div>
               );

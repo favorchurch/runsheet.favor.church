@@ -323,7 +323,7 @@ export function AssignmentItem({
           <button
             ref={swipe.rowButtonRef}
             type="button"
-            className={cx('v3-row v3-asg-row', actions && 'v3-asg-has-actions')}
+            className={cx('v3-row v3-asg-row', actions && 'v3-asg-has-actions', a.status === 'declined' && !sending && 'v3-declined')}
             aria-haspopup="dialog"
             onClick={() => onOpen(a.attendanceId)}
           >

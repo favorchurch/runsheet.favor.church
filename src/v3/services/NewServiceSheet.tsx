@@ -246,10 +246,12 @@ function SheetBody({
 
   // A chosen schedule that is not offered any more (new date, type or campus) is unchosen.
   useEffect(() => {
-    if (form.schedule === NEW_SCHEDULE && !mayAdd) setForm((f) => ({ ...f, schedule: '' }));
+    // Only the choice looked at here: another may have been picked since this was drawn (issue 481).
+    const unchoose = () => setForm((f) => (f.schedule === form.schedule ? { ...f, schedule: '' } : f));
+    if (form.schedule === NEW_SCHEDULE && !mayAdd) unchoose();
     // Only once Rock's list for these entries is loaded and lacks it; never while it is loading.
     if (form.schedule.startsWith('s:') && form.schedule !== added?.value && current?.status === 'ready') {
-      if (!current.choices.some((c) => scheduleValue(c.id) === form.schedule)) setForm((f) => ({ ...f, schedule: '' }));
+      if (!current.choices.some((c) => scheduleValue(c.id) === form.schedule)) unchoose();
     }
   }, [current, form.schedule, mayAdd, added]);
 

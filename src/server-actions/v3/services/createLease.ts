@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { randomUUID } from 'node:crypto';
 import { isRedisEnabled, redisCommand } from '@/server-actions/internal/redisClient';
 
 /**
@@ -35,7 +36,7 @@ export interface Lease {
 export type LeaseClaim = { status: 'held'; lease: Lease } | { status: 'busy' } | { status: 'unavailable' };
 
 function newToken(): string {
-  return globalThis.crypto.randomUUID();
+  return randomUUID();
 }
 
 /** 'lost' is certain (gone or someone else's); 'unknown' means Redis did not answer. */
