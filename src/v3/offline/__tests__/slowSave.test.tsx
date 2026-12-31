@@ -184,12 +184,12 @@ describe('a slow Save in the Table view', () => {
   });
 
   it('asks before a compare takes the place of a draft, and keeps the draft', async () => {
-    const other = 'MNL Sunday Service · 11:00 AM · today';
     const { send } = setup({ compared: true });
     choose('Table');
     type('MC2', '7');
     await wait(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Compare with ' + other }));
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Compare' }));
     await wait(100);
     fireEvent.click(within(screen.getByRole('dialog', { name: /^Save / })).getByRole('button', { name: 'Keep editing' }));
     await wait(100);

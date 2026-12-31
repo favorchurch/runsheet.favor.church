@@ -234,6 +234,8 @@ export interface R6Options {
   rowMenu?: number;
   /** Runsheet 542: whose draft the workspace keeps and how it is saved. */
   draft?: DraftHost;
+  /** Issue 670: the day's tabs open these addresses. */
+  tabs?: { href: (channelId: number) => string; navigate: (href: string) => void };
   /** Told of every write the scene asks for at once: a field save or a row action. */
   onWrite?: (what: string) => void;
   /** Issue 543: the prep start line, and its sheet as it opens. `personId`: the device keeps what is typed. */
@@ -508,6 +510,8 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
             }}
             motionPreference={options.motion}
             draft={options.draft}
+            serviceHref={options.tabs?.href}
+            navigate={options.tabs?.navigate}
             prep={prep}
           />
         )}
