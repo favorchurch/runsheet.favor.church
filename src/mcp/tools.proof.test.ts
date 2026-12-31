@@ -531,8 +531,8 @@ redisSuite('the tools, role by role', () => {
   it('tells every version once, over pages, and never a restricted note', async () => {
     const PREACHER = 'preachernotes';
     mockHistory.entries = [
-      change(4, 0, { fieldKey: PREACHER, beforeValue: null, afterValue: null, summary: 'Preacher notes changed' }),
-      ...Array.from({ length: 350 }, (_, at) => change(3, 349 - at)),
+      change(4, 0, { fieldKey: PREACHER, beforeValue: null, afterValue: 'Secret-value', summary: 'Set notes to "Secret-summary"' }),
+      ...Array.from({ length: 1_100 }, (_, at) => change(3, 1_099 - at)),
       change(2),
       change(1),
     ];
@@ -540,13 +540,16 @@ redisSuite('the tools, role by role', () => {
     const versions: number[] = [];
     let cursor: string | undefined;
     for (let page = 0; page < 10; page += 1) {
-      const data = dataOf(await ask('runsheet_changes', { serviceId: 101, limit: 1, ...(cursor ? { cursor } : {}) }));
+      const answer = await ask('runsheet_changes', { serviceId: 101, limit: 1, ...(cursor ? { cursor } : {}) });
+      expect(JSON.stringify(answer.body)).not.toMatch(/Secret-/);
+      if (page === 0) expect(said(answer)).toContain('Preacher notes changed');
+      const data = dataOf(answer);
       versions.push(...data.changes.map(({ version }: { version: number }) => version));
       cursor = data.nextCursor;
       if (!cursor) break;
     }
     expect(cursor).toBeUndefined();
-    expect([...new Set(versions)]).toEqual([4, 3, 2, 1]);
+    expect(versions).toEqual([4, 3, 2, 1]);
   });
 
   it('says who has a service open and that it changed, and a history that cannot be read is an error', async () => {
@@ -567,6 +570,10 @@ redisSuite('the tools, role by role', () => {
     const viewer = dataOf(await (await connected('campus-viewer'))('runsheet_compare', { serviceId: 101 }));
     expect(viewer.services.map(({ serviceId }: { serviceId: number }) => serviceId)).toEqual([101]);
     expect(viewer.canTakeChanges).toEqual([]);
+
+    const itself = await (await connected('campus-editor'))('runsheet_compare', { serviceId: 101, with: [101] });
+    expect(itself.body.result?.isError).toBe(true);
+    expect(said(itself)).toBe('with: name a service other than serviceId.');
   });
 
   it('says a failed read of songs, templates or times is one, and never "none"', async () => {
