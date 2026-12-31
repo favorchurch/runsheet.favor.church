@@ -1,6 +1,9 @@
 {
   "name": "runsheet-favor-church",
-  "version": "2.19.8",
+<<<<<<< HEAD
+  "version": "2.20.2",
+=======
+>>>>>>> origin/feat/roster-calendar-toggle
   "private": true,
   "ts-node": {
     "esm": true,

@@ -172,10 +172,35 @@ function fixturePeople(groupId: number, date: string, query: string): PickerResu
   };
 }
 
-export type FixtureGridMode = 'ready' | 'overlap' | 'loading' | 'empty' | 'error' | 'refused' | 'long-names';
+export type FixtureGridMode = 'ready' | 'overlap' | 'loading' | 'empty' | 'error' | 'refused' | 'long-names' | 'set-up';
 
 /** Names as Rock has them (runsheet#361): long, with a slash, that must wrap at words. */
 const LONG_NAMES = ['Troubleshooters', 'Documentation/Maintenance'];
+
+/** A day with ingress and egress, a declined person beside one who serves, and a place whose only person declined. */
+function setUpGrid(team: LeaderTeam): TeamGrid {
+  const grid = fixtureGrid(team);
+  const DAY: [name: string, start: string][] = [
+    ['MNL Ingress', '00:00'],
+    ['MNL Metrotent 10AM 01/03', '10:00'],
+    ['MNL Metrotent 4PM 01/03', '16:00'],
+    ['MNL Egress', '20:00'],
+  ];
+  let id = 90000;
+  const who = (index: number, status: AssignmentStatus): GridOccupant => ({ attendanceId: ++id, personId: personIdOf(index), name: PEOPLE[index], status, declineReasonId: null });
+  // One row per position, one entry per service of DAY.
+  const ROWS: GridOccupant[][][] = [
+    [[who(0, 'confirmed')], [who(1, 'declined'), who(0, 'confirmed')], [who(2, 'declined'), who(4, 'needs-response')], [who(4, 'needs-response')]],
+    [[], [who(3, 'needs-response')], [who(5, 'declined')], []],
+    [[who(6, 'needs-response'), who(3, 'confirmed')], [who(6, 'confirmed')], [], [who(2, 'declined')]],
+  ];
+  const positions = grid.positions.slice(0, ROWS.length).map((p) => ({ ...p, scheduleIds: DAY.map((_, t) => 901 + t) }));
+  const occurrences = DAY.map(([service, startTime], t) => {
+    const cells = positions.map((p, r) => ({ locationId: p.locationId, occupants: ROWS[r][t], gap: ROWS[r][t].every((o) => o.status === 'declined') }));
+    return { key: `${901 + t}:2027-01-03`, scheduleId: 901 + t, service, date: '2027-01-03', startTime, endTime: null, timeZone: team.timeZone, cells, gapCount: cells.filter((c) => c.gap).length };
+  });
+  return { ...grid, positions, occurrences };
+}
 
 /** Fixture reads. `error` fails the first read only, so Try again recovers. */
 export function fixtureLoaders(mode: FixtureGridMode = 'ready'): LeaderLoaders {
@@ -191,6 +216,7 @@ export function fixtureLoaders(mode: FixtureGridMode = 'ready'): LeaderLoaders {
         failures -= 1;
         return Promise.resolve({ ok: false, kind: 'read-failed', error: 'Could not read the roster.' });
       }
+      if (mode === 'set-up') return Promise.resolve({ ok: true, data: setUpGrid(team) });
       const grid = fixtureGrid(team, { empty: mode === 'empty', overlap: mode === 'overlap' });
       if (mode === 'long-names') grid.positions = grid.positions.map((p, i) => ({ ...p, name: LONG_NAMES[i] ?? p.name }));
       return Promise.resolve({ ok: true, data: grid });
