@@ -31,6 +31,8 @@ const QUESTIONS = [
 ];
 /** An id no service has: the highest one Rock could give. */
 const NO_SERVICE = 2_147_483_647;
+/** What `src/mcp/appMcp.ts` answers about it. Any other error says nothing about access, such as a read that failed. */
+const NOT_FOUND = 'That service was not found, or you cannot see it.';
 const USAGE = `Usage: node scripts/mcp-role-proof.mjs https://${PREVIEW_HOST} <role>=<person id> [<role>=<person id> …]`;
 
 /** Ends with a message of this script's own. Nothing that arrived from outside is ever part of it. */
@@ -118,7 +120,7 @@ async function prove(personId) {
       const { status: said, answer: given } = await ask('tools/call', { name: tool, arguments: { ...args, ...(service ? { serviceId: serviceId ?? NO_SERVICE } : {}) } });
       if (service && !serviceId) {
         // This person has no service, so there is none to count. The tool must then refuse one that is not there.
-        const refused = said === 200 && given?.result?.isError === true;
+        const refused = said === 200 && given?.result?.isError === true && given.result.content?.[0]?.text === NOT_FOUND;
         if (!refused) failed = true;
         found.push(`${short} ${refused ? 'refused' : 'FAILED'}`);
         continue;

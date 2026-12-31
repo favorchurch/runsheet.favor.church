@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from '@jest/globals';
 import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
@@ -12,6 +13,7 @@ const PREVIEW = 'https://preview.runsheet.favor.church';
 const SECRET = 'made-up-server-secret';
 const BYPASS = 'made-up-bypass-secret';
 const SCRIPT = path.join(process.cwd(), 'scripts/mcp-role-proof.mjs');
+const NOT_FOUND = 'That service was not found, or you cannot see it.';
 
 /** The tools of the made-up server, and the list each answers with. */
 const LISTS: Record<string, string> = {
@@ -50,7 +52,7 @@ let other = '';
  * Person 1 has the tools and no service, 2 has no access, 3 is no test person, 4 breaks `/mcp`, 5 gets an answer that is not JSON, 6 has the
  * connection to `/mcp` cut, and at `/mcp` 7 is sent on to another server. 8 and 9 have services and
  * no planning, for 9 the songs fail, and 10 is not offered the songs. 11 has
- * no service, and is given an order all the same.
+ * no service, and is given an order all the same. 12 has no service, and the order fails for another reason.
  */
 beforeAll(async () => {
   elsewhere = createServer((request, response) => {
@@ -82,10 +84,11 @@ beforeAll(async () => {
         return result({ tools: offered.map((name) => ({ name })) });
       }
       const name = params?.name ?? '';
-      if (name === 'runsheet_services') return result({ structuredContent: { services: is(1, 11) ? [] : [{ serviceId: 5, name: 'Made-up name' }, { serviceId: 6 }] } });
+      if (name === 'runsheet_services') return result({ structuredContent: { services: is(1, 11, 12) ? [] : [{ serviceId: 5, name: 'Made-up name' }, { serviceId: 6 }] } });
       const rightService = !OF_A_SERVICE.includes(name) || params?.arguments.serviceId === 5 || (is(11) && name === 'runsheet_order');
       if (LISTS[name] && rightService && !(is(9) && name === 'runsheet_songs')) return result({ structuredContent: { [LISTS[name]]: [1, 2, 3] } });
-      return result({ isError: true, content: [{ type: 'text', text: 'Made-up reason' }] });
+      const notThere = !rightService && !(is(12) && name === 'runsheet_order');
+      return result({ isError: true, content: [{ type: 'text', text: notThere ? NOT_FOUND : 'Made-up reason' }] });
     }
     return answer(200, {});
   });
@@ -164,6 +167,18 @@ describe('mcp-role-proof', () => {
     const { code, out } = await run([PREVIEW, 'rostered=11']);
     expect(out).toContain('services 0, order FAILED, service_details refused');
     expect(code).toBe(1);
+  });
+
+  it('fails when a tool ends in another error than the refusal of a service that is not there', async () => {
+    const { code, out, err } = await run([PREVIEW, 'rostered=12']);
+    expect(out).toContain('services 0, order FAILED, service_details refused');
+    expect(code).toBe(1);
+    expect(out + err).not.toContain('Made-up reason');
+  });
+
+  it('knows the refusal by the words the app gives it', () => {
+    expect(readFileSync(path.join(process.cwd(), 'src/mcp/appMcp.ts'), 'utf8')).toContain(`notFound: '${NOT_FOUND}'`);
+    expect(readFileSync(SCRIPT, 'utf8')).toContain(`NOT_FOUND = '${NOT_FOUND}'`);
   });
 
   it('fails, without repeating what the server said, when a role gets no pass or no answer', async () => {
