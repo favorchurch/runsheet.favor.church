@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
+import { StrictMode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { SongAnswer, SongHistory, SongHistoryAnswer, SongPage, SongUsageAnswer } from '@/lib/v3/songs/types';
 import { FIXTURE_NOW, fixtureHistory, fixtureLibrary, fixtureSong, fixtureUsage, fixtureWords } from '../fixtures/data';
@@ -173,7 +174,9 @@ describe('one song reader', () => {
     // First open triggers readSongHistory once.
     fireEvent.click(sungBtn);
     expect(sungBtn).toHaveAttribute('aria-expanded', 'true');
+    expect(loaders.song).toHaveBeenCalledWith(1001);
     expect(loaders.history).toHaveBeenCalledTimes(1);
+    expect(loaders.history).toHaveBeenCalledWith(1001);
     expect(within(pane).getByRole('status', { name: 'Loading services' })).toBeInTheDocument();
 
     // Failure shows inside the Sung section with Try again.
@@ -209,18 +212,22 @@ describe('one song reader', () => {
     // Global service has no campus blank.
     expect(pastList.querySelectorAll('.sg-use-w')[4]).toHaveTextContent(/^8PM$/);
 
-    // Show all 7 -> Show fewer.
+    // Show all 7 -> campus chip resets showAll without clicking Show fewer first.
     fireEvent.click(within(pane).getByRole('button', { name: 'Show all 7' }));
     expect(pastList.querySelectorAll('li')).toHaveLength(7);
-    fireEvent.click(within(pane).getByRole('button', { name: 'Show fewer' }));
-    expect(pastList.querySelectorAll('li')).toHaveLength(5);
 
-    // Campus chips filter Past.
+    // Campus chips filter Past and reset showAll back to 5 when cleared.
     const campusGroup = within(pane).getByRole('group', { name: 'Campus' });
     fireEvent.click(within(campusGroup).getByRole('button', { name: /^BNE 2/ }));
     expect(pastList.querySelectorAll('li')).toHaveLength(2);
     expect(within(pane).queryByRole('button', { name: /Show all/ })).toBeNull();
     fireEvent.click(within(campusGroup).getByRole('button', { name: /^BNE 2/ }));
+    expect(pastList.querySelectorAll('li')).toHaveLength(5);
+
+    // Show all 7 -> Show fewer.
+    fireEvent.click(within(pane).getByRole('button', { name: 'Show all 7' }));
+    expect(pastList.querySelectorAll('li')).toHaveLength(7);
+    fireEvent.click(within(pane).getByRole('button', { name: 'Show fewer' }));
     expect(pastList.querySelectorAll('li')).toHaveLength(5);
 
     // Close and re-open Sung: readSongHistory is NOT called again.
@@ -369,6 +376,61 @@ describe('one song reader', () => {
     expect(pane.textContent).not.toMatch(/Oct|Mara Santos|by /i);
   });
 
+  it('deduplicates readSong and readSongHistory in StrictMode and handles single-campus, same-date, and bad video URLs', async () => {
+    window.history.replaceState(null, '', '/songs?song=1001');
+    const loaders = makeLoaders(true, {
+      song: async () => ({
+        ok: true,
+        canEdit: true,
+        song: { ...SAMPLE_SONG, added: '2024-01-01', changed: '2024-01-01', youtubeUrl: 'https://youtu.be/a/b' },
+      }),
+      history: async () => ({
+        ok: true,
+        history: {
+          last: { serviceId: 901, date: '2026-12-06', campus: 'MNL', time: '9AM', name: 'Sunday Service', key: 'A' },
+          keys: [],
+          unrecorded: 0,
+          coming: [],
+          past: [
+            { serviceId: 901, date: '2026-12-06', campus: 'MNL', time: '9AM', name: 'Sunday Service', key: 'A' },
+            { serviceId: 902, date: '2026-11-29', campus: 'MNL', time: '9AM', name: 'Sunday Service', key: 'G' },
+          ],
+        },
+      }),
+    });
+    render(
+      <StrictMode>
+        <SongsScreen loaders={loaders} now={FIXTURE_NOW} />
+      </StrictMode>,
+    );
+    const pane = await screen.findByRole('complementary', { name: 'All My Days' });
+    await within(pane).findByText('Original key');
+    expect(loaders.song).toHaveBeenCalledTimes(1);
+    expect(loaders.song).toHaveBeenCalledWith(1001);
+    expect(within(pane).queryByRole('heading', { name: 'Video' })).toBeNull();
+    expect(pane.querySelector('.sg-foot')).toHaveTextContent(/^In the library since 1 Jan 2024\.$/);
+
+    fireEvent.click(within(pane).getByRole('button', { name: /Sung/ }));
+    await within(pane).findByRole('heading', { name: 'Past' });
+    expect(loaders.history).toHaveBeenCalledTimes(1);
+    expect(loaders.history).toHaveBeenCalledWith(1001);
+    expect(within(pane).queryByRole('group', { name: 'Campus' })).toBeNull();
+    cleanup();
+
+    // Reject short YouTube watch ID.
+    render(
+      <SongsScreen
+        loaders={makeLoaders(true, {
+          song: async () => ({ ok: true, canEdit: true, song: { ...SAMPLE_SONG, youtubeUrl: 'https://www.youtube.com/watch?v=short' } }),
+        })}
+        now={FIXTURE_NOW}
+      />,
+    );
+    const shortPane = await screen.findByRole('complementary', { name: 'All My Days' });
+    await within(shortPane).findByText('Original key');
+    expect(within(shortPane).queryByRole('heading', { name: 'Video' })).toBeNull();
+  });
+
   it('never shows one song’s late answers under another song’s title', async () => {
     const songA = deferred<SongAnswer>();
     const songB = deferred<SongAnswer>();
@@ -399,17 +461,25 @@ describe('one song reader', () => {
     expect(paneB).not.toHaveTextContent('42 older services');
     expect(within(paneB).getByRole('heading', { level: 1 })).toHaveTextContent('Anchor Deep');
 
-    // Resolve song B — shows cleanly, with Sung closed again.
+    // Resolve song B — shows cleanly, with Sung closed again. Opening Sung loads histB, never histA.
     await act(async () => {
       songB.resolve({ ok: true, canEdit: true, song: { ...SAMPLE_SONG, id: 1002, title: 'Anchor Deep', ccli: '7098821' } });
     });
     expect(await within(paneB).findByText('7098821')).toBeInTheDocument();
-    expect(within(paneB).getByRole('button', { name: /Sung/ })).toHaveAttribute('aria-expanded', 'false');
+    const sungB = within(paneB).getByRole('button', { name: /Sung/ });
+    expect(sungB).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(sungB);
+    await act(async () => {
+      histB.resolve({ ok: true, history: { ...SAMPLE_HISTORY, unrecorded: 3 } });
+    });
+    expect(await within(paneB).findByText(/3 older services/)).toBeInTheDocument();
+    expect(paneB).not.toHaveTextContent('42 older services');
 
     // Late song detail: switching rapidly from C to D drops C's late answer.
     const songC = deferred<SongAnswer>();
     const songD = deferred<SongAnswer>();
     cleanup();
+    window.history.replaceState(null, '', '/songs');
     render(
       <SongsScreen
         loaders={makeLoaders(true, { song: (id) => (id === 1001 ? songC.promise : songD.promise) })}
@@ -474,18 +544,48 @@ describe('one song reader', () => {
     fireEvent.click(rowBtn);
     expect(within(pane).getByRole('button', { name: 'Close' })).toHaveFocus();
 
-    // An open menu or defaultPrevented Escape must NOT close the song pane.
-    fireEvent.click(screen.getByRole('button', { name: /^Key$/ }));
-    const menu = screen.getByRole('menu');
-    fireEvent.keyDown(menu, { key: 'Escape' });
-    expect(screen.queryByRole('menu')).toBeNull();
-    expect(screen.getByRole('complementary', { name: 'All My Days' })).toBeInTheDocument();
-    const cancelled = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true, bubbles: true });
-    cancelled.preventDefault();
-    document.dispatchEvent(cancelled);
-    expect(screen.getByRole('complementary', { name: 'All My Days' })).toBeInTheDocument();
+    // An open menu, open dialog, or defaultPrevented Escape must NOT close the song pane.
+    const backSpy = jest.spyOn(window.history, 'back');
+    try {
+      fireEvent.click(screen.getByRole('button', { name: /^Key$/ }));
+      expect(screen.getByRole('menu')).toBeInTheDocument();
+      // Dispatch directly on document so Menu's stopPropagation does not mask SongsScreen's own guard.
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(backSpy).not.toHaveBeenCalled();
+      expect(screen.getByRole('complementary', { name: 'All My Days' })).toBeInTheDocument();
+      fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(backSpy).not.toHaveBeenCalled();
+      expect(screen.getByRole('complementary', { name: 'All My Days' })).toBeInTheDocument();
+      const fakeDialog = document.createElement('div');
+      fakeDialog.setAttribute('role', 'dialog');
+      document.body.appendChild(fakeDialog);
+      try {
+        fireEvent.keyDown(document, { key: 'Escape' });
+        expect(backSpy).not.toHaveBeenCalled();
+        expect(screen.getByRole('complementary', { name: 'All My Days' })).toBeInTheDocument();
+      } finally {
+        fakeDialog.remove();
+      }
+      const cancelled = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true, bubbles: true });
+      cancelled.preventDefault();
+      document.dispatchEvent(cancelled);
+      expect(backSpy).not.toHaveBeenCalled();
+      expect(screen.getByRole('complementary', { name: 'All My Days' })).toBeInTheDocument();
+    } finally {
+      backSpy.mockRestore();
+    }
 
-    // Escape closes and returns focus to the row.
+    // Switching from A to B and closing returns focus to B, not A.
+    fireEvent.click(screen.getByRole('button', { name: 'Anchor Deep' }));
+    expect(screen.getByRole('complementary', { name: 'Anchor Deep' })).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('complementary')).toBeNull());
+    expect(screen.getByRole('button', { name: 'Anchor Deep' })).toHaveFocus();
+
+    // Opening A again and closing with Escape returns focus to A.
+    fireEvent.click(screen.getByRole('button', { name: 'All My Days' }));
+    expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus();
     fireEvent.keyDown(document, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('complementary')).toBeNull());
     expect(screen.getByRole('button', { name: 'All My Days' })).toHaveFocus();
@@ -520,11 +620,14 @@ describe('one song reader', () => {
     expect(screen.getByRole('button', { name: 'All My Days' })).toHaveFocus();
     cleanup();
 
-    // Loading a direct link does not steal focus when late answers arrive.
+    // Loading a direct link does not steal focus on initial load or when late answers arrive.
     window.history.replaceState(null, '', '/songs?song=1001');
     const lateSong = deferred<SongAnswer>();
     render(<SongsScreen loaders={makeLoaders(true, { song: () => lateSong.promise })} now={FIXTURE_NOW} />);
     await listed();
+    expect(document.activeElement).toBe(document.body);
+    expect(screen.queryByRole('button', { name: 'Close' })).not.toHaveFocus();
+    expect(screen.queryByRole('button', { name: 'Back to Songs' })).not.toHaveFocus();
     const searchBox = screen.getByRole('searchbox', { name: 'Find songs' });
     searchBox.focus();
     await act(async () => {
