@@ -45,6 +45,8 @@ export interface AwaitingSchedules {
   global: GlobalSchedule[];
   /** `daysAhead` is null for a schedule whose events are not listed: only its dates are known. */
   campus: Array<{ schedule: GlobalSchedule; campus: RunsheetCampusCode; type: ServiceType; daysAhead: number | null }>;
+  /** The read failed or was slow, so that there are none here says nothing. */
+  unread?: true;
 }
 
 /** Runsheets named at most when an event may have been moved. */
@@ -97,7 +99,7 @@ async function readSchedules(kinds: Kinds): Promise<AwaitingSchedules> {
 /**
  * The schedules whose events may be listed before they have a runsheet, of the kinds this person is listed.
  * Nothing is read for a person who is listed none. The list does not depend on it: a read that fails or is
- * slow gives none.
+ * slow gives none, marked as unread.
  */
 export async function readAwaitingSchedules(session: ChannelAccessSession, scope: AwaitingScope): Promise<AwaitingSchedules> {
   const kinds = kindsFor(session, scope);
@@ -112,7 +114,7 @@ export async function readAwaitingSchedules(session: ChannelAccessSession, scope
     ]);
   } catch (error) {
     console.warn('[v3/services] events without a runsheet left out of the list', error instanceof Error ? error.message : error);
-    return NONE;
+    return { ...NONE, unread: true };
   } finally {
     clearTimeout(timer);
   }
