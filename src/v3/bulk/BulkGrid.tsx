@@ -955,7 +955,9 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
       return;
     }
     // The Add song button after a selected title is the next tab stop: Tab goes to it, not to the next cell.
-    if (event.key === 'Tab' && !event.shiftKey && at.col === titleCol && !offline && songAddable(rows[at.row])) return;
+    // The Add song button after a selected title is the next tab stop when it is laid out; a phone or large text hides it, and then Tab goes on to the next cell.
+    const addButton = el.querySelector<HTMLElement>('.v3-bk-song-add');
+    if (event.key === 'Tab' && !event.shiftKey && at.col === titleCol && !offline && songAddable(rows[at.row]) && addButton?.getClientRects().length) return;
     const move = selectionMove(event);
     if (move) {
       // Tab at the first or last cell leaves the grid; the other keys stay in it.

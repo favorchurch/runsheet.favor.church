@@ -114,7 +114,18 @@ describe('Bulk edit Add song line (issue 251, add-song)', () => {
     expect(add).toHaveAttribute('title', 'Songs need a connection.');
   });
 
+  it('moves on to the next cell with Tab when Add song is not laid out (a phone or large text)', () => {
+    jest.spyOn(Element.prototype, 'getClientRects').mockReturnValue([] as unknown as DOMRectList);
+    render(<Harness services={{ searchSongs }} />);
+    const cell = activityCell(3);
+    selectCell(cell);
+    expect(fireEvent.keyDown(cell, { key: 'Tab' })).toBe(false);
+    expect(cell.nextElementSibling).toHaveAttribute('data-selected');
+  });
+
   it('lets Tab from the selected title reach Add song, then moves on from it as from the cell', () => {
+    // jsdom has no layout: the button counts as laid out here.
+    jest.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
     render(<Harness services={{ searchSongs }} />);
     const cell = activityCell(3);
     selectCell(cell);

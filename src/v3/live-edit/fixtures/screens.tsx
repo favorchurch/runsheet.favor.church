@@ -388,18 +388,20 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
     return { ...base, activities: base.activities.map((a) => ({ ...a, detail: '', people: a.people.map((p) => ({ ...p, names: [] })), teamNotes: a.teamNotes.map((n) => ({ ...n, value: '' })) })) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canEdit, service, options.empty]);
-  const [prepStart, setPrepStart] = useState(options.prep?.start ?? service.start);
+  /** The S251 table shows the prep pencil and its day tag on the first activity, as an editor sees them before the service. */
+  const prepOpt = options.prep ?? (options.songKeys && options.bulk ? { start: 23 * 60 + 30 } : undefined);
+  const [prepStart, setPrepStart] = useState(prepOpt?.start ?? service.start);
   const plan = useMemo(() => withStart(planned, prepStart), [planned, prepStart]);
   const prep = useMemo<PrepHost | undefined>(() => {
-    if (!options.prep) return undefined;
+    if (!prepOpt) return undefined;
     const event = service.time ? parseTimeToMinutes(service.time) : null;
     return {
       event,
       dateKey: service.schedule.dateKey,
-      personId: options.prep.personId,
-      client: fixturePrepClient({ start: options.prep.start ?? service.start, event, answer: options.prep.answer, delayMs: 300 }),
+      personId: prepOpt.personId,
+      client: fixturePrepClient({ start: prepOpt.start ?? service.start, event, answer: prepOpt.answer, delayMs: 300 }),
       onStart: setPrepStart,
-      initial: options.prep.sheet,
+      initial: prepOpt.sheet,
     };
     // The made-up Rock lasts as long as the scene.
     // eslint-disable-next-line react-hooks/exhaustive-deps
