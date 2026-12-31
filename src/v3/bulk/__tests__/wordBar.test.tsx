@@ -18,15 +18,18 @@ const box = (top: number, left: number, width: number, height: number) => ({ top
 let wordsAt = box(400, 300, 80, 18);
 /** The height of the bar's second row when it shows. */
 const MORE_ROW = 41;
+/** Where the bar's buttons stand, for what hangs from them. */
+let buttonAt = 500;
 
 beforeEach(() => {
   wordsAt = box(400, 300, 80, 18);
+  buttonAt = 500;
   (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo = jest.fn();
   jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
   jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
     if (this.classList.contains('v3-bk-wrap')) return box(0, 0, 1000, 700);
     if (this.classList.contains('v3-bk-link')) return box(wordsAt.bottom, 280, 200, 40);
-    return this.closest('.v3-wb') ? box(500, 300, 32, 32) : box(0, 0, 0, 0);
+    return this.closest('.v3-wb') ? box(buttonAt, 300, 32, 32) : box(0, 0, 0, 0);
   });
   Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 1000 });
   Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
@@ -236,6 +239,37 @@ describe('the small bar beside the selected words (issue 671)', () => {
     await openWithWords();
     await act(async () => void fireEvent.click(tool('Text colour')));
     expect(screen.getByRole('dialog', { name: 'Text colour' })).toHaveStyle({ top: '536px' });
+  });
+
+  it('opens the swatches past the words when there is no room over a bar above them', async () => {
+    buttonAt = 6;
+    render(<Harness />);
+    await openWithWords();
+    await act(async () => void fireEvent.click(tool('Text colour')));
+    expect(screen.getByRole('dialog', { name: 'Text colour' })).toHaveStyle({ top: '422px' });
+  });
+
+  it('follows the words after a window resize', async () => {
+    render(<Harness />);
+    await openWithWords();
+    expect(bar()).toHaveStyle({ top: '350px' });
+    wordsAt = box(300, 300, 80, 18);
+    await act(async () => void fireEvent(window, new Event('resize')));
+    expect(bar()).toHaveStyle({ top: '250px' });
+  });
+
+  it('follows the words after the Activity column is unpinned, and pinned again', async () => {
+    render(<Harness />);
+    await openWithWords();
+    const pin = screen.getByRole('button', { name: 'Pin the Activity column' });
+    wordsAt = box(300, 300, 80, 18);
+    await act(async () => void fireEvent.click(pin));
+    expect(pin).toHaveAttribute('aria-pressed', 'false');
+    await waitFor(() => expect(bar()).toHaveStyle({ top: '250px' }));
+    wordsAt = box(200, 300, 80, 18);
+    await act(async () => void fireEvent.click(pin));
+    expect(pin).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => expect(bar()).toHaveStyle({ top: '150px' }));
   });
 
   it('stands below the open link field, not over it, when the bar is below the words', async () => {

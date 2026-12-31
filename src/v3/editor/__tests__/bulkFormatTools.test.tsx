@@ -79,10 +79,19 @@ describe('where swatches open', () => {
   it('opens over the button when asked, and under it when there is no room above', () => {
     expect(swatchTop(button, 160, 'up')).toBe(336);
     expect(swatchTop({ top: 100, bottom: 132 }, 160, 'up')).toBe(136);
+    // Over selected words that lie under the button, they go past them.
+    expect(swatchTop({ top: 100, bottom: 132 }, 160, 'up', 180)).toBe(184);
   });
 
   it('opens under the button when asked, and over it when there is no room below', () => {
     expect(swatchTop(button, 160, 'down')).toBe(536);
     expect(swatchTop({ top: 700, bottom: 732 }, 160, 'down')).toBe(536);
+    // Under a bar that stands below the words, "over" is over the words too, never on them.
+    expect(swatchTop({ top: 700, bottom: 732 }, 160, 'down', 660)).toBe(496);
+  });
+
+  it('takes the side with more room only when neither side of the words has enough', () => {
+    expect(swatchTop({ top: 300, bottom: 332 }, 500, 'up', 400)).toBe(404);
+    expect(swatchTop({ top: 600, bottom: 632 }, 700, 'up', 680)).toBe(8);
   });
 });

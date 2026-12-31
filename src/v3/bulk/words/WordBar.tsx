@@ -47,7 +47,10 @@ function Bar({ editor, wrap, edge, link }: { editor: Editor; wrap: HTMLElement; 
   const ref = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<WordPlace | null>(null);
   const [more, setMore] = useState(false);
-  const { first, rest, swatches, dismiss, close } = useWordTools(editor, link, place?.under ? 'down' : 'up');
+  /** The words as last read: swatches with no room beside the bar go to their other side. */
+  const chosen = useRef<Box | null>(null);
+  const clear = place?.under ? chosen.current?.top : chosen.current?.bottom;
+  const { first, rest, swatches, dismiss, close } = useWordTools(editor, link, place?.under ? 'down' : 'up', clear);
   const shown = useRef(false);
   shown.current = place !== null;
   const edgeRef = useRef(edge);
@@ -60,6 +63,7 @@ function Bar({ editor, wrap, edge, link }: { editor: Editor; wrap: HTMLElement; 
     const read = () => {
       if (editor.isDestroyed) return;
       const words = wordsBox(editor);
+      chosen.current = words;
       const room = wordRoom(wrap, edgeRef.current(wrap));
       const field = editor.view.dom.closest('td')?.querySelector('.v3-bk-link')?.getBoundingClientRect();
       const size = { width: el.offsetWidth, height: el.offsetHeight };

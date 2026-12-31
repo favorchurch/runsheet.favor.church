@@ -129,6 +129,30 @@ async function zoomTo(page: Page, scale: number) {
   await expect.poll(() => page.locator('.v3-bk-grid').evaluate((el) => Number((el as HTMLElement).style.zoom || 1))).toBeCloseTo(scale, 2);
 }
 
+/** Scrolls to the end of the table, where the last row is, and makes sure its selected words are in the room. */
+async function wordsInTheRoom(page: Page) {
+  await page.locator('.v3-bk-wrap').evaluate((el) => {
+    el.scrollLeft = 0;
+    el.scrollTop = el.scrollHeight;
+  });
+  await expect
+    .poll(async () => {
+      const { words, room } = await measure(page);
+      return Boolean(words && words.top > room.top && words.bottom < room.bottom);
+    })
+    .toBe(true);
+}
+
+/** The bar is centred on the words, where the room has space for that. */
+async function expectCentred(page: Page) {
+  await expect
+    .poll(async () => {
+      const { words, bar: tools } = await measure(page);
+      return words && tools ? Math.abs((words.left + words.right - tools.left - tools.right) / 2) : null;
+    })
+    .toBeLessThanOrEqual(1.5);
+}
+
 async function picture(page: Page, name: string) {
   const folder = process.env.WORDS_SHOTS;
   if (folder) await page.screenshot({ path: path.join(folder, `${test.info().project.name}-${name}.png`) });
@@ -211,9 +235,9 @@ for (const scale of [0.6, 2]) {
     await expectBeside(page);
     // The zoom changed under the bar: it follows the words.
     await zoomTo(page, 1);
-    const { words, room } = await measure(page);
-    if (words && words.bottom > room.top && words.top < room.bottom) await expectBeside(page);
-    else await expect(bar(page)).toBeHidden();
+    await wordsInTheRoom(page);
+    await expectBeside(page);
+    await expectCentred(page);
   });
 }
 
@@ -264,6 +288,37 @@ test('below the words when the headings are in the way, gone when the words leav
   await expect(bar(page)).toBeHidden();
   await page.locator('.v3-bk-wrap').evaluate((el) => void (el.scrollLeft = 0));
   await expect(bar(page)).toBeVisible();
+});
+
+test('follows the words when the Activity column is unpinned, and pinned again', async ({ page }) => {
+  await openTable(page);
+  await openCell(page, 2, DETAIL);
+  await drag(page, 5);
+  await expectBeside(page);
+  // Sideways until the words lie under the pinned column.
+  const { words } = await measure(page);
+  await page.locator('.v3-bk-wrap').evaluate((el, by) => void (el.scrollLeft += by), words!.left - 360);
+  await expect(bar(page)).toBeHidden();
+  const pin = page.locator('.v3-bk-pin');
+  await pin.click();
+  await expect(pin).toHaveAttribute('aria-pressed', 'false');
+  await expectBeside(page);
+  await expectCentred(page);
+  // The unpinned column has scrolled away: press its pin without scrolling back to it.
+  await pin.dispatchEvent('click');
+  await expect(pin).toHaveAttribute('aria-pressed', 'true');
+  await expect(bar(page)).toBeHidden();
+});
+
+test('follows the words after the window is resized', async ({ page }) => {
+  await openTable(page);
+  await openCell(page, LAST_ROW, DETAIL);
+  await drag(page, 13);
+  await expectBeside(page);
+  await page.setViewportSize({ width: 1200, height: 760 });
+  await wordsInTheRoom(page);
+  await expectBeside(page);
+  await expectCentred(page);
 });
 
 test('hidden while the mouse is still dragging', async ({ page }) => {

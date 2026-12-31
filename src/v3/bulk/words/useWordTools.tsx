@@ -17,8 +17,8 @@ export const WORD_TOOLS_NAME = 'Format the selected words';
  * The tools for the selected words (issue 671, F and H), in their order: the first ones, which always show, and the rest.
  * The format tools and their pressed state are the Bulk edit bar's own; Attach link is the cell's, as in the header.
  */
-export function useWordTools(editor: Editor | null, link: WordLink, swatchSide?: SwatchSide) {
-  const { tools, swatches, dismiss, close } = useFormatTools(editor, swatchSide);
+export function useWordTools(editor: Editor | null, link: WordLink, swatchSide?: SwatchSide, swatchClear?: number) {
+  const { tools, swatches, dismiss, close } = useFormatTools(editor, swatchSide, swatchClear);
   const attach: FormatTool = { label: 'Attach link', pressed: link.open, face: <LinkIcon aria-hidden="true" className="v3-ic" />, run: link.toggle };
   return {
     first: [tools.bold, tools.colour, tools.bulletList, tools.orderedList, attach],

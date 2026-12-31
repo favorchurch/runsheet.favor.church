@@ -37,12 +37,25 @@ type Picker = 'colour' | 'highlight';
 /** Where swatches go from their button. A bar that stands clear of the selected words opens them away from the words. */
 export type SwatchSide = 'up' | 'down';
 
-/** The top of the swatches: under the button, or over it when that is the side asked for and there is room. */
-export function swatchTop(button: { top: number; bottom: number }, height: number, side?: SwatchSide): number {
-  const below = button.bottom + 4;
-  const above = button.top - 4 - height;
-  if (above < 8) return below;
-  return side === 'up' || (side === 'down' && below + height > window.innerHeight - 8) ? above : below;
+/**
+ * The top of the swatches. Without a side, under the button. With one, they open away from the selected words, on the
+ * button's side of them; with no room there, on the other side of the words, past their far edge, `clear`; with no
+ * room on either, on the side that has more.
+ */
+export function swatchTop(button: { top: number; bottom: number }, height: number, side?: SwatchSide, clear?: number): number {
+  const under = button.bottom + 4;
+  if (!side) return under;
+  const over = button.top - 4 - height;
+  const above = side === 'up' || clear === undefined ? over : clear - 4 - height;
+  const below = side === 'down' || clear === undefined ? under : Math.max(under, clear + 4);
+  const fitsAbove = above >= 8;
+  const fitsBelow = below + height <= window.innerHeight - 8;
+  if (side === 'up' ? fitsAbove : !fitsBelow && fitsAbove) return above;
+  if (fitsBelow) return below;
+  if (fitsAbove) return above;
+  const roomAbove = above + height;
+  const roomBelow = window.innerHeight - below;
+  return roomAbove > roomBelow ? Math.max(8, above) : below;
 }
 
 /** A popover of swatches under its bar button: a radio group; arrows move, Enter or Space chooses. */
@@ -53,6 +66,7 @@ function SwatchPicker({
   onChoose,
   onClose,
   side,
+  clear,
 }: {
   kind: Picker;
   anchor: HTMLElement;
@@ -60,6 +74,8 @@ function SwatchPicker({
   onChoose: (value: string | null) => void;
   onClose: () => void;
   side?: SwatchSide;
+  /** The far edge of the selected words from the bar: their bottom with the bar above them, their top with it below. */
+  clear?: number;
 }) {
   const title = kind === 'colour' ? 'Text colour' : 'Highlight';
   const colours = kind === 'colour' ? TEXT_COLOURS : HIGHLIGHT_CHOICES;
@@ -76,8 +92,8 @@ function SwatchPicker({
   useLayoutEffect(() => {
     const r = anchor.getBoundingClientRect();
     const width = popRef.current?.offsetWidth ?? 0;
-    setPos({ top: swatchTop(r, popRef.current?.offsetHeight ?? 0, side), left: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)) });
-  }, [anchor, side]);
+    setPos({ top: swatchTop(r, popRef.current?.offsetHeight ?? 0, side, clear), left: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)) });
+  }, [anchor, side, clear]);
 
   useEffect(() => refs.current[active]?.focus(), [active]);
 
@@ -178,7 +194,7 @@ export interface FormatTool {
  * The one set of format tools, with their commands, pressed state and swatches. Every bar that formats a cell draws its
  * buttons from it: the workspace bar, the cell menu and the small bar beside the selected words (issue 671).
  */
-export function useFormatTools(editor: Editor | null, swatchSide?: SwatchSide) {
+export function useFormatTools(editor: Editor | null, swatchSide?: SwatchSide, swatchClear?: number) {
   const state = useFormatState(editor, { whileBlurred: true });
   const active = Boolean(editor && !editor.isDestroyed);
   const [picker, setPicker] = useState<Picker | null>(null);
@@ -249,6 +265,7 @@ export function useFormatTools(editor: Editor | null, swatchSide?: SwatchSide) {
         kind={picker}
         anchor={anchor}
         side={swatchSide}
+        clear={swatchClear}
         current={picker === 'colour' ? state.color : state.highlight}
         onClose={closePicker}
         onChoose={(value) => {
