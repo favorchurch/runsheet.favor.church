@@ -258,6 +258,53 @@ function SectionHeading({ title, setTime, notes }: { title: string; setTime: str
   );
 }
 
+/**
+ * How many lines a row may be counted at and still be kept whole, of about 45 on a page. A row kept whole that is
+ * taller than the space under the page's header makes react-pdf add pages without end, so the count never runs low
+ * and this leaves room for a tall header.
+ */
+const WHOLE_ROW_LINES = 32;
+const CELL_PADDING = 8;
+/** The hyphenation callback above cuts words longer than 16 letters into parts of 12. */
+const LONG_WORD = 16;
+const WORD_PART = 12;
+
+/** The widest a letter of its kind is in Noto Sans at the cells' 7.5pt. Anything not listed counts as a full square. */
+function letterWidth(char: string): number {
+  if (char === ' ') return 2;
+  if (/[a-ln-vx-z.,:;'"!?()/-]/.test(char)) return 4.7;
+  if (/[A-LN-VX-Z0-9]/.test(char)) return 5.9;
+  return 7.5;
+}
+const textWidth = (text: string) => [...text].reduce((sum, char) => sum + letterWidth(char), 0);
+
+/** The most lines the text can take in a cell this wide. */
+function mostLines(text: string, width: number): number {
+  const room = Math.max(1, width - CELL_PADDING);
+  let lines = 0;
+  for (const line of text.split('\n')) {
+    lines += 1;
+    let used = 0;
+    for (const word of line.split(' ')) {
+      const parts = word.length > LONG_WORD ? (word.match(new RegExp(`.{1,${WORD_PART}}`, 'gu')) ?? [word]) : [word];
+      parts.forEach((part, i) => {
+        const size = textWidth(part) + (i === 0 && used > 0 ? letterWidth(' ') : 0) + (i < parts.length - 1 ? letterWidth('-') : 0);
+        if (used > 0 && used + size > room) {
+          lines += 1;
+          used = 0;
+        }
+        used += size;
+        // One part wider than the cell: count it as if it broke anywhere.
+        while (used > room) {
+          lines += 1;
+          used -= room;
+        }
+      });
+    }
+  }
+  return lines;
+}
+
 interface RunsheetPdfDocumentProps {
   model: RunsheetExportModel;
 }
@@ -340,22 +387,33 @@ export function RunsheetPdfDocument({ model }: RunsheetPdfDocumentProps): React.
 
         {/* Table Rows */}
         <View style={styles.table}>
-          {model.rows.map((row, idx) => row.section ? (
-            <SectionHeading
-              key={row.id || idx}
-              title={row.activityTitle}
-              setTime={row.section.setTime}
-              notes={dynamicCols.filter((col) => row.values[col.key]).map((col) => `${col.name}: ${row.values[col.key]}`).join('  ·  ')}
-            />
-          ) : (
-            <View key={row.id || idx} wrap style={styles.tableRow}>
-              <Text wrap style={[styles.tableCell, { width: startWidth }]}>
+          {model.rows.map((row, idx) => {
+            if (row.section) {
+              return (
+                <SectionHeading
+                  key={row.id || idx}
+                  title={row.activityTitle}
+                  setTime={row.section.setTime}
+                  notes={dynamicCols.filter((col) => row.values[col.key]).map((col) => `${col.name}: ${row.values[col.key]}`).join('  ·  ')}
+                />
+              );
+            }
+            // An activity moves to the next page whole (issue 522). One that may be too long for a page breaks, and
+            // its start, duration and title ("fixed") print again on each page it goes on to.
+            const breaks =
+              Math.max(
+                mostLines(row.activityTitle, activityWidth),
+                ...dynamicCols.map((col) => mostLines(row.values[col.key] || '', dynamicColWidth)),
+              ) > WHOLE_ROW_LINES;
+            return (
+            <View key={row.id || idx} wrap={breaks} style={styles.tableRow}>
+              <Text fixed={breaks} wrap style={[styles.tableCell, { width: startWidth }]}>
                 {row.start}
               </Text>
-              <Text wrap style={[styles.tableCell, { width: durationWidth }]}>
+              <Text fixed={breaks} wrap style={[styles.tableCell, { width: durationWidth }]}>
                 {row.duration}
               </Text>
-              <Text wrap style={[styles.tableCell, { width: activityWidth }]}>
+              <Text fixed={breaks} wrap style={[styles.tableCell, { width: activityWidth }]}>
                 {row.activityTitle}
               </Text>
               {dynamicCols.map((col) => (
@@ -368,7 +426,8 @@ export function RunsheetPdfDocument({ model }: RunsheetPdfDocumentProps): React.
                 </Text>
               ))}
             </View>
-          ))}
+            );
+          })}
         </View>
 
         {/* Page numbers in footer */}
