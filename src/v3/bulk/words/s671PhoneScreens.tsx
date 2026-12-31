@@ -6,14 +6,16 @@ import { R6Screen } from '@/v3/live-edit/fixtures/screens';
 import type { DraftHost } from '@/v3/workspace/cardsDraft/useCardsDraft';
 import './words.css';
 
-export type PhoneScene = 'cell' | 'words' | 'colour' | 'link';
+export type PhoneScene = 'cell' | 'words' | 'colour' | 'link' | 'large' | 'end';
 
-/** The characters selected in each picture, and the tool then pressed. */
-const SCENES: Record<PhoneScene, { chars?: number; press?: string }> = {
+/** What each picture selects and then does: press a tool, take a Runsheet text size, scroll the tool row to its end. */
+const SCENES: Record<PhoneScene, { chars?: number; press?: string; size?: number; rowEnd?: boolean }> = {
   cell: {},
   words: { chars: 13 },
   colour: { chars: 13, press: 'Text colour' },
   link: { chars: 13, press: 'Attach link' },
+  large: { chars: 13, size: 3 },
+  end: { chars: 13, rowEnd: true },
 };
 const DETAIL_COL = 3;
 const LAST_ROW = 12;
@@ -39,7 +41,9 @@ function usePictureKeyboard() {
 /** Plays a picture as a person does: scroll to the last row, double-tap the cell, select the words, press a tool. */
 function usePhoneSteps(scene: PhoneScene) {
   useEffect(() => {
-    const { chars, press } = SCENES[scene];
+    const { chars, press, size, rowEnd } = SCENES[scene];
+    const root = document.documentElement;
+    const before = root.getAttribute('data-tc-size');
     const timers: number[] = [];
     /** Waits until `found` answers, then carries on with what it found. */
     const when = <T,>(found: () => T | null | undefined, then: (value: T) => void, delay = 100, tries = 100) => {
@@ -52,15 +56,28 @@ function usePhoneSteps(scene: PhoneScene) {
       );
     };
     const cell = () => document.querySelector<HTMLElement>('.v3-bk-grid [data-cell="' + LAST_ROW + ':' + DETAIL_COL + '"]');
-    when(cell, (target) => {
+    const toEnd = () => {
       const wrap = document.querySelector<HTMLElement>('.v3-bk-wrap');
       if (wrap) wrap.scrollTop = wrap.scrollHeight;
+    };
+    /** The keyboard and the link field change the room after a step: the table is held at its end until they have. */
+    const standAtEnd = (ticks = 20) => {
+      timers.push(
+        window.setTimeout(() => {
+          toEnd();
+          if (ticks > 1) standAtEnd(ticks - 1);
+        }, 100),
+      );
+    };
+    when(cell, (target) => {
+      if (size !== undefined) root.setAttribute('data-tc-size', String(size));
+      toEnd();
       target.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
       // The editor takes the focus and puts the caret at its end first.
       when(
         () => document.activeElement?.closest<HTMLElement>('.v3-bk-grid .ProseMirror'),
         (box) => {
-          if (chars === undefined) return;
+          if (chars === undefined) return standAtEnd();
           const text = document.createTreeWalker(box, NodeFilter.SHOW_TEXT).nextNode();
           if (!text) return;
           const range = document.createRange();
@@ -69,12 +86,30 @@ function usePhoneSteps(scene: PhoneScene) {
           const selection = window.getSelection();
           selection?.removeAllRanges();
           selection?.addRange(range);
-          if (press) when(() => document.querySelector<HTMLElement>('.v3-cb-scroll [aria-label="' + press + '"]'), (button) => button.click(), 200);
+          const row = () => document.querySelector<HTMLElement>('.v3-cb-scroll');
+          if (press) {
+            when(
+              () => row()?.querySelector<HTMLElement>('[aria-label="' + press + '"]'),
+              (button) => {
+                button.click();
+                standAtEnd();
+              },
+              200,
+            );
+            return;
+          }
+          if (rowEnd) when(row, (tools) => void (tools.scrollLeft = tools.scrollWidth), 200);
+          standAtEnd();
         },
         200,
       );
     });
-    return () => timers.forEach((id) => window.clearTimeout(id));
+    return () => {
+      timers.forEach((id) => window.clearTimeout(id));
+      if (size === undefined) return;
+      if (before === null) root.removeAttribute('data-tc-size');
+      else root.setAttribute('data-tc-size', before);
+    };
   }, [scene]);
 }
 

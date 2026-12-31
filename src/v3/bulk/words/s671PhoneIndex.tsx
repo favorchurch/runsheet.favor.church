@@ -12,4 +12,6 @@ export const s671PhoneFixtures: Record<string, ComponentType> = {
   'S671-phone-words': scene('words'),
   'S671-phone-colour': scene('colour'),
   'S671-phone-link': scene('link'),
+  'S671-phone-large': scene('large'),
+  'S671-phone-end': scene('end'),
 };
