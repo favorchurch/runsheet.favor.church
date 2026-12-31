@@ -335,7 +335,7 @@ describe('dry run, then --apply', () => {
     };
     expect(await t.apply(list)).toBe(1);
     expect(t.states()).toEqual({ 1: 'saved', 2: 'left', 3: 'saved' });
-    expect(t.said()).toContain('Activity 201: SONGKEYS');
+    expect(t.said()).toContain('  Changed since the list was made. Nothing was written.\n  Activity 201: SONGKEYS');
     expect(writtenRows(t.rock)).not.toContain(201);
   });
 
