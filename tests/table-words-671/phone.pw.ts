@@ -147,11 +147,27 @@ const toolRow = (page: Page) =>
   page.locator('.v3-cb-scroll').evaluate((el) => {
     const style = getComputedStyle(el);
     const mask = style.getPropertyValue('mask-image') || style.getPropertyValue('-webkit-mask-image');
-    return { more: el.scrollLeft + el.clientWidth < el.scrollWidth - 1, soft: mask.startsWith('linear-gradient') };
+    // Soft means a fade that runs to the right edge and ends clear there.
+    return { more: el.scrollLeft + el.clientWidth < el.scrollWidth - 1, soft: /^linear-gradient\((to right|90deg),.*(transparent|rgba\(0, 0, 0, 0\))( 100%)?\)$/.test(mask) };
   });
 const scrollToolRow = (page: Page, to: 'start' | 'end') => page.locator('.v3-cb-scroll').evaluate((el, end) => void (el.scrollLeft = end ? el.scrollWidth : 0), to === 'end');
 
 const selected = (page: Page) => page.evaluate(() => window.getSelection()?.toString() ?? '');
+
+/** "Christmas Eve" is selected and stands between the headings and the cell bar. */
+async function expectWordsInView(page: Page) {
+  await expect.poll(() => selected(page)).toBe('Christmas Eve');
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const words = window.getSelection()!.getRangeAt(0).getBoundingClientRect();
+        const top = document.querySelector('.v3-bk-grid thead th')!.getBoundingClientRect().bottom;
+        const floor = document.querySelector('.v3-cb')!.getBoundingClientRect().top;
+        return words.top >= top - 0.5 && words.bottom <= floor + 0.5;
+      }),
+    )
+    .toBe(true);
+}
 
 /**
  * The pictures of the phone's tools, each with the keyboard up, after a plain navigation: the scene itself raises the
@@ -164,7 +180,7 @@ const PICTURES: Record<string, (page: Page) => Promise<void>> = {
     await expect.poll(() => room(page)).toEqual({ height: 449, whole: 2 });
   },
   'S671-phone-words': async (page) => {
-    await expect.poll(() => selected(page)).toBe('Christmas Eve');
+    await expectWordsInView(page);
     await expectAtEnd(page);
     await expect.poll(() => room(page)).toEqual({ height: 449, whole: 2 });
     // The soft end stands before Done while tools remain to the right, and is gone at the last one.
@@ -179,21 +195,24 @@ const PICTURES: Record<string, (page: Page) => Promise<void>> = {
     await expect(swatches).toBeVisible();
     await expectAtEnd(page);
     // The open swatches leave the words in view.
+    await expectWordsInView(page);
     const words = await page.evaluate(() => window.getSelection()!.getRangeAt(0).getBoundingClientRect().bottom);
     expect((await swatches.boundingBox())!.y).toBeGreaterThanOrEqual(words);
   },
   'S671-phone-link': async (page) => {
     await expect(page.getByPlaceholder(LINK_PLACEHOLDER)).toBeVisible();
+    // As the stamped picture: the tools stay, with Attach link pressed.
+    await expect(tool(page, 'Attach link')).toHaveAttribute('aria-pressed', 'true');
     await expectAtEnd(page);
   },
   'S671-phone-large': async (page) => {
     await expect(page.locator('html')).toHaveAttribute('data-tc-size', '3');
-    await expect.poll(() => selected(page)).toBe('Christmas Eve');
+    await expectWordsInView(page);
     await expectAtEnd(page);
     await expect.poll(() => toolRow(page)).toEqual({ more: true, soft: true });
   },
   'S671-phone-end': async (page) => {
-    await expect.poll(() => selected(page)).toBe('Christmas Eve');
+    await expectWordsInView(page);
     await expectAtEnd(page);
     await expect.poll(() => toolRow(page)).toEqual({ more: false, soft: false });
     await expect(tool(page, 'Clear formatting')).toBeInViewport({ ratio: 0.99 });
@@ -204,10 +223,20 @@ for (const [scene, check] of Object.entries(PICTURES)) {
   test(`the picture ${scene} takes its place by itself`, async ({ page }) => {
     await page.goto(`/dev/v3/${scene}`);
     await check(page);
-    // Still there once the scene has stopped moving the table.
+    // Still so once the scene has stopped moving the table.
     await page.waitForTimeout(2500);
-    await expectAtEnd(page);
+    await check(page);
     const folder = process.env.WORDS_SHOTS;
     if (folder) await page.screenshot({ path: path.join(folder, `${test.info().project.name}-${scene}.png`) });
   });
 }
+
+test('the large picture has larger text in its cells than the plain one', async ({ page }) => {
+  const size = async (scene: string) => {
+    await page.goto(`/dev/v3/${scene}`);
+    await expectWordsInView(page);
+    return editor(page).evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  };
+  const plain = await size('S671-phone-words');
+  expect(await size('S671-phone-large')).toBeGreaterThan(plain);
+});
