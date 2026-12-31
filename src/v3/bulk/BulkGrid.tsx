@@ -1127,7 +1127,8 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     const clipKey = clipboardShortcut(event);
     if (clipKey) {
       event.preventDefault();
-      runClip(clipKey, at);
+      // A held cut would copy the cells it has just emptied over what it cut.
+      if (clipKey !== 'cut' || !event.repeat) runClip(clipKey, at);
       return;
     }
     // Issue 520 (S2): Ctrl or Cmd+Home is the very top, header included, and the first cell. An open cell keeps the key.

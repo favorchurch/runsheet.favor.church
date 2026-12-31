@@ -27,8 +27,14 @@ export interface BlockMenuProps {
 
 /** The format tools of the cell menu, pressed where every text cell of the block has the format. */
 function BlockFormat({ texts, onFormat }: { texts: readonly TextCell[]; onFormat: (calls: FormatCall[]) => void }) {
-  const run = useRef(onFormat);
-  run.current = onFormat;
+  const run = useRef((calls: FormatCall[]) => {
+    // A swatch is gone once chosen: the focus goes back to its button, not to the page, so the menu keeps its keys.
+    const from = document.activeElement;
+    if (from?.closest('.tc-pop')) document.querySelector<HTMLElement>('.v3-bk-menu [aria-haspopup="dialog"][aria-expanded="true"]')?.focus();
+    format.current(calls);
+  });
+  const format = useRef(onFormat);
+  format.current = onFormat;
   const words = JSON.stringify(texts);
   // Read again only when a cell of the block has changed.
   // eslint-disable-next-line react-hooks/exhaustive-deps

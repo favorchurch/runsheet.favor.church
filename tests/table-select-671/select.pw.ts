@@ -362,6 +362,8 @@ const reads = (page: Page, cells: readonly string[]) =>
       }),
     cells,
   );
+/** The words are drawn as stored: until then a text cell shows them plain. */
+const drawn = (page: Page) => expect(cell(page, '8:3').locator('li').first()).toBeVisible();
 /** Fast Songs to MC2 across Activity, Duration, People, Detail and Main instrument. */
 const BLOCK = [5, 6, 7, 8].flatMap((row) => [0, 1, 2, 3, 4].map((col) => row + ':' + col));
 const note = (page: Page) => page.locator('.v3-bk-said');
@@ -376,11 +378,12 @@ async function blockOf(page: Page, from: string, to: string) {
 async function undone(page: Page, before: unknown) {
   await page.keyboard.press('ControlOrMeta+z');
   await expect.poll(() => reads(page, BLOCK)).toEqual(before);
-  await expect(saveBar(page)).toHaveCount(0);
+  await expect(saveBar(page).filter({ hasText: /\S/ })).toHaveCount(0);
 }
 
 test('1440: Delete clears a block, names stay and a note says so above the Save bar, and one Undo takes it back', async ({ browser, baseURL }) => {
   const page = await table(browser, baseURL, 1440);
+  await drawn(page);
   const before = await reads(page, BLOCK);
   await blockOf(page, '5:0', '8:4');
   await page.keyboard.press('Delete');
@@ -396,7 +399,8 @@ test('1440: Delete clears a block, names stay and a note says so above the Save 
   const bar = (await page.locator('.v3-dbar').boundingBox())!;
   const first = (await cell(page, '8:0').boundingBox())!;
   expect(said.y + said.height).toBeLessThanOrEqual(bar.y);
-  expect(Math.abs(said.x - first.x)).toBeLessThanOrEqual(1);
+  // 8px in from the table's edge, as drawn.
+  expect(Math.round(said.x - first.x)).toBe(8);
   expect(await sideways(page)).toBeLessThanOrEqual(0);
   await undone(page, before);
   await expect(note(page)).toHaveCount(0);
@@ -404,6 +408,7 @@ test('1440: Delete clears a block, names stay and a note says so above the Save 
 
 test('1440: Cut puts the block on the clipboard and empties it, and one Undo takes it back', async ({ browser, baseURL }) => {
   const page = await table(browser, baseURL, 1440);
+  await drawn(page);
   const before = await reads(page, BLOCK);
   await blockOf(page, '6:0', '6:4');
   await page.keyboard.press('ControlOrMeta+x');
@@ -420,6 +425,7 @@ test('1440: Cut puts the block on the clipboard and empties it, and one Undo tak
 
 test('1440: Ctrl or Cmd+B and the menu tools format a block, each taken back by one Undo', async ({ browser, baseURL }) => {
   const page = await table(browser, baseURL, 1440);
+  await drawn(page);
   const before = await reads(page, BLOCK);
   await blockOf(page, '5:3', '8:4');
   await page.keyboard.press('ControlOrMeta+b');

@@ -16,14 +16,22 @@ const MARK_TOGGLE = /^toggle(Bold|Italic|Underline|Strike)$/;
 const LIST_OF: Partial<Record<string, string>> = { toggleBulletList: 'bulletList', toggleOrderedList: 'orderedList' };
 const ALIGNS = ['left', 'center', 'right'] as const;
 
+/**
+ * The cell editor's schema, without the empty paragraph it keeps after a list: with that paragraph selected too,
+ * a cell that is all list would not read as a list.
+ */
+const EXTENSIONS = RICH_TEXT_EXTENSIONS.map((extension) => (extension.name === 'starterKit' ? extension.configure({ trailingNode: false }) : extension));
+/** The same paragraph as a cell was stored with it. */
+const TRAILING_EMPTY = /(?:\s*<p(?:\s[^>]*)?>\s*(?:<br[^>]*>)?\s*<\/p>)+\s*$/;
+
 type Commands = Record<string, (...args: readonly unknown[]) => Commands> & { run: () => boolean };
 
 /** Runs `work` with an editor that `load` fills with one cell's words, all of them selected. */
 function withEditor<T>(work: (editor: Editor, load: (value: string) => void) => T): T {
-  const editor = new Editor({ extensions: RICH_TEXT_EXTENSIONS });
+  const editor = new Editor({ extensions: EXTENSIONS });
   try {
     return work(editor, (value) => {
-      editor.commands.setContent(legacyValueToHtml(extractCellUrl(value).contentHtml), { emitUpdate: false });
+      editor.commands.setContent(legacyValueToHtml(extractCellUrl(value).contentHtml).replace(TRAILING_EMPTY, ''), { emitUpdate: false });
       editor.commands.selectAll();
     });
   } finally {
