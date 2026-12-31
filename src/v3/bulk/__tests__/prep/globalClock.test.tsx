@@ -3,6 +3,7 @@
  */
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen } from '@testing-library/react';
+import { loadStyles } from '@/v3/editor/useStyledLayout';
 import { Screen, world } from '@/v3/workspace/__fixtures__/cardsDraft';
 import { globalViewerTime } from '@/v3/workspace/globalTime';
 
@@ -10,6 +11,9 @@ jest.mock('@/v3/editor/styles', () => ({}));
 jest.mock('@/v3/draft/ui/styles', () => ({}));
 
 /* Issue 543: the Table of a Global runsheet reads on the campus's clock, as its prep line and Cards do. */
+
+// As after a moment on the page: the Table then shows at the press (issue 545).
+beforeAll(() => loadStyles());
 
 it.each([true, false])('shows the start, the prep line and the planned end on Brisbane’s clock (may edit: %s)', (canEdit) => {
   jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);

@@ -3,6 +3,7 @@
  */
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { loadStyles } from '@/v3/editor/useStyledLayout';
 import { useMemo, type ComponentProps } from 'react';
 import { FIXTURE_NOW, fixtureServiceApi, sourcePlan } from '@/v3/actions/fixtures/data';
 import { useCompareSet } from '@/v3/actions/useCompareSet';
@@ -74,6 +75,9 @@ function type(row: string, value: string) {
 }
 const press = (name: string) => fireEvent.click(within(saveBar()).getByRole('button', { name }));
 const strips = () => Array.from(document.querySelectorAll<HTMLElement>('.v3-off-strip'));
+
+// As after a moment on the page: the Table then shows at the press (issue 545).
+beforeAll(() => loadStyles());
 
 beforeEach(() => {
   jest.useFakeTimers();

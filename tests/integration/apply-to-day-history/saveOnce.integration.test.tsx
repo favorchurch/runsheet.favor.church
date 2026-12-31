@@ -7,6 +7,7 @@
  */
 import '@testing-library/jest-dom';
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { loadStyles } from '@/v3/editor/useStyledLayout';
 import { getServicePlan } from '@/server-actions/v3/plan/getServicePlan';
 import { listApplyTargets } from '@/server-actions/v3/apply/listApplyTargets';
 import { editor, field, press, type } from '@/v3/workspace/__fixtures__/cardsDraft';
@@ -43,6 +44,9 @@ const originalEnv = { ...process.env };
 const originalFetch = global.fetch;
 const DAY = 'March 7, 2027';
 const OTHER = 30;
+
+// As after a moment on the page: the Table then shows at the press (issue 545).
+beforeAll(() => loadStyles());
 
 beforeEach(() => {
   seed();
