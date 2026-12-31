@@ -126,6 +126,13 @@
   width: 100%;
   justify-content: space-between;
 }
+/* a long name wraps, so what stands after it ("Original key G") stays in view */
+.v3 .v3-search-list .v3-opt > span:first-child {
+  min-width: 0;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 
 /* What people type in the editor (title, duration, details and team notes) is set in Inter, whose
    bold reads clearly; Favor Sans regular and bold look almost the same (Rico, Dec 2026). Inter

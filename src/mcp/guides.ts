@@ -57,7 +57,7 @@ These tools only read. To change something, use Runsheet itself.
 1. runsheet_services with when "now" gives what is live. With when "today" it gives the whole day.
 2. runsheet_order marks the activity that is on now. Give its segmentId to learn what follows.
 3. runsheet_service_details with a view gives one team its notes, for example view lighting.
-4. runsheet_changes tells who changed what, and whether anything changed since this person last looked.
+4. runsheet_changes tells whether anything changed since this person last looked, and who changed what. The full history shows to people who may edit the service.
 
 ## Before you answer
 
@@ -139,7 +139,7 @@ Rostering, asking and removing people is done on the page. Nothing here sends a 
 
 1. runsheet_services with withoutRunsheet lists the upcoming events that have no runsheet yet.
 2. runsheet_planning_options with about new_service tells for which campus and type this person may start one.
-3. With about templates it lists the templates. The default of a type is used when nobody picks another.
+3. With about templates it lists the templates, for people who may start a service. The default of a type is used when nobody picks another.
 4. With about times, a campus, a type and a date, it gives the times that Rock has on that date.
 5. With about events it searches the events of a campus by words or date, so that nobody makes a second runsheet for the same event.
 6. With about suggestions, editors see the events that somebody suggested and that wait for an answer.
