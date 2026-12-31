@@ -49,20 +49,18 @@ const timeBoxes = (row: Locator): Promise<Box[]> =>
 const overlaps = (a: Box, b: Box) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
 const setDisplay = (page: Page, value: string) =>
   page.locator('.v3-bk-song-add').evaluateAll((els, v) => els.forEach((el) => ((el as HTMLElement).style.display = v)), value);
-/** The app writes its own text size after it mounts: wait for that to settle, then set this test's size. */
-const setSize = async (page: Page, size: string) => {
-  await page.waitForTimeout(800);
-  await page.evaluate((s) => {
-    if (s) document.documentElement.setAttribute('data-tc-size', s);
-    else document.documentElement.removeAttribute('data-tc-size');
-  }, size);
-  await page.waitForTimeout(300);
-};
-
+/** Opens the table at a text size, as a device with that stored size does: the size is in localStorage before the page loads. */
 async function openTable(page: Page, size = '') {
+  await page.addInitScript(
+    ([key, value]) => {
+      if (value) localStorage.setItem(key, value);
+      else localStorage.removeItem(key);
+    },
+    ['runsheet.typeControls.v1', size ? JSON.stringify({ v: 2, size: Number(size) }) : ''],
+  );
   await page.goto(TABLE, { timeout: 240_000 });
-  await withAdd(page).first().waitFor({ timeout: 240_000 });
-  await setSize(page, size);
+  if (size) await page.waitForFunction((s) => document.documentElement.getAttribute('data-tc-size') === s, size);
+  await withAdd(page).first().waitFor({ state: 'attached', timeout: 240_000 });
   await page.mouse.move(1, 1);
 }
 
@@ -91,31 +89,27 @@ async function expectClear(page: Page, label: string): Promise<number> {
 
 /** Whether a songless row's button is expected at this width and text size. */
 const songlessShown = (width: number, size: string) => width >= 360 && (width >= 900 || (size !== '2' && size !== '3'));
-/** The pencil row's button: from 900px at normal and size 1 only. */
-const pencilShown = (width: number, size: string) => width >= 900 && size !== '2' && size !== '3';
 
 for (const width of WIDTHS) {
   test.describe(`Add song at ${width}px`, () => {
     test.use({ viewport: { width, height: width < 600 ? 844 : 900 } });
 
     test('every text size: a row with a button clears the start time, the pencil, the grip and the title box, and the rows shown match the contract', async ({ page }) => {
-      await openTable(page);
       for (const size of SIZES) {
-        await setSize(page, size);
+        await openTable(page, size);
         const label = `${width}px size ${size || 'normal'}`;
         const shown = await expectClear(page, label);
-        expect(shown > 0, label + ' any button').toBe(songlessShown(width, size) || pencilShown(width, size));
+        expect(shown > 0, label + ' any button').toBe(songlessShown(width, size));
         const pencil = await checkRow(pencilRow(page), label + ' pencil row');
-        expect(pencil, label + ' pencil row shown').toBe(pencilShown(width, size));
+        expect(pencil, label + ' day-tag row shown').toBe(false);
         const song = await checkRow(songless(page), label + ' songless row');
         expect(song, label + ' songless row shown').toBe(songlessShown(width, size));
       }
     });
 
     test('the widest start time, 12:58 PM, clears the button at normal and size 1', async ({ page }) => {
-      await openTable(page);
       for (const size of ['', '1'] as const) {
-        await setSize(page, size);
+        await openTable(page, size);
         const row = songless(page);
         await row.locator('.tc-act-time').evaluate((el) => {
           const text = el.firstChild;
@@ -197,16 +191,31 @@ for (const width of WIDTHS) {
   });
 }
 
-test.describe('The pencil row at 1440', () => {
+test.describe('The rows with the prep pencil', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test('one Tab from the title reaches Add song on the pencil row', async ({ page }) => {
+  test('the day-tag row shows no button, and Tab from its title goes to the next cell', async ({ page }) => {
     await openTable(page);
     const row = pencilRow(page);
+    await expect(row.locator('.v3-prep-day-tag').first()).toBeVisible();
+    expect(await displayOf(row.locator('.v3-bk-song-add'))).toBe('none');
     await titleOf(row).click();
     await page.keyboard.press('Tab');
-    await expect(row.locator('.v3-bk-song-add')).toBeFocused();
+    const onButton = await page.evaluate(() => document.activeElement?.classList.contains('v3-bk-song-add') ?? false);
+    expect(onButton).toBe(false);
+    expect(await page.evaluate(() => Boolean(document.activeElement?.closest('.v3-bk-grid')))).toBe(true);
   });
+
+  for (const width of [900, 1440] as const) {
+    test(`the pencil-only row, with the day tag removed, at ${width}px: shown and clear at normal and size 1, not at 2 and 3`, async ({ page }) => {
+      for (const size of SIZES) {
+        await openTable(page, size);
+        await page.evaluate(() => document.querySelectorAll('.v3-prep-day-tag').forEach((el) => el.remove()));
+        const shown = await checkRow(pencilRow(page), `pencil-only ${width}px size ${size || 'normal'}`);
+        expect(shown, `pencil-only ${width}px size ${size || 'normal'} shown`).toBe(size !== '2' && size !== '3');
+      }
+    });
+  }
 });
 
 test.describe('Phone, large text, Tab', () => {

@@ -11,6 +11,7 @@ import { PresenceAvatars } from '@/v3/awareness/PresenceAvatars';
 import '@/v3/bulk/bulk.css';
 import '@/v3/editor/editor.css';
 import { useActivityEditing } from '@/v3/editor/useActivityEditing';
+import type { EditorServices } from '@/v3/editor/types';
 import { VersionHistory } from '@/v3/history/VersionHistory';
 import { HISTORY_NOW, HISTORY_TIME_ZONE, fixtureHistoryClient } from '@/v3/history/fixtures/data';
 import { NoServiceToday } from '@/v3/runsheet-tab/states';
@@ -45,6 +46,14 @@ import { useLiveService } from '../useLiveService';
 
 /** A heading has no songs of its own, so the section scenes show none. */
 const NO_SONGS = {};
+/** The S251 song picker searches the made-up songs above, by title. */
+const MADE_UP_SERVICES = {
+  searchSongs: async (query: string) => {
+    const all = Object.values(MADE_UP_SONGS).flat();
+    const q = query.trim().toLowerCase();
+    return q ? all.filter((song) => song.title.toLowerCase().includes(q)) : all;
+  },
+} as EditorServices;
 /** The S251 routes show made-up songs only, so the song-key pictures carry no real titles. */
 const MADE_UP_SONGS: typeof FIXTURE_SONGS = {
   [ACT.fastSongs]: [
@@ -438,6 +447,7 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
     plan,
     save,
     songs: options.sections ? NO_SONGS : options.songKeys ? MADE_UP_SONGS : FIXTURE_SONGS,
+    services: options.songKeys ? MADE_UP_SERVICES : undefined,
     savedAt: '9:46 AM',
     offline,
     initial: {
