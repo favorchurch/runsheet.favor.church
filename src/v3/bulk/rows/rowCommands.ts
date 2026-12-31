@@ -62,26 +62,49 @@ export function createRowCommands(ops: BulkRowOperations, history: TableHistory)
     return { putIn, putOut, memo };
   };
 
-  /** A move applies only while every activity it passed still follows it, in the same order. */
+  /**
+   * A move applies only while every activity it passed still follows it, in the same order. It is one write (issue
+   * 467), so nothing can stop it between two places. After a write with no good answer the rows, reloaded, say
+   * whether it was stored.
+   */
   const moveStep = (itemId: number, direction: MoveDirection, passed: readonly number[]) => {
     // How many of the places the activity stands moved now: undo walks them back, redo walks them again.
     let applied = passed.length;
+    let unsure = false;
+    /** Whether the rows show it past the first `at` of the activities, with the others still ahead. */
+    const stands = (at: number) => {
+      const id = history.resolve(itemId);
+      const ids = passed.map((other) => history.resolve(other));
+      const follows = (others: number[], way: MoveDirection) => others.every((other, i) => ops.neighbour(i ? others[i - 1]! : id, way) === other);
+      return follows(ids.slice(at), direction) && follows(ids.slice(0, at).reverse(), opposite(direction));
+    };
     const toward = async (target: number): Promise<StepResult> => {
-      if (ops.outdated?.()) return 'later';
+      if (ops.outdated?.()) {
+        // The reload asked for after a lost answer may have been lost with it.
+        ops.refresh();
+        return 'later';
+      }
       if (!exists(itemId)) return 'gone';
       // `target` is one end of the walk: none of the places (undo), or all of them (redo).
       const forward = target > 0;
       const way = forward ? direction : opposite(direction);
-      while (applied !== target) {
+      if (unsure && !stands(applied)) {
+        const at = Array.from({ length: passed.length + 1 }, (_, place) => place).find(stands);
+        if (at !== undefined) applied = at;
+      }
+      if (applied !== target) {
         const id = history.resolve(itemId);
         // The activities still to be passed, nearest first.
         const passing = (forward ? passed.slice(applied) : passed.slice(0, applied).reverse()).map((other) => history.resolve(other));
-        // All or nothing: each of them reads as it was left before the first write, and again before every later one.
         if (passing.some((other, i) => ops.neighbour(i ? passing[i - 1]! : id, way) !== other)) return 'changed';
+        const resent = unsure;
+        unsure = true;
         const moved = await ops.moveRow({ itemId: id, direction: way, passing });
-        if (moved !== true) return moved || 'later';
-        applied += forward ? 1 : -1;
+        // Rock's order may differ because the unanswered write was stored after the reload: the next one tells.
+        if (moved !== true) return moved === 'changed' && !resent ? 'changed' : 'later';
+        applied = target;
       }
+      unsure = false;
       return true;
     };
     const memo = () => {

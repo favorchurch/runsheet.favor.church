@@ -56,6 +56,7 @@ export const MoveActivityInputSchema = z.object({
   itemId: ItemIdSchema,
   direction: DirectionSchema,
   passing: z.array(ItemIdSchema).min(1).max(MAX_MOVE_PASSING).optional(),
+  whole: z.boolean().optional(),
 });
 
 export const ItemActionInputSchema = z.object({
