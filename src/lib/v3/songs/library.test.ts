@@ -62,6 +62,26 @@ describe('toSongPage', () => {
     expect(toSongPage(item()).sections.map((section) => section.title)).toEqual(['Verse 1', 'Chorus']);
   });
 
+  it.each([
+    ['**Artist:** Harbor Street\n', 'artist'],
+    ['**Key:** G\n', 'original key'],
+    ['**BPM:** 72\n', 'BPM'],
+    ['**Time:** 4/4\n', 'time'],
+    ['**CCLI:** 7104412\n', 'CCLI'],
+    ['**Themes:** Trust, Devotion\n', 'themes'],
+  ])('names the one detail missing without %j', (line, detail) => {
+    expect(toSongPage(item({ Content: FULL.replace(line, '') })).missing).toEqual([detail]);
+  });
+
+  it.each([
+    '- [Chord chart](https://files.example/c.pdf)',
+    '[Chord chart](https://files.example/Joy%20(G).pdf)',
+  ])('does not count %s as lyrics', (link) => {
+    const song = toSongPage(item({ Content: `**Artist:** X\n---\n${link}` }));
+    expect(song.sections).toEqual([]);
+    expect(song.missing).toContain('lyrics');
+  });
+
   it('names every detail an empty song lacks', () => {
     const song = toSongPage(item({ Content: '**Artist:**\n---\n[Chord chart](https://files.example/c.pdf)' }));
     expect(song.missing).toEqual(['artist', 'original key', 'BPM', 'time', 'CCLI', 'themes', 'lyrics']);
@@ -112,8 +132,9 @@ describe('doubles', () => {
     expect(doubleIds([song(1, 'Unfailing'), song(2, 'Unfailing', true)]).size).toBe(0);
   });
 
-  it('tells titles in other scripts apart, and never groups titles with no letters', () => {
+  it('tells titles in other scripts and titles with numbers apart, and never groups titles with no letters', () => {
     expect(doubleIds([song(1, '은혜'), song(2, '사랑'), song(3, '!!!'), song(4, '???')]).size).toBe(0);
+    expect(doubleIds([song(1, 'Psalm 23'), song(2, 'Psalm 91'), song(3, 'की'), song(4, 'कू')]).size).toBe(0);
     expect([...doubleIds([song(1, '은혜'), song(2, '은혜 (Live)')])]).toEqual([1, 2]);
   });
 });

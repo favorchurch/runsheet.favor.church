@@ -195,6 +195,8 @@ describe('readSong', () => {
     const missing = { ok: false, error: 'This song is not in the library.', notFound: true };
     expect(await readSong(id)).toEqual(missing);
     expect(await readSongHistory(id)).toEqual(missing);
+    // An id that cannot name a song is not looked up.
+    if (id !== 999999) expect(rock).not.toHaveBeenCalled();
   });
 
   it('does not take a runsheet row for a song', async () => {

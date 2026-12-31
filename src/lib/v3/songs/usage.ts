@@ -6,7 +6,6 @@ import { htmlToPlainText } from '@/lib/richText';
 import { canViewRunsheetChannel, runsheetHomeCampus, type ChannelAccessSession } from '@/lib/runsheetChannelAccess';
 import { isGlobalRunsheetTitle } from '@/lib/runsheetCampus';
 import { parseTimeToSortSignature } from '@/lib/runsheetDate';
-import { isMasterTemplateName } from '@/lib/runsheetTemplate';
 import type { GrowSchedule } from '@/lib/growRunsheets';
 import { hasActiveFillToken } from '@/lib/v3/global/fillToken';
 import { buildServiceRow } from '@/lib/v3/services/serviceList';
@@ -79,7 +78,7 @@ export function usesFor(sources: UsageSources, viewer: UsageViewer, onlySongId?:
   for (const channel of sources.channels) {
     const songs = linked.get(channel.Id);
     const title = channel.Name?.trim();
-    if (!songs || !title || isMasterTemplateName(title) || isTemplateChannelName(title)) continue;
+    if (!songs || !title || isTemplateChannelName(title)) continue;
     if (isGlobalRunsheetTitle(title) && hasActiveFillToken(channel)) continue;
     if (!canViewRunsheetChannel(session, title, growSchedules, { channelGuid: channel.Guid })) continue;
     const row = buildServiceRow({ id: channel.Id, title, canEdit: false, session, growSchedules, now, clockCampus });

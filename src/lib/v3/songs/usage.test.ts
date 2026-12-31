@@ -1,5 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
-import { editorOf, globalEditor, growEditor, kidsTeamOf, viewerOf } from '@/lib/v3/services/testSessions';
+import { globalRunsheetGuid } from '@/lib/v3/global/identity';
+import { editorOf, globalEditor, growEditor, kidsTeamOf, rosteredVolunteer, viewerOf } from '@/lib/v3/services/testSessions';
 import { historyOf, summarise, usesFor, type UsageSources, type UsageViewer } from './usage';
 
 const SONG = 10;
@@ -77,11 +78,16 @@ describe('usesFor: what a service gives', () => {
     expect(usesOf(src).map((use) => use.key)).toEqual(['Bb-B-C']);
   });
 
+  it('keeps a key that comes back after another', () => {
+    const src = sources({ 1: PAST }, ['G', 'A', 'G'].map((key) => ({ channel: 1, song: 1, title: `Joy (${key})` })));
+    expect(usesOf(src).map((use) => use.key)).toEqual(['G-A-G']);
+  });
+
   it('leaves out templates, undated runsheets, rows with no song and channels it was not given', () => {
     const src = sources(
       {
-        1: 'MNL // Runsheet Master Template',
-        2: 'MNL // Youth // Runsheet Template',
+        1: 'MNL // December 6, 2026 // Runsheet Master Template',
+        2: 'MNL // Youth December 6, 2026 // Runsheet Master Template',
         3: 'MNL Crowne planning notes',
         4: PAST,
       },
@@ -119,6 +125,15 @@ describe('usesFor: who may see it', () => {
     expect(ids(kidsTeamOf('MNL'))).toEqual([1, 3]);
     expect(ids(editorOf('MNL'))).toEqual([1, 3, 4]);
     expect(ids(growEditor)).toEqual([]);
+  });
+
+  it('shows a rostered volunteer the Global service their roster names, by its Guid', () => {
+    const channel = { Id: 1, Name: 'Global // Night of Worship // December 6, 2026 // 7PM' };
+    const src = sources({}, [{ channel: 1, song: 1 }]);
+    const serving = rosteredVolunteer(['global:123:2026-12-06']);
+    const found = (Guid: string) => usesOf({ ...src, channels: [{ ...channel, Guid }] }, serving).length;
+    expect(found(globalRunsheetGuid(123, '2026-12-06'))).toBe(1);
+    expect(found(globalRunsheetGuid(124, '2026-12-06'))).toBe(0);
   });
 
   it('shows a Global service to a campus reader on their own clock, with no campus', () => {

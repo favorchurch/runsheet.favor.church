@@ -50,12 +50,15 @@ export function searchText(song: Pick<LibrarySong, 'title' | 'artist' | 'ccli' |
   return [song.title, song.artist, song.ccli, song.themes.join(' '), words].join(' ').toLowerCase();
 }
 
-const MARKDOWN_LINK = /\[[^\]]*\]\([^)]*\)/g;
+/** A markdown link, whose address may hold one pair of brackets. */
+const MARKDOWN_LINK = /\[[^\]]*\]\((?:[^()]|\([^()]*\))*\)/g;
 const BARE_URL = /https?:\/\/\S+/g;
 
-/** The sections that hold words: not one that is only a chart or video link. */
+const withoutLinks = (text: string) => text.replace(MARKDOWN_LINK, '').replace(BARE_URL, '');
+
+/** The sections that hold words: not one that is only chart or video links. */
 function lyricSections(sections: SongSection[]): SongSection[] {
-  return sections.filter((section) => section.content.replace(MARKDOWN_LINK, '').replace(BARE_URL, '').trim());
+  return sections.filter((section) => /[\p{L}\p{N}]/u.test(withoutLinks(section.content)));
 }
 
 function themeList(themes: string | undefined): string[] {
@@ -125,7 +128,7 @@ export function toLibrarySong({ sections: _sections, sheets: _sheets, youtubeUrl
 /** The words of the lyrics as one lower-case line, so a phrase is found across line ends. */
 export function lyricWords(sections: SongSection[]): string {
   return sections
-    .map((section) => section.content.replace(MARKDOWN_LINK, '').replace(BARE_URL, ''))
+    .map((section) => withoutLinks(section.content))
     .join(' ')
     .replace(/\s+/g, ' ')
     .trim()
