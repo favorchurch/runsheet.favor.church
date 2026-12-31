@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo } from 'react';
 import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
-import { WHEEL_CAP, WHEEL_RATE } from '@/v3/bulk/zoom/zoomModel';
+import { wheelSteps } from '@/v3/bulk/fixtures/r7Screens';
 import { R6Screen } from '@/v3/live-edit/fixtures/screens';
 import type { DraftHost } from '@/v3/workspace/cardsDraft/useCardsDraft';
 import './words.css';
@@ -49,10 +49,8 @@ const DETAIL_COL = 3;
 /** Ctrl+scroll over the table's corner, in steps, until it has this scale. */
 function zoomTo(wrap: HTMLElement, scale: number) {
   const at = wrap.getBoundingClientRect();
-  for (let left = -Math.log(scale) / WHEEL_RATE; Math.abs(left) > 1e-6; ) {
-    const deltaY = Math.max(-WHEEL_CAP, Math.min(WHEEL_CAP, left));
+  for (const deltaY of wheelSteps(scale)) {
     wrap.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, ctrlKey: true, deltaY, clientX: at.left, clientY: at.top }));
-    left -= deltaY;
   }
 }
 
