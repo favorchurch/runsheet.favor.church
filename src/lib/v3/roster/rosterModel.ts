@@ -47,6 +47,8 @@ export interface MyAssignment {
   timeZone: string;
   /** Rock Schedule name, e.g. "MNL Crowne 11:30AM". */
   service: string;
+  /** Set when the day has an ingress or egress at two venues (setUpTimes). */
+  setUp?: string;
   /** Group Scheduler role: the Rock Location the person is placed in. */
   role: string;
   /** Rock Group (serving team) name. */

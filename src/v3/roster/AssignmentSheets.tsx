@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Button, cx, Dialog, Toast } from '@/v3/ui';
 import { uiMotion } from '@/v3/ui/uiMotion';
-import { clockLabel, placeLabel, serviceName, sheetDate, shortDate, type MyAssignment, type RosterResponse } from './model';
+import { clockLabel, placeLabel, serviceName, sheetDate, shortDate, startLabel, type MyAssignment, type RosterResponse } from './model';
 import { NotSentNote, OfflineReason, StatusTag } from './parts';
 import type { AssignmentResponses } from './useAssignmentResponses';
 import { REASON_REQUIRED, responseFailureMessage } from './responseMessages';
@@ -201,7 +201,7 @@ function DetailSheet({
     );
   }
 
-  const time = a ? clockLabel(a.startTime) : '';
+  const time = a ? startLabel(a) : '';
   const call = a ? clockLabel(a.callTime) : '';
   const place = a ? placeLabel(a) : '';
 
@@ -275,7 +275,7 @@ function DeclineSheet({
   const [showError, setShowError] = useState(initialError);
   const needsReason = a.requiresDeclineReason;
   const missing = needsReason && reason === '';
-  const time = clockLabel(a.startTime);
+  const time = startLabel(a);
   const offlineId = useId();
   const errorId = useId();
   const reasonName = useId();
