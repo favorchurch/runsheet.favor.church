@@ -19,7 +19,12 @@ export const WORD_TOOLS_NAME = 'Format the selected words';
  */
 export function useWordTools(editor: Editor | null, link: WordLink, swatchSide?: SwatchSide, swatchClear?: number) {
   const { tools, swatches, dismiss, close } = useFormatTools(editor, swatchSide, swatchClear);
-  const attach: FormatTool = { label: 'Attach link', pressed: link.open, face: <LinkIcon aria-hidden="true" className="v3-ic" />, run: link.toggle };
+  const attach: FormatTool = { label: 'Attach link', pressed: link.open, face: <LinkIcon aria-hidden="true" className="v3-ic" />, run: () => {
+    // Shutting the field, the words take the focus back first, with their selection: left until the field has gone,
+    // WebKit can put a caret where they were.
+    if (link.open) editor?.view.focus();
+    link.toggle();
+  } };
   return {
     first: [tools.bold, tools.colour, tools.bulletList, tools.orderedList, attach],
     rest: [tools.italic, tools.underline, tools.strike, tools.highlight, tools.left, tools.center, tools.right, tools.clear],

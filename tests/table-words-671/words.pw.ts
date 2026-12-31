@@ -476,6 +476,7 @@ test('a swatch chosen with the keys, and the link field shut again, leave the se
   await tool(page, 'Attach link').click();
   await expect(editorBox(page)).toBeFocused();
   await expect(tool(page, 'Fewer tools')).toHaveAttribute('aria-expanded', 'true');
+  expect(await selectedText(page)).toBe('Christmas Eve');
 });
 
 test('Attach link gives the link to the cell', async ({ page }) => {
