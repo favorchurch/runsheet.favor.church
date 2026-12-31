@@ -798,19 +798,8 @@
   .v3 .v3-ws-tab .v3-wsbar {
     padding-left: 0;
   }
-  /* on the dark header: Finish editing is a light fill, initials are light discs */
-  .v3 .v3-ws-top .v3-btn-primary {
-    background: var(--nav-ink);
-    color: var(--nav-bg);
-    border-color: var(--nav-ink);
-  }
-  .v3 .v3-ws-top .v3-avatar-s {
-    background: var(--nav-ink);
-    color: var(--nav-bg);
-    border-color: var(--nav-bg);
-  }
 }
-@media (hover: hover) and (max-width: 899px) {
+@media (hover: hover) {
   .v3 .v3-ws-top .v3-btn-primary:hover:not(:disabled) {
     background: var(--surface);
   }
@@ -1044,7 +1033,7 @@
     height: calc(var(--ws-bar2-h));
     margin: 0 calc(var(--s5) * -1) 0 calc(var(--s3) * -1);
     padding: 0 var(--s5);
-    border-top: 1px solid var(--rule);
+    border-top: 1px solid var(--nav-cur);
     align-items: center;
   }
   .v3 .v3-ws-top .v3-svc-bar {
@@ -1179,22 +1168,6 @@
   }
   .v3 .v3-wsbar[data-formatting] .v3-wsbar-tools {
     flex: 1 1 auto;
-  }
-  /* on the dark header the groups are outlined, not white blocks */
-  .v3 .v3-ws-top .v3-wsbar-tools .tc-grp {
-    border-color: color-mix(in srgb, var(--nav-ink) 45%, transparent);
-    background: transparent;
-  }
-  .v3 .v3-ws-top .v3-wsbar-tools .tc-grp button {
-    color: var(--nav-ink);
-  }
-  .v3 .v3-ws-top .v3-wsbar-tools .tc-grp button + button {
-    border-left-color: color-mix(in srgb, var(--nav-ink) 45%, transparent);
-  }
-  .v3 .v3-ws-top .v3-wsbar-tools .tc-grp button[aria-pressed='true'],
-  .v3 .v3-ws-top .v3-wsbar-tools .tc-grp button[aria-expanded='true'] {
-    background: var(--nav-cur);
-    box-shadow: inset 0 calc(var(--mark) * -1) 0 var(--nav-ink);
   }
   .v3 .v3-wsbar:has(.v3-wsbar-tools[data-formatting]:not([data-end])) {
     position: relative;
@@ -1346,62 +1319,95 @@
   }
 }
 
-/* ================= issue 303 (Rico compare R4): the second bar =================
-   The same-day compare toggles lead the bar ("10AM with [4PM]"), Timeline and Bulk edit are two icons
-   at its end. One row: it scrolls sideways rather than wrap. */
-.v3 .v3-ws-top {
-  --wsbar-on-ink: var(--surface);
+/* ================= issue 670: what stands on the dark header, at every width ================= */
+/* on the dark header: Finish editing is a light fill, initials are light discs */
+.v3 .v3-ws-top .v3-btn-primary {
+  background: var(--nav-ink);
+  color: var(--nav-bg);
+  border-color: var(--nav-ink);
 }
-/* Every same-day service is its own toggle; with three or more they and presence scroll sideways in one
-   row. The view buttons and Finish editing sit after that part, so they never scroll away. */
-.v3 .v3-wsbar-scroll {
+.v3 .v3-ws-top .v3-avatar-s {
+  background: var(--nav-ink);
+  color: var(--nav-bg);
+  border-color: var(--nav-bg);
+}
+/* on the dark header the groups are outlined, not white blocks */
+.v3 .v3-ws-top .v3-wsbar-tools .tc-grp {
+  border-color: color-mix(in srgb, var(--nav-ink) 45%, transparent);
+  background: transparent;
+}
+.v3 .v3-ws-top .v3-wsbar-tools .tc-grp button {
+  color: var(--nav-ink);
+}
+.v3 .v3-ws-top .v3-wsbar-tools .tc-grp button + button {
+  border-left-color: color-mix(in srgb, var(--nav-ink) 45%, transparent);
+}
+.v3 .v3-ws-top .v3-wsbar-tools .tc-grp button[aria-pressed='true'],
+.v3 .v3-ws-top .v3-wsbar-tools .tc-grp button[aria-expanded='true'] {
+  background: var(--nav-cur);
+  box-shadow: inset 0 calc(var(--mark) * -1) 0 var(--nav-ink);
+}
+.v3 .v3-ws-top .v3-gm {
+  background: var(--nav-ink);
+  color: var(--nav-bg);
+}
+
+/* ================= issue 670: the second bar =================
+   The services of the day lead it as tabs, Cards and Table are at its end. One row. */
+/* With many services the strip scrolls inside itself; nothing beside it moves. The look is the Roster's tabs. */
+.v3 .v3-day {
   display: flex;
-  flex: 1 1 auto;
-  align-items: center;
-  gap: var(--s2);
-  min-width: 0;
+  flex: 0 1 auto;
   align-self: stretch;
+  gap: var(--s4);
+  min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
 }
-.v3 .v3-wsbar-scroll::-webkit-scrollbar {
+.v3 .v3-day::-webkit-scrollbar {
   display: none;
 }
-.v3 .v3-wsbar-cmp,
-.v3 .v3-wsbar-cmp .v3-cmp-qt {
+.v3 .v3-day-tab {
+  display: inline-flex;
   flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s1);
+  min-width: var(--touch);
+  padding: 0 var(--nudge);
+  border-top: var(--mark) solid transparent;
+  border-bottom: var(--mark) solid transparent;
+  color: var(--muted);
+  font-size: var(--t-m);
+  text-decoration: none;
   white-space: nowrap;
 }
-.v3 .v3-wsbar-cmp {
-  flex: none;
-  gap: var(--s2);
-}
-.v3 .v3-wsbar-cmp .v3-cmp-quick-l {
-  font-size: var(--t-m);
-}
-.v3 .v3-wsbar-cmp .v3-cmp-qt {
-  height: var(--cmp-chip-bar-h);
-  padding: 0 var(--s3);
-  border-color: var(--muted);
-  background: transparent;
+.v3 .v3-day-tab[aria-current] {
+  border-bottom-color: currentColor;
   color: var(--ink);
-  font-size: var(--t-m);
+  font-weight: 700;
 }
-.v3 .v3-wsbar-cmp .v3-cmp-qt::after {
-  inset: calc((var(--touch) - var(--cmp-chip-bar-h)) / -2) 0;
+.v3 .v3-day-tab[aria-disabled] {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
-.v3 .v3-wsbar-cmp .v3-cmp-qt[aria-pressed='true'] {
-  border-color: var(--ink);
-  background: var(--ink);
-  color: var(--wsbar-on-ink);
-  padding-left: var(--s2);
+.v3 .v3-day-tab:focus-visible {
+  outline-offset: calc(var(--ring) * -1);
 }
 @media (hover: hover) {
-  .v3 .v3-wsbar-cmp .v3-cmp-qt:hover:not([aria-pressed='true']):not([aria-disabled='true']) {
+  .v3 .v3-day-tab:hover:not([aria-current]):not([aria-disabled]) {
     background: var(--sunk);
   }
+}
+/* Changes there wait for Save. */
+.v3 .v3-day-dot {
+  flex: none;
+  width: var(--s2);
+  height: var(--s2);
+  border-radius: 50%;
+  background: var(--accent);
 }
 .v3 .v3-wsbar-lay {
   display: flex;
@@ -1446,10 +1452,7 @@
   }
 }
 @media (max-width: 899px) {
-  .v3 .v3-ws-top {
-    --wsbar-on-ink: var(--nav-bg);
-  }
-  .v3 .v3-wsbar[data-compare] {
+  .v3 .v3-wsbar[data-tabs] {
     padding-right: var(--s2);
   }
 }
@@ -2342,12 +2345,6 @@ html:not([data-tc-font='favor']) .v3 .v3-kr-grid {
   order: -1;
 }
 /* Under 900 the header is the dark ground, so the mark turns light. */
-@media (max-width: 899px) {
-  .v3 .v3-ws-top .v3-gm {
-    background: var(--nav-ink);
-    color: var(--nav-bg);
-  }
-}
 /* On a phone "Updated" keeps its tick and its time; the word stays for a screen reader. */
 @media (max-width: 599px) {
   .v3 .v3-ws-upd-word {

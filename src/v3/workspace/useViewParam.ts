@@ -37,6 +37,8 @@ export interface UseViewParamOptions {
   onStep: () => boolean;
   /** Leaves the address alone: a saved copy offers no views, and must not rewrite the one asked for. */
   frozen?: boolean;
+  /** False while the address is another service's: Back is leaving, and this screen does not follow it. */
+  owns?: () => boolean;
 }
 
 function here(): ViewState {
@@ -57,13 +59,15 @@ function rewrite(method: 'pushState' | 'replaceState', state: ViewState) {
  * view opens it. Nothing navigates: the page, its scroll position and unsaved edits stay as they are.
  * With unsaved changes a change of view asks first (issue 542): the view is put back until it is answered.
  */
-export function useViewParam({ current, bulkAvailable, compareAvailable, apply, settling, onStep, frozen = false }: UseViewParamOptions): UseViewParamResult {
+export function useViewParam({ current, bulkAvailable, compareAvailable, apply, settling, onStep, frozen = false, owns }: UseViewParamOptions): UseViewParamResult {
   /** A view the address named is being put in place: where it ends up replaces the address rather than adding to it. */
   const restoring = useRef<ViewState | null>(null);
   const applyRef = useRef(apply);
   applyRef.current = apply;
   const onStepRef = useRef(onStep);
   onStepRef.current = onStep;
+  const ownsRef = useRef(owns);
+  ownsRef.current = owns;
   const latest = useRef({ bulkAvailable, compareAvailable, current });
   latest.current = { bulkAvailable, compareAvailable, current };
   const cancelRestore = useCallback(() => {
@@ -97,7 +101,9 @@ export function useViewParam({ current, bulkAvailable, compareAvailable, apply, 
     // A page that opens in a view of its own (its layout was set before the address was read) names it.
     else if (latest.current.current.view !== 'timeline') rewrite('replaceState', latest.current.current);
     // One listener for both: a browser applies one listener's update before it runs the next.
-    const onPop = () => open(onStepRef.current());
+    const onPop = () => {
+      if (ownsRef.current?.() !== false) open(onStepRef.current());
+    };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, [open, frozen]);

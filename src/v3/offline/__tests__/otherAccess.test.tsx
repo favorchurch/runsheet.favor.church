@@ -15,7 +15,7 @@ import { OfflineStore, createMemoryArea, toCachedServicePlan, type KeyValueArea 
  */
 let mockStore: OfflineStore;
 jest.mock('../store', () => ({ ...jest.requireActual('../store'), getOfflineStore: async () => mockStore }));
-jest.mock('next/navigation', () => ({ usePathname: () => '/services/2291', useRouter: () => ({ refresh: jest.fn() }) }));
+jest.mock('next/navigation', () => ({ usePathname: () => '/services/2291', useRouter: () => ({ prefetch: jest.fn(), refresh: jest.fn() }) }));
 jest.mock('@/v3/editor/styles', () => ({}));
 jest.mock('../styles', () => ({}));
 jest.mock('@/v3/workspace/workspace.css', () => ({}));
