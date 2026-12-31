@@ -8,7 +8,7 @@ const item = (Id: number, ContentChannelId: number, Title: string, values: Recor
   AttributeValues: Object.fromEntries(Object.entries({ ACTIVITYTITLE: Title, ...values }).map(([key, Value]) => [key, { Value }])),
 });
 
-function fake(answer?: (path: string, filter: string) => unknown) {
+function fake(answer?: (path: string, filter: string) => unknown, now = new Date('2026-12-31T08:00:00Z')) {
   const channels = [
     { Id: 1, Name: 'MNL Crowne // December 27, 2026 // 10AM' },
     { Id: 2, Name: 'MNL Crowne // December 31, 2026 // 5PM' },
@@ -46,11 +46,13 @@ function fake(answer?: (path: string, filter: string) => unknown) {
       const other = answer?.(path, filter);
       if (other !== undefined) return new Response(JSON.stringify(other));
       const after = Number(/Id gt (\d+)/.exec(filter)?.[1] ?? 0);
+      if (path === '/EntityTypes') return new Response(JSON.stringify([{ Id: 88 }]));
+      if (path === '/Attributes') return new Response(JSON.stringify([{ Id: 7100, Key: 'SONGKEYS' }]));
       if (path === '/ContentChannels') return new Response(JSON.stringify(channels.filter((c) => c.Id > after)));
       const channel = Number(/ContentChannelId eq (\d+)/.exec(filter)?.[1]);
       return new Response(JSON.stringify(items.filter((i) => i.ContentChannelId === channel && i.Id > after)));
     },
-    now: () => new Date('2026-12-31T08:00:00Z'),
+    now: () => now,
     log: (line) => output.push(line),
     writeFile: async (path, content) => void files.set(path, content),
     readFile: async () => '',
@@ -61,6 +63,20 @@ function fake(answer?: (path: string, filter: string) => unknown) {
 }
 
 describe('the dry run', () => {
+  it('reports that a missing SONGKEYS field refuses apply', async () => {
+    const rock = fake((path) => path === '/Attributes' ? [] : undefined);
+    expect(await rock.run('--env', 'prod')).toBe(0);
+    expect(rock.output.join('\n')).toContain('SONGKEYS: --apply would be refused');
+    expect(rock.saved('.md')).toContain('SONGKEYS: --apply would be refused');
+  });
+
+  it('never lists services before the fixed floor even when today is earlier', async () => {
+    const rock = fake(undefined, new Date('2026-12-20T08:00:00Z'));
+    expect(await rock.run('--env', 'prod')).toBe(0);
+    const report = JSON.parse(rock.saved('.json'));
+    expect(report.runsheets.map((s: { channelId: number }) => s.channelId)).not.toContain(1);
+  });
+
   it('lists services from today on, the named day first, and no template', async () => {
     const rock = fake();
     expect(await rock.run('--env', 'prod', '--first', '2027-01-03')).toBe(0);

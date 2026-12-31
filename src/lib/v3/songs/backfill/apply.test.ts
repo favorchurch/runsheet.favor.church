@@ -127,6 +127,122 @@ function harness(options?: { bne?: boolean; prod?: boolean; redis?: string }) {
 const versionChannels = (rock: any) => rock.state.versions.map((v: any) => v.p_channel_id);
 const writtenRows = (rock: any) => rock.state.writes.map((w: any) => w.body?.EntityId ?? w.path);
 
+describe('backfill preconditions', () => {
+  it('refuses a missing field before backup or writes, including a song-only list', async () => {
+    const t = harness();
+    const path = await t.dryRun();
+    const list = JSON.parse(t.files.get(path)!);
+    list.runsheets = list.runsheets.filter((s: any) => s.fields.some((f: any) => f.field === 'SONGITEMID')).slice(0, 1);
+    list.runsheets[0].fields = list.runsheets[0].fields.filter((f: any) => f.field === 'SONGITEMID');
+    delete list.seal;
+    t.files.set(path, JSON.stringify(sealList(list)));
+    t.rock.state.intercept = (method: string, request: string) => method === 'GET' && request === '/Attributes' ? new Response('[]') : undefined;
+    expect(await t.apply(path)).toBe(2);
+    expect(Array.from(t.files.keys()).some((name) => name.includes('-backup-'))).toBe(false);
+    expect(t.rock.state.writes).toHaveLength(0);
+  });
+  it('sends the intended song with every key, including linked songs', async () => {
+    const t = harness();
+    const path = await t.dryRun();
+    const original = t.deps.app;
+    const sent: Array<{ field: string; songItemId?: number | null }> = [];
+    t.deps.app = () => {
+      const app = original();
+      return { ...app, signIn: async () => {
+        const runner = await app.signIn();
+        if (typeof runner === 'string') return runner;
+        return { ...runner, save: async (input, isPast) => { sent.push(...input.fields); return runner.save(input, isPast); } };
+      } };
+    };
+    expect(await t.apply(path)).toBe(0);
+    expect(sent.filter((f) => f.field === 'SONGKEYS').map((f) => f.songItemId)).toEqual(expect.arrayContaining([901, 902]));
+    expect(sent.filter((f) => f.field === 'SONGKEYS').every((f) => f.songItemId)).toBe(true);
+  });
+  it('checks the field even when the list has no changes', async () => {
+    const t = harness();
+    const path = await t.dryRun();
+    const list = JSON.parse(t.files.get(path)!);
+    delete list.seal;
+    list.runsheets = [];
+    t.files.set(path, JSON.stringify(sealList(list)));
+    t.rock.state.intercept = (method: string, request: string) => method === 'GET' && request === '/Attributes' ? new Response('[]') : undefined;
+    expect(await t.apply(path)).toBe(2);
+    expect(t.rock.state.writes).toHaveLength(0);
+  });
+  it('leaves later services when the date passes during the run', async () => {
+    const t = harness();
+    const path = await t.dryRun();
+    const original = t.deps.app;
+    let saved = false;
+    let saveCalls = 0;
+    t.deps.now = () => new Date(saved ? '2027-01-04T01:00:00Z' : '2026-12-31T08:00:00Z');
+    t.deps.app = () => {
+      const app = original();
+      return { ...app, signIn: async () => {
+        const runner = await app.signIn();
+        if (typeof runner === 'string') return runner;
+        return { ...runner, save: async (input, isPast) => { saveCalls++; const result = await runner.save(input, isPast); saved = true; return result; } };
+      } };
+    };
+    expect(await t.apply(path)).not.toBe(0);
+    expect(t.report().services.filter((s: { state: string }) => s.state === 'left')).toHaveLength(2);
+    expect(saveCalls).toBe(1);
+    expect(t.rock.state.items.get(201).values.get('SONGKEYS')).toBeUndefined();
+    expect(t.rock.state.items.get(301).values.get('SONGKEYS')).toBeUndefined();
+  });
+  it('leaves a service if its date passes while reading it before Save', async () => {
+    const t = harness();
+    const path = await t.dryRun();
+    let reads = 0;
+    let saveCalls = 0;
+    const original = t.deps.app;
+    t.deps.app = () => {
+      const app = original();
+      return { ...app, signIn: async () => {
+        const runner = await app.signIn();
+        if (typeof runner === 'string') return runner;
+        return { ...runner, save: async (input, isPast) => { saveCalls++; return runner.save(input, isPast); } };
+      } };
+    };
+    t.rock.state.intercept = (method: string, request: string) => {
+      if (method === 'GET' && request === '/ContentChannelItems') reads++;
+      return undefined;
+    };
+    t.deps.now = () => new Date(reads >= 5 ? '2027-01-04T01:00:00Z' : '2026-12-31T08:00:00Z');
+    expect(await t.apply(path)).not.toBe(0);
+    expect(t.rock.state.writes).toHaveLength(0);
+    expect(saveCalls).toBe(0);
+    expect(t.output.join('\n')).toContain('is in the past');
+  });
+  it('does not start Save if the day passes while resolving its access', async () => {
+    const t = harness();
+    const path = await t.dryRun();
+    let delayed = false;
+    t.deps.now = () => new Date(delayed ? '2027-01-04T01:00:00Z' : '2026-12-31T08:00:00Z');
+    const original = t.deps.app;
+    t.deps.app = () => {
+      const app = original();
+      return { ...app, signIn: async () => {
+        const runner = await app.signIn();
+        if (typeof runner === 'string') return runner;
+        return { ...runner, save: async (input, isPast) => { delayed = true; return runner.save(input, isPast); } };
+      } };
+    };
+    expect(await t.apply(path)).not.toBe(0);
+    expect(t.rock.state.writes).toHaveLength(0);
+    expect(t.output.join('\n')).toContain('in the past');
+  });
+  it('refuses services that passed since the list was made', async () => {
+    const t = harness();
+    const path = await t.dryRun();
+    t.deps.now = () => new Date('2027-01-04T01:00:00Z');
+    expect(await t.apply(path)).not.toBe(0);
+    expect(t.output.join('\n')).toContain('is in the past');
+    expect(t.rock.state.writes).toHaveLength(0);
+    expect(Array.from(t.files.keys()).some((name) => name.includes('-backup-'))).toBe(false);
+  });
+});
+
 describe('dry run, then --apply', () => {
   it('stores what the list names through the app\'s Save, one version per service, under the one name', async () => {
     const t = harness();

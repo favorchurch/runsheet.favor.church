@@ -336,6 +336,58 @@ describe('a song change', () => {
     expect(recorded()).toEqual([[['SONGITEMID', '555', '556'], ['SONGKEYS', 'Bb-B', key]]]);
   });
 
+  it('stores keys before changing any titles when a save runs out of time', async () => {
+    const keyValue = fakeRock.values.find((one) => one.EntityId === 2 && one.AttributeId === KEYS_ID)!.Id;
+    const oldTitle = fakeRock.value(2, 'ACTIVITYTITLE');
+    const real = Date.now.bind(Date);
+    let skew = 0;
+    jest.spyOn(Date, 'now').mockImplementation(() => real() + skew);
+    fakeRock.patch = async (url, body) => {
+      const result = await originals.patch(url, body);
+      if (url === `/AttributeValues/${keyValue}` && body.Value === 'E') skew = 3_600_000;
+      return result;
+    };
+    const result = await saveDraft(draft({ fields: [field(2, 'ACTIVITYTITLE', oldTitle, 'Changed'), field(2, 'SONGKEYS', 'Bb-B', 'E')] }));
+    expect(result).toMatchObject({ status: 'partial' });
+    expect(fakeRock.value(2, 'SONGKEYS')).toBe('E');
+    expect(fakeRock.value(2, 'ACTIVITYTITLE')).toBe(oldTitle);
+  });
+
+  it('leaves the title alone when Rock refuses its key', async () => {
+    const id = fakeRock.values.find((one) => one.EntityId === 2 && one.AttributeId === KEYS_ID)!.Id;
+    fakeRock.patch = async (url, body) => {
+      if (url === `/AttributeValues/${id}` && body.Value === 'E') throw new Error('Rock API error: 500');
+      return originals.patch(url, body);
+    };
+    const oldTitle = fakeRock.value(2, 'ACTIVITYTITLE');
+    const result = await saveDraft(draft({ fields: [field(2, 'ACTIVITYTITLE', oldTitle, 'Changed'), field(2, 'SONGKEYS', 'Bb-B', 'E')] }));
+    expect(result).toMatchObject({ status: 'partial' });
+    expect(fakeRock.value(2, 'ACTIVITYTITLE')).toBe(oldTitle);
+    expect(fakeRock.value(2, 'SONGKEYS')).toBe('Bb-B');
+  });
+
+  it('checks the song a key belongs to for draft and field saves', async () => {
+    const key = { ...field(2, 'SONGKEYS', 'Bb-B', 'E'), songItemId: SONG_B };
+    expect(await saveDraft(draft({ fields: [key] }))).toMatchObject({ status: 'review', conflicts: [expect.objectContaining({ field: 'SONGKEYS' })] });
+    expect(await saveField({ channelId: TEN, ...key })).toMatchObject({ status: 'conflict' });
+    expect(fakeRock.value(2, 'SONGKEYS')).toBe('Bb-B');
+    expect(await saveField({ channelId: TEN, ...key, songItemId: SONG_A })).toMatchObject({ status: 'saved' });
+  });
+
+  it('checks the song after the same draft changes it', async () => {
+    const key = { ...field(2, 'SONGKEYS', 'Bb-B', 'E'), songItemId: SONG_B };
+    expect(await saveDraft(draft({ fields: [key, song] }))).toMatchObject({ status: 'saved' });
+    expect(fakeRock.value(2, 'SONGKEYS')).toBe('E');
+  });
+
+  it('refuses a key when its named song differs after this Save changes the song', async () => {
+    const key = { ...field(2, 'SONGKEYS', 'Bb-B', 'E'), songItemId: SONG_A };
+    const result = await saveDraft(draft({ fields: [key, song] }));
+    expect(result).toMatchObject({ status: 'partial', conflicts: [expect.objectContaining({ field: 'SONGKEYS' })] });
+    expect(fakeRock.value(2, 'SONGITEMID')).toBe('556');
+    expect(fakeRock.value(2, 'SONGKEYS')).toBe('');
+  });
+
   it('that links a first song keeps the key the draft names', async () => {
     const fields = [field(3, 'SONGKEYS', '', 'D'), field(3, 'SONGITEMID', '', '556')];
     expect(await saveDraft(draft({ fields }))).toMatchObject({ status: 'saved' });
@@ -407,10 +459,10 @@ it('a key and title change in one draft are one Save and one version, which the 
   const fields = [field(2, 'ACTIVITYTITLE', '<p>Worship</p>', '<p>Worship set</p>'), field(2, 'SONGKEYS', 'Bb-B', 'E')];
   const result = await saveDraft(draft({ fields }));
   expect(result).toMatchObject({ status: 'saved', history: { recorded: true } });
-  expect(recorded()).toEqual([[['ACTIVITYTITLE', '<p>Worship</p>', '<p>Worship set</p>'], ['SONGKEYS', 'Bb-B', 'E']]]);
+  expect(recorded()).toEqual([[['SONGKEYS', 'Bb-B', 'E'], ['ACTIVITYTITLE', '<p>Worship</p>', '<p>Worship set</p>']]]);
   expect((result as { changes: unknown[] }).changes).toEqual([
-    expect.objectContaining({ field: 'ACTIVITYTITLE', before: '<p>Worship</p>' }),
     expect.objectContaining({ field: 'SONGKEYS', before: 'Bb-B' }),
+    expect.objectContaining({ field: 'ACTIVITYTITLE', before: '<p>Worship</p>' }),
   ]);
   libraryUntouched();
 });

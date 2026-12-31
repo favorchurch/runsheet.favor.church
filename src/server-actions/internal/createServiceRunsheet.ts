@@ -15,6 +15,7 @@ import { SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
 import { rockGetRunsheetDetails } from '@/server-actions/rockGetRunsheetDetails';
 import { rockGetRosterAssignments, type RockRosterAssignmentsResult } from '@/server-actions/rockGetRosterAssignments';
 import type { RunsheetDetails, RunsheetItemRow } from '@/types/Runsheet';
+import { SONG_KEYS_FIELD_KEY, isStoredSongKeys } from '@/lib/v3/songs/serviceKey';
 
 const RUNSHEET_CONTENT_CHANNEL_TYPE_ID = 13;
 
@@ -43,15 +44,23 @@ async function loadCampusTemplateItems(
   const stamp = Date.now();
   return details.data.items
     .filter((row) => !(row.title && row.title.startsWith('Roster:')))
-    .map((row, idx) => ({
-      ...row,
-      id: `new_${idx}_${stamp}`,
-      isNew: true,
-      changedKeys: undefined,
-      order: idx + 1,
-      // A fresh runsheet must not inherit the template's cross-service keys.
-      attributeValues: { ...row.attributeValues, [SIBLINGKEY_ATTRIBUTE_KEY]: '' },
-    }));
+    .map((row, idx) => {
+      const attributeValues = { ...row.attributeValues, [SIBLINGKEY_ATTRIBUTE_KEY]: '' };
+      const key = attributeValues[SONG_KEYS_FIELD_KEY];
+      if (key !== undefined && (typeof key !== 'string' || !isStoredSongKeys(key))) {
+        console.warn(`Skipping invalid song key on template activity ${row.title || row.id}`);
+        delete attributeValues[SONG_KEYS_FIELD_KEY];
+      }
+      return {
+        ...row,
+        id: `new_${idx}_${stamp}`,
+        isNew: true,
+        changedKeys: undefined,
+        order: idx + 1,
+        // A fresh runsheet must not inherit the template's cross-service keys.
+        attributeValues,
+      };
+    });
 }
 
 export interface RockCreateServiceRunsheetOptions {

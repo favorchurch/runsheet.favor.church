@@ -177,6 +177,7 @@ interface FieldItem extends Item {
   /** Typed back to what it was. */
   unchanged: boolean;
   restoring: boolean;
+  songItemId?: number | null;
   /** The stored display before this send, when Rock did not hold the new value yet. */
   before: string | null;
 }
@@ -258,7 +259,7 @@ function buildItems(input: SaveDraftInput, columns: DynamicAttributeColumn[], re
       (kind === 'section' && /^(end|length):/.test(change.value) && !isStoredSection(change.value) ? 'Invalid section time.' : null);
     if (invalid) throw new Refused('rejected', invalid, target);
     return {
-      ...item(target, `field:${change.itemId}:${key}`, [change.baseValue, change.value, change.edit ?? 0], recorded),
+      ...item(target, `field:${change.itemId}:${key}`, [change.baseValue, change.value, change.edit ?? 0, ...(change.songItemId === undefined ? [] : [change.songItemId])], recorded),
       itemId: change.itemId,
       key,
       kind,
@@ -266,11 +267,13 @@ function buildItems(input: SaveDraftInput, columns: DynamicAttributeColumn[], re
       value: change.value,
       unchanged: fieldValuesEqual(kind, change.baseValue, change.value),
       restoring: Boolean(change.restoring),
+      songItemId: change.songItemId,
       before: null,
     };
   });
-  // Keys last, whatever order the request names them in: a song write clears the stored key.
-  fields.sort((a, b) => Number(a.kind === 'songKeys') - Number(b.kind === 'songKeys'));
+  // A song clears its key; keys must also be stored before titles and other fields.
+  const priority = (kind: PlanFieldKind) => kind === 'song' ? 0 : kind === 'songKeys' ? 1 : 2;
+  fields.sort((a, b) => priority(a.kind) - priority(b.kind));
 
   const newRows = input.newRows.map((row): RowItem => {
     const target: DraftTarget = { kind: 'row', clientId: row.clientId };
@@ -547,7 +550,15 @@ async function check(save: Save): Promise<void> {
   }
 
   for (const field of save.fields) {
-    if (field.done || field.unchanged) continue;
+    if (field.done) continue;
+    const row = byId.get(field.itemId);
+    const pendingSong = songFieldToWrite(save, field.itemId);
+    if (field.kind === 'songKeys' && field.songItemId !== undefined && row && !pendingSong &&
+        !holds(row, 'song', SONG_FIELD_KEY, String(field.songItemId ?? ''))) {
+      await valueConflict(field.target, row, field.kind, field.key, field.value);
+      continue;
+    }
+    if (field.unchanged) continue;
     field.before = await checkCell(field.target, field.itemId, field.kind, field.key, field.base, field.value);
   }
   // A key named beside a song this send writes is written after it, also when Rock holds that key already.
@@ -728,6 +739,11 @@ async function writeFields(save: Save): Promise<void> {
     if (field.done || field.unchanged || field.before === null) continue;
     const row = byId.get(field.itemId)!;
     const { kind, key, value, base } = field;
+    const pendingKey = kind === 'title' && save.fields.find((one) => one.itemId === field.itemId && one.kind === 'songKeys' && !one.done && !one.unchanged && !one.ok);
+    if (pendingKey) {
+      field.error = pendingKey.error ?? SAVE_FAILED_ERROR;
+      continue;
+    }
     // A key is for the song this Save gives the row: without that song it is not written.
     const song = kind === 'songKeys' ? songFieldToWrite(save, field.itemId) : undefined;
     if (song && !song.ok) {
@@ -747,6 +763,10 @@ async function writeFields(save: Save): Promise<void> {
         checkLease: save.guard,
         staleness: async (latest) => {
           const stored = storedValue(latest, kind, key);
+          if (kind === 'songKeys' && field.songItemId !== undefined &&
+              !holds(latest, 'song', SONG_FIELD_KEY, String(field.songItemId ?? ''))) {
+            return { status: 'conflict', itemId: latest.Id, field: key, theirs: stored.display, by: null };
+          }
           if (holds(latest, kind, key, value)) return { status: 'saved', itemId: latest.Id, field: key, value: stored.display, history: { recorded: false } };
           // Empty because this Save's own song write cleared it, which is no one else's change.
           const cleared = kind === 'songKeys' && save.clearedKeys.has(field.itemId) && holds(latest, kind, key, '');

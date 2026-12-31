@@ -5,7 +5,7 @@
  * may make those changes. Templates and past services are only counted. With --apply and that list,
  * ./apply writes it. Relative imports only (ts-node).
  */
-import { extractRunsheetCampus, isGlobalRunsheetTitle } from '../../../runsheetCampus';
+import { isGlobalRunsheetTitle } from '../../../runsheetCampus';
 import { compareRunsheetChannels, formatChannelDateSortKey } from '../../../runsheetDate';
 import { hasActiveFillToken } from '../../global/fillToken';
 import { campusToday } from '../../schedule/campusTime';
@@ -23,10 +23,10 @@ import {
 } from '../../templates/cli';
 import { RUNSHEET_CONTENT_CHANNEL_TYPE_ID, isTemplateChannelName } from '../../templates/model';
 import type { TemplateRock } from '../../templates/rock';
-import { accessLines, applyList, checkAccess, checkLocks, lockProblem, type BackfillApp } from './apply';
+import { FIRST_SERVICE_DATE, accessLines, applyList, checkAccess, checkLocks, lockProblem, type BackfillApp } from './apply';
 import { LIST_KIND, readList, sealList, type BackfillReport, type RunsheetReport } from './list';
 import { indexSongs, planActivity, type LibrarySong } from './plan';
-import { SONG_LIBRARY_CHANNEL_ID, itemValues, readAll, readItems, type Channel } from './read';
+import { SONG_LIBRARY_CHANNEL_ID, hasSongKeysField, itemValues, readAll, readItems, type Channel } from './read';
 
 const NO_DATE = '9999-99-99';
 
@@ -54,7 +54,7 @@ function sortChannels(channels: Channel[], now: Date, first: string | null) {
     else if (isGlobalRunsheetTitle(channel.Name) && hasActiveFillToken(channel)) beingMade++;
     // A date without its year is read as this year's, which is wrong around New Year.
     else if (!/\b\d{4}\b/.test(channel.Name) || date === NO_DATE) undated.push(channel);
-    else if (date < campusToday(extractRunsheetCampus(channel.Name) ?? 'MNL', now)) past++;
+    else if (date < FIRST_SERVICE_DATE || date < campusToday('MNL', now)) past++;
     else services.push(channel);
   }
   const isLater = (channel: Channel) => Number(formatChannelDateSortKey(channel.Name) !== first);
@@ -67,11 +67,15 @@ function sortChannels(channels: Channel[], now: Date, first: string | null) {
 const cell = (text: string) => text.replace(/\s+/g, ' ').replace(/\|/g, '\\|');
 
 /** What else would make --apply refuse, besides the access. */
-const problemLines = ({ lockProblem: locks, locksReached, storeProblem: store }: BackfillReport) => [
-  ...(locksReached ? ['Locks: reached.'] : []),
-  ...(locks ? [`Locks: --apply would be refused. ${locks}`] : []),
-  ...(store ? [`Version store: --apply would be refused. ${store}`] : []),
-];
+const problemLines = (report: BackfillReport) => {
+  const { lockProblem: locks, locksReached, storeProblem: store } = report;
+  return [
+    ...(report.fieldProblem ? [`SONGKEYS: --apply would be refused. ${report.fieldProblem}`] : []),
+    ...(locksReached ? ['Locks: reached.'] : []),
+    ...(locks ? [`Locks: --apply would be refused. ${locks}`] : []),
+    ...(store ? [`Version store: --apply would be refused. ${store}`] : []),
+  ];
+};
 
 /** The list for reading: per runsheet, what changes and what is unclear. */
 export function reportMarkdown(report: BackfillReport): string {
@@ -182,7 +186,8 @@ function assertOneRock(env: CliDeps['env'], target: Target): void {
 }
 
 /** The dry run's answer to whether --apply would be refused. A check that cannot be made is reported, not fatal. */
-async function addChecks(report: BackfillReport, deps: BackfillDeps, target: Target): Promise<void> {
+async function addChecks(report: BackfillReport, deps: BackfillDeps, target: Target, rock: TemplateRock): Promise<void> {
+  if (!(await hasSongKeysField(rock))) report.fieldProblem = 'The SONGKEYS field is missing.';
   const sheets = report.runsheets.filter((sheet) => sheet.fields.length > 0);
   try {
     const app = deps.app();
@@ -230,7 +235,7 @@ export async function runSongBackfillCli(argv: string[], deps: BackfillDeps): Pr
   deps.log(`DRY RUN against ${target.host} (${target.env}): this run only reads.`);
   try {
     const report = await buildReport(rock, target, deps.now(), first);
-    await addChecks(report, deps, target);
+    await addChecks(report, deps, target, rock);
     const path = `${dir}/song-key-backfill-${target.env}-${report.createdAt.replace(/[:.]/g, '-')}`;
     await deps.writeFile(`${path}.json`, `${JSON.stringify(sealList(report), null, 2)}\n`);
     await deps.writeFile(`${path}.md`, reportMarkdown(report));

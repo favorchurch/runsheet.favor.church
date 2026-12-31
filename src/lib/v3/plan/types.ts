@@ -144,6 +144,8 @@ export interface SaveFieldInput {
   /** The value the client loaded (from `PlanActivity.fields`); null for an empty field. */
   baseValue: string | null;
   value: string;
+  /** Song this key was set for, when supplied. */
+  songItemId?: number | null;
   /** Version history is putting an older value back: see validateFieldValue. */
   restoring?: boolean;
 }

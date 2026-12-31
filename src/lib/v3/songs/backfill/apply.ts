@@ -8,6 +8,7 @@
 import { htmlToPlainText } from '../../../richText';
 import { isGlobalRunsheetTitle } from '../../../runsheetCampus';
 import { formatChannelDateSortKey } from '../../../runsheetDate';
+import { campusToday } from '../../schedule/campusTime';
 import { hasActiveFillToken } from '../../global/fillToken';
 import type { SaveDraftInput, SaveDraftResult } from '../../plan/draft/types';
 import { CliRefusal, EXIT_FAILED, EXIT_OK, type CliDeps, type Target } from '../../templates/cli';
@@ -16,7 +17,7 @@ import { RUNSHEET_CONTENT_CHANNEL_TYPE_ID, isTemplateChannelName } from '../../t
 import type { TemplateRock } from '../../templates/rock';
 import { hashOf, type AccessCheck, type BackfillReport, type RunsheetReport } from './list';
 import { SONG_KEY, SONG_KEYS_KEY, TITLE_KEY } from './plan';
-import { SONG_LIBRARY_CHANNEL_ID, itemValues, readAll, readItems, type Channel, type Item } from './read';
+import { SONG_LIBRARY_CHANNEL_ID, hasSongKeysField, itemValues, readAll, readItems, type Channel, type Item } from './read';
 
 /** No runsheet of a service before this day is written. */
 export const FIRST_SERVICE_DATE = '2026-12-31';
@@ -27,7 +28,7 @@ export interface KeyRunner {
   /** Why this person may not edit the service, or null. Reads only. */
   editRefusal(channelId: number): Promise<string | null>;
   /** The app's Save, as this person, recorded under `BackfillApp.author`. */
-  save(input: SaveDraftInput): Promise<SaveDraftResult>;
+  save(input: SaveDraftInput, isPast: () => boolean): Promise<SaveDraftResult>;
 }
 
 export interface BackfillApp {
@@ -82,14 +83,15 @@ export function accessLines({ person, problem, refused }: AccessCheck): string[]
 }
 
 /** Why this runsheet is not one the backfill writes, or null. */
-function notAService(channel: Channel | undefined): string | null {
+function notAService(channel: Channel | undefined, now: Date): string | null {
   if (!channel) return 'is not a runsheet in Rock';
   if (isTemplateChannelName(channel.Name)) return 'is a template';
   if (isGlobalRunsheetTitle(channel.Name) && hasActiveFillToken(channel)) return 'is still being made';
   const date = formatChannelDateSortKey(channel.Name);
   // A date without its year is read as this year's, which is wrong around New Year.
   if (!/\b\d{4}\b/.test(channel.Name) || date === '9999-99-99') return 'has no date with a year';
-  return date < FIRST_SERVICE_DATE ? `is dated before ${FIRST_SERVICE_DATE}` : null;
+  if (date < FIRST_SERVICE_DATE) return `is dated before ${FIRST_SERVICE_DATE}`;
+  return date < campusToday('MNL', now) ? 'is in the past' : null;
 }
 
 const PART = { [TITLE_KEY]: 'title', [SONG_KEY]: 'song', [SONG_KEYS_KEY]: 'keys' } as Record<string, 'title' | 'song' | 'keys'>;
@@ -190,7 +192,7 @@ const saveKey = (list: BackfillReport, sheet: Sheet) =>
   `songkeys-${sheet.channelId}-${hashOf([list.createdAt, sheet.fields]).slice(0, 16)}`;
 
 /** What one service's Save left behind. `stop` ends the run: a change may stand without its version. */
-async function writeService(rock: TemplateRock, runner: KeyRunner, list: BackfillReport, sheet: Sheet): Promise<ServiceOutcome & { stop?: string }> {
+async function writeService(rock: TemplateRock, runner: KeyRunner, list: BackfillReport, sheet: Sheet, isPast: () => boolean): Promise<ServiceOutcome & { stop?: string }> {
   const outcome = (state: ServiceOutcome['state'], detail: string[] = [], stop?: string) => ({
     channelId: sheet.channelId,
     name: sheet.name,
@@ -211,16 +213,22 @@ async function writeService(rock: TemplateRock, runner: KeyRunner, list: Backfil
   const pending = unstored(sheet, items);
 
   try {
+    if (isPast()) return outcome('left', ['is in the past']);
     const result = await runner.save({
       channelId: sheet.channelId,
       saveKey: saveKey(list, sheet),
       baseOrder: items.map((item) => item.Id),
-      fields: sheet.fields,
+      fields: sheet.fields.map((field) => {
+        if (field.field !== SONG_KEYS_KEY) return field;
+        const songChange = sheet.fields.find((entry) => entry.itemId === field.itemId && entry.field === SONG_KEY);
+        const song = songChange?.value ?? sheet.changes.find((entry) => entry.itemId === field.itemId)?.before.song;
+        return { ...field, songItemId: Number(song) || null };
+      }),
       newRows: [],
       groups: [],
       moves: [],
       deletes: [],
-    });
+    }, isPast);
     if (result.status === 'failed') {
       const where = result.target && 'itemId' in result.target ? `Activity ${result.target.itemId}: ` : '';
       return outcome('left', [`${where}${result.error}`]);
@@ -283,6 +291,7 @@ export async function applyList({ deps, rock, app, target, list, listPath, dir, 
   const isLater = (sheet: Sheet) => Number(formatChannelDateSortKey(sheet.name) !== first);
   const sheets = list.runsheets.filter((sheet) => sheet.fields.length > 0).sort((a, b) => isLater(a) - isLater(b));
   if (!sheets.length) {
+    if (!(await hasSongKeysField(rock))) throw new CliRefusal('The SONGKEYS field is missing.');
     deps.log('The list names no change. Nothing was written.');
     return EXIT_OK;
   }
@@ -290,13 +299,14 @@ export async function applyList({ deps, rock, app, target, list, listPath, dir, 
   const locks = await checkLocks(app, target.env);
   const refusal = lockProblem(locks, target.env) ?? (await app.storeProblem(target.env, sheets[0].channelId));
   if (refusal) throw new CliRefusal(refusal);
+  if (!(await hasSongKeysField(rock))) throw new CliRefusal('The SONGKEYS field is missing.');
 
   const channels = await readAll<Channel>(rock, '/ContentChannels', `ContentChannelTypeId eq ${RUNSHEET_CONTENT_CHANNEL_TYPE_ID}`, {
     $select: 'Id,Name,ForeignId',
   });
   const byId = new Map(channels.map((channel) => [channel.Id, channel]));
   const wrong = sheets.flatMap((sheet) => {
-    const why = notAService(byId.get(sheet.channelId));
+    const why = notAService(byId.get(sheet.channelId), deps.now());
     return why ? [`${byId.get(sheet.channelId)?.Name ?? sheet.name} (${sheet.channelId}) ${why}.`] : [];
   });
   if (wrong.length) throw new CliRefusal(`The list names what the backfill does not write:\n${wrong.join('\n')}`);
@@ -334,7 +344,7 @@ export async function applyList({ deps, rock, app, target, list, listPath, dir, 
       services.push({ channelId: sheet.channelId, name: sheet.name, state: 'not-reached', detail: [] });
       continue;
     }
-    const { stop, ...outcome } = await writeService(rock, runner, list, sheet);
+    const { stop, ...outcome } = await writeService(rock, runner, list, sheet, () => formatChannelDateSortKey(sheet.name) < campusToday('MNL', deps.now()));
     services.push(outcome);
     stopped = stop ?? null;
     deps.log(`${outcome.name} (${outcome.channelId}): ${outcome.state}`);

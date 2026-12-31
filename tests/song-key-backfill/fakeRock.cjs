@@ -89,6 +89,7 @@ function createFakeRock({ bne = false, prod = false } = {}) {
       return answer(filter === 'GroupTypeId eq 28' ? [{ Id: 32894, GroupTypeId: 28, Name: 'MNL Staff', ParentGroupId: 32893 }] : []);
     }
     if (path === '/GroupTypeRoles') return answer([{ Id: 20, IsLeader: true, Name: 'Leader' }]);
+    if (path === '/EntityTypes') return answer([{ Id: 88 }]);
     if (path === '/Attributes') return answer(ATTRIBUTES);
     const one = /^\/ContentChannels\/(\d+)$/.exec(path);
     if (one) {

@@ -41,6 +41,7 @@ export interface BackfillReport {
   undated: Array<{ channelId: number; name: string }>;
   runsheets: RunsheetReport[];
   access?: AccessCheck;
+  fieldProblem?: string | null;
   /** Why --apply would refuse the locks, when it would. */
   lockProblem?: string | null;
   locksReached?: boolean;

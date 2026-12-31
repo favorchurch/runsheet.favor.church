@@ -627,6 +627,9 @@ async function saveFieldLocked(ctx: PlanWriteContext, input: Omit<SaveFieldInput
   /** Null when Rock still holds the value the client loaded; otherwise the result to return without writing. */
   const staleness = async (row: RockItem): Promise<SaveFieldResult | null> => {
     const stored = storedValue(row, kind, key);
+    if (kind === 'songKeys' && input.songItemId !== undefined && songNumber(storedRaw(row, SONG_FIELD_KEY)) !== (input.songItemId ?? 0)) {
+      return fieldConflict(ctx, row.Id, kind, key, stored);
+    }
     const matches = (value: string | null, candidates = stored.candidates) => candidates.some((candidate) => fieldValuesEqual(kind, value, candidate));
     const baseCandidates = options?.rawPersonBase && kind === 'person' ? [storedRaw(row, key)] : stored.candidates;
     if (matches(input.baseValue, baseCandidates)) return null;

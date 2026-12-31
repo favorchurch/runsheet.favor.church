@@ -136,12 +136,13 @@ export function createBackfillApp(): BackfillApp {
             { fresh: true },
           ),
 
-        save: (input) =>
+        save: (input, isPast) =>
           runAsCaller(
             session,
             async () => {
               const gate = await gateEdit(input.channelId);
               if (!gate.ok) return gate.failure;
+              if (isPast()) return { status: 'failed', reason: 'rejected', error: 'The service is in the past.' };
               const actor = { ...gate.ctx.actor, displayName: BACKFILL_AUTHOR };
               return runSaveDraft({ ...gate.ctx, actor }, SaveDraftInputSchema.parse(input));
             },
