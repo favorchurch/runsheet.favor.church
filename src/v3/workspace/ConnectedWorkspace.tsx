@@ -57,6 +57,7 @@ import { ApplySheet } from '@/v3/apply/ApplySheet';
 import { serverApplyClient } from '@/v3/apply/client';
 import { ApplyContext, useApplyController } from '@/v3/apply/useApply';
 // Issue 309: reset to the default template, and putting the runsheet back.
+import { RESET_POINT_FIELD_KEY } from '@/lib/v3/reset/types';
 import { connectReset } from '@/v3/reset/client';
 import { ResetSheet } from '@/v3/reset/ResetSheet';
 import { ResetContext, useReset } from '@/v3/reset/useReset';
@@ -351,7 +352,7 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
   }, [apply, reload]);
   const online = useOnline();
   const [editingItemId, setEditingItemId] = useState<number | null>(null);
-  const { reset, lookAgain } = useReset({
+  const { reset, followElsewhere } = useReset({
     channelId,
     connect: connectReset,
     enabled: plan.canEdit && !held && !schedule.template,
@@ -367,9 +368,9 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
     channelId,
     activities: plan.activities,
     client: held ? HELD_AWARENESS : awarenessClient,
-    onRemoteChange: () => {
+    onRemoteChange: (changes) => {
       reload();
-      lookAgain();
+      if (changes.some(({ fieldKey }) => fieldKey === RESET_POINT_FIELD_KEY)) followElsewhere();
     },
     editingItemId,
     loadedAt: plan.loadedAt,

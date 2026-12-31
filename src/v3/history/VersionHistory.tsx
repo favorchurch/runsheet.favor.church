@@ -164,7 +164,8 @@ export function VersionHistory({ open, onClose, plan, client, offline = false, o
       answer({ status: 'loading' });
       const found = await answered(putBack!.preview(point));
       if (found?.status !== 'ready') return answer({ status: 'error' });
-      if (found.go > 0 || !isUntouched(found)) return answer({ status: 'whole', point, preview: found });
+      // With fewer activities there than were saved, some have still to come back (after a reset to an empty template).
+      if (found.go > 0 || found.back > plan.activities.length || !isUntouched(found)) return answer({ status: 'whole', point, preview: found });
       undone = point;
     }
     if (!client.previewAppliedDeletes || (undone === undefined && !mayHaveAppliedDeletes(entries, version.revision))) {

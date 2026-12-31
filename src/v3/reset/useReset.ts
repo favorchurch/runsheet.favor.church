@@ -24,8 +24,8 @@ export interface UseResetOptions {
   onChanged: () => void;
 }
 
-/** One controller per visit to a service. `lookAgain` is for when someone else changed the runsheet. */
-export function useReset({ channelId, connect, enabled, offline, unsaved, onChanged }: UseResetOptions): { reset: ResetController | null; lookAgain: () => void } {
+/** One controller per visit to a service. `followElsewhere` is for when someone else began a reset or a put back. */
+export function useReset({ channelId, connect, enabled, offline, unsaved, onChanged }: UseResetOptions): { reset: ResetController | null; followElsewhere: () => void } {
   const [held, setHeld] = useState(() => createResetController({ channelId, client: connect(channelId) }));
   if (held.channelId !== channelId) setHeld(createResetController({ channelId, client: connect(channelId) }));
   const on = enabled && !offline;
@@ -43,13 +43,18 @@ export function useReset({ channelId, connect, enabled, offline, unsaved, onChan
 
   const again = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(again.current), [held, on]);
-  const lookAgain = () => {
+  const followElsewhere = () => {
     if (!on) return;
     void held.look();
     window.clearTimeout(again.current);
-    again.current = window.setTimeout(() => void held.look(), AGAIN_MS);
+    again.current = window.setTimeout(async () => {
+      const { epoch } = held.getSnapshot();
+      await held.look();
+      // A short one was over between the two looks, and its end is no change that others are told of.
+      if (held.getSnapshot().epoch === epoch) held.changedElsewhere();
+    }, AGAIN_MS);
   };
-  return { reset: enabled ? held : null, lookAgain };
+  return { reset: enabled ? held : null, followElsewhere };
 }
 
 const NONE: ResetSnapshot = { sheet: null, toast: null, running: false, offered: false, epoch: 0 };

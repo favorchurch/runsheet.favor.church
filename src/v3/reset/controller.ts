@@ -107,6 +107,8 @@ export function createResetController({ channelId, client, wait = sleep }: Reset
     if (state.sheet?.kind === 'back') set({ sheet: { ...state.sheet, ...next } });
   };
   const changed = () => {
+    // What was found before this is no longer so.
+    found = null;
     set({ epoch: state.epoch + 1 });
     onChanged();
   };
@@ -158,6 +160,9 @@ export function createResetController({ channelId, client, wait = sleep }: Reset
     } else if (read?.status === 'none') {
       set({ offered: false });
       patchAsk({ note: NO_TEMPLATE, off: true });
+    } else if (state.sheet?.kind === 'ask' && state.sheet.facts?.editing && (read === null || read.reason === 'unavailable')) {
+      // One read of the wait failed: the next one may not.
+      void waitForEditor(mine);
     } else patchAsk({ note: read && read.reason !== 'unavailable' ? { tone: 'bad', lead: read.error } : NOT_READ, off: true });
   };
   /** Reset is off while someone else is editing, and on again once they are done. */
@@ -174,7 +179,7 @@ export function createResetController({ channelId, client, wait = sleep }: Reset
     looking = true;
     let last: string | null = null;
     let misses = 0;
-    /** Set once one was met: how often this page had changed the runsheet by then. */
+    /** Set once one was met: how often this page had changed the runsheet when it was last seen. */
     let met: number | null = null;
     try {
       while (active && !state.running) {
@@ -191,6 +196,12 @@ export function createResetController({ channelId, client, wait = sleep }: Reset
           }
           found = null;
           if (now?.status !== 'none') return;
+          if (sheet?.kind === 'stopped' && met === null) {
+            // The answers were lost, not the reset: it ended, or never began. The sheet stays, as its two ways on
+            // find out which, and the runsheet is read again.
+            changed();
+            return;
+          }
           if (sheet?.kind === 'stopped') set({ sheet: null });
           // Someone finished it or put it back. What this page did itself is reloaded already.
           if (met === state.epoch) changed();
@@ -198,7 +209,7 @@ export function createResetController({ channelId, client, wait = sleep }: Reset
           return;
         }
         misses = 0;
-        met ??= state.epoch;
+        met = state.epoch;
         const mark = `${now.revision}.${now.done}`;
         if (now.running || last !== mark) {
           // On its way somewhere: what is on screen about a stopped one is no longer so.
@@ -221,8 +232,9 @@ export function createResetController({ channelId, client, wait = sleep }: Reset
   }
   /** Shows the stopped reset that was found, unless it would cover unsaved changes or was closed before. */
   const offerFound = () => {
-    if (!found || quiet || state.running) return;
     const { sheet } = state;
+    // The person who opened the sheet asked for it.
+    if (!found || (quiet && sheet?.kind !== 'ask') || state.running) return;
     if (sheet && sheet.kind !== 'ask') return;
     if (!sheet && closed === found.revision) return;
     const { revision, kind, template, putBack } = found;
@@ -374,6 +386,8 @@ export function createResetController({ channelId, client, wait = sleep }: Reset
     /** On screen: looks for a stopped reset, then whether there is a template to go back to. */
     async begin(): Promise<void> {
       active = true;
+      const { sheet } = state;
+      if (sheet?.kind === 'ask' && !sheet.busy && sheet.facts?.editing) void waitForEditor(turn);
       await look();
       if (!active || state.offered !== null || state.sheet || state.running) return;
       const read = await orNull(client.read());
@@ -386,6 +400,8 @@ export function createResetController({ channelId, client, wait = sleep }: Reset
       active = false;
     },
     look,
+    /** Someone else replaced the activities. */
+    changedElsewhere: changed,
     /** While changes are unsaved a stopped reset found does not cover them. */
     setQuiet(on: boolean) {
       quiet = on;

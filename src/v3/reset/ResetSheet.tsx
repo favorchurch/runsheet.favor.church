@@ -3,6 +3,7 @@
 import { ArrowPathIcon, ArrowUturnLeftIcon, Square2StackIcon } from '@heroicons/react/24/outline';
 import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import type { ResetFacts } from '@/lib/v3/reset/types';
+import { askToLeave } from '@/v3/draft/leave/guard';
 import { Button, Dialog, Note, Spinner, Toast } from '@/v3/ui';
 import type { ResetController, ResetSheetState, SheetNote } from './controller';
 import { SinceList } from './SinceList';
@@ -120,7 +121,8 @@ export function ResetSheet({ reset, live, now }: { reset: ResetController; live:
         <Toast
           action={
             toast.undo === undefined ? undefined : (
-              <button type="button" className="v3-ws-toast-act" onClick={() => void reset.undo()}>
+              // Unsaved changes stand on activities that would go: they are saved or discarded first.
+              <button type="button" className="v3-ws-toast-act" onClick={() => askToLeave(() => void reset.undo())}>
                 Undo
               </button>
             )

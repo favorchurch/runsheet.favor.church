@@ -21,8 +21,8 @@ interface Held {
   entries: V3ChangeLogEntry[];
   revision: number;
   nextId: number;
-  /** How the coming steps go: `stop` part way, or `refuse` before anything is written. */
-  next: 'stop' | 'refuse' | null;
+  /** How the coming steps go: `stop` part way, `refuse` before anything is written, or end with the first activity not as it was. */
+  next: 'stop' | 'refuse' | 'differ' | null;
 }
 
 export interface FakeResetOptions {
@@ -47,6 +47,8 @@ export function fakeResetServer({ rows, template, revision = 5, next = null, edi
   const held: Held = kept ? (JSON.parse(kept) as Held) : { rows, copies: {}, operations: [], entries: [], revision, nextId: 5000, next };
   let editor = editing;
   let delay = delayMs;
+  /** Someone else's page is stepping an open reset right now. */
+  let stepping = false;
   const keep = () => store?.save(JSON.stringify(held));
   const answer = async <T>(value: () => T): Promise<T> => {
     await new Promise((resolve) => setTimeout(resolve, delay));
@@ -133,6 +135,7 @@ export function fakeResetServer({ rows, template, revision = 5, next = null, edi
         const again = held.operations.find((operation) => operation.requestKey === requestKey);
         if (again) return { status: 'started', revision: again.revision };
         if (!template) return { status: 'none' };
+        if (latest()?.mark === 'begun') return { status: 'busy', by: ME };
         if (shown !== seen()) return { status: 'changed', facts: facts() };
         if (editor) return { status: 'editing', ...editor };
         const wanted = template.rows.map((row) => ({ ...row, id: held.nextId++, from: null }));
@@ -173,8 +176,10 @@ export function fakeResetServer({ rows, template, revision = 5, next = null, edi
         for (const { from, ...row } of missing) if (from !== null) held.copies[row.id] = from;
         held.rows = operation.wanted.map(({ from: _from, ...row }) => row);
         markAs(operation, 'done');
+        const differs = held.next === 'differ';
+        if (differs) held.next = null;
         keep();
-        return { status: 'done' };
+        return differs ? { status: 'differs', activities: [held.rows[0].titleText] } : { status: 'done' };
       }),
     previewPutBack: (revisionOf) => answer(() => preview(revisionOf) ?? { status: 'failed', reason: 'not-found', error: 'There is no saved runsheet for this version.' }),
     startPutBack: ({ revision: of, requestKey, seen: shown }) =>
@@ -197,7 +202,7 @@ export function fakeResetServer({ rows, template, revision = 5, next = null, edi
         const operation = latest();
         if (operation?.mark !== 'begun') return { status: 'none' };
         const { revision: at, kind, of } = operation;
-        return { status: 'open', revision: at, kind, template: template?.name ?? '', by: ME, at: '2026-12-12T23:50:00.000Z', running: false, ...progress(operation), putBack: of ?? at };
+        return { status: 'open', revision: at, kind, template: template?.name ?? '', by: ME, at: '2026-12-12T23:50:00.000Z', running: stepping, ...progress(operation), putBack: of ?? at };
       }),
   };
 
@@ -215,6 +220,9 @@ export function fakeResetServer({ rows, template, revision = 5, next = null, edi
     },
     setEditing(now: EditingNow | null) {
       editor = now;
+    },
+    setStepping(on: boolean) {
+      stepping = on;
     },
     /** How long each answer takes. */
     slow(ms: number) {
