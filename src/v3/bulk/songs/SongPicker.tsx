@@ -11,11 +11,10 @@ import { useSheetDrag } from '@/v3/ui/sheetDrag';
 import { isWideViewport } from '@/v3/ui/uiMotion';
 import { stickyBottom } from '../stickyTop';
 import type { WorkspaceSong } from '@/v3/workspace/types';
-import { shownActivitySongs } from './SongLine';
+import { SONGS_OFFLINE_NOTE, shownActivitySongs } from './SongLine';
 
 /** Marks the song picker so the grid treats focus inside it as part of the table's overlay. */
 export const SONG_PICKER_ATTR = 'data-bulk-song';
-export const SONGS_OFFLINE_NOTE = 'Songs need a connection.';
 const CELL_GAP = 4;
 const EDGE = 12;
 const HEADER_ROOM = 72;
@@ -197,7 +196,7 @@ export function SongPicker({
             search={async (query) =>
               (await search(query)).map((song) => {
                 found.current.set(String(song.id), song);
-                return { id: String(song.id), label: song.title, meta: song.key ? 'Key ' + song.key : undefined };
+                return { id: String(song.id), label: song.title, meta: song.key ? 'Original key ' + song.key : undefined };
               })
             }
             onClose={() => onClose(true)}

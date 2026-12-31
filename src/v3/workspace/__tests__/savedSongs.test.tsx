@@ -29,11 +29,11 @@ function readPlan(): ServicePlan {
 }
 const SONGS = { [ACT.sermon]: [READ] };
 
-function Harness({ send, keyed = false, fieldSave }: { send: DraftHost['send']; keyed?: boolean; fieldSave?: (r: FieldSaveRequest) => Promise<SaveFieldResult> }) {
+function Harness({ send, keyed = false, keyedTitle, fieldSave }: { send: DraftHost['send']; keyed?: boolean; keyedTitle?: string; fieldSave?: (r: FieldSaveRequest) => Promise<SaveFieldResult> }) {
   const plan = useMemo(() => {
     const base = readPlan();
-    return keyed ? { ...base, activities: base.activities.map((a) => a.id === ACT.sermon ? { ...a, titleText: 'Sermon (Bb-B-C-D)' } : a) } : base;
-  }, [keyed]);
+    return keyed || keyedTitle ? { ...base, activities: base.activities.map((a) => a.id === ACT.sermon ? { ...a, titleText: keyedTitle ?? 'Sermon (Bb-B-C-D)' } : a) } : base;
+  }, [keyed, keyedTitle]);
   const actions = useMemo(() => fixtureActions(plan), [plan]);
   const save = async (r: FieldSaveRequest): Promise<SaveFieldResult> => ({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: { recorded: false, reason: 'unchanged' } });
   const editing = useActivityEditing({ plan, save: fieldSave ?? save, songs: SONGS, services: SERVICES });
@@ -116,4 +116,14 @@ it('shows the original key in an unkeyed opened activity and its editor', () => 
   expect(sermon()).toHaveTextContent('Original key C');
   openEditorOn('Sermon');
   expect(within(editor()!).getByText('Original key C')).toBeInTheDocument();
+});
+
+it('omits the library key from an opened activity with a dash key', () => {
+  const title = 'Made Up Song - Key C#';
+  const send = jest.fn(async (input: SaveDraftInput): Promise<SaveDraftResult> => stored(input));
+  render(<Harness send={send} keyedTitle={title} />);
+  expand(title);
+  const row = rowOf(title);
+  expect(row).toHaveTextContent('Way Maker');
+  expect(row).not.toHaveTextContent('Original key C');
 });

@@ -105,4 +105,15 @@ describe('WorkspaceBar compare toggles (issue 303, Rico compare R4)', () => {
     expect(screen.queryByRole('group', { name: 'Services on the same day' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Table' })).toBeInTheDocument();
   });
+
+  it('in the Table leads with the tabs and has no toggles (issue 670)', () => {
+    const compare = set(false);
+    render(<WorkspaceBar {...base} layout="bulk" onLayoutChange={() => undefined} tabs={<nav aria-label="Services of this day">tabs</nav>} compare={compare} />);
+    expect(screen.queryByRole('group', { name: 'Services on the same day' })).not.toBeInTheDocument();
+    expect(document.querySelector('.v3-wsbar-scroll')).toBeNull();
+    const views = screen.getByRole('group', { name: 'View' });
+    expect(screen.getByRole('navigation').compareDocumentPosition(views)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    fireEvent.click(within(views).getByRole('button', { name: 'Cards' }));
+    expect(compare.clear).not.toHaveBeenCalled();
+  });
 });

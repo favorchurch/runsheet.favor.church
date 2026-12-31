@@ -3,6 +3,7 @@
  */
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { dayBar, pressCompare } from '@/v3/actions/__fixtures__/compareMenu';
 import { useMemo } from 'react';
 import { FIXTURE_NOW, fixtureServiceApi, sourcePlan } from '@/v3/actions/fixtures/data';
 import { useCompareSet } from '@/v3/actions/useCompareSet';
@@ -269,8 +270,8 @@ describe('Compare', () => {
     const save = jest.fn(ok);
     const send = draftSend();
     render(<Compared save={save} send={send} />);
-    const group = await screen.findByRole('group', { name: 'Services on the same day' });
-    fireEvent.click(await within(group).findByRole('button', { name: /^Compare with .*11:00 AM/ }));
+    await dayBar();
+    pressCompare('11:00 AM');
     await screen.findByRole('table');
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
     fireEvent.click((await screen.findAllByRole('link', { name: /, open Sermon in 9AM$/ }))[0]);
@@ -280,7 +281,7 @@ describe('Compare', () => {
     expect(save).not.toHaveBeenCalled();
     expect(await key()).toBe(true);
 
-    fireEvent.click(within(group).getByRole('button', { name: /^Remove .*11:00 AM.* from compare$/ }));
+    pressCompare('11:00 AM', false);
     await press('Undo');
     await waitFor(() => expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ value: 'Sermon' })));
   });

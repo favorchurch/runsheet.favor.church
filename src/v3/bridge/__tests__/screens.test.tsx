@@ -22,7 +22,7 @@ jest.mock('@/v3/roster/roster.css', () => ({}));
 jest.mock('@/v3/roster/leader/leader.css', () => ({}));
 jest.mock('@/v3/roster/viewer/viewer.css', () => ({}));
 jest.mock('next/navigation', () => ({
-  useRouter: () => ({ push: jest.fn(), replace: jest.fn(), refresh: jest.fn() }),
+  useRouter: () => ({ prefetch: jest.fn(), push: jest.fn(), replace: jest.fn(), refresh: jest.fn() }),
   usePathname: () => '/roster',
   useSearchParams: () => new URLSearchParams(),
 }));

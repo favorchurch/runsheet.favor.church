@@ -166,11 +166,10 @@ function sortColumns(columns: DynamicAttributeColumn[], order: string[] | undefi
  */
 export async function loadSharedPlanDetails(channelId: number, forCopy = false): Promise<SharedPlanEntry> {
   const loadedAt = new Date().toISOString();
+  // Rock answers a channel that is not there with 404. An empty answer is a failed read.
   const channel = (await rockGetPublic(`/ContentChannels/${channelId}`, undefined, true).catch((error: unknown) => {
-    if (isRockNotFound(error)) return null;
-    throw error;
-  })) as RockChannel | null;
-  if (!channel) throw new SharedPlanNotFoundError();
+    throw isRockNotFound(error) ? new SharedPlanNotFoundError() : error;
+  })) as RockChannel;
   assertChannelAnswer(channel, channelId);
   if (channel.ContentChannelTypeId !== RUNSHEET_CONTENT_CHANNEL_TYPE_ID) throw new SharedPlanNotFoundError();
 
