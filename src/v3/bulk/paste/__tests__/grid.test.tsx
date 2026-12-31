@@ -9,7 +9,6 @@ import { sectionPlan } from '@/v3/sections/fixtures/rows';
 import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
 import type { WorkspaceSong } from '@/v3/workspace/types';
 import { Harness, barText, draftSend, pressSave } from '../../__fixtures__/harness';
-import { PASTE_EVENT_MS, forgetCopy, pasteKeyWait } from '../source';
 
 /*
  * Issue 671 D on the real workspace and grid: a block copied in one service and pasted in another, through the keys,
@@ -19,12 +18,23 @@ import { PASTE_EVENT_MS, forgetCopy, pasteKeyWait } from '../source';
 configure({ asyncUtilTimeout: 4000 });
 jest.mock('@/v3/editor/styles', () => ({}));
 jest.mock('@/v3/draft/ui/styles', () => ({}));
-// A test's keys are made by a script, which no paste event follows. A test of that event says how long the key waits.
-jest.mock('../source', () => {
-  const actual = jest.requireActual<typeof import('../source')>('../source');
-  return { ...actual, pasteKeyWait: jest.fn(actual.pasteKeyWait) };
-});
-const realKey = (wait: number) => jest.mocked(pasteKeyWait).mockReturnValueOnce(wait);
+// A test's keys are made by a script, which no paste event follows. A test of that event says how long the key
+// waits. The module is reached through the mock alone, so that the file also loads over a tree without it, where each
+// test fails by what the grid does.
+jest.mock(
+  '../source',
+  () => {
+    try {
+      const actual = jest.requireActual<typeof import('../source')>('../source');
+      return { ...actual, pasteKeyWait: jest.fn(actual.pasteKeyWait) };
+    } catch {
+      return { PASTE_EVENT_MS: 400, forgetCopy: () => undefined, pasteKeyWait: jest.fn() };
+    }
+  },
+  { virtual: true },
+);
+const source = () => jest.requireMock<typeof import('../source')>('../source');
+const realKey = (wait: number) => jest.mocked(source().pasteKeyWait).mockReturnValueOnce(wait);
 
 const BASE = fixturePlan({ canEdit: true });
 const SONGS = { [ACT.fastSongs]: [{ id: 911, title: 'Morning Mercies', key: 'E' }], [ACT.slowSongs]: [{ id: 912, title: 'Steadfast', key: 'D' }] };
@@ -92,7 +102,7 @@ function pasteEvent(forms: Record<string, string>) {
 }
 
 beforeEach(() => {
-  forgetCopy();
+  source().forgetCopy();
   jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
   (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo = jest.fn();
 });
@@ -226,11 +236,11 @@ describe("the browser's paste event", () => {
     render(<Harness />);
     select('3:3');
     act(() => cell('3:3').focus());
-    realKey(PASTE_EVENT_MS);
+    realKey(source().PASTE_EVENT_MS);
     key('3:3', 'v', { metaKey: true });
     await settle(30);
     pasteEvent({ 'text/plain': 'From elsewhere' });
-    await settle(PASTE_EVENT_MS + 100);
+    await settle(source().PASTE_EVENT_MS + 100);
     expect(cell('3:3')).toHaveTextContent('From elsewhere');
     expect(read).not.toHaveBeenCalled();
     delete (navigator as { clipboard?: unknown }).clipboard;
@@ -369,17 +379,46 @@ describe('where a paste lands', () => {
 });
 
 describe("a heading's cell that takes no paste", () => {
-  it('says why on the cell for words copied elsewhere and for one copied cell', async () => {
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText: async () => '5' } });
+  it('says why on the cell for one cell of words, and counts it for a block', async () => {
+    let held = '5';
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText: async () => held } });
     render(<Harness plan={sectionPlan('sections', { canEdit: true, startMinutes: 8 * 60 })} />);
-    const heading = () => grid().querySelector<HTMLElement>('tr.v3-bk-sec [data-cell$=":1"]')!;
-    const at = heading().getAttribute('data-cell')!;
-    const before = heading().textContent;
+    const row = () => Number(grid().querySelector('tr.v3-bk-sec')!.getAttribute('data-row'));
+    const at = row() + ':1';
+    const before = cell(at).textContent;
     await pasteAt(at);
-    expect(within(heading()).getByRole('alert')).toHaveTextContent('A section takes no minutes. Set its time in Section timing.');
-    expect(heading().textContent).toContain(before!);
+    expect(within(cell(at)).getByRole('alert')).toHaveTextContent('A section takes no minutes. Set its time in Section timing.');
+    expect(cell(at).textContent).toContain(before!);
     expect(barText()).toBe('');
+    // Two durations of activities, pasted from the heading's set time down.
     delete (navigator as { clipboard?: unknown }).clipboard;
+    const under = row() + 1;
+    select(under + ':1');
+    key(under + ':1', 'ArrowDown', { shiftKey: true });
+    key(under + ':1', 'c', { ctrlKey: true });
+    await pasteAt(at);
+    expect(said()).toBe('1 cell takes no paste. Left as it was.');
+    expect(within(cell(at)).queryByRole('alert')).toBeNull();
+  });
+});
+
+describe("a cell's link", () => {
+  const link = '<a href="https://example.org/x" data-cell-url="https://example.org/x" class="runsheet-cell-link">https://example.org/x</a>';
+  const linked = changed(BASE, (activity) =>
+    activity.id === ACT.mc1 ? { detail: '<p>Run sheet</p>' + link, fields: { ...activity.fields, DESCRIPTION: '<p>Run sheet</p>' + link } } : {},
+  );
+
+  it('comes with its cell, and is no part of the name the cell gives an Activity', async () => {
+    render(<Harness plan={linked} />);
+    select('6:3');
+    key('6:3', 'c', { ctrlKey: true });
+    await pasteAt('3:0');
+    expect(within(cell('3:0')).getByRole('textbox')).toHaveValue('Run sheet');
+    select('6:3');
+    key('6:3', 'ArrowRight', { shiftKey: true });
+    key('6:3', 'c', { ctrlKey: true });
+    await pasteAt('2:3');
+    expect(within(cell('2:3')).getByRole('link')).toHaveAttribute('href', 'https://example.org/x');
   });
 });
 
