@@ -45,7 +45,7 @@ const stop = (event: ReactMouseEvent) => event.stopPropagation();
 /**
  * Song line under an activity name (issue 351 R2, S3): shows the title and key with a music note.
  * Editors tap it to change or remove the song; viewers see it as plain text. An activity with no song
- * shows Add song in the same line, which opens the same picker.
+ * gets the Add song button, which opens the same picker.
  */
 export function SongLine({ activityTitle, songs, songItemId, readOnly, onOpen, add }: SongLineProps) {
   const shown = shownActivitySongs(songs, songItemId);
@@ -96,8 +96,8 @@ export function SongLine({ activityTitle, songs, songItemId, readOnly, onOpen, a
 }
 
 /**
- * The quiet Add song line. It keeps the song line's place whether or not it is seen (bulk.css), so a row does not
- * change height as the pointer or the selection moves. Off the selected cell it is hidden from assistive technology
+ * The quiet Add song button (issue 251, add-song). It sits on the right of the start-time line, out of the flow
+ * (bulk.css), so it takes no height and no row grows. Off the selected cell it is hidden from assistive technology
  * and out of the tab order; the grid's own Tab reaches it from the selected title.
  */
 function AddSong({ activityTitle, selected, offline, onAdd, onKey }: SongAddProps & { activityTitle: string }) {
@@ -119,7 +119,7 @@ function AddSong({ activityTitle, selected, offline, onAdd, onKey }: SongAddProp
       onKeyDown={onKey}
     >
       <PlusIcon aria-hidden="true" />
-      <span>Add song</span>
+      <span className="v3-bk-song-add-t">Add song</span>
     </button>
   );
 }

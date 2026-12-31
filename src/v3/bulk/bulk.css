@@ -1206,20 +1206,37 @@
 }
 
 /*
- * Add song (issue 251, add-song): the line an activity with no song shows where a song would be. It takes the same
- * place, so showing or hiding it moves no row: it is seen on the row under the mouse and on the selected row, and on a
- * touch screen on the selected row only. Keyboard focus shows a ring. The song line is a 44px target on touch.
+ * Add song (issue 251, add-song): on the right of the start-time line, out of the flow, so it takes no height and no row
+ * grows. The start-time line is the top of the cell (.tc-act-time: 8px above, 1.25 line); the button sits in that band,
+ * clear of the drag grip. It shows on the row under the mouse and on the selected row (on a touch screen, the selected
+ * row only). Under 900px it is the plus alone; the words show in the wider Activity column.
  */
-.v3 .v3-bk-grid .v3-bk-song-add {
+.v3 .v3-bk-grid button.v3-bk-song-add {
+  position: absolute;
+  top: var(--s2);
+  right: calc(var(--s6) + var(--s1));
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  width: auto;
+  height: calc(var(--t-s) * 1.25);
+  padding: 0 var(--s1);
+  font-size: var(--t-s);
+  line-height: 1.25;
+  white-space: nowrap;
   opacity: 0;
   pointer-events: none;
 }
-.v3 .v3-bk-grid tr:has([data-selected]) .v3-bk-song-add {
+.v3 .v3-bk-grid button.v3-bk-song-add svg {
+  margin-right: 0;
+}
+.v3 .v3-bk-grid tr:has([data-selected]) button.v3-bk-song-add {
   opacity: 1;
   pointer-events: auto;
 }
 @media (hover: hover) {
-  .v3 .v3-bk-grid tbody tr:hover .v3-bk-song-add {
+  .v3 .v3-bk-grid tbody tr:hover button.v3-bk-song-add {
     opacity: 1;
     pointer-events: auto;
   }
@@ -1227,13 +1244,34 @@
     text-decoration: underline;
   }
 }
-.v3 .v3-bk-grid .v3-bk-song-add:focus-visible {
+.v3 .v3-bk-grid button.v3-bk-song-add:focus-visible {
   opacity: 1;
   outline: 2px solid var(--focus);
   outline-offset: calc(var(--s1) * -1);
 }
 .v3 button.v3-bk-song-add:disabled {
   cursor: default;
+}
+/* Under 900px the words are visually hidden: the plus alone, with its label for assistive technology. */
+@media (max-width: 899px) {
+  .v3 .v3-bk-grid .v3-bk-song-add-t {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+/* Touch: the target is 44px tall and reaches down from the top of the cell, never up into the row above. */
+@media (hover: none) {
+  .v3 .v3-bk-grid button.v3-bk-song-add {
+    top: 0;
+    height: 44px;
+    min-height: 0;
+    align-items: flex-start;
+    padding: var(--s2) var(--s1) 0;
+  }
 }
 @media (hover: none) {
   .v3 button.v3-bk-song {

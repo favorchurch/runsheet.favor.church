@@ -21,6 +21,8 @@ const songless = (page) => page.locator('tbody tr').filter({ hasNot: page.locato
       await row.locator('th').first().click({ position: { x: 4, y: 4 } });
       await page.mouse.move(1, 1);
       await page.waitForTimeout(300);
+      const rowHeights = await page.locator('tbody tr').evaluateAll((els) => els.map((el) => ({ title: (el.querySelector('textarea') || {}).value || '', songs: el.querySelectorAll('.v3-bk-song-t').length, height: el.getBoundingClientRect().height })));
+      fs.writeFileSync(path.join(artifacts, 'rows-' + phase + '-' + engine + '-' + width + '.json'), JSON.stringify(rowHeights, null, 1));
       const dimensions = await page.evaluate(() => ({ viewport: document.documentElement.clientWidth, body: document.body.scrollWidth, document: document.documentElement.scrollWidth }));
       console.log(phase, engine, width, JSON.stringify(dimensions));
       if (phase === 'after' && (dimensions.body > dimensions.viewport || dimensions.document > dimensions.viewport)) throw Error('Horizontal page overflow at ' + engine + ' ' + width);
