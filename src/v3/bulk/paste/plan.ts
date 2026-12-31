@@ -112,7 +112,7 @@ function pasteCell(plan: PastePlan, target: PasteTarget, activity: PlanActivity,
         return;
       }
       const writes = peopleWrites(activity, cell.values);
-      if (!writes || (writes.length === 0 && cell.values.some((entry) => entry.value))) return refuse();
+      if (!writes) return refuse();
       for (const [key, value] of writes) set(key, value);
       return;
     }
