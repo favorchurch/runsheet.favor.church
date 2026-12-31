@@ -26,7 +26,7 @@ jest.mock('@/v3/shell/shell.css', () => ({}));
 jest.mock('@/v3/home/home.css', () => ({}));
 jest.mock('@/v3/services/services.css', () => ({}));
 jest.mock('@/v3/templates/templates.css', () => ({}));
-jest.mock('next/navigation', () => ({ usePathname: () => '/', useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }) }));
+jest.mock('next/navigation', () => ({ usePathname: () => '/', useRouter: () => ({ prefetch: jest.fn(), push: jest.fn(), refresh: jest.fn() }) }));
 
 /*
  * Calm mode (SPEC 14.2) in the workspace of a running service: spatial springs at damping ratio 1 and

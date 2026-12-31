@@ -3,6 +3,7 @@
  */
 import '@testing-library/jest-dom';
 import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { comparedServices, dayTabs, pressCompare } from '@/v3/actions/__fixtures__/compareMenu';
 import { FIXTURE_NOW, fixtureServiceApi, sourcePlan } from '@/v3/actions/fixtures/data';
 import { diffServiceApi, diffSourcePlan } from '@/v3/actions/fixtures/compareDiff';
 import { useCompareSet } from '@/v3/actions/useCompareSet';
@@ -41,19 +42,19 @@ function setup(over: Partial<ServiceWorkspaceProps> = {}, canEdit = true) {
   return { ...utils, onLayoutChange };
 }
 
-const toggles = () => screen.findByRole('group', { name: 'Services on the same day' });
+const toggles = dayTabs;
 const layoutIcons = () => within(screen.getByRole('group', { name: 'View' })).getAllByRole('button');
 
 describe('compare in the workspace (issue 303, Rico compare R4)', () => {
-  it('puts the same-day toggles in the second bar; a toggle shows the whole run as one table in place of the timeline', async () => {
+  it('puts the services of the day in the second bar as tabs; Compare in the More menu shows the whole run as one table in place of the timeline', async () => {
     setup();
     const group = await toggles();
-    await waitFor(() => expect(within(group).getAllByRole('button').map((b) => b.textContent)).toEqual(['11AM', '4PM']));
-    expect(group).toHaveTextContent(/^9AM with/);
+    await waitFor(() => expect(within(group).getAllByRole('link').map((b) => b.textContent)).toEqual(['9AM', '11AM', '4PM']));
+    expect(within(group).getByRole('link', { name: '9AM' })).toHaveAttribute('aria-current', 'page');
     expect(screen.queryByRole('button', { name: 'Compare' })).not.toBeInTheDocument();
     expect(layoutIcons().map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'false']);
 
-    fireEvent.click(within(group).getByRole('button', { name: 'Compare with ' + ELEVEN }));
+    pressCompare(ELEVEN);
     await waitFor(() => expect(document.querySelector('.v3-cmp-strip')).toHaveTextContent('3 of 13 activities differ from 9AM'));
     expect(screen.queryByRole('list', { name: 'Service flow' })).not.toBeInTheDocument();
     const table = screen.getByRole('table');
@@ -65,7 +66,7 @@ describe('compare in the workspace (issue 303, Rico compare R4)', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sunday Service');
   });
 
-  it('shows the toggles to a planner during a running service, with no read-first in the way (Rico, 2026-12-20)', async () => {
+  it('offers Compare to a planner during a running service, with no read-first in the way (Rico, 2026-12-20)', async () => {
     const live = {
       phase: 'running',
       readFirst: false,
@@ -75,60 +76,60 @@ describe('compare in the workspace (issue 303, Rico compare R4)', () => {
       schedule: { dateKey: '2026-12-13', timeZone: 'Asia/Manila', campusName: 'Manila' },
     } as unknown as ServiceWorkspaceProps['live'];
     setup({ live });
-    const group = await toggles();
+    await toggles();
     expect(screen.queryByText('Editing is off during the service')).not.toBeInTheDocument();
-    fireEvent.click(within(group).getByRole('button', { name: 'Compare with ' + ELEVEN }));
+    pressCompare(ELEVEN);
     await waitFor(() => expect(screen.getByRole('table')).toBeInTheDocument());
   });
 
   it('takes the table tools and their Undo keys away while compare hides the Bulk edit grid (review of #399)', async () => {
     setup({ layout: 'bulk' });
     expect(screen.getByRole('group', { name: 'Table tools' })).toBeInTheDocument();
-    const group = await toggles();
-    fireEvent.click(await within(group).findByRole('button', { name: 'Compare with ' + ELEVEN }));
+    await toggles();
+    pressCompare(ELEVEN);
     await screen.findByRole('table');
     expect(screen.queryByRole('group', { name: 'Table tools' })).not.toBeInTheDocument();
   });
 
-  it('keeps the focus on a toggle as the header moves out of the table into compare and back (issue 520)', async () => {
+  it('keeps the focus on a tab as the header moves out of the table into compare (issue 520)', async () => {
     setup({ layout: 'bulk' });
-    const toggle = async (name: string) => within(await toggles()).findByRole('button', { name });
-    const on = await toggle('Compare with ' + ELEVEN);
-    act(() => on.focus());
-    fireEvent.click(on);
-    const off = await toggle('Remove ' + ELEVEN + ' from compare');
-    expect(document.querySelector('.v3-bk-wrap')).toBeNull();
-    expect(document.activeElement).toBe(off);
-    fireEvent.click(off);
-    expect(await toggle('Compare with ' + ELEVEN)).toHaveFocus();
+    await toggles();
+    const open = () => screen.getByRole('link', { name: '9AM' });
+    pressCompare(ELEVEN);
+    await screen.findByRole('table');
+    act(() => open().focus());
+    fireEvent.click(open());
+    expect(screen.getByText('grid')).toBeInTheDocument();
+    expect(open()).toHaveFocus();
   });
 
-  it('leaves compare from the toggle itself, from Timeline, and from Bulk edit', async () => {
+  it('leaves compare from the menu, from Timeline, and from Bulk edit', async () => {
     const { onLayoutChange } = setup();
-    const group = await toggles();
-    const eleven = await within(group).findByRole('button', { name: 'Compare with ' + ELEVEN });
-    fireEvent.click(eleven);
+    await toggles();
+    pressCompare(ELEVEN);
     await screen.findByRole('table');
-    fireEvent.click(within(group).getByRole('button', { name: 'Remove ' + ELEVEN + ' from compare' }));
+    pressCompare(ELEVEN, false);
     expect(await screen.findByRole('list', { name: 'Service flow' })).toBeInTheDocument();
 
-    fireEvent.click(within(group).getByRole('button', { name: 'Compare with ' + ELEVEN }));
+    pressCompare(ELEVEN);
     await screen.findByRole('table');
     fireEvent.click(screen.getByRole('button', { name: 'Cards' }));
     expect(onLayoutChange).toHaveBeenLastCalledWith('timeline');
     expect(await screen.findByRole('list', { name: 'Service flow' })).toBeInTheDocument();
 
-    fireEvent.click(within(group).getByRole('button', { name: 'Compare with ' + ELEVEN }));
+    pressCompare(ELEVEN);
     await screen.findByRole('table');
     fireEvent.click(screen.getByRole('button', { name: 'Table' }));
     expect(onLayoutChange).toHaveBeenLastCalledWith('bulk');
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
-  it('gives view-only people the toggles too, beside Timeline and Table', async () => {
+  it('gives view-only people the tabs and Compare too, beside Timeline and Table', async () => {
     setup({}, false);
     const group = await toggles();
-    await within(group).findByRole('button', { name: 'Compare with ' + ELEVEN });
+    expect(within(group).getAllByRole('link')).toHaveLength(3);
+    pressCompare(ELEVEN);
+    await screen.findByRole('table');
     expect(layoutIcons().map((b) => b.textContent)).toEqual(['Cards', 'Table']);
   });
 });
@@ -160,8 +161,8 @@ describe('compare with more than two services a day, and opening a compared serv
 
   async function compareAll() {
     const group = await toggles();
-    await waitFor(() => expect(within(group).getAllByRole('button').map((b) => b.textContent)).toEqual(['11AM', '4PM', '6:30PM']));
-    for (const time of ['11:00 AM', '4:00 PM', '6:30 PM']) fireEvent.click(within(group).getByRole('button', { name: 'Compare with ' + OTHER(time) }));
+    await waitFor(() => expect(within(group).getAllByRole('link').map((b) => b.textContent)).toEqual(['9AM', '11AM', '4PM', '6:30PM']));
+    pressCompare(['11:00 AM', '4:00 PM', '6:30 PM'].map(OTHER));
     await waitFor(() => expect(document.querySelector('.v3-cmp-strip')).toHaveTextContent('10 of 22 activities differ from 9AM'));
     return group;
   }
@@ -173,13 +174,13 @@ describe('compare with more than two services a day, and opening a compared serv
   });
   afterEach(() => jest.restoreAllMocks());
 
-  it('compares three other services at once, a column each, every toggle pressed', async () => {
+  it('compares three other services at once, a column each, every one chosen in the menu', async () => {
     diffSetup();
-    const group = await compareAll();
-    expect(within(group).getAllByRole('button').map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'true', 'true']);
+    await compareAll();
+    expect(comparedServices()).toEqual(['11AM', '4PM', '6:30PM']);
     expect(within(screen.getByRole('table').querySelector('thead')!).getAllByRole('columnheader')).toHaveLength(5);
     // Turning one off keeps the other two.
-    fireEvent.click(within(group).getByRole('button', { name: 'Remove ' + OTHER('4:00 PM') + ' from compare' }));
+    pressCompare(OTHER('4:00 PM'), false);
     expect(within(screen.getByRole('table').querySelector('thead')!).getAllByRole('columnheader')).toHaveLength(4);
   });
 
@@ -251,10 +252,10 @@ describe('compare with more than two services a day, and opening a compared serv
 
   it('closes an editor opened over compare when compare is turned off, so it never reopens over the timeline (issue 342)', async () => {
     diffSetup();
-    const group = await compareAll();
+    await compareAll();
     fireEvent.click(screen.getAllByRole('link', { name: /, open Sermon in 9AM$/ })[0]);
     expect(await screen.findByText('Editing Sermon')).toBeInTheDocument();
-    for (const time of ['11:00 AM', '4:00 PM', '6:30 PM']) fireEvent.click(within(group).getByRole('button', { name: 'Remove ' + OTHER(time) + ' from compare' }));
+    pressCompare(['11:00 AM', '4:00 PM', '6:30 PM'].map(OTHER), false);
     expect(await screen.findByRole('list', { name: 'Service flow' })).toBeInTheDocument();
     expect(screen.queryByText('Editing Sermon')).not.toBeInTheDocument();
   });
@@ -262,11 +263,11 @@ describe('compare with more than two services a day, and opening a compared serv
   it('keeps the timeline when compare is turned off with the editor open: its close does not step back over the view change (review of #376)', async () => {
     window.history.replaceState(null, '', '/services/1');
     diffSetup();
-    const group = await compareAll();
+    await compareAll();
     expect(window.location.search).toContain('view=compare');
     fireEvent.click(screen.getAllByRole('link', { name: /, open Sermon in 9AM$/ })[0]);
     expect(await screen.findByText('Editing Sermon')).toBeInTheDocument();
-    for (const time of ['11:00 AM', '4:00 PM', '6:30 PM']) fireEvent.click(within(group).getByRole('button', { name: 'Remove ' + OTHER(time) + ' from compare' }));
+    pressCompare(['11:00 AM', '4:00 PM', '6:30 PM'].map(OTHER), false);
     expect(await screen.findByRole('list', { name: 'Service flow' })).toBeInTheDocument();
     await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
     expect(window.location.search).not.toContain('view=compare');

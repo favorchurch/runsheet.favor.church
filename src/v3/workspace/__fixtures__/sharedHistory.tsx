@@ -93,8 +93,9 @@ export const commit = async () => {
   if (reorderBarNow()) await saveMoves();
 };
 
-/** The editor's Save: stored, and the editor closes. */
+/** The editor's Save: stored, and the editor closes. An editor can come on screen a moment after the press that opens it. */
 export const saveEditor = async () => {
+  await screen.findByRole('region', EDITOR);
   await act(async () => {
     fireEvent.click(within(editor()).getByRole('button', { name: 'Save' }));
   });

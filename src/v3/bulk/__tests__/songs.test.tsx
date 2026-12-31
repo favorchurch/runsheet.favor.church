@@ -42,6 +42,24 @@ afterEach(() => {
 const activityCell = (row: number) => screen.getByRole('table').querySelector<HTMLElement>(`tbody tr:nth-child(${row}) th`)!;
 
 describe('Bulk edit songs (issue 351 R2)', () => {
+  it('omits the library key from a dash-key song line and its accessible name', () => {
+    const target = PLAN.activities[5];
+    const title = 'Made Up Song - Key C#';
+    const plan = { ...PLAN, activities: PLAN.activities.map((a) => a.id === target.id ? { ...a, titleText: title, title } : a) };
+    render(<Harness plan={plan} songs={{ [target.id]: [LIBRARY[0]] }} services={{ searchSongs }} />);
+    const song = within(activityCell(6)).getByRole('button', { name: 'Change or remove song Morning Mercies' });
+    expect(song.textContent).toBe('Morning Mercies');
+    expect(song).toHaveAccessibleName('Change or remove song Morning Mercies');
+  });
+  it('omits the library key from a keyed activity song and its accessible name', () => {
+    const target = PLAN.activities[5];
+    const plan = { ...PLAN, activities: PLAN.activities.map((a) => a.id === target.id ? { ...a, titleText: 'Joy (Bb-B)', title: 'Joy (Bb-B)' } : a) };
+    render(<Harness plan={plan} songs={{ [target.id]: [LIBRARY[0]] }} services={{ searchSongs }} />);
+    const cell = activityCell(6);
+    const song = within(cell).getByRole('button', { name: 'Change or remove song Morning Mercies' });
+    expect(song).toHaveTextContent('Morning Mercies');
+    expect(song).not.toHaveTextContent('Original key');
+  });
   it('shows a song under the activity name with its key, and tapping it opens the song picker without editing the title', async () => {
     const fastSongs = PLAN.activities[5];
     render(
@@ -52,8 +70,8 @@ describe('Bulk edit songs (issue 351 R2)', () => {
     );
 
     const cell = activityCell(6);
-    const songBtn = within(cell).getByRole('button', { name: /Morning Mercies, Key G/ });
-    expect(songBtn.textContent).toBe('Morning Mercies Key G');
+    const songBtn = within(cell).getByRole('button', { name: /Morning Mercies, Original key G/ });
+    expect(songBtn.textContent).toBe('Morning Mercies Original key G');
 
     fireEvent.click(songBtn);
     const dialog = await screen.findByRole('dialog', { name: 'Song, Fast Songs' });
@@ -75,13 +93,15 @@ describe('Bulk edit songs (issue 351 R2)', () => {
       fireEvent.click(addSong);
       const dialog = await screen.findByRole('dialog', { name: 'Song, All Teams Prep, Doors Open' });
       fireEvent.change(within(dialog).getByPlaceholderText('Search by title'), { target: { value: 'Even' } });
-      fireEvent.click(await within(dialog).findByRole('button', { name: /Even Here/ }));
+      const found = await within(dialog).findByRole('button', { name: /Even Here/ });
+      expect(within(found).getByText('Original key C')).toBeInTheDocument();
+      fireEvent.click(found);
       await waitFor(() => expect(screen.queryByRole('dialog', { name: /Song,/ })).not.toBeInTheDocument());
     };
 
     await pick();
     expect(within(cell).getByText('Even Here')).toBeInTheDocument();
-    expect(within(cell).getByText('Key C')).toBeInTheDocument();
+    expect(within(cell).getByText('Original key C')).toBeInTheDocument();
     expect(send).not.toHaveBeenCalled();
 
     // Undo removes the picked song from the draft.
@@ -137,7 +157,7 @@ describe('Bulk edit songs (issue 351 R2)', () => {
     await pressSave();
     expect(sentCells(send).at(-1)).toEqual(expect.objectContaining({ itemId: PLAN.activities[2].id, field: SONG_FIELD_KEY, value: '4' }));
     await waitFor(() => expect(within(cell).getByText('Steadfast')).toBeInTheDocument());
-    expect(within(cell).getByText('Key D')).toBeInTheDocument();
+    expect(within(cell).getByText('Original key D')).toBeInTheDocument();
   });
 
   it('shows offline note and disables remove when offline', async () => {

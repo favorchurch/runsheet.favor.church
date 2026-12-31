@@ -319,7 +319,9 @@ describe('activity editor', () => {
     render(<Harness send={send} services={services} initial={{ editingId: ACT.sermon }} />);
     fireEvent.click(button('Add song'));
     fireEvent.change(within(editor()).getByRole('searchbox', { name: 'Search the song library' }), { target: { value: 'Way' } });
-    fireEvent.click(await within(editor()).findByRole('button', { name: /Way Maker/ }));
+    const found = await within(editor()).findByRole('button', { name: /Way Maker/ });
+    expect(within(found).getByText('Original key C')).toBeInTheDocument();
+    fireEvent.click(found);
     save();
     const note = await within(editor()).findByRole('alert');
     expect(send.mock.calls[0][0].fields).toEqual([{ itemId: ACT.sermon, field: 'SONGITEMID', baseValue: '', value: '12' }]);
