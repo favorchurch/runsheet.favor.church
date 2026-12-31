@@ -152,9 +152,11 @@ async function expectLastRowAtBar(page: Page) {
   const headings = (await head.boundingBox())!;
   expect((await last.boundingBox())!.y).toBeGreaterThanOrEqual(headings.y + headings.height - 0.5);
   const bar = (await cellBar(page).boundingBox())!;
-  for (const part of [page.getByRole('button', { name: 'Add activity' }), page.locator('.v3-bk-foot')]) {
-    expect((await part.boundingBox())!.y).toBeGreaterThanOrEqual(bar.y - 0.5);
-  }
+  expect((await page.getByRole('button', { name: 'Add activity' }).boundingBox())!.y).toBeGreaterThanOrEqual(bar.y - 0.5);
+  // The foot's own box starts at the last row with blank padding, so what it holds is measured.
+  const foot = await page.locator('.v3-bk-foot > *').evaluateAll((parts) => parts.map((part) => part.getBoundingClientRect()).filter((r) => r.height > 0).map((r) => r.top));
+  expect(foot.length).toBeGreaterThan(0);
+  expect(Math.min(...foot)).toBeGreaterThanOrEqual(bar.y - 0.5);
 }
 
 /** The tool row: whether tools are off its right edge, and whether its soft end is drawn. */
