@@ -1,4 +1,4 @@
-/* favor-app-mcp 0.5.5 sha256:62437c0d704f1175ec591476a03970f6dfb05fd3a73827c6f52b17d26787d28f. Generated: do not edit. */
+/* favor-app-mcp 0.5.6 sha256:978ef7d03147189527f1e54f507ab7e9660b2878885fe9fcd306106084d05390. Generated: do not edit. */
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 var TimedOut = class extends Error {
 };
@@ -402,6 +402,8 @@ var secretHash = (value2) => createHash2("sha256").update(value2).digest("hex");
 var sameSecret = (a, b) => timingSafeEqual2(createHash2("sha256").update(a).digest(), createHash2("sha256").update(b).digest());
 var pkceS256 = (verifier) => createHash2("sha256").update(verifier).digest("base64url");
 
+var ANTIGRAVITY_CALLBACK = "https://antigravity.google/oauth-callback";
+var showsCodeToPerson = (redirectUri) => redirectUri === ANTIGRAVITY_CALLBACK;
 var KNOWN_ASSISTANTS = [
   {
     name: "Claude",
@@ -414,10 +416,16 @@ var KNOWN_ASSISTANTS = [
     callbacks: ["https://chatgpt.com/connector_platform_oauth_redirect"],
     documents: ["https://chatgpt.com/oauth/client.json", "https://chatgpt.com/oauth/public-client.json"]
   },
-  { name: "Codex", callbacks: [], documents: ["https://chatgpt.com/oauth/codex/client.json"] }
+  { name: "Codex", callbacks: [], documents: ["https://chatgpt.com/oauth/codex/client.json"] },
+  {
+    name: "Antigravity",
+    callbacks: [ANTIGRAVITY_CALLBACK],
+    documents: ["https://antigravity.google/oauth/client-metadata.json"],
+    callbacksOnly: true
+  }
 ];
 function knownAssistantName(clientId, redirectUri) {
-  const known = KNOWN_ASSISTANTS.find((entry) => entry.documents.includes(clientId)) ?? KNOWN_ASSISTANTS.find((entry) => entry.callbacks.includes(redirectUri));
+  const known = KNOWN_ASSISTANTS.find((entry) => entry.documents.includes(clientId) && (!entry.callbacksOnly || entry.callbacks.includes(redirectUri))) ?? KNOWN_ASSISTANTS.find((entry) => entry.callbacks.includes(redirectUri));
   return known?.name ?? null;
 }
 var LOOPBACK = /^http:\/\/(127\.0\.0\.1|localhost)(?::(\d{1,5}))?([/?].*)?$/;
@@ -1186,7 +1194,7 @@ async function readChanges(redis, redisPrefix, month) {
   const lines = await redis.eval("return redis.call('LRANGE', KEYS[1], 0, -1)", [listAt(redisPrefix, month)], []);
   return Array.isArray(lines) ? lines.map((line) => JSON.parse(String(line))) : [];
 }
-var KNOWN_CLIENTS = ["Claude", "Claude Code", "ChatGPT", "Codex"];
+var KNOWN_CLIENTS = ["Claude", "Claude Code", "ChatGPT", "Codex", "Antigravity"];
 var clientLabel = (name, checked) => checked === true && KNOWN_CLIENTS.includes(name) ? name : "other";
 function countsOnly(targets) {
   if (!isRecord(targets)) return void 0;
@@ -3439,13 +3447,18 @@ function ask(look, view) {
     "warn",
     `<b>Favor has not checked this assistant.</b> It calls itself &ldquo;${asHtml(view.clientName)}&rdquo;. If you allow, it sends you to <span class="fm-mono">${asHtml(sendsToWords(view.redirectUri))}</span>. Allow only if you set it up yourself.`
   ) : "";
+  const code = showsCodeToPerson(view.redirectUri) ? pageNote(
+    "warn",
+    "warn",
+    `<b>You will get a code to copy.</b> Paste it only into ${asHtml(named ?? "the assistant")} on your own computer, and only if you started this there. Never send it to anyone.`
+  ) : "";
   const { words } = look;
   const changes = view.scopes.includes("write") ? may("pencil", "Make the changes you can make", words.changes) + may(
     "shield",
     "It asks you before anything big",
     `Before it deletes, changes many things at once, or ${words.sends}, a ${look.app} page shows you exactly what will happen. Nothing runs until you press Confirm there.`
   ) : may("x", "Not change anything", "It only asked to look.");
-  return pair(look, unknown) + pageTitle(`${named ?? "An assistant"} wants to use ${look.app} as you`) + pageLead(`Only allow this if you just asked ${named ?? "an assistant"} to connect.`) + warning + whoBox(view) + `<div class="fm-can"><p class="fm-lab">If you allow, ${asHtml(named ?? "it")} can:</p><ul class="fm-list">` + may("eye", "See what you can see", words.sees) + changes + `</ul></div><p class="fm-fine">What it reads is sent to ${asHtml(named ?? "that assistant")}. It never sees your password and can never do more than you can. Disconnect it any time in ${asHtml(words.where)}.</p>` + postForm(
+  return pair(look, unknown) + pageTitle(`${named ?? "An assistant"} wants to use ${look.app} as you`) + pageLead(`Only allow this if you just asked ${named ?? "an assistant"} to connect.`) + warning + code + whoBox(view) + `<div class="fm-can"><p class="fm-lab">If you allow, ${asHtml(named ?? "it")} can:</p><ul class="fm-list">` + may("eye", "See what you can see", words.sees) + changes + `</ul></div><p class="fm-fine">What it reads is sent to ${asHtml(named ?? "that assistant")}. It never sees your password and can never do more than you can. Disconnect it any time in ${asHtml(words.where)}.</p>` + postForm(
     view.action,
     view.fields,
     decisionButton("cancel", "Cancel", "", void 0, view.busy) + decisionButton("allow", "Allow", "fm-primary", "Allowing", view.busy)
@@ -4266,9 +4279,10 @@ function question2(view) {
   const app = view.app.charAt(0).toUpperCase() + view.app.slice(1);
   const client = asHtml(view.clientName);
   const unchecked = view.checked ? "" : `<p><strong>Favor has not checked this assistant.</strong> Allow sends you to ${asHtml(view.redirectUri)}</p>`;
+  const code = showsCodeToPerson(view.redirectUri) ? `<p><strong>You will get a code to copy.</strong> Paste it only into ${client} on your own computer, and only if you started this there. Never send it to anyone.</p>` : "";
   const hidden = Object.entries(view.fields).map(([name, value2]) => `<input type="hidden" name="${name}" value="${asHtml(value2)}">`).join("");
   const may2 = view.scopes.includes("write") ? "see and change" : "see (not change)";
-  return `<h1>${client} wants to use ${app} as you</h1><p>Signed in as ${asHtml(view.personName)}. It will ${may2} what you can in ${app}.</p>` + unchecked +
+  return `<h1>${client} wants to use ${app} as you</h1><p>Signed in as ${asHtml(view.personName)}. It will ${may2} what you can in ${app}.</p>` + unchecked + code +
   `<form method="post" action="${asHtml(view.action)}" onsubmit="if(this.dataset.sent)return false;this.dataset.sent='1'">${hidden}<button name="decision" value="allow">Allow</button> <button name="decision" value="cancel">Cancel</button></form>`;
 }
 function drawPlainConsent(view) {
@@ -4682,6 +4696,7 @@ export {
   secondsUntil,
   secretHash,
   sendsToWords,
+  showsCodeToPerson,
   signInChallenge,
   signInDeadline,
   signInError,

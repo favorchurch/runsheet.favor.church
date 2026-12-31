@@ -1,4 +1,4 @@
-/* favor-app-mcp 0.5.5 sha256:cc161c3898960a0c73a6b36ac685dcec537502b18fe48b9c014deaeb815fa9c9. Generated: do not edit. */
+/* favor-app-mcp 0.5.6 sha256:58872f9df7b03d7226f4af3bab1a8e2756d360258f0b5f5a55d698d2e5206e76. Generated: do not edit. */
 export declare const CONFIRM_PATH: string;
 declare const confirmAddress: (origin: string, id: string) => string;
 declare const statusToolName: (app: string) => string;
@@ -886,10 +886,12 @@ export type AssistantClient = {
     name: string;
     redirectUris: string[];
 };
+export declare const showsCodeToPerson: (redirectUri: string) => boolean;
 export declare const KNOWN_ASSISTANTS: readonly {
     name: string;
     callbacks: readonly string[];
     documents: readonly string[];
+    callbacksOnly?: true;
 }[];
 export declare function knownAssistantName(clientId: string, redirectUri: string): string | null;
 export declare function loopbackRedirectKey(uri: string): string | null;
