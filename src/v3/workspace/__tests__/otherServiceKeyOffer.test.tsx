@@ -1,10 +1,11 @@
 /** @jest-environment jsdom */
 import '@testing-library/jest-dom';
-import { act, render, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { DRAFT_ID_PATTERN } from '@/lib/v3/plan/draft/types';
 import type { ServicePlan } from '@/lib/v3/plan/types';
 import { TITLE_FIELD_KEY } from '@/lib/v3/plan/types';
 import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
+import { OtherServiceKeyOffer } from '@/v3/songs/key/OtherServiceKeyOffer';
 import type { DraftHost } from '../cardsDraft/useCardsDraft';
 import { ConnectedWorkspace } from '../ConnectedWorkspace';
 import { ACT, fixturePlan } from '../fixtures/data';
@@ -13,6 +14,7 @@ const mockListApplyTargets = jest.fn();
 const mockGetServicePlan = jest.fn();
 const mockSaveDraft = jest.fn();
 let capturedDraft: DraftHost | undefined;
+let offerKeys: string | null = null;
 
 jest.mock('@/server-actions/v3/apply/listApplyTargets', () => ({ listApplyTargets: (...args: unknown[]) => mockListApplyTargets(...args) }));
 jest.mock('@/server-actions/v3/plan/getServicePlan', () => ({ getServicePlan: (...args: unknown[]) => mockGetServicePlan(...args) }));
@@ -20,7 +22,14 @@ jest.mock('@/server-actions/v3/plan/saveDraft', () => ({ saveDraft: (...args: un
 jest.mock('@/v3/offline/OfflineWorkspace', () => ({
   OfflineWorkspace: ({ draft }: { draft: DraftHost }) => {
     capturedDraft = draft;
-    return null;
+    if (!offerKeys || !draft.otherServiceKeyTargets || !draft.applyKeyToOtherService) return null;
+    return (
+      <OtherServiceKeyOffer
+        targets={draft.otherServiceKeyTargets(555, ACT.fastSongs)}
+        keys={offerKeys}
+        onApply={draft.applyKeyToOtherService}
+      />
+    );
   },
 }));
 jest.mock('next/navigation', () => ({
@@ -56,6 +65,7 @@ function renderWorkspace(source: ServicePlan) {
 beforeEach(() => {
   jest.clearAllMocks();
   capturedDraft = undefined;
+  offerKeys = null;
 });
 
 it('K2: does NOT read other services on page open; loads lazily when onKeySet runs', async () => {
@@ -384,4 +394,84 @@ it('F3: derives currentKeys from stored key or title key, keeping baseValue raw 
     expect.objectContaining({ itemId: 901, field: SONG_KEYS_FIELD_KEY, baseValue: '', value: 'E', songItemId: 555 }),
     expect.objectContaining({ itemId: 901, field: TITLE_FIELD_KEY, baseValue: '<p>Way Maker (D)</p>', value: '<p>Way Maker</p>' }),
   ]);
+});
+
+it('R1: partial failure (key stored, title refused) keeps error visible as "Also set for 4PM" without "now Bb", retries title write, then shows "Set for 4PM"', async () => {
+  offerKeys = 'Bb';
+  const source = makePlan(2291, {
+    songKeysEnabled: true,
+    activities: fixturePlan({ canEdit: true }).activities.map((a) =>
+      a.id === ACT.fastSongs ? { ...a, songItemId: 555, siblingKey: 'sib-1' } : a,
+    ),
+  });
+  const baseRow = source.activities[0];
+  mockListApplyTargets.mockResolvedValue({
+    success: true,
+    targets: [{ channelId: 2293, name: 'MNL Sunday // Dec 13 // 4PM', time: '4PM' }],
+  });
+  mockGetServicePlan.mockResolvedValue({
+    success: true,
+    plan: makePlan(2293, {
+      songKeysEnabled: true,
+      activities: [
+        {
+          ...baseRow,
+          id: 901,
+          title: '<p>Song (G)</p>',
+          titleText: 'Song (G)',
+          songItemId: 555,
+          songKeys: undefined,
+          siblingKey: 'sib-1',
+          fields: { ...baseRow.fields, ACTIVITYTITLE: '<p>Song (G)</p>', SONGITEMID: '555', SONGKEYS: '' },
+        },
+      ],
+    }),
+  });
+
+  // 1st tap: key stored, title refused (partial).
+  mockSaveDraft.mockResolvedValueOnce({
+    status: 'partial',
+    items: [
+      { target: { kind: 'field', itemId: 901, field: SONG_KEYS_FIELD_KEY }, state: 'stored' },
+      { target: { kind: 'field', itemId: 901, field: TITLE_FIELD_KEY }, state: 'not-stored', error: 'Title locked.' },
+    ],
+    newIds: {},
+    changes: [],
+    conflicts: [],
+    history: { recorded: false, reason: 'unchanged' },
+  });
+  // 2nd tap: retries both (remembered title write with current baseValue), succeeds.
+  mockSaveDraft.mockResolvedValueOnce({
+    status: 'saved',
+    items: [
+      { target: { kind: 'field', itemId: 901, field: SONG_KEYS_FIELD_KEY }, state: 'stored' },
+      { target: { kind: 'field', itemId: 901, field: TITLE_FIELD_KEY }, state: 'stored' },
+    ],
+    newIds: {},
+    changes: [],
+    conflicts: [],
+    history: { recorded: false, reason: 'unchanged' },
+  });
+
+  renderWorkspace(source);
+  act(() => {
+    capturedDraft?.onKeySet?.();
+  });
+  const firstBtn = await screen.findByRole('button', { name: 'Also set for 4PM, now G' });
+  fireEvent.click(firstBtn);
+
+  // Partial failure must keep the error message and button visible WITHOUT "now Bb".
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Title locked.'));
+  const retryBtn = screen.getByRole('button', { name: 'Also set for 4PM' });
+  expect(retryBtn).toBeInTheDocument();
+
+  // Retry sends the remembered title write with its current base value.
+  fireEvent.click(retryBtn);
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Set for 4PM'));
+  expect(mockSaveDraft).toHaveBeenCalledTimes(2);
+  expect(mockSaveDraft.mock.calls[1][0].fields).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ itemId: 901, field: TITLE_FIELD_KEY, baseValue: '<p>Song (G)</p>', value: '<p>Song</p>' }),
+    ]),
+  );
 });

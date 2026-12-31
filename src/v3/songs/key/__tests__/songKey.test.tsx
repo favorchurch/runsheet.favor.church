@@ -365,6 +365,33 @@ describe('OtherServiceKeyOffer', () => {
     expect(screen.getByRole('button', { name: 'Also set for 4PM, now C' })).toBeInTheDocument();
   });
 
+  it('R3: button stays disabled while saving even when key changes, and an older answer never replaces a newer state', async () => {
+    const target = { channelId: 2293, time: '4PM', itemId: 901, songItemId: 55, currentKeys: 'G' };
+    let resolveFirst!: (r: { ok: true } | { ok: false; error: string }) => void;
+    const onApply = jest.fn(
+      () =>
+        new Promise<{ ok: true } | { ok: false; error: string }>((res) => {
+          resolveFirst = res;
+        }),
+    );
+    const { rerender } = render(<OtherServiceKeyOffer targets={[target]} keys="Bb" onApply={onApply} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Also set for 4PM, now G' }));
+    expect(screen.getByRole('button', { name: /Setting for 4PM/ })).toBeDisabled();
+
+    // Key changes here while save for 4PM is in flight: button stays disabled.
+    rerender(<OtherServiceKeyOffer targets={[target]} keys="C" onApply={onApply} />);
+    expect(screen.getByRole('button', { name: /Setting for 4PM/ })).toBeDisabled();
+
+    resolveFirst({ ok: false, error: 'Timed out.' });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Also set for 4PM, now G' })).not.toBeDisabled());
+  });
+
+  it('R5: compares keys by pitch so A# in 4PM and Bb here shows no offer', () => {
+    const target = { channelId: 2293, time: '4PM', itemId: 901, songItemId: 55, currentKeys: 'A#' };
+    render(<OtherServiceKeyOffer targets={[target]} keys="Bb" onApply={jest.fn()} />);
+    expect(screen.queryByRole('button', { name: /Also set for/ })).not.toBeInTheDocument();
+  });
+
   it('does nothing without a tap, applies on tap, and reports failures', async () => {
     const target = { channelId: 2293, time: '4PM', itemId: 901, songItemId: 55, currentKeys: 'G' };
     const onApply = jest.fn(async () => ({ ok: false as const, error: 'Locked in 4PM.' }));

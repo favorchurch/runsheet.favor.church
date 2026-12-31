@@ -304,8 +304,10 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
   const otherPlansRef = useRef(otherServicePlans);
   otherPlansRef.current = otherServicePlans;
   const otherLoadStarted = useRef<number | null>(null);
+  const pendingOtherTitlesRef = useRef<Map<string, string>>(new Map());
   useEffect(() => {
     otherLoadStarted.current = null;
+    pendingOtherTitlesRef.current.clear();
     setOtherServicePlans([]);
   }, [channelId]);
 
@@ -380,7 +382,16 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
       const other = otherPlansRef.current.find((entry) => entry.channelId === target.channelId);
       const activity = other?.plan.activities.find((a) => a.id === target.itemId);
       if (!other || !activity) return { ok: false, error: `Could not find that song in ${target.time}.` };
+      const pendingKey = `${target.channelId}|${target.itemId}`;
       const writes = keyEditWrites(activity, keys);
+      if (!writes.some(([field]) => field === TITLE_FIELD_KEY)) {
+        const rememberedTitle = pendingOtherTitlesRef.current.get(pendingKey);
+        if (rememberedTitle !== undefined) {
+          const currentTitle = activity.fields[TITLE_FIELD_KEY] ?? activity.title;
+          if (currentTitle === rememberedTitle) pendingOtherTitlesRef.current.delete(pendingKey);
+          else writes.push([TITLE_FIELD_KEY, rememberedTitle]);
+        }
+      }
       const { saveDraft } = await import('@/server-actions/v3/plan/saveDraft');
       const result = await saveDraft(
         prepareDraftInput(
@@ -445,6 +456,7 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
         if (!keyStored || notStored) {
           return { ok: false, error: notStored?.error || `Could not save key for ${target.time}.` };
         }
+        pendingOtherTitlesRef.current.delete(pendingKey);
         patchActivity(writes);
         return { ok: true };
       }
@@ -458,6 +470,7 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
         }
         patchActivity(theirs);
         const hasTitle = result.conflicts.some((c) => c.kind === 'value' && c.field === TITLE_FIELD_KEY);
+        if (hasTitle) pendingOtherTitlesRef.current.delete(pendingKey);
         const hasKey = result.conflicts.some((c) => c.kind === 'value' && c.field === SONG_KEYS_FIELD_KEY);
         const what = hasTitle && hasKey ? 'Title and key' : hasTitle ? 'Title' : 'Key';
         return { ok: false, error: `${what} changed in ${target.time} by someone else.` };
@@ -467,6 +480,17 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
         const storedUpdates = writes.filter(([field]) =>
           result.items.some((item) => item.target.kind === 'field' && item.target.itemId === target.itemId && item.target.field === field && item.state === 'stored'),
         );
+        const titleWrite = writes.find(([field]) => field === TITLE_FIELD_KEY);
+        if (titleWrite) {
+          const titleItem = result.items.find(
+            (item) => item.target.kind === 'field' && item.target.itemId === target.itemId && item.target.field === TITLE_FIELD_KEY,
+          );
+          if (titleItem?.state === 'stored' || titleItem?.state === 'review') {
+            pendingOtherTitlesRef.current.delete(pendingKey);
+          } else {
+            pendingOtherTitlesRef.current.set(pendingKey, titleWrite[1]);
+          }
+        }
         patchActivity(storedUpdates);
         const refused = result.items.find((item) => item.state !== 'stored');
         return { ok: false, error: refused?.error || `Could not save all changes for ${target.time}.` };

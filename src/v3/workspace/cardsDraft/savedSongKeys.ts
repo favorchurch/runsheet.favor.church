@@ -144,7 +144,12 @@ export function recordSongKeyStep(params: {
         const targetKey = way === 'undo' ? pair.beforeKey : pair.afterKey;
         batch.push([pair.itemId, SONG_FIELD_KEY, targetSong], [pair.itemId, SONG_KEYS_FIELD_KEY, targetKey]);
       }
-      return now.draftWriteBatch(batch) ? true : 'gone';
+      if (!now.draftWriteBatch(batch)) return 'gone';
+      songDone.undo.clear();
+      songDone.redo.clear();
+      keyDone.undo.clear();
+      keyDone.redo.clear();
+      return true;
     }
 
     for (const pair of pairs) {
@@ -196,8 +201,10 @@ export function recordSongKeyStep(params: {
       }
       keyDone[way].add(pair.itemId);
     }
-    songDone[way].clear();
-    keyDone[way].clear();
+    songDone.undo.clear();
+    songDone.redo.clear();
+    keyDone.undo.clear();
+    keyDone.redo.clear();
     return true;
   };
 
@@ -254,12 +261,17 @@ function recordTitleKeyStep(params: {
     }
 
     if (now.inTableDraft) {
-      return now.draftWriteBatch([
-        [pair.itemId, TITLE_FIELD_KEY, toTitle],
-        [pair.itemId, SONG_KEYS_FIELD_KEY, toKey],
-      ])
-        ? true
-        : 'gone';
+      if (
+        !now.draftWriteBatch([
+          [pair.itemId, TITLE_FIELD_KEY, toTitle],
+          [pair.itemId, SONG_KEYS_FIELD_KEY, toKey],
+        ])
+      ) {
+        return 'gone';
+      }
+      firstDone.undo = false;
+      firstDone.redo = false;
+      return true;
     }
 
     if (way === 'undo') {
@@ -278,6 +290,7 @@ function recordTitleKeyStep(params: {
         return keyResult.changed ? 'changed' : 'later';
       }
       firstDone.undo = false;
+      firstDone.redo = false;
       return true;
     }
 
@@ -295,6 +308,7 @@ function recordTitleKeyStep(params: {
       refused({ way, id: pair.itemId, field: TITLE_FIELD_KEY, kept: fromTitle, changed: titleResult.changed, error: titleResult.error });
       return titleResult.changed ? 'changed' : 'later';
     }
+    firstDone.undo = false;
     firstDone.redo = false;
     return true;
   };

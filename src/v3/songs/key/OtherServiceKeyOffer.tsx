@@ -1,7 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { cx } from '@/v3/ui';
+import { joinSongKeys, normalizeSongKeys, splitSongKeys } from './model';
 
 export interface OtherServiceKeyTarget {
   channelId: number;
@@ -35,6 +36,10 @@ interface TargetState {
   error?: string;
 }
 
+function samePitch(a: string, b: string): boolean {
+  return joinSongKeys(normalizeSongKeys(splitSongKeys(a))) === joinSongKeys(normalizeSongKeys(splitSongKeys(b)));
+}
+
 /**
  * Small "Also set for 4PM" control shown after a key is set when another service
  * on the same day has the same song. Nothing changes there without a tap.
@@ -47,23 +52,32 @@ export function OtherServiceKeyOffer({
   className,
 }: OtherServiceKeyOfferProps) {
   const [states, setStates] = useState<Record<number, TargetState>>({});
+  const requestSeqRef = useRef<Record<number, number>>({});
 
   const isSavedForCurrent = (target: OtherServiceKeyTarget, state: TargetState | undefined) => {
-    if (!state || state.status !== 'saved' || state.keys !== keys) return false;
-    return target.currentKeys === keys || target.currentKeys === state.appliedFrom;
+    if (!state || state.status !== 'saved' || !samePitch(state.keys, keys)) return false;
+    return samePitch(target.currentKeys, keys) || samePitch(target.currentKeys, state.appliedFrom);
   };
 
-  const visible = targets.filter((target) => target.currentKeys !== keys || isSavedForCurrent(target, states[target.channelId]));
+  const visible = targets.filter((target) => {
+    const state = states[target.channelId];
+    const saving = state?.status === 'saving';
+    const failedForCurrent = state?.status === 'failed' && samePitch(state.keys, keys);
+    return !samePitch(target.currentKeys, keys) || isSavedForCurrent(target, state) || saving || failedForCurrent;
+  });
   if (visible.length === 0) return null;
 
   const apply = async (target: OtherServiceKeyTarget) => {
     const reqKey = keys;
     const prev = states[target.channelId];
-    if (disabled || (prev?.status === 'saving' && prev.keys === reqKey)) return;
+    if (disabled || prev?.status === 'saving') return;
     const appliedFrom = target.currentKeys;
+    const seq = (requestSeqRef.current[target.channelId] ?? 0) + 1;
+    requestSeqRef.current[target.channelId] = seq;
     setStates((all) => ({ ...all, [target.channelId]: { keys: reqKey, appliedFrom, status: 'saving' } }));
     try {
       const result = await onApply(target, reqKey);
+      if (requestSeqRef.current[target.channelId] !== seq) return;
       setStates((all) => ({
         ...all,
         [target.channelId]: result.ok
@@ -71,6 +85,7 @@ export function OtherServiceKeyOffer({
           : { keys: reqKey, appliedFrom, status: 'failed', error: result.error },
       }));
     } catch (error) {
+      if (requestSeqRef.current[target.channelId] !== seq) return;
       setStates((all) => ({
         ...all,
         [target.channelId]: {
@@ -88,8 +103,8 @@ export function OtherServiceKeyOffer({
       {visible.map((target) => {
         const state = states[target.channelId];
         const saved = isSavedForCurrent(target, state);
-        const saving = state?.status === 'saving' && state.keys === keys;
-        const failed = state?.status === 'failed' && state.keys === keys;
+        const saving = state?.status === 'saving';
+        const failed = state?.status === 'failed' && samePitch(state.keys, keys);
         if (saved) {
           return (
             <span key={target.channelId} className="v3-sk-offer-done" role="status">
@@ -97,9 +112,10 @@ export function OtherServiceKeyOffer({
             </span>
           );
         }
-        const label = target.currentKeys
-          ? `Also set for ${target.time}, now ${target.currentKeys}`
-          : `Also set for ${target.time}`;
+        const label =
+          target.currentKeys && !samePitch(target.currentKeys, keys)
+            ? `Also set for ${target.time}, now ${target.currentKeys}`
+            : `Also set for ${target.time}`;
         return (
           <span key={target.channelId} className="v3-sk-offer-item">
             <button

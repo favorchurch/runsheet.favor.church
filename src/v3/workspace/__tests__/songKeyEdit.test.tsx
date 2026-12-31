@@ -8,6 +8,8 @@ import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types'
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type SaveFieldResult, type ServicePlan } from '@/lib/v3/plan/types';
 import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
 import { SongSheet } from '@/v3/actions/SongSheet';
+import { createTableHistory } from '@/v3/bulk/history/tableHistory';
+import { recordSavedFieldChanges } from '../cardsDraft/savedSongKeys';
 import { applyDraft, createDraft, toSaveInput } from '@/v3/draft/model';
 import { useActivityEditing } from '@/v3/editor/useActivityEditing';
 import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
@@ -1015,23 +1017,12 @@ describe('Review round 1: F1, F2, F4', () => {
     });
     expect(fieldSave).not.toHaveBeenCalled();
 
-    // Draft is empty again and the saved step stays on Undo; undo once more, Save in Table, and Undo reverts it cleanly.
+    // R4: Pressing Redo after the second Undo brings the pair back into the Table draft in one step.
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Redo' }));
     });
     await waitFor(() => {
       expect(within(tableRowNamed(table, 'Morning Praise')).getByRole('button', { name: 'Change key Bb-B for Paper Lantern Road' })).toBeInTheDocument();
-    });
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    });
-    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
-    // Undo takes back the Table Save to Cedar Field Morning in one step.
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
-    });
-    await waitFor(() => {
-      expect(within(tableRowNamed(table, 'Morning Praise')).getByRole('button', { name: 'Set key for Cedar Field Morning' })).toBeInTheDocument();
     });
     expect(fieldSave).not.toHaveBeenCalled();
   });
@@ -1085,6 +1076,17 @@ describe('Review round 1: F1, F2, F4', () => {
       const row = tableRowNamed(table, 'River Song (Reprise)');
       expect(row).toBeDefined();
       expect(within(row).getByRole('button', { name: 'Change key E-B for Paper Lantern Road' })).toBeInTheDocument();
+    });
+    expect(fieldSave).not.toHaveBeenCalled();
+
+    // R4: Pressing Redo after the second Undo brings the pair back into the Table draft in one step.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Redo' }));
+    });
+    await waitFor(() => {
+      const row = tableRowNamed(table, 'River Song (Reprise) (Bb-B)');
+      expect(row).toBeDefined();
+      expect(within(row).getByRole('button', { name: 'Change key Bb-B for Paper Lantern Road' })).toBeInTheDocument();
     });
     expect(fieldSave).not.toHaveBeenCalled();
   });
@@ -1197,5 +1199,193 @@ describe('Review round 1: F1, F2, F4', () => {
       }
       unmount();
     }
+  });
+
+  it('R2: recordSavedFieldChanges clears firstDone and songDone/keyDone when Table batch takes the step (full-screen Undo button was disabled after Table Save)', async () => {
+    const base = fixturePlan({ canEdit: true });
+    const row: ServicePlan['activities'][number] = {
+      ...base.activities[0],
+      id: 10,
+      title: '<p>River Song (Bb-B)</p>',
+      titleText: 'River Song (Bb-B)',
+      songItemId: 555,
+      songKeys: undefined,
+      fields: { ...base.activities[0].fields, ACTIVITYTITLE: '<p>River Song (Bb-B)</p>', SONGITEMID: '555', SONGKEYS: '' },
+    };
+    const afterRow: ServicePlan['activities'][number] = {
+      ...row,
+      title: '<p>River Song</p>',
+      titleText: 'River Song',
+      songKeys: 'E-B',
+      fields: { ...row.fields, ACTIVITYTITLE: '<p>River Song</p>', SONGKEYS: 'E-B' },
+    };
+
+    const makeFakeSync = (onEdit: (itemId: number, field: string, value: string) => 'saved' | 'failed') => {
+      const entries = new Map<string, { key: string; itemId: number; field: string; value: string; base: string; loaded: string; state: 'saved' | 'failed'; error?: string }>();
+      const listeners = new Set<() => void>();
+      return {
+        edit(itemId: number, field: string, value: string, loaded: string, base?: string | null) {
+          const key = `${itemId}|${field}`;
+          const outcome = onEdit(itemId, field, value);
+          entries.set(key, {
+            key,
+            itemId,
+            field,
+            value,
+            base: base ?? loaded,
+            loaded,
+            state: outcome,
+            ...(outcome === 'failed' ? { error: 'Locked.' } : {}),
+          });
+          for (const l of listeners) l();
+        },
+        getSnapshot: () => ({ entries: new Map(entries), lastSavedAt: null, online: true }),
+        subscribe(l: () => void) {
+          listeners.add(l);
+          return () => listeners.delete(l);
+        },
+        resend: () => undefined,
+        settle: () => undefined,
+        flush: () => undefined,
+      };
+    };
+
+    // 1) Title+key step
+    const titleCalls: Array<[string, string]> = [];
+    let failTitleOnce = true;
+    let inTableDraft = false;
+    let currentRow = afterRow;
+    const titleSync = makeFakeSync((_id, field, value) => {
+      titleCalls.push([field, value]);
+      if (field === TITLE_FIELD_KEY && value === '<p>River Song</p>' && failTitleOnce) {
+        failTitleOnce = false;
+        return 'failed';
+      }
+      return 'saved';
+    });
+    const titleHistory = createTableHistory();
+    recordSavedFieldChanges({
+      history: titleHistory,
+      result: {
+        status: 'saved',
+        items: [],
+        newIds: {},
+        changes: [
+          { kind: 'field', itemId: 10, field: TITLE_FIELD_KEY, fieldKind: 'title', before: row.title, after: afterRow.title, title: '' },
+          { kind: 'field', itemId: 10, field: SONG_KEYS_FIELD_KEY, fieldKind: 'songKeys', before: '', after: 'E-B', title: '' },
+        ],
+        conflicts: [],
+        history: { recorded: false, reason: 'unchanged' },
+      },
+      held: [row],
+      merged: [afterRow],
+      inSection: new Set(),
+      snapshot: { entries: new Map(), lastSavedAt: null, online: true },
+      columns: base.columns,
+      read: () => ({
+        rows: [currentRow],
+        columns: base.columns,
+        fieldSync: titleSync,
+        inTableDraft,
+        draftWriteBatch: () => true,
+      }),
+      refused: () => undefined,
+    });
+
+    await titleHistory.undo(); // title then key
+    currentRow = row;
+    await titleHistory.redo(); // key succeeds, title fails -> firstDone.redo = true
+    expect(titleCalls.slice(-2)).toEqual([
+      [SONG_KEYS_FIELD_KEY, 'E-B'],
+      [TITLE_FIELD_KEY, '<p>River Song</p>'],
+    ]);
+
+    // Switch to Table, Redo (draftWriteBatch takes the step and MUST clear firstDone.redo).
+    inTableDraft = true;
+    await titleHistory.redo();
+    currentRow = afterRow;
+
+    // Back in Cards: Undo, then Redo -> MUST write SONGKEYS before TITLE!
+    inTableDraft = false;
+    titleCalls.length = 0;
+    await titleHistory.undo();
+    currentRow = row;
+    titleCalls.length = 0;
+    await titleHistory.redo();
+    expect(titleCalls).toEqual([
+      [SONG_KEYS_FIELD_KEY, 'E-B'],
+      [TITLE_FIELD_KEY, '<p>River Song</p>'],
+    ]);
+
+    // 2) Song+key step
+    const songCalls: Array<[string, string]> = [];
+    let failKeyOnce = true;
+    const songBefore: ServicePlan['activities'][number] = {
+      ...base.activities[0],
+      id: 11,
+      songItemId: 555,
+      songKeys: 'Bb-B',
+      fields: { ...base.activities[0].fields, SONGITEMID: '555', SONGKEYS: 'Bb-B' },
+    };
+    const songAfter: ServicePlan['activities'][number] = {
+      ...songBefore,
+      songItemId: 556,
+      songKeys: undefined,
+      fields: { ...songBefore.fields, SONGITEMID: '556', SONGKEYS: '' },
+    };
+    let songRow = songAfter;
+    inTableDraft = false;
+    const songSync = makeFakeSync((_id, field, value) => {
+      songCalls.push([field, value]);
+      if (field === SONG_KEYS_FIELD_KEY && value === '' && failKeyOnce) {
+        failKeyOnce = false;
+        return 'failed';
+      }
+      return 'saved';
+    });
+    const songHistory = createTableHistory();
+    recordSavedFieldChanges({
+      history: songHistory,
+      result: {
+        status: 'saved',
+        items: [],
+        newIds: {},
+        changes: [
+          { kind: 'field', itemId: 11, field: SONG_FIELD_KEY, fieldKind: 'song', before: '555', after: '556', title: '' },
+          { kind: 'field', itemId: 11, field: SONG_KEYS_FIELD_KEY, fieldKind: 'songKeys', before: 'Bb-B', after: '', title: '' },
+        ],
+        conflicts: [],
+        history: { recorded: false, reason: 'unchanged' },
+      },
+      held: [songBefore],
+      merged: [songAfter],
+      inSection: new Set(),
+      snapshot: { entries: new Map(), lastSavedAt: null, online: true },
+      columns: base.columns,
+      read: () => ({
+        rows: [songRow],
+        columns: base.columns,
+        fieldSync: songSync,
+        inTableDraft,
+        draftWriteBatch: () => true,
+      }),
+      refused: () => undefined,
+    });
+
+    await songHistory.undo();
+    songRow = songBefore;
+    await songHistory.redo(); // song succeeds, key fails -> songDone.redo has 11
+    inTableDraft = true;
+    await songHistory.redo(); // draftWriteBatch clears songDone/keyDone
+    songRow = songAfter;
+    inTableDraft = false;
+    await songHistory.undo();
+    songRow = songBefore;
+    songCalls.length = 0;
+    await songHistory.redo();
+    expect(songCalls).toEqual([
+      [SONG_FIELD_KEY, '556'],
+      [SONG_KEYS_FIELD_KEY, ''],
+    ]);
   });
 });
