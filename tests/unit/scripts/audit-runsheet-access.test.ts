@@ -59,6 +59,15 @@ describe('runsheet access audit', () => {
     expect(report.principals.some(({ name }) => name === 'YTH Events Leader')).toBe(true);
   });
 
+  it.each([undefined, null])('stops when Rock does not say whether a group is active (%s)', async (IsActive) => {
+    const reader = fixtureReader();
+    const audit = collectRunsheetAccessAudit({
+      get: async (path, params) =>
+        path === '/Groups' ? RUNSHEET_ACCESS_AUDIT_FIXTURE.groups.map((group) => ({ ...group, IsActive })) : reader.get(path, params),
+    });
+    await expect(audit).rejects.toThrow(/did not say whether group 2 is active/);
+  });
+
   it('resolves fixture principals through the real policy and reports drift', async () => {
     const report = await collectRunsheetAccessAudit(fixtureReader());
     const byName = new Map(report.principals.map((principal) => [principal.name, principal]));
