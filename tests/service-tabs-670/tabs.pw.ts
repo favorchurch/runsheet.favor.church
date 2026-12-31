@@ -42,6 +42,27 @@ async function changeDuration(page: Page, activity: string, value: string) {
   await page.keyboard.press('Enter');
 }
 
+test('phone: unsaved work pushes no tab out of view', async ({ page }) => {
+  await open(page, '?view=bulk', { width: 390, height: 780 });
+  const others = page.getByRole('group', { name: 'Also on this service' });
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+  const redo = page.getByRole('button', { name: 'Redo', exact: true });
+  await expect(others).toBeVisible();
+  await changeDuration(page, 'All-In Huddle', '22');
+  await expect(undo).toBeVisible();
+  await expect(redo).toBeHidden();
+  await expect(others).toBeHidden();
+  const strip = (await tabs(page).boundingBox())!;
+  for (const name of [/^9AM/, /^11AM/, /^4PM/]) {
+    const box = (await tab(page, name).boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(strip.x - 1);
+    expect(box.x + box.width).toBeLessThanOrEqual(strip.x + strip.width + 1);
+  }
+  await undo.click();
+  await expect(redo).toBeVisible();
+  await expect(undo).toBeHidden();
+});
+
 for (const size of SIZES) {
   test(`${size.width}: every service in time order, the open one marked, and the page never scrolls sideways`, async ({ page }) => {
     for (const search of ['', '?view=bulk']) {

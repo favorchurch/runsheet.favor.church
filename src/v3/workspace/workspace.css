@@ -1471,6 +1471,14 @@
     padding-right: var(--s2);
   }
 }
+/* On a phone the day's tabs come first (issue 670): while Undo or Redo shows, the marks of other people leave the bar, and
+   of the two buttons only the one that can act is there. */
+@media (max-width: 599px) {
+  .v3 .v3-wsbar[data-tabs]:has(> .v3-wsbar-tools:not([data-undo-empty])) > .v3-presence,
+  .v3 .v3-wsbar[data-tabs] > .v3-wsbar-tools:not([data-formatting]) > .v3-wsbar-undo:disabled {
+    display: none;
+  }
+}
 
 /* ================= Timeline spacing (Rico's mobile prototype, Dec 2026, "keep it") ================= */
 /* times in Inter with tabular figures, a smaller muted AM or PM; no length reads as a dash */
