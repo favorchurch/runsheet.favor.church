@@ -46,10 +46,10 @@ it.each([
   expect(window.scrollTo).toHaveBeenLastCalledWith(0, top);
 });
 
-it('draws the five headings of a runsheet with sections, and the services of the day as tabs', async () => {
+it('draws the five headings of a runsheet with sections, and the compare toggles', async () => {
   render(<R6Screen {...BEFORE_IT_STARTS} />);
   expect(headings()).toEqual(['Pre-service', 'Fast Songs', 'Welcome', 'Slow Songs', 'Message']);
-  expect(await screen.findByRole('link', { name: '11AM' }, LOAD)).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: /^Compare with .*11:00 AM/ }, LOAD)).toHaveTextContent('11AM');
 });
 
 it('draws a runsheet of today without any', () => {
