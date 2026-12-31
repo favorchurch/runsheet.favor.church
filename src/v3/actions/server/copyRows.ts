@@ -36,6 +36,8 @@ const FATAL_REASONS = new Set(['unauthorized', 'rock-error']);
 interface CopiedField {
   label: string;
   write: CopiedFieldWrite;
+  /** A key a song write cleared: it goes back only with that song. */
+  ofSong?: true;
 }
 
 function sentence(text: string): string {
@@ -45,13 +47,17 @@ function sentence(text: string): string {
 /** Takes back, newest first, the fields already copied to one row, and says in plain words how that went. */
 async function putRowBack(ctx: PlanWriteContext, fields: readonly CopiedField[]): Promise<string> {
   const outcomes: Array<{ label: string; outcome: RollbackOutcome }> = [];
-  for (const { label, write } of [...fields].reverse()) {
+  /** How the row's song went back, which is before its cleared key is. */
+  let song: RollbackOutcome | undefined;
+  for (const { label, write, ofSong } of [...fields].reverse()) {
     let outcome: RollbackOutcome;
     try {
-      outcome = await rollbackCopiedField(ctx, write);
+      // A song that is not what it was keeps no key of the song before.
+      outcome = ofSong && song && song !== 'restored' && song !== 'unchanged' ? 'changed' : await rollbackCopiedField(ctx, write);
     } catch {
       outcome = 'unknown';
     }
+    if (write.key === SONG_FIELD_KEY) song = outcome;
     outcomes.push({ label, outcome });
   }
   const labels = (outcome: RollbackOutcome) => outcomes.filter((entry) => entry.outcome === outcome).map((entry) => entry.label);
@@ -231,7 +237,7 @@ async function applyCopy(mode: CopyMode, input: CopyRowsApplyInput): Promise<Cop
             const cleared = trace.clearedKeys;
             if (cleared) {
               const write: CopiedFieldWrite = { itemId: row.targetId!, key: SONG_KEYS_FIELD_KEY, kind: 'songKeys', before: { value: cleared }, written: '', wrote: '', confirmed: true };
-              copied.push({ label: 'Song key', write });
+              copied.push({ label: 'Song key', write, ofSong: true });
             }
             if (field.key === SONG_FIELD_KEY && saved?.status === 'saved' && !unchanged) songSaved = true;
             if (trace.attempt && !unchanged) copied.push({ label: field.label, write: { ...trace.attempt, itemId: row.targetId!, written: field.raw } });

@@ -133,6 +133,20 @@ describe('Undo of a copy that brought a song and its key', () => {
   });
 });
 
+it('Undo of a copy leaves the key when someone else changed its song', async () => {
+  const theirs = withKey(557, '');
+  const save = jest.fn();
+  const client = { read: async () => theirs, save } as unknown as CopyUndoClient;
+  const receipt: CopyReceipt = {
+    addedItemIds: [],
+    updatedRows: [{ itemId: ID, fields: [{ key: 'SONGKEYS', before: 'Bb-B', now: '' }, { key: 'SONGITEMID', before: '555', now: '556' }] }],
+    planned: [],
+  };
+  const result = await undoAtOnce(createCopyState(receipt, client), client, (id) => id);
+  expect(save).not.toHaveBeenCalled();
+  expect(result.left).toHaveLength(2);
+});
+
 describe('an offline restore', () => {
   const card = (changes: DeletedConflictCard['changes']): DeletedConflictCard => ({
     id: 'd-1',

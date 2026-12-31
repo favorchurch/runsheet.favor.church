@@ -428,7 +428,7 @@ export async function rockBulkSaveRunsheetItems(
           ...(shouldWriteDuration ? [durationAttributeId] : []),
           ...(shouldWriteSongItemId ? [songItemIdAttributeId] : []),
           ...(writtenSectionId ? [writtenSectionId] : []),
-          ...(writtenKeyId || readKeyId ? [(writtenKeyId ?? readKeyId) as number] : []),
+          ...(songKeysAttributeId && (writtenKeyId || readKeyId) ? [songKeysAttributeId] : []),
         ];
 
         // For brand new items, we know no attribute values exist yet — skip the extra GET query
@@ -489,10 +489,14 @@ export async function rockBulkSaveRunsheetItems(
           // Finish every in-flight attribute update before reporting failure or rolling back.
           const settled = await Promise.allSettled(savePromises);
           if (songFailed && songChanged) {
-            await putSongKeyBack(
-              { itemId, songAttributeId: songItemIdAttributeId as number, keyAttributeId: readKeyId as number, song: storedSong, key: storedKeys },
-              guard,
-            ).catch((error) => console.error('Could not put a song key back:', error));
+            await putSongKeyBack({
+              itemId,
+              songAttributeId: songItemIdAttributeId as number,
+              keyAttributeId: readKeyId as number,
+              song: storedSong,
+              key: storedKeys,
+              sent: writtenKeyId ? songKeys : '',
+            }).catch((error) => console.error('Could not put a song key back:', error));
           }
           const rejected = settled.find((write) => write.status === 'rejected');
           if (rejected?.status === 'rejected') throw rejected.reason;

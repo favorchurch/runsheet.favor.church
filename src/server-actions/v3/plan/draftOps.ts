@@ -536,6 +536,16 @@ async function check(save: Save): Promise<void> {
     if (held !== '' && !holds(made, 'section', SECTION_FIELD_KEY, timing)) ask(SECTION_FIELD_KEY, timing, held);
   }
 
+  // A key that an earlier send left unwritten after storing its song, which cleared it, goes over the empty one.
+  for (const field of save.fields) {
+    const row = byId.get(field.itemId);
+    const song = save.fields.find((one) => one.itemId === field.itemId && one.kind === 'song');
+    if (field.kind !== 'songKeys' || field.done || !field.value || !row || !song || song.unchanged) continue;
+    if (storedRaw(row, field.key) || !holds(row, song.kind, song.key, song.value)) continue;
+    field.base = '';
+    field.unchanged = false;
+  }
+
   for (const field of save.fields) {
     if (field.done || field.unchanged) continue;
     field.before = await checkCell(field.target, field.itemId, field.kind, field.key, field.base, field.value);
@@ -1021,16 +1031,19 @@ async function outcomeOf(save: Save, final: RockItem[] | null, placed: ReadonlyS
     const stored = field.done || field.unchanged || (final ? Boolean(row && holds(row, field.kind, field.key, field.value)) : landed);
     if (report(field, stored) && !field.unchanged) cell(field, field.itemId, field.kind, field.key, field.base, field.value, field.before);
   }
-  // A key a song change took with it, when the request named no key of its own.
+  // A key a song change took with it, unless a key this Save names was stored over it.
+  const isStored = (one: Item) => out.items.find((result) => result.target === one.target)?.state === 'stored';
   for (const [itemId, keys] of save.clearedKeys) {
     const song = save.fields.find((field) => field.itemId === itemId && field.kind === 'song');
-    if (!song || save.fields.some((field) => field.itemId === itemId && field.kind === 'songKeys')) continue;
+    const named = save.fields.find((field) => field.itemId === itemId && field.kind === 'songKeys');
+    if (!song || (named && isStored(named))) continue;
     const row = byId.get(itemId);
     const after = row ? storedRaw(row, SONG_KEYS_FIELD_KEY) : '';
     if (after === keys) continue;
     const title = titleOf(itemId);
     out.changes.push({ kind: 'field', itemId, field: SONG_KEYS_FIELD_KEY, fieldKind: 'songKeys', before: keys, after, title });
-    record(song, { itemId, fieldKey: SONG_KEYS_FIELD_KEY, beforeValue: keys, afterValue: after, itemLabel: title });
+    // A song that is not stored is not marked done by its key, so the next send still writes it.
+    record(song, { itemId, fieldKey: SONG_KEYS_FIELD_KEY, beforeValue: keys, afterValue: after, itemLabel: title }, isStored(song));
   }
 
   for (const row of save.newRows) {

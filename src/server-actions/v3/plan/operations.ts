@@ -537,10 +537,10 @@ export async function writeCopiedField(w: {
       attempt.confirmed = true;
     }
   } catch (error) {
-    if (clearKeys && !(error instanceof FieldLeaseLost)) {
+    if (clearKeys) {
       const songAttributeId = copiedAttributeId(kind, key, w.columns)!;
       const keyAttributeId = copiedAttributeId('songKeys', SONG_KEYS_FIELD_KEY, w.columns)!;
-      await putSongKeyBack({ itemId: item.Id, songAttributeId, keyAttributeId, song: clearKeys.song, key: clearKeys.keys }, checkLease)
+      await putSongKeyBack({ itemId: item.Id, songAttributeId, keyAttributeId, song: clearKeys.song, key: clearKeys.keys })
         .catch((failed) => log.warn('Could not put a song key back:', failed instanceof Error ? failed.message : failed));
     }
     throw error;

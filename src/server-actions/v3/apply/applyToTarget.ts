@@ -171,16 +171,16 @@ async function writeField(run: Run, change: FieldChange, selection: ApplySelecti
   const key = canonicalFieldKey(change.field);
   const held = activity.cells.get(key);
   if (!held) return left(`No matching activity in ${run.time}.`);
-  if (key === SONG_KEYS_FIELD_KEY && change.after) {
-    // A key is never put on another song than the one it was set for.
-    const source = run.source.get(change.itemId);
-    const song = run.songs.get(activity.id) ?? songNumber(activity.cells.get(SONG_FIELD_KEY)?.value);
-    if (source && song !== songNumber(String(source.songItemId ?? ''))) return left(`This activity has another song in ${run.time}.`);
-  }
   // This run's own song write cleared the key, so it is written over an empty one, whatever the sheet showed.
   const cleared = key === SONG_KEYS_FIELD_KEY && run.songs.has(activity.id);
   const cell: LiveCell = cleared ? { kind: 'songKeys', value: '', stored: '', seen: '' } : held;
   if (fieldValuesEqual(cell.kind, cell.value, change.after)) return { status: cleared ? 'saved' : 'same' };
+  if (key === SONG_KEYS_FIELD_KEY) {
+    // A key is never set or taken off on another song than the one it belongs to.
+    const source = run.source.get(change.itemId);
+    const song = run.songs.get(activity.id) ?? songNumber(activity.cells.get(SONG_FIELD_KEY)?.value);
+    if (source && song !== songNumber(String(source.songItemId ?? ''))) return left(`This activity has another song in ${run.time}.`);
+  }
   if (!cleared && !fieldValuesEqual(cell.kind, cell.seen, selection.seen)) return changed(run, readableValue(cell.kind, cell.value, run.startMinutes));
   // The stored value is what the change log records as "before".
   if (!canPutBack(cell.kind, cell.stored)) return left(`What ${run.time} holds now could not be brought back. Change it there.`);
@@ -205,12 +205,13 @@ async function writeField(run: Run, change: FieldChange, selection: ApplySelecti
   } catch (error) {
     log.warn('Applying a field did not answer:', reasonOf(error));
   }
-  if (saved?.status === 'saved') {
-    if (saved.history.reason === 'unchanged') return { status: 'same' };
-    if (key !== SONG_FIELD_KEY) return { status: 'saved' };
+  /** A song this run stored cleared the key there, so the source's goes with it. */
+  const stored = async (result: Result): Promise<Result> => {
+    if (key !== SONG_FIELD_KEY || result.status !== 'saved') return result;
     run.songs.set(activity.id, songNumber(change.after));
     return carryKey(run, change, activity);
-  }
+  };
+  if (saved?.status === 'saved') return saved.history.reason === 'unchanged' ? { status: 'same' } : stored({ status: 'saved' });
   if (saved?.status === 'conflict') {
     const theirs = cell.kind === 'person' ? (await liveCell(run, activity, key).catch(() => undefined))?.value : undefined;
     return changed(run, readableValue(cell.kind, theirs ?? saved.theirs, run.startMinutes));
@@ -218,7 +219,7 @@ async function writeField(run: Run, change: FieldChange, selection: ApplySelecti
   if (saved && saved.reason !== 'rock-error') {
     return left(saved.reason === 'not-found' ? `This activity was deleted in ${run.time}.` : saved.error);
   }
-  return confirmField(run, activity, key, cell, change.after, saved?.error === FIELD_BUSY_ERROR);
+  return stored(await confirmField(run, activity, key, cell, change.after, saved?.error === FIELD_BUSY_ERROR));
 }
 
 /** Deletes under the locks already held. An answer that does not confirm it is checked against Rock. */
@@ -364,8 +365,7 @@ export async function applyToTarget(input: ApplyToTargetInput): Promise<ApplyToT
     };
     const converting = new Set(changes.filter(isConvert).map((change) => change.itemId));
     const headingMinutes = (change: ApplyChange) => isHeadingDuration(change) && converting.has(change.itemId);
-    /** Other minutes first, so a set end is checked against the times it will have; a heading's own 0 last. */
-    // A key after its song, which clears the one there.
+    /** A key after its song, which clears the one there; minutes before a set end, checked against them; a heading's own 0 last. */
     const rank = (change: ApplyChange) => {
       const key = change.kind === 'field' ? canonicalFieldKey(change.field) : '';
       return key === SECTION_FIELD_KEY ? 2 : headingMinutes(change) ? 3 : key === SONG_KEYS_FIELD_KEY ? 1 : 0;

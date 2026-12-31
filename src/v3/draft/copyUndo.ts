@@ -168,6 +168,8 @@ async function writeCells(
   let done = 0;
   /** Rows whose song this step wrote: that cleared their key, whatever the plan read before shows. */
   const newSong = new Set<number>();
+  /** Rows whose song was left as someone changed it: their key belongs to that song and is left too. */
+  const songLeft = new Set<number>();
   for (const cell of inOrder(cells, way)) {
     const [from, to] = way === 'undo' ? [cell.is, cell.was] : [cell.was, cell.is];
     const [held, stored] = way === 'undo' ? [cell.now, cell.before] : [cell.before, cell.now];
@@ -179,7 +181,8 @@ async function writeCells(
       if (cleared) moved(cell);
       continue;
     }
-    if (value === undefined || (!cleared && !same(plan, cell.key, value, from))) {
+    if (value === undefined || (!cleared && !same(plan, cell.key, value, from)) || (cell.key === SONG_KEYS_FIELD_KEY && songLeft.has(itemId))) {
+      if (cell.key === SONG_FIELD_KEY) songLeft.add(itemId);
       left.push(cellWords(plan, row, cell.key));
       continue;
     }
@@ -196,8 +199,10 @@ async function writeCells(
       done += 1;
       moved(cell);
       if (cell.key === SONG_FIELD_KEY) newSong.add(itemId);
-    } else if (result.status === 'conflict' || FINAL.has(result.reason)) left.push(cellWords(plan, row, cell.key));
-    else return { done, stopped: result.error };
+    } else if (result.status === 'conflict' || FINAL.has(result.reason)) {
+      if (cell.key === SONG_FIELD_KEY) songLeft.add(itemId);
+      left.push(cellWords(plan, row, cell.key));
+    } else return { done, stopped: result.error };
   }
   return { done };
 }
@@ -305,6 +310,7 @@ export async function walkInDraft(
   const cells = (list: readonly Cell[], moved: (cell: Cell) => void): boolean => {
     /** Rows whose song this step changed: the draft drops their key with it. */
     const newSong = new Set<number>();
+    const songLeft = new Set<number>();
     for (const cell of inOrder(list, way)) {
       const [from, to] = way === 'undo' ? [cell.is, cell.was] : [cell.was, cell.is];
       const row = rowNow(cell.itemId);
@@ -323,7 +329,9 @@ export async function walkInDraft(
       // The draft takes what the runsheet shows; only "music, no song yet" has to be kept as Rock holds it.
       const written = way === 'undo' && unpicked(cell.key, cell.before) ? cell.before : to;
       if (value !== undefined && same(plan, cell.key, value, from) && table.busy()) return false;
-      if (value === undefined || !same(plan, cell.key, value, from) || table.apply(cellOp(row!.id, cell.key, written, value), step) === null) {
+      const keyOfLeftSong = cell.key === SONG_KEYS_FIELD_KEY && songLeft.has(cell.itemId);
+      if (keyOfLeftSong || value === undefined || !same(plan, cell.key, value, from) || table.apply(cellOp(row!.id, cell.key, written, value), step) === null) {
+        if (cell.key === SONG_FIELD_KEY) songLeft.add(cell.itemId);
         left.push(cellWords(plan, row, cell.key));
         continue;
       }

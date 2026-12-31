@@ -1,6 +1,15 @@
 /** A service's song key (runsheet 251) on every path that writes or copies a row, against a fake Rock. */
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
+import { acquireFieldLock } from '@/lib/v3/fieldLock';
+import { fakeRedis } from '../v3/services/testRock';
+import { isRedisEnabled, redisCommand } from '@/server-actions/internal/redisClient';
+import { rockCreateServiceRunsheet } from '@/server-actions/rockCreateServiceRunsheet';
+import { buildTemplateCopyRows } from '@/lib/v3/templates/copy';
+import { planRestore } from '@/v3/history/model';
+import { runWrites } from '@/v3/history/restore';
+import { getV3StoreConfig } from '../v3/internal/postgrestClient';
+import { fetchChannelChangeLog } from '../v3/internal/storeRepository';
 import { buildServicePlan } from '@/lib/v3/plan/planModel';
 import type { ApplyChange } from '@/lib/v3/apply/types';
 import type { SaveDraftInput } from '@/lib/v3/plan/draft/types';
@@ -13,6 +22,7 @@ jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.f
 jest.mock('next/cache', () => jest.requireActual<any>('../v3/plan/__fixtures__/fakeDataCache').nextCacheMock);
 jest.mock('@/server-actions/internal/rockFetch', () => jest.requireActual<any>('../v3/plan/__fixtures__/fakeRock').rockFetchMock);
 jest.mock('@/server-actions/internal/rockGrowSchedules', () => ({ fetchGrowSchedules: jest.fn(async () => []) }));
+jest.mock('@/server-actions/rockCreateServiceRunsheet', () => ({ rockCreateServiceRunsheet: jest.fn() }));
 jest.mock('@/server-actions/v3/internal/runsheetChannelList', () => ({
   fetchAllRunsheetChannels: jest.fn(async () => {
     const { fakeRock: rock } = jest.requireActual<any>('../v3/plan/__fixtures__/fakeRock');
@@ -29,6 +39,7 @@ import { deleteActivity, duplicateActivity, restoreActivity } from '../v3/plan/a
 import { saveDraft } from '../v3/plan/saveDraft';
 import { saveField } from '../v3/plan/saveField';
 import { v3SaveRunsheetWithHistory } from '../v3/store/saveWithChangeLog';
+import { createService } from '../v3/services/createService';
 import { applyCopyFrom, applyCopyRows, previewCopyFrom, previewCopyRows } from '@/v3/actions/server/copyRows';
 
 const TEN = 42;
@@ -165,6 +176,88 @@ describe('a song change', () => {
     expect([fakeRock.value(2, 'SONGITEMID'), fakeRock.value(2, 'SONGKEYS')]).toEqual(['555', 'Bb-B']);
   });
 
+  it('that Rock stores before it answers with an error leaves the key off the new song', async () => {
+    const songValue = fakeRock.values.find((value) => value.EntityId === 2 && value.AttributeId === SONG_ID)!.Id;
+    fakeRock.patch = async (url, body) => {
+      const answer = await originals.patch(url, body);
+      if (url === `/AttributeValues/${songValue}`) throw new Error('Rock API error: 500');
+      return answer;
+    };
+    const classic = { id: 2, title: 'Worship', order: 2, duration: 20, songItemId: SONG_B, attributeValues: {}, changedKeys: ['SONGITEMID'] };
+    await rockBulkSaveRunsheetItems(TEN, [classic], []);
+    expect([fakeRock.value(2, 'SONGITEMID'), fakeRock.value(2, 'SONGKEYS')]).toEqual(['556', '']);
+    fakeRock.setValue(2, 'SONGITEMID', '555');
+    fakeRock.setValue(2, 'SONGKEYS', 'Bb-B');
+    await saveField({ channelId: TEN, ...field(2, 'SONGITEMID', '555', '556') });
+    expect([fakeRock.value(2, 'SONGITEMID'), fakeRock.value(2, 'SONGKEYS')]).toEqual(['556', '']);
+    fakeRock.setValue(2, 'SONGITEMID', '555');
+    fakeRock.setValue(2, 'SONGKEYS', 'Bb-B');
+    await saveDraft(draft({ fields: [field(2, 'SONGITEMID', '555', '556')] }));
+    expect([fakeRock.value(2, 'SONGITEMID'), fakeRock.value(2, 'SONGKEYS')]).toEqual(['556', '']);
+  });
+
+  it('cut off after the key was cleared puts the key back', async () => {
+    const keyValue = fakeRock.values.find((value) => value.EntityId === 2 && value.AttributeId === KEYS_ID)!;
+    const lost = async () => {
+      if (keyValue.Value === '') throw new Error('Lease lost.');
+    };
+    const classic = { id: 2, title: 'Worship', order: 2, duration: 20, songItemId: SONG_B, attributeValues: {}, changedKeys: ['SONGITEMID'] };
+    await rockBulkSaveRunsheetItems(TEN, [classic], [], undefined, undefined, undefined, undefined, lost);
+    expect([fakeRock.value(2, 'SONGITEMID'), fakeRock.value(2, 'SONGKEYS')]).toEqual(['555', 'Bb-B']);
+
+    // A draft Save that runs out of time right after the clear.
+    const real = Date.now.bind(Date);
+    let skew = 0;
+    jest.spyOn(Date, 'now').mockImplementation(() => real() + skew);
+    fakeRock.patch = async (url, body) => {
+      if (url === `/AttributeValues/${keyValue.Id}` && body.Value === '') skew = 3_600_000;
+      return originals.patch(url, body);
+    };
+    expect(await saveDraft(draft({ fields: [field(2, 'SONGITEMID', '555', '556')] }))).toMatchObject({ status: 'partial' });
+    expect([fakeRock.value(2, 'SONGITEMID'), fakeRock.value(2, 'SONGKEYS')]).toEqual(['555', 'Bb-B']);
+  });
+
+  it('that stores neither the song nor the key back is still written by the next send', async () => {
+    const value = (attribute: number) => fakeRock.values.find((one) => one.EntityId === 2 && one.AttributeId === attribute)!.Id;
+    const [songValue, keyValue] = [value(SONG_ID), value(KEYS_ID)];
+    fakeRock.patch = async (url, body) => {
+      if (url === `/AttributeValues/${songValue}` || (url === `/AttributeValues/${keyValue}` && body.Value)) throw new Error('Rock API error: 500');
+      return originals.patch(url, body);
+    };
+    const input = draft({ fields: [field(2, 'SONGITEMID', '555', '556')] });
+    expect(await saveDraft(input)).toMatchObject({ status: 'partial' });
+    // The clear is in the version, so it can be put back.
+    expect(recorded()).toEqual([[['SONGKEYS', 'Bb-B', '']]]);
+    fakeRock.patch = originals.patch;
+    expect(await saveDraft(input)).toMatchObject({ status: 'saved' });
+    expect(fakeRock.value(2, 'SONGITEMID')).toBe('556');
+  });
+
+  it.each([
+    ['another key', 'E'],
+    ['the same key', 'Bb-B'],
+  ])('with %s that Rock refuses once the song is in records the clear and writes the key on the next send', async (_label, key) => {
+    const keyValue = fakeRock.values.find((one) => one.EntityId === 2 && one.AttributeId === KEYS_ID)!.Id;
+    fakeRock.patch = async (url, body) => {
+      if (url === `/AttributeValues/${keyValue}` && body.Value) throw new Error('Rock API error: 500');
+      return originals.patch(url, body);
+    };
+    const input = draft({ fields: [field(2, 'SONGITEMID', '555', '556'), field(2, 'SONGKEYS', 'Bb-B', key)] });
+    expect(await saveDraft(input)).toMatchObject({ status: 'partial' });
+    expect(recorded()).toEqual([[['SONGITEMID', '555', '556'], ['SONGKEYS', 'Bb-B', '']]]);
+    fakeRock.patch = originals.patch;
+    expect(await saveDraft(input)).toMatchObject({ status: 'saved' });
+    expect([fakeRock.value(2, 'SONGITEMID'), fakeRock.value(2, 'SONGKEYS')]).toEqual(['556', key]);
+  });
+
+  it('waits while someone is saving the key', async () => {
+    const held = await acquireFieldLock(TEN, 2, 'SONGKEYS');
+    expect(await saveField({ channelId: TEN, ...field(2, 'SONGITEMID', '555', '556') })).toMatchObject({ status: 'failed' });
+    expect(await saveDraft(draft({ fields: [field(2, 'SONGITEMID', '555', '556')] }))).toMatchObject({ status: 'failed' });
+    expect(fakeRock.dataWrites()).toEqual([]);
+    await held!();
+  });
+
   it('in a draft clears the key, and the answer carries both for Undo', async () => {
     const result = await saveDraft(draft({ fields: [field(2, 'SONGITEMID', '555', '556')] }));
     expect(result).toMatchObject({ status: 'saved' });
@@ -206,6 +299,55 @@ describe('a song change', () => {
     expect(result).toMatchObject({ status: 'partial', items: [{ state: 'not-stored' }, { state: 'not-stored' }] });
     expect([fakeRock.value(2, 'SONGITEMID'), fakeRock.value(2, 'SONGKEYS')]).toEqual(['555', 'Bb-B']);
   });
+});
+
+describe('a new row of a draft', () => {
+  const row = { clientId: 'n1', afterItemId: 1, title: 'Response', durationMinutes: 4, songItemId: SONG_A, attributeValues: { SONGKEYS: 'Bb-B' } };
+
+  it('is made with its song and key', async () => {
+    const result = await saveDraft(draft({ newRows: [row] }));
+    const id = (result as { newIds: Record<string, number> }).newIds.n1;
+    expect([fakeRock.value(id, 'SONGITEMID'), fakeRock.value(id, 'SONGKEYS')]).toEqual(['555', 'Bb-B']);
+  });
+
+  it('left with its key and no song is finished with both', async () => {
+    let songRefused = false;
+    fakeRock.post = async (url, body) => {
+      if (url === '/AttributeValues' && body.AttributeId === SONG_ID && !songRefused) {
+        songRefused = true;
+        throw new Error('Rock API error: 500');
+      }
+      return originals.post(url, body);
+    };
+    // The key that landed cannot be taken back either, as when Rock stops answering.
+    let keyHeld = false;
+    fakeRock.patch = async (url, body) => {
+      const value = fakeRock.values.find((one) => url === `/AttributeValues/${one.Id}`);
+      if (value?.AttributeId === KEYS_ID && body.Value === '' && !keyHeld) {
+        keyHeld = true;
+        throw new Error('Rock API error: 500');
+      }
+      return originals.patch(url, body);
+    };
+    const result = await saveDraft(draft({ newRows: [row] }));
+    expect(result).toMatchObject({ status: 'saved' });
+    const id = (result as { newIds: Record<string, number> }).newIds.n1;
+    expect([songRefused, keyHeld]).toEqual([true, true]);
+    expect([fakeRock.value(id, 'SONGITEMID'), fakeRock.value(id, 'SONGKEYS')]).toEqual(['555', 'Bb-B']);
+  });
+});
+
+it('putting a version back brings the song and its key back together', async () => {
+  await saveField({ channelId: TEN, ...field(2, 'SONGKEYS', 'Bb-B', 'E') });
+  await saveField({ channelId: TEN, ...field(2, 'SONGITEMID', '555', '556') });
+  expect([fakeRock.value(2, 'SONGITEMID'), fakeRock.value(2, 'SONGKEYS')]).toEqual(['556', '']);
+
+  const log = await fetchChannelChangeLog(getV3StoreConfig()!, TEN, { limit: 100 });
+  const { writes } = planRestore(log, 0, { ...(await plan()), loadedAt: '2026-12-31T00:00:00.000Z' });
+  expect(await runWrites(writes, saveField)).toMatchObject({ saved: 2, changed: [], refused: [] });
+
+  expect([fakeRock.value(2, 'SONGITEMID'), fakeRock.value(2, 'SONGKEYS')]).toEqual(['555', 'Bb-B']);
+  libraryUntouched();
 });
 
 it('a key and title change in one draft are one Save and one version, which the answer can undo', async () => {
@@ -291,6 +433,38 @@ describe('the key goes with the song', () => {
     libraryUntouched();
   });
 
+  it('through a service created from a template', async () => {
+    const redis = fakeRedis();
+    jest.mocked(isRedisEnabled).mockReturnValue(true);
+    jest.mocked(redisCommand).mockImplementation(redis.command);
+    fakeRock.addChannel(700, 'MNL // Runsheet Master Template');
+    fakeRock.addItem(700, 701, 1, { ACTIVITYTITLE: '<p>Opening</p>', SONGITEMID: '555', SONGKEYS: 'Bb-B' }, 'Opening');
+    jest.mocked(rockCreateServiceRunsheet).mockImplementation(async (title) => {
+      fakeRock.addChannel(600, title);
+      return { success: true, id: 600 };
+    });
+    fakeRock.post = async (url, body) => (url === '/Schedules' ? 901 : originals.post(url, body));
+    const result = await createService({
+      campus: 'MNL', type: 'sunday', date: '2026-12-20', templateId: 700,
+      newSchedule: { name: 'Noon', repeats: 'once', startTime: '12:00', endTime: '13:00' },
+    });
+    jest.mocked(isRedisEnabled).mockReturnValue(false);
+    expect(result).toMatchObject({ ok: true, startApplied: true });
+    expect(held(rowOf(600, 'Opening'))).toEqual(['555', 'Bb-B']);
+  });
+
+  it.each([
+    ['service', ['0', undefined]],
+    ['template', ['555', 'Bb-B']],
+  ] as const)('through a template copied from a %s as that source allows', async (source, expected) => {
+    const { data } = await rockGetRunsheetDetails(TEN);
+    fakeRock.addChannel(800, 'MNL // Copy // Runsheet Master Template');
+    await rockBulkSaveRunsheetItems(800, buildTemplateCopyRows(data!.items, data!.columns, source), [], data!.columns);
+    const rows = fakeRock.channelItems(800);
+    expect(rows).toHaveLength(3);
+    expect(held(rows[1].Id)).toEqual(expected);
+  });
+
   const selection = (itemIds: number[]) => ({ sourceId: TEN, targetId: FOUR, itemIds, includePeople: false });
   const to = { preview: previewCopyRows, apply: applyCopyRows };
   const from = { preview: previewCopyFrom, apply: applyCopyFrom };
@@ -344,6 +518,21 @@ describe('the key goes with the song', () => {
     expect(held(102)).toEqual(['556', 'A']);
   });
 
+  it('not put back when someone else has changed the copied song since', async () => {
+    fakeRock.setValue(2, 'AUDIO', '<p>Loud</p>');
+    fakeRock.setValue(102, 'SONGITEMID', '556');
+    fakeRock.setValue(102, 'SONGKEYS', 'A');
+    fakeRock.post = async (url, body) => {
+      if (url === '/AttributeValues' && body.AttributeId === 7619) {
+        fakeRock.setValue(102, 'SONGITEMID', '557');
+        throw new Error('Rock API error: 500');
+      }
+      return originals.post(url, body);
+    };
+    await copy(to, [2], ['2:SONGITEMID']);
+    expect(held(102)).toEqual(['557', '']);
+  });
+
   const SONG_CHANGE: ApplyChange = { id: 'song', kind: 'field', itemId: 2, field: 'SONGITEMID', before: '', after: '555' };
   const KEY_CHANGE: ApplyChange = { id: 'keys', kind: 'field', itemId: 2, field: 'SONGKEYS', before: '', after: 'Bb-B' };
 
@@ -367,6 +556,31 @@ describe('the key goes with the song', () => {
     fakeRock.setValue(102, 'SONGITEMID', '556');
     fakeRock.setValue(102, 'SONGKEYS', 'Bb-B');
     await apply([{ ...SONG_CHANGE, before: '556' }, { ...KEY_CHANGE, before: 'A' }]);
+    expect(held(102)).toEqual(['555', 'Bb-B']);
+  });
+
+  it('through apply when Rock stores the song and then answers with an error', async () => {
+    fakeRock.post = async (url, body) => {
+      const answer = await originals.post(url, body);
+      if (url === '/AttributeValues' && body.AttributeId === SONG_ID) throw new Error('Rock API error: 500');
+      return answer;
+    };
+    expect(await apply([SONG_CHANGE])).toMatchObject({ outcomes: [{ status: 'saved' }] });
+    expect(held(102)).toEqual(['555', 'Bb-B']);
+  });
+
+  it('keeps the target key when apply could not change its song', async () => {
+    fakeRock.setValue(102, 'SONGITEMID', '555');
+    fakeRock.setValue(102, 'SONGKEYS', 'Bb-B');
+    fakeRock.setValue(2, 'SONGITEMID', '556');
+    fakeRock.setValue(2, 'SONGKEYS', '');
+    const songValue = fakeRock.values.find((one) => one.EntityId === 102 && one.AttributeId === SONG_ID)!.Id;
+    fakeRock.patch = async (url, body) => {
+      if (url === `/AttributeValues/${songValue}`) throw new Error('Rock API error: 500');
+      return originals.patch(url, body);
+    };
+    const result = await apply([{ ...SONG_CHANGE, before: '555', after: '556' }, { ...KEY_CHANGE, before: 'Bb-B', after: '' }]);
+    expect(result).toMatchObject({ outcomes: [{ status: 'left' }, { status: 'left' }] });
     expect(held(102)).toEqual(['555', 'Bb-B']);
   });
 
