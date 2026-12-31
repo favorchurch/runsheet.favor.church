@@ -48,7 +48,7 @@ export interface AppShellProps {
   readLiveNav?: ReadLiveNav;
   /** Offers Connect AI: in the rail at 900 and up, on the account sheet under it. */
   connectAi?: boolean;
-  /** Uses the app's own sign-in button (1.2.0) instead of 1.1.0. */
+  /** Uses the app's own sign-in button (1.3.0) instead of 1.1.0. */
   ownButton?: boolean;
   /** Server actions for listing and ending connected assistants. */
   assistants?: ConnectedAssistants;

@@ -8,9 +8,11 @@ const KNOWN_HOSTS: ReadonlyMap<string, HostId> = new Map<string, HostId>([
   ['Claude', 'claude'],
   ['ChatGPT', 'chatgpt'],
   ['Codex', 'codex'],
+  // The Gemini choice of the button connects through Google's Antigravity, which gives its own name.
+  ['Antigravity', 'gemini'],
 ]);
 
-const HOST_ORDER: readonly HostId[] = ['claude', 'chatgpt', 'codex'];
+const HOST_ORDER: readonly HostId[] = ['claude', 'chatgpt', 'codex', 'gemini'];
 
 function localDayIndex(ms: number): number {
   const date = new Date(ms);
