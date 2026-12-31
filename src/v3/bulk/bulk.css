@@ -1311,7 +1311,7 @@
   .v3 .v3-bk-grid button.v3-bk-song-add {
     top: 0;
     height: calc(var(--s2) + var(--t-s) * 1.25);
-    width: min(44px, max(0px, calc(var(--v3-bk-act) - var(--s6) - var(--s1) - var(--s3) - 60px)));
+    width: min(var(--touch), max(calc(var(--s1) * 0), calc(var(--v3-bk-act) - var(--s6) - var(--s1) - var(--s3) - calc(var(--s6) * 2 - var(--s1)))));
     align-items: flex-start;
     justify-content: flex-end;
     padding: var(--s2) var(--s1) 0;
@@ -1320,7 +1320,7 @@
 /* A real song's line on touch: 44px tall, its text flowing as it does with a mouse. */
 @media (hover: none) {
   .v3 button.v3-bk-song {
-    min-height: 44px;
+    min-height: var(--touch);
   }
 }
 

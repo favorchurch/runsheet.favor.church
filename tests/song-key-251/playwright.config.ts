@@ -26,7 +26,7 @@ const ROOT = path.resolve(__dirname, '../..');
 
 export default defineConfig({
   testDir: __dirname,
-  testMatch: '*.spec.ts',
+  testMatch: '*.pw.ts',
   // One worker: one dev server, and the sizes and selections of a test are measured in order.
   workers: 1,
   fullyParallel: false,

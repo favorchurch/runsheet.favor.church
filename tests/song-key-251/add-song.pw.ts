@@ -27,23 +27,37 @@ const titleOf = (row: Locator) => row.locator('th').first();
 const opacity = (locator: Locator) => locator.evaluate((el) => getComputedStyle(el).opacity);
 const displayOf = (locator: Locator) => locator.evaluate((el) => getComputedStyle(el).display);
 const heights = (page: Page) => page.locator(ROWS).evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
-/** The boxes of the start-time text, its pencil and day tag: each fragment of the line, not the full-width block. */
+/** What is seen of the start-time line: each text run (the clock, the day tag) and each icon (the pencil), not the full-width pencil button. */
 const timeBoxes = (row: Locator): Promise<Box[]> =>
   row.locator('.tc-act-time').evaluateAll((els) =>
     els.flatMap((el) => {
-      const range = document.createRange();
-      range.selectNodeContents(el);
-      return Array.from(range.getClientRects()).map((r) => ({ x: r.x, y: r.y, width: r.width, height: r.height }));
+      const boxes: { x: number; y: number; width: number; height: number }[] = [];
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+        if (!(node.textContent ?? '').trim()) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        for (const r of Array.from(range.getClientRects())) boxes.push({ x: r.x, y: r.y, width: r.width, height: r.height });
+      }
+      for (const svg of Array.from(el.querySelectorAll('svg'))) {
+        const r = svg.getBoundingClientRect();
+        boxes.push({ x: r.x, y: r.y, width: r.width, height: r.height });
+      }
+      return boxes;
     }),
   );
 const overlaps = (a: Box, b: Box) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
 const setDisplay = (page: Page, value: string) =>
   page.locator('.v3-bk-song-add').evaluateAll((els, v) => els.forEach((el) => ((el as HTMLElement).style.display = v)), value);
-const setSize = (page: Page, size: string) =>
-  page.evaluate((s) => {
+/** The app writes its own text size after it mounts: wait for that to settle, then set this test's size. */
+const setSize = async (page: Page, size: string) => {
+  await page.waitForTimeout(800);
+  await page.evaluate((s) => {
     if (s) document.documentElement.setAttribute('data-tc-size', s);
     else document.documentElement.removeAttribute('data-tc-size');
   }, size);
+  await page.waitForTimeout(300);
+};
 
 async function openTable(page: Page, size = '') {
   await page.goto(TABLE, { timeout: 240_000 });
@@ -147,7 +161,7 @@ for (const width of WIDTHS) {
         expect(await heights(page)).toEqual(before);
 
         await page.mouse.move(1, 1);
-        await titleOf(row).click({ position: { x: 4, y: 4 } });
+        await titleOf(row).click();
         await expect(titleOf(row)).toHaveAttribute('data-selected', '');
         expect(await opacity(add)).toBe('1');
         expect(await heights(page)).toEqual(before);
@@ -189,7 +203,7 @@ test.describe('The pencil row at 1440', () => {
   test('one Tab from the title reaches Add song on the pencil row', async ({ page }) => {
     await openTable(page);
     const row = pencilRow(page);
-    await titleOf(row).click({ position: { x: 4, y: 4 } });
+    await titleOf(row).click();
     await page.keyboard.press('Tab');
     await expect(row.locator('.v3-bk-song-add')).toBeFocused();
   });
@@ -201,7 +215,7 @@ test.describe('Phone, large text, Tab', () => {
   test('at 390 and large text, Tab from the selected title stays in the table', async ({ page }) => {
     await openTable(page, '3');
     const row = songless(page);
-    await titleOf(row).click({ position: { x: 4, y: 4 } });
+    await titleOf(row).click();
     await expect(titleOf(row)).toHaveAttribute('data-selected', '');
     await page.keyboard.press('Tab');
     const focus = await page.evaluate(() => {
@@ -296,7 +310,7 @@ test.describe('Add song keys and look', () => {
     await openTable(page);
     const row = songless(page);
     const add = row.locator('.v3-bk-song-add');
-    await titleOf(row).click({ position: { x: 4, y: 4 } });
+    await titleOf(row).click();
     await page.keyboard.press('Tab');
     await expect(add).toBeFocused();
 
@@ -312,7 +326,7 @@ test.describe('Add song keys and look', () => {
   test('Shift+Tab goes back to the title, and the arrows move the selection from Add song', async ({ page }) => {
     await openTable(page);
     const row = songless(page);
-    await titleOf(row).click({ position: { x: 4, y: 4 } });
+    await titleOf(row).click();
     await page.keyboard.press('Tab');
     await page.keyboard.press('Shift+Tab');
     await expect(titleOf(row)).toBeFocused();
@@ -328,7 +342,7 @@ test.describe('Add song keys and look', () => {
     const add = row.locator('.v3-bk-song-add');
     await row.hover();
     await expect(add).toHaveCSS('cursor', 'pointer');
-    await titleOf(row).click({ position: { x: 4, y: 4 } });
+    await titleOf(row).click();
     await page.keyboard.press('Tab');
     await expect(add).toBeFocused();
     await expect(add).toHaveCSS('outline-style', 'solid');
