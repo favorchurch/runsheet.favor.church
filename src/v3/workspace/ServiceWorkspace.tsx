@@ -1977,10 +1977,11 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       ? { id: 'reorder', label: 'Reorder activities', icon: <ArrowsUpDownIcon aria-hidden="true" className="v3-ic" />, onSelect: () => draft.ask(() => reorderHandle.current?.start()) }
       : null;
   // Issue 309: the prep sheet from the menu too, after Duplicate, for whoever could press its pencil. Where the
-  // pencil hides for a reason that passes, the line stays and says the reason.
+  // pencil hides for a reason that passes, the line stays and says the reason. Not on a template, and not in
+  // compare, which has no prep sheet.
   const startBlocked = offline ? 'Needs a connection' : bulk && draft.dirty ? 'Save first' : null;
   const startItem: MenuItem | null =
-    canEdit && props.prep?.client && !reorder.active
+    canEdit && props.prep?.client && !reorder.active && !comparing && !live?.schedule.template
       ? {
           id: 'start-time',
           label: startBlocked ? (

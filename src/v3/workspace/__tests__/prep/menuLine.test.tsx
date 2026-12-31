@@ -3,12 +3,19 @@
  */
 import '@testing-library/jest-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
+import type { ServicePlan } from '@/lib/v3/plan/types';
+import { dayTabs, pressCompare } from '@/v3/actions/__fixtures__/compareMenu';
+import { FIXTURE_NOW, fixtureServiceApi, sourcePlan } from '@/v3/actions/fixtures/data';
+import { useCompareSet } from '@/v3/actions/useCompareSet';
 import { clearMedia, DURING, MANILA, mockMedia } from '@/v3/bulk/__fixtures__/harness';
 import { fixturePrepClient } from '@/v3/prep/fixtures/client';
 import type { MenuItem } from '@/v3/ui';
 import { OVERLAY_KEY } from '@/v3/ui/overlayHistory';
 import { openEditorOn, rowMenu, type as typeInEditor, world } from '../../__fixtures__/cardsDraft';
 import { EIGHT, NINE, Prepped, type PrepProps } from '../../__fixtures__/prepHarness';
+import { fixtureActions } from '../../fixtures/data';
+import { ServiceWorkspace } from '../../ServiceWorkspace';
 
 jest.mock('@/v3/editor/styles', () => ({}));
 jest.mock('@/v3/draft/ui/styles', () => ({}));
@@ -29,6 +36,25 @@ function show({ w = world(), ...props }: Partial<PrepProps> = {}) {
   const rock = fixturePrepClient({ start: EIGHT, event: NINE });
   render(<Prepped w={w} rock={rock} moreItems={PLANNER} {...props} />);
   return { w, rock };
+}
+/** Beside the day's other services, so that compare can be chosen. */
+function Compared({ plan }: { plan: ServicePlan }) {
+  const [client] = useState(() => fixturePrepClient({ start: EIGHT, event: NINE }));
+  const compare = useCompareSet({ plan, api: fixtureServiceApi(), now: FIXTURE_NOW, offline: false });
+  return (
+    <ServiceWorkspace
+      title="Sunday Service"
+      time="9:00 AM"
+      sub="Sun 13 Dec · Manila"
+      campus="Manila"
+      offline={false}
+      plan={plan}
+      actions={fixtureActions(plan)}
+      moreItems={PLANNER}
+      compare={compare}
+      prep={{ event: NINE, dateKey: '2026-12-13', client }}
+    />
+  );
 }
 const openMenu = () => fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
 const line = () => screen.queryByRole('menuitem', { name: LINE });
@@ -121,18 +147,37 @@ describe('is not there', () => {
     expect(line()).toBeNull();
   });
 
-  it('where the prep start cannot be changed, such as a template', () => {
-    show({ prep: undefined });
+  it('on a template', () => {
+    const schedule = { ...MANILA, dateKey: null, template: true };
+    show({ event: null, dateKey: null, live: { phase: 'template', schedule, clock: null, readFirst: false, editing: false, setEditing: () => undefined } });
     openMenu();
+    expect(screen.getByRole('menuitem', { name: 'Duplicate' })).toBeInTheDocument();
     expect(line()).toBeNull();
+  });
+
+  it('in compare, which has no prep sheet, and it is back after', async () => {
+    const plan = sourcePlan(true);
+    render(<Compared plan={plan} />);
+    await dayTabs();
+    pressCompare('11:00 AM');
+    await screen.findByRole('region', { name: 'Compare' });
+    openMenu();
+    expect(screen.getByRole('menuitem', { name: 'Duplicate' })).toBeInTheDocument();
+    expect(line()).toBeNull();
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    fireEvent.click(within(await dayTabs()).getByRole('link', { name: '9AM' }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Compare' })).toBeNull());
+    openMenu();
+    expect(line()).toBeInTheDocument();
   });
 
   it('while moved rows wait for Save', async () => {
     show();
     rowMenu('MC1', 'Move down');
     await tick();
-    const more = screen.queryByRole('button', { name: 'More actions' });
-    if (more) fireEvent.click(more);
+    expect(document.querySelector('[data-state="reorder"]')).not.toBeNull();
+    openMenu();
+    expect(screen.getByRole('menuitem', { name: 'Duplicate' })).toBeInTheDocument();
     expect(line()).toBeNull();
   });
 });

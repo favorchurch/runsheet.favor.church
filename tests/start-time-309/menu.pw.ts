@@ -45,12 +45,14 @@ test('offline it says it needs a connection', async ({ page }) => {
   await shot(page, 'offline-390');
 });
 
-test('a viewer does not have it', async ({ page }) => {
-  await open(page, 'F543-d-viewer', 390);
-  await menu(page);
-  await expect(page.getByRole('menu')).toBeVisible();
-  await expect(line(page)).toHaveCount(0);
-});
+for (const [who, scene] of [['a viewer', 'F543-d-viewer'], ['a template', 'F543-d-template']]) {
+  test(`${who} does not have it`, async ({ page }) => {
+    await open(page, scene, 390);
+    await menu(page);
+    await expect(page.getByRole('menu')).toBeVisible();
+    await expect(line(page)).toHaveCount(0);
+  });
+}
 
 test('by keyboard: Enter on the line opens the sheet, and Escape gives the menu button back its focus', async ({ page }) => {
   await open(page, 'F543-d-table', 1440);
