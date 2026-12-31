@@ -1,0 +1,208 @@
+[
+ {
+  "name": "rest-design",
+  "sizes": [
+   390,
+   820,
+   1440
+  ],
+  "q": "svc=9",
+  "noshot": true,
+  "actions": [
+   {
+    "eval": "(()=>{const w=document.querySelector('.v3-bk-wrap');const b=w.getBoundingClientRect();const head=w.querySelector('.v3-bk-grid thead th').getBoundingClientRect();const over=[...document.querySelectorAll('.v3-dbar, .v3-bk-foot, .v3-cb-layer, .v3-tabbar, .p671-kb')].map(e=>e.getBoundingClientRect()).filter(r=>r.height>0&&r.top>innerHeight/2&&r.top<b.bottom);const floor=Math.min(b.bottom,...over.map(r=>r.top));const rows=[...w.querySelectorAll('tbody tr[data-row]')].map(r=>r.getBoundingClientRect());return {room:Math.round(floor-Math.max(head.bottom,b.top)),whole:rows.filter(r=>r.top>=head.bottom-0.5&&r.bottom<=floor+0.5).length}})()"
+   }
+  ]
+ },
+ {
+  "name": "rest-today",
+  "sizes": [
+   390,
+   820,
+   1440
+  ],
+  "q": "svc=9&base=1",
+  "noshot": true,
+  "actions": [
+   {
+    "eval": "(()=>{const w=document.querySelector('.v3-bk-wrap');const b=w.getBoundingClientRect();const head=w.querySelector('.v3-bk-grid thead th').getBoundingClientRect();const over=[...document.querySelectorAll('.v3-dbar, .v3-bk-foot, .v3-cb-layer, .v3-tabbar, .p671-kb')].map(e=>e.getBoundingClientRect()).filter(r=>r.height>0&&r.top>innerHeight/2&&r.top<b.bottom);const floor=Math.min(b.bottom,...over.map(r=>r.top));const rows=[...w.querySelectorAll('tbody tr[data-row]')].map(r=>r.getBoundingClientRect());return {room:Math.round(floor-Math.max(head.bottom,b.top)),whole:rows.filter(r=>r.top>=head.bottom-0.5&&r.bottom<=floor+0.5).length}})()"
+   }
+  ]
+ },
+ {
+  "name": "open-design",
+  "sizes": [
+   1440
+  ],
+  "q": "svc=9",
+  "noshot": true,
+  "actions": [
+   {
+    "scroll": [
+     0,
+     "end"
+    ]
+   },
+   {
+    "dbl": "12:3",
+    "wait": 700
+   },
+   {
+    "eval": "(()=>{const w=document.querySelector('.v3-bk-wrap');const b=w.getBoundingClientRect();const head=w.querySelector('.v3-bk-grid thead th').getBoundingClientRect();const over=[...document.querySelectorAll('.v3-dbar, .v3-bk-foot, .v3-cb-layer, .v3-tabbar, .p671-kb')].map(e=>e.getBoundingClientRect()).filter(r=>r.height>0&&r.top>innerHeight/2&&r.top<b.bottom);const floor=Math.min(b.bottom,...over.map(r=>r.top));const rows=[...w.querySelectorAll('tbody tr[data-row]')].map(r=>r.getBoundingClientRect());return {room:Math.round(floor-Math.max(head.bottom,b.top)),whole:rows.filter(r=>r.top>=head.bottom-0.5&&r.bottom<=floor+0.5).length}})()"
+   }
+  ]
+ },
+ {
+  "name": "open-today",
+  "sizes": [
+   1440
+  ],
+  "q": "svc=9&base=1",
+  "noshot": true,
+  "actions": [
+   {
+    "scroll": [
+     0,
+     "end"
+    ]
+   },
+   {
+    "dbl": "12:3",
+    "wait": 700
+   },
+   {
+    "eval": "(()=>{const w=document.querySelector('.v3-bk-wrap');const b=w.getBoundingClientRect();const head=w.querySelector('.v3-bk-grid thead th').getBoundingClientRect();const over=[...document.querySelectorAll('.v3-dbar, .v3-bk-foot, .v3-cb-layer, .v3-tabbar, .p671-kb')].map(e=>e.getBoundingClientRect()).filter(r=>r.height>0&&r.top>innerHeight/2&&r.top<b.bottom);const floor=Math.min(b.bottom,...over.map(r=>r.top));const rows=[...w.querySelectorAll('tbody tr[data-row]')].map(r=>r.getBoundingClientRect());return {room:Math.round(floor-Math.max(head.bottom,b.top)),whole:rows.filter(r=>r.top>=head.bottom-0.5&&r.bottom<=floor+0.5).length}})()"
+   }
+  ]
+ },
+ {
+  "name": "open-kb-design",
+  "sizes": [
+   390
+  ],
+  "q": "svc=9&kb=291",
+  "noshot": true,
+  "actions": [
+   {
+    "scroll": [
+     0,
+     "end"
+    ]
+   },
+   {
+    "tapCell": "12:3",
+    "wait": 300
+   },
+   {
+    "tapCell": "12:3",
+    "wait": 900
+   },
+   {
+    "eval": "(()=>{const w=document.querySelector('.v3-bk-wrap');const b=w.getBoundingClientRect();const head=w.querySelector('.v3-bk-grid thead th').getBoundingClientRect();const over=[...document.querySelectorAll('.v3-dbar, .v3-bk-foot, .v3-cb-layer, .v3-tabbar, .p671-kb')].map(e=>e.getBoundingClientRect()).filter(r=>r.height>0&&r.top>innerHeight/2&&r.top<b.bottom);const floor=Math.min(b.bottom,...over.map(r=>r.top));const rows=[...w.querySelectorAll('tbody tr[data-row]')].map(r=>r.getBoundingClientRect());return {room:Math.round(floor-Math.max(head.bottom,b.top)),whole:rows.filter(r=>r.top>=head.bottom-0.5&&r.bottom<=floor+0.5).length}})()"
+   }
+  ]
+ },
+ {
+  "name": "open-kb-today",
+  "sizes": [
+   390
+  ],
+  "q": "svc=9&kb=291&base=1",
+  "noshot": true,
+  "actions": [
+   {
+    "scroll": [
+     0,
+     "end"
+    ]
+   },
+   {
+    "tapCell": "12:3",
+    "wait": 300
+   },
+   {
+    "tapCell": "12:3",
+    "wait": 900
+   },
+   {
+    "eval": "(()=>{const w=document.querySelector('.v3-bk-wrap');const b=w.getBoundingClientRect();const head=w.querySelector('.v3-bk-grid thead th').getBoundingClientRect();const over=[...document.querySelectorAll('.v3-dbar, .v3-bk-foot, .v3-cb-layer, .v3-tabbar, .p671-kb')].map(e=>e.getBoundingClientRect()).filter(r=>r.height>0&&r.top>innerHeight/2&&r.top<b.bottom);const floor=Math.min(b.bottom,...over.map(r=>r.top));const rows=[...w.querySelectorAll('tbody tr[data-row]')].map(r=>r.getBoundingClientRect());return {room:Math.round(floor-Math.max(head.bottom,b.top)),whole:rows.filter(r=>r.top>=head.bottom-0.5&&r.bottom<=floor+0.5).length}})()"
+   }
+  ]
+ },
+ {
+  "name": "words-design",
+  "sizes": [
+   1440
+  ],
+  "q": "svc=9",
+  "noshot": true,
+  "actions": [
+   {
+    "scroll": [
+     0,
+     "end"
+    ]
+   },
+   {
+    "dbl": "12:3",
+    "wait": 700
+   },
+   {
+    "eval": "(()=>{const pm=document.querySelector('[data-editing] .ProseMirror');if(!pm)return 'no editor';const tn=document.createTreeWalker(pm,NodeFilter.SHOW_TEXT).nextNode();const r=document.createRange();r.setStart(tn,0);r.setEnd(tn,13);const s=getSelection();s.removeAllRanges();s.addRange(r);return tn.textContent.slice(0,13)})()",
+    "wait": 500
+   },
+   {
+    "eval": "(()=>{const w=document.querySelector('.v3-bk-wrap');const b=w.getBoundingClientRect();const head=w.querySelector('.v3-bk-grid thead th').getBoundingClientRect();const over=[...document.querySelectorAll('.v3-dbar, .v3-bk-foot, .v3-cb-layer, .v3-tabbar, .p671-kb')].map(e=>e.getBoundingClientRect()).filter(r=>r.height>0&&r.top>innerHeight/2&&r.top<b.bottom);const floor=Math.min(b.bottom,...over.map(r=>r.top));const rows=[...w.querySelectorAll('tbody tr[data-row]')].map(r=>r.getBoundingClientRect());return {room:Math.round(floor-Math.max(head.bottom,b.top)),whole:rows.filter(r=>r.top>=head.bottom-0.5&&r.bottom<=floor+0.5).length}})()"
+   }
+  ]
+ },
+ {
+  "name": "words-kb-design",
+  "sizes": [
+   390
+  ],
+  "q": "svc=9&kb=291",
+  "noshot": true,
+  "actions": [
+   {
+    "scroll": [
+     0,
+     "end"
+    ]
+   },
+   {
+    "tapCell": "12:3",
+    "wait": 300
+   },
+   {
+    "tapCell": "12:3",
+    "wait": 900
+   },
+   {
+    "eval": "(()=>{const pm=document.querySelector('[data-editing] .ProseMirror');if(!pm)return 'no editor';const tn=document.createTreeWalker(pm,NodeFilter.SHOW_TEXT).nextNode();const r=document.createRange();r.setStart(tn,0);r.setEnd(tn,13);const s=getSelection();s.removeAllRanges();s.addRange(r);return tn.textContent.slice(0,13)})()",
+    "wait": 600
+   },
+   {
+    "eval": "(()=>{const w=document.querySelector('.v3-bk-wrap');const b=w.getBoundingClientRect();const head=w.querySelector('.v3-bk-grid thead th').getBoundingClientRect();const over=[...document.querySelectorAll('.v3-dbar, .v3-bk-foot, .v3-cb-layer, .v3-tabbar, .p671-kb')].map(e=>e.getBoundingClientRect()).filter(r=>r.height>0&&r.top>innerHeight/2&&r.top<b.bottom);const floor=Math.min(b.bottom,...over.map(r=>r.top));const rows=[...w.querySelectorAll('tbody tr[data-row]')].map(r=>r.getBoundingClientRect());return {room:Math.round(floor-Math.max(head.bottom,b.top)),whole:rows.filter(r=>r.top>=head.bottom-0.5&&r.bottom<=floor+0.5).length}})()"
+   }
+  ]
+ },
+ {
+  "name": "block-design",
+  "sizes": [
+   390,
+   1440
+  ],
+  "q": "svc=9",
+  "noshot": true,
+  "actions": [
+   {
+    "eval": "window.__p671.range('5:0','8:3')",
+    "wait": 400
+   },
+   {
+    "eval": "(()=>{const w=document.querySelector('.v3-bk-wrap');const b=w.getBoundingClientRect();const head=w.querySelector('.v3-bk-grid thead th').getBoundingClientRect();const over=[...document.querySelectorAll('.v3-dbar, .v3-bk-foot, .v3-cb-layer, .v3-tabbar, .p671-kb')].map(e=>e.getBoundingClientRect()).filter(r=>r.height>0&&r.top>innerHeight/2&&r.top<b.bottom);const floor=Math.min(b.bottom,...over.map(r=>r.top));const rows=[...w.querySelectorAll('tbody tr[data-row]')].map(r=>r.getBoundingClientRect());return {room:Math.round(floor-Math.max(head.bottom,b.top)),whole:rows.filter(r=>r.top>=head.bottom-0.5&&r.bottom<=floor+0.5).length}})()"
+   }
+  ]
+ }
+]

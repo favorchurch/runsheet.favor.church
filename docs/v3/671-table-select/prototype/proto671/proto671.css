@@ -1,0 +1,334 @@
+/* Issue 671 proposed UI. Everything here is the design, except the two blocks marked "not the design" at the end.
+   The rest is the app at origin/main. Sizes are tokens from tokens.css unless a comment says otherwise. */
+
+/* ============ A. A block of cells ============ */
+.v3 {
+  /* the fill of a selected block: the focus colour at 11% */
+  --p671-tint: color-mix(in srgb, var(--focus) 11%, transparent);
+}
+.v3 .v3-bk-grid :is(td, th)[data-rg]:not(.v3-bk-sticky),
+.v3 .v3-bk-grid :is(td, th)[data-cp]:not(.v3-bk-sticky) {
+  position: relative;
+}
+/* Drawn on each cell, so the pinned Activity column carries its own part and nothing floats over the table. */
+.v3 .v3-bk-grid [data-rg]::before,
+.v3 .v3-bk-grid [data-cp]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  /* no z-index: a cell scrolled under the pinned Activity column must not draw over it */
+  pointer-events: none;
+  border: 0 solid var(--focus);
+}
+.v3 .v3-bk-grid [data-rg]::before {
+  background: var(--p671-tint);
+}
+/* A changed cell keeps its own ground inside a block, so "changed" reads the same selected or not. */
+.v3 .v3-bk-grid :is(.v3-dm-changed, .v3-dm-review, .v3-dm-bad)[data-rg]::before {
+  background: transparent;
+}
+/* The cell the block started from stays white, with today's 2px outline: typing goes there. */
+.v3 .v3-bk-grid [data-rg][data-selected]::before {
+  background: transparent;
+}
+.v3 .v3-bk-grid :is([data-rg~='t'], [data-cp~='t'])::before { border-top-width: 2px; }
+.v3 .v3-bk-grid :is([data-rg~='r'], [data-cp~='r'])::before { border-right-width: 2px; }
+.v3 .v3-bk-grid :is([data-rg~='b'], [data-cp~='b'])::before { border-bottom-width: 2px; }
+.v3 .v3-bk-grid :is([data-rg~='l'], [data-cp~='l'])::before { border-left-width: 2px; }
+/* A copied block keeps a dashed edge until something is pasted, as a copied cell does today. */
+.v3 .v3-bk-grid [data-cp]::before {
+  border-style: dashed;
+}
+.v3 .v3-bk[data-p671-drag],
+.v3 .v3-bk[data-p671-drag] * {
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: cell;
+}
+/* Touch: a round handle at the two corners of the selection. 14px dot, 44px target. */
+.v3 .p671-h {
+  position: fixed;
+  z-index: 15;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  padding: 0;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--focus);
+  box-shadow: 0 1px 2px rgba(18, 20, 17, 0.35);
+  touch-action: none;
+}
+.v3 .p671-h::after {
+  content: '';
+  position: absolute;
+  inset: -15px;
+}
+/* What a block action left out, said where it happened. */
+.v3 .p671-note {
+  position: fixed;
+  z-index: var(--z-pop);
+  max-width: 320px;
+  padding: var(--s2) var(--s3);
+  border-radius: var(--r1);
+  /* the toast's own ground and ink */
+  background: var(--ink);
+  color: var(--bg);
+  box-shadow: var(--shadow);
+  font-family: var(--font-inter), Arial, sans-serif;
+  font-size: 13px;
+  line-height: 1.35;
+}
+/* The block's menu is the cell menu's own panel. For someone who may only read it is one row. */
+.v3 .p671-mi-ic {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+.v3 .p671-mi-ic svg {
+  width: var(--ic-s);
+  height: var(--ic-s);
+}
+
+/* ============ B. A pasted name that is not clear ============ */
+.v3 .p671-chk {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  margin-top: var(--s1);
+  padding: 2px var(--s2);
+  border: 1px dashed var(--warn);
+  border-radius: var(--r1);
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: var(--t-s);
+  font-weight: 700;
+  line-height: 1.4;
+}
+/* The dash of an empty People cell gives way to the name that is asked about. */
+.v3 .v3-bk-grid td:has(> .p671-chk) > .v3-muted[aria-hidden] {
+  display: none;
+}
+.v3 .v3-bk-grid td:has(> .p671-chk:first-of-type) > .p671-chk {
+  margin-top: 0;
+}
+.v3 .p671-ask-q {
+  margin: 0;
+  padding: var(--s2) var(--s3) var(--s1);
+  font-size: 13px;
+  color: var(--muted);
+}
+.v3 .p671-ask-q + .p671-ask-q {
+  padding-top: 0;
+}
+.v3 .p671-ask-q b {
+  color: var(--ink);
+}
+.v3 .p671-ask-rule {
+  height: 1px;
+  margin: var(--s1) 0;
+  background: var(--rule);
+}
+.v3 .p671-tochk {
+  color: var(--warn);
+  font-weight: 700;
+}
+
+/* ============ C. The small formatting bar beside the selected words ============ */
+.v3 .p671-wb {
+  position: fixed;
+  z-index: var(--z-pop);
+  padding: var(--s1);
+  border: 1px solid var(--rule-2);
+  border-radius: calc(var(--r1) + var(--s1));
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  font-family: var(--font-inter), Arial, sans-serif;
+}
+.v3 .p671-wb-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.v3 .p671-wb-more {
+  margin-top: var(--s1);
+  padding-top: var(--s1);
+  border-top: 1px solid var(--rule);
+}
+.v3 .p671-wb-row > button,
+.v3 .p671-kt > button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--s6);
+  height: var(--s6);
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r1);
+  background: none;
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1;
+}
+.v3 .p671-wb-row > button svg,
+.v3 .p671-kt > button svg {
+  width: 18px;
+  height: 18px;
+}
+.v3 .p671-wb-row > button:is([aria-pressed='true'], [aria-expanded='true']),
+.v3 .p671-kt > button:is([aria-pressed='true'], [aria-expanded='true']) {
+  background: var(--sunk);
+}
+.v3 .p671-wb-row > button:focus-visible,
+.v3 .p671-kt > button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: calc(var(--ring-offset) * -1);
+}
+@media (hover: hover) {
+  .v3 .p671-wb-row > button:hover {
+    background: var(--sunk);
+  }
+}
+/* The swatches are the workspace bar's own, hung from the button. */
+.v3 :is(.p671-wb, .p671-kt) .v3-pop {
+  position: fixed;
+  padding: var(--s2);
+  min-width: 0;
+}
+.v3 .p671-wb-sep {
+  flex: none;
+  width: 1px;
+  height: var(--s5);
+  margin: 0 2px;
+  background: var(--rule);
+}
+
+/* ============ D. The same tools in the cell bar above the on-screen keyboard ============ */
+/* While words are selected the tools take the place of the cell's name and the three arrows. Done stays where it is. */
+.v3 .v3-cb[data-p671-fmt] > .v3-cb-l,
+.v3 .v3-cb[data-p671-fmt] > button:not(.v3-cb-done) {
+  display: none;
+}
+.v3 .v3-cb[data-p671-fmt] {
+  padding-left: var(--s1);
+}
+.v3 .p671-kt {
+  order: -1;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.v3 .p671-kt::-webkit-scrollbar {
+  display: none;
+}
+.v3 .p671-kt > button {
+  width: var(--touch);
+  min-width: var(--touch);
+  height: var(--touch);
+  font-size: 17px;
+}
+.v3 .p671-kt > button svg {
+  width: var(--ic);
+  height: var(--ic);
+}
+.v3 .p671-kt-fade {
+  position: sticky;
+  right: 0;
+  flex: none;
+  width: var(--s5);
+  height: var(--touch);
+  margin-left: calc(var(--s5) * -1);
+  background: linear-gradient(90deg, transparent, var(--bg));
+  pointer-events: none;
+}
+.v3 .p671-kt[data-end] .p671-kt-fade {
+  display: none;
+}
+
+/* ============ Not the design: a made-up phone keyboard for pictures ============ */
+.v3 .p671-kb {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 49;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  padding: 8px 3px 0;
+  background: #d1d4d9;
+  color: #000;
+  font: 22px/1 -apple-system, system-ui, sans-serif;
+}
+.v3 .p671-kb-row {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+}
+.v3 .p671-kb-row span {
+  flex: 0 0 calc((100% - 54px) / 10);
+  display: grid;
+  place-items: center;
+  height: 42px;
+  border-radius: 5px;
+  background: #fff;
+  box-shadow: 0 1px 0 #898a8d;
+}
+.v3 .p671-kb-row .p671-kb-fn {
+  flex-basis: 12.5%;
+  background: #abb0ba;
+  font-size: 15px;
+}
+.v3 .p671-kb-row[data-row='2'] .p671-kb-fn:first-child { margin-right: 8px; }
+.v3 .p671-kb-row[data-row='2'] .p671-kb-fn:last-child { margin-left: 8px; }
+.v3 .p671-kb-row .p671-kb-space {
+  flex: 1;
+  font-size: 15px;
+}
+.v3 .p671-kb-row[data-row='3'] .p671-kb-fn {
+  flex-basis: 23%;
+}
+
+/* ============ Not the design: the two top bars dark green from 900 up, as on the phone ============ */
+/* Rico asked for this on 2026-12-31; lane w15N:p3 builds it. The mock repeats the phone's own rules at 900 and up
+   so that these pictures show the table under the header it will have. */
+@media (min-width: 900px) {
+  .v3[data-p671-dark] .v3-svc-top {
+    --ink: var(--nav-ink);
+    --muted: var(--nav-muted);
+    --sunk: var(--nav-cur);
+    --focus: var(--focus-on-dark);
+    --warn: var(--warn-on-dark);
+    --bad: var(--bad-on-dark);
+    --link: var(--link-on-dark);
+    --wsbar-on-ink: var(--nav-bg);
+    color: var(--nav-ink);
+    background: var(--nav-bg);
+  }
+  .v3[data-p671-dark] .v3-svc-top :focus-visible {
+    outline-color: var(--focus-on-dark);
+  }
+  .v3[data-p671-dark] .v3-ws-top .v3-wsbar-tools .tc-grp {
+    border-color: color-mix(in srgb, var(--nav-ink) 45%, transparent);
+    background: transparent;
+  }
+  .v3[data-p671-dark] .v3-ws-top .v3-wsbar-tools .tc-grp button {
+    color: var(--nav-ink);
+  }
+  .v3[data-p671-dark] .v3-ws-top .v3-wsbar-tools .tc-grp button + button {
+    border-left-color: color-mix(in srgb, var(--nav-ink) 45%, transparent);
+  }
+  .v3[data-p671-dark] .v3-ws-top .v3-wsbar-tools .tc-grp button:is([aria-pressed='true'], [aria-expanded='true']) {
+    background: var(--nav-cur);
+    box-shadow: inset 0 calc(var(--mark) * -1) 0 var(--nav-ink);
+  }
+}

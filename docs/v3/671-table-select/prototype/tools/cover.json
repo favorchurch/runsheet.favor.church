@@ -1,0 +1,296 @@
+[
+ {
+  "name": "words",
+  "sizes": [
+   820
+  ],
+  "q": "svc=9&kb=320",
+  "actions": [
+   {
+    "scroll": [
+     0,
+     "end"
+    ]
+   },
+   {
+    "tapCell": "12:3",
+    "wait": 300
+   },
+   {
+    "tapCell": "12:3",
+    "wait": 900
+   },
+   {
+    "eval": "(()=>{const pm=document.querySelector('[data-editing] .ProseMirror');if(!pm)return 'no editor';const tn=document.createTreeWalker(pm,NodeFilter.SHOW_TEXT).nextNode();const r=document.createRange();r.setStart(tn,0);r.setEnd(tn,13);const s=getSelection();s.removeAllRanges();s.addRange(r);return tn.textContent.slice(0,13)})()",
+    "wait": 700
+   }
+  ]
+ },
+ {
+  "name": "menu",
+  "sizes": [
+   820
+  ],
+  "q": "svc=9",
+  "actions": [
+   {
+    "tapCell": "5:3",
+    "wait": 500
+   },
+   {
+    "eval": "window.__p671.range('5:3','8:4')",
+    "wait": 500
+   },
+   {
+    "eval": "window.__p671.menu('6:3')",
+    "wait": 1200
+   }
+  ]
+ },
+ {
+  "name": "ask",
+  "sizes": [
+   820
+  ],
+  "q": "svc=9",
+  "actions": [
+   {
+    "tapCell": "5:1"
+   },
+   {
+    "eval": "window.__p671.paste(\"12\\tAna Lopez, Carlo Mendoza\\tOpening set, no intro\\n4\\tSam R.\\tWelcome and prayer\\n18\\tHannah Lim, Ana Lopez\\tTwo songs, then pads under\")",
+    "wait": 900
+   }
+  ]
+ },
+ {
+  "name": "words-large",
+  "sizes": [
+   1440
+  ],
+  "q": "svc=9&size=3",
+  "actions": [
+   {
+    "scroll": [
+     0,
+     "end"
+    ]
+   },
+   {
+    "dbl": "12:3",
+    "wait": 600
+   },
+   {
+    "eval": "(()=>{const pm=document.querySelector('[data-editing] .ProseMirror');if(!pm)return 'no editor';const tn=document.createTreeWalker(pm,NodeFilter.SHOW_TEXT).nextNode();const r=document.createRange();r.setStart(tn,0);r.setEnd(tn,13);const s=getSelection();s.removeAllRanges();s.addRange(r);return tn.textContent.slice(0,13)})()",
+    "wait": 500
+   },
+   {
+    "click": ".p671-wb button[aria-label='More tools']",
+    "wait": 500
+   }
+  ]
+ },
+ {
+  "name": "words-small",
+  "sizes": [
+   1440
+  ],
+  "q": "svc=9&size=-3",
+  "actions": [
+   {
+    "scroll": [
+     0,
+     "end"
+    ]
+   },
+   {
+    "dbl": "12:3",
+    "wait": 600
+   },
+   {
+    "eval": "(()=>{const pm=document.querySelector('[data-editing] .ProseMirror');if(!pm)return 'no editor';const tn=document.createTreeWalker(pm,NodeFilter.SHOW_TEXT).nextNode();const r=document.createRange();r.setStart(tn,0);r.setEnd(tn,13);const s=getSelection();s.removeAllRanges();s.addRange(r);return tn.textContent.slice(0,13)})()",
+    "wait": 500
+   }
+  ]
+ },
+ {
+  "name": "words-large",
+  "sizes": [
+   390
+  ],
+  "q": "svc=9&size=3&kb=291",
+  "actions": [
+   {
+    "scroll": [
+     0,
+     "end"
+    ]
+   },
+   {
+    "tapCell": "12:3",
+    "wait": 300
+   },
+   {
+    "tapCell": "12:3",
+    "wait": 900
+   },
+   {
+    "eval": "(()=>{const pm=document.querySelector('[data-editing] .ProseMirror');if(!pm)return 'no editor';const tn=document.createTreeWalker(pm,NodeFilter.SHOW_TEXT).nextNode();const r=document.createRange();r.setStart(tn,0);r.setEnd(tn,13);const s=getSelection();s.removeAllRanges();s.addRange(r);return tn.textContent.slice(0,13)})()",
+    "wait": 700
+   }
+  ]
+ },
+ {
+  "name": "words-small",
+  "sizes": [
+   390
+  ],
+  "q": "svc=9&size=-3&kb=291",
+  "actions": [
+   {
+    "scroll": [
+     0,
+     "end"
+    ]
+   },
+   {
+    "tapCell": "12:3",
+    "wait": 300
+   },
+   {
+    "tapCell": "12:3",
+    "wait": 900
+   },
+   {
+    "eval": "(()=>{const pm=document.querySelector('[data-editing] .ProseMirror');if(!pm)return 'no editor';const tn=document.createTreeWalker(pm,NodeFilter.SHOW_TEXT).nextNode();const r=document.createRange();r.setStart(tn,0);r.setEnd(tn,13);const s=getSelection();s.removeAllRanges();s.addRange(r);return tn.textContent.slice(0,13)})()",
+    "wait": 700
+   }
+  ]
+ },
+ {
+  "name": "menu-large",
+  "sizes": [
+   390
+  ],
+  "q": "svc=9&size=3",
+  "actions": [
+   {
+    "tapCell": "0:3",
+    "wait": 600
+   },
+   {
+    "eval": "window.__p671.range('0:3','1:3')",
+    "wait": 600
+   },
+   {
+    "eval": "window.__p671.menu('1:3')",
+    "wait": 1200
+   }
+  ]
+ },
+ {
+  "name": "words-top",
+  "sizes": [
+   1440
+  ],
+  "q": "svc=9",
+  "actions": [
+   {
+    "dbl": "0:3",
+    "wait": 600
+   },
+   {
+    "eval": "(()=>{const pm=document.querySelector('[data-editing] .ProseMirror');if(!pm)return 'no editor';const tn=document.createTreeWalker(pm,NodeFilter.SHOW_TEXT).nextNode();const r=document.createRange();r.setStart(tn,0);r.setEnd(tn,16);const s=getSelection();s.removeAllRanges();s.addRange(r);return tn.textContent.slice(0,16)})()",
+    "wait": 500
+   },
+   {
+    "scroll": [
+     null,
+     235
+    ],
+    "wait": 500
+   }
+  ]
+ },
+ {
+  "name": "words-keys",
+  "sizes": [
+   1440
+  ],
+  "q": "svc=9",
+  "actions": [
+   {
+    "scroll": [
+     0,
+     "end"
+    ]
+   },
+   {
+    "dbl": "12:3",
+    "wait": 600
+   },
+   {
+    "eval": "(()=>{const pm=document.querySelector('[data-editing] .ProseMirror');if(!pm)return 'no editor';const tn=document.createTreeWalker(pm,NodeFilter.SHOW_TEXT).nextNode();const r=document.createRange();r.setStart(tn,0);r.setEnd(tn,13);const s=getSelection();s.removeAllRanges();s.addRange(r);return tn.textContent.slice(0,13)})()",
+    "wait": 500
+   },
+   {
+    "press": "Alt+F10",
+    "wait": 300
+   },
+   {
+    "press": "ArrowRight",
+    "wait": 300
+   },
+   {
+    "eval": "document.activeElement?.getAttribute('aria-label')"
+   },
+   {
+    "press": "Escape",
+    "wait": 300
+   },
+   {
+    "eval": "document.activeElement?.className"
+   }
+  ]
+ },
+ {
+  "name": "zoom60",
+  "sizes": [
+   1440
+  ],
+  "q": "svc=9",
+  "actions": [
+   {
+    "eval": "(()=>{document.querySelector('.v3-bk-grid').style.zoom='0.6'})()",
+    "wait": 400
+   },
+   {
+    "drag": [
+     "5:2",
+     "8:4"
+    ],
+    "wait": 400
+   }
+  ]
+ },
+ {
+  "name": "scrolled-side",
+  "sizes": [
+   1440
+  ],
+  "q": "svc=9",
+  "actions": [
+   {
+    "eval": "window.__p671.range('5:0','8:6')",
+    "wait": 400
+   },
+   {
+    "scroll": [
+     520,
+     null
+    ],
+    "wait": 500
+   }
+  ]
+ }
+]

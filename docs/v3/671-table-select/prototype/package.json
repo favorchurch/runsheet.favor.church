@@ -1,0 +1,1 @@
+{"name":"gold-stamp-301-302","private":true,"version":"0.6.0","scripts":{"dev":"next dev -p 8301 -H 127.0.0.1","build":"R5_DIST=.next-prod next build","start":"R5_DIST=.next-prod next start -p 8301 -H 127.0.0.1"},"dependencies":{"next":"15.5.14","react":"19","react-dom":"19"}}

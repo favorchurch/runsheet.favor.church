@@ -1,0 +1,448 @@
+[
+ {
+  "name": "01-block",
+  "sizes": [
+   1440,
+   820
+  ],
+  "q": "svc=9",
+  "actions": [
+   {
+    "drag": [
+     "5:2",
+     "8:4"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "02-block-menu",
+  "sizes": [
+   1440
+  ],
+  "q": "svc=9",
+  "actions": [
+   {
+    "drag": [
+     "5:3",
+     "8:5"
+    ]
+   },
+   {
+    "rclick": "6:4",
+    "wait": 1200
+   }
+  ]
+ },
+ {
+  "name": "03-copy-other-service",
+  "sizes": [
+   1440
+  ],
+  "q": "svc=9",
+  "actions": [
+   {
+    "drag": [
+     "5:0",
+     "8:4"
+    ]
+   },
+   {
+    "press": "Meta+c",
+    "wait": 500,
+    "shot": "a-copied"
+   },
+   {
+    "click": ".v3-wsbar button:has-text('11AM')",
+    "wait": 1500
+   },
+   {
+    "cell": "5:0"
+   },
+   {
+    "press": "Meta+v",
+    "wait": 900
+   }
+  ]
+ },
+ {
+  "name": "04-sheet-paste",
+  "sizes": [
+   1440,
+   390
+  ],
+  "q": "svc=9",
+  "actions": [
+   {
+    "cell": "5:1"
+   },
+   {
+    "eval": "window.__p671.paste(\"12\\tAna Lopez, Carlo Mendoza\\tOpening set, no intro\\n4\\tSam R.\\tWelcome and prayer\\n18\\tHannah Lim, Ana Lopez\\tTwo songs, then pads under\")",
+    "wait": 900
+   }
+  ]
+ },
+ {
+  "name": "05-clear",
+  "sizes": [
+   1440
+  ],
+  "q": "svc=9",
+  "actions": [
+   {
+    "drag": [
+     "5:0",
+     "8:3"
+    ]
+   },
+   {
+    "press": "Delete",
+    "wait": 700
+   }
+  ]
+ },
+ {
+  "name": "06-block-bold",
+  "sizes": [
+   1440
+  ],
+  "q": "svc=9",
+  "actions": [
+   {
+    "drag": [
+     "5:3",
+     "8:5"
+    ]
+   },
+   {
+    "press": "Meta+b",
+    "wait": 1500
+   }
+  ]
+ },
+ {
+  "name": "07-words",
+  "sizes": [
+   1440
+  ],
+  "q": "svc=9",
+  "actions": [
+   {
+    "scroll": [
+     0,
+     "end"
+    ]
+   },
+   {
+    "dbl": "12:3",
+    "wait": 600
+   },
+   {
+    "eval": "(()=>{const pm=document.querySelector('[data-editing] .ProseMirror');if(!pm)return 'no editor';const tn=document.createTreeWalker(pm,NodeFilter.SHOW_TEXT).nextNode();const r=document.createRange();r.setStart(tn,0);r.setEnd(tn,13);const s=getSelection();s.removeAllRanges();s.addRange(r);return tn.textContent.slice(0,13)})()",
+    "wait": 500
+   }
+  ]
+ },
+ {
+  "name": "08-words-more",
+  "sizes": [
+   1440
+  ],
+  "q": "svc=9",
+  "actions": [
+   {
+    "scroll": [
+     0,
+     "end"
+    ]
+   },
+   {
+    "dbl": "12:3",
+    "wait": 600
+   },
+   {
+    "eval": "(()=>{const pm=document.querySelector('[data-editing] .ProseMirror');if(!pm)return 'no editor';const tn=document.createTreeWalker(pm,NodeFilter.SHOW_TEXT).nextNode();const r=document.createRange();r.setStart(tn,0);r.setEnd(tn,13);const s=getSelection();s.removeAllRanges();s.addRange(r);return tn.textContent.slice(0,13)})()",
+    "wait": 500
+   },
+   {
+    "click": ".p671-wb button[aria-label='More tools']",
+    "wait": 500
+   }
+  ]
+ },
+ {
+  "name": "09-words-colour",
+  "sizes": [
+   1440
+  ],
+  "q": "svc=9",
+  "actions": [
+   {
+    "scroll": [
+     0,
+     "end"
+    ]
+   },
+   {
+    "dbl": "12:3",
+    "wait": 600
+   },
+   {
+    "eval": "(()=>{const pm=document.querySelector('[data-editing] .ProseMirror');if(!pm)return 'no editor';const tn=document.createTreeWalker(pm,NodeFilter.SHOW_TEXT).nextNode();const r=document.createRange();r.setStart(tn,0);r.setEnd(tn,13);const s=getSelection();s.removeAllRanges();s.addRange(r);return tn.textContent.slice(0,13)})()",
+    "wait": 500
+   },
+   {
+    "click": ".p671-wb button[aria-label='Text colour']",
+    "wait": 600
+   }
+  ]
+ },
+ {
+  "name": "10-link",
+  "sizes": [
+   1440
+  ],
+  "q": "svc=9",
+  "actions": [
+   {
+    "scroll": [
+     0,
+     "end"
+    ]
+   },
+   {
+    "dbl": "12:3",
+    "wait": 600
+   },
+   {
+    "eval": "(()=>{const pm=document.querySelector('[data-editing] .ProseMirror');if(!pm)return 'no editor';const tn=document.createTreeWalker(pm,NodeFilter.SHOW_TEXT).nextNode();const r=document.createRange();r.setStart(tn,0);r.setEnd(tn,13);const s=getSelection();s.removeAllRanges();s.addRange(r);return tn.textContent.slice(0,13)})()",
+    "wait": 500
+   },
+   {
+    "click": ".p671-wb button[aria-label='Attach link']",
+    "wait": 700
+   }
+  ]
+ },
+ {
+  "name": "11-reader",
+  "sizes": [
+   1440
+  ],
+  "q": "svc=9&role=viewer",
+  "actions": [
+   {
+    "drag": [
+     "5:0",
+     "8:3"
+    ],
+    "wait": 500
+   },
+   {
+    "rclick": "6:2",
+    "wait": 700
+   }
+  ]
+ },
+ {
+  "name": "12-other-columns",
+  "sizes": [
+   1440
+  ],
+  "q": "svc=9",
+  "actions": [
+   {
+    "drag": [
+     "5:3",
+     "8:5"
+    ]
+   },
+   {
+    "press": "Meta+c",
+    "wait": 500
+   },
+   {
+    "click": ".v3-wsbar button:has-text('4PM')",
+    "wait": 1500
+   },
+   {
+    "cell": "5:3"
+   },
+   {
+    "press": "Meta+v",
+    "wait": 900
+   }
+  ]
+ },
+ {
+  "name": "01-block",
+  "sizes": [
+   390
+  ],
+  "q": "svc=9",
+  "actions": [
+   {
+    "tapCell": "0:3",
+    "wait": 600
+   },
+   {
+    "eval": "window.__p671.range('0:3','2:3')",
+    "wait": 600
+   }
+  ]
+ },
+ {
+  "name": "02-block-menu",
+  "sizes": [
+   390
+  ],
+  "q": "svc=9",
+  "actions": [
+   {
+    "tapCell": "0:3",
+    "wait": 600
+   },
+   {
+    "eval": "window.__p671.range('0:3','2:3')",
+    "wait": 600
+   },
+   {
+    "eval": "window.__p671.menu('1:3')",
+    "wait": 1200
+   }
+  ]
+ },
+ {
+  "name": "07-words",
+  "sizes": [
+   390
+  ],
+  "q": "svc=9&kb=291",
+  "actions": [
+   {
+    "scroll": [
+     0,
+     "end"
+    ]
+   },
+   {
+    "tapCell": "12:3",
+    "wait": 300
+   },
+   {
+    "tapCell": "12:3",
+    "wait": 900
+   },
+   {
+    "eval": "(()=>{const pm=document.querySelector('[data-editing] .ProseMirror');if(!pm)return 'no editor';const tn=document.createTreeWalker(pm,NodeFilter.SHOW_TEXT).nextNode();const r=document.createRange();r.setStart(tn,0);r.setEnd(tn,13);const s=getSelection();s.removeAllRanges();s.addRange(r);return tn.textContent.slice(0,13)})()",
+    "wait": 700
+   }
+  ]
+ },
+ {
+  "name": "07b-open-no-words",
+  "sizes": [
+   390
+  ],
+  "q": "svc=9&kb=291",
+  "actions": [
+   {
+    "scroll": [
+     0,
+     "end"
+    ]
+   },
+   {
+    "tapCell": "12:3",
+    "wait": 300
+   },
+   {
+    "tapCell": "12:3",
+    "wait": 900
+   }
+  ]
+ },
+ {
+  "name": "09-words-colour",
+  "sizes": [
+   390
+  ],
+  "q": "svc=9&kb=291",
+  "actions": [
+   {
+    "scroll": [
+     0,
+     "end"
+    ]
+   },
+   {
+    "tapCell": "12:3",
+    "wait": 300
+   },
+   {
+    "tapCell": "12:3",
+    "wait": 900
+   },
+   {
+    "eval": "(()=>{const pm=document.querySelector('[data-editing] .ProseMirror');if(!pm)return 'no editor';const tn=document.createTreeWalker(pm,NodeFilter.SHOW_TEXT).nextNode();const r=document.createRange();r.setStart(tn,0);r.setEnd(tn,13);const s=getSelection();s.removeAllRanges();s.addRange(r);return tn.textContent.slice(0,13)})()",
+    "wait": 700
+   },
+   {
+    "tap": ".p671-kt button[aria-label='Text colour']",
+    "wait": 700
+   }
+  ]
+ },
+ {
+  "name": "10-link",
+  "sizes": [
+   390
+  ],
+  "q": "svc=9&kb=291",
+  "actions": [
+   {
+    "scroll": [
+     0,
+     "end"
+    ]
+   },
+   {
+    "tapCell": "12:3",
+    "wait": 300
+   },
+   {
+    "tapCell": "12:3",
+    "wait": 900
+   },
+   {
+    "eval": "(()=>{const pm=document.querySelector('[data-editing] .ProseMirror');if(!pm)return 'no editor';const tn=document.createTreeWalker(pm,NodeFilter.SHOW_TEXT).nextNode();const r=document.createRange();r.setStart(tn,0);r.setEnd(tn,13);const s=getSelection();s.removeAllRanges();s.addRange(r);return tn.textContent.slice(0,13)})()",
+    "wait": 700
+   },
+   {
+    "tap": ".p671-kt button[aria-label='Attach link']",
+    "wait": 800
+   }
+  ]
+ },
+ {
+  "name": "11-reader",
+  "sizes": [
+   390
+  ],
+  "q": "svc=9&role=viewer",
+  "actions": [
+   {
+    "tapCell": "0:3",
+    "wait": 600
+   },
+   {
+    "eval": "window.__p671.range('0:3','2:3')",
+    "wait": 600
+   },
+   {
+    "eval": "window.__p671.menu('1:3')",
+    "wait": 1200
+   }
+  ]
+ }
+]

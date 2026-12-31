@@ -1,0 +1,13 @@
+/* The review index of the 671 prototype. Not part of the design. */
+.review { max-width: 760px; margin: 0 auto; padding: 32px 20px 80px; font: 15px/1.5 var(--font-inter, system-ui), system-ui, sans-serif; color: var(--ink); }
+.review h1 { font-size: 22px; margin: 0 0 8px; }
+.review h2 { font-size: 15px; margin: 28px 0 6px; }
+.review p { margin: 6px 0; color: var(--muted); }
+.review ul { list-style: none; padding: 0; margin: 0; border-top: 1px solid var(--rule); }
+.review li { display: flex; gap: 12px; align-items: baseline; padding: 8px 0; border-bottom: 1px solid var(--rule); }
+.review li span { flex: 1; }
+.review a { color: var(--link); white-space: nowrap; }
+.review li span b { color: var(--ink); }
+.review li span { color: var(--muted); }
+.review-sheet { border-collapse: collapse; margin: 8px 0; background: #fff; }
+.review-sheet td { border: 1px solid var(--rule-2); padding: 6px 12px; }

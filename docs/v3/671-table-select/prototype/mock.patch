@@ -1,0 +1,218 @@
+--- a/src/v3/bulk/BulkGrid.tsx
++++ b/src/v3/bulk/BulkGrid.tsx
+@@ -60,6 +60,8 @@
+ import { createZoomStore } from './zoom/zoomStore';
+ import { stickyBottom, stickyTop } from './stickyTop';
+ import { useRowDrag } from './rows/useRowDrag';
++import { Proto671 } from '@/v3/proto671/Proto671';
++import { p671 } from '@/v3/proto671/flags';
+ 
+ /** Text typed before a text cell's editor was up, put at its end in the order typed. "\n" is a line break. */
+ function typeInto(editor: Editor, text: string) {
+@@ -825,6 +827,9 @@
+   };
+ 
+   const runClip = (action: 'cut' | 'copy' | 'paste', at: At) => {
++    // 671 mock: the cell menu's Cut, Copy and Paste are the block's own, so one cell and many read and write the same clipboard.
++    const block = p671().on ? (window as unknown as { __p671?: Record<string, () => void> }).__p671 : undefined;
++    if (block) return void (action === 'paste' ? block.pasteNow() : action === 'cut' ? block.cut() : block.copy());
+     if (action === 'paste') void pasteAt(at);
+     else copyAt(at, action === 'cut');
+   };
+@@ -1152,6 +1157,10 @@
+     onFocus: onCellFocus(at),
+   });
+ 
++  /** 671 mock: someone who may only read can select a cell too, to copy it. */
++  const roProps = (at: At) =>
++    p671().on ? { ref: registerCell(at.row, at.col), 'data-cell': cellId(at.row, at.col), tabIndex: isHere(at.row, at.col) || (!selAt && at.row === 0 && at.col === 0) ? 0 : -1, 'data-selected': isHere(at.row, at.col) ? '' : undefined } : {};
++
+   /** Where the picker, the cell menu and Delete's question are drawn: inside the app's own styles, outside the table. */
+   const host = peopleOpen || songOpen || menu || sheet ? (frameRef.current?.closest<HTMLElement>('.v3') ?? document.body) : null;
+   const peopleHost = peopleOpen ? host : null;
+@@ -1336,7 +1345,7 @@
+       const shown = readOnly ? peopleNames(activity).join(', ') : peopleCellText(activity.people.map((cell) => valueOf(activity, cell.key)));
+       const drafted = draftMarkOf(activity, activity.people.map((cell) => cell.key));
+       return (
+-        <td key={column.key} {...(readOnly ? {} : cellProps(at))} className={cx('v3-bk-ro', 'v3-bk-ppl', tone, draftClass(drafted))}>
++        <td key={column.key} {...(readOnly ? roProps(at) : cellProps(at))} className={cx('v3-bk-ro', 'v3-bk-ppl', tone, draftClass(drafted))}>
+           {shown ? shown : activity.section ? null : <EmptyValue label="None" />}
+           {draftNote(activity, drafted)}
+           {said}
+@@ -1348,7 +1357,7 @@
+       const times = headings.get(activity.id);
+       const drafted = draftMarkOf(activity, [SECTION_FIELD_KEY, DURATION_FIELD_KEY]);
+       return (
+-        <td key={column.key} {...(readOnly ? {} : cellProps(at))} className={cx('v3-bk-num', draftClass(drafted))}>
++        <td key={column.key} {...(readOnly ? roProps(at) : cellProps(at))} className={cx('v3-bk-num', draftClass(drafted))}>
+           <div className="v3-bk-sec-t">
+             {times?.setTime ? <span>{times.setTime}</span> : <VisuallyHidden>No set time</VisuallyHidden>}
+             {/* "3 min over" and "3 min free" are for those who can act on them. */}
+@@ -1363,7 +1372,7 @@
+     if (readOnly) {
+       if (column.kind === 'title') {
+         return (
+-          <th scope="row" key={column.key} className="v3-bk-sticky v3-bk-title">
++          <th scope="row" key={column.key} {...roProps(at)} className="v3-bk-sticky v3-bk-title">
+             {startLine}
+             <div className="v3-bk-view">{activity.titleText || <span className="v3-muted">Untitled activity</span>}</div>
+             <SongLine songs={songs?.[activity.id] ?? []} songItemId={activity.songItemId} readOnly />
+@@ -1372,7 +1381,7 @@
+       }
+       if (column.kind === 'minutes') {
+         return (
+-          <td key={column.key} className="v3-bk-num">
++          <td key={column.key} {...roProps(at)} className="v3-bk-num">
+             <div className="tc-dur">
+               {activity.durationMinutes > 0 ? (
+                 <>
+@@ -1390,7 +1399,7 @@
+       const roValue = valueOf(activity, column.key);
+       const roParsed = extractCellUrl(roValue);
+       return (
+-        <td key={column.key} className={cx('v3-bk-rich', tone)}>
++        <td key={column.key} {...roProps(at)} className={cx('v3-bk-rich', tone)}>
+           <div className="v3-bk-view">
+             <RichTextContent value={roParsed.contentHtml} />
+           </div>
+@@ -1660,6 +1669,7 @@
+             aria-label={readOnly ? 'Runsheet table' : 'Table grid'}
+             style={{ ['--v3-bk-w' as string]: width }}
+             data-free={pinned ? undefined : ''}
++            data-ro={readOnly ? '' : undefined}
+             onKeyDown={onGridKey}
+             onBlur={onGridBlur}
+             onInput={() => window.requestAnimationFrame?.(keepCaretInView)}
+@@ -1749,6 +1759,11 @@
+           onClose={closeMenu}
+         />
+       ) : null}
++      {p671().on ? (
++        <Proto671
++          api={{ rows, table, draft, readOnly, locked, selAt, editing, editor, select, open, valueOf, songs, cells: cells.current, offline, wrapRef, tableRef, frameRef, barRef, keyboard, linkOpen, toggleLink: () => toggleLinkRef.current(), shut, isDeleted, serviceName: (plan as { name?: string }).name }}
++        />
++      ) : null}
+       {sheet && draft && host
+         ? createPortal(<TableSectionSheet ask={sheet} draft={draft} serviceStart={plan.serviceStartMinutes + shift} onClose={() => setSheet(null)} />, host)
+         : null}
+--- a/src/v3/workspace/cardsDraft/useCardsDraft.tsx
++++ b/src/v3/workspace/cardsDraft/useCardsDraft.tsx
+@@ -613,7 +613,15 @@
+         sealed.current += 1;
+         const step = `bk:${sealed.current}:${itemId}`;
+         for (const [field, value] of writes) setField(itemId, field, value, step);
++        sealed.current += 1;
++      },
++      // 671 mock: cells of many activities as one step for Undo (a pasted, cleared or formatted block).
++      setBlock: (writes: ReadonlyArray<readonly [number, string, string]>) => {
++        if (writes.length === 0) return;
+         sealed.current += 1;
++        const step = `bk:${sealed.current}:block`;
++        for (const [itemId, field, value] of writes) setField(itemId, field, value, step);
++        sealed.current += 1;
+       },
+       seal: () => {
+         sealed.current += 1;
+--- a/src/v3/editor/BulkFormatBar.tsx
++++ b/src/v3/editor/BulkFormatBar.tsx
+@@ -35,7 +35,7 @@
+ type Picker = 'colour' | 'highlight';
+ 
+ /** A popover of swatches under its bar button: a radio group; arrows move, Enter or Space chooses. */
+-function SwatchPicker({
++export function SwatchPicker({
+   kind,
+   anchor,
+   current,
+@@ -63,7 +63,10 @@
+   useLayoutEffect(() => {
+     const r = anchor.getBoundingClientRect();
+     const width = popRef.current?.offsetWidth ?? 0;
+-    setPos({ top: r.bottom + 4, left: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)) });
++    // 671 mock: from the bar above the keyboard the swatches open upwards.
++    const height = popRef.current?.offsetHeight ?? 0;
++    const up = r.bottom + 4 + height > window.innerHeight - 8 || Boolean(anchor.closest('.p671-kt'));
++    setPos({ top: up ? r.top - 4 - height : r.bottom + 4, left: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)) });
+   }, [anchor]);
+ 
+   useEffect(() => refs.current[active]?.focus(), [active]);
+--- a/src/v3/cell-bar/useTouchKeyboard.ts
++++ b/src/v3/cell-bar/useTouchKeyboard.ts
+@@ -2,6 +2,7 @@
+ 
+ import { useEffect, useState, useSyncExternalStore } from 'react';
+ import { TOUCH_KEYBOARD_QUERY, keyboardInset } from './state';
++import { p671 } from '@/v3/proto671/flags';
+ 
+ function subscribe(onChange: () => void): () => void {
+   if (typeof window.matchMedia !== 'function') return () => undefined;
+@@ -14,7 +15,7 @@
+ export function useTouchKeyboard(): boolean {
+   return useSyncExternalStore(
+     subscribe,
+-    () => typeof window.matchMedia === 'function' && window.matchMedia(TOUCH_KEYBOARD_QUERY).matches,
++    () => (typeof window.matchMedia === 'function' && window.matchMedia(TOUCH_KEYBOARD_QUERY).matches) || p671().kb > 0,
+     () => false,
+   );
+ }
+@@ -39,5 +40,6 @@
+       window.removeEventListener('resize', read);
+     };
+   }, [active]);
+-  return inset;
++  // 671 mock: a made-up keyboard of a set height, for pictures.
++  return active && p671().kb > 0 ? p671().kb : inset;
+ }
+--- a/src/v3/live-edit/fixtures/screens.tsx
++++ b/src/v3/live-edit/fixtures/screens.tsx
+@@ -80,8 +80,9 @@
+ }
+ 
+ const SERVICES = {
+-  sun9: { id: 2291, title: 'Sunday Service', time: '9:00 AM', date: 'Sun 13 Dec', sub: 'Manila · Main Auditorium', schedule: MANILA, start: 8 * 60, busy: true },
+-  sun11: { id: 2292, title: 'Sunday Service', time: '11:00 AM', date: 'Sun 13 Dec', sub: 'Manila · Main Auditorium', schedule: MANILA, start: 10 * 60 },
++  sun9: { id: 2291, title: 'Sunday Service', time: '9:00 AM', date: 'Sun 13 Dec', sub: 'Manila · Main Auditorium', schedule: MANILA, start: 8 * 60 },
++  // 671 mock: the 11 AM service is new from a template (names and lengths only), so a pasted block shows.
++  sun11: { id: 2292, title: 'Sunday Service', time: '11:00 AM', date: 'Sun 13 Dec', sub: 'Manila · Main Auditorium', schedule: MANILA, start: 10 * 60, bare: true },
+   sun16: { id: 2293, title: 'Sunday Service', time: '4:00 PM', date: 'Sun 13 Dec', sub: 'Manila · Main Auditorium', schedule: MANILA, start: 15 * 60 },
+   sun9b: {
+     id: 2300,
+@@ -363,7 +364,19 @@
+     }
+     // The compare toggles are the other services of the day, which are found by the date in the name (runsheet 542).
+     const dated = SAME_DAY[service.id];
+-    if (options.compare && dated) return { ...base, name: `MNL Sunday Service // December 13, 2026 // ${dated}` };
++    if (options.compare && dated) {
++      // 671 mock: 11 AM holds names and lengths only; 4 PM has no Main instrument column and a Kids column instead.
++      const named = { ...base, name: `MNL Sunday Service // December 13, 2026 // ${dated}` };
++      if (service.bare) return { ...named, activities: named.activities.map((a) => ({ ...a, detail: '', people: a.people.map((p) => ({ ...p, names: [] })), teamNotes: a.teamNotes.map((n) => ({ ...n, value: '' })) })) };
++      if (service.id === 2293) {
++        return {
++          ...named,
++          columns: [...named.columns.filter((c) => c.key !== 'MAININSTRUMENT'), { key: 'KIDS', name: 'Kids', kind: 'richText' as const }],
++          activities: named.activities.map((a) => ({ ...a, teamNotes: [...a.teamNotes.filter((n) => n.key !== 'MAININSTRUMENT'), { key: 'KIDS', label: 'Kids', value: '' }] })),
++        };
++      }
++      return named;
++    }
+     // Reordering renders start after the moves: the same activities in their new order, retimed.
+     if (options.reorder?.moves?.length) {
+       const moved = options.reorder.moves.reduce<PlanActivity[]>((rows, move) => moveTo(rows, move.from, move.to), base.activities);
+@@ -420,7 +433,7 @@
+   const editing = useActivityEditing({
+     plan,
+     save,
+-    songs: options.sections ? NO_SONGS : FIXTURE_SONGS,
++    songs: options.sections || service.bare ? NO_SONGS : FIXTURE_SONGS,
+     savedAt: '9:46 AM',
+     offline,
+     initial: {
+@@ -475,7 +488,7 @@
+             date={service.date}
+             sub={service.sub}
+             savedAt="9:46 AM"
+-            songs={options.sections ? NO_SONGS : FIXTURE_SONGS}
++            songs={options.sections || service.bare ? NO_SONGS : FIXTURE_SONGS}
+             compare={options.compare || (options.sections && service.schedule.dateKey !== null) ? parts.compare : undefined}
+             actions={actions}
+             offline={offline}
