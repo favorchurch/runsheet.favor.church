@@ -604,11 +604,18 @@ describe('an account switch in another tab (issue 595)', () => {
     await settle();
     expect(screen.getByText('Rina 5101')).toBeInTheDocument();
 
-    view.rerender(await app(await page(ready('Bea'), BEA), BEA));
+    const next = await app(await page(ready('Bea'), BEA), BEA);
+    const drawn: string[] = [];
+    const watch = new MutationObserver(() => void drawn.push(document.body.textContent ?? ''));
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+    view.rerender(next);
     expect(view.container).not.toHaveTextContent('Rina 5101');
     await settle();
     expect(view.container).not.toHaveTextContent(/Rina 5101|Bea 5101/);
     expect(skeleton()).toBeInTheDocument();
+    watch.disconnect();
+    expect(drawn.length).toBeGreaterThan(0);
+    expect(drawn.filter((text) => /Rina 5101|Bea 5101/.test(text))).toEqual([]);
     expect(await kept(BEA)).toBeNull();
 
     // As the full load it asks for.

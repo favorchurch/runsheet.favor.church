@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 import { act, render } from '@testing-library/react';
 import { useRefusedRead } from '@/v3/arrival/home/useSavedCopy';
+import { sendAsMine } from '@/v3/offline/deviceTurn';
 import { ShellContext, type ShellContextValue } from '../ShellContext';
 import { ACCESS_ENDED, endAccess, isRefused, keepAccess, newLoadForTests, resetReadAccessForTests, startAccess, takeLayout, takeRead, type ReadAccess } from '../readAccess';
 
@@ -57,6 +58,27 @@ it('ends the document for a page read for another person, and only for that', ()
   expect(takeRead(was, bea, at(9_000)).revokedBy).toBe(rina);
   // A load that confirmed nobody goes by its reads alone.
   expect(takeRead({}, bea, at(20_000)).revokedBy).toBe(bea);
+});
+
+it('ends the document for a layout read for another person, and only for that', () => {
+  const [rina, narrowed, bea] = ['rina.all', 'rina.less', 'bea.all'];
+  const was: ReadAccess = { newest: { stamp: rina, readAt: at(10_000) } };
+  expect(takeLayout(was, narrowed, at(20_000)).newest?.stamp).toBe(narrowed);
+  expect(takeLayout(was, bea, at(20_000)).revokedBy).toBe(ACCESS_ENDED);
+  expect(takeLayout(was, bea, at(9_000))).toMatchObject({ revokedBy: rina, layoutRefused: true });
+});
+
+it.each([
+  ['a layout of another person', () => keepAccess(takeLayout({ newest: { stamp: 'rina.all', readAt: at(1) } }, 'bea.all', at(20_000))), 0],
+  ['a page of another person, and another read before the commit', () => keepAccess(takeLayout(takeRead({ newest: { stamp: 'rina.all', readAt: at(1) } }, 'bea.all', at(20_000)), 'bea.all', at(30_000))), 0],
+  // As after an access check that failed: what waits is still this person's.
+  ['the sign-in screen', () => void endAccess(), 1],
+])('ended by %s, a document sends what still waited %#', async (_name, end, sent) => {
+  end();
+  expect(startAccess('rina.all', at(99_000)).revokedBy).toBe(ACCESS_ENDED);
+  const send = jest.fn(async () => undefined);
+  void sendAsMine(send);
+  expect(send).toHaveBeenCalledTimes(sent);
 });
 
 it('starts a shell from the newest read known, and learns nothing from one with the stamp of the layout', () => {

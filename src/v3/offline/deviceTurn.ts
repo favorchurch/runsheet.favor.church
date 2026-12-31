@@ -30,7 +30,7 @@ interface LetIn {
 type TabNotice = LetIn | { signedOut: true };
 const CHANNEL = 'runsheet-v3-device';
 let here: LetIn | null = null;
-/** Another tab said that this page's person is no longer the one who is signed in. */
+/** Another tab, or a read of this page, said that its person is no longer the one who is signed in. */
 let told = false;
 let onTold = () => {};
 let channel: BroadcastChannel | null | undefined;
@@ -66,6 +66,11 @@ export function sayWhoIsIn(person: number, readAt: string): void {
   if (over || told) return;
   here = { person, readAt };
   tabs()?.postMessage(here);
+}
+
+/** A read made for this page was another person's: nothing of its own person may be sent from here on. */
+export function noteOtherPerson(): void {
+  told = true;
 }
 
 /** The device's turn, or `otherwise` when the browser refuses storage. */
@@ -151,12 +156,11 @@ export function deviceMoved(): boolean {
 }
 
 /**
- * Sends a change of this page's person. Once the device has changed hands, or this document has ended, it is not
- * sent, as the server would save it under the next person's name. It is then never answered either: this page names
- * nobody and loads again.
+ * Sends a change of this page's person. Once the device has changed hands it is not sent, as the server would save it
+ * under the next person's name. It is then never answered either: this page names nobody and loads again.
  */
 export function sendAsMine<T>(send: () => Promise<T>): Promise<T> {
-  return over || deviceMoved() ? new Promise<T>(() => undefined) : send();
+  return deviceMoved() ? new Promise<T>(() => undefined) : send();
 }
 
 /** Sign out was pressed here: the page stays as it is until it leaves. */
