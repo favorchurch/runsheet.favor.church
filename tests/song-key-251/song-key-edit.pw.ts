@@ -157,8 +157,9 @@ test.describe('S251-edit song key controls', () => {
       expect(overlaps(offerBox, lineBox), `${browserName} ${phone.width} offer overlaps key button`).toBe(false);
       await assertNoHorizontalOverflow(page, `${browserName} Cards+Offer ${phone.width}`);
 
-      const slowCard = page.locator('.v3-act:has(.v3-sk-offer)').first();
-      await slowCard.getByRole('button', { name: 'Edit' }).click();
+      await page.getByRole('region', { name: 'Unsaved changes' }).getByRole('button', { name: 'Save' }).click();
+      await expect(page.getByRole('region', { name: 'Unsaved changes' })).toBeHidden();
+      await page.locator('.v3-act:has(button[aria-label^="Change key E-B for "])').first().getByRole('button', { name: 'Edit' }).click();
       const changeSongBtn = page.locator('.v3-ed-song-btn').first();
       await expect(changeSongBtn).toBeVisible();
       const songBtnBox = (await changeSongBtn.boundingBox())!;
