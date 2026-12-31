@@ -195,11 +195,11 @@ function isActiveMembership(membership: AuditMembership): boolean {
 function normalizeGroup(raw: AuditGroup): AuditGroup | null {
   const id = numericId(raw.Id);
   const groupTypeId = numericId(raw.GroupTypeId);
-  if (!id || !groupTypeId || typeof raw.Name !== 'string') return null;
   // Same rule as the app: an unknown answer is a failed read, not an active group.
   if (typeof raw.IsActive !== 'boolean') {
     throw new Error(`Rock did not say whether group ${id} is active.`);
   }
+  if (!id || !groupTypeId || typeof raw.Name !== 'string') return null;
   return {
     Id: id,
     GroupTypeId: groupTypeId,

@@ -68,6 +68,14 @@ describe('runsheet access audit', () => {
     await expect(audit).rejects.toThrow(/did not say whether group 2 is active/);
   });
 
+  it('stops on an unknown active flag even when the row has no name', async () => {
+    const reader = fixtureReader();
+    const audit = collectRunsheetAccessAudit({
+      get: async (path, params) => (path === '/Groups' ? [{ Id: 2, GroupTypeId: 1 }] : reader.get(path, params)),
+    });
+    await expect(audit).rejects.toThrow(/did not say whether group 2 is active/);
+  });
+
   it('resolves fixture principals through the real policy and reports drift', async () => {
     const report = await collectRunsheetAccessAudit(fixtureReader());
     const byName = new Map(report.principals.map((principal) => [principal.name, principal]));
