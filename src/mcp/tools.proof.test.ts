@@ -12,7 +12,10 @@ import { rockSearchSongs } from '@/server-actions/rockSearchSongs';
 import { v3GetChangeLog } from '@/server-actions/v3/store/changeLog';
 import * as channelAccess from '@/server-actions/v3/internal/channelAccess';
 import { getServicePlan } from '@/server-actions/v3/plan/getServicePlan';
-import { getViewerScope } from '@/server-actions/v3/roster/viewer/viewerReadActions';
+import { getMyAssignments } from '@/server-actions/v3/roster/rosterActions';
+import { searchRockPeople } from '@/server-actions/searchRockPeople';
+import { peopleSearchScope } from '@/lib/peopleSearchScope';
+import { getViewerScope, getViewerTeamGrid } from '@/server-actions/v3/roster/viewer/viewerReadActions';
 import { listServices } from '@/server-actions/v3/services/listServices';
 import type { V3ChangeLogEntry } from '@/lib/v3/store/types';
 import { appMcp, TOOLS } from './appMcp';
@@ -20,7 +23,7 @@ import { callTool, mcpRoleMatrix, passFor, type MatrixCase, type Outcome, type P
 import expectedByRole from './roles.expected.json';
 import { emailOf, PEOPLE, ROLES, type MadeUpPerson, type Role } from './testPeople';
 import { redisSuite } from './testRedis';
-import { ITEMS, NOTE_NAME, NOW, ROLE_RUNSHEETS, roleRock } from './testRock';
+import { ASSIGNED, ITEMS, NOTE_NAME, NOW, POSITION, ROLE_RUNSHEETS, roleRock, ROSTERED_TEAM } from './testRock';
 
 /**
  * What each tool gives, role by role: the website's own function is asked as the signed-in person, the tool with that
@@ -305,6 +308,58 @@ CASES.push(
   },
 );
 
+const WEEKS = { from: '2026-12-20', to: '2027-01-10' };
+const NO_TEAM: Outcome = { refused: 'rule', message: 'That team was not found, or you cannot see its roster.' };
+const NO_SEARCH: Outcome = { refused: 'rule', message: 'Only runsheet editors can search people by name.' };
+/** Every Manila team, for the one role that is on the Manila staff. */
+const MANILA_TEAMS = [910, 911, 19098, 19108];
+
+CASES.push(
+  {
+    name: 'my roster',
+    tool: 'runsheet_my_roster',
+    args: WEEKS,
+    website: onWebsite(async () => (await getMyAssignments(WEEKS)).assignments.map(({ attendanceId }) => attendanceId)),
+    ids: (data) => (data.assignments as { assignmentId: number }[]).map(({ assignmentId }) => String(assignmentId)),
+    expected: byRole((_allowed, role) => (role.startsWith('rostered-') ? [ASSIGNED + PEOPLE[role].id * 10] : [])),
+  },
+  {
+    name: 'the teams whose roster one may read, two a page',
+    tool: 'runsheet_team_roster',
+    args: { limit: 2 },
+    website: onWebsite(async () => {
+      const scope = await getViewerScope();
+      if (!scope.ok) throw new Error(scope.error);
+      return scope.data.teams.map(({ groupId }) => groupId);
+    }),
+    ids: (data) => (data.teams as { teamId: number }[]).map(({ teamId }) => String(teamId)),
+    expected: byRole((_allowed, role) => (role === 'campus-editor' ? MANILA_TEAMS : (TEAMS[role] ?? []))),
+  },
+  {
+    name: 'the roster of one team',
+    tool: 'runsheet_team_roster',
+    args: { teamId: ROSTERED_TEAM, ...WEEKS },
+    website: onWebsite(async () => {
+      const read = await getViewerTeamGrid({ groupId: ROSTERED_TEAM, ...WEEKS });
+      return read.ok ? read.data.occurrences.map(({ date }) => date) : NO_TEAM;
+    }),
+    ids: (data) => (data.services as { date: string }[]).map(({ date }) => date),
+    expected: byRole((_allowed, role) => (['campus-editor', 'team-leader', 'team-member'].includes(role) ? ['2026-12-27', '2027-01-03', '2027-01-10'] : NO_TEAM)),
+  },
+  {
+    name: 'people by name',
+    tool: 'runsheet_people_search',
+    args: { name: 'Made-up' },
+    website: onWebsite(async () => (peopleSearchScope(await getRockSession()).length ? (await searchRockPeople('Made-up')).map(({ id }) => id) : NO_SEARCH)),
+    ids: (data) => (data.people as { personId: number }[]).map(({ personId }) => String(personId)),
+    expected: byRole((_allowed, role) => {
+      if (role === 'global-editor') return [950, 951];
+      if (role === 'other-campus') return [951];
+      return role === 'campus-editor' || role === 'grow-editor' ? [950] : NO_SEARCH;
+    }),
+  },
+);
+
 const realFetch = globalThis.fetch;
 const SETTINGS = ['APP_MCP', 'APP_MCP_STEPS', 'AUTH0_BASE_URL'] as const;
 
@@ -533,6 +588,46 @@ redisSuite('the tools, role by role', () => {
     }
   });
 
+  it('gives a leader the members of their own team for a position, and nobody else', async () => {
+    const asked = { teamId: ROSTERED_TEAM, positionId: POSITION, scheduleId: 40, date: '2027-01-03' };
+    const leader = await (await connected('team-leader'))('runsheet_people_search', asked);
+    expect(dataOf(leader).people.map(({ personId }: { personId: number }) => personId).sort()).toEqual([PEOPLE['team-leader'].id, PEOPLE['team-member'].id]);
+    // A name also finds guests across Rock on the page. Here it does not.
+    const named = await (await connected('team-leader'))('runsheet_people_search', { ...asked, name: 'Found' });
+    expect(dataOf(named).people).toEqual([]);
+    for (const role of ['team-member', 'campus-editor'] as const) {
+      const answer = await (await connected(role))('runsheet_people_search', asked);
+      expect([role, said(answer)]).toEqual([role, 'That team was not found, or you cannot see its roster.']);
+    }
+  });
+
+  it('gives the team of a key role to editors of the service only', async () => {
+    const asked = { serviceId: 101, keyRole: 'Service Director' };
+    expect(said(await (await connected('campus-editor'))('runsheet_people_search', asked))).toContain('Rock does not roster this role');
+    for (const role of ['campus-viewer', 'grow-editor'] as const) {
+      expect([role, (await (await connected(role))('runsheet_people_search', asked)).body.result?.isError]).toEqual([role, true]);
+    }
+    expect(said(await (await connected('campus-editor'))('runsheet_people_search', { ...asked, serviceId: 102 }))).toBe(NOT_THERE);
+  });
+
+  it('says a roster that cannot be read is one, and never "no team" or "not rostered"', async () => {
+    const ask = await connected('team-member');
+    rock.broken.add('/GroupMembers');
+    rock.broken.add('/Attendances');
+    rock.broken.add('/PersonAlias');
+    for (const [tool, args] of [
+      ['runsheet_my_roster', {}],
+      ['runsheet_team_roster', {}],
+      ['runsheet_team_roster', { teamId: ROSTERED_TEAM }],
+      ['runsheet_people_search', { teamId: ROSTERED_TEAM, positionId: POSITION, scheduleId: 40, date: '2027-01-03' }],
+    ] as const) {
+      const answer = await ask(tool, args);
+      expect([tool, args, answer.body.result?.isError]).toEqual([tool, args, true]);
+      expect(said(answer)).toMatch(/Rock/);
+      expect(said(answer)).not.toMatch(/not found|not rostered|no team/i);
+    }
+  });
+
   it('refuses times, events and suggestions of a campus that is not the person’s', async () => {
     const ask = await connected('other-campus');
     for (const args of [
@@ -590,6 +685,10 @@ redisSuite('the tools, role by role', () => {
     // Two whole services, and the check of which may take changes.
     ['runsheet_compare', { serviceId: 101 }, 24],
     ['runsheet_songs', { query: 'Made-up' }, 12],
+    ['runsheet_my_roster', {}, 12],
+    ['runsheet_team_roster', {}, 12],
+    ['runsheet_team_roster', { teamId: 910 }, 12],
+    ['runsheet_people_search', { name: 'Made-up' }, 12],
     ['runsheet_planning_options', { about: 'templates' }, 12],
     ['runsheet_planning_options', { about: 'events', campus: 'MNL', query: 'Prayer' }, 12],
   ])('%s %j asks Rock at most %i times', async (tool, args, most) => {

@@ -134,11 +134,14 @@ const CASED = [
   'runsheet_changes',
   'runsheet_compare',
   'runsheet_me',
+  'runsheet_my_roster',
   'runsheet_order',
+  'runsheet_people_search',
   'runsheet_planning_options',
   'runsheet_service_details',
   'runsheet_services',
   'runsheet_songs',
+  'runsheet_team_roster',
 ];
 const SHARED_TOOL = /^[a-z]+_(?:guide|change_status)$/;
 async function withoutCase(app: ProofApp): Promise<string[]> {

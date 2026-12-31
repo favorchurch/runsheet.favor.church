@@ -11,7 +11,7 @@ import { getScheduleChoices } from '@/server-actions/v3/services/getScheduleChoi
 import { getServicePlanningOptions } from '@/server-actions/v3/services/planningOptions';
 import { listTemplates } from '@/server-actions/v3/templates/templateActions';
 import { ToolInputError, ToolRefusal, type McpTool } from '../../kernel/app-mcp';
-import { oneLine, parsed, written } from '../words';
+import { day, oneLine, parsed, written } from '../words';
 
 const ABOUT = ['new_service', 'templates', 'times', 'events', 'suggestions'] as const;
 const input = z
@@ -19,7 +19,7 @@ const input = z
     about: z.enum(ABOUT),
     campus: z.enum(RUNSHEET_CAMPUS_CODES as unknown as [RunsheetCampusCode, ...RunsheetCampusCode[]]).optional(),
     type: z.enum(SERVICE_TYPES as unknown as [ServiceType, ...ServiceType[]]).optional(),
-    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'must be YYYY-MM-DD').optional(),
+    date: day.optional(),
     query: z.string().trim().max(100).optional(),
   })
   .strict();
