@@ -28,7 +28,7 @@ jest.mock(
       const actual = jest.requireActual<typeof import('../source')>('../source');
       return { ...actual, pasteKeyWait: jest.fn(actual.pasteKeyWait) };
     } catch {
-      return { PASTE_EVENT_MS: 400, forgetCopy: () => undefined, pasteKeyWait: jest.fn() };
+      return { PASTE_EVENT_MS: 400, forgetCopy: (): void => undefined, pasteKeyWait: jest.fn() };
     }
   },
   { virtual: true },
