@@ -1,4 +1,5 @@
 import { APPLY_DELETE_FIELD_KEY, APPLY_POINT_FIELD_KEY } from '@/lib/v3/apply/types';
+import { RESET_MARK_FIELD_KEY } from '@/lib/v3/reset/types';
 import type { PlanActivity } from '@/lib/v3/plan/types';
 import type { V3ChangeLogEntry, V3PresenceEntry } from '@/lib/v3/store/types';
 import type { WorkspaceChange, WorkspaceChanges } from '@/v3/workspace/types';
@@ -46,9 +47,9 @@ export function newestFirst(a: V3ChangeLogEntry, b: V3ChangeLogEntry): number {
   return b.revision - a.revision || b.entryIndex - a.entryIndex;
 }
 
-/** What an apply logs about itself, not about the runsheet: its way back, and the link on each delete. */
+/** What an apply or a reset logs about itself, not about the runsheet: its way back, the link on each delete, its end. */
 export function isApplyRecord({ fieldKey }: Pick<V3ChangeLogEntry, 'fieldKey'>): boolean {
-  return fieldKey === APPLY_POINT_FIELD_KEY || fieldKey === APPLY_DELETE_FIELD_KEY;
+  return fieldKey === APPLY_POINT_FIELD_KEY || fieldKey === APPLY_DELETE_FIELD_KEY || fieldKey === RESET_MARK_FIELD_KEY;
 }
 
 /** Changes made by someone other than `selfPersonId`. Unknown self: nothing counts as remote. */
