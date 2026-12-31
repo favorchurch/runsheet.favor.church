@@ -18,6 +18,7 @@ export interface Presence {
   person_id: number;
   display_name: string;
   editing_item_id: number | null;
+  mode?: 'viewing' | 'editing';
 }
 
 export function editor(personId = 505, fullName = 'Ada Editor') {

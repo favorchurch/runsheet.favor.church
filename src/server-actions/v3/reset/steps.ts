@@ -64,6 +64,17 @@ export function placeOf(work: Work, rows: readonly RockItem[], wanted: WantedRow
   return half ? { row: half, state: 'half' } : null;
 }
 
+/** Half-made rows beside the one that counts: a create Rock finished only after it was sent again. */
+function surplus(work: Work, rows: readonly RockItem[]): RockItem[] {
+  const placed = new Set<number | undefined>();
+  const pending = new Set<string>();
+  work.record.wanted.forEach((wanted, index) => {
+    placed.add(placeOf(work, rows, wanted, index)?.row.Id);
+    pending.add(pendingMarker(markerOf(work, wanted, index)));
+  });
+  return rows.filter((row) => pending.has(row.ForeignKey ?? '') && !placed.has(row.Id));
+}
+
 /** The saved rows the operation takes out, that are still there. */
 function leaving(work: Work, rows: readonly RockItem[]): SavedRow[] {
   const staying = new Set(work.record.wanted.map((wanted) => wanted.liveId));
@@ -83,8 +94,8 @@ function unplaced(work: Work, rows: readonly RockItem[]): WantedRow[] {
 export interface Progress {
   done: number;
   total: number;
-  /** Whether any of its writes has landed. */
-  begun: boolean;
+  /** Whether the runsheet differs from the saved one in a way its writes would leave. Asked only right after they were sent. */
+  landed: boolean;
   /** Every row it makes was there at some point, as far as the saved ones that are gone can tell. For showing only. */
   allMade: boolean;
 }
@@ -106,7 +117,7 @@ export function progressOf(work: Work, rows: readonly RockItem[]): Progress {
     // Once saved rows are leaving, a made row that is gone was deleted by someone, not left to make.
     done: (allMade ? wanted.length : wanted.length - left.length) + toLeave - stillThere,
     total: wanted.length + toLeave,
-    begun: stillThere < toLeave || touched || places.some((place) => place && place.state !== 'kept'),
+    landed: stillThere < toLeave || touched || places.some((place) => place && place.state !== 'kept'),
     allMade,
   };
 }
@@ -205,6 +216,12 @@ class RowWriter {
     });
   }
 
+  /** Takes out a surplus half-made row, which holds nothing of anyone's. */
+  async drop(row: RockItem): Promise<void> {
+    this.sent = true;
+    await rockDelete(`/ContentChannelItems/${row.Id}`);
+  }
+
   /** Runs `write` on a fresh read of the row, holding its field locks so that no save lands in between. */
   private async guarded(id: number, saved: SavedRow, write: (row: RockItem) => Promise<void>): Promise<void> {
     const keys = [TITLE_FIELD_KEY, DURATION_FIELD_KEY, SONG_FIELD_KEY, SECTION_FIELD_KEY, ...this.columns.map((column) => column.key)];
@@ -250,11 +267,14 @@ async function workOn(work: Work, writer: RowWriter, rows: readonly RockItem[]):
     if (Date.now() >= until) return false;
     await writer.remove(row);
   }
-  return leaving(work, await readChannelRows(work.channelId)).length === 0;
+  rows = await readChannelRows(work.channelId);
+  const extra = surplus(work, rows);
+  for (const row of extra) await writer.drop(row);
+  return extra.length === 0 && leaving(work, rows).length === 0;
 }
 
 /** The activities that do not read as they were saved, by name. */
-function differences(work: Work, rows: readonly RockItem[]): string[] {
+export function differences(work: Work, rows: readonly RockItem[]): string[] {
   const live = activityRows(rows);
   const places = work.record.wanted.map((wanted, index) => ({ wanted, id: placeOf(work, rows, wanted, index)?.row.Id }));
   const expected = new Set(places.map(({ id }) => id));
@@ -271,16 +291,17 @@ function differences(work: Work, rows: readonly RockItem[]): string[] {
 
 const ROCK_STOPPED = 'Rock stopped answering.';
 
-/** One step of a reset or put back. Safe to send again: it goes by the saved record and what Rock holds now. */
-export async function runStep(work: Work): Promise<Exclude<StepResetResult, { status: 'failed' }>> {
+/**
+ * One step of a reset or put back. Safe to send again: it goes by the saved record and what Rock holds now.
+ * `begun`: an earlier step has written.
+ */
+export async function runStep(work: Work, begun: boolean): Promise<Exclude<StepResetResult, { status: 'failed' }>> {
   let writer: RowWriter | undefined;
-  let begun = false;
   try {
     const [rows, columns] = await Promise.all([
       readChannelRows(work.channelId),
       readItemColumns(work.channelId, RUNSHEET_CONTENT_CHANNEL_TYPE_ID),
     ]);
-    ({ begun } = progressOf(work, rows));
     writer = new RowWriter(work, columns);
     const finished = await workOn(work, writer, rows);
     const now = await readChannelRows(work.channelId);
@@ -303,5 +324,5 @@ export async function runStep(work: Work): Promise<Exclude<StepResetResult, { st
 
 /** Whether a write that failed or did not answer reached Rock. Unknown counts as yes. */
 async function landed(work: Work): Promise<boolean> {
-  return readChannelRows(work.channelId).then((rows) => progressOf(work, rows).begun, () => true);
+  return readChannelRows(work.channelId).then((rows) => progressOf(work, rows).landed, () => true);
 }

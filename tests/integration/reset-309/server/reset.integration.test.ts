@@ -5,7 +5,11 @@ import { acquireFieldLock } from '@/lib/v3/fieldLock';
 import { fakeRock, viewerSession } from '@/server-actions/v3/plan/__fixtures__/fakeRock';
 import { saveField } from '@/server-actions/v3/plan/saveField';
 import { previewPutBack, readOpenReset, readReset, startPutBack, startReset, stepReset } from '@/server-actions/v3/reset';
-import { v3GetVersionHistory } from '@/server-actions/v3/store/changeLog';
+import { isApplyRecord } from '@/v3/awareness/model';
+import { groupVersions } from '@/v3/history/model';
+import { appendChannelChanges } from '@/server-actions/v3/internal/storeRepository';
+import { getV3StoreConfig } from '@/server-actions/v3/internal/postgrestClient';
+import { v3GetChangeLog, v3GetVersionHistory } from '@/server-actions/v3/store/changeLog';
 import { previewAppliedDeletes, restoreAppliedDeletes } from '@/server-actions/v3/store/restoreAppliedDeletes';
 import {
   begin, beginPutBack, configureStore, contentNow, editor, newKey, originals, putBack, quiet, reset, rowsNow, run, seed, seenNow, SHEET, TEMPLATE, TEMPLATE_TITLES, titlesNow,
@@ -67,11 +71,6 @@ describe('readReset', () => {
   it('answers a viewer, a template and a runsheet with no default template without facts', async () => {
     mockSession.mockResolvedValue(viewerSession());
     expect(await readReset({ channelId: SHEET })).toMatchObject({ status: 'failed' });
-    expect(await startReset({ channelId: SHEET, requestKey: newKey(), seen: 'x' })).toMatchObject({ status: 'failed' });
-    expect(await stepReset({ channelId: SHEET, revision: 1 })).toMatchObject({ status: 'failed' });
-    expect(await previewPutBack({ channelId: SHEET, revision: 1 })).toMatchObject({ status: 'failed' });
-    expect(await startPutBack({ channelId: SHEET, revision: 1, requestKey: newKey(), seen: 'x' })).toMatchObject({ status: 'failed' });
-    expect(await readOpenReset({ channelId: SHEET })).toMatchObject({ status: 'failed' });
     mockSession.mockResolvedValue(editor() as any);
     expect(await readReset({ channelId: TEMPLATE })).toMatchObject({ status: 'failed', reason: 'invalid' });
     seed({ template: false });
@@ -80,6 +79,34 @@ describe('readReset', () => {
     expect(await readReset({ channelId: SHEET })).toEqual({ status: 'none' });
     nothingWritten();
   });
+});
+
+it('refuses a viewer at every action, with real revisions', async () => {
+  const seen = await seenNow();
+  const revision = await reset();
+  const { seen: list } = await preview(revision);
+  fakeRock.writes = [];
+  mockSession.mockResolvedValue(viewerSession());
+  const answers = await Promise.all([
+    readReset({ channelId: SHEET }),
+    startReset({ channelId: SHEET, requestKey: newKey(), seen }),
+    stepReset({ channelId: SHEET, revision }),
+    previewPutBack({ channelId: SHEET, revision }),
+    startPutBack({ channelId: SHEET, revision, requestKey: newKey(), seen: list }),
+    readOpenReset({ channelId: SHEET }),
+  ]);
+  for (const answer of answers) expect(answer).toMatchObject({ status: 'failed', reason: 'unauthorized' });
+  nothingWritten();
+});
+
+it('offers no template of another type or campus', async () => {
+  fakeRock.channels.get(SHEET)!.Name = 'MNL Friday Youth // January 8, 2027 // 7PM';
+  expect(await readReset({ channelId: SHEET })).toEqual({ status: 'none' });
+  expect(await startReset({ channelId: SHEET, requestKey: newKey(), seen: 'x' })).toEqual({ status: 'none' });
+  fakeRock.channels.get(SHEET)!.Name = 'BNE Service // January 10, 2027 // 10AM';
+  mockSession.mockResolvedValue({ ...editor(), access: { runsheetCampuses: ['ALL'], runsheetEditCampuses: ['ALL'] } } as any);
+  expect(await readReset({ channelId: SHEET })).toEqual({ status: 'none' });
+  nothingWritten();
 });
 
 describe('startReset refuses before any write', () => {
@@ -107,6 +134,7 @@ describe('startReset refuses before any write', () => {
     expect(points()).toEqual([]);
     nothingWritten();
     store.state.presenceDown = false;
+    store.state.presence.push({ person_id: 9, display_name: 'Paolo Reyes', editing_item_id: null, mode: 'viewing' });
     expect(await start()).toMatchObject({ status: 'started' });
   });
 
@@ -114,6 +142,8 @@ describe('startReset refuses before any write', () => {
     ['no title', () => { fakeRock.setValue(205, 'ACTIVITYTITLE', ''); fakeRock.items.get(205)!.Title = ''; }, 'Untitled activity', 'no title'],
     ['markup a save refuses', () => fakeRock.setValue(205, 'AUDIO', '<script>x</script>'), 'Message', 'AUDIO'],
     ['a duration out of range', () => fakeRock.setValue(205, 'DURATION', '2000'), 'Message', 'duration'],
+    ['a duration below zero', () => fakeRock.setValue(205, 'DURATION', '-1'), 'Message', 'duration'],
+    ['a duration over a day', () => fakeRock.setValue(205, 'DURATION', '1441'), 'Message', 'duration'],
     ['a duration that is no number', () => fakeRock.setValue(205, 'DURATION', 'long'), 'Message', 'duration'],
   ])('naming an activity with %s', async (_what, change, activity, reason) => {
     change();
@@ -140,6 +170,22 @@ describe('startReset refuses before any write', () => {
     nothingWritten();
   });
 
+  it('naming a template activity that could not be copied', async () => {
+    const base = fakeRock.get;
+    fakeRock.get = async (url, params) => {
+      const answer = await base(url, params);
+      if (url !== '/ContentChannelItems') return answer;
+      return answer.map((row: any) => (row.Id === 304 ? { ...row, AttributeValues: { ...row.AttributeValues, OLDFIELD: { Value: 'x' } } } : row));
+    };
+    expect(await start()).toMatchObject({ status: 'refused', activity: 'Template: Sermon' });
+    expect(points()).toEqual([]);
+  });
+
+  it('but takes a whole day', async () => {
+    fakeRock.setValue(205, 'DURATION', '1440');
+    expect(await start()).toMatchObject({ status: 'started' });
+  });
+
   it.each([
     ['is not configured', () => { delete process.env.RUNSHEET_V3_STORE_URL; }, 'failed'],
     ['refuses the copy', () => { store.faults.append = () => true; }, 'not-saved'],
@@ -156,9 +202,33 @@ describe('startReset refuses before any write', () => {
   it('and a copy that did not read back holds nothing up afterwards', async () => {
     store.state.snapshot = () => null;
     expect(await start()).toMatchObject({ status: 'not-saved' });
-    store.state.snapshot = undefined;
     expect(await readOpenReset({ channelId: SHEET })).toEqual({ status: 'none' });
+    store.state.snapshot = undefined;
+    expect(await stepReset({ channelId: SHEET, revision: points()[0].revision })).toMatchObject({ status: 'failed' });
+    nothingWritten();
+    mockSession.mockResolvedValue(editor(9, 'Paolo Reyes') as any);
     expect(await run(await begin())).toEqual({ status: 'done' });
+  });
+
+  it('and a bad copy is never used, though the note on it failed too and the same request comes again', async () => {
+    const seen = await seenNow();
+    const requestKey = newKey();
+    store.state.snapshot = (s) => ({ ...s, activities: s.activities?.slice(1) });
+    store.faults.append = (entries) => entries.some((e) => e.field_key === 'reset-mark');
+    expect(await startReset({ channelId: SHEET, requestKey, seen })).toMatchObject({ status: 'not-saved' });
+    delete store.faults.append;
+    expect(await startReset({ channelId: SHEET, requestKey, seen })).toMatchObject({ status: 'not-saved' });
+    expect(await stepReset({ channelId: SHEET, revision: points()[0].revision })).toMatchObject({ status: 'failed' });
+    nothingWritten();
+  });
+
+  it('and writes nothing while the store cannot note that the work begins', async () => {
+    const revision = await begin();
+    store.faults.append = () => true;
+    expect(await run(revision)).toMatchObject({ status: 'failed', reason: 'unavailable' });
+    nothingWritten();
+    delete store.faults.append;
+    expect(await run(revision)).toEqual({ status: 'done' });
   });
 });
 
@@ -182,6 +252,36 @@ describe('starting twice', () => {
     expect(answers.find((a) => a.status === 'busy')).toEqual({ status: 'busy', by: points()[0].actor_display_name });
   });
 
+  it('names who holds the lock', async () => {
+    await begin();
+    const lock = await acquireFieldLock(SHEET, 0, 'reset');
+    mockSession.mockResolvedValue(editor(9, 'Paolo Reyes') as any);
+    expect(await startReset({ channelId: SHEET, requestKey: newKey(), seen: 'x' })).toEqual({ status: 'busy', by: 'Ada Editor' });
+    await lock!();
+  });
+
+  it('a reset that never began holds others off for two minutes, whatever they do to the runsheet', async () => {
+    await begin();
+    mockSession.mockResolvedValue(editor(9, 'Paolo Reyes') as any);
+    fakeRock.items.delete(206);
+    expect(await start()).toEqual({ status: 'busy', by: 'Ada Editor' });
+    const later = Date.now() + 121_000;
+    jest.spyOn(Date, 'now').mockImplementation(() => later);
+    expect(await readOpenReset({ channelId: SHEET })).toEqual({ status: 'none' });
+    expect(await start()).toMatchObject({ status: 'started' });
+  });
+
+  it('the same put back makes one record, at once and later', async () => {
+    const revision = await reset();
+    const { seen } = await preview(revision);
+    const input = { channelId: SHEET, revision, requestKey: newKey(), seen };
+    const [first, second] = await Promise.all([startPutBack(input), startPutBack(input)]);
+    expect(first).toMatchObject({ status: 'started' });
+    expect(second).toEqual(first);
+    expect(await startPutBack(input)).toEqual(first);
+    expect(points()).toHaveLength(2);
+  });
+
   it('is refused while a reset that stopped part way is open', async () => {
     const revision = await begin();
     stopAfterDeletes(1);
@@ -198,8 +298,12 @@ describe('the reset', () => {
     expect(contentNow()[2].values).toEqual({ DURATION: '5', SONGITEMID: '0' });
     expect(points()).toHaveLength(1);
     expect(points()[0]).toMatchObject({ revision, summary: 'Reset to template "Sunday Service". 6 activities replaced by 4.' });
-    // Its own notes aside, nothing else is logged.
-    expect(store.log.filter((row) => !['reset-point', 'reset-mark'].includes(row.field_key))).toEqual([]);
+    await putBack(revision);
+    const shown = (await v3GetChangeLog(SHEET)).entries!.filter((entry) => !isApplyRecord(entry));
+    expect(groupVersions(shown).map((version) => version.summary)).toEqual([
+      'Put the runsheet back from before "Sunday Service". 6 activities came back, 4 removed.',
+      'Reset to template "Sunday Service". 6 activities replaced by 4.',
+    ]);
     expect(await readOpenReset({ channelId: SHEET })).toEqual({ status: 'none' });
   });
 
@@ -238,6 +342,44 @@ describe('the reset', () => {
     expect(made).toBe(1);
   });
 
+  it('takes out nothing when a made row went missing while the last one was made', async () => {
+    const revision = await begin();
+    let marks = 0;
+    fakeRock.patch = async (url, body) => {
+      const answer = await originals.patch(url, body);
+      if (body.ForeignKey?.startsWith('v3op:') && ++marks === 4) fakeRock.items.delete(rowsNow().find((row) => row.Title === 'Welcome')!.Id);
+      return answer;
+    };
+    expect(await stepReset({ channelId: SHEET, revision })).toMatchObject({ status: 'working' });
+    expect(fakeRock.writes.filter((w) => w.method === 'DELETE')).toEqual([]);
+    expect(await run(revision)).toEqual({ status: 'done' });
+    expect(titlesNow()).toEqual(TEMPLATE_TITLES);
+  });
+
+  it('takes out the second row of a create that Rock finished late', async () => {
+    const revision = await begin();
+    let late: (() => Promise<unknown>) | undefined;
+    fakeRock.post = async (url, body) => {
+      if (url !== '/ContentChannelItems' || late) return originals.post(url, body);
+      late = () => originals.post(url, body);
+      throw new Error('The operation was aborted due to timeout');
+    };
+    // Something of an earlier step is there, so the operation goes on.
+    let creates = 0;
+    const first = fakeRock.post;
+    fakeRock.post = async (url, body) => (url === '/ContentChannelItems' && creates++ === 0 ? originals.post(url, body) : first(url, body));
+    expect(await run(revision)).toMatchObject({ status: 'stopped', changed: true });
+    let landed = false;
+    fakeRock.del = async (url) => {
+      if (!landed) { landed = true; await late!(); }
+      return originals.del(url);
+    };
+    fakeRock.post = originals.post;
+    expect(await run(revision)).toEqual({ status: 'done' });
+    expect(landed).toBe(true);
+    expect(titlesNow()).toEqual(TEMPLATE_TITLES);
+  });
+
   it('does not start taking rows out because someone else deleted one meanwhile', async () => {
     const revision = await begin();
     fakeRock.items.delete(206);
@@ -251,6 +393,16 @@ describe('the reset', () => {
     fakeRock.post = originals.post;
     expect(await run(revision)).toEqual({ status: 'done' });
     expect(titlesNow()).toEqual(TEMPLATE_TITLES);
+  });
+
+  it.each([
+    ['moved', () => { fakeRock.items.get(206)!.Order = 0; }, 'Close'],
+    ['renamed in Rock', () => { fakeRock.items.get(206)!.Title = 'Closing'; }, 'Close'],
+  ])('stops at a saved row that was %s', async (_what, change, activity) => {
+    const revision = await begin();
+    change();
+    expect(await run(revision)).toMatchObject({ status: 'stopped', reason: 'edited', activity });
+    expect(fakeRock.items.has(206)).toBe(true);
   });
 
   it('stops at a saved row that no longer reads as saved, and names it', async () => {
@@ -284,6 +436,15 @@ describe('the reset', () => {
     expect(titlesNow()).toEqual(TEMPLATE_TITLES);
   });
 
+  it('stops itself while taking rows out too', async () => {
+    const revision = await begin();
+    let now = Date.now();
+    jest.spyOn(Date, 'now').mockImplementation(() => now);
+    fakeRock.del = async (url) => { now += 8_000; return originals.del(url); };
+    expect(await stepReset({ channelId: SHEET, revision })).toEqual({ status: 'working', done: 7, total: 10 });
+    expect(await run(revision)).toEqual({ status: 'done' });
+  });
+
   it('sent again and at once makes no second copy', async () => {
     const revision = await begin();
     await Promise.all([1, 2, 3].map(() => stepReset({ channelId: SHEET, revision })));
@@ -307,6 +468,22 @@ describe('the reset', () => {
     fakeRock.post = async () => { throw new Error('Rock API error: 500'); };
     expect(await run(revision)).toMatchObject({ status: 'stopped', reason: 'rock', changed: false });
     expect(await readOpenReset({ channelId: SHEET })).toEqual({ status: 'none' });
+    // Nor does it come back as a stopped one when someone deletes an activity later.
+    fakeRock.items.delete(206);
+    expect(await readOpenReset({ channelId: SHEET })).toEqual({ status: 'none' });
+    fakeRock.post = originals.post;
+    expect(await start()).toMatchObject({ status: 'started' });
+  });
+
+  it('counts a write it cannot check on as done', async () => {
+    const revision = await begin();
+    const read = fakeRock.get;
+    fakeRock.post = async (url, body) => {
+      await originals.post(url, body);
+      fakeRock.get = async (u, p) => { if (u === '/ContentChannelItems') throw new Error('Rock API error: 503'); return read(u, p); };
+      throw new Error('socket hang up');
+    };
+    expect(await run(revision)).toMatchObject({ status: 'stopped', changed: true });
   });
 
   it('drops the cached plan after a step that wrote, also a failed one', async () => {
@@ -371,6 +548,57 @@ describe('the put back', () => {
     expect(contentNow()).toEqual(asItWas);
   });
 
+  it('gives back the item fields Rock held beside the values', async () => {
+    const fields = { StartDateTime: '2027-01-10T10:20:00', Content: '<p>Notes</p>', Priority: 3, Status: 1 };
+    Object.assign(fakeRock.items.get(205)!, fields);
+    const revision = await reset();
+    fakeRock.writes = [];
+    await putBack(revision);
+    expect(fakeRock.writes.find((w: any) => w.method === 'POST' && w.body?.Title === 'Message')!.body).toMatchObject(fields);
+  });
+
+  it('lists a whole activity another request left unmarked, and keeps the id of one that never left', async () => {
+    fakeRock.items.get(205)!.ForeignKey = 'v3pend:offline-1';
+    const revision = await begin();
+    stopAfterDeletes(2);
+    await run(revision);
+    fakeRock.del = originals.del;
+    fakeRock.addItem(SHEET, 702, 99, { ACTIVITYTITLE: '<p>Offline add</p>' }, 'Offline add');
+    fakeRock.items.get(702)!.ForeignKey = 'v3pend:offline-2';
+    expect((await preview(revision)).changes).toEqual([{ kind: 'added', activity: 'Offline add' }]);
+    expect(await putBack(revision)).toEqual({ status: 'done' });
+    expect(fakeRock.items.has(205)).toBe(true);
+  });
+
+  it('stops at an activity that never left and was edited while it runs, keeping the edit', async () => {
+    const revision = await begin();
+    stopAfterDeletes(2);
+    await run(revision);
+    fakeRock.del = originals.del;
+    const back = await beginPutBack(revision);
+    fakeRock.setValue(205, 'DURATION', '99');
+    expect(await run(back)).toMatchObject({ status: 'stopped', reason: 'edited', activity: 'Message' });
+    expect(fakeRock.value(205, 'DURATION')).toBe('99');
+  });
+
+  it('names activities moved or deleted while it runs', async () => {
+    const revision = await reset();
+    const back = await beginPutBack(revision);
+    let deletes = 0;
+    fakeRock.del = async (url) => {
+      const answer = await originals.del(url);
+      if (++deletes === 1) {
+        const row = (title: string) => rowsNow().find((r) => r.Title === title)!;
+        [row('Doors').Order, row('Message').Order] = [row('Message').Order, row('Doors').Order];
+        fakeRock.items.delete(row('Close').Id);
+      }
+      return answer;
+    };
+    const end = await run(back);
+    expect(end).toMatchObject({ status: 'differs' });
+    expect((end as any).activities).toEqual(expect.arrayContaining(['Doors', 'Message', 'Close']));
+  });
+
   it('says when activities were only moved', async () => {
     const revision = await reset();
     const rows = rowsNow();
@@ -405,6 +633,9 @@ describe('the put back', () => {
     fakeRock.addItem(SHEET, 701, 95, { ACTIVITYTITLE: '<p>Late add</p>' }, 'Late add');
     expect(await run(back)).toEqual({ status: 'differs', activities: ['Late add'] });
     expect(fakeRock.items.has(701)).toBe(true);
+    // Asked again, as after a lost answer, it still says so.
+    expect(await stepReset({ channelId: SHEET, revision: back })).toEqual({ status: 'differs', activities: ['Late add'] });
+    expect(await readOpenReset({ channelId: SHEET })).toEqual({ status: 'none' });
   });
 
   it('that ends with a value Rock did not keep names the activity', async () => {
@@ -455,6 +686,15 @@ describe('version history around a reset', () => {
     expect(await previewAppliedDeletes({ channelId: SHEET, revision: 0 })).toMatchObject({ success: true, comingBack: [], back: { 205: message.Id } });
     expect(await restoreAppliedDeletes({ channelId: SHEET, revision: 0 })).toMatchObject({ success: true, restored: 0 });
     expect(rowsNow()).toHaveLength(6);
+  });
+
+  it('does not bring back one by one what a reset took out after an apply had listed it', async () => {
+    const snapshot = { activities: [{ itemId: 205, title: '<p>Message</p>', durationMinutes: 35, songItemId: null, attributeValues: {}, afterItemId: 204, position: 4 }] };
+    await appendChannelChanges(getV3StoreConfig()!, { channelId: SHEET, actor: { personId: 505, displayName: 'Ada Editor' }, entries: [{ itemId: null, fieldKey: 'apply-point', summary: 'Before changes from 9AM' }], snapshot });
+    await reset();
+    expect(await previewAppliedDeletes({ channelId: SHEET, revision: 0 })).toMatchObject({ success: true, comingBack: [] });
+    expect(await restoreAppliedDeletes({ channelId: SHEET, revision: 0 })).toMatchObject({ success: true, restored: 0 });
+    expect(titlesNow()).toEqual(TEMPLATE_TITLES);
   });
 
   it('never sends the saved runsheet to a browser', async () => {

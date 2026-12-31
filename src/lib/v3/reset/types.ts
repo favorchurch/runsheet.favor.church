@@ -5,7 +5,7 @@
 
 /** Change-log field key of a reset or put back. Its revision holds the saved runsheet. */
 export const RESET_POINT_FIELD_KEY = 'reset-point';
-/** Change-log field key of the note that an operation ended: `afterValue` is its revision. Never shown. */
+/** Change-log field key of the notes on how far an operation got: `afterValue` is its revision. Never shown. */
 export const RESET_MARK_FIELD_KEY = 'reset-mark';
 
 /** Everything a row needs to be made again, as Rock stores it: no value is normalised. */
@@ -91,7 +91,7 @@ export type StepResetResult =
       /** `edited`: `activity` was changed since it was saved. `replaced`: a later reset or put back took over. */
       reason: 'rock' | 'edited' | 'busy' | 'replaced';
       activity?: string;
-      /** False when the runsheet is still as it was before the operation. */
+      /** False when nothing was written: the operation is given up, and trying again starts a new one. */
       changed: boolean;
       error: string;
     }

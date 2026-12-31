@@ -1,6 +1,5 @@
 'use server';
 
-import { createHash } from 'crypto';
 import { z } from 'zod';
 import { CallerRefused } from '@/auth0-hooks/server/callerSession';
 import { extractRunsheetCampus } from '@/lib/runsheetCampus';
@@ -17,7 +16,6 @@ import {
   resetLine,
   risingOrders,
   savedRow,
-  stableText,
   templateTypeOf,
   whyNotCopyable,
   whyNotRecreatable,
@@ -42,17 +40,17 @@ import type {
 import type { V3ChangeEntryInput, V3StoreActor, V3StoreConfig } from '@/lib/v3/store/types';
 import { readTemplateRecords } from '@/lib/v3/templates/defaults';
 import { isTemplateChannelName, resolveDefaultTemplate, RUNSHEET_CONTENT_CHANNEL_TYPE_ID, type TemplateRecord } from '@/lib/v3/templates/model';
-import { restoredFrom } from '@/server-actions/v3/apply/restorable';
+import { restoredFrom, restoredFromPoint } from '@/server-actions/v3/apply/restorable';
 import { requireV3ChannelEditAccess, requireV3ChannelViewAccess } from '@/server-actions/v3/internal/channelAccess';
 import { getV3StoreConfig } from '@/server-actions/v3/internal/postgrestClient';
 import { fetchActiveChannelPresence } from '@/server-actions/v3/internal/storeRepository';
 import { callerRefusal } from '@/server-actions/v3/plan/callerRefusal';
-import { isHalfMadeRow, readChannelRows, readItemColumns, type RockItem } from '@/server-actions/v3/plan/operations';
+import { opMarker, pendingMarker, readChannelRows, readItemColumns, type RockItem } from '@/server-actions/v3/plan/operations';
 import { ChannelIdSchema } from '@/server-actions/v3/plan/schemas';
 import { readFamilies } from '@/server-actions/v3/store/appliedDeletes';
 import { rockTemplateClient } from '@/server-actions/v3/templates/rockTemplateClient';
-import { markOperation, readLatestOperation, readRecord, saveRecord, type Operation } from './records';
-import { placeOf, progressOf, runStep, type Work } from './steps';
+import { hash, markOperation, readLatestOperation, readRecord, saveRecord, type Operation } from './records';
+import { differences, placeOf, progressOf, runStep, type Work } from './steps';
 
 const log = serverLog('v3Reset');
 
@@ -81,7 +79,6 @@ interface Caller {
   config: V3StoreConfig;
 }
 
-const hash = (value: unknown) => createHash('sha256').update(stableText(value)).digest('hex').slice(0, 32);
 const presentRows = (rows: readonly RockItem[]) => activityRows(rows).map(savedRow);
 
 /** The edit gate, then the write check, before anything else is read. */
@@ -109,12 +106,14 @@ async function guarded<T extends { channelId: number }, R>(
   }
 }
 
+const isUnfinished = ({ mark }: Operation) => mark === null || mark === 'begun';
+
 /** Runs `work` while no other reset or put back of this runsheet does. */
 async function locked<R>(caller: Caller, busy: (by: string | null) => R, work: () => Promise<R>): Promise<R> {
   const release = await lockReset(caller.channelId);
   if (!release) {
     const running = await readLatestOperation(caller.config, caller.channelId).catch(() => null);
-    return busy(running && !running.mark ? running.point.actorDisplayName : null);
+    return busy(running && isUnfinished(running) ? running.point.actorDisplayName : null);
   }
   try {
     return await work();
@@ -131,10 +130,11 @@ const workOf = (caller: Caller, { point, record }: Pick<Operation, 'point' | 're
 
 /** Whether an operation still has work to do. One that has written nothing counts only for a short time. */
 function isOpen(caller: Caller, operation: Operation, rows: readonly RockItem[]): 'begun' | 'waiting' | null {
-  if (operation.mark) return null;
-  const { begun, done, total } = progressOf(workOf(caller, operation), rows);
-  if (done === total) return null;
-  if (begun) return 'begun';
+  if (!isUnfinished(operation)) return null;
+  if (operation.mark === 'begun') {
+    const { done, total } = progressOf(workOf(caller, operation), rows);
+    return done === total ? null : 'begun';
+  }
   return Date.now() - Date.parse(operation.point.changedAt) < NOT_BEGUN_MS ? 'waiting' : null;
 }
 
@@ -274,19 +274,30 @@ export async function stepReset(input: { channelId: number; revision: number }):
       () => ({ status: 'stopped', reason: 'busy', changed: true, error: 'Someone else is resetting this runsheet.' }),
       async () => {
         const latest = await readLatestOperation(caller.config, caller.channelId);
-        if (!latest) return failed('invalid', 'This reset was not found.');
+        if (!latest || latest.point.revision < revision) return failed('not-found', 'This reset was not found, so nothing was changed. Start it again.');
         if (latest.point.revision !== revision) {
           return { status: 'stopped', reason: 'replaced', changed: true, error: 'A later reset or put back took over.' };
         }
-        if (latest.mark) return { status: 'done' };
-        const result = await runStep(workOf(caller, latest));
-        if (result.status === 'done' || result.status === 'differs') {
-          await markOperation(caller.config, caller.channelId, caller.actor, latest.point, 'done');
+        const work = workOf(caller, latest);
+        if (latest.mark === 'done') return { status: 'done' };
+        if (latest.mark === 'differs') {
+          const activities = differences(work, await readChannelRows(caller.channelId));
+          return activities.length > 0 ? { status: 'differs', activities } : { status: 'done' };
         }
+        const mark = (how: 'begun' | 'done' | 'differs' | 'void') => markOperation(caller.config, caller.channelId, caller.actor, latest.point, how);
+        if (!latest.mark && !(await mark('begun'))) return failed('unavailable', NOT_SAVED);
+        const result = await runStep(work, latest.mark === 'begun');
+        if (result.status === 'done' || result.status === 'differs') await mark(result.status);
+        else if (result.status === 'stopped' && !result.changed) await mark('void');
         return result;
       },
     ),
   );
+}
+
+function isHalfMade(row: RockItem, channelId: number, resets: ReadonlySet<number>): boolean {
+  if (!row.ForeignKey?.startsWith(pendingMarker(opMarker('')))) return false;
+  return row.ForeignKey.startsWith(pendingMarker(opMarker(`rs-${channelId}-`))) || resets.has(restoredFromPoint(row, channelId) ?? 0);
 }
 
 interface PutBackRead {
@@ -307,11 +318,11 @@ async function readPutBack(caller: Caller, revision: number): Promise<PutBackRea
     readChannelRows(channelId),
   ]);
   if (!target) return null;
-  const { familyOf, links } = await readFamilies(config, channelId, rows);
+  const { familyOf, links, resets } = await readFamilies(config, channelId, rows);
   const live = activityRows(rows);
   const saved = live.map(savedRow);
-  // A half-made row is left out: it holds only part of an activity.
-  const half = new Set(live.filter(isHalfMadeRow).map((row) => row.Id));
+  // A row a reset or put back began and did not fill holds only part of an activity. Other requests leave whole ones.
+  const half = new Set(live.filter((row) => isHalfMade(row, channelId, resets)).map((row) => row.Id));
   const whole = live.filter((row) => !half.has(row.Id));
   const taken = new Set<number>();
   const standIn = (id: number) => {
@@ -330,7 +341,7 @@ async function readPutBack(caller: Caller, revision: number): Promise<PutBackRea
   const asNow = (row: RockItem | undefined) => (row ? { key: row.Id, content: contents.get(row.Id)! } : null);
   const current = latest?.point.revision === revision;
   /** This runsheet was put back already, so its own activities are what should be there. */
-  const undone = latest?.record.kind === 'put-back' && latest.record.of === revision && latest.mark === 'done';
+  const undone = latest?.record.kind === 'put-back' && latest.record.of === revision && !isUnfinished(latest);
   // What the operation left: the saved rows still there, and those it made. A row that is missing counts as
   // removed only where nothing else explains it.
   const expected = [
@@ -405,7 +416,7 @@ export async function startPutBack(input: { channelId: number; revision: number;
 export async function readOpenReset(input: { channelId: number }): Promise<ReadOpenResetResult> {
   return guarded(ReadSchema, input, async (caller): Promise<ReadOpenResetResult> => {
     const latest = await readLatestOperation(caller.config, caller.channelId);
-    if (!latest || latest.mark) return { status: 'none' };
+    if (!latest || !isUnfinished(latest)) return { status: 'none' };
     const rows = await readChannelRows(caller.channelId);
     if (isOpen(caller, latest, rows) !== 'begun') return { status: 'none' };
     const release = await lockReset(caller.channelId);

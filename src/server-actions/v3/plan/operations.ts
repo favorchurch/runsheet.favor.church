@@ -954,11 +954,6 @@ export function pendingMarker(marker: string): string {
   return `${PENDING_MARKER_PREFIX}${marker.slice(OP_MARKER_PREFIX.length)}`;
 }
 
-/** A row some request began and has not filled yet. */
-export function isHalfMadeRow(row: RockItem): boolean {
-  return Boolean(row.ForeignKey?.startsWith(PENDING_MARKER_PREFIX));
-}
-
 function replayedRow(rows: RockItem[], marker: string): ActivityActionResult | null {
   const row = rows.find((r) => r.ForeignKey === marker);
   return row ? { status: 'saved', itemId: row.Id, history: { recorded: false, reason: 'unchanged' } } : null;

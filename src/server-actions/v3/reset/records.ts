@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { createHash } from 'crypto';
 import { serverLog } from '@/lib/serverLog';
 import { RESET_MARK_FIELD_KEY, RESET_POINT_FIELD_KEY, type ResetRecord } from '@/lib/v3/reset/types';
 import { stableText } from '@/lib/v3/reset/model';
@@ -9,8 +10,14 @@ import { appendChannelChanges, fetchChannelEntriesOf, fetchRevisionSnapshot } fr
 
 const log = serverLog('v3Reset');
 
-/** How an operation ended: its work is done, or it was given up before its first write. */
-type Mark = 'done' | 'void';
+/**
+ * How far an operation got. `begun` is noted before its first Rock write, so what others do to the runsheet is
+ * never taken for its work. `differs`: a put back whose result was not the saved runsheet. `void`: given up with
+ * nothing written.
+ */
+type Mark = 'begun' | 'done' | 'differs' | 'void';
+
+export const hash = (value: unknown) => createHash('sha256').update(stableText(value)).digest('hex').slice(0, 32);
 
 export interface Operation {
   point: V3ChangeLogEntry;
@@ -28,15 +35,25 @@ export async function readRecord(config: V3StoreConfig, channelId: number, revis
   return isRecord(snapshot) ? (snapshot as unknown as ResetRecord) : null;
 }
 
-/** The newest reset or put back that was not given up before its first write. */
+/**
+ * The newest reset or put back that was not given up. One whose saved runsheet is not the one that was sent
+ * has written nothing, as that is looked at before its first write, and counts as given up too.
+ */
 export async function readLatestOperation(config: V3StoreConfig, channelId: number): Promise<Operation | null> {
   const entries = await fetchChannelEntriesOf(config, channelId, [RESET_POINT_FIELD_KEY, RESET_MARK_FIELD_KEY], 50);
-  const marks = new Map(entries.filter((e) => e.fieldKey === RESET_MARK_FIELD_KEY).map((e) => [Number(e.afterValue), e.beforeValue as Mark]));
-  const point = entries.find((e) => e.fieldKey === RESET_POINT_FIELD_KEY && marks.get(e.revision) !== 'void');
-  if (!point) return null;
-  const record = await readRecord(config, channelId, point.revision);
-  if (!record) throw new Error(`The saved runsheet of revision ${point.revision} could not be read.`);
-  return { point, mark: marks.get(point.revision) ?? null, record };
+  const marks = new Map<number, Mark>();
+  for (const e of entries) {
+    // Newest first: the first one met is the latest.
+    if (e.fieldKey === RESET_MARK_FIELD_KEY && !marks.has(Number(e.afterValue))) marks.set(Number(e.afterValue), e.beforeValue as Mark);
+  }
+  for (const point of entries) {
+    const mark = marks.get(point.revision) ?? null;
+    if (point.fieldKey !== RESET_POINT_FIELD_KEY || mark === 'void') continue;
+    const record = await readRecord(config, channelId, point.revision);
+    if (record && hash(record) === point.beforeValue) return { point, mark, record };
+    if (mark) throw new Error(`The saved runsheet of revision ${point.revision} could not be read.`);
+  }
+  return null;
 }
 
 export async function markOperation(
@@ -45,15 +62,17 @@ export async function markOperation(
   actor: V3StoreActor,
   { revision, summary }: Pick<V3ChangeLogEntry, 'revision' | 'summary'>,
   mark: Mark,
-): Promise<void> {
+): Promise<boolean> {
   try {
     await appendChannelChanges(config, {
       channelId,
       actor,
       entries: [{ itemId: null, fieldKey: RESET_MARK_FIELD_KEY, beforeValue: mark, afterValue: String(revision), summary }],
     });
+    return true;
   } catch (error) {
-    log.warn('Could not note how a reset ended:', error instanceof Error ? error.message : error);
+    log.warn('Could not note how far a reset got:', error instanceof Error ? error.message : error);
+    return false;
   }
 }
 
@@ -74,7 +93,7 @@ export async function saveRecord(
     ({ revision } = await appendChannelChanges(config, {
       channelId,
       actor,
-      entries: [{ itemId: null, fieldKey: RESET_POINT_FIELD_KEY, afterValue: input.requestKey, summary }, ...input.links],
+      entries: [{ itemId: null, fieldKey: RESET_POINT_FIELD_KEY, beforeValue: hash(record), afterValue: input.requestKey, summary }, ...input.links],
       snapshot: record as unknown as Record<string, unknown>,
       snapshotSummary: summary,
     }));

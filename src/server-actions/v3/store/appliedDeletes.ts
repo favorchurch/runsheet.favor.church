@@ -114,10 +114,16 @@ function families(entries: V3ChangeLogEntry[], rows: RockItem[], channelId: numb
   return (itemId) => [...(known.get(itemId) ?? [itemId])].sort((a, b) => a - b);
 }
 
-/** Every id each activity has had, read from the log and the rows there now, with the logged links it came from. */
-export async function readFamilies(config: V3StoreConfig, channelId: number, rows: RockItem[]): Promise<{ familyOf: (itemId: number) => number[]; links: number }> {
+/** The revisions that saved the whole runsheet, for a reset or a put back. */
+function resetRevisions(entries: V3ChangeLogEntry[]): Set<number> {
+  return new Set(entries.filter((e) => e.fieldKey === RESET_POINT_FIELD_KEY).map((e) => e.revision));
+}
+
+/** Every id each activity has had, how many logged links say so, and the revisions of resets and put backs. */
+export async function readFamilies(config: V3StoreConfig, channelId: number, rows: RockItem[]): Promise<{ familyOf: (itemId: number) => number[]; links: number; resets: Set<number> }> {
   const entries = await readLog(config, channelId);
-  return { familyOf: families(entries, rows, channelId), links: entries.filter((e) => e.fieldKey === APPLY_DELETE_FIELD_KEY && e.beforeValue !== null).length };
+  const links = entries.filter((e) => e.fieldKey === APPLY_DELETE_FIELD_KEY && e.beforeValue !== null).length;
+  return { familyOf: families(entries, rows, channelId), links, resets: resetRevisions(entries) };
 }
 
 /** Added after the version, so it was never part of it. */
@@ -197,7 +203,7 @@ function standIn(
 export async function findAppliedDeletes(config: V3StoreConfig, channelId: number, revision: number): Promise<FoundAppliedDeletes> {
   const entries = await readLog(config, channelId);
   const points = entries.filter((e) => e.fieldKey === APPLY_POINT_FIELD_KEY);
-  const resets = new Set(entries.filter((e) => e.fieldKey === RESET_POINT_FIELD_KEY).map((e) => e.revision));
+  const resets = resetRevisions(entries);
   if (points.length === 0 && resets.size === 0) return { gone: [], back: {} };
 
   const [listings, rows] = await Promise.all([

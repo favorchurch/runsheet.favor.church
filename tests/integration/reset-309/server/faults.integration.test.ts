@@ -45,8 +45,9 @@ async function atEveryWrite(how: (typeof HOW)[number], prepare: () => Promise<nu
       expect(end).toEqual({ status: 'done' });
       return at;
     }
-    expect(end).toMatchObject({ status: 'stopped', reason: 'rock' });
-    await scenario(revision, at);
+    expect(end).toMatchObject({ status: 'stopped', reason: 'rock', changed: at > 0 || how === 'silent' });
+    // With nothing written the operation is given up, and trying again starts a new one.
+    await scenario((end as { changed: boolean }).changed ? revision : await prepare(), at);
   }
 }
 
@@ -74,7 +75,8 @@ describe.each(HOW)('a write that is %s', (how) => {
   it('at any point of a put back: trying again completes it, and so does another put back', async () => {
     const before = contentNow();
     let first = 0;
-    const prepare = async () => beginPutBack((first = await reset()));
+    // Prepared again only after a first write that was refused: the reset is there already then.
+    const prepare = async () => beginPutBack(titlesNow()[0] === 'Welcome' ? first : (first = await reset()));
     await atEveryWrite(how, prepare, async (revision, at) => {
       expect([at, await run(revision)]).toEqual([at, { status: 'done' }]);
       expect(contentNow()).toEqual(before);
@@ -87,8 +89,10 @@ describe.each(HOW)('a write that is %s', (how) => {
 
   it('at any point of a put back from a reset that stopped half way', async () => {
     const before = contentNow();
+    let stopped = 0;
     const prepare = async () => {
-      const revision = await begin();
+      if (titlesNow().includes('Welcome')) return beginPutBack(stopped);
+      const revision = (stopped = await begin());
       // The third delete fails: some activities are the template's and some are the saved ones.
       let deletes = 0;
       fakeRock.del = async (url) => {
