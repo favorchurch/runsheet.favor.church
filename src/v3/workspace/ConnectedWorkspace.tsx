@@ -472,7 +472,7 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
         return { ok: false, error: refused?.error || `Could not save all changes for ${target.time}.` };
       }
 
-      return { ok: false, error: result.error || `Could not save key for ${target.time}.` };
+      return { ok: false, error: (result.status === 'failed' ? result.error : undefined) || `Could not save key for ${target.time}.` };
     },
     [],
   );

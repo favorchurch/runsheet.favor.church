@@ -2459,7 +2459,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
                     draft.setMany(activity.id, writes);
                   },
                   otherServiceOffer:
-                    activity.songKeys && draft.otherServiceKeyTargets && draft.applyKeyToOtherService ? (
+                    activity.songKeys && draft.applyKeyToOtherService ? (
                       <OtherServiceKeyOffer
                         targets={draft.otherServiceKeyTargets(activity.songItemId, activity.id, activity.songKeys)}
                         keys={activity.songKeys}

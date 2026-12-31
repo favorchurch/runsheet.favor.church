@@ -8,10 +8,12 @@ import { applyLocalEdits } from '../overlay';
 function row(overrides: Partial<PlanActivity> = {}): PlanActivity {
   return {
     id: 10,
+    order: 1,
     title: '<p>Evening Worship</p>',
     titleText: 'Evening Worship',
     durationMinutes: 5,
     plannedStartMinutes: 540,
+    plannedEndMinutes: 545,
     songItemId: 555,
     songKeys: 'Bb-B',
     detail: '',

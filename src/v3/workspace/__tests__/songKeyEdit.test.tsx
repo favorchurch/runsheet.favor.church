@@ -87,17 +87,18 @@ function keyedPlan(opts?: { conflictingTitleKey?: boolean }): ServicePlan {
 
 /** Builds a realistic SaveDraftResult matching draftOps.ts (including field changes and cleared SONGKEYS). */
 function storedWithChanges(input: SaveDraftInput, plan: ServicePlan): SaveDraftResult {
-  const base = stored(input);
-  const changes: SaveDraftResult['changes'] = [];
+  const base = stored(input) as Extract<SaveDraftResult, { items: unknown }>;
+  const changes: Extract<SaveDraftResult, { items: unknown }>['changes'] = [];
   for (const f of input.fields) {
     const row = plan.activities.find((a) => a.id === f.itemId);
     const title = row?.titleText ?? '';
     const before = f.baseValue ?? '';
-    changes.push({ kind: 'field', itemId: f.itemId, field: f.field, before, after: f.value, title });
+    const fieldKind = f.field === SONG_KEYS_FIELD_KEY ? 'songKeys' : f.field === SONG_FIELD_KEY ? 'song' : 'title';
+    changes.push({ kind: 'field', itemId: f.itemId, field: f.field, fieldKind, before, after: f.value, title });
     if (f.field === SONG_FIELD_KEY && !input.fields.some((other) => other.itemId === f.itemId && other.field === SONG_KEYS_FIELD_KEY)) {
       const prevKey = row?.fields[SONG_KEYS_FIELD_KEY] ?? row?.songKeys ?? '';
       if (prevKey && f.value !== before) {
-        changes.push({ kind: 'field', itemId: f.itemId, field: SONG_KEYS_FIELD_KEY, before: prevKey, after: '', title });
+        changes.push({ kind: 'field', itemId: f.itemId, field: SONG_KEYS_FIELD_KEY, fieldKind: 'songKeys', before: prevKey, after: '', title });
       }
     }
   }
@@ -581,7 +582,7 @@ describe('K2: Also set for 4PM appears only after a key is set in this visit', (
 
     // Set key E in Cards -> offer appears!
     fireEvent.click(screen.getByRole('button', { name: 'Change key Bb-B for Paper Lantern Road' }));
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'E', exact: true }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'E' }));
     expect(onKeySet).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('button', { name: 'Also set for 4PM' })).toBeInTheDocument();
 
@@ -630,7 +631,7 @@ describe('K2: Also set for 4PM appears only after a key is set in this visit', (
 
     // Set key E inside SongPicker -> offer appears in both SongPicker and SongLine!
     fireEvent.click(within(picker).getByRole('button', { name: 'Change key Bb-B for Paper Lantern Road' }));
-    fireEvent.click(within(screen.getByRole('dialog', { name: 'Key for this service' })).getByRole('button', { name: 'E', exact: true }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Key for this service' })).getByRole('button', { name: 'E' }));
     expect(onKeySet).toHaveBeenCalledTimes(1);
     expect(within(picker).getByRole('button', { name: 'Also set for 4PM' })).toBeInTheDocument();
     expect(within(row).getByRole('button', { name: 'Also set for 4PM' })).toBeInTheDocument();
