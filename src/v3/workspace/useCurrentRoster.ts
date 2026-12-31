@@ -8,6 +8,7 @@ import { formatConfirmed } from '@/v3/offline/time';
 import { OVERLAY_OPEN_EVENT } from '@/v3/ui/overlayHistory';
 import { subscribeAddress } from './compareReturn';
 import { planLoadState } from './heading';
+import { wasLoadedAhead } from './loadedAhead';
 
 /** Said beside names that are over 30 seconds old at opening: when they are from, and whether newer ones are coming. */
 export interface RosterMark {
@@ -81,6 +82,9 @@ function afterHistoryStep(again: () => void): () => void {
 /**
  * Issue 644: a runsheet the browser held (loaded ahead, or opened before) can have names over 30 seconds old when
  * it opens. They are then read once more, through the same read as the page's, while the rest shows at once.
+ * One loaded ahead asked the server nothing when it was opened, so it is read once more however new its names are:
+ * the person may have lost the right to it since. With names under 30 seconds old that is silent, and only a
+ * refusal or a changed edit right does anything.
  * Decided at opening and once for each plan, so a runsheet left open, or a slow answer, reads nothing again.
  * `readPageAgain` is called when the answer says this person may not see the runsheet any more, or may now edit it
  * or no longer: only a new read of the page brings everything right. It is not waited for: `refused` says at once that
@@ -98,13 +102,16 @@ export function useCurrentRoster(
     const readAt = rosterReadAt(loaded);
     return readAt !== null && isRosterOld(readAt) ? { from: formatConfirmed(new Date(readAt).toISOString()) } : null;
   }, [loaded]);
+  // Only the plan it opened with: one that came later was read from the server just then.
+  const [openedAhead] = useState(() => (wasLoadedAhead(loaded.channelId) ? loaded : null));
+  const check = old !== null || openedAhead === loaded;
   const [answer, setAnswer] = useState<Answer | null>(null);
 
   const readPage = useRef(readPageAgain);
   readPage.current = readPageAgain;
 
   useEffect(() => {
-    if (!old || held) return;
+    if (!check || held) return;
     let live = true;
     let stop: (() => void) | undefined;
     const done = (names: Names | null) => {
@@ -145,8 +152,9 @@ export function useCurrentRoster(
         () => done(null),
       );
     return leave;
-  }, [old, held, loaded]);
+  }, [check, held, loaded]);
 
+  // Names under 30 seconds old stay: the answer was then only about access.
   const answered = old && answer?.to === loaded ? answer : null;
   const names = answered?.names;
   const { refused = null, lostEdit = false } = lessAccess.get(loaded) ?? {};

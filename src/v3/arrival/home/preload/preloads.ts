@@ -1,6 +1,7 @@
 import { getCurrentAppRouterState } from 'next/dist/client/components/app-router-instance';
 import type { PrefetchCacheEntry } from 'next/dist/client/components/router-reducer/router-reducer-types';
 import { noteReceived } from '@/lib/v3/plan/rosterAge';
+import { noteLoadedAhead } from '@/v3/workspace/loadedAhead';
 
 /*
  * The runsheets Home loaded ahead, as Next keeps them: full prefetches in the app router's memory, found by
@@ -140,6 +141,7 @@ export async function preload(href: string, prefetch: (href: string) => void, st
   if (!cache || !go() || isPreloaded(href)) return;
   const old = find(cache, href);
   if (old) cache.delete(old[0]);
+  noteLoadedAhead(href);
   prefetch(href);
   const [key, entry] = find(cache, href) ?? [];
   if (!key || !entry) return;

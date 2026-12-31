@@ -46,6 +46,7 @@ import type { GlobalViewerTime } from './globalTime';
 import { connectKeyRoleSource } from './rolePicker/connected';
 import { KeyRoleSourceContext } from './rolePicker/source';
 import type { OnRoleSaved } from './rolePicker/useRolePicker';
+import { noteLoadedAhead } from './loadedAhead';
 import { HeldContext } from './savedView';
 import type { WorkspaceActions, WorkspaceSong } from './types';
 import { WorkspaceNoAccess, WorkspaceSignedOut } from './states';
@@ -432,7 +433,13 @@ function OpenWorkspace({ plan: loaded, current, rosterMark, title, time, date, s
     [entry, services, backHref],
   );
   // The whole page, plan included, so that a switch shows it at once.
-  const preload = useCallback((href: string) => router.prefetch(href, { kind: PrefetchKind.FULL }), [router]);
+  const preload = useCallback(
+    (href: string) => {
+      noteLoadedAhead(href);
+      router.prefetch(href, { kind: PrefetchKind.FULL });
+    },
+    [router],
+  );
   // A Save of a service switched away from has ended: the pages read ahead are from before it.
   useEffect(() => onKeptSettled(reload), [reload]);
 

@@ -5,6 +5,7 @@ import { TextDecoder, TextEncoder } from 'node:util';
 import { createElement, type ReactNode } from 'react';
 import type { HomeDay } from '@/lib/v3/home/nextServiceDay';
 import { rosterReadAt } from '@/lib/v3/plan/rosterAge';
+import { forgetLoadedAheadForTests, wasLoadedAhead } from '@/v3/workspace/loadedAhead';
 import { OfflineStore, createMemoryArea } from '@/v3/offline/store';
 
 /*
@@ -300,6 +301,15 @@ it('notes when the plan came, on the very object that the page is opened with', 
   await look((await entry.data).flightData);
   expect(plans).toHaveLength(1);
   expect(rosterReadAt(plans[0])).toBe(askedAt - 5000);
+});
+
+it('says which runsheets it loaded ahead, so that opening one checks the access again', async () => {
+  forgetLoadedAheadForTests();
+  open(day(41));
+  await settle();
+  await answer(0);
+  expect(wasLoadedAhead(41)).toBe(true);
+  expect(wasLoadedAhead(42)).toBe(false);
 });
 
 describe('someone else at the same browser', () => {

@@ -1,21 +1,24 @@
 /** @jest-environment jsdom */
 import '@testing-library/jest-dom';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { getServicePlan } from '@/server-actions/v3/plan/getServicePlan';
 import type { ServicePlan } from '@/lib/v3/plan/types';
 import { noteReceived } from '@/lib/v3/plan/rosterAge';
 import { toCachedServicePlan } from '@/v3/offline/store';
 import { ConnectedWorkspace } from '@/v3/workspace/ConnectedWorkspace';
+import { rememberDay } from '@/v3/service-day/day';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
+import { forgetLoadedAheadForTests, noteLoadedAhead, wasLoadedAhead } from '@/v3/workspace/loadedAhead';
 
 /* Issue 644: names over 30 seconds old when a runsheet the browser held is opened are read once more, and marked meanwhile. */
 const mockRefresh = jest.fn();
+const mockPrefetch = jest.fn();
 jest.mock('@/server-actions/v3/plan/getServicePlan', () => ({ getServicePlan: jest.fn() }));
 jest.mock('@/v3/workspace/workspace.css', () => ({}));
 jest.mock('@/v3/actions/connected', () => ({ connectServiceActions: () => ({}) }));
 jest.mock('@/server-actions/v3/plan/activities', () => ({}));
 jest.mock('next/navigation', () => ({
-  useRouter: () => ({ refresh: mockRefresh, push: jest.fn(), replace: jest.fn() }),
+  useRouter: () => ({ refresh: mockRefresh, prefetch: mockPrefetch, push: jest.fn(), replace: jest.fn() }),
   usePathname: () => '/services/2291',
 }));
 jest.mock('@/v3/awareness/client', () => {
@@ -48,6 +51,7 @@ const pickers = () => screen.queryAllByRole('button', { name: /\. Change$/ }).le
 beforeEach(() => {
   jest.useFakeTimers({ now: NOW, doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'queueMicrotask', 'performance', 'requestAnimationFrame', 'cancelAnimationFrame'] });
   read.mockReset();
+  forgetLoadedAheadForTests();
   mockRefresh.mockReset();
   window.scrollTo = jest.fn();
 });
@@ -189,6 +193,78 @@ it('has the page read again for someone who may edit now, and only then lets the
   expect(marks(/New Name/)).toBeGreaterThan(0);
   expect(editControls()).toBe(0);
   expect(mockRefresh).toHaveBeenCalledTimes(1);
+});
+
+describe.each(['/services/2291?from=home', '/runsheet?service=2291'])('a runsheet loaded ahead under 30 seconds ago, from %s', (address) => {
+  const heldNew = () => {
+    const held = withNote(plan('Old Name'));
+    noteReceived(held, Date.now() - 5_000);
+    return held;
+  };
+  beforeEach(() => noteLoadedAhead(address));
+
+  it('opens at once without a mark, and is checked once in silence', async () => {
+    read.mockResolvedValue({ success: true, plan: plan('New Name') });
+    const view = render(element(heldNew()));
+    expect(screen.getByRole('list', { name: 'Service flow' })).toBeInTheDocument();
+    expect(marks(/Getting the latest\.$/)).toBe(0);
+    expect(pickers()).toBeGreaterThan(0);
+    await settle();
+    expect(read.mock.calls).toEqual([[2291]]);
+    expect(marks(/Old Name/)).toBeGreaterThan(0);
+    expect(mockRefresh).not.toHaveBeenCalled();
+    // A page the server sent later, after a save say, was read just then.
+    view.rerender(element(plan('Later Name')));
+    await settle();
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes when the person may not see it any more, and stays closed when opened again', async () => {
+    read.mockResolvedValue({ success: false, error: 'gone', notFound: true });
+    const held = heldNew();
+    const view = render(element(held));
+    await settle();
+    expect(screen.getByText('You do not have access to this runsheet.')).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Service flow' })).not.toBeInTheDocument();
+    expect(notes()).toBe(0);
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
+
+    view.unmount();
+    render(element(held));
+    expect(screen.queryByRole('list', { name: 'Service flow' })).not.toBeInTheDocument();
+  });
+
+  it('takes the notes and the edit controls from someone who may only view now', async () => {
+    read.mockResolvedValue({ success: true, plan: { ...plan('New Name'), canEdit: false, preacherNotes: undefined } });
+    render(element(heldNew()));
+    expect(notes()).toBeGreaterThan(0);
+    await settle();
+    expect(notes()).toBe(0);
+    expect(editControls()).toBe(0);
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('says nothing and stays open when the check could not be made', async () => {
+    read.mockRejectedValue(new Error('offline'));
+    render(element(heldNew()));
+    await settle();
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(marks(/Could not get the latest\.$/)).toBe(0);
+    expect(notes()).toBeGreaterThan(0);
+    expect(mockRefresh).not.toHaveBeenCalled();
+  });
+});
+
+it('counts a service whose page a tab of the day read ahead as loaded ahead', async () => {
+  rememberDay(2291, [{ channelId: 2291, text: '10AM' }, { channelId: 2292, text: '4PM' }]);
+  render(element(heldFor(0)));
+  expect(wasLoadedAhead(2292)).toBe(false);
+  fireEvent.focus(screen.getByRole('link', { name: '4PM' }));
+  expect(mockPrefetch).toHaveBeenCalledWith('/services/2292', expect.anything());
+  expect(wasLoadedAhead(2292)).toBe(true);
+  expect(wasLoadedAhead(2291)).toBe(false);
+  await settle();
+  rememberDay(2291, []);
 });
 
 it('keeps neither the age nor the incomplete mark on the device', () => {
