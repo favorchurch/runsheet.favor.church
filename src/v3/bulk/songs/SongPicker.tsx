@@ -9,6 +9,7 @@ import type { EditorServices } from '@/v3/editor/types';
 import { IconButton } from '@/v3/ui';
 import { useSheetDrag } from '@/v3/ui/sheetDrag';
 import { isWideViewport } from '@/v3/ui/uiMotion';
+import { stickyBottom } from '../stickyTop';
 import type { WorkspaceSong } from '@/v3/workspace/types';
 import { shownActivitySongs } from './SongLine';
 
@@ -82,20 +83,23 @@ export function SongPicker({
     if (!panel || !anchor) return;
     const room = window.innerHeight - inset;
     const a = anchor.getBoundingClientRect();
+    const scroller = frame();
     if (isSheet()) {
       panel.style.bottom = inset ? inset + 'px' : '';
-      const over = a.bottom + 8 - (room - panel.offsetHeight);
-      const scroller = frame();
+      // Never so far that the cell goes under what sticks at the top of the table.
+      const over = scroller ? Math.min(a.bottom + 8 - (room - panel.offsetHeight), a.top - stickyBottom(scroller)) : 0;
       if (over > 0 && scroller) scroller.scrollTop += over;
       return;
     }
     panel.style.bottom = '';
-    const bounds = frame()?.getBoundingClientRect();
+    const bounds = scroller?.getBoundingClientRect();
+    // The popover keeps off the app's header and off what sticks at the top of the table (issue 520).
+    const ceiling = Math.max(HEADER_ROOM, scroller ? stickyBottom(scroller) : 0);
     const height = panel.offsetHeight;
     const below = a.bottom + CELL_GAP;
     const above = a.top - height - CELL_GAP;
     panel.style.left = Math.max((bounds?.left ?? 0) + 8, Math.min(a.left, window.innerWidth - panel.offsetWidth - EDGE)) + 'px';
-    panel.style.top = (below + height + 8 <= room ? below : above >= HEADER_ROOM ? above : Math.max(HEADER_ROOM, room - height - 8)) + 'px';
+    panel.style.top = (below + height + 8 <= room ? below : above >= ceiling ? above : Math.max(ceiling, room - height - 8)) + 'px';
   };
   const locateRef = useRef(locate);
   locateRef.current = locate;

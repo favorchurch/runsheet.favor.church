@@ -83,6 +83,46 @@ export const STEADFAST: SongDetails = {
   ],
 };
 
+/** Made-up song ids for the Copy rows song render: the source's, then another one 11 AM already holds. */
+const SOURCE_SONGS: Partial<Record<number, number>> = { [ACT.fastSongs]: 7, [ACT.slowSongs]: 4 };
+const ELEVEN_SONGS: Partial<Record<number, number>> = { [ACT.slowSongs]: 12 };
+
+const COPY_SONG_TITLES: Record<number, string> = { 4: 'Steadfast', 7: 'Way Maker', 12: 'Goodness of God' };
+
+function withSongs(plan: ServicePlan, songs: Partial<Record<number, number>>): ServicePlan {
+  return {
+    ...plan,
+    activities: plan.activities.map((a) => {
+      const song = songs[a.id];
+      return song ? { ...a, songItemId: song, fields: { ...a.fields, SONGITEMID: String(song) } } : a;
+    }),
+  };
+}
+
+export function copySongSourcePlan(canEdit = true): ServicePlan {
+  return withSongs(sourcePlan(canEdit), SOURCE_SONGS);
+}
+
+/** Copy rows with songs: 11 AM has the song field and no Fast Songs yet, 4 PM has no song field. */
+export function copySongApi(): ServiceActionsApi {
+  return {
+    ...fixtureServiceApi(),
+    loadSong: async ({ songId }) => {
+      const title = COPY_SONG_TITLES[Number(songId)];
+      return { success: true, song: { ...STEADFAST, id: Number(songId), title, cleanTitle: title } };
+    },
+    previewCopyRows: async ({ targetId, itemIds, includePeople }) => {
+      const target = SERVICES.find((service) => service.channelId === targetId);
+      if (!target) return { success: false, error: 'Not found' };
+      const later = laterPlan(targetId, target.name);
+      const plan = { ...later, activities: later.activities.filter((row) => row.id !== ACT.fastSongs) };
+      const hasSongField = targetId === 2292;
+      const rows = planCopyRows(copySongSourcePlan(), hasSongField ? withSongs(plan, ELEVEN_SONGS) : plan, itemIds, includePeople, hasSongField);
+      return { success: true, preview: { fingerprint: 'fixture', rows } };
+    },
+  };
+}
+
 /** In-memory stand-in for the server boundary: every call succeeds and nothing leaves the browser. */
 export function fixtureServiceApi(): ServiceActionsApi {
   return {

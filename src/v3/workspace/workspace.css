@@ -7,6 +7,8 @@
  */
 
 @import '../ui/person-face.css';
+@import '../sections/sections.css';
+@import '../prep/prep.css';
 
 /* ---------- service header ---------- */
 /* The light-ground colours, captured above the header. Under 900 shell.css swaps --ink, --muted,
@@ -280,6 +282,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* an open activity is the one place its songs read in full: long titles wrap */
+.v3 .v3-act-b .v3-ws-songs .v3-ws-trunc {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .v3 .v3-ws-team {
   display: grid;
   gap: var(--s2);
@@ -402,13 +409,14 @@
   display: block;
   background: var(--sunk);
   border-radius: var(--s1);
-  animation: v3-ws-pulse var(--d-flash) var(--ease) infinite alternate;
 }
 .v3 .v3-ws-sk-title {
   display: inline-block;
   width: calc(var(--side) / 2);
   max-width: 100%;
-  height: var(--s5);
+  /* Inside the line's own height, so the header is as tall as with its title. */
+  height: var(--s4);
+  vertical-align: middle;
 }
 .v3 .v3-ws-sk-time {
   width: calc(var(--s7) + var(--s5));
@@ -443,15 +451,45 @@
 .v3 .v3-ws-sk-s[data-row='2'] {
   width: 44%;
 }
-@keyframes v3-ws-pulse {
-  to {
-    opacity: 0.55;
-  }
+.v3 .v3-ws-sk-sub {
+  display: inline-block;
+  width: calc(var(--side) / 2 - var(--s6));
+  max-width: 100%;
+  height: var(--s3);
+  vertical-align: middle;
+}
+.v3 .v3-ws-sk-ic {
+  width: var(--ic);
+  height: var(--ic);
+}
+/* One disclosure row high. */
+.v3 .v3-ws-sk-disc {
+  box-sizing: content-box;
+  height: var(--ic);
+  padding-block: var(--s4);
+  padding-inline: var(--s4);
+  border-bottom: 1px solid var(--rule);
+}
+.v3 .v3-ws-sk-line {
+  width: calc(var(--side) / 2);
+  height: var(--s3);
+}
+.v3 .v3-ws-sk-col {
+  display: inline-block;
+  width: var(--s7);
 }
 
 /* the activity editor (owned by the editor feature) replaces the context column */
 .v3 .v3-ws-editor {
   display: block;
+}
+
+/* Under 900 the header is one button high with or without one, so the skeleton, the saved copy and the fresh
+   runsheet give the rows the same start (issue 624). */
+@media (max-width: 899px) {
+  .v3 .v3-ws-top > .v3-svc-bar {
+    min-height: calc(var(--touch) + var(--s4));
+  }
 }
 
 /* ---------- under 600: 16px gutters, expanded content full width ---------- */
@@ -947,8 +985,8 @@
 .v3 .v3-ws {
   --ws-hair: var(--hair);
   --ws-head-read: calc(var(--tab-h) + var(--ws-hair));
-  --ws-head-edit: calc(var(--s7) * 2 + var(--s6));
-  --ws-bar-row: calc(var(--ws-head-edit) - var(--ws-head-read));
+  --ws-bar-row: calc(var(--touch) + var(--s2));
+  --ws-head-edit: calc(var(--ws-head-read) + var(--ws-bar-row));
 }
 /* Reading a running service under 900: Edit is not in the header. The row sits under it and scrolls away. */
 .v3 .v3-ws-reading {
@@ -973,11 +1011,13 @@
   .v3 .v3-wsbar[data-state='read'] {
     display: none;
   }
-  /* The editing header is one fixed height, so the switch to and from reading is one step: 61 reading, 128 editing. */
+  /* The editing header is one fixed height, with about 4 px above and below the 44 px buttons. */
+  .v3 .v3-ws-top .v3-svc-bar:has(.v3-wsbar:not([data-state='read'])) {
+    padding-bottom: 0;
+  }
   .v3 .v3-wsbar {
     box-sizing: border-box;
-    /* the bar's row sits under the title row's gap and above the header's own bottom padding */
-    height: calc(var(--ws-bar-row) - var(--s2));
+    height: calc(var(--ws-bar-row) + var(--ws-hair));
     margin-top: 0;
     padding-top: 0;
     align-items: center;
@@ -1047,12 +1087,8 @@
 .v3 .v3-wsbar-title b {
   font-size: var(--t-m);
 }
-.v3 .v3-wsbar-wait {
-  color: var(--warn);
-  font-weight: 700;
-}
-/* Under 420 the count is left out (Undo shows there is a move, S3) and the words do not fit beside four buttons:
-   "Reordering" over the waiting line, which may take two lines. A width query, so it holds from the first paint. */
+/* Under 420 the count is left out (Undo shows there is a move, S3) and the words do not fit beside four buttons, so
+   the title is a column. A width query, so it holds from the first paint. */
 @media (max-width: 419px) {
   .v3 .v3-wsbar-count {
     display: none;
@@ -1066,13 +1102,22 @@
   .v3 .v3-wsbar-dot {
     display: none;
   }
-  .v3 .v3-wsbar-wait {
-    font-size: var(--t-xs);
-    line-height: 1.1;
-  }
 }
 .v3 .v3-wsbar-ic {
   flex: none;
+}
+/* Runsheet 542: with Cancel and Save the word is never cut off (B1). Under 420 the two buttons give up padding. */
+.v3 .v3-wsbar[data-draft] .v3-wsbar-title {
+  flex: none;
+  overflow: visible;
+}
+@media (max-width: 419px) {
+  .v3 .v3-wsbar[data-draft] .v3-wsbar-done {
+    padding-inline: var(--s2);
+  }
+  .v3 .v3-wsbar[data-draft] .v3-wsbar-title b {
+    font-size: var(--t-s);
+  }
 }
 
 /* ---------- Bulk edit's tools in the bar (issue 351 B1 to B3) ---------- */
@@ -1114,6 +1159,17 @@
   opacity: 0.25;
 }
 @media (max-width: 899px) {
+  /* Hide empty Undo and Redo under 900 so the rest of the row moves left; both return as soon as either has history. */
+  .v3 .v3-wsbar-tools[data-undo-empty] > .v3-wsbar-undo,
+  .v3 .v3-wsbar-tools[data-undo-empty]:not([data-formatting]) {
+    display: none;
+  }
+  /* Phone touch target: Undo and Redo are 44 px under 900 (stay 40 px at 900 and up). */
+  .v3 .v3-wsbar-tools .v3-wsbar-undo {
+    width: var(--touch);
+    min-width: var(--touch);
+    height: var(--touch);
+  }
   /* the format tools take the bar's width: the switch is back when the cell closes (B2) */
   .v3 .v3-wsbar[data-formatting] .v3-wsbar-lay {
     display: none;
@@ -1296,8 +1352,8 @@
 .v3 .v3-ws-top {
   --wsbar-on-ink: var(--surface);
 }
-/* Every same-day service is its own toggle; with three or more they, presence and the layout icons
-   scroll sideways in one row. Finish editing sits after that part, so it never scrolls away. */
+/* Every same-day service is its own toggle; with three or more they and presence scroll sideways in one
+   row. The view buttons and Finish editing sit after that part, so they never scroll away. */
 .v3 .v3-wsbar-scroll {
   display: flex;
   flex: 1 1 auto;
@@ -1352,19 +1408,34 @@
   flex: none;
   gap: var(--s1);
 }
+/* Issue 520: the name sits under the icon, inside the button. It keeps its own size at every Runsheet
+   text size: the header takes the fixed type steps (type-controls.css). */
 .v3 .v3-wsbar-li {
-  display: grid;
-  place-items: center;
-  width: var(--touch);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--hair);
+  min-width: var(--s7);
   height: var(--touch);
+  padding: 0 var(--s1);
   border: 1px solid transparent;
   border-radius: var(--r1);
   background: transparent;
   color: var(--ink);
+  font-size: var(--t-badge);
+  font-weight: 400;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+.v3 .v3-wsbar-li .v3-ic {
+  width: var(--badge);
+  height: var(--badge);
 }
 .v3 .v3-wsbar-li[aria-pressed='true'] {
   border-color: var(--muted);
   background: var(--sunk);
+  font-weight: 700;
 }
 .v3 .v3-wsbar-li:focus-visible {
   outline-offset: calc(var(--ring) * -1);
@@ -1498,10 +1569,10 @@ html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
 @media (min-width: 900px) {
   .v3 .v3-ws {
     /* the header's height, for what sticks under it: two bars and the ink rule, or one when there is no second */
-    --ws-head: calc(var(--ws-bar1-h) + var(--ws-bar2-h) + var(--ws-hair));
+    --ws-head: calc(var(--ws-bar1-h) + var(--ws-bar2-h) + var(--ws-hair) + var(--ws-apply));
   }
   .v3 .v3-ws:not(:has(> .v3-ws-top .v3-wsbar)) {
-    --ws-head: calc(var(--ws-bar1-h) + var(--ws-hair));
+    --ws-head: calc(var(--ws-bar1-h) + var(--ws-hair) + var(--ws-apply));
   }
   .v3 .v3-ws-top {
     --cmp-chip-bar-h: var(--ws-chip-h);
@@ -1513,11 +1584,17 @@ html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
   .v3 .v3-wsbar .v3-btn {
     min-height: var(--cell);
   }
-  .v3 .v3-wsbar .v3-btn-icon,
-  .v3 .v3-wsbar-li {
+  .v3 .v3-wsbar .v3-btn-icon {
     width: var(--cell);
     min-width: var(--cell);
     height: var(--cell);
+  }
+  .v3 .v3-wsbar-li {
+    height: var(--cell);
+  }
+  .v3 .v3-wsbar-li .v3-ic {
+    width: var(--ic-s);
+    height: var(--ic-s);
   }
 }
 /* the divider and the details toggle exist from 1180, where the right column is */
@@ -1531,7 +1608,7 @@ html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
     height: var(--ws-bar1-h);
   }
   .v3 .v3-ws:not(:has(> .v3-ws-top .v3-wsbar:not([data-only-details]))) {
-    --ws-head: calc(var(--ws-bar1-h) + var(--ws-hair));
+    --ws-head: calc(var(--ws-bar1-h) + var(--ws-hair) + var(--ws-apply));
   }
 }
 @media (min-width: 1180px) {
@@ -1845,13 +1922,45 @@ html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
     padding: var(--s2) var(--s4);
   }
 }
-.v3 .v3-ws-sk-bar,
 .v3 .v3-ws-sk-side {
   display: none;
 }
-@media (min-width: 900px) {
-  .v3 .v3-ws-sk-bar {
+/* Under 900 the bar's one shape, from 900 the layout icons at its end. */
+@media (max-width: 899px) {
+  /* The Runsheet tab has no Back to make the title's row a button high. */
+  .v3 .v3-ws-sk-ttl {
     display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-height: var(--touch);
+  }
+  .v3 .v3-ws-sk-bar > .v3-wsbar-gap,
+  .v3 .v3-ws-sk-bar > .v3-wsbar-lay {
+    display: none;
+  }
+  .v3 .v3-ws-sk-tools {
+    width: calc(var(--side) / 2);
+    max-width: 100%;
+    height: var(--s4);
+  }
+}
+/* Phone landscape: in the header row, as the fresh bar is. */
+@media (min-width: 600px) and (max-width: 899px) and (max-height: 560px) {
+  .v3 .v3-ws-top .v3-svc-bar:has(> .v3-ws-sk-bar) {
+    flex-wrap: nowrap;
+  }
+  .v3 .v3-ws-top .v3-ws-sk-bar {
+    order: 0;
+    flex: none;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+}
+@media (min-width: 900px) {
+  .v3 .v3-ws-sk-tools {
+    display: none;
   }
   .v3 .v3-ws-sk-bar .v3-wsbar-li {
     color: var(--muted);
@@ -2082,21 +2191,10 @@ html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
 .v3 .v3-kr {
   background: var(--bg);
 }
-/* the open strip gives way, down to its own line, before the table loses its rows: 46% of a short
-   screen, or large text in a mid-height window, would leave it nothing */
-.v3 .v3-ws-bulk > .v3-kr,
 .v3 .v3-kr > .v3-ws-disc {
   display: flex;
   flex-direction: column;
   min-height: 0;
-}
-.v3 .v3-ws-bulk > .v3-kr {
-  flex: 0 1 auto;
-  min-height: var(--touch);
-}
-/* not while a keyboard is up: the strip is hidden then, and the grid must fit what is left */
-.v3 .v3-ws-bulk:not(:has(.v3-bk[data-kb])) > .v3-kr ~ .v3-bk {
-  min-height: calc(var(--touch) * 3);
 }
 .v3 .v3-kr .v3-ws-disc-h {
   flex: none;
@@ -2180,10 +2278,6 @@ html:not([data-tc-font='favor']) .v3 .v3-kr-grid {
     inset 0 var(--rp-mark) 0 var(--focus),
     inset 0 calc(var(--rp-mark) * -1) 0 var(--focus);
 }
-/* while a cell is typed in on a touch keyboard the table keeps the room */
-.v3 .v3-ws-bulk:has(.v3-bk[data-kb]) > .v3-kr {
-  display: none;
-}
 @media (hover: hover) {
   .v3 .v3-kr div.v3-rp-cell:hover {
     background: transparent;
@@ -2208,5 +2302,60 @@ html:not([data-tc-font='favor']) .v3 .v3-kr-grid {
 @media (max-width: 599px), (max-height: 560px) {
   .v3 .v3-kr .v3-ws-disc-b {
     max-height: 46dvh;
+  }
+}
+/* Issue 520: above the table the strip is part of the table's one scroll: no scroller of its own, no height cap,
+   so the wheel and the swipe over it move the table's. */
+.v3 .v3-bk-lead .v3-kr .v3-ws-disc-b {
+  max-height: none;
+  overflow: visible;
+  overscroll-behavior: auto;
+}
+
+/* Issue 308: what sticks under the header moves down by the apply line's height while the line shows. */
+.v3 .v3-ws {
+  --ws-apply: calc(var(--touch) * 0);
+}
+.v3 .v3-ws:has(> .v3-ws-top > .v3-ap-line) {
+  --ws-apply: var(--touch);
+}
+
+/* ================= a Global runsheet's header (issue 543 C, S5) ================= */
+
+/* Nothing of its title or second line is cut off: they wrap instead. */
+.v3 .v3-ws-top[data-global] .v3-svc-ttl h1,
+.v3 .v3-ws-top[data-global] .v3-ws-pick-t {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+.v3 .v3-ws-sub-global {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--s2);
+  white-space: normal;
+  overflow: visible;
+}
+/* The mark is last in the text and first on the line. */
+.v3 .v3-ws-sub-global .v3-gm {
+  order: -1;
+}
+/* Under 900 the header is the dark ground, so the mark turns light. */
+@media (max-width: 899px) {
+  .v3 .v3-ws-top .v3-gm {
+    background: var(--nav-ink);
+    color: var(--nav-bg);
+  }
+}
+/* On a phone "Updated" keeps its tick and its time; the word stays for a screen reader. */
+@media (max-width: 599px) {
+  .v3 .v3-ws-upd-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }

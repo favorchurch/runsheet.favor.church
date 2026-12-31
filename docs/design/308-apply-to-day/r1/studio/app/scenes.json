@@ -1,0 +1,100 @@
+{
+ "Try it": [
+  [
+   "Edit, rename or delete an activity, and the line appears",
+   "s=play"
+  ],
+  [
+   "The same in Bulk edit",
+   "s=play&bulk=1"
+  ]
+ ],
+ "The line": [
+  [
+   "After a save, Timeline",
+   "s=offer"
+  ],
+  [
+   "After a save, Bulk edit",
+   "s=offer&bulk=1"
+  ],
+  [
+   "After a save, Compare",
+   "s=offer&compare=1"
+  ],
+  [
+   "While the service is live",
+   "s=offer-live"
+  ],
+  [
+   "One change, one other service",
+   "s=one"
+  ],
+  [
+   "A service on another day",
+   "s=other-day"
+  ]
+ ],
+ "The sheet": [
+  [
+   "All ticked",
+   "s=sheet"
+  ],
+  [
+   "One change and one service unticked",
+   "s=sheet&untick=1"
+  ],
+  [
+   "Nothing ticked",
+   "s=sheet&untick=all"
+  ],
+  [
+   "Many changes, long text, an added activity",
+   "s=long"
+  ],
+  [
+   "Another service is live, one has ended",
+   "s=sheet-phases"
+  ],
+  [
+   "No other service has the activity",
+   "s=none-fit"
+  ]
+ ],
+ "Applying": [
+  [
+   "Reading the other services",
+   "s=loading"
+  ],
+  [
+   "Could not read them",
+   "s=error"
+  ],
+  [
+   "Applying",
+   "s=applying"
+  ],
+  [
+   "Applied",
+   "s=done"
+  ],
+  [
+   "One change could not be applied",
+   "s=failed"
+  ]
+ ],
+ "No line": [
+  [
+   "Dismissed",
+   "s=dismissed"
+  ],
+  [
+   "Offline",
+   "s=offline"
+  ],
+  [
+   "View-only person",
+   "s=viewer"
+  ]
+ ]
+}

@@ -1,8 +1,10 @@
 import 'server-only';
 
-import { HIDDEN_ATTRIBUTE_KEYS, isPersonColumn, SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
+import { HIDDEN_ATTRIBUTE_KEYS, isPersonColumn, SECTION_ATTRIBUTE_KEY, SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
+import { assertChannelAnswer } from '@/lib/rockChannelAnswer';
 import { isRestrictedColumn } from '@/lib/v3/plan/planModel';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY } from '@/lib/v3/plan/types';
+import { isTemplateChannelName, toTemplateRecord, type TemplateChannel } from '@/lib/v3/templates/model';
 import { rockGetPublic } from '@/server-actions/internal/rockFetch';
 import { isRockNotFound } from '@/server-actions/runsheetAuthorization';
 import type { DynamicAttributeColumn, RunsheetColumnMetadata, RunsheetDetails, RunsheetItemRow } from '@/types/Runsheet';
@@ -22,6 +24,8 @@ export interface SharedPlanEntry {
   loadedAt: string;
   /** Opt-in server-only row identity for copy planning. Never returned by getServicePlan. */
   rowLineage?: Record<number, string>;
+  /** Opt-in with rowLineage: whether this runsheet can hold a song. `details.columns` never lists SONGITEMID. */
+  hasSongField?: boolean;
 }
 
 /** The runsheet is gone, or is not a runsheet channel. */
@@ -76,7 +80,7 @@ function chunk<T>(values: T[], size: number): T[][] {
 }
 
 /** Resolves stored person keys (alias GUIDs or ids) to display names in at most two batched passes. */
-async function resolvePersonNames(keys: string[]): Promise<Map<string, string>> {
+export async function resolvePersonNames(keys: string[]): Promise<Map<string, string>> {
   const names = new Map<string, string>();
   const byId = new Map<string, string[]>();
 
@@ -159,16 +163,18 @@ function sortColumns(columns: DynamicAttributeColumn[], order: string[] | undefi
  * (preacher-notes) column are dropped, so everything held here is visible to every permitted viewer.
  * Read straight from Rock, with no cache of its own: the data cache around it owns freshness.
  */
-export async function loadSharedPlanDetails(channelId: number, includeRowLineage = false): Promise<SharedPlanEntry> {
+export async function loadSharedPlanDetails(channelId: number, forCopy = false): Promise<SharedPlanEntry> {
   const loadedAt = new Date().toISOString();
   const channel = (await rockGetPublic(`/ContentChannels/${channelId}`, undefined, true).catch((error: unknown) => {
     if (isRockNotFound(error)) return null;
     throw error;
   })) as RockChannel | null;
-  if (!channel || channel.ContentChannelTypeId !== RUNSHEET_CONTENT_CHANNEL_TYPE_ID) throw new SharedPlanNotFoundError();
+  if (!channel) throw new SharedPlanNotFoundError();
+  assertChannelAnswer(channel, channelId);
+  if (channel.ContentChannelTypeId !== RUNSHEET_CONTENT_CHANNEL_TYPE_ID) throw new SharedPlanNotFoundError();
 
   const typeId = channel.ContentChannelTypeId;
-  const [attributes, rawItems] = (await Promise.all([
+  const [attributes, items, template] = (await Promise.all([
     rockGetPublic(
       '/Attributes',
       {
@@ -179,16 +185,27 @@ export async function loadSharedPlanDetails(channelId: number, includeRowLineage
         $orderby: 'Order asc,Id asc',
       },
       true,
+      { mustBeList: true },
     ),
     rockGetPublic(
       '/ContentChannelItems',
       { $filter: `ContentChannelId eq ${channelId}`, $orderby: 'Order asc', loadAttributes: 'simple' },
       true,
+      { mustBeList: true },
     ),
-  ])) as [Array<{ Id: number; Key: string; Name: string; FieldTypeId?: number }> | null, RockItem[] | null];
+    // A template's own name is a channel attribute. A service's attributes are never read here: the preacher notes are among them.
+    // Without it the template still opens, under its channel's name.
+    isTemplateChannelName(channel.Name)
+      ? rockGetPublic(`/ContentChannels/${channelId}`, { loadAttributes: 'simple' }, true).catch((error: unknown) => {
+          console.error('[v3-plan] template name read failed:', error instanceof Error ? error.message : error);
+          return null;
+        })
+      : null,
+  ])) as [Array<{ Id: number; Key: string; Name: string; FieldTypeId?: number }>, RockItem[], TemplateChannel | null];
 
   const columnMetadata = parseColumnMetadata(channel.ChannelUrl);
-  const columns: DynamicAttributeColumn[] = (attributes ?? [])
+  const templateName = toTemplateRecord(template)?.name;
+  const columns: DynamicAttributeColumn[] = attributes
     .filter((attr) => !HIDDEN_ATTRIBUTE_KEYS.includes(attr.Key))
     .map((attr) => ({
       id: attr.Id,
@@ -203,7 +220,6 @@ export async function loadSharedPlanDetails(channelId: number, includeRowLineage
   // but their values are never read.
   const restrictedKeys = new Set(columns.filter(isRestrictedColumn).map((col) => col.key));
   const valueColumns = columns.filter((col) => !restrictedKeys.has(col.key));
-  const items = rawItems ?? [];
   const personKeys = items.flatMap((item) =>
     valueColumns.filter(isPersonColumn).flatMap((col) => {
       const raw = readCellValue(item.AttributeValues?.[col.key], true).trim();
@@ -223,12 +239,16 @@ export async function loadSharedPlanDetails(channelId: number, includeRowLineage
       if (value && isPerson && looksLikePersonKey(value.trim())) value = personNames.get(value.trim()) || value;
       attributeValues[col.key] = value;
     }
+    // Never a column, but the row keeps it: it is what makes the row a section heading.
+    const section = rawValue(SECTION_ATTRIBUTE_KEY);
+    if (section) attributeValues[SECTION_ATTRIBUTE_KEY] = section;
     // The activity title attribute is the source of truth; Rock's Title is its plain-text mirror.
     const title = attributeValues[TITLE_FIELD_KEY] || item.Title || '';
     attributeValues[TITLE_FIELD_KEY] = title;
 
     const duration = parseFloat(rawValue(DURATION_FIELD_KEY));
     const songItemId = parseInt(rawValue(SONG_FIELD_KEY), 10);
+    const siblingKey = rawValue(SIBLINGKEY_ATTRIBUTE_KEY).trim();
     return {
       id: item.Id,
       title,
@@ -238,27 +258,33 @@ export async function loadSharedPlanDetails(channelId: number, includeRowLineage
       attributeValues,
       songItemId: Number.isNaN(songItemId) ? null : songItemId,
       detail: attributeValues.DESCRIPTION || attributeValues.DETIAL || rawValue('DETIAL'),
+      ...(siblingKey ? { siblingKey } : {}),
     };
   });
 
-  const rowLineage = includeRowLineage
-    ? Object.fromEntries(items.flatMap((item) => {
-        const key = item.AttributeValues?.[SIBLINGKEY_ATTRIBUTE_KEY]?.Value?.trim();
-        return key ? [[item.Id, key]] : [];
-      }))
-    : undefined;
+  const copyFacts: Pick<SharedPlanEntry, 'rowLineage' | 'hasSongField'> = forCopy
+    ? {
+        rowLineage: Object.fromEntries(items.flatMap((item) => {
+          const key = item.AttributeValues?.[SIBLINGKEY_ATTRIBUTE_KEY]?.Value?.trim();
+          return key ? [[item.Id, key]] : [];
+        })),
+        hasSongField: (attributes ?? []).some((attr) => attr.Key === SONG_FIELD_KEY),
+      }
+    : {};
   return {
     loadedAt,
-    ...(rowLineage ? { rowLineage } : {}),
+    ...copyFacts,
     details: {
-      channelId: channel.Id,
+      channelId,
       name: channel.Name,
+      ...(templateName ? { templateName } : {}),
       subtitle: channel.Description || '',
       startTime: channel.ForeignKey || '',
       columnMetadata,
       contentChannelTypeId: typeId,
       columns,
       items: rows,
+      ...((attributes ?? []).some((attr) => attr.Key === SECTION_ATTRIBUTE_KEY) ? { sectionsEnabled: true as const } : {}),
     },
   };
 }

@@ -36,7 +36,7 @@ describe('R7 T6 scenes (songs, links, viewer and save states)', () => {
 
   it('keeps bulk.css reveal margin flush against pinned Activity and zeroes list top margin inside the grid (A15, A16)', () => {
     const css = readFileSync(join(__dirname, '..', 'bulk.css'), 'utf8');
-    expect(css).toMatch(/scroll-margin:\s*calc\(var\(--touch\) \+ var\(--s3\)\)\s+calc\(var\(--s4\) \+ var\(--s1\)\)\s+var\(--s3\)\s+var\(--v3-bk-act\);/);
+    expect(css).toMatch(/scroll-margin:\s*calc\(var\(--v3-bk-cover, var\(--touch\)\) \* var\(--v3-bk-inv, 1\) \+ var\(--s3\)\)\s+calc\(var\(--s4\) \+ var\(--s1\)\)\s+var\(--s3\)\s+var\(--v3-bk-act\);/);
     expect(css).toMatch(/\.v3 \.v3-bk-grid\[data-free\] tbody :is\(th, td\)\s*\{\s*scroll-margin-left:\s*0;\s*\}/);
     expect(css).toMatch(/\.v3 \.v3-bk-grid \.runsheet-rich-text :is\(ul, ol\)\s*\{\s*margin-top:\s*0;\s*\}/);
   });

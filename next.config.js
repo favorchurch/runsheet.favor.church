@@ -17,6 +17,45 @@ const SCRIPT_SRC = [
   'https://www.googletagmanager.com',
 ].join(' ');
 
+/** The addresses that answer with their own policy, framing and referrer headers. */
+const OWN_HEADERS_PATHS = 'connect-ai/allow|api/mcp-auth/authorize';
+
+const SITE_HEADERS = [
+  // security headers
+  {
+    key: 'Referrer-Policy',
+    value: 'no-referrer-when-downgrade',
+  },
+  {
+    key: 'X-Content-Type-Options',
+    value: 'nosniff',
+  },
+  {
+    key: 'X-Frame-Options',
+    value: 'sameorigin',
+  },
+  {
+    key: 'X-XSS-Protection',
+    value: '1; mode=block',
+  },
+  {
+    key: 'X-Robots-Tag',
+    value: 'noindex',
+  },
+  {
+    key: 'Permissions-Policy',
+    value: 'geolocation=(self "https://*.favor.church"), microphone=()',
+  },
+  {
+    key: 'Strict-Transport-Security',
+    value: 'max-age=31536000; includeSubdomains; preload',
+  },
+  {
+    key: 'Content-Security-Policy',
+    value: `default-src 'self'; img-src 'self' data: https:; script-src ${SCRIPT_SRC}; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' https:; frame-ancestors 'self'; frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com https://youtube.com https://calendar.google.com https://connectsignups.favor.church https://preview.connectsignups.favor.church https://connect-signups--preview.rico-favor.deno.net`,
+  },
+];
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   env: {
@@ -38,6 +77,7 @@ const nextConfig = {
     // Next matches these keys unanchored, so '/runsheet' also adds the fonts to /api/runsheet-notes*.
     // No glob can match /runsheet without matching inside those routes; the cost is bundle size only.
     '/runsheet': PDF_EXPORT_TRACE_INCLUDES,
+    '/dev/v3/**/*': PDF_EXPORT_TRACE_INCLUDES,
   },
   experimental: {
     // A tab revisited within 2 minutes renders from the client router cache. Own edits
@@ -83,43 +123,12 @@ const nextConfig = {
         source: '/.well-known/apple-app-site-association',
         headers: [{ key: 'Content-Type', value: 'application/json' }],
       },
+      // The consent page, and the address that leads to it, send their own policy, framing and referrer headers. A
+      // header set here would take the place of theirs, so these three are left off them.
+      { source: `/((?!(?:${OWN_HEADERS_PATHS})/?$).*)`, headers: SITE_HEADERS },
       {
-        source: '/:path*',
-        headers: [
-          // security headers
-          {
-            key: 'Referrer-Policy',
-            value: 'no-referrer-when-downgrade',
-          },
-          {
-            key: 'X-Content-Type-Options',
-            value: 'nosniff',
-          },
-          {
-            key: 'X-Frame-Options',
-            value: 'sameorigin',
-          },
-          {
-            key: 'X-XSS-Protection',
-            value: '1; mode=block',
-          },
-          {
-            key: 'X-Robots-Tag',
-            value: 'noindex',
-          },
-          {
-            key: 'Permissions-Policy',
-            value: 'geolocation=(self "https://*.favor.church"), microphone=()',
-          },
-          {
-            key: 'Strict-Transport-Security',
-            value: 'max-age=31536000; includeSubdomains; preload',
-          },
-          {
-            key: 'Content-Security-Policy',
-            value: `default-src 'self'; img-src 'self' data: https:; script-src ${SCRIPT_SRC}; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' https:; frame-ancestors 'self'; frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com https://youtube.com https://calendar.google.com https://connectsignups.favor.church https://preview.connectsignups.favor.church https://connect-signups--preview.rico-favor.deno.net`,
-          },
-        ],
+        source: `/:page(${OWN_HEADERS_PATHS})`,
+        headers: SITE_HEADERS.filter(({ key }) => !['Content-Security-Policy', 'Referrer-Policy', 'X-Frame-Options'].includes(key)),
       },
     ];
   },

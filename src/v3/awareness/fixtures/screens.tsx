@@ -114,8 +114,8 @@ export function MG17RemoteChangeQuiet() {
 }
 
 /**
- * MG-15 "Remote update held while reordering": More, Reorder activities, then Hannah's move reaches the plan. The bar
- * says "1 update waiting" and the order has not moved under the planner.
+ * MG-15 "Remote update held while reordering": More, Reorder activities, then Hannah's move reaches the plan, and
+ * the order has not moved under the planner.
  */
 export function MG15RemoteHeldWhileReordering() {
   return <D14RemoteChangeArrives order="remote-move" />;

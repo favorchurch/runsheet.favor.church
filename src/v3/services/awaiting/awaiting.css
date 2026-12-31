@@ -1,0 +1,116 @@
+/*
+ * Issue 625: an event with no runsheet yet in the Services list, its mark, and the switch that hides them all.
+ * Such a row stands back: a runsheet's own row keeps the bold title. Loaded by tokens.css.
+ */
+.v3 .v3-lrow.v3-aw-row {
+  cursor: default;
+}
+.v3 .v3-aw-row .v3-row-t {
+  color: var(--muted);
+  font-weight: 400;
+}
+.v3 .v3-aw-row .v3-date-num {
+  color: var(--muted);
+}
+.v3 .v3-lrow.v3-aw-make {
+  width: 100%;
+  border: 0;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.v3 .v3-lrow.v3-aw-make:not(.v3-gm-ground) {
+  background: transparent;
+}
+@media (hover: hover) {
+  .v3 .v3-lrow.v3-aw-row:not(.v3-gm-ground, .v3-aw-make):hover {
+    background: transparent;
+  }
+  .v3 .v3-lrow.v3-aw-row.v3-gm-ground:not(.v3-aw-make):hover {
+    background: var(--nav-bg);
+  }
+  .v3 .v3-lrow.v3-aw-make:hover {
+    background: var(--sunk);
+  }
+}
+.v3 .v3-aw-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--s1);
+  padding: 0 var(--s2) 0 var(--s1);
+  border: 1px dashed var(--muted);
+  border-radius: var(--r-round);
+  color: var(--ink);
+  font-size: var(--t-xs);
+  font-weight: 700;
+  letter-spacing: normal;
+  line-height: 1.5;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+.v3 .v3-aw-note {
+  color: var(--muted);
+  font-size: var(--t-s);
+}
+
+.v3 .v3-aw-earlier {
+  display: grid;
+  gap: var(--s2);
+  margin-top: var(--s4);
+}
+/* A long date with its clock takes a second line on a small phone. */
+.v3 .v3-aw-earlier .v3-btn {
+  white-space: normal;
+}
+
+/* The switch: one line of touch height, under the filter and the buttons. */
+.v3 .v3-aw-sw {
+  grid-column: 1 / -1;
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: var(--touch);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--t-s);
+  font-weight: 700;
+  cursor: pointer;
+}
+.v3 .v3-aw-track {
+  position: relative;
+  flex: none;
+  width: var(--aw-track-w);
+  height: var(--aw-track-h);
+  border: 1px solid var(--muted);
+  border-radius: var(--r-round);
+  background: transparent;
+}
+.v3 .v3-aw-track::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: var(--aw-knob);
+  height: var(--aw-knob);
+  border-radius: 50%;
+  background: var(--muted);
+  transition: transform var(--m-exit-d) linear;
+}
+.v3 .v3-aw-sw[aria-checked='true'] .v3-aw-track {
+  border-color: var(--ink);
+  background: var(--ink);
+}
+.v3 .v3-aw-sw[aria-checked='true'] .v3-aw-track::after {
+  background: var(--bg);
+  transform: translateX(var(--aw-slide));
+}
+.v3 .v3-aw-n {
+  color: var(--muted);
+  font-weight: 400;
+}

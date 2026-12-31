@@ -1,0 +1,3013 @@
+[
+ {
+  "name": "390-today-small",
+  "q": "fx=R301-table-key-roles-open&size=-3&scroll=today&names=0",
+  "whole": 2,
+  "part": 3,
+  "rows": 13,
+  "scrollTop": 0,
+  "scrollLeft": 0,
+  "headTop": 569,
+  "headBottom": 613,
+  "floor": 784,
+  "room": 171,
+  "leadLeft": 0,
+  "leadTop": 0,
+  "leadW": 390,
+  "krH": 433,
+  "docScroll": 0,
+  "docWide": false,
+  "lay": {
+   "left": 290,
+   "right": 382,
+   "top": 68,
+   "w": 92,
+   "h": 44,
+   "inView": true
+  },
+  "btns": [
+   {
+    "w": 44,
+    "h": 44,
+    "text": null,
+    "lines": null,
+    "font": null,
+    "pressed": "false"
+   },
+   {
+    "w": 44,
+    "h": 44,
+    "text": null,
+    "lines": null,
+    "font": null,
+    "pressed": "true"
+   }
+  ],
+  "more": {
+   "top": 569,
+   "right": 0
+  },
+  "steps": [
+   {
+    "step": "rest",
+    "whole": 2,
+    "part": 3,
+    "rows": 13,
+    "scrollTop": 0,
+    "scrollLeft": 0,
+    "headTop": 569,
+    "headBottom": 613,
+    "floor": 784,
+    "room": 171,
+    "leadLeft": 0,
+    "leadTop": 0,
+    "leadW": 390,
+    "krH": 433,
+    "docScroll": 0,
+    "docWide": false,
+    "lay": {
+     "left": 290,
+     "right": 382,
+     "top": 68,
+     "w": 92,
+     "h": 44,
+     "inView": true
+    },
+    "btns": [
+     {
+      "w": 44,
+      "h": 44,
+      "text": null,
+      "lines": null,
+      "font": null,
+      "pressed": "false"
+     },
+     {
+      "w": 44,
+      "h": 44,
+      "text": null,
+      "lines": null,
+      "font": null,
+      "pressed": "true"
+     }
+    ],
+    "more": {
+     "top": 569,
+     "right": 0
+    }
+   },
+   {
+    "step": "down",
+    "whole": 2,
+    "part": 3,
+    "rows": 13,
+    "scrollTop": 0,
+    "scrollLeft": 0,
+    "headTop": 569,
+    "headBottom": 613,
+    "floor": 784,
+    "room": 171,
+    "leadLeft": 0,
+    "leadTop": 0,
+    "leadW": 390,
+    "krH": 433,
+    "docScroll": 0,
+    "docWide": false,
+    "lay": {
+     "left": 290,
+     "right": 382,
+     "top": 68,
+     "w": 92,
+     "h": 44,
+     "inView": true
+    },
+    "btns": [
+     {
+      "w": 44,
+      "h": 44,
+      "text": null,
+      "lines": null,
+      "font": null,
+      "pressed": "false"
+     },
+     {
+      "w": 44,
+      "h": 44,
+      "text": null,
+      "lines": null,
+      "font": null,
+      "pressed": "true"
+     }
+    ],
+    "more": {
+     "top": 569,
+     "right": 0
+    }
+   }
+  ],
+  "errs": []
+ },
+ {
+  "name": "820-today-small",
+  "q": "fx=R301-table-key-roles-open&size=-3&scroll=today&names=0",
+  "whole": 7,
+  "part": 8,
+  "rows": 13,
+  "scrollTop": 331,
+  "scrollLeft": 0,
+  "headTop": 370,
+  "headBottom": 414,
+  "floor": 1120,
+  "room": 706,
+  "leadLeft": 0,
+  "leadTop": 0,
+  "leadW": 820,
+  "krH": 234,
+  "docScroll": 0,
+  "docWide": false,
+  "lay": {
+   "left": 720,
+   "right": 812,
+   "top": 68,
+   "w": 92,
+   "h": 44,
+   "inView": true
+  },
+  "btns": [
+   {
+    "w": 44,
+    "h": 44,
+    "text": null,
+    "lines": null,
+    "font": null,
+    "pressed": "false"
+   },
+   {
+    "w": 44,
+    "h": 44,
+    "text": null,
+    "lines": null,
+    "font": null,
+    "pressed": "true"
+   }
+  ],
+  "more": {
+   "top": 370,
+   "right": 0
+  },
+  "steps": [
+   {
+    "step": "rest",
+    "whole": 11,
+    "part": 12,
+    "rows": 13,
+    "scrollTop": 0,
+    "scrollLeft": 0,
+    "headTop": 370,
+    "headBottom": 414,
+    "floor": 1120,
+    "room": 706,
+    "leadLeft": 0,
+    "leadTop": 0,
+    "leadW": 820,
+    "krH": 234,
+    "docScroll": 0,
+    "docWide": false,
+    "lay": {
+     "left": 720,
+     "right": 812,
+     "top": 68,
+     "w": 92,
+     "h": 44,
+     "inView": true
+    },
+    "btns": [
+     {
+      "w": 44,
+      "h": 44,
+      "text": null,
+      "lines": null,
+      "font": null,
+      "pressed": "false"
+     },
+     {
+      "w": 44,
+      "h": 44,
+      "text": null,
+      "lines": null,
+      "font": null,
+      "pressed": "true"
+     }
+    ],
+    "more": {
+     "top": 370,
+     "right": 0
+    }
+   },
+   {
+    "step": "down",
+    "whole": 7,
+    "part": 8,
+    "rows": 13,
+    "scrollTop": 331,
+    "scrollLeft": 0,
+    "headTop": 370,
+    "headBottom": 414,
+    "floor": 1120,
+    "room": 706,
+    "leadLeft": 0,
+    "leadTop": 0,
+    "leadW": 820,
+    "krH": 234,
+    "docScroll": 0,
+    "docWide": false,
+    "lay": {
+     "left": 720,
+     "right": 812,
+     "top": 68,
+     "w": 92,
+     "h": 44,
+     "inView": true
+    },
+    "btns": [
+     {
+      "w": 44,
+      "h": 44,
+      "text": null,
+      "lines": null,
+      "font": null,
+      "pressed": "false"
+     },
+     {
+      "w": 44,
+      "h": 44,
+      "text": null,
+      "lines": null,
+      "font": null,
+      "pressed": "true"
+     }
+    ],
+    "more": {
+     "top": 370,
+     "right": 0
+    }
+   }
+  ],
+  "errs": []
+ },
+ {
+  "name": "900-today-small",
+  "q": "fx=R301-table-key-roles-open&size=-3&scroll=today&names=0",
+  "whole": 4,
+  "part": 5,
+  "rows": 13,
+  "scrollTop": 366,
+  "scrollLeft": 0,
+  "headTop": 351,
+  "headBottom": 395,
+  "floor": 631,
+  "room": 236,
+  "leadLeft": 240,
+  "leadTop": 0,
+  "leadW": 660,
+  "krH": 234,
+  "docScroll": 0,
+  "docWide": false,
+  "lay": {
+   "left": 792,
+   "right": 876,
+   "top": 65,
+   "w": 84,
+   "h": 40,
+   "inView": true
+  },
+  "btns": [
+   {
+    "w": 40,
+    "h": 40,
+    "text": null,
+    "lines": null,
+    "font": null,
+    "pressed": "false"
+   },
+   {
+    "w": 40,
+    "h": 40,
+    "text": null,
+    "lines": null,
+    "font": null,
+    "pressed": "true"
+   }
+  ],
+  "more": {
+   "top": 351,
+   "right": 0
+  },
+  "steps": [
+   {
+    "step": "rest",
+    "whole": 5,
+    "part": 6,
+    "rows": 13,
+    "scrollTop": 0,
+    "scrollLeft": 0,
+    "headTop": 351,
+    "headBottom": 395,
+    "floor": 631,
+    "room": 236,
+    "leadLeft": 240,
+    "leadTop": 0,
+    "leadW": 660,
+    "krH": 234,
+    "docScroll": 0,
+    "docWide": false,
+    "lay": {
+     "left": 792,
+     "right": 876,
+     "top": 65,
+     "w": 84,
+     "h": 40,
+     "inView": true
+    },
+    "btns": [
+     {
+      "w": 40,
+      "h": 40,
+      "text": null,
+      "lines": null,
+      "font": null,
+      "pressed": "false"
+     },
+     {
+      "w": 40,
+      "h": 40,
+      "text": null,
+      "lines": null,
+      "font": null,
+      "pressed": "true"
+     }
+    ],
+    "more": {
+     "top": 351,
+     "right": 0
+    }
+   },
+   {
+    "step": "down",
+    "whole": 4,
+    "part": 5,
+    "rows": 13,
+    "scrollTop": 366,
+    "scrollLeft": 0,
+    "headTop": 351,
+    "headBottom": 395,
+    "floor": 631,
+    "room": 236,
+    "leadLeft": 240,
+    "leadTop": 0,
+    "leadW": 660,
+    "krH": 234,
+    "docScroll": 0,
+    "docWide": false,
+    "lay": {
+     "left": 792,
+     "right": 876,
+     "top": 65,
+     "w": 84,
+     "h": 40,
+     "inView": true
+    },
+    "btns": [
+     {
+      "w": 40,
+      "h": 40,
+      "text": null,
+      "lines": null,
+      "font": null,
+      "pressed": "false"
+     },
+     {
+      "w": 40,
+      "h": 40,
+      "text": null,
+      "lines": null,
+      "font": null,
+      "pressed": "true"
+     }
+    ],
+    "more": {
+     "top": 351,
+     "right": 0
+    }
+   }
+  ],
+  "errs": []
+ },
+ {
+  "name": "1280-today-small",
+  "q": "fx=R301-table-key-roles-open&size=-3&scroll=today&names=0",
+  "whole": 6,
+  "part": 7,
+  "rows": 13,
+  "scrollTop": 286,
+  "scrollLeft": 0,
+  "headTop": 351,
+  "headBottom": 395,
+  "floor": 711,
+  "room": 316,
+  "leadLeft": 240,
+  "leadTop": 0,
+  "leadW": 1040,
+  "krH": 234,
+  "docScroll": 0,
+  "docWide": false,
+  "lay": {
+   "left": 1172,
+   "right": 1256,
+   "top": 65,
+   "w": 84,
+   "h": 40,
+   "inView": true
+  },
+  "btns": [
+   {
+    "w": 40,
+    "h": 40,
+    "text": null,
+    "lines": null,
+    "font": null,
+    "pressed": "false"
+   },
+   {
+    "w": 40,
+    "h": 40,
+    "text": null,
+    "lines": null,
+    "font": null,
+    "pressed": "true"
+   }
+  ],
+  "more": {
+   "top": 351,
+   "right": 0
+  },
+  "steps": [
+   {
+    "step": "rest",
+    "whole": 7,
+    "part": 8,
+    "rows": 13,
+    "scrollTop": 0,
+    "scrollLeft": 0,
+    "headTop": 351,
+    "headBottom": 395,
+    "floor": 711,
+    "room": 316,
+    "leadLeft": 240,
+    "leadTop": 0,
+    "leadW": 1040,
+    "krH": 234,
+    "docScroll": 0,
+    "docWide": false,
+    "lay": {
+     "left": 1172,
+     "right": 1256,
+     "top": 65,
+     "w": 84,
+     "h": 40,
+     "inView": true
+    },
+    "btns": [
+     {
+      "w": 40,
+      "h": 40,
+      "text": null,
+      "lines": null,
+      "font": null,
+      "pressed": "false"
+     },
+     {
+      "w": 40,
+      "h": 40,
+      "text": null,
+      "lines": null,
+      "font": null,
+      "pressed": "true"
+     }
+    ],
+    "more": {
+     "top": 351,
+     "right": 0
+    }
+   },
+   {
+    "step": "down",
+    "whole": 6,
+    "part": 7,
+    "rows": 13,
+    "scrollTop": 286,
+    "scrollLeft": 0,
+    "headTop": 351,
+    "headBottom": 395,
+    "floor": 711,
+    "room": 316,
+    "leadLeft": 240,
+    "leadTop": 0,
+    "leadW": 1040,
+    "krH": 234,
+    "docScroll": 0,
+    "docWide": false,
+    "lay": {
+     "left": 1172,
+     "right": 1256,
+     "top": 65,
+     "w": 84,
+     "h": 40,
+     "inView": true
+    },
+    "btns": [
+     {
+      "w": 40,
+      "h": 40,
+      "text": null,
+      "lines": null,
+      "font": null,
+      "pressed": "false"
+     },
+     {
+      "w": 40,
+      "h": 40,
+      "text": null,
+      "lines": null,
+      "font": null,
+      "pressed": "true"
+     }
+    ],
+    "more": {
+     "top": 351,
+     "right": 0
+    }
+   }
+  ],
+  "errs": []
+ },
+ {
+  "name": "1440-today-small",
+  "q": "fx=R301-table-key-roles-open&size=-3&scroll=today&names=0",
+  "whole": 8,
+  "part": 9,
+  "rows": 13,
+  "scrollTop": 166,
+  "scrollLeft": 0,
+  "headTop": 351,
+  "headBottom": 395,
+  "floor": 831,
+  "room": 436,
+  "leadLeft": 240,
+  "leadTop": 0,
+  "leadW": 1200,
+  "krH": 234,
+  "docScroll": 0,
+  "docWide": false,
+  "lay": {
+   "left": 1332,
+   "right": 1416,
+   "top": 65,
+   "w": 84,
+   "h": 40,
+   "inView": true
+  },
+  "btns": [
+   {
+    "w": 40,
+    "h": 40,
+    "text": null,
+    "lines": null,
+    "font": null,
+    "pressed": "false"
+   },
+   {
+    "w": 40,
+    "h": 40,
+    "text": null,
+    "lines": null,
+    "font": null,
+    "pressed": "true"
+   }
+  ],
+  "more": {
+   "top": 351,
+   "right": 0
+  },
+  "steps": [
+   {
+    "step": "rest",
+    "whole": 9,
+    "part": 10,
+    "rows": 13,
+    "scrollTop": 0,
+    "scrollLeft": 0,
+    "headTop": 351,
+    "headBottom": 395,
+    "floor": 831,
+    "room": 436,
+    "leadLeft": 240,
+    "leadTop": 0,
+    "leadW": 1200,
+    "krH": 234,
+    "docScroll": 0,
+    "docWide": false,
+    "lay": {
+     "left": 1332,
+     "right": 1416,
+     "top": 65,
+     "w": 84,
+     "h": 40,
+     "inView": true
+    },
+    "btns": [
+     {
+      "w": 40,
+      "h": 40,
+      "text": null,
+      "lines": null,
+      "font": null,
+      "pressed": "false"
+     },
+     {
+      "w": 40,
+      "h": 40,
+      "text": null,
+      "lines": null,
+      "font": null,
+      "pressed": "true"
+     }
+    ],
+    "more": {
+     "top": 351,
+     "right": 0
+    }
+   },
+   {
+    "step": "down",
+    "whole": 8,
+    "part": 9,
+    "rows": 13,
+    "scrollTop": 166,
+    "scrollLeft": 0,
+    "headTop": 351,
+    "headBottom": 395,
+    "floor": 831,
+    "room": 436,
+    "leadLeft": 240,
+    "leadTop": 0,
+    "leadW": 1200,
+    "krH": 234,
+    "docScroll": 0,
+    "docWide": false,
+    "lay": {
+     "left": 1332,
+     "right": 1416,
+     "top": 65,
+     "w": 84,
+     "h": 40,
+     "inView": true
+    },
+    "btns": [
+     {
+      "w": 40,
+      "h": 40,
+      "text": null,
+      "lines": null,
+      "font": null,
+      "pressed": "false"
+     },
+     {
+      "w": 40,
+      "h": 40,
+      "text": null,
+      "lines": null,
+      "font": null,
+      "pressed": "true"
+     }
+    ],
+    "more": {
+     "top": 351,
+     "right": 0
+    }
+   }
+  ],
+  "errs": []
+ },
+ {
+  "name": "390-new-small",
+  "q": "fx=R301-table-key-roles-open&size=-3",
+  "whole": 7,
+  "part": 8,
+  "rows": 13,
+  "scrollTop": 892,
+  "scrollLeft": 0,
+  "headTop": 8,
+  "headBottom": 52,
+  "floor": 784,
+  "room": 732,
+  "leadLeft": 0,
+  "leadTop": -892,
+  "leadW": 390,
+  "krH": 459,
+  "docScroll": 0,
+  "docWide": false,
+  "lay": {
+   "left": 282,
+   "right": 382,
+   "top": -824,
+   "w": 100,
+   "h": 44,
+   "inView": false
+  },
+  "btns": [
+   {
+    "w": 48,
+    "h": 44,
+    "text": "Cards",
+    "lines": 1,
+    "font": "11px",
+    "pressed": "false"
+   },
+   {
+    "w": 48,
+    "h": 44,
+    "text": "Table",
+    "lines": 1,
+    "font": "11px",
+    "pressed": "true"
+   }
+  ],
+  "more": {
+   "top": 8,
+   "right": 0
+  },
+  "steps": [
+   {
+    "step": "rest",
+    "whole": 2,
+    "part": 3,
+    "rows": 13,
+    "scrollTop": 0,
+    "scrollLeft": 0,
+    "headTop": 595,
+    "headBottom": 639,
+    "floor": 784,
+    "room": 145,
+    "leadLeft": 0,
+    "leadTop": 0,
+    "leadW": 390,
+    "krH": 459,
+    "docScroll": 0,
+    "docWide": false,
+    "lay": {
+     "left": 282,
+     "right": 382,
+     "top": 68,
+     "w": 100,
+     "h": 44,
+     "inView": true
+    },
+    "btns": [
+     {
+      "w": 48,
+      "h": 44,
+      "text": "Cards",
+      "lines": 1,
+      "font": "11px",
+      "pressed": "false"
+     },
+     {
+      "w": 48,
+      "h": 44,
+      "text": "Table",
+      "lines": 1,
+      "font": "11px",
+      "pressed": "true"
+     }
+    ],
+    "more": {
+     "top": 595,
+     "right": 0
+    }
+   },
+   {
+    "step": "down",
+    "whole": 7,
+    "part": 8,
+    "rows": 13,
+    "scrollTop": 892,
+    "scrollLeft": 0,
+    "headTop": 8,
+    "headBottom": 52,
+    "floor": 784,
+    "room": 732,
+    "leadLeft": 0,
+    "leadTop": -892,
+    "leadW": 390,
+    "krH": 459,
+    "docScroll": 0,
+    "docWide": false,
+    "lay": {
+     "left": 282,
+     "right": 382,
+     "top": -824,
+     "w": 100,
+     "h": 44,
+     "inView": false
+    },
+    "btns": [
+     {
+      "w": 48,
+      "h": 44,
+      "text": "Cards",
+      "lines": 1,
+      "font": "11px",
+      "pressed": "false"
+     },
+     {
+      "w": 48,
+      "h": 44,
+      "text": "Table",
+      "lines": 1,
+      "font": "11px",
+      "pressed": "true"
+     }
+    ],
+    "more": {
+     "top": 8,
+     "right": 0
+    }
+   }
+  ],
+  "errs": []
+ },
+ {
+  "name": "820-new-small",
+  "q": "fx=R301-table-key-roles-open&size=-3",
+  "whole": 13,
+  "part": 13,
+  "rows": 13,
+  "scrollTop": 331,
+  "scrollLeft": 0,
+  "headTop": 39,
+  "headBottom": 83,
+  "floor": 1120,
+  "room": 1037,
+  "leadLeft": 0,
+  "leadTop": -331,
+  "leadW": 820,
+  "krH": 234,
+  "docScroll": 0,
+  "docWide": false,
+  "lay": {
+   "left": 712,
+   "right": 812,
+   "top": -263,
+   "w": 100,
+   "h": 44,
+   "inView": false
+  },
+  "btns": [
+   {
+    "w": 48,
+    "h": 44,
+    "text": "Cards",
+    "lines": 1,
+    "font": "11px",
+    "pressed": "false"
+   },
+   {
+    "w": 48,
+    "h": 44,
+    "text": "Table",
+    "lines": 1,
+    "font": "11px",
+    "pressed": "true"
+   }
+  ],
+  "more": {
+   "top": 39,
+   "right": 0
+  },
+  "steps": [
+   {
+    "step": "rest",
+    "whole": 11,
+    "part": 12,
+    "rows": 13,
+    "scrollTop": 0,
+    "scrollLeft": 0,
+    "headTop": 370,
+    "headBottom": 414,
+    "floor": 1120,
+    "room": 706,
+    "leadLeft": 0,
+    "leadTop": 0,
+    "leadW": 820,
+    "krH": 234,
+    "docScroll": 0,
+    "docWide": false,
+    "lay": {
+     "left": 712,
+     "right": 812,
+     "top": 68,
+     "w": 100,
+     "h": 44,
+     "inView": true
+    },
+    "btns": [
+     {
+      "w": 48,
+      "h": 44,
+      "text": "Cards",
+      "lines": 1,
+      "font": "11px",
+      "pressed": "false"
+     },
+     {
+      "w": 48,
+      "h": 44,
+      "text": "Table",
+      "lines": 1,
+      "font": "11px",
+      "pressed": "true"
+     }
+    ],
+    "more": {
+     "top": 370,
+     "right": 0
+    }
+   },
+   {
+    "step": "down",
+    "whole": 13,
+    "part": 13,
+    "rows": 13,
+    "scrollTop": 331,
+    "scrollLeft": 0,
+    "headTop": 39,
+    "headBottom": 83,
+    "floor": 1120,
+    "room": 1037,
+    "leadLeft": 0,
+    "leadTop": -331,
+    "leadW": 820,
+    "krH": 234,
+    "docScroll": 0,
+    "docWide": false,
+    "lay": {
+     "left": 712,
+     "right": 812,
+     "top": -263,
+     "w": 100,
+     "h": 44,
+     "inView": false
+    },
+    "btns": [
+     {
+      "w": 48,
+      "h": 44,
+      "text": "Cards",
+      "lines": 1,
+      "font": "11px",
+      "pressed": "false"
+     },
+     {
+      "w": 48,
+      "h": 44,
+      "text": "Table",
+      "lines": 1,
+      "font": "11px",
+      "pressed": "true"
+     }
+    ],
+    "more": {
+     "top": 39,
+     "right": 0
+    }
+   }
+  ],
+  "errs": []
+ },
+ {
+  "name": "900-new-small",
+  "q": "fx=R301-table-key-roles-open&size=-3",
+  "whole": 12,
+  "part": 13,
+  "rows": 13,
+  "scrollTop": 366,
+  "scrollLeft": 0,
+  "headTop": 8,
+  "headBottom": 52,
+  "floor": 631,
+  "room": 579,
+  "leadLeft": 240,
+  "leadTop": -366,
+  "leadW": 660,
+  "krH": 234,
+  "docScroll": 0,
+  "docWide": false,
+  "lay": {
+   "left": 776,
+   "right": 876,
+   "top": -301,
+   "w": 100,
+   "h": 40,
+   "inView": false
+  },
+  "btns": [
+   {
+    "w": 48,
+    "h": 40,
+    "text": "Cards",
+    "lines": 1,
+    "font": "11px",
+    "pressed": "false"
+   },
+   {
+    "w": 48,
+    "h": 40,
+    "text": "Table",
+    "lines": 1,
+    "font": "11px",
+    "pressed": "true"
+   }
+  ],
+  "more": {
+   "top": 8,
+   "right": 0
+  },
+  "steps": [
+   {
+    "step": "rest",
+    "whole": 5,
+    "part": 6,
+    "rows": 13,
+    "scrollTop": 0,
+    "scrollLeft": 0,
+    "headTop": 351,
+    "headBottom": 395,
+    "floor": 631,
+    "room": 236,
+    "leadLeft": 240,
+    "leadTop": 0,
+    "leadW": 660,
+    "krH": 234,
+    "docScroll": 0,
+    "docWide": false,
+    "lay": {
+     "left": 776,
+     "right": 876,
+     "top": 65,
+     "w": 100,
+     "h": 40,
+     "inView": true
+    },
+    "btns": [
+     {
+      "w": 48,
+      "h": 40,
+      "text": "Cards",
+      "lines": 1,
+      "font": "11px",
+      "pressed": "false"
+     },
+     {
+      "w": 48,
+      "h": 40,
+      "text": "Table",
+      "lines": 1,
+      "font": "11px",
+      "pressed": "true"
+     }
+    ],
+    "more": {
+     "top": 351,
+     "right": 0
+    }
+   },
+   {
+    "step": "down",
+    "whole": 12,
+    "part": 13,
+    "rows": 13,
+    "scrollTop": 366,
+    "scrollLeft": 0,
+    "headTop": 8,
+    "headBottom": 52,
+    "floor": 631,
+    "room": 579,
+    "leadLeft": 240,
+    "leadTop": -366,
+    "leadW": 660,
+    "krH": 234,
+    "docScroll": 0,
+    "docWide": false,
+    "lay": {
+     "left": 776,
+     "right": 876,
+     "top": -301,
+     "w": 100,
+     "h": 40,
+     "inView": false
+    },
+    "btns": [
+     {
+      "w": 48,
+      "h": 40,
+      "text": "Cards",
+      "lines": 1,
+      "font": "11px",
+      "pressed": "false"
+     },
+     {
+      "w": 48,
+      "h": 40,
+      "text": "Table",
+      "lines": 1,
+      "font": "11px",
+      "pressed": "true"
+     }
+    ],
+    "more": {
+     "top": 8,
+     "right": 0
+    }
+   }
+  ],
+  "errs": []
+ },
+ {
+  "name": "1280-new-small",
+  "q": "fx=R301-table-key-roles-open&size=-3",
+  "whole": 13,
+  "part": 13,
+  "rows": 13,
+  "scrollTop": 286,
+  "scrollLeft": 0,
+  "headTop": 65,
+  "headBottom": 109,
+  "floor": 711,
+  "room": 602,
+  "leadLeft": 240,
+  "leadTop": -286,
+  "leadW": 1040,
+  "krH": 234,
+  "docScroll": 0,
+  "docWide": false,
+  "lay": {
+   "left": 1156,
+   "right": 1256,
+   "top": -221,
+   "w": 100,
+   "h": 40,
+   "inView": false
+  },
+  "btns": [
+   {
+    "w": 48,
+    "h": 40,
+    "text": "Cards",
+    "lines": 1,
+    "font": "11px",
+    "pressed": "false"
+   },
+   {
+    "w": 48,
+    "h": 40,
+    "text": "Table",
+    "lines": 1,
+    "font": "11px",
+    "pressed": "true"
+   }
+  ],
+  "more": {
+   "top": 65,
+   "right": 0
+  },
+  "steps": [
+   {
+    "step": "rest",
+    "whole": 7,
+    "part": 8,
+    "rows": 13,
+    "scrollTop": 0,
+    "scrollLeft": 0,
+    "headTop": 351,
+    "headBottom": 395,
+    "floor": 711,
+    "room": 316,
+    "leadLeft": 240,
+    "leadTop": 0,
+    "leadW": 1040,
+    "krH": 234,
+    "docScroll": 0,
+    "docWide": false,
+    "lay": {
+     "left": 1156,
+     "right": 1256,
+     "top": 65,
+     "w": 100,
+     "h": 40,
+     "inView": true
+    },
+    "btns": [
+     {
+      "w": 48,
+      "h": 40,
+      "text": "Cards",
+      "lines": 1,
+      "font": "11px",
+      "pressed": "false"
+     },
+     {
+      "w": 48,
+      "h": 40,
+      "text": "Table",
+      "lines": 1,
+      "font": "11px",
+      "pressed": "true"
+     }
+    ],
+    "more": {
+     "top": 351,
+     "right": 0
+    }
+   },
+   {
+    "step": "down",
+    "whole": 13,
+    "part": 13,
+    "rows": 13,
+    "scrollTop": 286,
+    "scrollLeft": 0,
+    "headTop": 65,
+    "headBottom": 109,
+    "floor": 711,
+    "room": 602,
+    "leadLeft": 240,
+    "leadTop": -286,
+    "leadW": 1040,
+    "krH": 234,
+    "docScroll": 0,
+    "docWide": false,
+    "lay": {
+     "left": 1156,
+     "right": 1256,
+     "top": -221,
+     "w": 100,
+     "h": 40,
+     "inView": false
+    },
+    "btns": [
+     {
+      "w": 48,
+      "h": 40,
+      "text": "Cards",
+      "lines": 1,
+      "font": "11px",
+      "pressed": "false"
+     },
+     {
+      "w": 48,
+      "h": 40,
+      "text": "Table",
+      "lines": 1,
+      "font": "11px",
+      "pressed": "true"
+     }
+    ],
+    "more": {
+     "top": 65,
+     "right": 0
+    }
+   }
+  ],
+  "errs": []
+ },
+ {
+  "name": "1440-new-small",
+  "q": "fx=R301-table-key-roles-open&size=-3",
+  "whole": 13,
+  "part": 13,
+  "rows": 13,
+  "scrollTop": 166,
+  "scrollLeft": 0,
+  "headTop": 185,
+  "headBottom": 229,
+  "floor": 831,
+  "room": 602,
+  "leadLeft": 240,
+  "leadTop": -166,
+  "leadW": 1200,
+  "krH": 234,
+  "docScroll": 0,
+  "docWide": false,
+  "lay": {
+   "left": 1316,
+   "right": 1416,
+   "top": -101,
+   "w": 100,
+   "h": 40,
+   "inView": false
+  },
+  "btns": [
+   {
+    "w": 48,
+    "h": 40,
+    "text": "Cards",
+    "lines": 1,
+    "font": "11px",
+    "pressed": "false"
+   },
+   {
+    "w": 48,
+    "h": 40,
+    "text": "Table",
+    "lines": 1,
+    "font": "11px",
+    "pressed": "true"
+   }
+  ],
+  "more": {
+   "top": 185,
+   "right": 0
+  },
+  "steps": [
+   {
+    "step": "rest",
+    "whole": 9,
+    "part": 10,
+    "rows": 13,
+    "scrollTop": 0,
+    "scrollLeft": 0,
+    "headTop": 351,
+    "headBottom": 395,
+    "floor": 831,
+    "room": 436,
+    "leadLeft": 240,
+    "leadTop": 0,
+    "leadW": 1200,
+    "krH": 234,
+    "docScroll": 0,
+    "docWide": false,
+    "lay": {
+     "left": 1316,
+     "right": 1416,
+     "top": 65,
+     "w": 100,
+     "h": 40,
+     "inView": true
+    },
+    "btns": [
+     {
+      "w": 48,
+      "h": 40,
+      "text": "Cards",
+      "lines": 1,
+      "font": "11px",
+      "pressed": "false"
+     },
+     {
+      "w": 48,
+      "h": 40,
+      "text": "Table",
+      "lines": 1,
+      "font": "11px",
+      "pressed": "true"
+     }
+    ],
+    "more": {
+     "top": 351,
+     "right": 0
+    }
+   },
+   {
+    "step": "down",
+    "whole": 13,
+    "part": 13,
+    "rows": 13,
+    "scrollTop": 166,
+    "scrollLeft": 0,
+    "headTop": 185,
+    "headBottom": 229,
+    "floor": 831,
+    "room": 602,
+    "leadLeft": 240,
+    "leadTop": -166,
+    "leadW": 1200,
+    "krH": 234,
+    "docScroll": 0,
+    "docWide": false,
+    "lay": {
+     "left": 1316,
+     "right": 1416,
+     "top": -101,
+     "w": 100,
+     "h": 40,
+     "inView": false
+    },
+    "btns": [
+     {
+      "w": 48,
+      "h": 40,
+      "text": "Cards",
+      "lines": 1,
+      "font": "11px",
+      "pressed": "false"
+     },
+     {
+      "w": 48,
+      "h": 40,
+      "text": "Table",
+      "lines": 1,
+      "font": "11px",
+      "pressed": "true"
+     }
+    ],
+    "more": {
+     "top": 185,
+     "right": 0
+    }
+   }
+  ],
+  "errs": []
+ },
+ {
+  "name": "390-today-large",
+  "q": "fx=R301-table-key-roles-open&size=3&scroll=today&names=0",
+  "whole": 0,
+  "part": 1,
+  "rows": 13,
+  "scrollTop": 0,
+  "scrollLeft": 0,
+  "headTop": 569,
+  "headBottom": 633,
+  "floor": 784,
+  "room": 151,
+  "leadLeft": 0,
+  "leadTop": 0,
+  "leadW": 390,
+  "krH": 433,
+  "docScroll": 0,
+  "docWide": false,
+  "lay": {
+   "left": 290,
+   "right": 382,
+   "top": 68,
+   "w": 92,
+   "h": 44,
+   "inView": true
+  },
+  "btns": [
+   {
+    "w": 44,
+    "h": 44,
+    "text": null,
+    "lines": null,
+    "font": null,
+    "pressed": "false"
+   },
+   {
+    "w": 44,
+    "h": 44,
+    "text": null,
+    "lines": null,
+    "font": null,
+    "pressed": "true"
+   }
+  ],
+  "more": {
+   "top": 569,
+   "right": 0
+  },
+  "steps": [
+   {
+    "step": "rest",
+    "whole": 0,
+    "part": 1,
+    "rows": 13,
+    "scrollTop": 0,
+    "scrollLeft": 0,
+    "headTop": 569,
+    "headBottom": 633,
+    "floor": 784,
+    "room": 151,
+    "leadLeft": 0,
+    "leadTop": 0,
+    "leadW": 390,
+    "krH": 433,
+    "docScroll": 0,
+    "docWide": false,
+    "lay": {
+     "left": 290,
+     "right": 382,
+     "top": 68,
+     "w": 92,
+     "h": 44,
+     "inView": true
+    },
+    "btns": [
+     {
+      "w": 44,
+      "h": 44,
+      "text": null,
+      "lines": null,
+      "font": null,
+      "pressed": "false"
+     },
+     {
+      "w": 44,
+      "h": 44,
+      "text": null,
+      "lines": null,
+      "font": null,
+      "pressed": "true"
+     }
+    ],
+    "more": {
+     "top": 569,
+     "right": 0
+    }
+   },
+   {
+    "step": "down",
+    "whole": 0,
+    "part": 1,
+    "rows": 13,
+    "scrollTop": 0,
+    "scrollLeft": 0,
+    "headTop": 569,
+    "headBottom": 633,
+    "floor": 784,
+    "room": 151,
+    "leadLeft": 0,
+    "leadTop": 0,
+    "leadW": 390,
+    "krH": 433,
+    "docScroll": 0,
+    "docWide": false,
+    "lay": {
+     "left": 290,
+     "right": 382,
+     "top": 68,
+     "w": 92,
+     "h": 44,
+     "inView": true
+    },
+    "btns": [
+     {
+      "w": 44,
+      "h": 44,
+      "text": null,
+      "lines": null,
+      "font": null,
+      "pressed": "false"
+     },
+     {
+      "w": 44,
+      "h": 44,
+      "text": null,
+      "lines": null,
+      "font": null,
+      "pressed": "true"
+     }
+    ],
+    "more": {
+     "top": 569,
+     "right": 0
+    }
+   }
+  ],
+  "errs": []
+ },
+ {
+  "name": "820-today-large",
+  "q": "fx=R301-table-key-roles-open&size=3&scroll=today&names=0",
+  "whole": 2,
+  "part": 3,
+  "rows": 13,
+  "scrollTop": 0,
+  "scrollLeft": 0,
+  "headTop": 639,
+  "headBottom": 703,
+  "floor": 1120,
+  "room": 417,
+  "leadLeft": 0,
+  "leadTop": 0,
+  "leadW": 820,
+  "krH": 503,
+  "docScroll": 0,
+  "docWide": false,
+  "lay": {
+   "left": 720,
+   "right": 812,
+   "top": 68,
+   "w": 92,
+   "h": 44,
+   "inView": true
+  },
+  "btns": [
+   {
+    "w": 44,
+    "h": 44,
+    "text": null,
+    "lines": null,
+    "font": null,
+    "pressed": "false"
+   },
+   {
+    "w": 44,
+    "h": 44,
+    "text": null,
+    "lines": null,
+    "font": null,
+    "pressed": "true"
+   }
+  ],
+  "more": {
+   "top": 639,
+   "right": 0
+  },
+  "steps": [
+   {
+    "step": "rest",
+    "whole": 2,
+    "part": 3,
+    "rows": 13,
+    "scrollTop": 0,
+    "scrollLeft": 0,
+    "headTop": 639,
+    "headBottom": 703,
+    "floor": 1120,
+    "room": 417,
+    "leadLeft": 0,
+    "leadTop": 0,
+    "leadW": 820,
+    "krH": 503,
+    "docScroll": 0,
+    "docWide": false,
+    "lay": {
+     "left": 720,
+     "right": 812,
+     "top": 68,
+     "w": 92,
+     "h": 44,
+     "inView": true
+    },
+    "btns": [
+     {
+      "w": 44,
+      "h": 44,
+      "text": null,
+      "lines": null,
+      "font": null,
+      "pressed": "false"
+     },
+     {
+      "w": 44,
+      "h": 44,
+      "text": null,
+      "lines": null,
+      "font": null,
+      "pressed": "true"
+     }
+    ],
+    "more": {
+     "top": 639,
+     "right": 0
+    }
+   },
+   {
+    "step": "down",
+    "whole": 2,
+    "part": 3,
+    "rows": 13,
+    "scrollTop": 0,
+    "scrollLeft": 0,
+    "headTop": 639,
+    "headBottom": 703,
+    "floor": 1120,
+    "room": 417,
+    "leadLeft": 0,
+    "leadTop": 0,
+    "leadW": 820,
+    "krH": 503,
+    "docScroll": 0,
+    "docWide": false,
+    "lay": {
+     "left": 720,
+     "right": 812,
+     "top": 68,
+     "w": 92,
+     "h": 44,
+     "inView": true
+    },
+    "btns": [
+     {
+      "w": 44,
+      "h": 44,
+      "text": null,
+      "lines": null,
+      "font": null,
+      "pressed": "false"
+     },
+     {
+      "w": 44,
+      "h": 44,
+      "text": null,
+      "lines": null,
+      "font": null,
+      "pressed": "true"
+     }
+    ],
+    "more": {
+     "top": 639,
+     "right": 0
+    }
+   }
+  ],
+  "errs": []
+ },
+ {
+  "name": "900-today-large",
+  "q": "fx=R301-table-key-roles-open&size=3&scroll=today&names=0",
+  "whole": 0,
+  "part": 1,
+  "rows": 13,
+  "scrollTop": 0,
+  "scrollLeft": 0,
+  "headTop": 576,
+  "headBottom": 620,
+  "floor": 631,
+  "room": 11,
+  "leadLeft": 240,
+  "leadTop": 0,
+  "leadW": 660,
+  "krH": 459,
+  "docScroll": 0,
+  "docWide": false,
+  "lay": {
+   "left": 792,
+   "right": 876,
+   "top": 65,
+   "w": 84,
+   "h": 40,
+   "inView": true
+  },
+  "btns": [
+   {
+    "w": 40,
+    "h": 40,
+    "text": null,
+    "lines": null,
+    "font": null,
+    "pressed": "false"
+   },
+   {
+    "w": 40,
+    "h": 40,
+    "text": null,
+    "lines": null,
+    "font": null,
+    "pressed": "true"
+   }
+  ],
+  "more": {
+   "top": 576,
+   "right": 0
+  },
+  "steps": [
+   {
+    "step": "rest",
+    "whole": 0,
+    "part": 1,
+    "rows": 13,
+    "scrollTop": 0,
+    "scrollLeft": 0,
+    "headTop": 576,
+    "headBottom": 620,
+    "floor": 631,
+    "room": 11,
+    "leadLeft": 240,
+    "leadTop": 0,
+    "leadW": 660,
+    "krH": 459,
+    "docScroll": 0,
+    "docWide": false,
+    "lay": {
+     "left": 792,
+     "right": 876,
+     "top": 65,
+     "w": 84,
+     "h": 40,
+     "inView": true
+    },
+    "btns": [
+     {
+      "w": 40,
+      "h": 40,
+      "text": null,
+      "lines": null,
+      "font": null,
+      "pressed": "false"
+     },
+     {
+      "w": 40,
+      "h": 40,
+      "text": null,
+      "lines": null,
+      "font": null,
+      "pressed": "true"
+     }
+    ],
+    "more": {
+     "top": 576,
+     "right": 0
+    }
+   },
+   {
+    "step": "down",
+    "whole": 0,
+    "part": 1,
+    "rows": 13,
+    "scrollTop": 0,
+    "scrollLeft": 0,
+    "headTop": 576,
+    "headBottom": 620,
+    "floor": 631,
+    "room": 11,
+    "leadLeft": 240,
+    "leadTop": 0,
+    "leadW": 660,
+    "krH": 459,
+    "docScroll": 0,
+    "docWide": false,
+    "lay": {
+     "left": 792,
+     "right": 876,
+     "top": 65,
+     "w": 84,
+     "h": 40,
+     "inView": true
+    },
+    "btns": [
+     {
+      "w": 40,
+      "h": 40,
+      "text": null,
+      "lines": null,
+      "font": null,
+      "pressed": "false"
+     },
+     {
+      "w": 40,
+      "h": 40,
+      "text": null,
+      "lines": null,
+      "font": null,
+      "pressed": "true"
+     }
+    ],
+    "more": {
+     "top": 576,
+     "right": 0
+    }
+   }
+  ],
+  "errs": []
+ },
+ {
+  "name": "1280-today-large",
+  "q": "fx=R301-table-key-roles-open&size=3&scroll=today&names=0",
+  "whole": 1,
+  "part": 2,
+  "rows": 13,
+  "scrollTop": 0,
+  "scrollLeft": 0,
+  "headTop": 499,
+  "headBottom": 543,
+  "floor": 711,
+  "room": 168,
+  "leadLeft": 240,
+  "leadTop": 0,
+  "leadW": 1040,
+  "krH": 382,
+  "docScroll": 0,
+  "docWide": false,
+  "lay": {
+   "left": 1172,
+   "right": 1256,
+   "top": 65,
+   "w": 84,
+   "h": 40,
+   "inView": true
+  },
+  "btns": [
+   {
+    "w": 40,
+    "h": 40,
+    "text": null,
+    "lines": null,
+    "font": null,
+    "pressed": "false"
+   },
+   {
+    "w": 40,
+    "h": 40,
+    "text": null,
+    "lines": null,
+    "font": null,
+    "pressed": "true"
+   }
+  ],
+  "more": {
+   "top": 499,
+   "right": 0
+  },
+  "steps": [
+   {
+    "step": "rest",
+    "whole": 1,
+    "part": 2,
+    "rows": 13,
+    "scrollTop": 0,
+    "scrollLeft": 0,
+    "headTop": 499,
+    "headBottom": 543,
+    "floor": 711,
+    "room": 168,
+    "leadLeft": 240,
+    "leadTop": 0,
+    "leadW": 1040,
+    "krH": 382,
+    "docScroll": 0,
+    "docWide": false,
+    "lay": {
+     "left": 1172,
+     "right": 1256,
+     "top": 65,
+     "w": 84,
+     "h": 40,
+     "inView": true
+    },
+    "btns": [
+     {
+      "w": 40,
+      "h": 40,
+      "text": null,
+      "lines": null,
+      "font": null,
+      "pressed": "false"
+     },
+     {
+      "w": 40,
+      "h": 40,
+      "text": null,
+      "lines": null,
+      "font": null,
+      "pressed": "true"
+     }
+    ],
+    "more": {
+     "top": 499,
+     "right": 0
+    }
+   },
+   {
+    "step": "down",
+    "whole": 1,
+    "part": 2,
+    "rows": 13,
+    "scrollTop": 0,
+    "scrollLeft": 0,
+    "headTop": 499,
+    "headBottom": 543,
+    "floor": 711,
+    "room": 168,
+    "leadLeft": 240,
+    "leadTop": 0,
+    "leadW": 1040,
+    "krH": 382,
+    "docScroll": 0,
+    "docWide": false,
+    "lay": {
+     "left": 1172,
+     "right": 1256,
+     "top": 65,
+     "w": 84,
+     "h": 40,
+     "inView": true
+    },
+    "btns": [
+     {
+      "w": 40,
+      "h": 40,
+      "text": null,
+      "lines": null,
+      "font": null,
+      "pressed": "false"
+     },
+     {
+      "w": 40,
+      "h": 40,
+      "text": null,
+      "lines": null,
+      "font": null,
+      "pressed": "true"
+     }
+    ],
+    "more": {
+     "top": 499,
+     "right": 0
+    }
+   }
+  ],
+  "errs": []
+ },
+ {
+  "name": "1440-today-large",
+  "q": "fx=R301-table-key-roles-open&size=3&scroll=today&names=0",
+  "whole": 2,
+  "part": 4,
+  "rows": 13,
+  "scrollTop": 400,
+  "scrollLeft": 0,
+  "headTop": 459,
+  "headBottom": 503,
+  "floor": 831,
+  "room": 328,
+  "leadLeft": 240,
+  "leadTop": 0,
+  "leadW": 1200,
+  "krH": 342,
+  "docScroll": 0,
+  "docWide": false,
+  "lay": {
+   "left": 1332,
+   "right": 1416,
+   "top": 65,
+   "w": 84,
+   "h": 40,
+   "inView": true
+  },
+  "btns": [
+   {
+    "w": 40,
+    "h": 40,
+    "text": null,
+    "lines": null,
+    "font": null,
+    "pressed": "false"
+   },
+   {
+    "w": 40,
+    "h": 40,
+    "text": null,
+    "lines": null,
+    "font": null,
+    "pressed": "true"
+   }
+  ],
+  "more": {
+   "top": 459,
+   "right": 0
+  },
+  "steps": [
+   {
+    "step": "rest",
+    "whole": 2,
+    "part": 3,
+    "rows": 13,
+    "scrollTop": 0,
+    "scrollLeft": 0,
+    "headTop": 459,
+    "headBottom": 503,
+    "floor": 831,
+    "room": 328,
+    "leadLeft": 240,
+    "leadTop": 0,
+    "leadW": 1200,
+    "krH": 342,
+    "docScroll": 0,
+    "docWide": false,
+    "lay": {
+     "left": 1332,
+     "right": 1416,
+     "top": 65,
+     "w": 84,
+     "h": 40,
+     "inView": true
+    },
+    "btns": [
+     {
+      "w": 40,
+      "h": 40,
+      "text": null,
+      "lines": null,
+      "font": null,
+      "pressed": "false"
+     },
+     {
+      "w": 40,
+      "h": 40,
+      "text": null,
+      "lines": null,
+      "font": null,
+      "pressed": "true"
+     }
+    ],
+    "more": {
+     "top": 459,
+     "right": 0
+    }
+   },
+   {
+    "step": "down",
+    "whole": 2,
+    "part": 4,
+    "rows": 13,
+    "scrollTop": 400,
+    "scrollLeft": 0,
+    "headTop": 459,
+    "headBottom": 503,
+    "floor": 831,
+    "room": 328,
+    "leadLeft": 240,
+    "leadTop": 0,
+    "leadW": 1200,
+    "krH": 342,
+    "docScroll": 0,
+    "docWide": false,
+    "lay": {
+     "left": 1332,
+     "right": 1416,
+     "top": 65,
+     "w": 84,
+     "h": 40,
+     "inView": true
+    },
+    "btns": [
+     {
+      "w": 40,
+      "h": 40,
+      "text": null,
+      "lines": null,
+      "font": null,
+      "pressed": "false"
+     },
+     {
+      "w": 40,
+      "h": 40,
+      "text": null,
+      "lines": null,
+      "font": null,
+      "pressed": "true"
+     }
+    ],
+    "more": {
+     "top": 459,
+     "right": 0
+    }
+   }
+  ],
+  "errs": []
+ },
+ {
+  "name": "390-new-large",
+  "q": "fx=R301-table-key-roles-open&size=3",
+  "whole": 5,
+  "part": 7,
+  "rows": 13,
+  "scrollTop": 1200,
+  "scrollLeft": 0,
+  "headTop": 8,
+  "headBottom": 72,
+  "floor": 784,
+  "room": 712,
+  "leadLeft": 0,
+  "leadTop": -1200,
+  "leadW": 390,
+  "krH": 813,
+  "docScroll": 0,
+  "docWide": false,
+  "lay": {
+   "left": 282,
+   "right": 382,
+   "top": -1132,
+   "w": 100,
+   "h": 44,
+   "inView": false
+  },
+  "btns": [
+   {
+    "w": 48,
+    "h": 44,
+    "text": "Cards",
+    "lines": 1,
+    "font": "11px",
+    "pressed": "false"
+   },
+   {
+    "w": 48,
+    "h": 44,
+    "text": "Table",
+    "lines": 1,
+    "font": "11px",
+    "pressed": "true"
+   }
+  ],
+  "more": {
+   "top": 8,
+   "right": 0
+  },
+  "steps": [
+   {
+    "step": "rest",
+    "whole": 0,
+    "part": 0,
+    "rows": 13,
+    "scrollTop": 0,
+    "scrollLeft": 0,
+    "headTop": 949,
+    "headBottom": 1013,
+    "floor": 784,
+    "room": -229,
+    "leadLeft": 0,
+    "leadTop": 0,
+    "leadW": 390,
+    "krH": 813,
+    "docScroll": 0,
+    "docWide": false,
+    "lay": {
+     "left": 282,
+     "right": 382,
+     "top": 68,
+     "w": 100,
+     "h": 44,
+     "inView": true
+    },
+    "btns": [
+     {
+      "w": 48,
+      "h": 44,
+      "text": "Cards",
+      "lines": 1,
+      "font": "11px",
+      "pressed": "false"
+     },
+     {
+      "w": 48,
+      "h": 44,
+      "text": "Table",
+      "lines": 1,
+      "font": "11px",
+      "pressed": "true"
+     }
+    ],
+    "more": {
+     "top": 949,
+     "right": 0
+    }
+   },
+   {
+    "step": "down",
+    "whole": 5,
+    "part": 7,
+    "rows": 13,
+    "scrollTop": 1200,
+    "scrollLeft": 0,
+    "headTop": 8,
+    "headBottom": 72,
+    "floor": 784,
+    "room": 712,
+    "leadLeft": 0,
+    "leadTop": -1200,
+    "leadW": 390,
+    "krH": 813,
+    "docScroll": 0,
+    "docWide": false,
+    "lay": {
+     "left": 282,
+     "right": 382,
+     "top": -1132,
+     "w": 100,
+     "h": 44,
+     "inView": false
+    },
+    "btns": [
+     {
+      "w": 48,
+      "h": 44,
+      "text": "Cards",
+      "lines": 1,
+      "font": "11px",
+      "pressed": "false"
+     },
+     {
+      "w": 48,
+      "h": 44,
+      "text": "Table",
+      "lines": 1,
+      "font": "11px",
+      "pressed": "true"
+     }
+    ],
+    "more": {
+     "top": 8,
+     "right": 0
+    }
+   }
+  ],
+  "errs": []
+ },
+ {
+  "name": "820-new-large",
+  "q": "fx=R301-table-key-roles-open&size=3",
+  "whole": 5,
+  "part": 7,
+  "rows": 13,
+  "scrollTop": 1200,
+  "scrollLeft": 0,
+  "headTop": 8,
+  "headBottom": 72,
+  "floor": 1120,
+  "room": 1048,
+  "leadLeft": 0,
+  "leadTop": -1200,
+  "leadW": 820,
+  "krH": 503,
+  "docScroll": 0,
+  "docWide": false,
+  "lay": {
+   "left": 712,
+   "right": 812,
+   "top": -1132,
+   "w": 100,
+   "h": 44,
+   "inView": false
+  },
+  "btns": [
+   {
+    "w": 48,
+    "h": 44,
+    "text": "Cards",
+    "lines": 1,
+    "font": "11px",
+    "pressed": "false"
+   },
+   {
+    "w": 48,
+    "h": 44,
+    "text": "Table",
+    "lines": 1,
+    "font": "11px",
+    "pressed": "true"
+   }
+  ],
+  "more": {
+   "top": 8,
+   "right": 0
+  },
+  "steps": [
+   {
+    "step": "rest",
+    "whole": 2,
+    "part": 3,
+    "rows": 13,
+    "scrollTop": 0,
+    "scrollLeft": 0,
+    "headTop": 639,
+    "headBottom": 703,
+    "floor": 1120,
+    "room": 417,
+    "leadLeft": 0,
+    "leadTop": 0,
+    "leadW": 820,
+    "krH": 503,
+    "docScroll": 0,
+    "docWide": false,
+    "lay": {
+     "left": 712,
+     "right": 812,
+     "top": 68,
+     "w": 100,
+     "h": 44,
+     "inView": true
+    },
+    "btns": [
+     {
+      "w": 48,
+      "h": 44,
+      "text": "Cards",
+      "lines": 1,
+      "font": "11px",
+      "pressed": "false"
+     },
+     {
+      "w": 48,
+      "h": 44,
+      "text": "Table",
+      "lines": 1,
+      "font": "11px",
+      "pressed": "true"
+     }
+    ],
+    "more": {
+     "top": 639,
+     "right": 0
+    }
+   },
+   {
+    "step": "down",
+    "whole": 5,
+    "part": 7,
+    "rows": 13,
+    "scrollTop": 1200,
+    "scrollLeft": 0,
+    "headTop": 8,
+    "headBottom": 72,
+    "floor": 1120,
+    "room": 1048,
+    "leadLeft": 0,
+    "leadTop": -1200,
+    "leadW": 820,
+    "krH": 503,
+    "docScroll": 0,
+    "docWide": false,
+    "lay": {
+     "left": 712,
+     "right": 812,
+     "top": -1132,
+     "w": 100,
+     "h": 44,
+     "inView": false
+    },
+    "btns": [
+     {
+      "w": 48,
+      "h": 44,
+      "text": "Cards",
+      "lines": 1,
+      "font": "11px",
+      "pressed": "false"
+     },
+     {
+      "w": 48,
+      "h": 44,
+      "text": "Table",
+      "lines": 1,
+      "font": "11px",
+      "pressed": "true"
+     }
+    ],
+    "more": {
+     "top": 8,
+     "right": 0
+    }
+   }
+  ],
+  "errs": []
+ },
+ {
+  "name": "900-new-large",
+  "q": "fx=R301-table-key-roles-open&size=3",
+  "whole": 4,
+  "part": 5,
+  "rows": 13,
+  "scrollTop": 1200,
+  "scrollLeft": 0,
+  "headTop": 8,
+  "headBottom": 52,
+  "floor": 631,
+  "room": 579,
+  "leadLeft": 240,
+  "leadTop": -1200,
+  "leadW": 660,
+  "krH": 551,
+  "docScroll": 0,
+  "docWide": false,
+  "lay": {
+   "left": 776,
+   "right": 876,
+   "top": -1135,
+   "w": 100,
+   "h": 40,
+   "inView": false
+  },
+  "btns": [
+   {
+    "w": 48,
+    "h": 40,
+    "text": "Cards",
+    "lines": 1,
+    "font": "11px",
+    "pressed": "false"
+   },
+   {
+    "w": 48,
+    "h": 40,
+    "text": "Table",
+    "lines": 1,
+    "font": "11px",
+    "pressed": "true"
+   }
+  ],
+  "more": {
+   "top": 8,
+   "right": 0
+  },
+  "steps": [
+   {
+    "step": "rest",
+    "whole": 0,
+    "part": 0,
+    "rows": 13,
+    "scrollTop": 0,
+    "scrollLeft": 0,
+    "headTop": 668,
+    "headBottom": 712,
+    "floor": 631,
+    "room": -81,
+    "leadLeft": 240,
+    "leadTop": 0,
+    "leadW": 660,
+    "krH": 551,
+    "docScroll": 0,
+    "docWide": false,
+    "lay": {
+     "left": 776,
+     "right": 876,
+     "top": 65,
+     "w": 100,
+     "h": 40,
+     "inView": true
+    },
+    "btns": [
+     {
+      "w": 48,
+      "h": 40,
+      "text": "Cards",
+      "lines": 1,
+      "font": "11px",
+      "pressed": "false"
+     },
+     {
+      "w": 48,
+      "h": 40,
+      "text": "Table",
+      "lines": 1,
+      "font": "11px",
+      "pressed": "true"
+     }
+    ],
+    "more": {
+     "top": 668,
+     "right": 0
+    }
+   },
+   {
+    "step": "down",
+    "whole": 4,
+    "part": 5,
+    "rows": 13,
+    "scrollTop": 1200,
+    "scrollLeft": 0,
+    "headTop": 8,
+    "headBottom": 52,
+    "floor": 631,
+    "room": 579,
+    "leadLeft": 240,
+    "leadTop": -1200,
+    "leadW": 660,
+    "krH": 551,
+    "docScroll": 0,
+    "docWide": false,
+    "lay": {
+     "left": 776,
+     "right": 876,
+     "top": -1135,
+     "w": 100,
+     "h": 40,
+     "inView": false
+    },
+    "btns": [
+     {
+      "w": 48,
+      "h": 40,
+      "text": "Cards",
+      "lines": 1,
+      "font": "11px",
+      "pressed": "false"
+     },
+     {
+      "w": 48,
+      "h": 40,
+      "text": "Table",
+      "lines": 1,
+      "font": "11px",
+      "pressed": "true"
+     }
+    ],
+    "more": {
+     "top": 8,
+     "right": 0
+    }
+   }
+  ],
+  "errs": []
+ },
+ {
+  "name": "1280-new-large",
+  "q": "fx=R301-table-key-roles-open&size=3",
+  "whole": 3,
+  "part": 5,
+  "rows": 13,
+  "scrollTop": 1200,
+  "scrollLeft": 0,
+  "headTop": 8,
+  "headBottom": 52,
+  "floor": 711,
+  "room": 659,
+  "leadLeft": 240,
+  "leadTop": -1200,
+  "leadW": 1040,
+  "krH": 382,
+  "docScroll": 0,
+  "docWide": false,
+  "lay": {
+   "left": 1156,
+   "right": 1256,
+   "top": -1135,
+   "w": 100,
+   "h": 40,
+   "inView": false
+  },
+  "btns": [
+   {
+    "w": 48,
+    "h": 40,
+    "text": "Cards",
+    "lines": 1,
+    "font": "11px",
+    "pressed": "false"
+   },
+   {
+    "w": 48,
+    "h": 40,
+    "text": "Table",
+    "lines": 1,
+    "font": "11px",
+    "pressed": "true"
+   }
+  ],
+  "more": {
+   "top": 8,
+   "right": 0
+  },
+  "steps": [
+   {
+    "step": "rest",
+    "whole": 1,
+    "part": 2,
+    "rows": 13,
+    "scrollTop": 0,
+    "scrollLeft": 0,
+    "headTop": 499,
+    "headBottom": 543,
+    "floor": 711,
+    "room": 168,
+    "leadLeft": 240,
+    "leadTop": 0,
+    "leadW": 1040,
+    "krH": 382,
+    "docScroll": 0,
+    "docWide": false,
+    "lay": {
+     "left": 1156,
+     "right": 1256,
+     "top": 65,
+     "w": 100,
+     "h": 40,
+     "inView": true
+    },
+    "btns": [
+     {
+      "w": 48,
+      "h": 40,
+      "text": "Cards",
+      "lines": 1,
+      "font": "11px",
+      "pressed": "false"
+     },
+     {
+      "w": 48,
+      "h": 40,
+      "text": "Table",
+      "lines": 1,
+      "font": "11px",
+      "pressed": "true"
+     }
+    ],
+    "more": {
+     "top": 499,
+     "right": 0
+    }
+   },
+   {
+    "step": "down",
+    "whole": 3,
+    "part": 5,
+    "rows": 13,
+    "scrollTop": 1200,
+    "scrollLeft": 0,
+    "headTop": 8,
+    "headBottom": 52,
+    "floor": 711,
+    "room": 659,
+    "leadLeft": 240,
+    "leadTop": -1200,
+    "leadW": 1040,
+    "krH": 382,
+    "docScroll": 0,
+    "docWide": false,
+    "lay": {
+     "left": 1156,
+     "right": 1256,
+     "top": -1135,
+     "w": 100,
+     "h": 40,
+     "inView": false
+    },
+    "btns": [
+     {
+      "w": 48,
+      "h": 40,
+      "text": "Cards",
+      "lines": 1,
+      "font": "11px",
+      "pressed": "false"
+     },
+     {
+      "w": 48,
+      "h": 40,
+      "text": "Table",
+      "lines": 1,
+      "font": "11px",
+      "pressed": "true"
+     }
+    ],
+    "more": {
+     "top": 8,
+     "right": 0
+    }
+   }
+  ],
+  "errs": []
+ },
+ {
+  "name": "1440-new-large",
+  "q": "fx=R301-table-key-roles-open&size=3",
+  "whole": 4,
+  "part": 6,
+  "rows": 13,
+  "scrollTop": 1200,
+  "scrollLeft": 0,
+  "headTop": 8,
+  "headBottom": 52,
+  "floor": 831,
+  "room": 779,
+  "leadLeft": 240,
+  "leadTop": -1200,
+  "leadW": 1200,
+  "krH": 342,
+  "docScroll": 0,
+  "docWide": false,
+  "lay": {
+   "left": 1316,
+   "right": 1416,
+   "top": -1135,
+   "w": 100,
+   "h": 40,
+   "inView": false
+  },
+  "btns": [
+   {
+    "w": 48,
+    "h": 40,
+    "text": "Cards",
+    "lines": 1,
+    "font": "11px",
+    "pressed": "false"
+   },
+   {
+    "w": 48,
+    "h": 40,
+    "text": "Table",
+    "lines": 1,
+    "font": "11px",
+    "pressed": "true"
+   }
+  ],
+  "more": {
+   "top": 8,
+   "right": 0
+  },
+  "steps": [
+   {
+    "step": "rest",
+    "whole": 2,
+    "part": 3,
+    "rows": 13,
+    "scrollTop": 0,
+    "scrollLeft": 0,
+    "headTop": 459,
+    "headBottom": 503,
+    "floor": 831,
+    "room": 328,
+    "leadLeft": 240,
+    "leadTop": 0,
+    "leadW": 1200,
+    "krH": 342,
+    "docScroll": 0,
+    "docWide": false,
+    "lay": {
+     "left": 1316,
+     "right": 1416,
+     "top": 65,
+     "w": 100,
+     "h": 40,
+     "inView": true
+    },
+    "btns": [
+     {
+      "w": 48,
+      "h": 40,
+      "text": "Cards",
+      "lines": 1,
+      "font": "11px",
+      "pressed": "false"
+     },
+     {
+      "w": 48,
+      "h": 40,
+      "text": "Table",
+      "lines": 1,
+      "font": "11px",
+      "pressed": "true"
+     }
+    ],
+    "more": {
+     "top": 459,
+     "right": 0
+    }
+   },
+   {
+    "step": "down",
+    "whole": 4,
+    "part": 6,
+    "rows": 13,
+    "scrollTop": 1200,
+    "scrollLeft": 0,
+    "headTop": 8,
+    "headBottom": 52,
+    "floor": 831,
+    "room": 779,
+    "leadLeft": 240,
+    "leadTop": -1200,
+    "leadW": 1200,
+    "krH": 342,
+    "docScroll": 0,
+    "docWide": false,
+    "lay": {
+     "left": 1316,
+     "right": 1416,
+     "top": -1135,
+     "w": 100,
+     "h": 40,
+     "inView": false
+    },
+    "btns": [
+     {
+      "w": 48,
+      "h": 40,
+      "text": "Cards",
+      "lines": 1,
+      "font": "11px",
+      "pressed": "false"
+     },
+     {
+      "w": 48,
+      "h": 40,
+      "text": "Table",
+      "lines": 1,
+      "font": "11px",
+      "pressed": "true"
+     }
+    ],
+    "more": {
+     "top": 8,
+     "right": 0
+    }
+   }
+  ],
+  "errs": []
+ },
+ {
+  "name": "320-new-large",
+  "q": "fx=R301-table-key-roles-open&size=3",
+  "whole": 0,
+  "part": 0,
+  "rows": 13,
+  "scrollTop": 0,
+  "scrollLeft": 0,
+  "headTop": 1251,
+  "headBottom": 1315,
+  "floor": 580,
+  "room": -735,
+  "leadLeft": 0,
+  "leadTop": 0,
+  "leadW": 320,
+  "krH": 1115,
+  "docScroll": 0,
+  "docWide": false,
+  "lay": {
+   "left": 212,
+   "right": 312,
+   "top": 68,
+   "w": 100,
+   "h": 44,
+   "inView": true
+  },
+  "btns": [
+   {
+    "w": 48,
+    "h": 44,
+    "text": "Cards",
+    "lines": 1,
+    "font": "11px",
+    "pressed": "false"
+   },
+   {
+    "w": 48,
+    "h": 44,
+    "text": "Table",
+    "lines": 1,
+    "font": "11px",
+    "pressed": "true"
+   }
+  ],
+  "more": {
+   "top": 1251,
+   "right": 0
+  },
+  "steps": [],
+  "errs": []
+ }
+]

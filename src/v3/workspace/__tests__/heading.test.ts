@@ -76,6 +76,23 @@ describe('Global runsheet heading (#286)', () => {
   });
 });
 
+describe('template heading', () => {
+  const NAME = 'MNL // Runsheet Master Template';
+
+  it("reads the template's own name, as in the Templates list", () => {
+    expect(workspaceHeading(NAME, 'Main', serviceSchedule(NAME), undefined, 'Sunday Template')).toEqual({ title: 'Sunday Template', sub: '' });
+  });
+
+  it('falls back to the channel name', () => {
+    expect(workspaceHeading(NAME, '', serviceSchedule(NAME))).toEqual({ title: NAME, sub: '' });
+  });
+
+  it('is not used for a service', () => {
+    const service = 'BNE Sunday Service // December 13, 2026 // 9:30AM';
+    expect(workspaceHeading(service, '', serviceSchedule(service), undefined, 'Sunday Template').title).toBe('BNE Sunday Service');
+  });
+});
+
 describe('planLoadState', () => {
   it('shows No access for a hidden, refused or invalid runsheet', () => {
     expect(planLoadState({ error: 'This runsheet no longer exists.', notFound: true })).toBe('no-access');

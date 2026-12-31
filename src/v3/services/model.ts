@@ -3,7 +3,7 @@
  * and the sheet's form state. Pure, so the screen, the fixtures and the tests share one source.
  */
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
-import { RUNSHEET_KIND_LABELS, RUNSHEET_KIND_ORDER, type RunsheetKind } from '@/lib/runsheetKind';
+import { RUNSHEET_KIND_LABELS } from '@/lib/runsheetKind';
 import { SERVICE_TYPE_LABELS, type ServiceType } from '@/lib/v3/schedule/scheduleCategory';
 import {
   WEEKDAYS,
@@ -21,12 +21,6 @@ import {
 import type { ServiceGroupKey, ServiceRow } from '@/lib/v3/services/serviceList';
 
 export const CAMPUS_NAMES: Record<RunsheetCampusCode, string> = { MNL: 'Manila', BNE: 'Brisbane', SEL: 'Seoul' };
-
-/** Type filter options (SPEC section 6, Services): Sunday, Youth, Kids, Grow, Other. */
-export const KIND_FILTERS: ReadonlyArray<{ value: RunsheetKind; label: string }> = RUNSHEET_KIND_ORDER.map((value) => ({
-  value,
-  label: RUNSHEET_KIND_LABELS[value],
-}));
 
 export { SERVICE_TYPE_LABELS };
 
@@ -48,27 +42,13 @@ export interface ServiceGroupView {
   services: ServiceRowView[];
 }
 
-export interface ListFilter {
-  campus: RunsheetCampusCode | null;
-  type: RunsheetKind | null;
-  query: string;
-  showArchived: boolean;
-}
-
-/** The groups to show for a filter: Archived only when asked for, empty groups dropped. */
-export function filterGroups(groups: ServiceGroupView[], filter: ListFilter): ServiceGroupView[] {
-  const query = filter.query.trim().toLowerCase();
+/** The groups one campus lists, empty groups dropped. The filter line narrows these (filter/index.ts). */
+export function filterGroups(groups: ServiceGroupView[], campus: RunsheetCampusCode | null): ServiceGroupView[] {
   return groups
-    .filter((group) => group.key !== 'archived' || filter.showArchived)
     .map((group) => ({
       ...group,
-      services: group.services.filter(
-        (row) =>
-          // A runsheet whose title names no campus shows under every campus rather than none.
-          (!filter.campus || !row.campus || row.campus === filter.campus) &&
-          (!filter.type || row.kind === filter.type) &&
-          (!query || `${row.title} ${row.name} ${serviceRowTitle(row)}`.toLowerCase().includes(query)),
-      ),
+      // A runsheet whose title names no campus shows under every campus rather than none.
+      services: group.services.filter((row) => !campus || !row.campus || row.campus === campus),
     }))
     .filter((group) => group.services.length > 0);
 }
@@ -96,15 +76,26 @@ export function formatClock(label: string): string {
   return `${Number(m[1])}${m[2] && m[2] !== '00' ? ':' + m[2] : ''}${m[3].toUpperCase()}`;
 }
 
+/** An event without a runsheet that has a date in Rock and no start time (issue 637). */
+export const lacksTime = (row: Pick<ServiceRow, 'awaiting'>): boolean => row.awaiting?.kind === 'campus' && Boolean(row.awaiting.noTime);
+
 /** "Sunday Service · 9:00 AM". */
-export function serviceRowTitle(row: Pick<ServiceRow, 'name' | 'time' | 'title'>): string {
+export function serviceRowTitle(row: Pick<ServiceRow, 'name' | 'time' | 'title' | 'awaiting'>): string {
   const name = row.name || row.title;
-  const time = formatClock(row.time);
+  const time = lacksTime(row) ? '' : formatClock(row.time);
   return time ? `${name} · ${time}` : name;
 }
 
+/** Shorten any "ends 11:46 AM" or "ends 1:00 PM" in a list meta line to "ends 11:46AM" or "ends 1PM" (issue 543 S3). */
+export function formatEndTimes(meta: string): string {
+  return meta.replace(/\bends\s+(\d{1,2}(?::\d{2})?(?::\d{2})?\s*(?:AM|PM))\b/gi, (_, time: string) => `ends ${formatClock(time)}`);
+}
+
 export function serviceRowMeta(row: ServiceRowView): string {
-  if (row.meta) return row.meta;
+  // A Global row (issue 543 C) says Global with its mark, not in the line it draws. The word is here for the
+  // filter line, which reads this text, so "global" finds every Global row whatever its name (S4).
+  if (row.global) return ['Global', row.meta ? formatEndTimes(row.meta) : ''].filter(Boolean).join(' · ');
+  if (row.meta) return formatEndTimes(row.meta);
   return [row.campus ? CAMPUS_NAMES[row.campus] : null, RUNSHEET_KIND_LABELS[row.kind]].filter(Boolean).join(' · ');
 }
 

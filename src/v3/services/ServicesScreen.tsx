@@ -11,9 +11,8 @@ import {
 } from '@heroicons/react/24/outline';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
-import type { RunsheetKind } from '@/lib/runsheetKind';
 import { OfflineStrip } from '@/v3/roster/OfflineStrip';
 import { PageHeader } from '@/v3/shell/PageHeader';
 import { useShell, useShellLiveNavScope } from '@/v3/shell/ShellContext';
@@ -25,24 +24,35 @@ import { templateHref } from '@/v3/templates/model';
 import type { TemplateActions, TemplateCampusOptions } from '@/v3/templates/types';
 import {
   CAMPUS_NAMES,
-  KIND_FILTERS,
   dateTileParts,
   filterGroups,
   formatClock,
+  formatEndTimes,
   serviceRowMeta,
+  scheduleValue,
   serviceRowTitle,
   servicesSubLine,
   type ServiceRowView,
 } from './model';
-import { NewServiceSheet, type NewServiceSheetProps } from './NewServiceSheet';
+import { ARCHIVED_CHIP, filterChips, filterRows, pillFinder } from './filter';
+import { FilterPill } from './filter/FilterPill';
+import { FilterLine, FilterLineWaiting, filterEmptyMessage, onFilterAddress, useFilterAddress } from './filter/FilterLine';
+import { NewServiceSheet, defaultStartFrom, type NewServiceSheetProps } from './NewServiceSheet';
+import { takeNewServiceAddress } from './newServiceAddress';
 import type { ScreenEvents } from '@/v3/events/types';
 import { knownRunsheets } from '@/v3/batch/model';
 import { groupEventCards, type EventCard } from '@/lib/v3/services/eventCards';
 import type { ServiceActions, ServicesListData, ServicesTemplates } from './types';
 import { useOnline } from './useOnline';
+import { AwaitingRow } from './awaiting/AwaitingRow';
+import { EarlierRunsheet } from './awaiting/EarlierRunsheet';
+import { AwaitingToggle, useAwaitingShown } from './awaiting/AwaitingToggle';
+import { StartGlobalRunsheet, StartWaiting } from './awaiting/StartRunsheet';
 import { GlobalList, type GlobalListProps } from './global/GlobalList';
-import { GLOBAL_SUB_LINE, type GlobalListData } from './global/model';
+import { GLOBAL_SEARCH_LABEL, GLOBAL_SUB_LINE, type GlobalListData } from './global/model';
 import type { GlobalActions } from './global/types';
+import { onCampusClock } from './globalRow/campusClock';
+import { GlobalServiceRow } from './globalRow/GlobalServiceRow';
 
 export interface ServicesScreenProps {
   /** The list, or the read still in flight: the page bar shows at once and the list streams in. */
@@ -69,6 +79,8 @@ export interface ServicesScreenProps {
    * Global entry and the list below it. Absent, the screen is the campus Services screen unchanged.
    */
   global?: GlobalServices | null;
+  /** Whether this device lists events without a runsheet (awaiting/preference.ts). Shown when not given. */
+  awaitingShown?: boolean;
 }
 
 export interface GlobalServices {
@@ -82,9 +94,9 @@ export interface GlobalServices {
 }
 
 /**
- * Services (SPEC section 6, M12, D04, D19): search, type filter, a campus switcher for people with
- * several campuses, and Today, This week, Later and Archived groups with row flags. Planners also
- * get New service, the archived toggle and Templates; nobody else sees those controls.
+ * Services (SPEC section 6, M12, D04, D19): the one filter line (issue 543 B), a campus switcher for
+ * people with several campuses, and Today, This week and Later groups with row flags. Planners also
+ * get New service, the Archived chip and Templates; nobody else sees those controls.
  */
 export function ServicesScreen(props: ServicesScreenProps) {
   const online = useOnline(props.online);
@@ -103,8 +115,19 @@ function ServicesPending({ online }: { online: boolean }) {
       {online ? null : <OfflineStrip />}
       <PageHeader title="Services" sub={campus ? `${campus} campus` : undefined} />
       <div className="v3-page v3-svcs">
+        <FilterLineWaiting />
         <MiniLoading label="Loading services" rows={6} />
       </div>
+    </>
+  );
+}
+
+/** Global while its events are read: the filter line keeps its place, as it does for the campus list. */
+function GlobalPending() {
+  return (
+    <>
+      <FilterLineWaiting label={GLOBAL_SEARCH_LABEL} />
+      <MiniLoading label="Loading Global events" rows={6} />
     </>
   );
 }
@@ -120,6 +143,7 @@ function ServicesLoaded({
   events = null,
   online,
   global = null,
+  awaitingShown = true,
 }: Omit<ServicesScreenProps, 'data' | 'online'> & { data: ServicesListData; online: boolean }) {
   const router = useRouter();
   const inline = useMemo(() => ({ templates: data.templates ?? [], templatesError: data.templatesError }), [data.templates, data.templatesError]);
@@ -127,32 +151,73 @@ function ServicesLoaded({
   const templatesReady = useSettled(templates);
   const searchId = useId();
   const [campus, setCampus] = useState<RunsheetCampusCode | null>(data.initialCampus ?? data.campuses[0] ?? null);
-  const [query, setQuery] = useState('');
-  const [type, setType] = useState<RunsheetKind | ''>('');
-  const [showArchived, setShowArchived] = useState(false);
+  const [filter, setFilter] = useFilterAddress();
   const [sheet, setSheet] = useState(initialSheet);
+  const [showAwaiting, setShowAwaiting] = useAwaitingShown(awaitingShown);
+  /** The event whose runsheet is being started from its row. */
+  const [starting, setStarting] = useState<ServiceRowView | null>(null);
+  /** An event that may have been moved, whose earlier runsheet is named before anything is started. */
+  const [asking, setAsking] = useState<ServiceRowView | null>(null);
   // A person with Global access and no campus list has nothing else to open on.
   const [inGlobal, setInGlobal] = useState(Boolean(global && (global.initialGlobal || !campus)));
 
   useShellLiveNavScope('/services', campus);
   const multiCampus = data.campuses.length > 1;
-  const filtering = Boolean(query.trim() || type);
+  // Choose the campus rows first so chips and filtering never leak across campuses.
+  const everyGroup = useMemo(() => filterGroups(onCampusClock(data.groups, campus, now, data.awaiting), campus), [data.groups, data.awaiting, campus, now]);
+  const awaitingCount = useMemo(() => everyGroup.reduce((n, group) => n + group.services.filter((row) => row.awaiting).length, 0), [everyGroup]);
+  const campusGroups = useMemo(
+    () =>
+      showAwaiting
+        ? everyGroup
+        : everyGroup
+            .map((group) => ({ ...group, services: group.services.filter((row) => !row.awaiting) }))
+            .filter((group) => group.services.length > 0),
+    [everyGroup, showAwaiting],
+  );
+  const campusRows = useMemo(() => campusGroups.flatMap((group) => group.services), [campusGroups]);
+  const chips = useMemo(() => filterChips(campusRows), [campusRows]);
+  const pillOf = useMemo(() => pillFinder(campusRows, chips), [campusRows, chips]);
+  const archived = data.canPlan && filter.show === ARCHIVED_CHIP;
+  const activeChip = archived ? null : chips.find((chip) => chip.key === filter.show) ?? null;
+  const filtering = Boolean(activeChip || filter.q.trim() || archived);
   const groups = useMemo(
-    () => filterGroups(data.groups, { campus, type: type || null, query, showArchived: data.canPlan && showArchived }),
-    [data.groups, campus, type, query, showArchived, data.canPlan],
+    () => filterRows(campusGroups, activeChip, archived, filter.q),
+    [campusGroups, activeChip, archived, filter.q],
   );
   const templateCampuses: TemplateCampusOptions[] = data.planning.map((p) => ({ campus: p.campus, types: p.types }));
   const canCreate = data.canPlan && data.planning.length > 0;
+  // As the button is: once the templates are read. Someone who may not plan sees the list.
+  const listRead = templatesReady && !data.error;
+  useEffect(() => {
+    if (!listRead) return;
+    const open = () => {
+      if (takeNewServiceAddress() && canCreate) setSheet('newService');
+    };
+    open();
+    // The router can bring the question to a list that is already open.
+    return onFilterAddress(open);
+  }, [listRead, canCreate]);
   const known = useMemo(() => knownRunsheets(data.groups), [data.groups]);
+  /** What pressing an event without a runsheet does, or undefined when this person may not start it. */
+  const starts = (row: ServiceRowView) => {
+    const { awaiting } = row;
+    if (!awaiting || !row.canEdit) return undefined;
+    const offered =
+      awaiting.kind === 'global'
+        ? Boolean(global)
+        : canCreate && data.planning.some((p) => p.campus === row.campus && p.types.includes(awaiting.type));
+    return offered ? () => (awaiting.earlier?.length ? setAsking(row) : setStarting(row)) : undefined;
+  };
   const eventUi = events?.ui;
   const perms = events?.permissions;
   const hasActions = canCreate || Boolean(perms && (perms.canCreateEvent || perms.suggestCampuses.length > 0));
 
   // The second line (SPEC 14.21 T3). With several campuses it counts what the chosen one lists, as
-  // the list does (archived are not counted). Loading, empty and error keep the campus line.
+  // the list does (archived are not counted, nor is an event with no runsheet, which cannot be opened). Loading, empty and error keep the campus line.
   const openable = useMemo(
-    () => filterGroups(data.groups, { campus, type: null, query: '', showArchived: false }).reduce((n, g) => n + g.services.length, 0),
-    [data.groups, campus],
+    () => campusGroups.filter((g) => g.key !== 'archived').reduce((n, g) => n + g.services.filter((row) => !row.awaiting).length, 0),
+    [campusGroups],
   );
   const sub = inGlobal ? GLOBAL_SUB_LINE : servicesSubLine({ campus, multiCampus, openable, error: Boolean(data.error) });
 
@@ -188,7 +253,7 @@ function ServicesLoaded({
       <>
         {header}
         <div className="v3-page v3-svcs">
-          <Streamed value={global.data} fallback={<MiniLoading label="Loading Global events" rows={6} />}>
+          <Streamed value={global.data} fallback={<GlobalPending />}>
             {(globalData) => <GlobalList data={globalData} actions={global.actions} now={now} {...global.listProps} />}
           </Streamed>
         </div>
@@ -217,30 +282,7 @@ function ServicesLoaded({
       {header}
       <div className="v3-page v3-svcs">
         <div className="v3-svcs-tools">
-          <label className="v3-vh" htmlFor={searchId}>
-            Search services
-          </label>
-          <input
-            id={searchId}
-            className="v3-inp v3-svcs-search"
-            type="search"
-            placeholder="Search services"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          <select
-            aria-label="Type"
-            className="v3-inp v3-svcs-type"
-            value={type}
-            onChange={(e) => setType(e.target.value as RunsheetKind | '')}
-          >
-            <option value="">All types</option>
-            {KIND_FILTERS.map((k) => (
-              <option key={k.value} value={k.value}>
-                {k.label}
-              </option>
-            ))}
-          </select>
+          <FilterLine value={filter} onChange={setFilter} chips={chips} archived={data.canPlan} />
           {hasActions ? (
             <div className="v3-svcs-acts">
               {canCreate ? (
@@ -262,6 +304,7 @@ function ServicesLoaded({
               ) : null}
             </div>
           ) : null}
+          {awaitingCount > 0 && !archived ? <AwaitingToggle shown={showAwaiting} count={awaitingCount} onChange={setShowAwaiting} /> : null}
         </div>
         {data.canPlan && data.planningError ? (
           <div role="alert">
@@ -270,27 +313,15 @@ function ServicesLoaded({
             </Note>
           </div>
         ) : null}
-        {data.canPlan ? (
-          <label className="v3-pick v3-svcs-arch">
-            <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />
-            <span>Show archived services</span>
-          </label>
-        ) : null}
         {eventUi && perms ? <eventUi.PendingSuggestionsPanel permissions={perms} campus={campus} /> : null}
 
         {groups.length === 0 ? (
           <div className="v3-svcs-empty">
             {filtering ? (
               <>
-                <p className="v3-b">No services match.</p>
-                <Button
-                  variant="quiet"
-                  onClick={() => {
-                    setQuery('');
-                    setType('');
-                  }}
-                >
-                  Clear search and type
+                <p className="v3-b">{filterEmptyMessage(activeChip, archived, filter.q)}</p>
+                <Button variant="quiet" className="v3-fl-clear" onClick={() => setFilter({ show: '', q: '' })}>
+                  Clear filter
                 </Button>
               </>
             ) : (
@@ -310,10 +341,28 @@ function ServicesLoaded({
               </h2>
               <ul className="v3-list">
                 {groupEventCards(group.services).map((entry) =>
-                  entry.kind === 'row' ? (
-                    <ServiceListRow key={entry.row.id} row={entry.row} today={group.key === 'today'} />
+                  entry.kind !== 'row' ? (
+                    <ServiceEventCard key={entry.key} card={entry} pill={<FilterPill chip={pillOf(entry.sessions[0])} />} today={group.key === 'today' && !entry.sessions[0].fromYesterday} />
+                  ) : entry.row.awaiting ? (
+                    // One schedule gives one row for a title, which holds the date and the time.
+                    <AwaitingRow
+                      key={`${entry.row.awaiting.scheduleId}|${entry.row.title}`}
+                      row={entry.row}
+                      today={group.key === 'today'}
+                      pill={<FilterPill chip={pillOf(entry.row)} />}
+                      flags={<RowFlags row={entry.row} />}
+                      onCreate={starts(entry.row)}
+                    />
+                  ) : entry.row.global ? (
+                    <GlobalServiceRow
+                      key={entry.row.id}
+                      row={entry.row}
+                      today={group.key === 'today' && !entry.row.fromYesterday}
+                      pill={<FilterPill chip={pillOf(entry.row)} />}
+                      flags={<RowFlags row={entry.row} />}
+                    />
                   ) : (
-                    <ServiceEventCard key={entry.key} card={entry} today={group.key === 'today'} />
+                    <ServiceListRow key={entry.row.id} row={entry.row} today={group.key === 'today' && !entry.row.fromYesterday} pill={<FilterPill chip={pillOf(entry.row)} />} />
                   ),
                 )}
               </ul>
@@ -336,6 +385,36 @@ function ServicesLoaded({
         ) : null}
       </div>
 
+      {asking ? (
+        <EarlierRunsheet
+          row={asking}
+          onNew={() => {
+            setStarting(asking);
+            setAsking(null);
+          }}
+          onClose={() => setAsking(null)}
+        />
+      ) : null}
+      {starting?.awaiting?.kind === 'global' && global ? (
+        <StartGlobalRunsheet
+          row={starting}
+          data={global.data}
+          actions={global.actions}
+          now={now}
+          onClose={() => setStarting(null)}
+          sheetProps={global.listProps?.sheetProps}
+        />
+      ) : null}
+      {starting?.awaiting?.kind === 'campus' && starting.campus && starting.date ? (
+        <StartCampusService
+          awaiting={starting.awaiting}
+          campus={starting.campus}
+          date={starting.date}
+          templates={templates}
+          onClose={() => setStarting(null)}
+          sheet={{ planning: data.planning, actions: serviceActions, now, knownRunsheets: known, ...sheetProps }}
+        />
+      ) : null}
       {canCreate ? (
         <Streamed value={templates} fallback={null}>
           {(t) => (
@@ -370,6 +449,38 @@ function ServicesLoaded({
         </Streamed>
       ) : null}
     </>
+  );
+}
+
+/** The New service sheet, filled in with the event whose row was pressed. */
+function StartCampusService({
+  awaiting: { scheduleId, type },
+  campus,
+  date,
+  templates,
+  onClose,
+  sheet,
+}: {
+  awaiting: Extract<NonNullable<ServiceRowView['awaiting']>, { kind: 'campus' }>;
+  campus: RunsheetCampusCode;
+  date: string;
+  templates: Streamable<ServicesTemplates>;
+  onClose: () => void;
+  sheet: Pick<NewServiceSheetProps, 'planning' | 'actions' | 'now' | 'knownRunsheets'>;
+}) {
+  return (
+    <Streamed value={templates} fallback={<StartWaiting title="New service" onClose={onClose} />}>
+      {(t) => (
+        <NewServiceSheet
+          open
+          onClose={onClose}
+          templates={t.templates}
+          initialCampus={campus}
+          initialForm={{ campus, type, date, schedule: scheduleValue(scheduleId), startFrom: defaultStartFrom(t.templates, campus, type) }}
+          {...sheet}
+        />
+      )}
+    </Streamed>
   );
 }
 
@@ -421,7 +532,7 @@ function RowFlags({ row }: { row: ServiceRowView }) {
 }
 
 /** One service: date tile, title, meta line and flags; opens the service workspace. */
-export function ServiceListRow({ row, today }: { row: ServiceRowView; today: boolean }) {
+export function ServiceListRow({ row, today, pill }: { row: ServiceRowView; today: boolean; pill?: ReactNode }) {
   const tile = dateTileParts(row.date, today);
   return (
     <li>
@@ -431,7 +542,10 @@ export function ServiceListRow({ row, today }: { row: ServiceRowView; today: boo
         </span>
         <span className="v3-lrow-main">
           <span className="v3-row-t">{serviceRowTitle(row)}</span>
-          <span className="v3-row-m">{serviceRowMeta(row)}</span>
+          <span className="v3-row-m">
+            {pill}
+            {serviceRowMeta(row)}
+          </span>
           <RowFlags row={row} />
         </span>
         <ChevronRightIcon aria-hidden="true" className="v3-ic v3-lrow-chev" />
@@ -444,7 +558,7 @@ export function ServiceListRow({ row, today }: { row: ServiceRowView; today: boo
  * One explicitly created special event: date tile and name once, then each session's time as its
  * own link to that session, with that session's flags.
  */
-export function ServiceEventCard({ card, today }: { card: EventCard<ServiceRowView>; today: boolean }) {
+export function ServiceEventCard({ card, today, pill }: { card: EventCard<ServiceRowView>; today: boolean; pill?: ReactNode }) {
   const first = card.sessions[0];
   const tile = dateTileParts(card.date, today);
   const name = first.name || first.title;
@@ -456,7 +570,10 @@ export function ServiceEventCard({ card, today }: { card: EventCard<ServiceRowVi
         </span>
         <span className="v3-lrow-main">
           <span className="v3-row-t">{name}</span>
-          <span className="v3-row-m">{serviceRowMeta({ ...first, meta: undefined })}</span>
+          <span className="v3-row-m">
+            {pill}
+            {serviceRowMeta({ ...first, meta: undefined })}
+          </span>
           <ul className="v3-evt-sessions">
             {card.sessions.map((row) => (
               <li key={row.id}>
@@ -466,7 +583,7 @@ export function ServiceEventCard({ card, today }: { card: EventCard<ServiceRowVi
                       <span className="v3-vh">{name}, </span>
                       {formatClock(row.time) || 'Session'}
                     </span>
-                    {row.meta ? <span className="v3-row-m">{row.meta}</span> : null}
+                    {row.meta ? <span className="v3-row-m">{formatEndTimes(row.meta)}</span> : null}
                     <RowFlags row={row} />
                   </span>
                   <ChevronRightIcon aria-hidden="true" className="v3-ic v3-lrow-chev" />

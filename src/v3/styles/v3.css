@@ -10,8 +10,8 @@
  * Chrome on Android colours the phone's bottom navigation bar from the page's root background, not
  * from theme-color, so on touch phones the root takes the header green. :has(.v3) waits for the
  * element that paints the light page over it: Next streams an empty error document first on a
- * cold-loaded not-found page, and that would flash green. The classic /create editor has no .v3, so
- * it keeps its light root.
+ * cold-loaded not-found page, and that would flash green. A page without
+ * .v3 keeps its light root.
  * Screen only (print stays light), and not iOS (-webkit-touch-callout is iOS-only): Safari has no
  * Android nav bar, and its rubber-band scroll would show the green below the page.
  * :root outranks the globals' html, body rule whatever order the stylesheets load in.
@@ -346,6 +346,10 @@ textarea.v3-inp {
   place-items: center;
   min-height: var(--touch);
 }
+.v3 .v3-stepper button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
 .v3-stepper input {
   border: 0;
   border-left: 1px solid var(--rule);
@@ -649,6 +653,11 @@ textarea.v3-inp {
   .v3-sheet-f {
     justify-content: flex-end;
   }
+  /* the footer paints its own surface: it follows the dialog's rounded corners (issue 521) */
+  .v3-sheet:not(.v3-sheet-full) .v3-sheet-f {
+    border-bottom-left-radius: inherit;
+    border-bottom-right-radius: inherit;
+  }
 }
 .v3-toast {
   position: fixed;
@@ -734,6 +743,13 @@ textarea.v3-inp {
 .v3-dt-w {
   text-transform: uppercase;
   letter-spacing: var(--track-caps);
+}
+/* Issue 625: Saturday and Sunday by their word alone. */
+.v3 .v3-dt-w.v3-dt-sat {
+  color: var(--day-sat);
+}
+.v3 .v3-dt-w.v3-dt-sun {
+  color: var(--day-sun);
 }
 .v3-dt .v3-date-num {
   display: block;
@@ -961,8 +977,8 @@ textarea.v3-inp {
   height: var(--badge);
   padding: 0 var(--s1);
   border-radius: var(--r-round);
-  background: var(--nav-ink);
-  color: var(--nav-bg);
+  background: var(--count-bg);
+  color: var(--count-ink);
   font-size: var(--t-badge);
   font-weight: 700;
   line-height: var(--badge);

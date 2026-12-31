@@ -1,0 +1,122 @@
+/* Issue 308: the after-save line and its review sheet. Tokens only. */
+
+/* 44px exactly: the header's ink rule follows, and what sticks under the header moves by this much (--ws-apply). */
+.v3 .v3-ap-line {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  box-sizing: border-box;
+  height: var(--touch);
+  padding: 0 var(--s2) 0 var(--s5);
+  background: var(--sunk);
+  color: var(--ink);
+  font-size: var(--t-s);
+  line-height: 1.3;
+}
+.v3 .v3-ap-line p {
+  min-width: 0;
+}
+.v3 .v3-ap-gap {
+  flex: 1;
+}
+.v3 .v3-ap-rev {
+  flex: none;
+  min-width: var(--touch);
+  min-height: var(--touch);
+  padding: 0 var(--s2);
+  color: var(--link);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: var(--mark);
+}
+.v3 .v3-ap-line .v3-btn {
+  flex: none;
+  color: var(--muted);
+  background: transparent;
+  border-color: transparent;
+}
+.v3 .v3-ap-line :is(.v3-ap-rev, .v3-btn):focus-visible {
+  outline: var(--ring) solid var(--focus);
+  outline-offset: calc(var(--ring) * -1);
+}
+@media (max-width: 599px) {
+  .v3 .v3-ap-line {
+    padding-left: var(--s4);
+    padding-right: 0;
+  }
+  .v3 .v3-ap-long {
+    display: none;
+  }
+}
+
+/* the sheet: services on one row, then one row per change */
+.v3 .v3-ap-svcs {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--s5);
+  min-width: 0;
+  margin: calc(var(--s3) * -1) 0 0;
+  padding: 0;
+  border: 0;
+}
+.v3 .v3-ap-svcs .v3-act-check {
+  gap: var(--s2);
+  font-weight: 700;
+}
+.v3 .v3-ap-ph {
+  margin-left: var(--s1);
+  font-size: var(--t-s);
+  font-weight: 400;
+  color: var(--muted);
+}
+.v3 .v3-ap-ph[data-phase='Live'] {
+  font-weight: 700;
+  color: var(--accent-text);
+}
+.v3 .v3-ap-set.v3-act-set {
+  margin-top: 0;
+}
+.v3 .v3-ap-set .v3-act-check {
+  align-items: flex-start;
+  padding: var(--s2) 0;
+  overflow-wrap: anywhere;
+}
+.v3 .v3-ap-set .v3-act-check > input {
+  margin-top: 1px;
+}
+.v3 .v3-ap-f {
+  font-weight: 400;
+  color: var(--muted);
+}
+.v3 .v3-ap-set .v3-act-check-hint > span {
+  display: block;
+}
+.v3 .v3-ap-val del {
+  text-decoration: line-through;
+}
+.v3 .v3-ap-val ins {
+  color: var(--ink);
+  text-decoration: none;
+}
+.v3 .v3-ap-warn {
+  color: var(--warn);
+}
+.v3 .v3-ap-bad {
+  color: var(--bad);
+  font-weight: 700;
+}
+.v3 .v3-ap-left {
+  margin-bottom: var(--s3);
+}
+.v3 .v3-ap-added {
+  padding-top: var(--s2);
+  border-top: var(--hair) solid var(--rule);
+  font-size: var(--t-s);
+  color: var(--muted);
+}
+/* the dialog's footer is square past the rounded frame */
+@media (min-width: 600px) {
+  .v3 .v3-sheet:has(.v3-ap-svcs, .v3-ap-status) .v3-sheet-f {
+    border-radius: 0 0 var(--r2) var(--r2);
+  }
+}

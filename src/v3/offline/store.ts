@@ -16,12 +16,13 @@ export const OFFLINE_STORES = ['meta', 'plans', 'drafts'] as const;
 export type OfflineStoreName = (typeof OFFLINE_STORES)[number];
 
 /** A minimal key-value area: IndexedDB in the browser, memory in tests and fixtures. */
-export interface KeyValueArea {
-  get<T>(store: OfflineStoreName, key: string): Promise<T | undefined>;
-  put(store: OfflineStoreName, key: string, value: unknown): Promise<void>;
-  delete(store: OfflineStoreName, key: string): Promise<void>;
-  clear(store: OfflineStoreName): Promise<void>;
-  keys(store: OfflineStoreName): Promise<string[]>;
+export interface KeyValueArea<S extends string = OfflineStoreName> {
+  get<T>(store: S, key: string): Promise<T | undefined>;
+  put(store: S, key: string, value: unknown): Promise<void>;
+  delete(store: S, key: string): Promise<void>;
+  /** Empties the store, unless `onlyIf` says no at the moment the work would start. */
+  clear(store: S, onlyIf?: () => boolean): Promise<void>;
+  keys(store: S): Promise<string[]>;
 }
 
 export function createMemoryArea(): KeyValueArea {
@@ -36,8 +37,8 @@ export function createMemoryArea(): KeyValueArea {
     delete: async (store, key) => {
       data.get(store)!.delete(key);
     },
-    clear: async (store) => {
-      data.get(store)!.clear();
+    clear: async (store, onlyIf) => {
+      if (!onlyIf || onlyIf()) data.get(store)!.clear();
     },
     keys: async (store) => [...data.get(store)!.keys()],
   };
@@ -50,16 +51,37 @@ function request<T>(req: IDBRequest<T>): Promise<T> {
   });
 }
 
+/**
+ * A write is kept only once its transaction has committed: a full disk or quota can refuse it after
+ * the request itself succeeded.
+ */
+function committed(transaction: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = () => reject(transaction.error);
+  });
+}
+
 /** Opens the offline database, or resolves null where IndexedDB is missing or refused (private mode). */
 export async function openIndexedDbArea(factory: IDBFactory | undefined = globalThis.indexedDB): Promise<KeyValueArea | null> {
+  return openArea(factory, OFFLINE_DB_NAME, DB_VERSION, OFFLINE_STORES);
+}
+
+/** Opens one database of out-of-line keyed stores, or resolves null as openIndexedDbArea does. */
+export async function openArea<S extends string>(
+  factory: IDBFactory | undefined,
+  database: string,
+  version: number,
+  stores: readonly S[],
+): Promise<KeyValueArea<S> | null> {
   if (!factory) return null;
   let connection: Promise<IDBDatabase> | null = null;
   const connect = () => {
     if (connection) return connection;
     const opening = (async () => {
-      const open = factory.open(OFFLINE_DB_NAME, DB_VERSION);
+      const open = factory.open(database, version);
       open.onupgradeneeded = () => {
-        for (const name of OFFLINE_STORES) if (!open.result.objectStoreNames.contains(name)) open.result.createObjectStore(name);
+        for (const name of stores) if (!open.result.objectStoreNames.contains(name)) open.result.createObjectStore(name);
       };
       const db = await request(open);
       // Another tab deleting the database (sign-out) must not be blocked by this connection. The
@@ -82,18 +104,25 @@ export async function openIndexedDbArea(factory: IDBFactory | undefined = global
     return null;
   }
 
-  const run = async <T>(store: OfflineStoreName, mode: IDBTransactionMode, work: (os: IDBObjectStore) => IDBRequest<T>) =>
-    request(work((await connect()).transaction(store, mode).objectStore(store)));
+  const run = async <T>(store: S, mode: IDBTransactionMode, work: (os: IDBObjectStore) => IDBRequest<T>, onlyIf?: () => boolean) => {
+    const db = await connect();
+    // Nothing may come between this and the transaction, which the browser then orders before any later one.
+    if (onlyIf && !onlyIf()) return undefined as T;
+    const transaction = db.transaction(store, mode);
+    const done = mode === 'readwrite' ? committed(transaction) : null;
+    const [result] = await Promise.all([request(work(transaction.objectStore(store))), done]);
+    return result;
+  };
   return {
-    get: <T>(store: OfflineStoreName, key: string) => run(store, 'readonly', (os) => os.get(key) as IDBRequest<T | undefined>),
+    get: <T>(store: S, key: string) => run(store, 'readonly', (os) => os.get(key) as IDBRequest<T | undefined>),
     put: async (store, key, value) => {
       await run(store, 'readwrite', (os) => os.put(value, key));
     },
     delete: async (store, key) => {
       await run(store, 'readwrite', (os) => os.delete(key));
     },
-    clear: async (store) => {
-      await run(store, 'readwrite', (os) => os.clear());
+    clear: async (store, onlyIf) => {
+      await run(store, 'readwrite', (os) => os.clear(), onlyIf);
     },
     keys: async (store) => (await run(store, 'readonly', (os) => os.getAllKeys())).map(String),
   };
@@ -102,6 +131,7 @@ export async function openIndexedDbArea(factory: IDBFactory | undefined = global
 /** A plan as it may be kept on the device: preacher notes, restricted fields and key role people lists removed. */
 export function toCachedServicePlan(plan: ServicePlan | CachedServicePlan): CachedServicePlan {
   const rest: CachedServicePlan & { preacherNotes?: unknown } = { ...plan };
+  if (rest.preacherNotes !== undefined) rest.notesSectionShown = true;
   delete rest.preacherNotes;
   rest.keyRoles = (plan.keyRoles ?? []).map(({ people: _people, ...role }) => role);
   return sanitizeSnapshotForStorage(rest);
@@ -112,8 +142,41 @@ export function offlineKey(identity: OfflineIdentity, channelId: number): string
   return [identity.personId, encodeURIComponent(identity.campus), channelId].join('|');
 }
 
-function ownedBy(key: string, personId: number): boolean {
+export function ownedBy(key: string, personId: number): boolean {
   return key.startsWith(`${personId}|`);
+}
+
+/**
+ * The localStorage key saying that a sign-out still owes this device a clear. It is written before the clear
+ * starts, so it outlives a page that leaves while the store is stuck. While it is there, no copy is read or
+ * written. It holds no name, id or data.
+ */
+export const CLEAR_OWED_KEY = 'runsheet-v3-clear-owed';
+
+export function clearIsOwed(): boolean {
+  try {
+    return globalThis.localStorage.getItem(CLEAR_OWED_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** False when the browser refuses storage: the clear is then only tried, never owed. */
+export function oweClear(): boolean {
+  try {
+    globalThis.localStorage.setItem(CLEAR_OWED_KEY, '1');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function forgetOwedClear(): void {
+  try {
+    globalThis.localStorage.removeItem(CLEAR_OWED_KEY);
+  } catch {
+    // Left there, the next load only clears again.
+  }
 }
 
 interface IdentityRecord {
@@ -121,15 +184,24 @@ interface IdentityRecord {
 }
 
 export class OfflineStore {
-  constructor(private readonly area: KeyValueArea) {}
+  constructor(
+    private readonly area: KeyValueArea,
+    /** False for the in-memory fallback, which keeps nothing from one visit to the next. */
+    readonly onDevice = true,
+  ) {}
 
   /**
    * Makes the device copy belong to this person. When it held someone else's (or nobody's), every
    * cached plan and offline change is removed first. Resolves true when something was cleared.
    */
   async ensureIdentity(personId: number): Promise<boolean> {
+    // What a sign-out left goes before anyone claims the device. When another tab finished it while this one
+    // waited, the device may already be the next sign-in's: this load claims nothing.
+    if (clearIsOwed() && !(await this.clear(true))) return false;
     const current = await this.area.get<IdentityRecord>('meta', 'identity');
     if (current?.personId === personId) return false;
+    // Nobody owns the copy while it is emptied, so a write still under way for the last person is undone.
+    await this.area.delete('meta', 'identity');
     await this.clearData();
     await this.area.put('meta', 'identity', {
       personId,
@@ -137,8 +209,9 @@ export class OfflineStore {
     return Boolean(current);
   }
 
-  /** The person the device copy belongs to, or null. */
+  /** The person the device copy belongs to, or null. Nobody's while a clear is owed: every read and save asks here. */
   async currentPersonId(): Promise<number | null> {
+    if (clearIsOwed()) return null;
     return (await this.area.get<IdentityRecord>('meta', 'identity'))?.personId ?? null;
   }
 
@@ -155,7 +228,40 @@ export class OfflineStore {
       campus: identity.campus,
       plan: toCachedServicePlan(entry.plan),
     };
-    await this.area.put('plans', offlineKey(identity, entry.channelId), cached);
+    await this.writeCopy(identity.personId, offlineKey(identity, entry.channelId), cached);
+  }
+
+  /**
+   * Keeps a copy in `plans`, only while the device copy is this person's. A sign-out or account switch
+   * in another tab can land between that check and the write, so it is checked again and undone.
+   */
+  async writeCopy(personId: number, key: string, value: unknown): Promise<void> {
+    if ((await this.currentPersonId()) !== personId) return;
+    await this.area.put('plans', key, value);
+    if ((await this.currentPersonId()) !== personId) await this.area.delete('plans', key);
+  }
+
+  /** What `read` answers, or null unless the device copy is this person's both before and after it. */
+  async readAs<T>(personId: number, read: (area: KeyValueArea) => Promise<T>): Promise<T | null> {
+    if ((await this.currentPersonId()) !== personId) return null;
+    const value = await read(this.area);
+    return (await this.currentPersonId()) === personId ? value : null;
+  }
+
+  /** Removes this person's copies of one runsheet, under any campus. Their draft is not a copy and stays. */
+  async deletePlans(personId: number, channelId: number): Promise<void> {
+    if ((await this.currentPersonId()) !== personId) return;
+    const keys = (await this.area.keys('plans')).filter((key) => ownedBy(key, personId) && key.endsWith(`|${channelId}`));
+    await Promise.all(keys.map((key) => this.area.delete('plans', key)));
+  }
+
+  /** Removes this person's copies that `stale` picks. Drafts are not copies and stay. */
+  async deleteCopies(personId: number, stale: (copy: { stamp?: unknown }) => boolean): Promise<void> {
+    if ((await this.currentPersonId()) !== personId) return;
+    for (const key of await this.area.keys('plans')) {
+      const copy = await this.area.get<{ stamp?: unknown }>('plans', key);
+      if (copy && stale(copy)) await this.area.delete('plans', key);
+    }
   }
 
   async loadPlan(identity: OfflineIdentity, channelId: number): Promise<CachedPlan | null> {
@@ -191,15 +297,28 @@ export class OfflineStore {
     await this.area.delete('drafts', offlineKey(identity, channelId));
   }
 
-  /** Removes everything, including whose copy it was (sign-out). */
-  async clear(): Promise<void> {
-    await this.clearData();
-    await this.area.clear('meta');
+  /**
+   * Removes everything, including whose copy it was (sign-out). `owed`: the mark asks for it, so each part is
+   * removed only while the mark is still there, and the mark goes once all of them are. Resolves false when
+   * another clear got there first: what is on the device by then may be the next sign-in's.
+   */
+  async clear(owed: boolean = clearIsOwed()): Promise<boolean> {
+    let overtaken = false;
+    const stillOwed = () => {
+      const there = !owed || clearIsOwed();
+      if (!there) overtaken = true;
+      return there;
+    };
+    await this.area.clear('meta', stillOwed);
+    await this.clearData(stillOwed);
+    // The memory fallback has removed nothing that is on the device.
+    if (owed && !overtaken && this.onDevice) forgetOwedClear();
+    return !overtaken;
   }
 
-  private async clearData(): Promise<void> {
-    await this.area.clear('plans');
-    await this.area.clear('drafts');
+  private async clearData(onlyIf?: () => boolean): Promise<void> {
+    await this.area.clear('plans', onlyIf);
+    await this.area.clear('drafts', onlyIf);
   }
 }
 
@@ -207,6 +326,6 @@ let shared: Promise<OfflineStore> | null = null;
 
 /** The device store for this page: IndexedDB when the browser allows it, memory otherwise. */
 export function getOfflineStore(): Promise<OfflineStore> {
-  shared ??= openIndexedDbArea().then((area) => new OfflineStore(area ?? createMemoryArea()));
+  shared ??= openIndexedDbArea().then((area) => new OfflineStore(area ?? createMemoryArea(), area !== null));
   return shared;
 }

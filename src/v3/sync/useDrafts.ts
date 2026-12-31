@@ -1,8 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { htmlToPlainText } from '@/lib/richText';
-import { durationInputText, durationToStored, sameDuration } from '@/lib/v3/plan/duration';
+import { durationInputText, sameDuration } from '@/lib/v3/plan/duration';
 import { minutesToStored, parseMinutes, titleToStored } from './values';
 
 /**
@@ -23,34 +23,26 @@ export interface MinutesInput {
   draft: string;
   /** The draft is not minutes (or minutes:seconds) from 0 to a day. */
   invalid: boolean;
-  /** The person typed (or stepped to) this text: shown as is, and saved as minutes or kept as invalid. */
+  /** The person typed (or stepped to) this text: shown as is, and put in the draft as minutes or as typed. */
   type: (text: string) => void;
   blur: () => void;
 }
 
 /**
- * A duration box (editor stepper, grid cell), "3" or "3:17". `onChange` receives the stored value: minutes, or
- * the text as typed while it is invalid, which the save engine keeps and does not send. Leaving an
- * invalid box (blur, or the box going away: Escape, Done, Timeline / Bulk edit) puts back the last
- * good duration, on screen and in the save.
+ * The editor stepper's duration box, "3" or "3:17". `onChange` receives the stored value: minutes, or the text as
+ * typed while it is invalid. An invalid box stays as typed until it is fixed, so that Save can go to it. `raw` is
+ * the invalid text the runsheet's draft already holds.
  */
-export function useMinutesInput(minutes: number, onChange: (value: string) => void): MinutesInput {
-  const [draft, setDraft] = useState(durationInputText(minutes));
+export function useMinutesInput(minutes: number, onChange: (value: string) => void, raw?: string): MinutesInput {
+  const [draft, setDraft] = useState(raw ?? durationInputText(minutes));
   useEffect(() => {
     setDraft((current) => {
       const typed = parseMinutes(current);
-      return typed !== null && sameDuration(typed, minutes) ? current : durationInputText(minutes);
+      if (typed === null) return current;
+      return sameDuration(typed, minutes) ? current : durationInputText(minutes);
     });
   }, [minutes]);
   const invalid = parseMinutes(draft) === null;
-
-  const latest = useRef({ invalid, minutes, onChange });
-  latest.current = { invalid, minutes, onChange };
-  const revert = useCallback(() => {
-    const now = latest.current;
-    if (now.invalid) now.onChange(durationToStored(now.minutes));
-  }, []);
-  useEffect(() => revert, [revert]);
 
   return {
     draft,
@@ -60,8 +52,7 @@ export function useMinutesInput(minutes: number, onChange: (value: string) => vo
       onChange(minutesToStored(text));
     },
     blur: () => {
-      revert();
-      setDraft(durationInputText(minutes));
+      if (!invalid) setDraft(durationInputText(minutes));
     },
   };
 }

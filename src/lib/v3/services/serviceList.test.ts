@@ -97,3 +97,44 @@ describe('filters and groups', () => {
     expect(groupServices([rows[2]]).map((g) => g.key)).toEqual(['later']);
   });
 });
+
+describe('a Global runsheet row (543 C3)', () => {
+  const now = new Date('2026-12-27T01:00:00Z');
+  const build = (title: string, clockCampus?: 'MNL' | 'BNE' | 'SEL') =>
+    buildServiceRow({ id: 1, title, canEdit: false, session: {}, growSchedules: [], now, clockCampus });
+
+  it('carries the campus clock’s date and time, and Manila’s beside them', () => {
+    const title = 'Global Watch Night // December 31, 2026 // 11PM';
+    expect(build(title, 'BNE')).toMatchObject({
+      campus: null,
+      date: '2027-01-01',
+      time: '1AM',
+      global: { campus: 'BNE', manilaDate: '2026-12-31', manilaTime: '11PM' },
+    });
+    expect(build(title, 'SEL')).toMatchObject({ date: '2027-01-01', time: '12AM' });
+    expect(build(title)).toMatchObject({ date: '2026-12-31', time: '11PM', global: { campus: 'MNL' } });
+  });
+
+  it.each([
+    ['Kids', 'kids', 'Global Kids Night // December 31, 2026 // 6PM', 'MNL Kids Church // December 27, 2026 // 9AM'],
+    ['Grow', 'grow', 'Global Grow Night // December 31, 2026 // 6PM', 'MNL Grow - Basics // December 27, 2026 // 2PM'],
+  ])('shows no team label with %s in its name, and a campus one keeps it', (label, kind, shared, own) => {
+    for (const campus of ['MNL', 'BNE', 'SEL'] as const) {
+      expect(build(shared, campus)).toMatchObject({ kind, flags: { teamOnly: null } });
+    }
+    expect(build(own)).toMatchObject({ kind, flags: { teamOnly: label } });
+  });
+
+  it('leaves a title with no time as it reads', () => {
+    expect(build('Global Prayer Night // December 31, 2026', 'BNE')).toMatchObject({ date: '2026-12-31', time: '' });
+  });
+
+  it('passes every campus filter, and a campus row has no global field', () => {
+    const shared = build('Global Prayer Night // December 27, 2026 // 6PM', 'BNE');
+    for (const campus of ['MNL', 'BNE', 'SEL'] as const) expect(matchesServiceFilter(shared, { campus })).toBe(true);
+    const own = build('MNL Crowne // December 27, 2026 // 10AM', 'BNE');
+    expect(own).toMatchObject({ date: '2026-12-27', time: '10AM' });
+    expect(own.global).toBeUndefined();
+    expect(matchesServiceFilter(own, { campus: 'BNE' })).toBe(false);
+  });
+});

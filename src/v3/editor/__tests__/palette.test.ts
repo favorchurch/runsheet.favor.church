@@ -1,6 +1,6 @@
 import { HIGHLIGHT_COLOURS, TEXT_COLOURS } from '../palette';
 
-/** The values the current runsheet editor (src/components/runsheet/RichTextToolbar.tsx) stores. */
+/** The values the removed Classic editor stored. */
 describe('content colours', () => {
   it('are the legacy text colours, so text coloured in either editor reads the same', () => {
     expect(TEXT_COLOURS.map((c) => c.value)).toEqual([null, '#475569', '#dc2626', '#ea580c', '#b45309', '#15803d', '#1d4ed8', '#1e293b', '#be185d']);

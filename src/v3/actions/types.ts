@@ -1,3 +1,4 @@
+import type { CopyFromApplyResult, CopyFromPreviewResult, LoadCopySourceResult } from './copyFrom';
 import type { CopyRowsApplyInput, CopyRowsApplyResult, CopyRowsInput, CopyRowsPreviewResult } from './copyRows';
 import type { GetServicePlanResult } from '@/server-actions/v3/plan/getServicePlan';
 import type { SongDetails } from '@/types/Song';
@@ -36,11 +37,22 @@ export type DeleteServiceResult = { success: boolean; error?: string };
 export type SongResult = { success: boolean; song: SongDetails | null; error?: string };
 
 /**
+ * Copy from another service: `targetId` is the open runsheet. Every step checks view access on the
+ * source and edit access on the target, and only applyCopyFrom writes.
+ */
+export interface CopyFromApi {
+  listCopySources(targetId: number): Promise<ListServicesResult>;
+  loadCopySource(input: { sourceId: number; targetId: number }): Promise<LoadCopySourceResult>;
+  previewCopyFrom(input: CopyRowsInput): Promise<CopyFromPreviewResult>;
+  applyCopyFrom(input: CopyRowsApplyInput): Promise<CopyFromApplyResult>;
+}
+
+/**
  * The server boundary of the service actions. The real route binds server actions (connected.ts);
  * fixtures and tests pass in-memory stand-ins. Every call is authorized on the server: a service
  * the caller cannot view or edit never reaches Rock.
  */
-export interface ServiceActionsApi {
+export interface ServiceActionsApi extends Partial<CopyFromApi> {
   listServices(options?: { includeArchived?: boolean }): Promise<ListServicesResult>;
   loadPlan(channelId: number): Promise<GetServicePlanResult>;
   previewCopyRows(input: CopyRowsInput): Promise<CopyRowsPreviewResult>;

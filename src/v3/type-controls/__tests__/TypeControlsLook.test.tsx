@@ -9,7 +9,7 @@ import { setLook } from '../useLook';
 
 const aa = () => screen.getByRole('button', { name: 'Text font and size' });
 const looks = () => screen.getByRole('group', { name: 'Look' });
-const lookButton = (name: 'Green' | 'Classic') => within(looks()).getByRole('button', { name });
+const lookButton = (name: 'Rosemary' | 'Classic') => within(looks()).getByRole('button', { name });
 const html = () => document.documentElement;
 const openSheet = (surface?: 'timeline' | 'grid') => {
   render(<TypeControls surface={surface} />);
@@ -22,17 +22,17 @@ beforeEach(() => {
 });
 
 describe('the Look row in the Aa sheet (issue 302, B1)', () => {
-  it('is the first row, exactly Green and Classic in the Font row button style, each with a dot, Green pressed', () => {
+  it('is the first row, exactly Rosemary and Classic in the Font row button style, each with a dot, Rosemary pressed', () => {
     openSheet();
     const sheet = screen.getByRole('dialog', { name: 'Text' });
     const groups = within(sheet).getAllByRole('group');
     expect(groups.map((group) => group.getAttribute('aria-label'))).toEqual(['Look', 'Font', 'Runsheet text size']);
     const buttons = within(looks()).getAllByRole('button');
-    expect(buttons.map((button) => button.textContent)).toEqual(['Green', 'Classic']);
+    expect(buttons.map((button) => button.textContent)).toEqual(['Rosemary', 'Classic']);
     const fontButtons = within(screen.getByRole('group', { name: 'Font' })).getAllByRole('button');
     for (const button of [...buttons, ...fontButtons]) expect(button).toHaveClass('tc-fo');
     for (const button of buttons) expect(button.querySelector('.tc-lk-sw')).toHaveAttribute('aria-hidden', 'true');
-    expect(lookButton('Green')).toHaveAttribute('aria-pressed', 'true');
+    expect(lookButton('Rosemary')).toHaveAttribute('aria-pressed', 'true');
     expect(lookButton('Classic')).toHaveAttribute('aria-pressed', 'false');
     expect(html()).not.toHaveAttribute('data-look');
   });
@@ -50,21 +50,21 @@ describe('picking a look (B2)', () => {
     expect(html()).toHaveAttribute('data-look', 'classic');
     expect(window.localStorage.getItem(LOOK_KEY)).toBe('classic');
     expect(lookButton('Classic')).toHaveAttribute('aria-pressed', 'true');
-    expect(lookButton('Green')).toHaveAttribute('aria-pressed', 'false');
+    expect(lookButton('Rosemary')).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByRole('status')).toHaveTextContent('Look: Classic');
     expect(aa()).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('dialog', { name: 'Text' })).not.toHaveAttribute('inert');
 
-    fireEvent.click(lookButton('Green'));
+    fireEvent.click(lookButton('Rosemary'));
     expect(html()).not.toHaveAttribute('data-look');
     expect(window.localStorage.getItem(LOOK_KEY)).toBe('green');
-    expect(lookButton('Green')).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('status')).toHaveTextContent('Look: Green');
+    expect(lookButton('Rosemary')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('status')).toHaveTextContent('Look: Rosemary');
   });
 
   it('does nothing, and says nothing, when the look already in effect is tapped', () => {
     openSheet();
-    fireEvent.click(lookButton('Green'));
+    fireEvent.click(lookButton('Rosemary'));
     expect(window.localStorage.getItem(LOOK_KEY)).toBeNull();
     expect(screen.getByRole('status')).toHaveTextContent('');
   });
@@ -82,7 +82,7 @@ describe('picking a look (B2)', () => {
       html().setAttribute('data-look', 'classic');
     });
     expect(lookButton('Classic')).toHaveAttribute('aria-pressed', 'true');
-    expect(lookButton('Green')).toHaveAttribute('aria-pressed', 'false');
+    expect(lookButton('Rosemary')).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('still applies for this page when storage is blocked', () => {

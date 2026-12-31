@@ -1,4 +1,5 @@
 export * from './types';
+export * from './sections';
 export * from './timeline';
 export * from './fields';
 export * from './ordering';

@@ -12,7 +12,7 @@ import { execFileSync } from 'child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs';
 import { join, resolve, sep } from 'path';
 import sharp from 'sharp';
-import { R7_ALL_SCENES, R7_REFERENCE_DIR, R7_SIZES, R7_TARGET_SCENES, buildR7Targets } from './renders';
+import { R7_ALL_SCENES, R7_SIZES, R7_TARGET_SCENES, buildR7Targets, hasR7520Reference, r7ReferencePath } from './renders';
 import {
   R7_DESIGN_DIR,
   R7_OUT_DIR,
@@ -255,10 +255,10 @@ async function label(text: string, width: number): Promise<Buffer> {
 }
 
 /** One tile: the design, the build and the difference (or the build alone for Baseline) at a common height, under a label. */
-async function tile(record: R7SceneRecord, dir: string, refDir: string): Promise<{ png: Buffer; width: number }> {
+async function tile(record: R7SceneRecord, dir: string, refDir?: string): Promise<{ png: Buffer; width: number }> {
   const key = r7SceneKey(record);
   const target = buildR7Targets([record.scene]).find((t) => t.size === record.size)!;
-  const panels = [join(refDir, target.refFile), join(dir, key + '.actual.png'), join(dir, key + '.diff.png')].filter((p) => existsSync(p));
+  const panels = [r7ReferencePath(target, refDir), join(dir, key + '.actual.png'), join(dir, key + '.diff.png')].filter((p) => existsSync(p));
   const images = await Promise.all(panels.map((p) => sharp(p).resize({ height: TILE_HEIGHT }).png().toBuffer({ resolveWithObject: true })));
   // A scene with no image at all (it errored, and the design's capture is missing) still gets a tile with its label.
   const width = Math.max(MIN_TILE_WIDTH, images.reduce((n, i) => n + i.info.width, 0) + GAP * Math.max(0, images.length - 1));
@@ -281,7 +281,7 @@ export interface PackResult {
 }
 
 /** Contact sheets (design | build | difference) of every scene, then report.md, summary.json and checks.json: at most OFFICE_MAX_FILES files. */
-export async function packArtifacts(outDir: string, artifactsDir: string, records: R7SceneRecord[], reportMd: string, summary: unknown, checks: CheckResult[], refDir: string = R7_REFERENCE_DIR): Promise<PackResult> {
+export async function packArtifacts(outDir: string, artifactsDir: string, records: R7SceneRecord[], reportMd: string, summary: unknown, checks: CheckResult[], refDir?: string): Promise<PackResult> {
   assertSafeArtifactsDir(artifactsDir, outDir);
   rmSync(artifactsDir, { recursive: true, force: true });
   mkdirSync(artifactsDir, { recursive: true });
@@ -344,7 +344,8 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
   if (records.length === 0) throw new Error('No scene records under ' + r7SceneDir(outDir) + ': run the scenes spec first');
   const checks = readCheckResults(outDir);
   const labels = (await import('../../tests/bulk-r7/labels')).R7_CHECK_SECTIONS as Record<string, readonly string[]>;
-  const facts = runFacts(undefined, [...new Set(records.map((r) => r.refFile))]);
+  // The stamp lists the original captures only: the 520 pictures are the repo's own (renders.ts).
+  const facts = runFacts(undefined, [...new Set(records.filter((r) => !hasR7520Reference(r)).map((r) => r.refFile))]);
   const markdown = buildReportMarkdown({ records, checks, facts, expectedChecks: labels });
   writeFileSync(join(outDir, 'report.md'), markdown);
   const summary = { facts, scenes: records.map(({ rows, columns, ...rest }) => rest), checks: { total: checks.length, passed: checks.filter((c) => c.pass).length } };

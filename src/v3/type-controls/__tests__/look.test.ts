@@ -35,8 +35,8 @@ describe('parseLook', () => {
     expect(DEFAULT_LOOK).toBe('green');
   });
 
-  it('names the two looks exactly Green and Classic', () => {
-    expect(LOOKS.map((look) => LOOK_NAMES[look])).toEqual(['Green', 'Classic']);
+  it('names the two looks exactly Rosemary and Classic', () => {
+    expect(LOOKS.map((look) => LOOK_NAMES[look])).toEqual(['Rosemary', 'Classic']);
   });
 });
 

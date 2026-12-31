@@ -3,17 +3,20 @@
  */
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { SaveFieldResult } from '@/lib/v3/plan/types';
 import { Harness, ok } from '@/v3/bulk/__fixtures__/harness';
+import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
 import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
-import { setupHistoryTests, place, editor, field, openEditor, barButton, press, timeline, OCEANS, menuDelete, toastUndo, titles, retype, spyActions } from '../__fixtures__/sharedHistory';
+import { setupHistoryTests, place, editor, field, openEditor, barButton, press, timeline, OCEANS, menuDelete, toastUndo, titles, retype, row, spyActions, saveEditor } from '../__fixtures__/sharedHistory';
 
 /* Issue 307, through the rendered workspace: undoing a delete. */
 
 jest.mock('@/v3/editor/styles', () => ({}));
+jest.mock('@/v3/draft/ui/styles', () => ({}));
 setupHistoryTests();
 
 describe('undoing a delete', () => {
-  it('brings back the whole activity, a value still being saved included, through field saves and activity actions only', async () => {
+  it('brings back the whole activity, a value saved just before included, through activity actions only', async () => {
     // A real plan names a song on the activity itself: the songs list is loaded from those ids.
     const fixture = fixturePlan({ canEdit: true });
     const plan = { ...fixture, activities: fixture.activities.map((a) => (a.id === ACT.sermon ? { ...a, songItemId: 77 } : a)) };
@@ -25,8 +28,7 @@ describe('undoing a delete', () => {
       const result = await blank(input);
       return { ...result, restore: { ...result.restore, songItemId: 77 } };
     });
-    // The first save is still out when the activity is deleted.
-    const save = jest.fn(ok).mockImplementationOnce(() => new Promise(() => undefined));
+    const save = jest.fn(ok);
     render(<Harness initial={{ layout: 'timeline' }} plan={plan} actions={actions} save={save} songs={{ [ACT.sermon]: [OCEANS] }} />);
     const before = titles();
     openEditor('Sermon');
@@ -34,16 +36,11 @@ describe('undoing a delete', () => {
     const detail = field('Detail').textContent;
     const note = field('Lighting').textContent;
     retype('Title', 'Message');
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    await saveEditor();
     menuDelete('Message');
     await toastUndo('Message');
 
     await waitFor(() => expect(titles()).toEqual(before.map((title) => (title === 'Sermon' ? 'Message' : title))));
-    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
-    const restoredId = save.mock.calls[1][0].itemId;
-    expect(restoredId).not.toBe(ACT.sermon);
-    expect(save.mock.calls[1][0]).toEqual(expect.objectContaining({ value: 'Message', baseValue: 'Sermon' }));
     expect((actions.restoreActivity as jest.Mock).mock.calls[0][0].snapshot).toEqual(expect.objectContaining({ songItemId: 77 }));
     openEditor('Message');
     expect(within(editor()).getByText('Oceans')).toBeInTheDocument();
@@ -51,28 +48,70 @@ describe('undoing a delete', () => {
     expect(within(editor()).getAllByRole('button', { name: /^Remove / }).map((b) => b.getAttribute('aria-label'))).toEqual(people);
     expect(field('Detail').textContent).toBe(detail);
     expect(field('Lighting').textContent).toBe(note);
-    // Nothing else was called: no roster change and no message to anyone.
+    // Nothing else was called: no field save, no roster change and no message to anyone.
+    expect(save).not.toHaveBeenCalled();
     expect(actions.deleteActivity).toHaveBeenCalledTimes(1);
     expect(actions.restoreActivity).toHaveBeenCalledTimes(1);
     for (const other of [actions.addActivity, actions.moveActivity, actions.duplicateActivity]) expect(other).not.toHaveBeenCalled();
   });
 
-  it('keeps a value still in its typing pause when it was deleted, and saves it on the activity that comes back', async () => {
-    const { save } = timeline();
+  it('names what this person just stored, by Save and then by Undo, as what the delete is over', async () => {
+    const actions = spyActions();
+    // The reload has not landed: only this page knows of the two writes.
+    render(<Harness initial={{ layout: 'timeline' }} actions={actions} save={jest.fn(ok)} />);
+    const over = () => (actions.deleteActivity as jest.Mock).mock.lastCall![0].baseFields;
+    openEditor('Sermon');
+    retype('Duration', '50');
+    await saveEditor();
+    menuDelete('Sermon');
+    await waitFor(() => expect(titles()).not.toContain('Sermon'));
+    expect(over()).toMatchObject({ ACTIVITYTITLE: 'Sermon', DURATION: '50' });
+
+    openEditor('MC1');
+    const was = (field('Duration') as HTMLInputElement).value;
+    retype('Duration', '9');
+    await saveEditor();
+    await press('Undo');
+    await waitFor(() => expect(row('MC1')).toHaveTextContent(`${was} min`));
+    menuDelete('MC1');
+    await waitFor(() => expect(titles()).not.toContain('MC1'));
+    expect(over()).toMatchObject({ ACTIVITYTITLE: 'MC1', DURATION: was });
+  });
+
+  it.each([
+    ['another value', 77],
+    ['the value from before', 45],
+  ])('names what the reload shows once an Undo met someone else\'s change to %s', async (_what, theirs) => {
+    const plan = fixturePlan({ canEdit: true });
+    const actions = spyActions(plan);
+    const remove = actions.deleteActivity as jest.Mock;
+    remove.mockResolvedValue({ status: 'failed', reason: 'conflict', error: 'It was changed since.' });
+    const save = jest.fn(async (r: FieldSaveRequest): Promise<SaveFieldResult> => ({ status: 'conflict', itemId: r.itemId, field: r.field, theirs: String(theirs), by: null }));
+    const view = render(<Harness initial={{ layout: 'timeline' }} plan={plan} actions={actions} save={save} />);
+    openEditor('Sermon');
+    retype('Duration', '50');
+    await saveEditor();
+    await press('Undo');
+    await waitFor(() => expect(save).toHaveBeenCalled());
+
+    const activities = plan.activities.map((a) => (a.id === ACT.sermon ? { ...a, durationMinutes: theirs, fields: { ...a.fields, DURATION: String(theirs) } } : a));
+    view.rerender(<Harness initial={{ layout: 'timeline' }} plan={{ ...plan, activities }} actions={actions} save={save} />);
+    menuDelete('Sermon');
+    await waitFor(() => expect(remove).toHaveBeenCalledTimes(1));
+    expect(remove.mock.lastCall![0].baseFields).toMatchObject({ ACTIVITYTITLE: 'Sermon', DURATION: String(theirs) });
+  });
+
+  it('drops what was typed and not saved with the delete, and brings the stored activity back', async () => {
+    const { save, send } = timeline();
     const before = titles();
     openEditor('Sermon');
     retype('Title', 'Message');
-    menuDelete('Message');
-    // Deleted inside the pause: nothing had been sent.
-    expect(save).not.toHaveBeenCalled();
-    await toastUndo('Message');
+    menuDelete('Sermon');
+    await toastUndo('Sermon');
 
-    await waitFor(() => expect(titles()).toEqual(before.map((title) => (title === 'Sermon' ? 'Message' : title))));
-    await waitFor(() =>
-      expect(save.mock.calls.map(([request]) => request).filter((request) => request.itemId !== ACT.sermon)).toEqual([
-        expect.objectContaining({ value: 'Message', baseValue: 'Sermon' }),
-      ]),
-    );
+    await waitFor(() => expect(titles()).toEqual(before));
+    expect(save).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
   });
 
   it.each([

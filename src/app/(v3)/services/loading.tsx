@@ -1,6 +1,6 @@
-import { PageSkeleton } from '@/v3/shell/PageSkeleton';
+import '@/v3/workspace/workspace.css';
+import { WorkspaceSkeleton } from '@/v3/workspace/states';
 
-/** Services keeps its campus line while the list loads (SPEC 14.21 T3). */
-export default function ServicesLoading() {
-  return <PageSkeleton title="Services" campusLine />;
+export default function ServiceWorkspaceLoading() {
+  return <WorkspaceSkeleton />;
 }

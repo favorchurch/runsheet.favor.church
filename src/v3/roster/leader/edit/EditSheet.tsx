@@ -10,11 +10,14 @@ import { useOverlayHistory } from '@/v3/ui/overlayHistory';
  * a centred dialog from 720. Focus moves in on every step, Tab stays inside, Escape closes.
  */
 export function EditSheet({
+  step,
   title,
   context,
   onClose,
   children,
 }: {
+  /** Which step is showing: focus moves when this changes, never for a title that only reads differently. */
+  step: unknown;
   title: ReactNode;
   context: ReactNode;
   onClose: () => void;
@@ -31,7 +34,7 @@ export function EditSheet({
   // Each step names itself: the title takes focus so a screen reader reads where it is.
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
-  }, [title]);
+  }, [step]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

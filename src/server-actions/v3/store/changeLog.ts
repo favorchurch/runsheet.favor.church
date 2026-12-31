@@ -27,6 +27,7 @@ import {
   fetchChannelVersionHistory,
   fetchLatestRecordedFieldValues,
 } from '@/server-actions/v3/internal/storeRepository';
+import { withSectionSummaries } from '@/server-actions/v3/plan/sectionSummaries';
 import { isRestrictedChangeFieldKey } from '@/lib/v3/store/redaction';
 
 const log = serverLog('v3ChangeLog');
@@ -180,7 +181,7 @@ export async function v3RecordChanges(input: V3RecordChangesInput): Promise<V3Re
     const result = await appendChannelChanges(config, {
       channelId,
       actor: access.actor,
-      entries,
+      entries: await withSectionSummaries(channelId, entries),
       snapshot: parsed.data.snapshot != null ? buildRockChannelSnapshot(state) : null,
       snapshotSummary: null,
     });
@@ -286,7 +287,8 @@ export async function v3GetVersionHistory(
       success: true,
       available: true,
       currentRevision,
-      snapshots,
+      // What an apply-point holds is read on the server by a restore, and sent to nobody before one.
+      snapshots: snapshots.map((s) => ('activities' in s.snapshot ? { ...s, snapshot: {} } : s)),
     };
   } catch (error) {
     log.error('Failed to fetch V3 version history:', error instanceof Error ? error.message : error);

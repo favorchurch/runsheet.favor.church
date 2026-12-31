@@ -45,6 +45,40 @@
   background: var(--accent);
 }
 
+/*
+ * A saved copy (issue 624): its time at the end of the eyebrow, and a spinner there and at each cue
+ * count. Neither takes any room, so nothing moves when they go.
+ */
+.v3 .v3-hd-from {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  height: 0;
+  margin-left: auto;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+}
+.v3 .v3-hd-count {
+  position: relative;
+}
+/* Before the count, so it stays inside the card's padding and the count keeps its place. */
+.v3 .v3-hd-busy {
+  position: absolute;
+  top: 50%;
+  right: 100%;
+  display: flex;
+  margin-right: var(--s1);
+  translate: 0 -50%;
+}
+.v3 .v3-hd-busy .v3-ic-s {
+  width: var(--t-xs);
+  height: var(--t-xs);
+}
+.v3 .v3-hd-stale {
+  margin-bottom: var(--s4);
+}
+
 .v3 .v3-hd-date {
   font-size: var(--home-date-size);
   line-height: 1.07;
@@ -56,7 +90,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--s2);
-  margin-top: var(--s2);
+  margin-top: 0;
   color: var(--muted);
 }
 .v3 .v3-hd-daymeta span + span::before {
@@ -103,7 +137,7 @@
 }
 
 .v3 .v3-hd-top {
-  padding: var(--s3) var(--s4) var(--s3);
+  padding: var(--s3) var(--s4) var(--s2);
 }
 .v3 .v3-hd-when {
   font-size: var(--home-time-size);
@@ -112,7 +146,8 @@
   overflow-wrap: anywhere;
 }
 .v3 .v3-hd-meta {
-  margin-top: var(--s1);
+  margin-top: 0;
+  line-height: 1.3;
   color: var(--muted);
   font-size: var(--t-s);
   overflow-wrap: anywhere;
@@ -304,4 +339,16 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--s2) var(--s3);
+}
+
+/* A Global runsheet's card (issue 543 C): its top is the dark ground of global-mark.css, with the mark at the end. */
+.v3 .v3-hd-whenrow .v3-gm {
+  margin-left: auto;
+}
+.v3 .v3-hd-mnl b {
+  color: var(--accent-text);
+}
+/* Live stays a light badge with its own dark orange text on the dark ground. */
+.v3 .v3-gm-ground .v3-hd-live {
+  color: var(--accent-text-on-soft);
 }

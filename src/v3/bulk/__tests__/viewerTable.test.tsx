@@ -27,18 +27,17 @@ afterEach(() => {
 });
 
 describe('read-only table for view-only people (#305)', () => {
-  it('offers a Timeline / Table switch and starts on the timeline', () => {
+  it('offers the Cards and Table buttons and starts on Cards', () => {
     render(<Harness plan={VIEWER} initial={{}} />);
-    const layout = screen.getByRole('group', { name: 'Workspace layout' });
-    expect(within(layout).getByRole('button', { name: /Timeline/ })).toHaveAttribute('aria-pressed', 'true');
-    expect(within(layout).getByRole('button', { name: /Table/ })).toBeInTheDocument();
-    expect(within(layout).queryByRole('button', { name: /Bulk edit/ })).not.toBeInTheDocument();
+    const layout = screen.getByRole('group', { name: 'View' });
+    expect(within(layout).getByRole('button', { name: 'Cards' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(layout).getAllByRole('button').map((button) => button.textContent)).toEqual(['Cards', 'Table']);
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
   it('shows every column with values and nothing to edit', () => {
     render(<Harness plan={VIEWER} initial={{}} />);
-    fireEvent.click(within(screen.getByRole('group', { name: 'Workspace layout' })).getByRole('button', { name: /Table/ }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: /Table/ }));
     const grid = screen.getByRole('table', { name: 'Runsheet table' });
     const labels = within(grid).getAllByRole('columnheader').map((h) => h.getAttribute('data-key'));
     expect(labels.length).toBeGreaterThan(4);
@@ -49,13 +48,13 @@ describe('read-only table for view-only people (#305)', () => {
     expect(screen.queryByText(/Cells save as you type/)).not.toBeInTheDocument();
   });
 
-  it('keeps Bulk edit for editors', () => {
+  it('keeps the cells editable for editors', () => {
     render(<Harness plan={fixturePlan({ canEdit: true })} initial={{}} />);
-    const layout = screen.getByRole('group', { name: 'Workspace layout' });
-    expect(within(layout).getByRole('button', { name: /Bulk edit/ })).toBeInTheDocument();
-    fireEvent.click(within(layout).getByRole('button', { name: /Bulk edit/ }));
-    expect(screen.getByRole('table', { name: 'Bulk edit grid' })).toBeInTheDocument();
-    expect(within(screen.getByRole('table', { name: 'Bulk edit grid' })).getAllByRole('textbox').length).toBeGreaterThan(0);
+    const layout = screen.getByRole('group', { name: 'View' });
+    expect(within(layout).getByRole('button', { name: 'Table' })).toBeInTheDocument();
+    fireEvent.click(within(layout).getByRole('button', { name: 'Table' }));
+    expect(screen.getByRole('table', { name: 'Table grid' })).toBeInTheDocument();
+    expect(within(screen.getByRole('table', { name: 'Table grid' })).getAllByRole('textbox').length).toBeGreaterThan(0);
   });
 
   it('shows songs and cell links as read-only, omits tools and cell menu, and keeps zoom and Activity pin working (S3)', () => {
@@ -93,7 +92,7 @@ describe('read-only table for view-only people (#305)', () => {
     expect(grid).toHaveAttribute('data-free');
 
     // Zoom works for viewers via Ctrl+wheel.
-    const wrap = screen.getByRole('region', { name: /Runsheet table/ });
+    const wrap = screen.getByRole('region', { name: /^Table view\./ });
     fireEvent.wheel(wrap, { deltaY: -100, ctrlKey: true });
     expect(screen.getByRole('button', { name: /Zoom/ })).toBeInTheDocument();
   });
@@ -118,7 +117,7 @@ describe('read-only table for view-only people (#305)', () => {
         offline={false}
       />,
     );
-    fireEvent.click(within(screen.getByRole('group', { name: 'Workspace layout' })).getByRole('button', { name: /Table/ }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: /Table/ }));
     const grid = screen.getByRole('table', { name: 'Runsheet table' });
     expect(within(grid).getByText('Morning Mercies').closest('.v3-bk-song')?.textContent).toBe('Morning Mercies Key G');
     expect(within(grid).queryByRole('button', { name: /Morning Mercies/ })).not.toBeInTheDocument();

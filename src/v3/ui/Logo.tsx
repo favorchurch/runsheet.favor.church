@@ -1,14 +1,14 @@
 /* eslint-disable @next/next/no-img-element -- static SVG brand assets; next/image adds nothing for SVG */
 import { cx } from './cx';
 
-/** Logo files live in public/v3/logo, copied unchanged from the stamped prototype (option K). */
+/** Runsheet Studio's sage diamond with an orange right side and a white three-line page. */
 export const LOGO = {
   icon: '/v3/logo/runsheet-icon.svg',
   iconOnDark: '/v3/logo/runsheet-icon-on-dark.svg',
   lockup: '/v3/logo/runsheet-lockup.svg',
 } as const;
 
-/** The icon. Use onDark in the green rail and on the dark top bar; the original colours only on light grounds. */
+/** Use the square-free mark in the green rail and dark top bar so the diamond stays visible. */
 export function RunsheetIcon({
   onDark = false,
   className,

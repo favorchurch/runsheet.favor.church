@@ -1,3 +1,4 @@
+import { runAsCaller, type CallerSession } from '@/auth0-hooks/server/callerSession';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockDelete, rockGet, rockPatch, rockPost, rockPut } from '@/server-actions/internal/rockFetch';
@@ -164,6 +165,16 @@ describe('rockCreateEventRunsheets', () => {
     } finally {
       jest.restoreAllMocks();
     }
+  });
+
+  it('refuses a read caller before checking existing sessions', async () => {
+    seedChannel(TITLE_7PM);
+    seedChannel(TITLE_9PM);
+    const result = await runAsCaller(({ personId: 1, personIds: [1] } as CallerSession), () => rockCreateEventRunsheets(EVENT));
+    expect(result).toEqual({ success: false, sessions: [], error: 'Rock writes are not available on this path.' });
+    expect(mockEditGate).toHaveBeenCalledTimes(2);
+    expect(mockGet).not.toHaveBeenCalled();
+    expect(writeUrls()).toEqual([]);
   });
 
   it('rejects a viewer before any Rock read or write', async () => {
@@ -390,14 +401,21 @@ describe('rockCreateEventRunsheets', () => {
     expect(channelNames().filter((n) => n === TITLE_7PM)).toHaveLength(1);
   });
 
-  it('with copyFromFirst, falls back to the campus template when the first session cannot be read', async () => {
-    mockDetails.mockResolvedValue({ success: false, error: 'x' } as any);
+  it('with copyFromFirst, fails the copy when the first session cannot be read', async () => {
+    const { rockGetRunsheetDetails: read } = jest.requireActual<typeof import('./rockGetRunsheetDetails')>('./rockGetRunsheetDetails');
+    // Only the campus template can be read.
+    mockDetails.mockImplementation(async (id) =>
+      (channels.get(id)?.Name.endsWith('Runsheet Master Template') ? read(id) : { success: false, error: 'x' }) as any);
 
     const result = await rockCreateEventRunsheets({ ...EVENT, copyFromFirst: true });
+    mockDetails.mockImplementation(read);
 
-    expect(result.sessions.map((s) => s.status)).toEqual(['created', 'created']);
+    expect(result.sessions.map((s) => s.status)).toEqual(['failed', 'created']);
+    expect(result.sessions[0].error).toBe('The first session could not be read. Try again shortly.');
+    expect(result.sessions[0].id).toBeUndefined();
+    expect(channels.get(result.sessions[1].id!)?.Name).toBe(TITLE_9PM);
     expect(mockDuplicate).not.toHaveBeenCalled();
-    expect(mockCreate).toHaveBeenCalledTimes(2);
+    expect(mockCreate).toHaveBeenCalledTimes(1);
   });
 
   it('reports a failed session without hiding the ones already created', async () => {

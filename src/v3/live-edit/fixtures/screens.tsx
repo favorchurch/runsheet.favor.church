@@ -20,7 +20,14 @@ import { useShell } from '@/v3/shell/ShellContext';
 import type { FieldSaveTransport } from '@/v3/sync/fieldSync';
 import '@/v3/sync/sync.css';
 import type { MenuItem } from '@/v3/ui';
+import type { DraftHost } from '@/v3/workspace/cardsDraft/useCardsDraft';
 import { ACT, FIXTURE_SONGS, ROLE_OPTIONS, fixtureActions, fixtureChanges, fixturePlan } from '@/v3/workspace/fixtures/data';
+import { sceneActivities, type SectionScene } from '@/v3/sections/fixtures/rows';
+import type { SectionSheetAsk } from '@/v3/sections/sheet/useSectionChanges';
+import { parseTimeToMinutes } from '@/lib/runsheetTime';
+import { fixturePrepClient, type FixturePrep } from '@/v3/prep/fixtures/client';
+import { withStart } from '@/v3/prep/model';
+import type { PrepHost, PrepSheetStart } from '@/v3/prep/types';
 import { retime, type TeamViewId } from '@/v3/workspace/model';
 import { moveTo, timeChanges } from '@/v3/workspace/reorder';
 import type { MoveRecord } from '@/v3/workspace/useReorder';
@@ -36,6 +43,10 @@ import { useLiveService } from '../useLiveService';
  * before, 9:47 AM during, 11:20 AM after, Manila time) and nothing leaves the browser.
  */
 
+/** A heading has no songs of its own, so the section scenes show none. */
+const NO_SONGS = {};
+/** The names the three same-day services need for the workspace bar to offer its compare toggles. */
+const SAME_DAY: Partial<Record<number, string>> = { 2291: '9AM', 2292: '11AM', 2293: '4PM' };
 const TODAY = '2026-12-13';
 const CLOCKS = {
   before: { dateKey: TODAY, minutes: 7 * 60 + 15 },
@@ -100,6 +111,16 @@ const SERVICES = {
     schedule: { ...MANILA, dateKey: '2026-12-06' },
     start: 8 * 60,
   },
+  // Issue 543: just after midnight, so prep is on the evening before.
+  nye: {
+    id: 2330,
+    title: 'New Year Prayer',
+    time: '12:30 AM',
+    date: 'Fri 1 Jan',
+    sub: 'Manila · Main Auditorium',
+    schedule: { ...MANILA, dateKey: '2027-01-01', eventMinutes: 30 },
+    start: 23 * 60 + 30,
+  },
   t1: { id: 900, title: 'Sunday Service', sub: '', schedule: { ...MANILA, dateKey: null, template: true }, start: 8 * 60 },
   bne13: {
     id: 5000,
@@ -163,6 +184,8 @@ export interface R6Options {
   open?: 'more' | 'picker' | 'view';
   history?: boolean;
   offline?: boolean;
+  /** Offer the same-day compare toggles of the service (runsheet 542). */
+  compare?: boolean;
   /** Edits kept on this device (offline) or waiting for a decision (conflict). */
   queue?: number;
   conflict?: boolean;
@@ -198,10 +221,22 @@ export interface R6Options {
   };
   /** The first-use tip line, shown at once (MG-18). */
   tip?: boolean;
+  /** Runsheet 255: the rows with section headings as a scene has them ('before' is a runsheet without any). */
+  sections?: SectionScene;
+  /** Runsheet 255: sections can be made on a runsheet that has none yet ('before'). */
+  sectionsOn?: boolean;
+  /** Runsheet 255: the section sheet open at the start. Draw it only once Next's router has marked the entry. */
+  sheet?: SectionSheetAsk;
   /** The Motion setting of the account sheet (MG-43 plays reduced). */
   motion?: 'reduced';
   /** Open this activity's More menu on open (MG-D1). */
   rowMenu?: number;
+  /** Runsheet 542: whose draft the workspace keeps and how it is saved. */
+  draft?: DraftHost;
+  /** Told of every write the scene asks for at once: a field save or a row action. */
+  onWrite?: (what: string) => void;
+  /** Issue 543: the prep start line, and its sheet as it opens. `personId`: the device keeps what is typed. */
+  prep?: { start?: number; sheet?: PrepSheetStart; answer?: FixturePrep['answer']; personId?: number };
 }
 
 /** Grid steps a render starts from, as in the prototype's shot list. */
@@ -260,7 +295,7 @@ function typeInto(text: string) {
 const ACTIVITY_ORDER = fixturePlan({ canEdit: true }).activities.map((a) => a.id);
 
 /** Plays the steps a render starts from (open a menu, Edit then Finish editing, focus Edit). */
-function useOpeningSteps({ open, finish, focusEdit, top, act, reveal, swiped, pressing, rowMenu }: Pick<R6Options, 'open' | 'finish' | 'focusEdit' | 'top' | 'act' | 'reveal' | 'swiped' | 'pressing' | 'rowMenu'>) {
+function useOpeningSteps({ open, finish, focusEdit, top, act, reveal, swiped, pressing, rowMenu, sections }: Pick<R6Options, 'open' | 'finish' | 'focusEdit' | 'top' | 'act' | 'reveal' | 'swiped' | 'pressing' | 'rowMenu' | 'sections'>) {
   const actOn = swiped?.id;
   useEffect(() => {
     const click = (selector: string) => document.querySelector<HTMLElement>(selector)?.click();
@@ -270,7 +305,10 @@ function useOpeningSteps({ open, finish, focusEdit, top, act, reveal, swiped, pr
       if (reveal !== undefined) {
         const row = document.querySelector<HTMLElement>(`[data-flip="a${reveal}"]`);
         const header = document.querySelector<HTMLElement>('.v3-ws-top')?.offsetHeight ?? 0;
-        if (row) window.scrollTo(0, row.getBoundingClientRect().top + window.scrollY - header);
+        // The wide row's column names stick under the header too. Only the section scenes (runsheet 255) clear
+        // them, so a heading stands in full; the other renders keep their scroll.
+        const columns = sections ? (document.querySelector<HTMLElement>('.v3-ws-cols')?.offsetHeight ?? 0) : 0;
+        if (row) window.scrollTo(0, row.getBoundingClientRect().top + window.scrollY - header - columns);
       }
       if (act) {
         click(`[data-flip="a${actOn}"] [data-action="${act}"]`);
@@ -298,7 +336,7 @@ function useOpeningSteps({ open, finish, focusEdit, top, act, reveal, swiped, pr
       window.clearTimeout(timer);
       window.clearTimeout(confirm);
     };
-  }, [open, finish, focusEdit, top, act, reveal, actOn, pressing, rowMenu]);
+  }, [open, finish, focusEdit, top, act, reveal, actOn, pressing, rowMenu, sections]);
 }
 
 function Workspace({ options, serviceId, picked, onPick }: { options: R6Options; serviceId: ServiceId; picked: boolean; onPick?: (id: number) => void }) {
@@ -308,9 +346,24 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
   const clock = CLOCKS[options.clock ?? 'during'];
   const shell = useShell();
 
-  const plan = useMemo(() => {
+  const planned = useMemo(() => {
     const base = fixturePlan({ canEdit, startMinutes: service.start, channelId: service.id, roles: service.roles, entitled: canEdit && Boolean(service.busy) });
     if (options.empty) return { ...base, activities: [] };
+    if (options.sections) {
+      const sameDay = SAME_DAY[service.id];
+      return {
+        ...base,
+        name: sameDay ? `MNL Sunday Service // December 13, 2026 // ${sameDay}` : base.name,
+        ...(options.sections === 'before' && !options.sectionsOn ? {} : { sectionsEnabled: true as const }),
+        // Each heading its own set time object, as a plan read from Rock has: the offline copy drops a shared one.
+        activities: sceneActivities(base.activities, options.sections, service.start).map((activity) =>
+          activity.section ? { ...activity, section: { ...activity.section } } : activity,
+        ),
+      };
+    }
+    // The compare toggles are the other services of the day, which are found by the date in the name (runsheet 542).
+    const dated = SAME_DAY[service.id];
+    if (options.compare && dated) return { ...base, name: `MNL Sunday Service // December 13, 2026 // ${dated}` };
     // Reordering renders start after the moves: the same activities in their new order, retimed.
     if (options.reorder?.moves?.length) {
       const moved = options.reorder.moves.reduce<PlanActivity[]>((rows, move) => moveTo(rows, move.from, move.to), base.activities);
@@ -320,7 +373,31 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
     return { ...base, activities: base.activities.map((a) => ({ ...a, detail: '', people: a.people.map((p) => ({ ...p, names: [] })), teamNotes: a.teamNotes.map((n) => ({ ...n, value: '' })) })) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canEdit, service, options.empty]);
-  const actions = useMemo(() => (canEdit ? fixtureActions(plan) : undefined), [canEdit, plan]);
+  const [prepStart, setPrepStart] = useState(options.prep?.start ?? service.start);
+  const plan = useMemo(() => withStart(planned, prepStart), [planned, prepStart]);
+  const prep = useMemo<PrepHost | undefined>(() => {
+    if (!options.prep) return undefined;
+    const event = service.time ? parseTimeToMinutes(service.time) : null;
+    return {
+      event,
+      dateKey: service.schedule.dateKey,
+      personId: options.prep.personId,
+      client: fixturePrepClient({ start: options.prep.start ?? service.start, event, answer: options.prep.answer, delayMs: 300 }),
+      onStart: setPrepStart,
+      initial: options.prep.sheet,
+    };
+    // The made-up Rock lasts as long as the scene.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const { onWrite } = options;
+  const actions = useMemo(() => {
+    if (!canEdit) return undefined;
+    const rows = fixtureActions(plan);
+    if (!onWrite) return rows;
+    return Object.fromEntries(
+      Object.entries(rows).map(([name, run]) => [name, (input: never) => (onWrite(name), (run as (value: never) => unknown)(input))]),
+    ) as unknown as typeof rows;
+  }, [canEdit, plan, onWrite]);
   // The "Was" marks the last move left, read from the plan before and after it.
   const reorderStart = useMemo(() => {
     const moves = options.reorder?.moves;
@@ -336,11 +413,14 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
   const [roles, setRoles] = useState(plan.keyRoles);
   const [seen, setSeen] = useState(false);
   const offline = Boolean(options.offline);
-  const save = useMemo(() => fixtureSave(options.saveFail ? 'fail' : options.conflict ? 'conflict' : 'ok'), [options.conflict, options.saveFail]);
+  const save = useMemo<FieldSaveTransport>(() => {
+    const transport = fixtureSave(options.saveFail ? 'fail' : options.conflict ? 'conflict' : 'ok');
+    return onWrite ? (request) => (onWrite('saveField'), transport(request)) : transport;
+  }, [options.conflict, options.saveFail, onWrite]);
   const editing = useActivityEditing({
     plan,
     save,
-    songs: FIXTURE_SONGS,
+    songs: options.sections ? NO_SONGS : FIXTURE_SONGS,
     savedAt: '9:46 AM',
     offline,
     initial: {
@@ -390,12 +470,13 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
         {(parts) => (
           <ServiceWorkspace
             plan={{ ...plan, keyRoles: roles }}
-            title={service.title}
+            title={options.sections && service.schedule.dateKey === null ? 'Sunday with sections' : service.title}
             time={service.time}
             date={service.date}
             sub={service.sub}
             savedAt="9:46 AM"
-            songs={FIXTURE_SONGS}
+            songs={options.sections ? NO_SONGS : FIXTURE_SONGS}
+            compare={options.compare || (options.sections && service.schedule.dateKey !== null) ? parts.compare : undefined}
             actions={actions}
             offline={offline}
             roleOptions={ROLE_OPTIONS}
@@ -421,8 +502,11 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
               confirmDelete: options.confirmDelete,
               reorder: options.reorder ? { selected: options.reorder.selected, carry: options.reorder.carry, ...reorderStart } : undefined,
               tip: options.tip,
+              sheet: options.sheet,
             }}
             motionPreference={options.motion}
+            draft={options.draft}
+            prep={prep}
           />
         )}
       </ServiceActionsHost>

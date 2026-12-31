@@ -84,7 +84,7 @@ describe('/services/[channelId] offline (A16)', () => {
     expect(mockOffline.mock.calls[0][0]).toMatchObject({ identity: { personId: 77, campus: 'BNE' }, schedule: expect.objectContaining({ campusName: 'Brisbane' }) });
     expect(document.querySelector('.v3-off-ws')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add activity' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Bulk edit' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Table' })).toBeInTheDocument();
   });
 
   it("falls back to the person's home campus when the runsheet name has no campus", async () => {
@@ -101,7 +101,7 @@ describe('/services/[channelId] offline (A16)', () => {
       expect(screen.queryByText('Editing is off during the service')).toBeNull();
       expect(screen.getByRole('button', { name: 'Add activity' })).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Finish editing and return to reading' })).toBeNull();
-      expect(screen.getByRole('button', { name: 'Bulk edit' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Table' })).toBeInTheDocument();
     } finally {
       jest.useRealTimers();
     }

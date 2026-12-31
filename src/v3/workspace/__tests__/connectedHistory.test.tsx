@@ -3,6 +3,7 @@
  */
 import '@testing-library/jest-dom';
 import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { saveDraft } from '@/server-actions/v3/plan/saveDraft';
 import { saveField } from '@/server-actions/v3/plan/saveField';
 import { ConnectedWorkspace } from '@/v3/workspace/ConnectedWorkspace';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
@@ -22,6 +23,17 @@ jest.mock('@/server-actions/v3/plan/saveField', () => ({
     history: { recorded: false, reason: 'unconfigured' },
   })),
 }));
+jest.mock('@/server-actions/v3/plan/saveDraft', () => ({
+  saveDraft: jest.fn(async (input: { fields: Array<{ itemId: number; field: string; baseValue: string | null; value: string }> }) => ({
+    status: 'saved',
+    items: input.fields.map((f) => ({ target: { kind: 'field', itemId: f.itemId, field: f.field }, state: 'stored' })),
+    conflicts: [],
+    newIds: {},
+    changes: input.fields.map((f) => ({ kind: 'field', itemId: f.itemId, field: f.field, fieldKind: 'text', before: f.baseValue ?? '', after: f.value, title: '' })),
+    history: { recorded: true },
+  })),
+}));
+jest.mock('@/v3/draft/ui/styles', () => ({}));
 jest.mock('@/v3/workspace/workspace.css', () => ({}));
 // The service actions bind server actions that need a Node runtime; their sheets are not opened here.
 jest.mock('@/v3/actions/connected', () => ({ connectServiceActions: () => ({}) }));
@@ -62,7 +74,7 @@ jest.mock('@/v3/awareness/client', () => {
 });
 
 
-it('takes a field edit back and puts it back through the save action', async () => {
+it('saves an edit once, then takes it back and puts it back through the field save action', async () => {
   jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
   render(
     <ConnectedWorkspace
@@ -80,18 +92,23 @@ it('takes a field edit back and puts it back through the save action', async () 
   const title = within(screen.getByRole('region', { name: 'Edit activity' })).getByLabelText('Title');
   act(() => title.focus());
   fireEvent.change(title, { target: { value: 'Sermon part 3' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Done' }));
   const sent = () => jest.mocked(saveField).mock.calls.map(([input]) => input.value);
-  await waitFor(() => expect(sent()).toEqual(['Sermon part 3']));
+  expect(saveDraft).not.toHaveBeenCalled();
+  await act(async () => {
+    fireEvent.click(within(screen.getByRole('region', { name: 'Edit activity' })).getByRole('button', { name: 'Save' }));
+  });
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Edit activity' })).toBeNull());
+  expect(saveDraft).toHaveBeenCalledTimes(1);
+  expect(sent()).toEqual([]);
 
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
   });
-  await waitFor(() => expect(sent()).toEqual(['Sermon part 3', 'Sermon']));
+  await waitFor(() => expect(sent()).toEqual(['Sermon']));
   expect(flow).not.toHaveTextContent('Sermon part 3');
 
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Redo' }));
   });
-  await waitFor(() => expect(sent()).toEqual(['Sermon part 3', 'Sermon', 'Sermon part 3']));
+  await waitFor(() => expect(sent()).toEqual(['Sermon', 'Sermon part 3']));
 });

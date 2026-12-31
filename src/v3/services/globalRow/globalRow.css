@@ -1,0 +1,27 @@
+/*
+ * Issue 543 C: the dark Services row of a Global runsheet. It is a .v3-lrow (services.css) on the dark
+ * ground of global-mark.css; only what differs is here. Loaded by tokens.css.
+ */
+.v3 .v3-lrow.v3-glb-row {
+  color: var(--nav-ink);
+}
+.v3 .v3-glb-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s3);
+  margin-top: 2px;
+}
+.v3 .v3-glb-mnl {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  color: var(--accent-text);
+  font-size: var(--t-s);
+  font-weight: 700;
+  line-height: 1.4;
+}
+/* The row's own flags follow the mark on its line. */
+.v3 .v3-glb-line .v3-flags {
+  margin-top: 0;
+}

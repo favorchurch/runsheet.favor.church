@@ -1,3 +1,4 @@
+import { runAsCaller, type CallerSession } from '@/auth0-hooks/server/callerSession';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet, rockPost } from '@/server-actions/internal/rockFetch';
@@ -103,6 +104,15 @@ const createdTitles = () => create.mock.calls.map((c) => c[0]);
 const statuses = (result: Awaited<ReturnType<typeof createBatch>>) => (result.ok ? result.rows.map((r) => r.status) : result);
 
 describe('createBatch: All sessions on this date', () => {
+  it('refuses a read caller before planning or creating', async () => {
+    asEditor();
+    const result = await runAsCaller(({ personId: 1, personIds: [1] } as CallerSession), () => createBatch(sundayBatch({})));
+    expect(result).toEqual({ ok: false, code: 'forbidden', message: 'Rock writes are not available on this path.' });
+    expect(get).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
+  });
+
   it('creates each session of the service once, in list order, through the duplicate-checking create', async () => {
     asEditor();
     const result = await createBatch(sundayBatch({}));
@@ -188,6 +198,21 @@ describe('createBatch: Upcoming dates', () => {
   });
 });
 
+describe('createBatch: prep start on several dates', () => {
+  it('gives every date the same distance to its event: none is handed a stored start, not even the template\'s', async () => {
+    asEditor();
+    details.mockResolvedValue({
+      success: true,
+      data: { name: 'MNL // Template', startTime: '6:00:00 AM', items: [{ id: 1, order: 1, title: 'Huddle', attributeValues: {} }] },
+    } as never);
+    const result = await createBatch(sundayBatch({ mode: 'upcoming', count: 3, templateId: 30 }));
+    expect(statuses(result)).toEqual(['created', 'created', 'created']);
+    // The sixth argument of the save is the stored start.
+    expect(bulkSave.mock.calls.map((call) => call[5])).toEqual([undefined, undefined, undefined]);
+    expect(post).not.toHaveBeenCalled();
+  });
+});
+
 describe('createBatch: Grow course', () => {
   const growBatch = (extra: Partial<CreateBatchInput>): CreateBatchInput => ({
     campus: 'MNL',
@@ -208,6 +233,17 @@ describe('createBatch: Grow course', () => {
       'MNL Grow 101 // January 2, 2027 // 5PM',
       'MNL Grow 101 // January 9, 2027 // 5PM',
     ]);
+  });
+
+  it('skips the sessions of the course that already have a runsheet, for a Grow editor', async () => {
+    session.mockResolvedValue(growEditor as never);
+    create.mockImplementation((async (title: string) =>
+      title.includes('December 26') ? { success: true, id: 6100, skipped: true } : { success: true, id: nextChannel++ }) as never);
+    details.mockResolvedValue({ success: true, data: { name: 'new', items: [] } } as never);
+    const result = await createBatch(growBatch({ empty: true }));
+    expect(statuses(result)).toEqual(['created', 'skipped', 'created', 'created']);
+    expect(bulkSave.mock.calls.map((c) => c[0])).not.toContain(6100);
+    expect(post).not.toHaveBeenCalled();
   });
 
   it('plans every session of a course Rock just extended, past a stale cached Grow list', async () => {

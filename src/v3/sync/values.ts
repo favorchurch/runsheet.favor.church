@@ -1,6 +1,7 @@
 import { htmlToPlainText } from '@/lib/richText';
 import { durationToStored, isStoredDuration, parseDurationText } from '@/lib/v3/plan/duration';
 import { MAX_DURATION_MINUTES } from '@/lib/v3/plan/fields';
+import { SECTION_FIELD_KEY, isStoredSection } from '@/lib/v3/plan/sections';
 import { DURATION_FIELD_KEY, TITLE_FIELD_KEY } from '@/lib/v3/plan/types';
 
 /** How field values are written by the V3 editor, in the formats the runsheet already stores. */
@@ -54,5 +55,6 @@ export function minutesToStored(text: string): string {
 export function validateLocalField(field: string, value: string): string | null {
   if (field === TITLE_FIELD_KEY) return htmlToPlainText(value).trim() ? null : TITLE_REQUIRED;
   if (field === DURATION_FIELD_KEY) return isStoredDuration(value) ? null : DURATION_INVALID;
+  if (field === SECTION_FIELD_KEY) return isStoredSection(value) ? null : 'Choose when the section ends again.';
   return null;
 }

@@ -15,7 +15,12 @@ import type { PreacherNote } from '@/types/PreacherNotes';
 const log = serverLog('v3GetServicePlan');
 
 export type GetServicePlanResult =
-  | { success: true; plan: ServicePlan }
+  | {
+      success: true;
+      plan: ServicePlan;
+      /** Set when the caller may read the preacher notes and Rock could not be read: the plan then holds none. */
+      preacherNotesUnread?: true;
+    }
   | { success: false; error: string; notFound?: boolean };
 
 const LOAD_FAILED = 'Could not load this service plan right now.';
@@ -42,6 +47,7 @@ export async function getServicePlan(channelId: number): Promise<GetServicePlanR
     return { success: false, error: LOAD_FAILED };
   }
 
+  let preacherNotesUnread = false;
   const [roster, preacherNotes] = await Promise.all([
     rockGetRosterAssignments(shared.details.name).then(
       (result): PlanRosterSource => result,
@@ -53,6 +59,7 @@ export async function getServicePlan(channelId: number): Promise<GetServicePlanR
     access.canEdit
       ? getPreacherNotesAttributeValue(channelId).catch((error: unknown): PreacherNote[] => {
           log.warn('Preacher notes read failed:', error instanceof Error ? error.message : error);
+          preacherNotesUnread = true;
           return [];
         })
       : Promise.resolve(null),
@@ -60,6 +67,7 @@ export async function getServicePlan(channelId: number): Promise<GetServicePlanR
 
   return {
     success: true,
+    ...(preacherNotesUnread ? { preacherNotesUnread } : {}),
     // loadedAt is when Rock was read for the shared entry, so a change saved after it is known to be missing.
     plan: buildServicePlan({
       details: shared.details,

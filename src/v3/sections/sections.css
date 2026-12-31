@@ -1,0 +1,193 @@
+/*
+ * Section headings in the Timeline (runsheet 255, DESIGN.md A1). Imported by workspace.css, so the
+ * selectors outrank its row rules, which come later. Tokens only.
+ */
+
+/* the page ground under an ink rule, where activities stay white */
+.v3 .v3-ws-list .v3-sec {
+  border-top: var(--hair) solid var(--ink);
+}
+.v3 .v3-ws .v3-ws-list .v3-ws-item.v3-sec:not([data-selected], [data-lifted], [data-held]) .v3-ws-slide {
+  background: var(--bg);
+}
+.v3 .v3-ws .v3-ws-list .v3-ws-item.v3-sec.v3-act-past:not([data-selected], [data-lifted]) .v3-ws-slide {
+  background: var(--sunk);
+}
+
+/* no time column: the title at the left edge, the set time and the chevron at the right */
+.v3 .v3-ws .v3-ws-list .v3-sec .v3-act-h {
+  grid-template-columns: minmax(0, 1fr) auto var(--ic);
+  align-items: start;
+  min-height: var(--touch);
+  padding-top: var(--s3);
+  padding-bottom: var(--s2);
+}
+.v3 .v3-ws .v3-ws-list .v3-sec span.v3-act-h:hover {
+  background: none;
+}
+.v3 .v3-sec-h3 {
+  margin: 0;
+  font: inherit;
+}
+.v3 .v3-ws-list .v3-sec .v3-act-title {
+  font-size: var(--t-l);
+}
+/* a heading keeps its bold title where a past or team-view activity goes quiet */
+.v3 .v3-ws-list .v3-sec.v3-act-quiet .v3-act-title {
+  font-weight: 700;
+}
+.v3 .v3-ws-list .v3-sec .v3-act-h > .v3-chev {
+  margin-top: calc((var(--t-l) * 1.25 - var(--ic)) / 2);
+}
+.v3 .v3-sec-t {
+  font-size: var(--t-s);
+  line-height: calc(var(--t-l) * 1.25);
+  color: var(--muted);
+  text-align: right;
+  white-space: nowrap;
+}
+.v3 .v3-sec-off {
+  color: var(--warn);
+  font-weight: 700;
+}
+
+/* reordering: the handle's column in place of the chevron's */
+.v3 .v3-ws .v3-ws-list .v3-sec.v3-act-condensed .v3-act-h {
+  grid-template-columns: minmax(0, 1fr) auto calc(var(--s7) + var(--s3) + var(--s1));
+}
+
+/* expanded: from the title's edge, since there is no time column to clear */
+.v3 .v3-ws .v3-ws-list .v3-sec .v3-act-b {
+  padding-left: var(--s5);
+}
+@media (max-width: 599px) {
+  .v3 .v3-ws .v3-ws-list .v3-sec .v3-act-b {
+    padding-left: var(--s4);
+  }
+}
+
+/* the sheet: Convert to section and Section timing (DESIGN.md A4, A5) */
+.v3 .v3-sec-body {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.v3 .v3-sec-name {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s3);
+  margin: 0 0 var(--s3);
+  font-size: var(--t-b);
+  font-weight: 700;
+}
+.v3 .v3-sec-name > span {
+  font-size: var(--t-s);
+  font-weight: 400;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.v3 .v3-sec-time {
+  display: grid;
+  gap: var(--s3);
+}
+.v3 .v3-sec-time .v3-seg {
+  display: flex;
+}
+.v3 .v3-sec-time .v3-seg > button {
+  flex: 1;
+  white-space: nowrap;
+}
+/* the selected option already says "Ends at" or "Length" */
+.v3 .v3-sec-time .v3-lab {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.v3 .v3-sec-cap {
+  margin: var(--s4) 0 var(--s1);
+  font-size: var(--t-s);
+  color: var(--muted);
+}
+.v3 .v3-sec-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: var(--hair) solid var(--rule);
+}
+.v3 .v3-sec-rows > li {
+  display: grid;
+  grid-template-columns: calc(var(--s7) + var(--s5)) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s2);
+  min-height: calc(var(--touch) + var(--s1));
+  border-bottom: var(--hair) solid var(--rule);
+}
+.v3 .v3-sec-at {
+  font-size: var(--t-s);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.v3 .v3-sec-rows label {
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.v3 .v3-sec-min {
+  font-size: var(--t-s);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.v3 .v3-sec-min .v3-inp {
+  display: inline-block;
+  width: calc(var(--s7) + var(--s2));
+  min-height: var(--touch);
+  padding: 0 var(--s2);
+  text-align: right;
+}
+.v3 .v3-sec-hint {
+  margin: var(--s2) 0 0;
+  font-size: var(--t-s);
+  color: var(--muted);
+}
+.v3 .v3-sec-next {
+  display: grid;
+  gap: var(--s1);
+  padding-top: var(--s1);
+}
+.v3 .v3-sec-next .v3-act-check {
+  font-weight: 700;
+}
+.v3 .v3-sec-sum {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: var(--t-s);
+  line-height: 1.4;
+}
+.v3 .v3-sec-sum[data-warn] {
+  color: var(--warn);
+}
+.v3 .v3-sec-fail {
+  flex: 1 1 100%;
+}
+.v3 .v3-sheet:has(.v3-sec-time) .v3-sheet-f {
+  flex-wrap: wrap;
+  align-items: center;
+}
+/* the editor's Timing row */
+.v3 .v3-sec-pick {
+  width: 100%;
+  justify-content: flex-start;
+  font-weight: 400;
+}
+
+/* swiped to Duplicate and Delete: the title takes the width */
+.v3 .v3-ws .v3-ws-list .v3-ws-item.v3-sec[data-swipe='end'] .v3-act-h {
+  grid-template-columns: minmax(0, 1fr);
+}
+.v3 .v3-ws-item.v3-sec[data-swipe='end'] .v3-sec-t {
+  display: none;
+}

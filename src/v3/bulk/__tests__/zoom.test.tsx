@@ -31,7 +31,7 @@ let cellLeft = 0;
 const VIEWER = fixturePlan({ canEdit: false });
 const css = fs.readFileSync(path.join(__dirname, '../bulk.css'), 'utf8');
 
-const table = () => screen.getByRole('table', { name: 'Bulk edit grid' });
+const table = () => screen.getByRole('table', { name: 'Table grid' });
 const wrap = () => document.querySelector('.v3-bk-wrap') as HTMLElement;
 const scale = () => Number(table().style.zoom || '1');
 const bar = () => document.querySelector('.v3-wsbar') as HTMLElement;
@@ -285,11 +285,82 @@ describe('Z1 zoom scales only the table', () => {
 
   it('works for view-only people', () => {
     render(<Harness plan={VIEWER} initial={{}} />);
-    fireEvent.click(within(screen.getByRole('group', { name: 'Workspace layout' })).getByRole('button', { name: /Table/ }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: /Table/ }));
     const grid = screen.getByRole('table', { name: 'Runsheet table' });
     wheel(-20);
     expect(Number(grid.style.zoom)).toBeCloseTo(Math.exp(0.2), 6);
     expect(zoomPill()).toBeInTheDocument();
+  });
+});
+
+describe('a table that starts below the header in its own scroller (issue 520)', () => {
+  /** The header 120, Key roles 80 and the position bar 8, or 1 once every column fits. */
+  const HEADER = 120;
+  const ROLES = 80;
+  const bar = () => (document.querySelector('.v3-bk')!.hasAttribute('data-fits') ? 1 : 8);
+  const above = () => HEADER + ROLES + bar();
+
+  beforeEach(() => {
+    jest.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains('v3-bk-top')) return bar();
+      if (!this.classList.contains('v3-bk-lead')) return 0;
+      return this.classList.contains('v3-bk-lead-head') ? HEADER : ROLES;
+    });
+  });
+
+  it.each([
+    ['at rest', 0, 300],
+    ['scrolled', 900, 300],
+  ])('keeps the point of the table under the pointer %s, from 100% to 200% and back', (_, from, down) => {
+    render(<Harness />);
+    wrap().scrollTop = from;
+    const start = above();
+    const point = from + down - start;
+    wheel(-25, { clientX: ORIGIN.left + 300, clientY: ORIGIN.top + down });
+    const next = scale();
+    expect(wrap().scrollTop).toBeCloseTo(above() + point * next - down, 6);
+    wheel(25, { clientX: ORIGIN.left + 300, clientY: ORIGIN.top + down });
+    expect(wrap().scrollTop).toBeCloseTo(from, 6);
+  });
+
+  it('tells the headings the scale, so they stick right under what is outside the table', () => {
+    render(<Harness />);
+    zoomAll(-25);
+    expect(table().style.getPropertyValue('--v3-bk-inv')).toBe('0.5');
+    wheel(25);
+    expect(Number(table().style.getPropertyValue('--v3-bk-inv'))).toBeCloseTo(1 / scale(), 6);
+  });
+
+  it('leaves a header that still shows where it is when the scale changes without a pointer', () => {
+    render(<Harness />);
+    zoomAll(-25);
+    wrap().scrollTop = 50;
+    fireEvent.click(zoomPill()!);
+    expect(scale()).toBe(1);
+    expect(wrap().scrollTop).toBeCloseTo(50, 6);
+    // Scrolled past the header, the table's top row stays at the top.
+    zoomAll(-25);
+    wrap().scrollTop = above() + 400;
+    fireEvent.click(zoomPill()!);
+    expect(wrap().scrollTop).toBeCloseTo(above() + 200, 6);
+  });
+
+  it('does not zoom from a Ctrl+scroll, a pinch or a gesture over the header, which the browser keeps', () => {
+    render(<Harness />);
+    const header = document.querySelector('.v3-bk-lead-head header') as HTMLElement;
+    expect(fireEvent.wheel(header, { ctrlKey: true, deltaY: -25 })).toBe(true);
+    touch('touchstart', [[100, 100], [200, 100]], header);
+    expect(wrap()).not.toHaveAttribute('data-pinch');
+    expect(touch('touchmove', [[50, 100], [250, 100]], header).defaultPrevented).toBe(false);
+    for (const type of ['gesturestart', 'gesturechange']) {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.assign(event, { scale: 1.5, clientX: 0, clientY: 0 });
+      act(() => {
+        header.dispatchEvent(event);
+      });
+      expect(event.defaultPrevented).toBe(false);
+    }
+    expect(scale()).toBe(1);
   });
 });
 
@@ -301,7 +372,10 @@ describe('Z2 the header row stays pinned at every scale', () => {
   };
 
   it('is sticky at the top of the frame, and the zoom is on the table that holds it, not on the header', () => {
-    expect(rule('.v3 .v3-bk-grid thead th')).toMatch(/position: sticky;\s*top: 0;/);
+    // Issue 520: the position bar is at the top of the frame, under the notice strip if there is one, and the headings
+    // stick right under it.
+    expect(css).toMatch(/\.v3 \.v3-bk-top \{\s*top: var\(--v3-bk-notice\);[^}]*height: var\(--v3-bk-pos-h\);/);
+    expect(rule('.v3 .v3-bk-grid thead th')).toMatch(/position: sticky;[^;]*top: calc\(\(var\(--v3-bk-notice\) \+ var\(--v3-bk-pos-h\)\) \* var\(--v3-bk-inv, 1\)\);/);
     render(<Harness />);
     zoomAll(-25);
     expect(scale()).toBe(2);
@@ -355,7 +429,7 @@ describe('Z3 Activity stays pinned unless its pin is off', () => {
 
   it('works for view-only people', () => {
     render(<Harness plan={VIEWER} initial={{}} />);
-    fireEvent.click(within(screen.getByRole('group', { name: 'Workspace layout' })).getByRole('button', { name: /Table/ }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: /Table/ }));
     const grid = screen.getByRole('table', { name: 'Runsheet table' });
     fireEvent.click(screen.getByRole('button', { name: 'Pin the Activity column' }));
     expect(grid).toHaveAttribute('data-free');
@@ -444,9 +518,9 @@ describe('Z4 Pin Activity reads where Activity really is', () => {
     wrap().scrollLeft = 2000;
     fireEvent.scroll(wrap());
     expect(pinPill()).toBeInTheDocument();
-    const layout = screen.getByRole('group', { name: 'Workspace layout' });
-    fireEvent.click(within(layout).getByRole('button', { name: 'Timeline' }));
-    fireEvent.click(within(layout).getByRole('button', { name: 'Bulk edit' }));
+    const layout = () => within(screen.getByRole('group', { name: 'View' }));
+    fireEvent.click(layout().getByRole('button', { name: 'Cards' }));
+    fireEvent.click(layout().getByRole('button', { name: 'Table' }));
     // A new frame starts at the left: Activity is in view.
     expect(table()).toHaveAttribute('data-free');
     expect(pinPill()).not.toBeInTheDocument();
@@ -575,12 +649,12 @@ describe('Z6 zoom and the pin last for the visit and reset on leaving the runshe
     render(<Harness />);
     wheel(-20);
     fireEvent.click(toggle());
-    const layout = screen.getByRole('group', { name: 'Workspace layout' });
-    fireEvent.click(within(layout).getByRole('button', { name: 'Timeline' }));
-    expect(screen.queryByRole('table', { name: 'Bulk edit grid' })).not.toBeInTheDocument();
+    const layout = () => within(screen.getByRole('group', { name: 'View' }));
+    fireEvent.click(layout().getByRole('button', { name: 'Cards' }));
+    expect(screen.queryByRole('table', { name: 'Table grid' })).not.toBeInTheDocument();
     // The pill is the table's: nothing of it is left in the bar over the Timeline.
     expect(zoomPill()).not.toBeInTheDocument();
-    fireEvent.click(within(layout).getByRole('button', { name: 'Bulk edit' }));
+    fireEvent.click(layout().getByRole('button', { name: 'Table' }));
     expect(scale()).toBeCloseTo(Math.exp(0.2), 6);
     expect(zoomPill()).toBeInTheDocument();
     expect(table()).toHaveAttribute('data-free');

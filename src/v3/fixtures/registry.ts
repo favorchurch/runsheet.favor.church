@@ -4,7 +4,9 @@ import { PrimitivesGallery } from './gallery/Primitives';
 import { runsheetTabFixtures } from '@/v3/runsheet-tab/fixtures';
 import { actionFixtures } from '@/v3/actions/fixtures';
 import { shellFixtures } from '@/v3/shell/fixtures';
-import { servicesFixtures } from '@/v3/services/fixtures';
+import { globalRowFixtures, servicesFixtures } from '@/v3/services/fixtures';
+import { awaitingFixtures } from '@/v3/services/fixtures/awaiting';
+import { servicesFilterFixtures } from '@/v3/services/fixtures/filter';
 import { globalServicesFixtures } from '@/v3/services/fixtures/global';
 import { batchFixtures } from '@/v3/batch/fixtures';
 import { workspaceFixtures } from '@/v3/workspace/fixtures';
@@ -16,6 +18,7 @@ import { offlineFixtures } from '@/v3/offline/fixtures';
 import { bulkFixtures } from '@/v3/bulk/fixtures';
 import { homeRosterFixtures } from '@/v3/home/fixtureIndex';
 import { lookFixtures } from './look';
+import { welcomeFixtures } from './look/welcome';
 import { rev5Fixtures } from './gallery/rev5';
 import { n267Fixtures } from './gallery/n267';
 import { recoveryFixtures } from '@/v3/recovery/fixtureIndex';
@@ -31,6 +34,20 @@ import { keyRoleFixtures } from '@/v3/workspace/fixtures/keyRoles';
 import { keyRolesStripFixtures } from '@/v3/workspace/fixtures/keyRolesStrip';
 import { bridgeFixtures } from './bridge';
 import { photoFixtures } from '@/v3/roster/photoFixtures/fixtureIndex';
+import { applyFixtures } from '@/v3/apply/fixtures';
+import { sectionReadFixtures } from '@/v3/sections/read/fixtures';
+import { sectionCompareFixtures } from '@/v3/sections/compare/fixtures';
+import { sectionTimelineFixtures } from '@/v3/sections/timeline/fixtures';
+import { sectionSheetFixtures } from '@/v3/sections/sheet/fixtures';
+import { leaveFixtures } from '@/v3/draft/leave/fixtures';
+import { draftUiFixtures } from '@/v3/draft/ui/fixtures';
+import { saveCancelCardsFixtures } from '@/v3/workspace/fixtures/saveCancel';
+import { saveCancelTableFixtures } from '@/v3/workspace/fixtures/saveCancel/table';
+import { sectionTableFixtures } from '@/v3/sections/bulk/fixtures';
+import { prepFixtures } from '@/v3/prep/fixtures';
+import { arrivalSkeletonFixtures } from '@/v3/arrival/skeleton/fixtureIndex';
+import { arrivalHomeFixtures } from '@/v3/arrival/home/fixtureIndex';
+import { arrivalRunsheetFixtures } from '@/v3/arrival/runsheet/fixtureIndex';
 
 /**
  * Render id (SPEC section 9, e.g. "D16") -> fixture screen for /dev/v3/[render].
@@ -73,4 +90,22 @@ export const fixtureRegistry: Record<string, ComponentType> = {
   ...keyRolesStripFixtures,
   ...bridgeFixtures,
   ...photoFixtures,
+  ...applyFixtures,
+  ...sectionReadFixtures,
+  ...sectionCompareFixtures,
+  ...welcomeFixtures,
+  ...sectionTimelineFixtures,
+  ...sectionSheetFixtures,
+  ...leaveFixtures,
+  ...draftUiFixtures,
+  ...saveCancelCardsFixtures,
+  ...saveCancelTableFixtures,
+  ...sectionTableFixtures,
+  ...servicesFilterFixtures,
+  ...awaitingFixtures,
+  ...prepFixtures,
+  ...globalRowFixtures,
+  ...arrivalSkeletonFixtures,
+  ...arrivalHomeFixtures,
+  ...arrivalRunsheetFixtures,
 };

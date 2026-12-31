@@ -1,0 +1,12 @@
+{
+  "name": "runsheet-520-table-scroll-studio",
+  "private": true,
+  "scripts": {
+    "dev": "next dev -p 8520 -H 127.0.0.1"
+  },
+  "dependencies": {
+    "next": "15.5.14",
+    "react": "19",
+    "react-dom": "19"
+  }
+}

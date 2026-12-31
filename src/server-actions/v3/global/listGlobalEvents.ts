@@ -3,15 +3,11 @@
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import {
   canEditGlobalRunsheet,
-  canViewGlobalOccurrence,
   globalRosteredOccurrences,
   hasBlanketGlobalView,
 } from '@/lib/runsheetChannelAccess';
 import { expandIcalOccurrences } from '@/lib/scheduleOccurrences';
 import {
-  buildGlobalRunsheetTitle,
-  formatFavorTimeString,
-  globalRunsheetGuid,
   hasActiveFillToken,
   isValidIsoDate,
   parseGlobalChannelCreator,
@@ -25,8 +21,9 @@ import {
   chunk,
   effectiveScheduleFromDate,
   fetchGlobalSchedules,
+  globalScheduleDate,
   globalTitleOwnersOnDate,
-  resolveGlobalScheduleTime24,
+  type GlobalScheduleDate,
 } from './rockGlobalSchedules';
 
 /** A Global occurrence as listed: with the viewer's rostered role name when Rock names one. */
@@ -149,6 +146,8 @@ async function fetchChannelsByTitles(titles: string[]): Promise<Map<string, Glob
  * - Editors on >=1 campus (including ALL edit), Group 46 Global Staff, and ALL-tier holders see all Global events.
  * - Volunteers rostered on a specific Global schedule + Manila date see only that occurrence.
  * - Everyone else (and failed roster lookups without blanket Global access) is refused.
+ * This is the list behind the Global menu entry, so it does not follow canViewGlobalRunsheet: a
+ * campus viewer may open a Global runsheet, and gets no events here that they did not get before.
  */
 export async function listGlobalEvents(
   input: ListGlobalEventsInput = {},
@@ -191,16 +190,7 @@ export async function listGlobalEvents(
 
     const rosteredKeys = new Set(rostered.map((r) => `${r.scheduleId}:${r.date}`));
     const rosteredScheduleIds = new Set(rostered.map((r) => r.scheduleId));
-    const rawOccurrences: Array<{
-      scheduleId: number;
-      scheduleName: string;
-      manilaDate: string;
-      manilaTime24: string;
-      manilaTimeLabel: string;
-      guid: string;
-      canonicalTitle: string | null;
-      youServe: boolean;
-    }> = [];
+    const rawOccurrences: Array<GlobalScheduleDate & { youServe: boolean }> = [];
 
     for (const schedule of schedules) {
       if (!blanketView && !rosteredScheduleIds.has(schedule.id)) continue;
@@ -214,25 +204,11 @@ export async function listGlobalEvents(
 
       let matchedForSchedule = 0;
       for (const occ of occurrences) {
-        if (!canViewGlobalOccurrence(session, schedule.id, occ.date)) continue;
+        if (!blanketView && !rosteredKeys.has(`${schedule.id}:${occ.date}`)) continue;
         if (matchedForSchedule >= limitPerSchedule) break;
         matchedForSchedule += 1;
-        const manilaTime24 = resolveGlobalScheduleTime24(schedule, occ.time);
-        const manilaTimeLabel = formatFavorTimeString(manilaTime24) || '6PM';
-        let canonicalTitle: string | null = null;
-        try {
-          canonicalTitle = buildGlobalRunsheetTitle(schedule.name, occ.date, manilaTimeLabel);
-        } catch {
-          canonicalTitle = null;
-        }
         rawOccurrences.push({
-          scheduleId: schedule.id,
-          scheduleName: schedule.name,
-          manilaDate: occ.date,
-          manilaTime24,
-          manilaTimeLabel,
-          guid: globalRunsheetGuid(schedule.id, occ.date),
-          canonicalTitle,
+          ...globalScheduleDate(schedule, occ),
           youServe: rosteredKeys.has(`${schedule.id}:${occ.date}`),
         });
       }

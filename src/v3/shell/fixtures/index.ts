@@ -9,6 +9,7 @@ const rail = () => import('./N');
 const transition = () => import('./TabTransition');
 const services = () => import('@/v3/services/fixtures/ServicesFixtures');
 const avatarPhoto = () => import('./AvatarPhoto');
+const connectedAssistants = () => import('./ConnectedAssistants');
 
 /** Shell and sign-in renders (SPEC section 9) for /dev/v3/[render]. */
 export const shellFixtures: Record<string, ComponentType> = {
@@ -32,6 +33,13 @@ export const shellFixtures: Record<string, ComponentType> = {
   N01: dynamic(() => rail().then((m) => m.N01RailHome)),
   N02: dynamic(() => rail().then((m) => m.N02RailRoster)),
   N03: dynamic(() => rail().then((m) => m.N03RailCollapsed)),
+  // The Roster badge with nothing, a few and more than 99 requests, rail open and collapsed (issue 654).
+  'roster-badge-0': dynamic(() => rail().then((m) => m.BadgeNone)),
+  'roster-badge-3': dynamic(() => rail().then((m) => m.BadgeFew)),
+  'roster-badge-120': dynamic(() => rail().then((m) => m.BadgeMany)),
+  'roster-badge-0-collapsed': dynamic(() => rail().then((m) => m.BadgeNoneCollapsed)),
+  'roster-badge-3-collapsed': dynamic(() => rail().then((m) => m.BadgeFewCollapsed)),
+  'roster-badge-120-collapsed': dynamic(() => rail().then((m) => m.BadgeManyCollapsed)),
   N04: dynamic(() => signin().then((m) => m.SignInNoAccess)),
   N05: dynamic(() => signin().then((m) => m.SignInSignedOut)),
   N06: dynamic(() => signin().then((m) => m.SignInNoAccess)),
@@ -46,4 +54,16 @@ export const shellFixtures: Record<string, ComponentType> = {
   'shell-avatar-broken-collapsed': dynamic(() => avatarPhoto().then((m) => m.ShellAvatarBrokenCollapsed)),
   'shell-avatar-photo-account': dynamic(() => avatarPhoto().then((m) => m.ShellAvatarPhotoAccount)),
   'shell-avatar-broken-account': dynamic(() => avatarPhoto().then((m) => m.ShellAvatarBrokenAccount)),
+  // Connected assistants in the Account sheet (one per state, fixed clock).
+  'S3-one': dynamic(() => connectedAssistants().then((m) => m.S3One)),
+  'S3-two': dynamic(() => connectedAssistants().then((m) => m.S3Two)),
+  'S3-unknown': dynamic(() => connectedAssistants().then((m) => m.S3Unknown)),
+  'S3-many': dynamic(() => connectedAssistants().then((m) => m.S3Many)),
+  'S3-loading': dynamic(() => connectedAssistants().then((m) => m.S3Loading)),
+  'S3-busy': dynamic(() => connectedAssistants().then((m) => m.S3Busy)),
+  'S3-done': dynamic(() => connectedAssistants().then((m) => m.S3Done)),
+  'S3-error': dynamic(() => connectedAssistants().then((m) => m.S3Error)),
+  'S3-switched': dynamic(() => connectedAssistants().then((m) => m.S3Switched)),
+  'S3-unread': dynamic(() => connectedAssistants().then((m) => m.S3Unread)),
+  'S3-empty': dynamic(() => connectedAssistants().then((m) => m.S3Empty)),
 };

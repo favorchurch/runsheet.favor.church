@@ -1,13 +1,16 @@
 'use server';
 
+import { callerWantsFreshReads } from '@/auth0-hooks/server/callerSession';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet } from '@/server-actions/internal/rockFetch';
 import type { DynamicAttributeColumn, RunsheetItemRow, RunsheetColumnMetadata } from '@/types/Runsheet';
-import { isPersonColumn, HIDDEN_ATTRIBUTE_KEYS } from '@/constants/runsheetColumns';
+import { isPersonColumn, HIDDEN_ATTRIBUTE_KEYS, SECTION_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
 import { hasGrowRole } from '@/lib/permissions';
+import { assertChannelAnswer } from '@/lib/rockChannelAnswer';
 import { isGlobalRunsheetTitle } from '@/lib/runsheetCampus';
 import { hasActiveFillToken } from '@/lib/v3/global/fillToken';
-import { canViewRunsheetChannel, globalRosteredOccurrences } from '@/lib/runsheetChannelAccess';
+import { canEditRunsheetChannel, canViewRunsheetChannel, globalRosteredOccurrences } from '@/lib/runsheetChannelAccess';
+import { isRestrictedPreacherNoteField } from '@/lib/v3/store/redaction';
 import { fetchGrowSchedules } from '@/server-actions/internal/rockGrowSchedules';
 import { fetchGlobalSchedules } from '@/server-actions/v3/global/rockGlobalSchedules';
 import { assertRunsheetViewAccess, isRockNotFound } from '@/server-actions/runsheetAuthorization';
@@ -87,12 +90,14 @@ function looksLikePersonKey(value: string): boolean {
 async function resolvePersonNamesBatch(rawValues: string[]): Promise<Map<string, string>> {
   const result = new Map<string, string>();
   const toResolve = new Set<string>();
+  // A fresh read neither reads nor fills the memo, so it resolves names as Rock holds them now.
+  const memo = callerWantsFreshReads() ? undefined : personNameCache;
 
   for (const rawValue of rawValues) {
     const trimmed = rawValue?.trim() ?? '';
     if (!trimmed || trimmed === 'undefined') continue;
 
-    const cached = personNameCache.get(trimmed);
+    const cached = memo?.get(trimmed);
     if (cached) {
       result.set(trimmed, cached);
       continue;
@@ -146,7 +151,7 @@ async function resolvePersonNamesBatch(rawValues: string[]): Promise<Map<string,
   for (const key of keys) {
     const match = byValue.get(key);
     if (match?.PersistedTextValue) {
-      personNameCache.set(key, match.PersistedTextValue);
+      memo?.set(key, match.PersistedTextValue);
       result.set(key, match.PersistedTextValue);
       continue;
     }
@@ -180,7 +185,7 @@ async function resolvePersonNamesBatch(rawValues: string[]): Promise<Map<string,
             if (!person?.FirstName) continue;
             const fullName = `${person.FirstName} ${person.LastName || ''}`.trim();
             for (const key of idToKeys.get(String(person.Id)) || []) {
-              personNameCache.set(key, fullName);
+              memo?.set(key, fullName);
               result.set(key, fullName);
             }
           }
@@ -244,6 +249,7 @@ export async function rockGetRunsheetDetails(channelId: number) {
     } | null, Awaited<ReturnType<typeof fetchGrowSchedules>>];
 
     if (!channel) return notFound(channelId, 'missing');
+    assertChannelAnswer(channel, channelId);
     if (channel.ContentChannelTypeId !== RUNSHEET_CONTENT_CHANNEL_TYPE_ID) return notFound(channelId, 'not-runsheet');
 
     // A Global channel still carrying its fill token is partially seeded: not found until it clears.
@@ -293,6 +299,7 @@ export async function rockGetRunsheetDetails(channelId: number) {
         $orderby: 'Order asc,Id asc',
       },
       NO_CACHE,
+      { mustBeList: true },
     );
 
     const rawItemsPromise = rockGet(
@@ -303,6 +310,7 @@ export async function rockGetRunsheetDetails(channelId: number) {
         loadAttributes: 'simple',
       },
       NO_CACHE,
+      { mustBeList: true },
     );
 
     const [resolvedAttrs, resolvedItems] = await Promise.all([rawAttrsPromise, rawItemsPromise]);
@@ -310,8 +318,11 @@ export async function rockGetRunsheetDetails(channelId: number) {
 
     // DURATION drives the dedicated Start/End/Duration columns, SONGITEMID
     // is an internal reference to the linked Song, and SIBLINGKEY is the shared row key.
+    // Preacher notes are for people who may edit this runsheet, also when they are an item column.
+    const readsNotes = canEditRunsheetChannel(session, channel.Name, growSchedules);
     const columns: DynamicAttributeColumn[] = (rawAttrs || [])
       .filter((attr) => !HIDDEN_ATTRIBUTE_KEYS.includes(attr.Key))
+      .filter((attr) => readsNotes || !(isRestrictedPreacherNoteField(attr.Key) || isRestrictedPreacherNoteField(attr.Name)))
       .map((attr) => ({
         id: attr.Id,
         key: attr.Key,
@@ -377,6 +388,10 @@ export async function rockGetRunsheetDetails(channelId: number) {
           attributeValues[col.key] = rawVal;
         }
 
+        // Never a column, but the row keeps it: it is what makes the row a section heading.
+        const section = getAttrVal(SECTION_ATTRIBUTE_KEY);
+        if (section) attributeValues[SECTION_ATTRIBUTE_KEY] = section;
+
         // The activity title attribute is the source of truth; Rock's own Title
         // column is the plain-text mirror kept for Rock's admin screens.
         const titleVal = attributeValues.ACTIVITYTITLE || item.Title || '';
@@ -406,7 +421,7 @@ export async function rockGetRunsheetDetails(channelId: number) {
     return {
       success: true,
       data: {
-        channelId: channel.Id,
+        channelId,
         name: channel.Name,
         subtitle: channel.Description || '',
         // Stored independently of Name/Description so editing Start Time never
@@ -417,6 +432,7 @@ export async function rockGetRunsheetDetails(channelId: number) {
         contentChannelTypeId: typeId,
         columns,
         items,
+        ...((rawAttrs || []).some((attr) => attr.Key === SECTION_ATTRIBUTE_KEY) ? { sectionsEnabled: true as const } : {}),
       },
     };
   } catch (err: any) {

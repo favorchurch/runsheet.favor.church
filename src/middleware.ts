@@ -6,13 +6,17 @@ import {
   setCurrentMajorVersionCookie,
 } from '@/lib/appVersionCookie';
 import { CLEAR_ALL_COOKIES_QUERY_PARAM } from '@/lib/logoutCookies';
-import { REQUEST_PATH_HEADER } from '@/v3/signin/returnTo';
+import { OPEN_IN_BROWSER_PATH } from '@/v3/browser-link/openPath';
+import { REQUEST_PATH_HEADER, safeReturnTo } from '@/v3/signin/returnTo';
+import { MAX_ENCODED_RETURN_TO, VERSION_RETURN_COOKIE, VERSION_RETURN_COOKIE_SECONDS } from '@/v3/signin/signInFlow';
 import { NextRequest, NextResponse } from 'next/server';
 
 export const config = {
   // `.well-known` is excluded so the Favor App association files are always served
   // as plain 200s: Apple and Google reject any redirect (canonical host, version cookie).
-  matcher: ['/((?!_next|api|images|img|icon\\.png|favicon\\.ico|redirect|\\.well-known).*)'],
+  // `v3/logo` holds pictures: a redirect would break them on the page Facebook's in-app browser is sent to.
+  // `mcp` is excluded because assistants post to it: a redirect would drop the message, and it uses no cookie.
+  matcher: ['/((?!_next|api|images|img|v3/logo/|icon\\.png|favicon\\.ico|redirect|\\.well-known|mcp$).*)'],
 };
 
 function getExpectedUrl(): URL | null {
@@ -22,9 +26,29 @@ function getExpectedUrl(): URL | null {
 function buildLogoutUrl(req: NextRequest, expectedUrl: URL | null): URL {
   const logoutUrl = new URL('/api/auth/logout', expectedUrl?.origin ?? req.nextUrl.origin);
   logoutUrl.searchParams.set(CLEAR_ALL_COOKIES_QUERY_PARAM, '1');
-  logoutUrl.searchParams.set('returnTo', `${req.nextUrl.pathname}${req.nextUrl.search}`);
 
   return logoutUrl;
+}
+
+const requestedPath = (req: NextRequest) => `${req.nextUrl.pathname}${req.nextUrl.search}`;
+
+/**
+ * Keeps the open page for the sign-in that follows the version sign-out. Only a page being opened: one
+ * loaded ahead, or the data of a page, is not where the person is. The mode tells them apart, not the
+ * destination: a page opened through the offline worker arrives with an empty destination.
+ */
+function rememberOpenPage(req: NextRequest, response: NextResponse): void {
+  const mode = req.headers.get('sec-fetch-mode');
+  if (req.method !== 'GET' || (mode && mode !== 'navigate')) return;
+  const path = safeReturnTo(requestedPath(req));
+  if (path === '/' || encodeURIComponent(path).length > MAX_ENCODED_RETURN_TO) return;
+  response.cookies.set(VERSION_RETURN_COOKIE, path, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    path: '/',
+    maxAge: VERSION_RETURN_COOKIE_SECONDS,
+  });
 }
 
 function maybeRedirectToCanonicalHost(req: NextRequest, expectedUrl: URL | null): NextResponse | null {
@@ -43,13 +67,16 @@ function maybeRedirectFacebookApp(req: NextRequest, expectedUrl: URL | null): Ne
   const isFacebookApp = ua.includes('FBAN') && ua.includes('FBAV');
   if (!isFacebookApp) return null;
 
-  const redirectUrl = new URL(expectedUrl.origin + '/redirect');
-  redirectUrl.searchParams.set('to', req.nextUrl.href);
+  const redirectUrl = new URL(expectedUrl.origin + OPEN_IN_BROWSER_PATH);
+  redirectUrl.searchParams.set('to', requestedPath(req));
 
   return NextResponse.redirect(redirectUrl, 307);
 }
 
 const LEGACY_LINK = '/legacy-link';
+
+/** Where a person allows an assistant. Its query names the request, and its form is posted back to it. */
+const CONSENT_PATH = '/connect-ai/allow';
 
 /** The request, rewritten to another path with its query kept. */
 function rewriteTo(req: NextRequest, pathname: string): URL {
@@ -87,23 +114,29 @@ export function middleware(req: NextRequest) {
   const canonicalRedirect = maybeRedirectToCanonicalHost(req, expectedUrl);
   if (canonicalRedirect) return canonicalRedirect;
 
-  const facebookRedirect = maybeRedirectFacebookApp(req, expectedUrl);
+  const consent = req.nextUrl.pathname === CONSENT_PATH;
+
+  // Not on the consent page: its request is tied to the browser that started it, and a posted form would be lost.
+  const facebookRedirect = consent ? null : maybeRedirectFacebookApp(req, expectedUrl);
   if (facebookRedirect) return facebookRedirect;
 
+  // Not on the consent page: the sign-out drops the path to come back to, and the cookie that ties the request to this
+  // browser. The version cookie is left as it is there, so the next page of the website still makes the check.
   const cookieMajorVersion = req.cookies.get(APP_MAJOR_VERSION_COOKIE)?.value;
-  if (hasMajorVersionMismatch(cookieMajorVersion)) {
+  if (!consent && hasMajorVersionMismatch(cookieMajorVersion)) {
     // Refresh the version cookie on the redirect itself. Logout never touches it, and this branch
     // is the only place it is rewritten, so without this the request that comes back from logout
     // still carries the stale value and redirects to logout again, forever.
     const logout = NextResponse.redirect(buildLogoutUrl(req, expectedUrl), 307);
     setCurrentMajorVersionCookie(logout);
+    rememberOpenPage(req, logout);
     return logout;
   }
 
   // Server layouts cannot read the URL, so pass the requested path on for the sign-in return path.
   // Always overwritten here: a client-sent value is never trusted.
   const requestHeaders = new Headers(req.headers);
-  requestHeaders.set(REQUEST_PATH_HEADER, `${req.nextUrl.pathname}${req.nextUrl.search}`);
+  requestHeaders.set(REQUEST_PATH_HEADER, requestedPath(req));
 
   // Legacy runsheet links are rewritten, not redirected, so the address in the browser stays the one the
   // person typed: a one-part channel id goes to the page that sends it on to /services/[channelId], and any
@@ -115,7 +148,7 @@ export function middleware(req: NextRequest) {
   // Only when the browser lacks the current value. A Set-Cookie on every response made Next treat each
   // server action as one that changed cookies: its answer carried a fresh render of the page and the
   // client dropped its router cache, so Home re-ran its mount effects and looped.
-  if (cookieMajorVersion !== CURRENT_APP_MAJOR_VERSION) setCurrentMajorVersionCookie(response);
+  if (!consent && cookieMajorVersion !== CURRENT_APP_MAJOR_VERSION) setCurrentMajorVersionCookie(response);
 
   return response;
 }

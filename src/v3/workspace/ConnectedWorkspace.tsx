@@ -2,7 +2,7 @@
 
 import { ClockIcon } from '@heroicons/react/24/outline';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import type { CampusClock } from '@/lib/runsheetLiveProgress';
 import { prepareSaveFieldInput } from '@/lib/v3/plan/clientSave';
 import type { PlanKeyRole, ServicePlan } from '@/lib/v3/plan/types';
@@ -13,12 +13,21 @@ import {
   moveActivity,
   restoreActivity,
 } from '@/server-actions/v3/plan/activities';
+import type { CopyUndoClient } from '@/v3/draft/copyUndo';
 import { ServiceActionsHost } from '@/v3/actions/ServiceActions';
 import { connectServiceActions } from '@/v3/actions/connected';
 import type { EditorServices } from '@/v3/editor/types';
 import { useActivityEditing, type UseActivityEditingOptions } from '@/v3/editor/useActivityEditing';
+import { askToLeave } from '@/v3/draft/leave/guard';
+import { legacyChanges } from '@/v3/draft/legacy';
+import { prepareDraftInput } from '@/v3/draft/prepare';
+import type { DraftHost } from './cardsDraft/useCardsDraft';
 import { serviceWindow, type ServiceSchedule } from '@/v3/live-edit/lifecycle';
+import { useCampusClock } from '@/v3/live-edit/useCampusClock';
 import { useLiveService } from '@/v3/live-edit/useLiveService';
+import { connectPrep } from '@/v3/prep/connected';
+import { prepEvent, withStart } from '@/v3/prep/model';
+import type { PrepHost } from '@/v3/prep/types';
 import { extractRunsheetCampus } from '@/lib/runsheetCampus';
 import { useShell, useShellDestination, useShellLiveNavScope } from '@/v3/shell/ShellContext';
 import { OfflineWorkspace } from '@/v3/offline/OfflineWorkspace';
@@ -30,15 +39,21 @@ import type { GlobalViewerTime } from './globalTime';
 import { connectKeyRoleSource } from './rolePicker/connected';
 import { KeyRoleSourceContext } from './rolePicker/source';
 import type { OnRoleSaved } from './rolePicker/useRolePicker';
+import { HeldContext } from './savedView';
 import type { WorkspaceActions, WorkspaceSong } from './types';
 import { PersonContext, ReorderingContext } from './workspaceContext';
 // T12: change awareness, presence and version history on the real route.
 import { PresenceAvatars, useServiceUpdates } from '@/v3/awareness';
 import { awarenessClient } from '@/v3/awareness/client';
+import type { AwarenessClient } from '@/v3/awareness/types';
 import { VersionHistory } from '@/v3/history';
 import { historyClient } from '@/v3/history/client';
 import { Toast, type MenuItem } from '@/v3/ui';
 // end T12
+// Issue 308: apply this visit's saves to the day's other services.
+import { ApplySheet } from '@/v3/apply/ApplySheet';
+import { serverApplyClient } from '@/v3/apply/client';
+import { ApplyContext, useApplyController } from '@/v3/apply/useApply';
 
 /** "9:46 AM" in the viewer's own clock. Read after mount so the server and first paint agree. */
 function useLocalTime(iso: string): string | undefined {
@@ -64,6 +79,14 @@ const EDITOR_SERVICES: EditorServices = {
     return result.songs.map((song) => ({ id: song.id, title: song.cleanTitle }));
   },
 };
+
+/** For a workspace mounted out of sight: the store "is not there", so nothing is joined, polled or left. */
+const HELD_AWARENESS: AwarenessClient = {
+  ...awarenessClient,
+  heartbeat: async () => ({ success: true, available: false }),
+  leave: async () => ({ success: true, available: false }),
+};
+const NEVER = new Promise<never>(() => undefined);
 
 // T21: the service just chosen in the Runsheet tab's picker. The tab remounts the workspace for the
 // new service (nothing of the old one's edit visit or save queue carries over), so the choice is
@@ -94,15 +117,20 @@ export interface ConnectedWorkspaceProps {
   services?: readonly TodayChoice[];
   /**
    * T22 (A16): the signed-in person and the runsheet's campus. With it the workspace keeps a device
-   * copy for reading offline, offline editing and reconnect reconciliation (T15), composed with the
-   * same edit visit, awareness and service actions.
+   * copy for reading offline and offers what an earlier version kept there, composed with the same edit
+   * visit, awareness and service actions.
    */
   identity?: OfflineIdentity;
+  /**
+   * Runsheet 542: whose draft the device keeps, on a route that gives no `identity` (the Runsheet tab, which
+   * has no offline copy). Unused while Save and Cancel is off.
+   */
+  draftIdentity?: OfflineIdentity;
   /** `?activity=`: opens at this activity, its editor open for a planner who may edit now (compare's links). */
   openActivityId?: number;
 }
 
-/** The live editing engine (one per visit) under the workspace. */
+/** The editor, the grid and the Undo writes (one set per visit) under the workspace. */
 function LiveEditingWorkspace({
   workspace,
   options,
@@ -123,38 +151,81 @@ function LiveEditingWorkspace({
  * T21: the same workspace serves the Runsheet tab and every service link (SPEC 13.1); a planner edits
  * a running service directly and may switch to reading with Finish editing (13.4).
  */
-export function ConnectedWorkspace({ plan, title, time, date, sub, globalTime, songs, schedule, clock, entry = 'link', backHref, explicitSelection = false, services, identity, openActivityId }: ConnectedWorkspaceProps) {
+export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globalTime, songs, schedule, clock, entry = 'link', backHref, explicitSelection = false, services, identity, draftIdentity, openActivityId }: ConnectedWorkspaceProps) {
   const router = useRouter();
+  // Issue 543: a prep start just stored shows at once and stays until the reloaded plan brings it.
+  const [storedStart, setStoredStart] = useState<{ plan: ServicePlan; start: number } | null>(null);
+  const plan = useMemo(() => (storedStart?.plan === loaded ? withStart(loaded, storedStart.start) : loaded), [loaded, storedStart]);
+  // Runsheet 542: while a draft is open the tab stays on its day, so nothing reloads it onto the next one.
+  const draftOpen = useRef(false);
+  const [hasDraft, setHasDraft] = useState(false);
+  const [dayDue, setDayDue] = useState(false);
+  const dayHeld = useRef(false);
+  const onDraftChange = useCallback((open: boolean) => {
+    draftOpen.current = open;
+    setHasDraft(open);
+  }, []);
+  const reload = useCallback(() => {
+    if (!dayHeld.current) router.refresh();
+  }, [router]);
   const shell = useShell();
   const savedAt = useLocalTime(plan.loadedAt);
   const channelId = plan.channelId;
   const workspacePath = entry === 'tab' ? '/runsheet' : '/services/' + channelId;
-  useShellLiveNavScope(workspacePath, extractRunsheetCampus(plan.name), schedule.dateKey && !schedule.template && (entry === 'link' || explicitSelection) ? channelId : undefined);
+  const held = useContext(HeldContext);
+  useShellLiveNavScope(workspacePath, extractRunsheetCampus(plan.name), schedule.dateKey && !schedule.template && (entry === 'link' || explicitSelection) ? channelId : undefined, false, held);
+  // Issue 308: every confirmed save and activity action goes through this, whatever view made it.
+  const apply = useApplyController(channelId, serverApplyClient);
+  apply.setSource(plan, songs);
+  const editorServices = useMemo(() => apply.wrapServices(EDITOR_SERVICES), [apply]);
+  const history = useMemo(() => apply.wrapHistory(historyClient), [apply]);
+
+  // Runsheet 255: a section change is one call; what it stored joins the Apply list like any save.
+  const sectionChange = useMemo(() => {
+    const send = apply.wrapSectionChange(async (input) => {
+      const { applySectionChange } = await import('@/server-actions/v3/plan/applySectionChange');
+      return applySectionChange(input);
+    });
+    return (input: Parameters<NonNullable<WorkspaceActions['applySectionChange']>>[0]) => send({ channelId, ...input });
+  }, [apply, channelId]);
 
   const actions = useMemo<WorkspaceActions | undefined>(
     () =>
       plan.canEdit
-        ? {
+        ? apply.wrapActions({
             addActivity: (input) => addActivity({ channelId, ...input }),
             moveActivity: (input) => moveActivity({ channelId, ...input }),
             duplicateActivity: (input) => duplicateActivity({ channelId, ...input }),
             deleteActivity: (input) => deleteActivity({ channelId, ...input }),
             restoreActivity: (input) => restoreActivity({ channelId, ...input }),
-            refresh: () => router.refresh(),
-          }
+            applySectionChange: sectionChange,
+            refresh: reload,
+          })
         : undefined,
-    [plan.canEdit, channelId, router],
+    [plan.canEdit, channelId, reload, apply, sectionChange],
   );
 
   // T21: lifecycle by campus time and the edit visit. A new campus day sends the tab looking for
   // that day's service; a link keeps its service and only its phase moves on.
   const span = useMemo(() => serviceWindow(plan.activities, plan.serviceStartMinutes), [plan.activities, plan.serviceStartMinutes]);
   const flushRef = useRef<(() => void) | undefined>(undefined);
-  const onNewDay = useCallback(() => {
+  const goToNewDay = useCallback(() => {
     flushRef.current?.();
     // The new day's service is chosen afresh: the pinned one is not today's any more.
     router.replace('/runsheet', { scroll: false });
   }, [router]);
+  const onNewDay = useCallback(() => {
+    if (!draftOpen.current) return goToNewDay();
+    dayHeld.current = true;
+    setDayDue(true);
+  }, [goToNewDay]);
+  // Saved or discarded: the tab moves on now.
+  useEffect(() => {
+    if (!dayDue || hasDraft) return;
+    dayHeld.current = false;
+    setDayDue(false);
+    goToNewDay();
+  }, [dayDue, hasDraft, goToNewDay]);
   const live = useLiveService({
     serviceId: channelId,
     canEdit: plan.canEdit,
@@ -163,6 +234,8 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, globalTime, s
     clock,
     onNewDay: entry === 'tab' ? onNewDay : undefined,
   });
+  // The campus's own date: `live.clock` is dated as the service while that runs across midnight.
+  const { dateKey: today } = useCampusClock({ initial: clock, timeZone: schedule.timeZone, frozen: schedule.dateKey === null });
   // A template is not a service: it keeps Services highlighted.
   useShellDestination(live.phase === 'template' ? 'services' : undefined);
   const [picked] = useState(() => {
@@ -202,18 +275,65 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, globalTime, s
     window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
   }, [openActivityId]);
 
-  // T11: field saves go through saveField with rich text sanitised in the browser first.
+  // T11: a step of Undo writes a cell through saveField, rich text sanitised in the browser first.
   const { columns } = plan;
-  const save = useCallback<FieldSaveTransport>(
-    async (request) => {
-      const { saveField } = await import('@/server-actions/v3/plan/saveField');
-      return saveField(prepareSaveFieldInput({ columns }, { channelId, ...request }));
-    },
-    [channelId, columns],
+  const save = useMemo<FieldSaveTransport>(
+    () =>
+      apply.wrapSave(async (request) => {
+        const { saveField } = await import('@/server-actions/v3/plan/saveField');
+        return saveField(prepareSaveFieldInput({ columns }, { channelId, ...request }));
+      }),
+    [channelId, columns, apply],
   );
-  const server = useMemo(
-    () => (identity ? createServerBindings({ channelId, columns, refresh: () => router.refresh() }) : null),
-    [identity, channelId, columns, router],
+  const server = useMemo(() => {
+    if (!identity) return null;
+    const bound = apply.wrapServer(createServerBindings({ channelId, columns, refresh: reload }));
+    return { ...bound, actions: { ...bound.actions, applySectionChange: sectionChange } };
+  }, [identity, channelId, columns, reload, apply, sectionChange]);
+
+  // Runsheet 542: the one Save of a draft. Both routes have the person, so both keep the draft on the device.
+  const personId = (identity ?? draftIdentity)?.personId;
+  const campus = (identity ?? draftIdentity)?.campus;
+  const draftHost = useMemo<DraftHost>(
+    () => ({
+      identity: personId === undefined || campus === undefined ? null : { personId, campus },
+      legacy: legacyChanges(),
+      broughtBack: apply.broughtBack,
+      send: apply.wrapDraft(async (input) => {
+        const { saveDraft } = await import('@/server-actions/v3/plan/saveDraft');
+        return saveDraft(prepareDraftInput({ columns }, input));
+      }),
+    }),
+    [personId, campus, columns, apply],
+  );
+
+  // Issue 543: the prep start. Everyone reads it, and only those who may edit can change it.
+  const prep = useMemo<PrepHost>(
+    () => ({
+      ...prepEvent(loaded.name, schedule),
+      personId,
+      ...(loaded.canEdit ? { client: connectPrep(channelId), onStart: (start: number) => setStoredStart({ plan: loaded, start }) } : {}),
+    }),
+    [loaded, schedule, personId, channelId],
+  );
+
+  // Issue 543: Undo of a copy into this service. Not wrapped by Apply: the copy is not offered to other services,
+  // so taking it back must not be either.
+  const copyUndo = useMemo<CopyUndoClient>(
+    () => ({
+      read: async () => {
+        const { getServicePlan } = await import('@/server-actions/v3/plan/getServicePlan');
+        const result = await getServicePlan(channelId);
+        return result.success ? result.plan : null;
+      },
+      save: async (request) => {
+        const { saveField } = await import('@/server-actions/v3/plan/saveField');
+        return saveField(prepareSaveFieldInput({ columns }, { channelId, ...request }));
+      },
+      remove: (itemId, baseFields) => deleteActivity({ channelId, itemId, baseFields }),
+      restore: (input) => restoreActivity({ channelId, ...input }),
+    }),
+    [channelId, columns],
   );
 
   // T12: poll for others' changes and presence while open; a landed change reloads the plan.
@@ -223,15 +343,16 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, globalTime, s
   const awareness = useServiceUpdates({
     channelId,
     activities: plan.activities,
-    client: awarenessClient,
-    onRemoteChange: router.refresh,
+    client: held ? HELD_AWARENESS : awarenessClient,
+    onRemoteChange: reload,
     editingItemId,
     loadedAt: plan.loadedAt,
     hold: reordering,
   });
   const [historyOpen, setHistoryOpen] = useState(false);
   const historyItems = useMemo<MenuItem[]>(
-    () => [{ id: 'history', label: 'Version history', icon: <ClockIcon aria-hidden="true" className="v3-ic" />, onSelect: () => setHistoryOpen(true) }],
+    // With a draft open it is saved or discarded first (D5).
+    () => [{ id: 'history', label: 'Version history', icon: <ClockIcon aria-hidden="true" className="v3-ic" />, onSelect: () => askToLeave(() => setHistoryOpen(true)) }],
     [],
   );
   // end T12
@@ -242,24 +363,28 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, globalTime, s
   const [savedRoles, setSavedRoles] = useState<{ plan: ServicePlan; roles: Record<string, Pick<PlanKeyRole, 'value' | 'people'>> } | null>(null);
   const shownPlan = useMemo<ServicePlan>(
     () =>
-      savedRoles?.plan === plan ? { ...plan, keyRoles: plan.keyRoles.map((role) => ({ ...role, ...savedRoles.roles[role.role] })) } : plan,
-    [plan, savedRoles],
+      savedRoles?.plan === loaded ? { ...plan, keyRoles: plan.keyRoles.map((role) => ({ ...role, ...savedRoles.roles[role.role] })) } : plan,
+    [plan, loaded, savedRoles],
   );
   const onChangeRole = useCallback<OnRoleSaved>(
     (role, value, people) => {
-      setSavedRoles((was) => ({ plan, roles: { ...(was?.plan === plan ? was.roles : {}), [role]: { value, people } } }));
-      router.refresh();
+      setSavedRoles((was) => ({ plan: loaded, roles: { ...(was?.plan === loaded ? was.roles : {}), [role]: { value, people } } }));
+      reload();
     },
-    [plan, router],
+    [loaded, reload],
   );
 
   // T21: Share, Export PDF and the rest of the service actions (each server action authorizes
   // the caller); while reading a running service the menu keeps only what does not edit.
-  const api = useMemo(() => connectServiceActions(), []);
+  const api = useMemo(() => {
+    const connected = connectServiceActions();
+    return held ? { ...connected, listServices: () => NEVER } : connected;
+  }, [held]);
   const navigate = useCallback((href: string) => router.push(href), [router]);
 
   return (
     <PersonContext.Provider value={identity?.personId}>
+    <ApplyContext.Provider value={apply}>
     <ReorderingContext.Provider value={setReordering}>
     <KeyRoleSourceContext.Provider value={roleSource}>
       <ServiceActionsHost
@@ -270,6 +395,8 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, globalTime, s
         // Version history is a planner's tool; viewers get Share and Export PDF (J9).
         extraItems={plan.canEdit ? historyItems : undefined}
         readFirst={live.readFirst}
+        live={live.phase === 'running'}
+        unsaved={hasDraft}
         onAccount={entry === 'tab' ? shell?.openAccount : undefined}
         navigate={navigate}
       >
@@ -300,23 +427,29 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, globalTime, s
             onEditingChange: setEditingItemId,
             moreItems: parts.moreItems,
             compare: parts.compare,
+            copied: parts.copied,
+            copyUndo: plan.canEdit ? copyUndo : undefined,
             // end T12
             // Rico (compare R5): compare's links open a service in the app, at an activity.
             navigate,
             focusActivityId: openActivityId,
+            draft: draftHost,
+            onDraftChange,
+            prep,
+            today,
           };
           // T22 (A16): with the person's identity the workspace also works offline.
           return identity && server ? (
             <OfflineWorkspace
               {...workspace}
               todayServices={services}
-              services={EDITOR_SERVICES}
+              services={editorServices}
               identity={identity}
               server={server}
               flushRef={flushRef}
             />
           ) : (
-            <LiveEditingWorkspace workspace={workspace} options={{ plan, save, songs, savedAt, services: EDITOR_SERVICES }} flushRef={flushRef} />
+            <LiveEditingWorkspace workspace={workspace} options={{ plan, save, songs, savedAt, services: editorServices }} flushRef={flushRef} />
           );
         }}
       </ServiceActionsHost>
@@ -326,13 +459,15 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, globalTime, s
         open={historyOpen}
         onClose={() => setHistoryOpen(false)}
         plan={plan}
-        client={historyClient}
-        onRestored={router.refresh}
+        client={history}
+        onRestored={reload}
         readFirst={live.readFirst}
       />
       {/* end T12 */}
+      <ApplySheet apply={apply} />
     </KeyRoleSourceContext.Provider>
     </ReorderingContext.Provider>
+    </ApplyContext.Provider>
     </PersonContext.Provider>
   );
 }

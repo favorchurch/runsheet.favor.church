@@ -12,6 +12,9 @@ import type { MenuItem } from '@/v3/ui';
 import '../workspace.css';
 import { globalViewerTime } from '../globalTime';
 import { titleStartMinutes, workspaceHeading } from '../heading';
+import { fixturePrepClient } from '@/v3/prep/fixtures/client';
+import { prepEvent, withStart } from '@/v3/prep/model';
+import type { PrepHost, PrepSheetStart } from '@/v3/prep/types';
 import { retime } from '../model';
 import { ServiceWorkspace } from '../ServiceWorkspace';
 import { WorkspaceNoAccess } from '../states';
@@ -29,11 +32,14 @@ const NINA = { name: 'Nina Cruz', initials: 'NC', campus: 'Manila', email: 'nina
 const BEN = { name: 'Ben Carter', initials: 'BC', campus: 'Brisbane', email: 'ben.carter@example.org' };
 const JUN = { name: 'Jun Dela Cruz', initials: 'JD', campus: 'Manila', email: 'jun.delacruz@example.org' };
 
-type Who = 'editor' | 'staff' | 'volunteer';
+const DAN = { name: 'Dan Whitaker', initials: 'DW', campus: 'Brisbane', email: 'dan.whitaker@example.org' };
+
+type Who = 'editor' | 'staff' | 'volunteer' | 'brisbaneEditor';
 const PEOPLE: Record<Who, { user: typeof MARA; rosterCount: number; viewer: RunsheetCampusCode; canEdit: boolean }> = {
   editor: { user: MARA, rosterCount: 1, viewer: 'MNL', canEdit: true },
   staff: { user: NINA, rosterCount: 1, viewer: 'MNL', canEdit: false },
   volunteer: { user: BEN, rosterCount: 1, viewer: 'BNE', canEdit: false },
+  brisbaneEditor: { user: DAN, rosterCount: 0, viewer: 'BNE', canEdit: true },
 };
 
 /** The sample runsheet's name: Manila 6PM. The first activity starts half an hour before. */
@@ -80,8 +86,8 @@ function activities(empty: boolean): PlanActivity[] {
   );
 }
 
-function globalPlan(canEdit: boolean, empty: boolean, keyRoles: PlanKeyRole[]): ServicePlan {
-  const base = fixturePlan({ canEdit, entitled: true, empty, channelId: 2400 });
+function globalPlan(canEdit: boolean, empty: boolean, keyRoles: PlanKeyRole[], entitled = true): ServicePlan {
+  const base = fixturePlan({ canEdit, entitled, empty, channelId: 2400 });
   const rows = activities(empty);
   return {
     ...base,
@@ -109,15 +115,24 @@ const save = async (request: { itemId: number; field: string; value: string }): 
   history: { recorded: false, reason: 'unconfigured' },
 });
 
-function GlobalRundown({ who, empty = false, unlinked = false }: { who: Who; empty?: boolean; unlinked?: boolean }) {
+/** Issue 543: `prep` shows the prep start line; its `sheet` is open from the start. `views` adds Cards and Table, for a campus viewer, who is sent no preacher notes. */
+export function GlobalRundown({ who, empty = false, unlinked = false, views = false, prep }: { who: Who; empty?: boolean; unlinked?: boolean; views?: boolean; prep?: { sheet?: PrepSheetStart } }) {
   const { user, rosterCount, viewer, canEdit } = PEOPLE[who];
-  const plan = useMemo(() => globalPlan(canEdit, empty, unlinked ? UNLINKED_ROLES : ROLES), [canEdit, empty, unlinked]);
+  const [start, setStart] = useState(START);
+  const plan = useMemo(() => withStart(globalPlan(canEdit, empty, unlinked ? UNLINKED_ROLES : ROLES, prep || views ? canEdit : true), start), [canEdit, empty, unlinked, views, prep, start]);
   const [roles, setRoles] = useState(plan.keyRoles);
   const actions = useMemo(() => (canEdit ? fixtureActions(plan) : undefined), [canEdit, plan]);
   const editing = useActivityEditing({ plan, save, savedAt: '9:46 AM' });
   const schedule = serviceSchedule(plan.name);
   const globalTime = globalViewerTime(schedule.dateKey ?? '', titleStartMinutes(plan.name) ?? START, viewer);
   const heading = workspaceHeading(plan.name, plan.subtitle, schedule, globalTime);
+  const host = useMemo<PrepHost | undefined>(() => {
+    if (!prep) return undefined;
+    const event = prepEvent(NAME, serviceSchedule(NAME));
+    return { ...event, client: fixturePrepClient({ start: START, event: event.event, delayMs: 300 }), onStart: setStart, initial: prep.sheet };
+    // The made-up Rock lasts as long as the scene.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   return (
     <AppShell user={user} rosterCount={empty ? 0 : rosterCount} current="services">
       <ServiceWorkspace
@@ -132,7 +147,9 @@ function GlobalRundown({ who, empty = false, unlinked = false }: { who: Who; emp
         // The stamped editor renders show the key-role pickers; a view-only person gets plain names.
         onChangeRole={canEdit ? (role, value) => setRoles((prev) => prev.map((r) => (r.role === role ? { ...r, value } : r))) : undefined}
         // An editor's rundown here is the plain timeline (no edit bar), as the stamped renders show it.
-        {...(canEdit ? {} : editing)}
+        {...(canEdit && !prep ? {} : editing)}
+        prep={host}
+        {...(views ? { renderBulk: () => null, onLayoutChange: () => undefined } : {})}
       />
     </AppShell>
   );
@@ -146,6 +163,10 @@ export const G286EditorEmpty = () => <GlobalRundown who="editor" empty />;
 export const G286Staff = () => <GlobalRundown who="staff" />;
 /** M14, D06, T02: a volunteer in Brisbane, view only, with the Manila strip. */
 export const G286Volunteer = () => <GlobalRundown who="volunteer" />;
+/** Issue 543 C: the runsheet as a campus viewer opens it, in Manila and in Brisbane, and as its editor does. */
+export const F543SheetViewer = () => <GlobalRundown who="staff" views />;
+export const F543SheetBrisbane = () => <GlobalRundown who="volunteer" views />;
+export const F543SheetEditor = () => <GlobalRundown who="editor" />;
 /** Issue 422: the Global Timeline with unlinked key roles, as a Brisbane volunteer reads it. */
 export const R422GlobalTimeline = () => <GlobalRundown who="volunteer" unlinked />;
 /** M15, D07: the shipped No access screen for a copied Global link. */

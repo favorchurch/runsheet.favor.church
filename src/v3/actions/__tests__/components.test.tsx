@@ -11,7 +11,8 @@ import { ExportSheet } from '../ExportSheet';
 import { ShareSheet } from '../ShareSheet';
 import { SongSheet } from '../SongSheet';
 import { safeHref } from '@/lib/safeHref';
-import { FIXTURE_NOW, STEADFAST, fixtureServiceApi, SERVICES, sourcePlan } from '../fixtures/data';
+import { sectionPlan } from '@/v3/sections/fixtures/rows';
+import { copySongApi, copySongSourcePlan, FIXTURE_NOW, STEADFAST, fixtureServiceApi, SERVICES, sourcePlan } from '../fixtures/data';
 import type { ServiceActionsApi } from '../types';
 import { Menu } from '@/v3/ui';
 import { TextEncoder } from 'util';
@@ -134,6 +135,33 @@ describe('CopyRowsSheet', () => {
     expect(applyCopyRows).toHaveBeenCalledWith({ sourceId: 2291, targetId: 2292, itemIds: [2, 11], includePeople: false, replaceFields: [], fingerprint: 'fixture' });
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(onDone).toHaveBeenCalledWith('1 row copied.');
+  });
+
+  describe('songs in the preview (issue 508)', () => {
+    const TITLES: Record<number, string> = { 4: 'Steadfast', 7: 'Way Maker', 12: 'Goodness of God' };
+    const review = async (loadSong: ServiceActionsApi['loadSong']) => {
+      render(<CopyRowsSheet plan={copySongSourcePlan()} api={{ ...copySongApi(), loadSong }} now={FIXTURE_NOW} onClose={() => undefined} onDone={() => undefined} />);
+      await pickAndReview('#6 Fast Songs', '#8 Slow Songs');
+      await screen.findByRole('checkbox', { name: /Replace Song/ });
+    };
+
+    it('reads by title, each asked for once', async () => {
+      const loadSong = jest.fn(async ({ songId }: { songId: number }) => ({ success: true, song: { ...STEADFAST, cleanTitle: TITLES[songId], title: TITLES[songId] } }));
+      await review(loadSong as unknown as ServiceActionsApi['loadSong']);
+      expect(await screen.findByText(/Song: Way Maker/)).toBeInTheDocument();
+      expect(await screen.findByRole('checkbox', { name: /Replace Song.*Goodness of God → Steadfast/ })).toBeInTheDocument();
+      expect(screen.getByRole('dialog').textContent).not.toMatch(/Song #/);
+      expect(loadSong.mock.calls.map(([{ songId }]) => songId).sort((a, b) => a - b)).toEqual([4, 7, 12]);
+    });
+
+    it('keeps the number of a song whose title cannot be loaded', async () => {
+      await review((async ({ songId }: { songId: number }) => {
+        if (songId === 12) throw new Error('offline');
+        return { success: false, song: null };
+      }) as unknown as ServiceActionsApi['loadSong']);
+      expect(screen.getByText(/Song: Song #7/)).toBeInTheDocument();
+      expect(screen.getByRole('checkbox', { name: /Replace Song.*Song #12 → Song #4/ })).toBeInTheDocument();
+    });
   });
 
   it('makes a populated target field opt-in and reports stale results without claiming a save', async () => {
@@ -446,6 +474,18 @@ describe('ServiceActionsHost', () => {
     expect(screen.getByRole('dialog', { name: 'Copy rows to another service' })).toBeInTheDocument();
     await act(async () => release());
     expect(await screen.findByText('1 added, 0 updated.', { exact: false })).toBeInTheDocument();
+  });
+
+  it('counts activities only in the Duplicate and Delete service sheets, not section headings', async () => {
+    const plan = sectionPlan('sections', { canEdit: true });
+    expect(plan.activities.filter((a) => a.section)).toHaveLength(5);
+    expect(plan.activities).toHaveLength(20);
+    renderHost({ plan, initialSheet: 'duplicate' });
+    expect(await screen.findByText('Copies all 15 activities. People and songs are copied. Roster roles are not.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    openMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete service' }));
+    expect(screen.getByRole('dialog', { name: 'Delete this service?' })).toHaveTextContent('The runsheet and its 15 activities are removed for everyone.');
   });
 
   it('opens the new service after duplicating', async () => {

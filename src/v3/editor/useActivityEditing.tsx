@@ -7,7 +7,6 @@ import { rowMarks, summarize, type FieldSaveTransport, type FieldSyncSnapshot } 
 import { applyLocalEdits, detailColumnKey, isLocalValueCurrent, storedValue } from '@/v3/sync/overlay';
 import { SyncChip } from '@/v3/sync/SyncChip';
 import { useFieldSync } from '@/v3/sync/useFieldSync';
-import type { PendingWork } from '@/v3/live-edit/finishMessage';
 import type { ServiceWorkspaceProps, WorkspaceLayout } from '@/v3/workspace/ServiceWorkspace';
 import type { WorkspaceSong } from '@/v3/workspace/types';
 import { useOnline } from '@/v3/workspace/useOnline';
@@ -61,28 +60,8 @@ export type ActivityEditingProps = Pick<
   | 'initialEditingId'
   | 'renderEditor'
   | 'songs'
-  | 'pending'
   | 'flushSaves'
 >;
-
-/** T21: what Finish editing reports as still on its way (SPEC 13.4). Nothing here is ever dropped. */
-export function pendingWork(snapshot: FieldSyncSnapshot): PendingWork {
-  const summary = summarize(snapshot);
-  switch (summary.kind) {
-    case 'saved':
-      return { kind: 'saved' };
-    case 'offline':
-      return { kind: 'offline', count: summary.waiting };
-    case 'saving': {
-      // Nothing failed or waits for a decision (those win the summary), so every unsaved field is on its way.
-      let count = 0;
-      for (const entry of snapshot.entries.values()) if (entry.state !== 'saved') count += 1;
-      return { kind: 'saving', count };
-    }
-    default:
-      return { kind: summary.kind, count: summary.count };
-  }
-}
 
 /** Songs per activity as shown: a song changed here is named before the plan reloads. */
 function shownSongs(
@@ -150,10 +129,11 @@ export function useShownSongs(
 }
 
 /**
- * Everything the service workspace needs for editing (SPEC "Editing", "Sync states"): one save engine
- * shared by the activity editor and the bulk grid, the header save chip, row marks, the local values
- * laid over the timeline, and the layout the workspace bar's Timeline / Bulk edit switch shows
- * (revision 6: every width). Returns nothing for people who cannot edit, so their workspace is unchanged.
+ * Everything the service workspace needs for editing (SPEC "Editing", "Sync states"): the activity editor and the
+ * bulk grid, which work on the workspace's draft, and the field save a step of Undo writes a cell through, with
+ * its header chip, row marks and the values laid over the timeline until the plan reloads, and the layout the
+ * workspace bar's Timeline / Bulk edit switch shows (revision 6: every width). Returns nothing for people who
+ * cannot edit, so their workspace is unchanged.
  */
 export function useActivityEditing(options: UseActivityEditingOptions): ActivityEditingProps {
   const { plan, initial } = options;
@@ -165,7 +145,6 @@ export function useActivityEditing(options: UseActivityEditingOptions): Activity
   const online = options.offline === undefined ? browserOnline : !options.offline;
   const { sync, snapshot } = useFieldSync({ save, online, debounceMs: options.debounceMs });
   const [mode, setMode] = useState<WorkspaceLayout>(initial?.layout ?? 'timeline');
-  const shownRef = useRef<PlanActivity[]>(plan.activities);
 
   // The editor and grid styles load with the editing feature (the route page only loads the workspace's).
   useEffect(() => {
@@ -208,10 +187,7 @@ export function useActivityEditing(options: UseActivityEditingOptions): Activity
   const { serviceStartMinutes, columns } = plan;
   const overlay = useCallback(
     (rows: PlanActivity[]) => {
-      const shown = applyLocalEdits(seed ? seed([...rows]) : rows, snapshot, { serviceStartMinutes, columns });
-      // The editor reads the same rows for the ripple, in the same render.
-      shownRef.current = shown;
-      return shown;
+      return applyLocalEdits(seed ? seed([...rows]) : rows, snapshot, { serviceStartMinutes, columns });
     },
     [snapshot, serviceStartMinutes, columns, seed],
   );
@@ -231,19 +207,14 @@ export function useActivityEditing(options: UseActivityEditingOptions): Activity
       layout: mode,
       onLayoutChange: setMode,
       songs,
-      renderBulk: (rows) => <BulkGrid rows={rows} plan={plan} snapshot={snapshot} sync={sync} songs={songs} readOnly />,
+      renderBulk: (rows) => <BulkGrid rows={rows} plan={plan} songs={songs} readOnly />,
     };
   }
 
   const renderEditor = (activity: PlanActivity, close: () => void): ReactNode => (
     <ActivityEditor
       activity={activity}
-      rows={shownRef.current}
       plan={plan}
-      snapshot={snapshot}
-      sync={sync}
-      online={online}
-      songs={songs[activity.id] ?? []}
       services={services}
       onSongPicked={onSongPicked}
       onClose={close}
@@ -261,8 +232,7 @@ export function useActivityEditing(options: UseActivityEditingOptions): Activity
     // Bulk edit on every width (SPEC 13.5).
     layout: mode,
     onLayoutChange: setMode,
-    pending: pendingWork(snapshot),
-    // T21: sends values still in their typing pause before the workspace changes service.
+    // T21: sends a step of Undo that has not left yet before the workspace changes service.
     flushSaves: () => sync.flush(),
     initialEditingId: initial?.editingId,
     renderEditor,
@@ -270,15 +240,10 @@ export function useActivityEditing(options: UseActivityEditingOptions): Activity
       <BulkGrid
         rows={rows}
         plan={plan}
-        snapshot={snapshot}
-        sync={sync}
-        onAddActivity={controls.readOnly ? undefined : controls.addActivity}
-        busy={controls.busy}
         readOnly={controls.readOnly}
         searchPeople={services?.searchPeople}
         searchSongs={services?.searchSongs}
         onSongPicked={onSongPicked}
-        rowOps={controls.readOnly ? undefined : controls.rows}
         songs={songs}
       />
     ),

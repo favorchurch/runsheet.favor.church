@@ -14,6 +14,7 @@ import { useEditorMorph } from '../useEditorMorph';
 
 configure({ asyncUtilTimeout: 4000 });
 jest.mock('../styles', () => ({}));
+jest.mock('@/v3/draft/ui/styles', () => ({}));
 
 const HISTORY = { recorded: false, reason: 'unconfigured' as const };
 const save = (request: FieldSaveRequest): Promise<SaveFieldResult> =>
@@ -122,7 +123,7 @@ describe('editor as the same object (SPEC 14.6)', () => {
     it('collapses back into the row with a 110 ms fade, then closes and focuses the row', async () => {
       render(<Harness initial={{ editingId: ACT.fastSongs }} />);
       played = [];
-      fireEvent.click(within(editor()).getByRole('button', { name: 'Done' }));
+      fireEvent.click(within(editor()).getByRole('button', { name: 'Cancel' }));
       // The editor is still on screen while it goes, and takes no input.
       expect(editor()).toBeInTheDocument();
       expect(section()).toHaveAttribute('inert');
@@ -150,7 +151,7 @@ describe('editor as the same object (SPEC 14.6)', () => {
       fireEvent.click(sermon);
       expect(sermon).toHaveAttribute('aria-expanded', 'true');
       fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
-      fireEvent.click(within(editor()).getByRole('button', { name: 'Done' }));
+      fireEvent.click(within(editor()).getByRole('button', { name: 'Cancel' }));
       await settle();
       expect(screen.queryByRole('region', { name: 'Edit activity' })).not.toBeInTheDocument();
       expect(within(screen.getByRole('list', { name: 'Service flow' })).getByRole('button', { name: SERMON })).toHaveAttribute('aria-expanded', 'true');
@@ -166,8 +167,8 @@ describe('editor as the same object (SPEC 14.6)', () => {
     it('closes once however many times it is told to', async () => {
       render(<Harness initial={{ editingId: ACT.fastSongs }} />);
       played = [];
-      const done = within(editor()).getByRole('button', { name: 'Done' });
-      fireEvent.click(done);
+      const cancel = within(editor()).getByRole('button', { name: 'Cancel' });
+      fireEvent.click(cancel);
       const count = played.length;
       fireEvent.keyDown(editor(), { key: 'Escape' });
       fireEvent.click(document.querySelector('.v3-ed-scrim') as HTMLElement);
@@ -180,7 +181,7 @@ describe('editor as the same object (SPEC 14.6)', () => {
       jest.useFakeTimers();
       try {
         render(<Harness initial={{ editingId: ACT.fastSongs }} />);
-        fireEvent.click(within(editor()).getByRole('button', { name: 'Done' }));
+        fireEvent.click(within(editor()).getByRole('button', { name: 'Cancel' }));
         expect(editor()).toBeInTheDocument();
         act(() => {
           jest.advanceTimersByTime(799);
@@ -200,12 +201,12 @@ describe('editor as the same object (SPEC 14.6)', () => {
       const opening = [...played];
       const real = window.getComputedStyle;
       played = [];
-      const done = within(editor()).getByRole('button', { name: 'Done' });
+      const cancel = within(editor()).getByRole('button', { name: 'Cancel' });
       const spy = jest.spyOn(window, 'getComputedStyle').mockImplementation((el: Element, pseudo?: string | null) =>
         el.classList.contains('v3-ed') ? ({ clipPath: 'inset(100px 0px 300px 0px round 8px)', opacity: '0.4', translate: 'none' } as unknown as CSSStyleDeclaration) : real(el, pseudo),
       );
       try {
-        fireEvent.click(done);
+        fireEvent.click(cancel);
       } finally {
         spy.mockRestore();
       }
@@ -223,7 +224,7 @@ describe('editor as the same object (SPEC 14.6)', () => {
       expect(withProp(section(), 'clipPath')).toEqual([]);
       expect(withProp(section(), 'opacity')).toHaveLength(1);
       played = [];
-      fireEvent.click(within(editor()).getByRole('button', { name: 'Done' }));
+      fireEvent.click(within(editor()).getByRole('button', { name: 'Cancel' }));
       expect(withProp(section(), 'clipPath')).toEqual([]);
       expect(withProp(section(), 'opacity')[0].keyframes.map((frame) => frame.opacity)).toEqual([1, 0]);
       await settle();
@@ -231,10 +232,10 @@ describe('editor as the same object (SPEC 14.6)', () => {
     });
 
     it('grows a new activity from its new row', async () => {
-      rowTop = (el) => (el.dataset.flip === 'a1000' ? 700 : 0);
+      rowTop = (el) => (el.dataset.flip === 'a-1' ? 700 : 0);
       render(<Harness />);
       fireEvent.click(screen.getByRole('button', { name: 'Add activity' }));
-      await screen.findByRole('region', { name: 'Edit activity' });
+      await screen.findByRole('region', { name: /^(Edit|New) activity$/ });
       const clip = withProp(section(), 'clipPath');
       expect(clip).toHaveLength(1);
       expect(clip[0].keyframes[0].clipPath).toBe('inset(700px 0px 58px 0px round 12px)');
@@ -246,7 +247,7 @@ describe('editor as the same object (SPEC 14.6)', () => {
       expect(played.flatMap(props).sort()).toEqual(['opacity']);
       expect(played[0].options).toMatchObject({ duration: 100, easing: 'linear' });
       played = [];
-      fireEvent.click(within(editor()).getByRole('button', { name: 'Done' }));
+      fireEvent.click(within(editor()).getByRole('button', { name: 'Cancel' }));
       expect(played.flatMap(props)).toEqual(['opacity']);
       expect(played[0].options).toMatchObject({ duration: 100, fill: 'forwards' });
       await settle();
@@ -276,7 +277,7 @@ describe('editor as the same object (SPEC 14.6)', () => {
     it('slides out on the exit curve, then closes and lets go of the row', async () => {
       render(<Harness initial={{ editingId: ACT.fastSongs }} />);
       played = [];
-      fireEvent.click(within(editor()).getByRole('button', { name: 'Done' }));
+      fireEvent.click(within(editor()).getByRole('button', { name: 'Cancel' }));
       const slide = withProp(section(), 'translate');
       expect(slide[0].keyframes.map((frame) => frame.translate)).toEqual(['0 0', '105% 0']);
       expect(slide[0].options).toMatchObject({ duration: 200, easing: 'cubic-bezier(.3, 0, .8, .15)', fill: 'forwards' });
@@ -294,7 +295,7 @@ describe('editor as the same object (SPEC 14.6)', () => {
       expect(withProp(section(), 'translate')).toEqual([]);
       expect(withProp(section(), 'opacity')).toHaveLength(1);
       played = [];
-      fireEvent.click(within(editor()).getByRole('button', { name: 'Done' }));
+      fireEvent.click(within(editor()).getByRole('button', { name: 'Cancel' }));
       // The panel itself fades out (not only its scrim) and never slides.
       expect(withProp(section(), 'translate')).toEqual([]);
       const fade = withProp(section(), 'opacity');
@@ -325,7 +326,7 @@ describe('editor as the same object (SPEC 14.6)', () => {
     it('closes at once and fades the context column back in', () => {
       render(<Harness initial={{ editingId: ACT.fastSongs }} />);
       played = [];
-      fireEvent.click(within(editor()).getByRole('button', { name: 'Done' }));
+      fireEvent.click(within(editor()).getByRole('button', { name: 'Cancel' }));
       expect(screen.queryByRole('region', { name: 'Edit activity' })).not.toBeInTheDocument();
       const context = document.querySelector('.v3-ws-side');
       expect(context).toBeInTheDocument();

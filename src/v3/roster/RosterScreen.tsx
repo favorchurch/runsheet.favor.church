@@ -1,11 +1,13 @@
 'use client';
 
 import { XMarkIcon } from '@heroicons/react/24/outline';
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import type { LeaderReadResult } from '@/lib/v3/roster/leader/leaderTypes';
+import { needsResponseCount, type RosterCount } from '@/lib/v3/roster/rosterModel';
 import type { ViewerScope } from '@/lib/v3/roster/viewer/viewerTypes';
 import { PageHeader } from '@/v3/shell/PageHeader';
+import { useShell } from '@/v3/shell/ShellContext';
 import { Button, cx, MiniLoading, Streamed, useSettled, VisuallyHidden, type Streamable } from '@/v3/ui';
 import { CampusMenu } from '@/v3/ui/campus-menu';
 import { AssignmentSheets, useAssignmentActions, type SheetState } from './AssignmentSheets';
@@ -93,6 +95,8 @@ export interface RosterScreenProps {
   /** When the data was read, e.g. "9:46 AM", for the offline strip. */
   loadedAt?: string;
   onReload?: () => void;
+  /** Whose roster this is and when it was read: the Roster badge then follows it (issue 654). */
+  counted?: Pick<RosterCount, 'personId' | 'readAt'>;
   /** Fixtures: pin online or offline. */
   online?: boolean;
   /** Team leaders get My roster, Team grid and Member schedule. */
@@ -253,6 +257,24 @@ function TeamSplit({ workspace, aside }: { workspace: ReactNode; aside: ReactNod
   );
 }
 
+/**
+ * Keeps the Roster badge at what this screen shows. An answer on its way to Rock no longer counts; one that
+ * failed counts again.
+ */
+function useReportCount(assignments: MyAssignment[], ui: Record<number, ResponseUi>, counted: RosterScreenProps['counted']) {
+  const report = useShell()?.rosterCount?.report;
+  const count = needsResponseCount(assignments.filter((a) => ui[a.attendanceId]?.phase !== 'sending'), new Date());
+  const personId = counted?.personId;
+  const readAt = counted?.readAt;
+  const reported = useRef<string>(undefined);
+  useEffect(() => {
+    if (!report || personId === undefined || readAt === undefined) return;
+    // The same read with another number: this person has just answered here, which is newer than any read.
+    report({ personId, count, readAt }, reported.current === readAt);
+    reported.current = readAt;
+  }, [report, personId, readAt, count]);
+}
+
 function RosterBody({
   today,
   assignments: initial,
@@ -261,10 +283,12 @@ function RosterBody({
   offline,
   initial: start = {},
   team,
+  counted,
 }: Omit<RosterScreenProps, 'leader' | 'viewer'> & { assignments: MyAssignment[]; offline: boolean; team: TeamViews | null }) {
   const responses = useAssignmentResponses(initial, respond, start.ui, start.toast);
   const actions = useAssignmentActions(responses, start.sheet ?? null);
   const { ui } = responses;
+  useReportCount(responses.assignments, ui, counted);
   // Someone with teams on several campuses sees the chosen campus's assignments.
   const views = team?.views ?? null;
   const assignments = views ? campusAssignments(responses.assignments, views.campus, views.campuses) : responses.assignments;

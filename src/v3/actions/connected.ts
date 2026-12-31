@@ -2,16 +2,16 @@ import { rockDeleteServiceRunsheet } from '@/server-actions/rockDeleteServiceRun
 import { rockGetAvailableRunsheetChannels } from '@/server-actions/rockGetAvailableRunsheetChannels';
 import { rockGetSongDetails } from '@/server-actions/rockGetSongDetails';
 import { getServicePlan } from '@/server-actions/v3/plan/getServicePlan';
-import { applyCopyRows, previewCopyRows } from './server/copyRows';
+import { applyCopyFrom, applyCopyRows, listCopySources, loadCopySource, previewCopyFrom, previewCopyRows } from './server/copyRows';
 import { duplicateService } from './server/duplicateService';
 import { exportServicePdf } from './server/exportServicePdf';
-import type { ServiceActionsApi } from './types';
+import type { CopyFromApi, ServiceActionsApi } from './types';
 
 /**
  * The service actions on the real server actions. Each one authorizes the caller itself (view access
  * to read, edit access to write), so this module adds no checks of its own.
  */
-export function connectServiceActions(): ServiceActionsApi {
+export function connectServiceActions(): ServiceActionsApi & CopyFromApi {
   return {
     listServices: async (options) => {
       const result = await rockGetAvailableRunsheetChannels(options?.includeArchived ?? false);
@@ -21,6 +21,10 @@ export function connectServiceActions(): ServiceActionsApi {
     loadPlan: (channelId) => getServicePlan(channelId),
     previewCopyRows: (input) => previewCopyRows(input),
     applyCopyRows: (input) => applyCopyRows(input),
+    listCopySources: (targetId) => listCopySources(targetId),
+    loadCopySource: (input) => loadCopySource(input),
+    previewCopyFrom: (input) => previewCopyFrom(input),
+    applyCopyFrom: (input) => applyCopyFrom(input),
     exportPdf: (input) => exportServicePdf(input),
     duplicateService: (input) => duplicateService(input),
     deleteService: (channelId) => rockDeleteServiceRunsheet(channelId),

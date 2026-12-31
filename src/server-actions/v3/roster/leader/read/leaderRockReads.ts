@@ -1,5 +1,7 @@
 import 'server-only';
 
+import { callerWantsFreshReads } from '@/auth0-hooks/server/callerSession';
+
 import type { LeaderRefusal, LookupNotice } from '@/lib/v3/roster/leader/leaderTypes';
 import { rockGet } from '@/server-actions/internal/rockFetch';
 import { MAX_PAGES, PAGE_SIZE, RockPagingLimitError } from '@/server-actions/v3/roster/rockMyRoster';
@@ -129,7 +131,8 @@ export async function readSoft<T>(
   const note = (status: number | null) => {
     if (!notices.some((n) => n.call === call && n.status === status)) notices.push({ call, status });
   };
-  const remembered = refusedUntil.get(memoryKey);
+  const fresh = callerWantsFreshReads();
+  const remembered = fresh ? undefined : refusedUntil.get(memoryKey);
   if (remembered && remembered.until > Date.now()) {
     note(remembered.status);
     return fallback;
@@ -138,7 +141,7 @@ export async function readSoft<T>(
     return await read();
   } catch (error) {
     const status = refusalStatus(error);
-    if (status !== null) refusedUntil.set(memoryKey, { until: Date.now() + REFUSED_LOOKUP_TTL_MS, status });
+    if (!fresh && status !== null) refusedUntil.set(memoryKey, { until: Date.now() + REFUSED_LOOKUP_TTL_MS, status });
     note(status);
     console.warn(`[v3-leader-roster] optional lookup unavailable: ${call}`, error instanceof Error ? error.message.slice(0, 80) : error);
     return fallback;

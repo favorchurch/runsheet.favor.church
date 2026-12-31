@@ -1,13 +1,14 @@
 import { HIDDEN_ATTRIBUTE_KEYS, isPersonColumn } from '@/constants/runsheetColumns';
 import { htmlToPlainText } from '@/lib/richText';
 import { isRestrictedPreacherNoteField } from '@/lib/v3/store/redaction';
+import { MAX_DURATION_MINUTES } from './duration';
 import { findDisallowedMarkup } from './richTextGuard';
+import { SECTION_FIELD_KEY, isStoredSection } from './sections';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type PlanColumn, type PlanFieldKind } from './types';
 
 /** Longest value saveField accepts (Rock memo attributes have no practical limit, the change log keeps 10k). */
 export const MAX_FIELD_VALUE_LENGTH = 50_000;
-/** A single activity cannot run longer than a day. */
-export const MAX_DURATION_MINUTES = 24 * 60;
+export { MAX_DURATION_MINUTES };
 
 const FIELD_ALIASES: Record<string, string> = {
   title: TITLE_FIELD_KEY,
@@ -31,6 +32,8 @@ export function resolveFieldKind(key: string, columns: readonly ColumnLike[]): P
   if (key === TITLE_FIELD_KEY) return 'title';
   if (key === DURATION_FIELD_KEY) return 'duration';
   if (key === SONG_FIELD_KEY) return 'song';
+  // Never a column, so this does not look for one: the plan's column list cannot name it.
+  if (key === SECTION_FIELD_KEY) return 'section';
   if (HIDDEN_ATTRIBUTE_KEYS.includes(key) || isRestrictedPreacherNoteField(key)) return null;
 
   const column = columns.find((col) => col.key === key);
@@ -133,8 +136,12 @@ export function fieldValuesEqual(kind: PlanFieldKind, a: string | null | undefin
   return normalizeFieldValue(kind, a) === normalizeFieldValue(kind, b);
 }
 
-/** Why a submitted value cannot be written, or null when it can. */
-export function validateFieldValue(kind: PlanFieldKind, value: string): string | null {
+/**
+ * Why a submitted value cannot be written, or null when it can. `restoring` (version history putting
+ * an older value back) also lets a song be exactly "0": the classic editor's "music, no song yet",
+ * which an empty value ("not music") would lose.
+ */
+export function validateFieldValue(kind: PlanFieldKind, value: string, { restoring = false }: { restoring?: boolean } = {}): string | null {
   if (value.length > MAX_FIELD_VALUE_LENGTH) return 'This value is too long.';
 
   switch (kind) {
@@ -148,10 +155,13 @@ export function validateFieldValue(kind: PlanFieldKind, value: string): string |
     }
     case 'song': {
       const trimmed = value.trim();
-      if (!trimmed) return null;
+      if (!trimmed || (restoring && value === '0')) return null;
       const num = Number(trimmed);
       return Number.isSafeInteger(num) && num > 0 ? null : 'Invalid song.';
     }
+    case 'section':
+      // '' turns a heading back into an activity.
+      return restoring || isStoredSection(value) ? null : 'Invalid section time.';
     case 'title': {
       if (!htmlToPlainText(value).trim()) return 'Title is required.';
       const markup = findDisallowedMarkup(value);

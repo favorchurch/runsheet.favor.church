@@ -11,6 +11,7 @@ import { isRoleFilled, noteLine, notesColumnLabel, teamView, teamsWithNotes } fr
 import { SIDE_PREF_BOOT, SIDE_PREF_KEY } from '../sidePreference';
 import { ServiceWorkspace, type ServiceWorkspaceProps } from '../ServiceWorkspace';
 import { WorkspaceSkeleton } from '../states';
+import { StubGrid } from '@/v3/workspace/__fixtures__/stubGrid';
 
 /* Issue 330 (Gold Stamped Rev 1): the right column's persisted collapse, the wide row's notes column and
    column names, and the loading skeleton's shape. Layout itself (which row form shows) is CSS: see
@@ -28,7 +29,7 @@ function setup(over: Partial<ServiceWorkspaceProps> = {}, plan: ServicePlan = fi
     <Workspace
       plan={plan}
       actions={plan.canEdit ? fixtureActions(plan) : undefined}
-      renderBulk={() => <p>grid</p>}
+      renderBulk={() => <StubGrid />}
       onLayoutChange={() => undefined}
       layout="timeline"
       {...over}
@@ -169,6 +170,35 @@ describe('the wide row notes column (issue 330)', () => {
     const plan = fixturePlan({ canEdit: true });
     setup({ songs: { [plan.activities[5].id]: [{ id: 's1', title: 'Way Maker' }, { id: 's2', title: 'Goodness' }] } }, plan);
     expect(row('Fast Songs').querySelector('.v3-act-wsub')).toHaveTextContent('Way Maker · Goodness');
+  });
+
+  it('an open activity shows its details once: the preview lines go while it is open and come back when it closes', () => {
+    setup();
+    const mc2 = row('MC2');
+    const header = within(mc2).getByRole('button', { expanded: false });
+    expect(mc2.querySelector('.v3-act-sub')).toHaveTextContent('Pray out of worship');
+    fireEvent.click(header);
+    expect(header).toHaveAttribute('aria-expanded', 'true');
+    expect(header).not.toHaveTextContent('Pray out of worship');
+    expect(mc2.querySelector('.v3-act-sub')).toBeNull();
+    // The wide row's notes cell stays, empty, so the chevron keeps its column.
+    expect(mc2.querySelector('.v3-act-notes')).toBeEmptyDOMElement();
+    expect(within(mc2).getAllByText(/Pray out of worship/)).toHaveLength(1);
+    expect(mc2.querySelector('.v3-act-b')).toHaveTextContent('Pray out of worship');
+    fireEvent.click(header);
+    expect(mc2.querySelector('.v3-act-sub')).toHaveTextContent('Pray out of worship');
+    expect(mc2.querySelector('.v3-act-mc')).toHaveTextContent('Pray out of worship');
+  });
+
+  it("an open activity drops the songs line and the team's note line too, for view-only people as well", () => {
+    const plan = fixturePlan({ canEdit: false });
+    setup({ initial: { view: 'band', expanded: [plan.activities[5].id] }, songs: { [plan.activities[5].id]: [{ id: 's1', title: 'Way Maker' }] } }, plan);
+    const fast = row('Fast Songs');
+    expect(fast.querySelector('.v3-act-sub')).toBeNull();
+    expect(fast.querySelector('.v3-act-wsub')).toBeNull();
+    expect(fast.querySelector('.v3-act-notes')).toBeEmptyDOMElement();
+    expect(within(fast).getAllByText('Way Maker')).toHaveLength(1);
+    expect(within(fast).getAllByText(/Electric guitar lead, full band/)).toHaveLength(1);
   });
 
   it('reads notes as one line', () => {

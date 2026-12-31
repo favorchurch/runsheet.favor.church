@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { stickyBottom } from '../stickyTop';
 import { dropIndex } from './drag';
 
 /** A row being dragged by its grip: where it was and the row it lands on. */
@@ -66,9 +67,8 @@ export function useRowDrag({ rows, frame, onStart, onDrop }: UseRowDragOptions) 
     const el = options.current.frame();
     if (!current.current || !el) return;
     const box = el.getBoundingClientRect();
-    const head = el.querySelector('thead')?.getBoundingClientRect().height ?? 0;
     const y = pointerY.current;
-    const step = y < box.top + head + EDGE ? -STEP : y > box.bottom - EDGE ? STEP : 0;
+    const step = y < stickyBottom(el) + EDGE ? -STEP : y > box.bottom - EDGE ? STEP : 0;
     if (step !== 0) {
       el.scrollTop += step;
       aim(y);

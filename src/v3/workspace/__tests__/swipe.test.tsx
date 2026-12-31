@@ -8,6 +8,7 @@ import { MotionProvider } from '@/v3/motion';
 import { ActivityItem } from '../ActivityItem';
 import { ServiceWorkspace, type ServiceWorkspaceProps } from '../ServiceWorkspace';
 import type { WorkspaceActions } from '../types';
+import { StubGrid } from '@/v3/workspace/__fixtures__/stubGrid';
 
 /*
  * SPEC 14.4 Activity swipe and 14.9 holding updates. Reduced motion is switched on so every release
@@ -331,15 +332,18 @@ describe('the open row', () => {
     expect(slide('Fast Songs').style.translate || '').toBe('');
   });
 
-  it('runs Duplicate through the existing path and closes', async () => {
+  it('runs Duplicate as a draft row with its editor open, sending nothing, and closes', async () => {
     const { actions } = setup();
     openFast();
     await act(async () => {
       fireEvent.click(action('Fast Songs', 'duplicate'));
     });
-    expect(actions.duplicateActivity).toHaveBeenCalledWith({ itemId: ACT.fastSongs });
+    expect(actions.duplicateActivity).not.toHaveBeenCalled();
     expect(item('Fast Songs')).not.toHaveAttribute('data-swipe');
-    expect(await screen.findByText('"Fast Songs" duplicated.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Close editor for Fast Songs' })).toBeInTheDocument();
+    const titles = Array.from(flow().querySelectorAll(':scope > li .v3-act-title')).map((el) => el.textContent ?? '');
+    expect(titles.filter((title) => title.startsWith('Fast Songs'))).toEqual(['Fast Songs', 'Fast SongsDraft not saved']);
+    expect(screen.queryByText('"Fast Songs" duplicated.')).not.toBeInTheDocument();
   });
 
   it('runs Delete through its confirmation and its Undo toast', async () => {
@@ -351,7 +355,7 @@ describe('the open row', () => {
     await act(async () => {
       fireEvent.click(within(dialog).getByRole('button', { name: 'Delete activity' }));
     });
-    expect(actions.deleteActivity).toHaveBeenCalledWith({ itemId: ACT.fastSongs });
+    expect(actions.deleteActivity).toHaveBeenCalledWith({ itemId: ACT.fastSongs, baseFields: expect.objectContaining({ ACTIVITYTITLE: 'Fast Songs', DURATION: '15' }) });
     // The toast's own Undo: the workspace bar has one too (issue 307).
     await waitFor(() => expect(screen.getAllByRole('button', { name: 'Undo' }).some((button) => button.closest('.v3-toast'))).toBe(true));
   });
@@ -408,7 +412,7 @@ describe('nothing is applied under a finger or an open row (14.9)', () => {
   });
 
   it('applies a reload once the open row is no longer on the page (Bulk edit), not never', () => {
-    const renderBulk = jest.fn(() => <table aria-label="grid" />);
+    const renderBulk = jest.fn(() => <StubGrid><table aria-label="grid" /></StubGrid>);
     const bulkProps = { renderBulk, layout: 'timeline' as const };
     const { rerender } = setup({ plan, flash: new Set(), ...bulkProps });
     drag(slide('Fast Songs'), 300, [260, 200, 140]);

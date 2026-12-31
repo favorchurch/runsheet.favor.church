@@ -36,6 +36,9 @@ export type GridOp =
   /** One date as Rock holds it, read again. */
   | { op: 'date'; date: string; occurrences: GridOccurrence[] };
 
+/** A team grid cell's own name in the page, so that focus can be sent back to it. */
+export const cellId = (groupId: number, { locationId, scheduleId, date }: Slot) => `${groupId}:${locationId}:${scheduleId}:${date}`;
+
 export const savingOf = (occupant: GridOccupant): Saving | undefined => (occupant as ShownOccupant).saving;
 
 export const isLeaving = (occupant: object): boolean => (occupant as ShownOccupant).saving?.leaving === true;

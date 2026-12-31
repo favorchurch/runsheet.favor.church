@@ -1,5 +1,5 @@
 import { campusName, phaseWord, serviceSchedule, servicePhase, serviceWindow } from '../lifecycle';
-import { finishEditingMessage } from '../finishMessage';
+import { EDITING_OFF } from '../finishMessage';
 
 const DAY = '2026-12-13';
 const at = (minutes: number, dateKey = DAY) => ({ dateKey, minutes });
@@ -26,10 +26,18 @@ describe('servicePhase (SPEC 13.2, R1)', () => {
 
   it('takes the window from the first activity start to the last planned end', () => {
     const rows = [
-      { plannedStartMinutes: 480, plannedEndMinutes: 490 },
-      { plannedStartMinutes: 490, plannedEndMinutes: 646 },
+      { plannedStartMinutes: 480, durationMinutes: 10 },
+      { plannedStartMinutes: 490, durationMinutes: 156 },
     ];
-    expect(serviceWindow(rows, 540)).toEqual({ start: 480, end: 646 });
+    expect(serviceWindow(rows, 480)).toEqual({ start: 480, end: 646 });
+  });
+
+  it('ends at the last section set end, not the last row', () => {
+    const rows = [
+      { plannedStartMinutes: 480, durationMinutes: 0, section: { kind: 'end' as const, minutes: 75 } },
+      { plannedStartMinutes: 480, durationMinutes: 10 },
+    ];
+    expect(serviceWindow(rows, 480)).toEqual({ start: 480, end: 555 });
   });
 
   it('marks Live and Ended as words, and nothing else', () => {
@@ -46,6 +54,7 @@ describe('serviceSchedule', () => {
       dateKey: '2026-12-13',
       timeZone: 'Australia/Brisbane',
       campusName: 'Brisbane',
+      eventMinutes: 570,
     });
     expect(campusName('Sunday Service // December 13, 2026 // 9AM')).toBe('Manila');
   });
@@ -56,6 +65,7 @@ describe('serviceSchedule', () => {
       timeZone: 'Asia/Manila',
       campusName: 'Global',
       global: true,
+      eventMinutes: 1080,
     });
     // A title naming a campus stays that campus's runsheet.
     expect(serviceSchedule('MNL Global Night // January 20, 2027 // 6PM')).not.toHaveProperty('global');
@@ -66,18 +76,8 @@ describe('serviceSchedule', () => {
   });
 });
 
-describe('finishEditingMessage (SPEC 13.4)', () => {
-  it('says the changes are saved when nothing is pending', () => {
-    expect(finishEditingMessage(undefined)).toBe('Editing is off. Your changes are saved.');
-    expect(finishEditingMessage({ kind: 'saved' })).toBe('Editing is off. Your changes are saved.');
-  });
-
-  it('says how many changes are still saving, on this device or waiting for a decision', () => {
-    expect(finishEditingMessage({ kind: 'saving', count: 1 })).toBe('Editing is off. 1 change is still saving.');
-    expect(finishEditingMessage({ kind: 'offline', count: 3 })).toBe(
-      'Editing is off. 3 changes are saved on this device and will sync when you reconnect.',
-    );
-    expect(finishEditingMessage({ kind: 'conflict', count: 2 })).toBe('Editing is off. 2 changes are waiting for your decision.');
-    expect(finishEditingMessage({ kind: 'failed', count: 1 })).toBe('Editing is off. 1 change is not saved yet. Retry from the save status.');
+describe('what Finish editing says (SPEC 13.4)', () => {
+  it('claims nothing is saved: unsaved changes were asked about before (runsheet 542)', () => {
+    expect(EDITING_OFF).toBe('Editing is off.');
   });
 });

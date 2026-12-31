@@ -2,14 +2,29 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { usePathname } from 'next/navigation';
+import * as React from 'react';
+import * as ReactJsxRuntime from 'react/jsx-runtime';
 import { getTabbable } from '@/v3/ui';
 import { AppShell } from '../AppShell';
 import { PageHeader } from '../PageHeader';
 import { RAIL_COOKIE } from '../railPreference';
 import { useShellDestination } from '../ShellContext';
 
+// jsdom has no constructable stylesheets, so the elements themselves are left out: these tests are about where they go.
+const connectAiLoads: { legacy: () => void; own: () => void } = {
+  legacy: () => undefined,
+  own: () => undefined,
+};
+jest.mock('@/connect-ai/connect-ai.js', () => {
+  connectAiLoads.legacy();
+  return {};
+});
+jest.mock('@/connect-ai/own/connect-ai.js', () => {
+  connectAiLoads.own();
+  return {};
+});
 jest.mock('next/navigation', () => ({ usePathname: jest.fn(() => '/') }));
 const mockPathname = jest.mocked(usePathname);
 
@@ -31,6 +46,109 @@ function clearRailCookie() {
 beforeEach(() => {
   mockPathname.mockReturnValue('/');
   clearRailCookie();
+});
+
+describe('Connect AI in the shell', () => {
+  const controls = () => [...document.querySelectorAll('favor-connect-ai')];
+
+  it('is offered only when the app says so', () => {
+    renderShell();
+    expect(controls()).toHaveLength(0);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Account: Bea Villanueva' })[0]);
+    expect(screen.getByRole('dialog', { name: 'Account' }).querySelector('favor-connect-ai')).toBeNull();
+  });
+
+  it('sits in the rail beside the destinations, never inside a navigation, and shrinks with it', () => {
+    renderShell({ connectAi: true });
+    const [rail] = controls();
+    expect(controls()).toHaveLength(1);
+    expect(rail.closest('aside')).toHaveAccessibleName('Sidebar');
+    expect(rail.closest('nav')).toBeNull();
+    expect(rail).toHaveAttribute('variant', 'nav');
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
+    expect(rail).toHaveAttribute('variant', 'icon');
+  });
+
+  it('is on the account sheet too, for phones, where there is no rail', () => {
+    renderShell({ connectAi: true });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Account: Bea Villanueva' })[0]);
+    expect(screen.getByRole('dialog', { name: 'Account' }).querySelector('favor-connect-ai')).toHaveAttribute('surface', 'sheet');
+  });
+
+  async function renderIsolated(
+    props: { connectAi?: boolean; ownButton?: boolean },
+    expectLoaded: 'own' | 'legacy',
+    rerenderProps?: { connectAi?: boolean; ownButton?: boolean },
+  ) {
+    const legacyLoaded = jest.fn();
+    const ownLoaded = jest.fn();
+    connectAiLoads.legacy = legacyLoaded;
+    connectAiLoads.own = ownLoaded;
+
+    try {
+      jest.resetModules();
+      await jest.isolateModulesAsync(async () => {
+        jest.doMock('react', () => React);
+        jest.doMock('react/jsx-runtime', () => ReactJsxRuntime);
+        const { AppShell: IsolatedAppShell } = await import('../AppShell');
+        const view = render(
+          <IsolatedAppShell user={USER} {...props}>
+            <p>Page body</p>
+          </IsolatedAppShell>,
+        );
+        const expected = expectLoaded === 'own' ? ownLoaded : legacyLoaded;
+        await waitFor(() => expect(expected).toHaveBeenCalledTimes(1));
+        expect(view.container.querySelectorAll('favor-connect-ai')).toHaveLength(1);
+        fireEvent.click(screen.getAllByRole('button', { name: 'Account: Bea Villanueva' })[0]);
+        expect(screen.getByRole('dialog', { name: 'Account' }).querySelector('favor-connect-ai')).toHaveAttribute('surface', 'sheet');
+        if (rerenderProps) {
+          view.rerender(
+            <IsolatedAppShell user={USER} {...rerenderProps}>
+              <p>Page body</p>
+            </IsolatedAppShell>,
+          );
+          await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 0));
+          });
+          expect(screen.getByRole('dialog', { name: 'Account' }).querySelector('favor-connect-ai')).toHaveAttribute('surface', 'sheet');
+        }
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+        view.unmount();
+      });
+    } finally {
+      connectAiLoads.legacy = () => undefined;
+      connectAiLoads.own = () => undefined;
+    }
+
+    return { legacyLoaded, ownLoaded };
+  }
+
+  it('shows only one button per page: ownButton picks 1.2.0 and never imports 1.1.0', async () => {
+    const { legacyLoaded, ownLoaded } = await renderIsolated({ connectAi: true, ownButton: true }, 'own', { connectAi: true, ownButton: false });
+    expect(ownLoaded).toHaveBeenCalledTimes(1);
+    expect(legacyLoaded).not.toHaveBeenCalled();
+  });
+
+  it('with connectAi and no ownButton, imports 1.1.0 and never imports 1.2.0', async () => {
+    const { legacyLoaded, ownLoaded } = await renderIsolated({ connectAi: true }, 'legacy', { connectAi: true, ownButton: true });
+    expect(legacyLoaded).toHaveBeenCalledTimes(1);
+    expect(ownLoaded).not.toHaveBeenCalled();
+  });
+
+  it('renders ownButton alone, imports only 1.2.0, and shrinks it with the rail', async () => {
+    const { legacyLoaded, ownLoaded } = await renderIsolated({ ownButton: true }, 'own');
+    expect(ownLoaded).toHaveBeenCalledTimes(1);
+    expect(legacyLoaded).not.toHaveBeenCalled();
+
+    renderShell({ ownButton: true });
+    const [rail] = controls();
+    expect(controls()).toHaveLength(1);
+    expect(rail).toHaveAttribute('variant', 'nav');
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
+    expect(rail).toHaveAttribute('variant', 'icon');
+  });
 });
 
 describe('AppShell navigation', () => {

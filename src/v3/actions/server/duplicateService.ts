@@ -1,13 +1,16 @@
 'use server';
 
+import { callerRefusal } from '@/server-actions/v3/plan/callerRefusal';
 import { z } from 'zod';
 import { SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
-import { parseStartTimeFromRunsheetName } from '@/lib/runsheetTime';
+import { formatMinutesToTimeWithSeconds, parseStartTimeFromRunsheetName, parseTimeToMinutes } from '@/lib/runsheetTime';
+import { prepDayOffset } from '@/lib/v3/prep/model';
 import { isRestrictedPreacherNoteField } from '@/lib/v3/store/redaction';
 import { rockDuplicateServiceRunsheet } from '@/server-actions/rockDuplicateServiceRunsheet';
 import { rockGetAvailableRunsheetChannels } from '@/server-actions/rockGetAvailableRunsheetChannels';
 import { rockGetRunsheetDetails } from '@/server-actions/rockGetRunsheetDetails';
 import { requireV3ChannelViewAccess } from '@/server-actions/v3/internal/channelAccess';
+import { titleStartMinutes } from '@/v3/workspace/heading';
 import type { DuplicateServiceInput, DuplicateServiceResult } from '../types';
 import { invalidateServiceCaches } from './invalidateService';
 
@@ -17,6 +20,21 @@ const InputSchema = z.object({
 });
 
 const DUPLICATE_FAILED = 'Could not duplicate this service right now.';
+
+/**
+ * The copy starts as far from its event as the source's stored start is from its own, else 1 hour before.
+ * Also 1 hour before when no clock says that distance: 13 hours before a morning event reads as another day.
+ */
+function copiedStart(stored: string | undefined, sourceName: string, name: string): string {
+  const from = titleStartMinutes(sourceName);
+  const to = titleStartMinutes(name);
+  if (!stored?.trim() || from === null || to === null) return parseStartTimeFromRunsheetName(name);
+  const start = parseTimeToMinutes(stored);
+  const wanted = to + start + prepDayOffset(start, from) - from;
+  const clock = (wanted + 24 * 60) % (24 * 60);
+  if (clock + prepDayOffset(clock, to) !== wanted) return parseStartTimeFromRunsheetName(name);
+  return formatMinutesToTimeWithSeconds(clock);
+}
 
 /**
  * Copies a service into a new runsheet. The caller must be able to view the source; the existing
@@ -31,6 +49,9 @@ export async function duplicateService(input: DuplicateServiceInput): Promise<Du
 
   const access = await requireV3ChannelViewAccess(channelId);
   if (!access.allowed) return { success: false, error: access.error };
+
+  const refused = callerRefusal({ method: 'POST', path: '/ContentChannels' });
+  if (refused) return { success: false, error: refused };
 
   try {
     const existing = await rockGetAvailableRunsheetChannels(true);
@@ -56,7 +77,7 @@ export async function duplicateService(input: DuplicateServiceInput): Promise<Du
       items,
       source.data.columns,
       source.data.subtitle,
-      parseStartTimeFromRunsheetName(name),
+      copiedStart(source.data.startTime, source.data.name, name),
       source.data.columnMetadata,
     );
     // A partly created copy is a write too: the lists must show it, so it can be finished or removed.

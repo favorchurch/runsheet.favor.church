@@ -1,8 +1,9 @@
 import type { KeyRolePerson } from '@/lib/v3/keyRoles';
 import type { PreacherNote } from '@/types/PreacherNotes';
+import type { SectionTiming } from './sections';
 
 /** How a plan field is stored and validated. */
-export type PlanFieldKind = 'title' | 'duration' | 'song' | 'person' | 'richText';
+export type PlanFieldKind = 'title' | 'duration' | 'song' | 'person' | 'richText' | 'section';
 
 /** Canonical Rock attribute keys for the fields every runsheet has. */
 export const TITLE_FIELD_KEY = 'ACTIVITYTITLE';
@@ -39,7 +40,21 @@ export interface PlanActivity {
   /** Minutes past midnight, campus-local. */
   plannedStartMinutes: number;
   plannedEndMinutes: number;
+  /** When the live mark leaves the row, set only when that is before plannedEndMinutes (see walkRows). */
+  liveEndMinutes?: number;
+  /** Set on a section heading, which takes no time: its durationMinutes is 0. */
+  section?: SectionTiming;
   songItemId: number | null;
+  /**
+   * What ties the row to the same row of the day's other services, for a row that is made again. Only for a
+   * caller who may edit; no field of the row, so it is never compared or shown.
+   */
+  siblingKey?: string;
+  /**
+   * Marked as music with no song picked (Rock's song "0", which `songItemId` and `fields` read as none), for a
+   * row that is made again. As `siblingKey`: only for a caller who may edit, never compared or shown.
+   */
+  unpickedMusic?: true;
   detail: string;
   people: PlanPeopleCell[];
   teamNotes: PlanTeamNote[];
@@ -66,12 +81,16 @@ export interface PlanKeyRole {
 export interface ServicePlan {
   channelId: number;
   name: string;
+  /** A template's own name, as the Templates list shows it. */
+  templateName?: string;
   subtitle: string;
   /** The start clock as stored (or derived from the title), e.g. `9:00:00 AM`. */
   serviceStart: string;
   serviceStartMinutes: number;
   plannedEndMinutes: number;
   canEdit: boolean;
+  /** Set when Rock has the SECTION field, so sections can be made and changed. */
+  sectionsEnabled?: true;
   columns: PlanColumn[];
   activities: PlanActivity[];
   keyRoles: PlanKeyRole[];
@@ -121,6 +140,8 @@ export interface SaveFieldInput {
   /** The value the client loaded (from `PlanActivity.fields`); null for an empty field. */
   baseValue: string | null;
   value: string;
+  /** Version history is putting an older value back: see validateFieldValue. */
+  restoring?: boolean;
 }
 
 export type PlanActionFailure = { status: 'failed'; error: string; reason: PlanFailureReason };
@@ -134,6 +155,7 @@ export type SaveFieldResult =
 export interface ActivitySnapshot {
   title: string;
   durationMinutes: number;
+  /** 0: music with no song picked. Null: not music. */
   songItemId: number | null;
   attributeValues: Record<string, string>;
   /** The row that preceded it, or null when it was first. */

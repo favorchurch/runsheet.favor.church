@@ -14,6 +14,8 @@ const SERVICE_WORKER_TEMPLATE = String.raw`/*
  * React Server Component payloads and page HTML from the server are never cached: navigations go
  * to the network, and only when the network fails is the cached shell shown, which reads the last
  * confirmed plans from IndexedDB on the device. Signing out deletes the caches and that database.
+ * Unsaved drafts are in another database (src/v3/draft/device) and are kept, so a sign-out the app
+ * starts by itself after a version change loses nothing. Only their owner can read them.
  */
 const VERSION = '__RELEASE__';
 const PREFIX = 'runsheet-v3-';
@@ -52,15 +54,35 @@ function isStaticAsset(url) {
 }
 
 /**
+ * The HTML with the pieces of the React Server Components payload put together after it. The server cuts the
+ * payload anywhere, also in the middle of a file name, and page HTML can stand between two pieces. A piece of
+ * type 1 is text. One of type 3 is base64, for bytes that are not whole text: file names are plain ASCII, so
+ * atob gives them back as they are.
+ */
+function withWholePayload(html) {
+  let payload = '';
+  const page = html.replace(/self\.__next_f\.push\(\[([13]),"([^"\\]*(?:\\.[^"\\]*)*)"\]\)/g, (_, type, piece) => {
+    payload += type === '3' ? atob(piece) : piece;
+    return '';
+  });
+  return page + '\n' + payload;
+}
+
+/**
  * The scripts and stylesheets the shell page loads: tags in the HTML, and the page chunks the React
  * Server Components payload names. Without them the shell cannot start offline.
  */
 function shellAssets(html) {
   const urls = new Set();
-  const text = html.replace(/&amp;/g, '&');
+  const text = withWholePayload(html).replace(/&amp;/g, '&');
   for (const match of text.matchAll(/\/_next\/static\/[^"'\\\s<>]+/g)) urls.add(match[0]);
   for (const match of text.matchAll(/["\\](static\/(?:chunks|css|media)\/[^"'\\\s<>]+)/g)) urls.add('/_next/' + match[1]);
   return [...urls];
+}
+
+/** The logos the shell page shows. Asked for here, as a first visit loads them before this worker is there to keep them. */
+function shellImages(html) {
+  return [...new Set([...withWholePayload(html).matchAll(/["'\\](\/v3\/[^"'\\\s<>]+\.(?:svg|png))/g)].map((match) => match[1]))];
 }
 
 async function readMeta(key) {
@@ -154,17 +176,17 @@ async function cacheShell(force) {
     if (!response.ok || response.redirected) return;
     const html = await response.text();
     if (!html.includes(SHELL_MARKER)) return;
+    const store = async (url) => {
+      if (await cache.match(url)) return true;
+      const asset = await fetch(url).catch(() => null);
+      if (!asset || !asset.ok) return false;
+      await cache.put(url, asset);
+      return true;
+    };
     const assets = shellAssets(html);
-    const cached = await Promise.all(
-      assets.map(async (url) => {
-        if (await cache.match(url)) return true;
-        const asset = await fetch(url).catch(() => null);
-        if (!asset || !asset.ok) return false;
-        await cache.put(url, asset);
-        return true;
-      }),
-    );
-    // A shell missing any of its assets cannot start offline: keep the previous one, try again next time.
+    const images = shellImages(html);
+    const [cached] = await Promise.all([Promise.all(assets.map(store)), Promise.all(images.map(store))]);
+    // A shell missing any of its assets cannot start offline (one missing a logo can): keep the previous one, try again next time.
     if (cached.includes(false)) return;
     await cache.put(
       OFFLINE_URL,
@@ -176,7 +198,7 @@ async function cacheShell(force) {
       }),
     );
     // Assets of an older build are no longer part of the shell.
-    const keep = new Set([OFFLINE_URL, ...assets].map((url) => new URL(url, self.location.origin).href));
+    const keep = new Set([OFFLINE_URL, ...assets, ...images].map((url) => new URL(url, self.location.origin).href));
     for (const key of await cache.keys()) if (!keep.has(key.url)) await cache.delete(key);
     // The new shell is whole, so the older releases recorded at activate are no longer needed as a fallback.
     await deleteRecordedCaches();
@@ -192,12 +214,23 @@ async function trimStatic(cache) {
 }
 
 async function cacheFirst(request) {
-  // The shell's own assets are kept apart (never trimmed); any of this worker family's caches answers, so an
-  // older release's shell (kept while the new one is not stored) can still start offline.
-  const cached = await matchOwned(request);
-  if (cached) return cached;
+  // The shell's own assets are kept apart (never trimmed).
+  const own = (await caches.match(request, { cacheName: SHELL_CACHE })) || (await caches.match(request, { cacheName: STATIC_CACHE }));
+  if (own) return own;
+  // An older release's caches stay while this release's shell is not stored, so that its shell can start offline.
+  // A build file's name changes with its content, so any copy is right. Icons and logos keep their name: the
+  // network goes first, and the older copy only answers when the network cannot.
+  const older = await matchOwned(request);
+  if (older && new URL(request.url).pathname.startsWith('/_next/static/')) return older;
+  let response;
+  try {
+    response = await fetch(request);
+  } catch (error) {
+    if (older) return older;
+    throw error;
+  }
+  if (older && !response.ok) return older;
   const cache = await caches.open(STATIC_CACHE);
-  const response = await fetch(request);
   if (response.ok && response.type === 'basic') {
     await cache.put(request, response.clone());
     await trimStatic(cache);

@@ -5,15 +5,13 @@ import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import fs from 'fs';
 import path from 'path';
-import { Harness, MANILA, clearMedia, mockMedia, never } from '@/v3/bulk/__fixtures__/harness';
-import type { FieldEntry } from '@/v3/sync/fieldSync';
-import { CellBar, cellMark, cellSaveLabel, keyboardInset } from '..';
+import { Harness, MANILA, clearMedia, mockMedia } from '@/v3/bulk/__fixtures__/harness';
+import { CellBar, draftCellLabel, keyboardInset } from '..';
 
 jest.mock('@/v3/editor/styles', () => ({}));
 
-const entry = (state: FieldEntry['state']) => ({ state }) as FieldEntry;
 const bar = () => screen.queryByRole('toolbar', { name: 'Cell navigation' });
-const grid = () => screen.getByRole('table', { name: 'Bulk edit grid' });
+const grid = () => screen.getByRole('table', { name: 'Table grid' });
 const frame = () => document.querySelector('.v3-bk') as HTMLElement;
 /** jsdom has no PointerEvent: a pointer event of the given type, as a browser sends it. */
 const pointer = (target: Element, type: 'pointerdown' | 'pointerup', pointerType: string) => {
@@ -27,20 +25,11 @@ afterEach(() => {
   delete (window as { visualViewport?: unknown }).visualViewport;
 });
 
-describe('cellSaveLabel and cellMark', () => {
-  it('never reads an unconfirmed value as saved', () => {
-    expect(cellSaveLabel(entry('pending'), false)).toBe('Saving');
-    expect(cellSaveLabel(entry('saving'), false)).toBe('Saving');
-    expect(cellSaveLabel(entry('pending'), true)).toBe('On this device only');
-    expect(cellSaveLabel(entry('local'), false)).toBe('On this device only');
-    for (const state of ['failed', 'invalid', 'conflict'] as const) {
-      expect(cellSaveLabel(entry(state), false)).toBe('Not saved');
-      expect(cellMark(entry(state))).toBe('bad');
-    }
-    for (const state of ['pending', 'saving', 'local'] as const) expect(cellMark(entry(state))).toBe('pending');
-    expect(cellSaveLabel(entry('saved'), false)).toBe('');
-    expect(cellSaveLabel(undefined, false)).toBe('');
-    expect(cellMark(entry('saved'))).toBeNull();
+describe('draftCellLabel', () => {
+  it('never reads a value that is only in the draft as saved', () => {
+    expect(draftCellLabel('changed')).toEqual({ state: 'Changed', tone: 'pending' });
+    for (const mark of ['notSaved', 'review'] as const) expect(draftCellLabel(mark)).toEqual({ state: 'Not saved', tone: 'bad' });
+    expect(draftCellLabel(undefined)).toEqual({ state: '', tone: null });
   });
 });
 
@@ -96,6 +85,33 @@ describe('CellBar', () => {
   });
 });
 
+describe('a touch press on the bar', () => {
+  it('keeps its click off what is under the bar once Done takes it away, and lets the next press through', () => {
+    // As the leave guard listens: on the document, before the page.
+    const reached = jest.fn();
+    const under = document.body.appendChild(document.createElement('button'));
+    document.addEventListener('click', reached, true);
+    render(<CellBar column="Lighting" state="" activity="Fast Songs" bottom={0} onMove={() => undefined} />);
+    const done = within(bar()!).getByRole('button', { name: 'Hide keyboard' });
+
+    pointer(done, 'pointerup', 'touch');
+    expect(fireEvent.click(under)).toBe(false);
+    expect(reached).not.toHaveBeenCalled();
+    // Only that one click.
+    expect(fireEvent.click(under)).toBe(true);
+    expect(reached).toHaveBeenCalledTimes(1);
+
+    // WebKit sends no click for the press: the next press is its own.
+    pointer(done, 'pointerup', 'touch');
+    pointer(under, 'pointerdown', 'touch');
+    expect(fireEvent.click(under)).toBe(true);
+    expect(reached).toHaveBeenCalledTimes(2);
+
+    document.removeEventListener('click', reached, true);
+    under.remove();
+  });
+});
+
 describe('C9 the cell bar in the grid', () => {
   it('comes up on a touch keyboard with the cell, sits on the visual viewport and goes with Done', async () => {
     mockMedia({ touch: true });
@@ -117,19 +133,21 @@ describe('C9 the cell bar in the grid', () => {
     expect(frame()).not.toHaveAttribute('data-kb');
   });
 
-  it('hides the tab bar and the View button while the keyboard is up, and the header on a short screen', () => {
+  it('hides the tab bar and the View button while the keyboard is up, and nothing above the table (issue 520)', () => {
     const css = fs.readFileSync(path.join(__dirname, '../../bulk/bulk.css'), 'utf8');
-    expect(css).toMatch(/\.v3-shell:has\(\.v3-bk\[data-kb\]\) \.v3-tabbar,\s*\.v3 \.v3-ws-bulk:has\(\.v3-bk\[data-kb\]\) \.v3-ws-fab,\s*\.v3 \.v3-ws-bulk\[data-landscape\]:has\(\.v3-bk\[data-kb\]\) > \.v3-ws-top \{\s*display: none;/);
+    expect(css).toMatch(/\.v3-shell:has\(\.v3-bk\[data-kb\]\) \.v3-tabbar,\s*\.v3 \.v3-ws-bulk:has\(\.v3-bk\[data-kb\]\) \.v3-ws-fab \{\s*display: none;/);
+    // The header scrolls with the table: hiding it under the keyboard would move the table by its height.
+    expect(css).not.toMatch(/\[data-kb\][^{}]*(\.v3-ws-top|\.v3-bk-lead)/);
     expect(css).toMatch(/\.v3-cb \{[^}]*height: var\(--row-quiet\);/);
   });
 
   it('shows the save state of the focused cell', () => {
     mockMedia({ touch: true });
-    render(<Harness save={never} />);
+    render(<Harness />);
     const min = within(grid()).getByRole('textbox', { name: 'Duration, MC2' });
     act(() => min.focus());
     fireEvent.change(min, { target: { value: '7' } });
-    expect(bar()).toHaveTextContent('Duration · Saving');
+    expect(bar()).toHaveTextContent('Duration · Changed');
   });
 
   it('stays away with a hardware keyboard (900 and up, no touch)', () => {

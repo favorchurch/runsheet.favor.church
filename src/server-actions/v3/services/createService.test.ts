@@ -212,6 +212,22 @@ describe('createService with a new schedule', () => {
     expect(post).toHaveBeenCalledTimes(1);
   });
 
+  it('refuses a caller who may not write before the create lock, also for a service that already exists', async () => {
+    asEditor();
+    jest.mocked(isRedisEnabled).mockReturnValue(true);
+    create.mockResolvedValue({ success: true, id: 7001, existed: true } as never);
+    const { runAsCaller } = await import('@/auth0-hooks/server/callerSession');
+
+    const result = await runAsCaller({ ...editorOf('MNL'), personId: 1, personIds: [1] } as never, () =>
+      createService({ campus: 'MNL', type: 'events', date: '2026-12-24', newSchedule: once }),
+    );
+
+    expect(result).toEqual({ ok: false, code: 'forbidden', message: 'Rock writes are not available on this path.' });
+    expect(redisCommand).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it('lets only one of two simultaneous submits write to Rock', async () => {
     asEditor();
     const request = { campus: 'MNL', type: 'events', date: '2026-12-24', newSchedule: once };
@@ -504,6 +520,17 @@ describe('createService with an existing schedule', () => {
     expect(rows).toEqual([
       expect.objectContaining({ title: 'Welcome', isNew: true, order: 1, attributeValues: { [SIBLINGKEY_ATTRIBUTE_KEY]: '', PLATFORM: 'Host' } }),
     ]);
+  });
+
+  it.each([
+    ['the campus default', {}, { skipIfExists: true }],
+    ['an empty start', { empty: true }, { skipIfExists: true, templateOptional: true }],
+    ['a chosen template', { templateId: 30 }, { skipIfExists: true, templateOptional: true }],
+  ])('needs the campus template only for %s', async (_label, start, options) => {
+    asEditor();
+    details.mockResolvedValue({ success: true, data: { name: 'MNL // Youth Template', items: [] } } as never);
+    await createService({ campus: 'MNL', type: 'sunday', date: '2026-12-20', scheduleId: 55, ...start });
+    expect(create).toHaveBeenCalledWith(expect.any(String), 13, undefined, options);
   });
 
   it('refuses a template from another campus before writing', async () => {

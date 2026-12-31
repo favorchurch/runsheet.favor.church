@@ -1,9 +1,14 @@
 'use client';
 
 import { ArrowPathIcon } from '@heroicons/react/24/outline';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { prepareDraftInput } from '@/v3/draft/prepare';
+import { UNDO_TOAST_MS } from '@/v3/draft/ui/DiscardedToast';
+import { serviceSchedule } from '@/v3/live-edit/lifecycle';
+import { prepEvent } from '@/v3/prep/model';
 import { PageHeader } from '@/v3/shell/PageHeader';
 import { Button } from '@/v3/ui';
+import type { DraftHost } from '@/v3/workspace/cardsDraft/useCardsDraft';
 import { OfflineWorkspace } from './OfflineWorkspace';
 import { createServerBindings } from './serverBindings';
 import { getOfflineStore } from './store';
@@ -20,8 +25,11 @@ function reload() {
   window.location.reload();
 }
 
-/** The cached runsheet on its own page, editable offline; changes reconcile after the reload. */
-function CachedWorkspace({ cached }: { cached: CachedPlan }) {
+/**
+ * The cached runsheet on its own page, editable offline as a draft. `back`: the connection has returned while
+ * that draft is open, so the page stays and its Save works (runsheet 542).
+ */
+function CachedWorkspace({ cached, back, onDraftChange }: { cached: CachedPlan; back: boolean; onDraftChange: (open: boolean) => void }) {
   const server = useMemo(
     () =>
       createServerBindings({
@@ -29,6 +37,17 @@ function CachedWorkspace({ cached }: { cached: CachedPlan }) {
         columns: cached.plan.columns,
         refresh: reload,
       }),
+    [cached],
+  );
+  // The draft of this runsheet, as on the real page.
+  const draft = useMemo<DraftHost>(
+    () => ({
+      identity: { personId: cached.personId, campus: cached.campus },
+      send: async (input) => {
+        const { saveDraft } = await import('@/server-actions/v3/plan/saveDraft');
+        return saveDraft(prepareDraftInput({ columns: cached.plan.columns }, input));
+      },
+    }),
     [cached],
   );
   return (
@@ -42,7 +61,11 @@ function CachedWorkspace({ cached }: { cached: CachedPlan }) {
       server={server}
       confirmedAt={cached.confirmedAt}
       cachePlan={false}
-      offline
+      offline={!back}
+      draft={draft}
+      onDraftChange={onDraftChange}
+      // Read only here: a change waits for the real page.
+      prep={prepEvent(cached.plan.name, serviceSchedule(cached.plan.name))}
     />
   );
 }
@@ -54,6 +77,23 @@ function CachedWorkspace({ cached }: { cached: CachedPlan }) {
  */
 export function OfflinePage() {
   const [state, setState] = useState<PageState>({ kind: 'loading' });
+  // Runsheet 542: nothing reloads under an open draft. It waits for Save or Discard.
+  const draftOpen = useRef(false);
+  const backRef = useRef(false);
+  const [back, setBack] = useState(false);
+  const comeBack = useCallback(() => {
+    if (!draftOpen.current) return reload();
+    backRef.current = true;
+    setBack(true);
+  }, []);
+  const reloading = useRef<number>(undefined);
+  const onDraftChange = useCallback((open: boolean) => {
+    draftOpen.current = open;
+    window.clearTimeout(reloading.current);
+    // A discarded draft can be brought back while its Undo is offered.
+    if (!open && backRef.current) reloading.current = window.setTimeout(reload, UNDO_TOAST_MS);
+  }, []);
+  useEffect(() => () => window.clearTimeout(reloading.current), []);
 
   useEffect(() => {
     let live = true;
@@ -72,11 +112,16 @@ export function OfflinePage() {
     };
   }, []);
 
-  // The connection coming back (or the server answering again) loads the real page, where offline
-  // changes are reconciled. Only a change reloads, so a page that cannot load never loops.
+  // The connection coming back (or the server answering again) loads the real page. Only a change reloads,
+  // so a page that cannot load never loops.
   useEffect(() => {
     if (window.location.pathname === '/offline') return;
-    window.addEventListener('online', reload);
+    window.addEventListener('online', comeBack);
+    const lost = () => {
+      backRef.current = false;
+      setBack(false);
+    };
+    window.addEventListener('offline', lost);
     const timer = window.setInterval(() => {
       fetch(window.location.pathname, {
         method: 'HEAD',
@@ -84,21 +129,22 @@ export function OfflinePage() {
         credentials: 'same-origin',
       })
         .then((response) => {
-          if (response.ok) reload();
+          if (response.ok) comeBack();
         })
         .catch(() => undefined);
     }, RECHECK_MS);
     return () => {
-      window.removeEventListener('online', reload);
+      window.removeEventListener('online', comeBack);
+      window.removeEventListener('offline', lost);
       window.clearInterval(timer);
     };
-  }, []);
+  }, [comeBack]);
 
   if (state.kind === 'loading') return <div className="v3-off-page" aria-busy="true" />;
   if (state.kind === 'plan') {
     return (
       <div className="v3-off-page">
-        <CachedWorkspace cached={state.cached} />
+        <CachedWorkspace cached={state.cached} back={back} onDraftChange={onDraftChange} />
       </div>
     );
   }

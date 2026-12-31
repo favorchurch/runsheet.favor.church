@@ -7,9 +7,10 @@ import { createPortal } from 'react-dom';
 import { BulkFormatBar, SHARED_BAR_ATTR } from '@/v3/editor/BulkFormatBar';
 import { RichTextEditor } from '@/v3/editor/RichTextEditor';
 import { cx } from '@/v3/ui';
+import { stickyBottom } from '../stickyTop';
 import { MENU_MIN_HEIGHT, MENU_ROW_HEIGHT, placeMenu } from './placement';
 
-export type RowAction = 'insert-above' | 'insert-below' | 'move-up' | 'move-down' | 'song' | 'delete';
+export type RowAction = 'insert-above' | 'insert-below' | 'insert-section' | 'move-up' | 'move-down' | 'song' | 'convert' | 'timing' | 'to-activity' | 'delete';
 
 export interface CellMenuProps {
   /** The column as people read it ("Detail", "Duration") and the activity's name. */
@@ -21,8 +22,10 @@ export interface CellMenuProps {
   host: HTMLElement;
   /** A text cell: the format tools, applied to the whole cell. */
   format?: { value: string; onChange: (value: string) => void };
-  /** "Add song" or "Change song". */
-  songLabel: string;
+  /** "Add song" or "Change song"; null leaves the entry out (a section heading with no song). */
+  songLabel: string | null;
+  /** What the row is, where the runsheet can hold sections (runsheet 255). Without it there are no section entries. */
+  section?: 'activity' | 'heading';
   /** The row actions that can run now. */
   can: Record<RowAction, boolean>;
   onClip: (action: 'cut' | 'copy' | 'paste') => void;
@@ -72,7 +75,7 @@ function scrollCell(cell: HTMLElement, by: number, partial = false): boolean {
  * tools), then the row actions. Formatting applies to the whole cell without opening it, and the menu stays open
  * for more. Arrow keys move through it; it opens with focus on Cut.
  */
-export function CellMenu({ column, activity, cell, host, format, songLabel, can, onClip, onRow, onClose }: CellMenuProps) {
+export function CellMenu({ column, activity, cell, host, format, songLabel, section, can, onClip, onRow, onClose }: CellMenuProps) {
   const panel = useRef<HTMLElement>(null);
   const strip = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<{ top: number; left: number; maxHeight?: number; end?: number } | null>(null);
@@ -95,7 +98,9 @@ export function CellMenu({ column, activity, cell, host, format, songLabel, can,
     // Its whole height, also while it scrolls inside a height of its own.
     const height = el.scrollHeight + el.offsetHeight - el.clientHeight;
     const size = { width: el.offsetWidth, height };
-    const place = () => placeMenu(anchor.getBoundingClientRect(), size, { width: window.innerWidth, height: window.innerHeight });
+    const frame = anchor.closest('.v3-bk-wrap');
+    const place = () =>
+      placeMenu(anchor.getBoundingClientRect(), size, { width: window.innerWidth, height: window.innerHeight, top: frame ? stickyBottom(frame) : 0 });
     let next = place();
     // The menu is never drawn over its cell (M3). A cell nearly as tall as the window is scrolled to make room beside
     // it: up for room below it, else down for room above it. When no box can scroll that far, the menu scrolls inside
@@ -221,10 +226,15 @@ export function CellMenu({ column, activity, cell, host, format, songLabel, can,
       ) : null}
       {row('insert-above', 'Insert above')}
       {row('insert-below', 'Insert below')}
+      {section ? row('insert-section', 'Insert section above') : null}
       {row('move-up', 'Move up')}
       {row('move-down', 'Move down')}
-      {row('song', songLabel)}
-      {row('delete', 'Delete activity…')}
+      {songLabel === null ? null : row('song', songLabel)}
+      {section === 'activity' ? row('convert', 'Convert to section') : null}
+      {section === 'heading' ? row('timing', 'Section timing') : null}
+      {section === 'heading' ? row('to-activity', 'Convert to activity') : null}
+      {/* A draft delete asks nothing: nothing is stored until Save (runsheet 542), so there are no dots. */}
+      {row('delete', section === 'heading' ? 'Delete section' : 'Delete activity')}
     </section>,
     host,
   );

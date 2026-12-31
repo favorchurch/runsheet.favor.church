@@ -18,6 +18,7 @@ import {
   extractChannelTitleDisplay,
   formatChannelDateDisplay,
 } from '@/lib/runsheetDate';
+import { isRestrictedPreacherNoteField } from '@/lib/v3/store/redaction';
 import {
   formatDurationToHMS,
   formatMinutesToTimeWithSeconds,
@@ -30,6 +31,7 @@ import type {
   RunsheetDetails,
   RunsheetItemRow,
 } from '@/types/Runsheet';
+import { classicTimes, setTimeText } from '@/v3/sections/read/classicTimes';
 import { sanitizeTextForFont } from './fontCoverage';
 import { isRunsheetPersonColumn, scrubPersonValue } from './personScrubber';
 import { runsheetRichTextToPlainText } from './richTextPlain';
@@ -49,6 +51,8 @@ export interface RunsheetExportRow {
   start: string;
   duration: string;
   values: Record<string, string>;
+  /** Set on a section heading, which has no start or duration. `setTime` is '' when it has none. */
+  section?: { setTime: string };
 }
 
 export interface RunsheetExportRosterEntry {
@@ -92,8 +96,9 @@ export interface RunsheetExportModel {
 }
 
 /**
- * Computes dynamic column list and order, exactly mirroring RunsheetTableEditor.
+ * Computes dynamic column list and order.
  * - Filters out reserved columns (ACTIVITYTITLE, TITLE)
+ * - Leaves preacher notes out for everyone: a PDF is passed on.
  * - If columnMetadata.order is provided, stored order wins, and unlisted keys go last.
  * - Without a stored order, the editor's default rule applies: person/platform column
  *   is moved ahead of the description/detail column if it appears after it.
@@ -103,7 +108,12 @@ export function computeDynamicColumns(
   columnMetadata?: RunsheetColumnMetadata,
 ): DynamicAttributeColumn[] {
   const list = columns && columns.length > 0 ? columns : FALLBACK_RUNSHEET_COLUMNS;
-  const filtered = list.filter((col) => !RESERVED_RUNSHEET_COLUMN_KEYS.includes(col.key));
+  const filtered = list.filter(
+    (col) =>
+      !RESERVED_RUNSHEET_COLUMN_KEYS.includes(col.key) &&
+      !isRestrictedPreacherNoteField(col.key) &&
+      !isRestrictedPreacherNoteField(col.name),
+  );
 
   if (columnMetadata?.order && columnMetadata.order.length > 0) {
     const orderMap = new Map<string, number>();
@@ -150,6 +160,7 @@ export function computeDynamicColumns(
  * - Sorts items by order.
  * - Seeds the clock from details.startTime, falling back to parseStartTimeFromRunsheetName(details.name).
  * - Gives zero-duration rows the parent segment's start time (editor's sub-item rule).
+ * - A section heading carries its set time instead of a start and duration (classicTimes).
  * - Fixed Start, Duration, Activity Title columns followed by dynamic columns.
  * - Converts rich text HTML to readable plain text with lists and cell URLs.
  * - Only person-sourced columns are scrubbed for IDs/GUIDs/emails; authored free text renders verbatim.
@@ -181,36 +192,17 @@ export function buildRunsheetExportModel(
 
   // Seed clock from details.startTime falling back to parseStartTimeFromRunsheetName
   const startTimeRaw = (details.startTime && details.startTime.trim()) || parseStartTimeFromRunsheetName(details.name);
-  let currentMinutes = parseTimeToMinutes(startTimeRaw);
-
-  const rows: RunsheetExportRow[] = [];
-  let totalDurationMinutes = 0;
-
-  let index = 0;
-  while (index < validItems.length) {
-    const item = validItems[index];
-    const duration = Number(item.duration) || 0;
-    const startStr = formatMinutesToTimeWithSeconds(currentMinutes);
-
-    if (duration > 0) {
-      currentMinutes += duration;
-      totalDurationMinutes += duration;
-      const durStr = formatDurationToHMS(duration);
-
-      rows.push(buildExportRow(item, startStr, durStr, dynamicCols));
-      index++;
-
-      // Zero-duration sub-items inherit the parent segment's start time
-      while (index < validItems.length && (Number(validItems[index].duration) || 0) === 0) {
-        rows.push(buildExportRow(validItems[index], startStr, '', dynamicCols));
-        index++;
-      }
-    } else {
-      // Leading zero-duration rows
-      rows.push(buildExportRow(item, startStr, '', dynamicCols));
-      index++;
+  const startMinutes = parseTimeToMinutes(startTimeRaw);
+  const times = classicTimes(validItems, startMinutes);
+  const rows: RunsheetExportRow[] = validItems.map((item, index) => {
+    const own = times.rows[index];
+    if (own.section) {
+      const setTime = sanitizeTextForFont(setTimeText(own.section, startMinutes));
+      return { ...buildExportRow(item, '', '', dynamicCols), section: { setTime } };
     }
-  }
+    const duration = own.duration > 0 ? formatDurationToHMS(own.duration) : '';
+    return buildExportRow(item, formatMinutesToTimeWithSeconds(own.startMinutes), duration, dynamicCols);
+  });
 
   const channelName = details.name || '';
   const parsedTitle = channelName ? extractChannelTitleDisplay(channelName) : '';
@@ -232,7 +224,7 @@ export function buildRunsheetExportModel(
     subtitle: sanitizeTextForFont(details.subtitle || ''),
     scope: sanitizeTextForFont(scope),
     startTime: startTimeRaw,
-    totalDuration: formatDurationToHMS(totalDurationMinutes),
+    totalDuration: formatDurationToHMS(times.totalMinutes),
     columns,
     rows,
     roster,

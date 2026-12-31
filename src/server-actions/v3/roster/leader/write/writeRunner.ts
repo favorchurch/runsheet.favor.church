@@ -1,5 +1,7 @@
 import 'server-only';
 
+import { assertCallerMayWrite, CallerRefused } from '@/auth0-hooks/server/callerSession';
+import { WriteLockBusyError } from '@/server-actions/internal/writeLock';
 import type { LeaderTeam, LookupNotice } from '@/lib/v3/roster/leader/leaderTypes';
 import { WRITE_NOT_FOUND, WRITE_READ_FAILED } from '@/lib/v3/roster/leader/write/writeMessages';
 import type { LeaderWriteAction, LeaderWriteData, LeaderWriteFailure, LeaderWriteResult, MoveProgress } from '@/lib/v3/roster/leader/write/writeTypes';
@@ -55,6 +57,8 @@ async function writeAsLeader<T extends LeaderWriteData>(input: LeaderWrite<T>): 
     const scope = await resolveLeaderScope(who.personId);
     const team = findLedTeam(scope, input.groupId);
     if (!team) return { ok: false, kind: 'not-found', error: WRITE_NOT_FOUND };
+    // Asked before the action too: its read-back could otherwise report a colleague's same change as this one's.
+    assertCallerMayWrite({ method: 'PUT', path: '/Attendances' });
     return await runOnce(who.personId, input.action, input.clientRequestId, input.fingerprint, () =>
       input.run({
         team,
@@ -64,6 +68,9 @@ async function writeAsLeader<T extends LeaderWriteData>(input: LeaderWrite<T>): 
     );
   } catch (error) {
     if (error instanceof LeaderRockRefused) return refusalFailure(error);
+    if (error instanceof CallerRefused || error instanceof WriteLockBusyError) {
+      return { ok: false, kind: 'write-failed', error: error.message };
+    }
     console.error(`[v3-roster-leader] ${input.action} failed`, error instanceof Error ? error.message.slice(0, 120) : error);
     return { ok: false, kind: 'read-failed', error: WRITE_READ_FAILED };
   }

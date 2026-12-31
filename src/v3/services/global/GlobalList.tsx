@@ -3,9 +3,13 @@
 import { ChevronRightIcon, ClockIcon, PlusIcon, UserIcon } from '@heroicons/react/24/outline';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useId, useMemo, useState } from 'react';
+import { useId, useMemo, useState, type ReactNode } from 'react';
 import { Button, DateTile, Note, cx } from '@/v3/ui';
 import { dateTileParts } from '../model';
+import { NoRunsheetMark } from '../awaiting/NoRunsheetMark';
+import { filterChips, filterRows, pillFinder } from '../filter';
+import { FilterPill } from '../filter/FilterPill';
+import { FilterLine, filterEmptyMessage, useFilterAddress } from '../filter/FilterLine';
 import {
   GLOBAL_EMPTY_EDITOR,
   GLOBAL_EMPTY_TITLE,
@@ -38,19 +42,23 @@ export interface GlobalListProps {
 
 /**
  * The Global half of Services (R2 to R4, R12): events shared by every campus, in the viewer's own
- * time. Search is the only filter; editors get Create runsheet on an event without a runsheet and
+ * time. The filter line is the only filter; editors get Create runsheet on an event without a runsheet and
  * New service while at least one lacks one.
  */
 export function GlobalList({ data, actions, now, initialSheet = null, sheetProps, focusCreate }: GlobalListProps) {
   const router = useRouter();
   const searchId = useId();
-  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useFilterAddress();
   const [sheet, setSheet] = useState(initialSheet);
   const [loadedAt] = useState(() => new Date());
   const clock = now ?? loadedAt;
 
-  const groups = useMemo(() => groupGlobalRows(data.events, data.viewerZone, clock, query), [data.events, data.viewerZone, clock, query]);
   const open = useMemo(() => groupGlobalRows(data.events, data.viewerZone, clock), [data.events, data.viewerZone, clock]);
+  const everyRow = useMemo(() => open.flatMap((g) => g.rows), [open]);
+  const chips = useMemo(() => filterChips(everyRow), [everyRow]);
+  const pillOf = useMemo(() => pillFinder(everyRow, chips), [everyRow, chips]);
+  const activeChip = chips.find((chip) => chip.key === filter.show) ?? null;
+  const groups = useMemo(() => filterRows(open, activeChip, false, filter.q), [open, activeChip, filter.q]);
   const choices = useMemo(
     () =>
       awaitingRunsheet(data.events)
@@ -58,7 +66,6 @@ export function GlobalList({ data, actions, now, initialSheet = null, sheetProps
         .filter((row): row is GlobalRowView => row !== null && row.group !== 'archived'),
     [data.events, data.viewerZone, clock],
   );
-  const everyRow = useMemo(() => open.flatMap((g) => g.rows), [open]);
   const sheetEvent = sheet?.eventKey ? everyRow.find((row) => row.key === sheet.eventKey) ?? null : null;
   const canNew = data.canCreate && choices.length > 0;
   const firstCreate = focusCreate ? everyRow.find((row) => row.runsheetId === null)?.key : undefined;
@@ -77,17 +84,7 @@ export function GlobalList({ data, actions, now, initialSheet = null, sheetProps
   return (
     <>
       <div className={cx('v3-svcs-tools', 'v3-gl-tools', canNew && 'v3-gl-tools-new')}>
-        <label className="v3-vh" htmlFor={searchId}>
-          {GLOBAL_SEARCH_LABEL}
-        </label>
-        <input
-          id={searchId}
-          className="v3-inp v3-svcs-search"
-          type="search"
-          placeholder={GLOBAL_SEARCH_LABEL}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
+        <FilterLine value={filter} onChange={setFilter} chips={chips} label={GLOBAL_SEARCH_LABEL} />
         {canNew ? (
           <div className="v3-svcs-acts">
             <Button
@@ -109,9 +106,9 @@ export function GlobalList({ data, actions, now, initialSheet = null, sheetProps
         </div>
       ) : groups.length === 0 ? (
         <div className="v3-svcs-empty">
-          <p className="v3-b">No Global events match.</p>
-          <Button variant="quiet" onClick={() => setQuery('')}>
-            Clear search
+          <p className="v3-b">{filterEmptyMessage(activeChip, false, filter.q, 'Global events')}</p>
+          <Button variant="quiet" className="v3-fl-clear" onClick={() => setFilter({ show: '', q: '' })}>
+            Clear filter
           </Button>
         </div>
       ) : (
@@ -126,6 +123,7 @@ export function GlobalList({ data, actions, now, initialSheet = null, sheetProps
                   key={row.key}
                   row={row}
                   today={group.key === 'today'}
+                  pill={<FilterPill chip={pillOf(row)} />}
                   canCreate={data.canCreate}
                   autoFocus={row.key === firstCreate}
                   onCreate={() => setSheet({ eventKey: row.key })}
@@ -157,12 +155,14 @@ export function GlobalList({ data, actions, now, initialSheet = null, sheetProps
 export function GlobalListRow({
   row,
   today,
+  pill,
   canCreate,
   onCreate,
   autoFocus,
 }: {
   row: GlobalRowView;
   today: boolean;
+  pill?: ReactNode;
   canCreate: boolean;
   onCreate: () => void;
   autoFocus?: boolean;
@@ -193,7 +193,10 @@ export function GlobalListRow({
   const main = (
     <span className="v3-lrow-main">
       <span className="v3-row-t">{globalRowTitle(row)}</span>
-      <span className="v3-row-m">{globalRowMeta(row)}</span>
+      <span className="v3-row-m">
+        {pill}
+        {row.runsheetId === null ? <NoRunsheetMark /> : globalRowMeta(row)}
+      </span>
       {flags}
     </span>
   );

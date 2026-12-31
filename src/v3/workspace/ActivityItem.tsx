@@ -42,6 +42,11 @@ function Clock({ time }: { time: string }) {
   );
 }
 
+/** A heading's row reads as a heading to assistive tech; an activity's row is left as it is. */
+function HeadingLevel({ on, children }: { on: boolean; children: ReactNode }) {
+  return on ? <h3 className="v3-sec-h3">{children}</h3> : <>{children}</>;
+}
+
 /** Which side of the row is open: start = swiped right (Edit), end = swiped left (Duplicate, Delete). */
 export type SwipeSide = 'start' | 'end';
 
@@ -54,9 +59,10 @@ const TEXT_FIELD = 'input, textarea, select, [contenteditable]:not([contentedita
 /** The finger's speed is read over this window. */
 const VELOCITY_WINDOW_MS = 100;
 
+/** A step of Undo in Cards that is not stored yet, or was not (runsheet 542). */
 const ROW_SYNC: Record<RowSyncState, { label: string; tone: 'quiet' | 'warn' | 'bad' }> = {
-  saving: { label: 'Saving', tone: 'quiet' },
-  local: { label: 'Saved on this device, not synced', tone: 'warn' },
+  saving: { label: 'Changed', tone: 'quiet' },
+  local: { label: 'Changed', tone: 'warn' },
   notSaved: { label: 'Not saved', tone: 'bad' },
 };
 
@@ -86,6 +92,15 @@ export interface ItemReorder {
   onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => void;
   /** The start time this row had before the last move, when the move changed it. */
   was?: TimeChange;
+}
+
+/** A section heading (runsheet 255): no start time or length, its set time at the right. */
+export interface ItemHeading {
+  setTime: string;
+  /** "3 min over" or "3 min free", in the warning colour. */
+  off: string;
+  /** Nothing to open: plain text, not a button. */
+  plain: boolean;
 }
 
 export interface ActivityItemProps {
@@ -125,7 +140,14 @@ export interface ActivityItemProps {
   /** A hold of 450 ms on the row starts reordering, and the same finger drags it. Absent for roles without the gesture. */
   onLongPress?: (start: DragStart, row: HTMLElement) => void;
   headerRef?: (el: HTMLButtonElement | null) => void;
+  /** Short date shown when prep starts on another date than the event. */
+  prepDay?: string | null;
+  /** Inline prep start editor on the first activity's time (sibling button, never nested). */
+  prepEdit?: { label: string; onPress: () => void };
   children?: ReactNode;
+  heading?: ItemHeading;
+  /** A draft mark on the whole row (runsheet 542). */
+  markClass?: string;
 }
 
 interface Drag {
@@ -175,6 +197,10 @@ export function ActivityItem(props: ActivityItemProps) {
     onLongPress,
     headerRef,
     children,
+    prepDay,
+    prepEdit,
+    heading,
+    markClass,
   } = props;
   const motion = useMotion();
   const bodyId = useId();
@@ -458,10 +484,66 @@ export function ActivityItem(props: ActivityItemProps) {
     </>
   ) : null;
 
+  // A heading shows no start time, so a move has no old one to show either.
+  const was = heading ? undefined : reorder?.was;
+  const content = (
+    <>
+      {heading ? null : <span className="v3-act-time">
+        <span className="v3-act-start">
+          <Clock time={start} />
+          {prepDay ? <span className="v3-prep-day-tag">{prepDay}</span> : null}
+        </span>
+        <span className="v3-act-dur">
+          {duration === NO_TIME ? (
+            <>
+              <span aria-hidden="true">–</span>
+              <VisuallyHidden>{duration}</VisuallyHidden>
+            </>
+          ) : (
+            duration
+          )}
+        </span>
+      </span>}
+      <span>
+        <span className="v3-act-title">
+          {change ? <Dot /> : null}
+          {sync === 'saving' ? <Dot hollow /> : null}
+          <span>{title}</span>
+        </span>
+        {was ? (
+          <span className="v3-act-ppl v3-act-was">
+            {was.direction === 'earlier' ? <ArrowUpIcon aria-hidden="true" className="v3-ic-s" /> : <ArrowDownIcon aria-hidden="true" className="v3-ic-s" />}
+            <VisuallyHidden>{was.direction === 'earlier' ? 'Earlier. ' : 'Later. '}</VisuallyHidden>
+            Was {was.was}
+          </span>
+        ) : people ? (
+          <span className="v3-act-ppl">{people}</span>
+        ) : null}
+        {sub ? <span className="v3-act-sub">{sub}</span> : null}
+        {wideSub && !reorder ? <span className="v3-act-wsub">{wideSub}</span> : null}
+        {change ? <span className="v3-act-chg">{change}</span> : null}
+        {syncInfo ? (
+          <span className="v3-act-state">
+            <Tag tone={syncInfo.tone}>{syncInfo.label}</Tag>
+          </span>
+        ) : null}
+      </span>
+      {heading ? (
+        <span className="v3-sec-t">
+          {heading.setTime}
+          {heading.setTime && heading.off ? ' · ' : null}
+          {heading.off ? <span className="v3-sec-off">{heading.off}</span> : null}
+        </span>
+      ) : null}
+      {notes !== undefined && !reorder && !heading ? <span className="v3-act-notes">{notes}</span> : null}
+      {heading?.plain ? null : <ChevronDownIcon aria-hidden="true" className="v3-ic v3-chev" />}
+    </>
+  );
+
   return (
     <li
       ref={liRef}
-      className={cx('v3-act', 'v3-ws-item', quiet && 'v3-act-quiet', past && 'v3-act-past', reorder && 'v3-act-condensed', reorder?.was && 'v3-act-changed')}
+      className={cx('v3-act', 'v3-ws-item', quiet && 'v3-act-quiet', past && 'v3-act-past', reorder && 'v3-act-condensed', was && 'v3-act-changed', heading && 'v3-sec', markClass)}
       data-open={expanded && !reorder}
       data-flip={flipKey}
       data-swipe={open ?? undefined}
@@ -478,58 +560,41 @@ export function ActivityItem(props: ActivityItemProps) {
         onPointerCancel={onPointerCancel}
         onClickCapture={onClickCapture}
       >
-        <button
-          ref={headerRef}
-          type="button"
-          className="v3-act-h"
-          aria-expanded={reorder ? undefined : expanded}
-          aria-pressed={reorder ? reorder.selected : undefined}
-          aria-controls={!reorder && expanded && children ? bodyId : undefined}
-          onClick={reorder ? reorder.onSelect : onToggle}
-          onKeyDown={reorder?.onKeyDown}
-        >
-          <span className="v3-act-time">
-            <span className="v3-act-start">
-              <Clock time={start} />
+        <HeadingLevel on={Boolean(heading)}>
+          {heading?.plain ? (
+            <span className="v3-act-h">
+              {content}
             </span>
-            <span className="v3-act-dur">
-              {duration === NO_TIME ? (
-                <>
-                  <span aria-hidden="true">–</span>
-                  <VisuallyHidden>{duration}</VisuallyHidden>
-                </>
-              ) : (
-                duration
-              )}
-            </span>
-          </span>
-          <span>
-            <span className="v3-act-title">
-              {change ? <Dot /> : null}
-              {sync === 'saving' ? <Dot hollow /> : null}
-              <span>{title}</span>
-            </span>
-            {reorder?.was ? (
-              <span className="v3-act-ppl v3-act-was">
-                {reorder.was.direction === 'earlier' ? <ArrowUpIcon aria-hidden="true" className="v3-ic-s" /> : <ArrowDownIcon aria-hidden="true" className="v3-ic-s" />}
-                <VisuallyHidden>{reorder.was.direction === 'earlier' ? 'Earlier. ' : 'Later. '}</VisuallyHidden>
-                Was {reorder.was.was}
-              </span>
-            ) : people ? (
-              <span className="v3-act-ppl">{people}</span>
-            ) : null}
-            {sub ? <span className="v3-act-sub">{sub}</span> : null}
-            {wideSub && !reorder ? <span className="v3-act-wsub">{wideSub}</span> : null}
-            {change ? <span className="v3-act-chg">{change}</span> : null}
-            {syncInfo ? (
-              <span className="v3-act-state">
-                <Tag tone={syncInfo.tone}>{syncInfo.label}</Tag>
-              </span>
-            ) : null}
-          </span>
-          {notes !== undefined && !reorder ? <span className="v3-act-notes">{notes}</span> : null}
-          <ChevronDownIcon aria-hidden="true" className="v3-ic v3-chev" />
-        </button>
+          ) : (
+            <button
+              ref={headerRef}
+              type="button"
+              className="v3-act-h"
+              aria-expanded={reorder ? undefined : expanded}
+              aria-pressed={reorder ? reorder.selected : undefined}
+              aria-controls={!reorder && expanded && children ? bodyId : undefined}
+              onClick={reorder ? reorder.onSelect : onToggle}
+              onKeyDown={reorder?.onKeyDown}
+            >
+              {content}
+            </button>
+          )}
+        </HeadingLevel>
+        {!heading && prepEdit ? (
+          <button
+            type="button"
+            className="v3-prep-pencil"
+            aria-haspopup="dialog"
+            aria-label={prepEdit.label}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              prepEdit.onPress();
+            }}
+          >
+            <PencilSquareIcon aria-hidden="true" className="v3-ic-s" />
+          </button>
+        ) : null}
         {reorder ? (
           <span
             className="v3-act-grip"

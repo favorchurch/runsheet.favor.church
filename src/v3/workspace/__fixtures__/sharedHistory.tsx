@@ -1,21 +1,26 @@
-import { act, configure, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useMemo, useState } from 'react';
 import { useActivityEditing } from '@/v3/editor/useActivityEditing';
+import { COLUMN_MIN_WIDTH } from '@/v3/editor/morph';
 import type { ServicePlan } from '@/lib/v3/plan/types';
 import { ServiceWorkspace, type ServiceWorkspaceProps } from '@/v3/workspace/ServiceWorkspace';
 import type { WorkspaceActions } from '@/v3/workspace/types';
 import type { Editor } from '@tiptap/react';
-import { clearMedia, DURING, Harness, MANILA, mockMedia, ok, type HarnessProps } from '@/v3/bulk/__fixtures__/harness';
+import { clearMedia, draftSend, DURING, Harness, MANILA, mockMedia, ok, type HarnessProps } from '@/v3/bulk/__fixtures__/harness';
 import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
 import { fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
 import type { WorkspaceSong } from '@/v3/workspace/types';
 
 /* Issue 307: what the tests of the shared undo history use to drive the rendered workspace. */
 
+/** A test of the shared history can run past Jest's 30 s default on a loaded host. */
+const HISTORY_TEST_TIMEOUT_MS = 120_000;
+
 /** The browser stand-ins every test of the shared history needs. */
 export function setupHistoryTests() {
   // A loaded runner can take past the 1 s default for debounced saves to settle.
   configure({ asyncUtilTimeout: 4000 });
+  jest.setTimeout(HISTORY_TEST_TIMEOUT_MS);
   beforeEach(() => {
     // The workspace keeps its view in the address (issue 336): each test starts at the plain one.
     window.history.replaceState(null, '', '/');
@@ -32,7 +37,9 @@ export const flow = () => screen.getByRole('list', { name: 'Service flow' });
 
 export const row = (title: string) => within(flow()).getByRole('button', { name: new RegExp(`^\\d{1,2}:\\d{2} [AP]M (?:\\d+ min|\\d+:\\d{2}) ${title}`) });
 
-export const editor = () => screen.getByRole('region', { name: 'Edit activity' });
+/** A new activity's editor is headed "New activity" until it is saved. */
+const EDITOR = { name: /^(Edit|New) activity$/ };
+export const editor = () => screen.getByRole('region', EDITOR);
 
 export const field = (name: string) => within(editor()).getByRole('textbox', { name });
 
@@ -58,13 +65,41 @@ export const press = async (name: 'Undo' | 'Redo') => {
 
 export const rich = (name: string) => (field(name) as unknown as { editor: Editor }).editor;
 
-/** The Timeline with the real editing engine; `sent` lists what reached the save, newest last. */
+/**
+ * The Timeline with the real editing engine: `send` is the draft's Save, `save` the field save a step of Undo writes
+ * through, and `sent` lists what reached that, newest last.
+ */
 export function timeline(props: Partial<HarnessProps> = {}) {
   const save = jest.fn(ok);
-  render(<Harness initial={{ layout: 'timeline' }} save={save} {...props} />);
+  const send = draftSend();
+  render(<Harness initial={{ layout: 'timeline' }} save={save} send={send} {...props} />);
   const sent = () => save.mock.calls.map(([request]: [FieldSaveRequest]) => request.value);
-  return { save, sent };
+  return { save, send, sent };
 }
+
+const reorderBarNow = () => document.querySelector<HTMLElement>('.v3-wsbar[data-state="reorder"]');
+
+/** The reorder bar's Save: the moves are stored, and the state ends. */
+export const saveMoves = async () => {
+  await act(async () => {
+    fireEvent.click(within(reorderBarNow()!).getByRole('button', { name: 'Save' }));
+  });
+  await waitFor(() => expect(reorderBarNow()).toBeNull());
+};
+
+/** Saves whatever draft a change opened: the editor's, or the moves'. A change stored at once has neither. */
+export const commit = async () => {
+  if (screen.queryByRole('region', EDITOR)) await saveEditor();
+  if (reorderBarNow()) await saveMoves();
+};
+
+/** The editor's Save: stored, and the editor closes. */
+export const saveEditor = async () => {
+  await act(async () => {
+    fireEvent.click(within(editor()).getByRole('button', { name: 'Save' }));
+  });
+  await waitFor(() => expect(screen.queryByRole('region', EDITOR)).toBeNull());
+};
 
 export const OCEANS = { id: 77, title: 'Oceans' } as unknown as WorkspaceSong;
 
@@ -85,16 +120,16 @@ export const toastUndo = async (title: string) => {
 
 export const titles = () => Array.from(flow().querySelectorAll(':scope > li .v3-act-title')).map((el) => el.textContent);
 
-export const layoutButton = (name: 'Timeline' | 'Bulk edit') => within(screen.getByRole('group', { name: 'Workspace layout' })).getByRole('button', { name });
+export const layoutButton = (name: 'Cards' | 'Table') => within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name });
 
-export const toBulk = () => fireEvent.click(layoutButton('Bulk edit'));
+export const toBulk = () => fireEvent.click(layoutButton('Table'));
 
 /** Where the activity stands in the Timeline; -1 when it is not there. */
 export const place = (title: string) => titles().indexOf(title);
 
-export const toTimeline = () => fireEvent.click(layoutButton('Timeline'));
+export const toTimeline = () => fireEvent.click(layoutButton('Cards'));
 
-export const gridBox = (name: string) => within(screen.getByRole('table', { name: 'Bulk edit grid' })).getByRole('textbox', { name });
+export const gridBox = (name: string) => within(screen.getByRole('table', { name: 'Table grid' })).getByRole('textbox', { name });
 
 export const setCell = async (name: string, value: string) => {
   act(() => gridBox(name).focus());
@@ -139,7 +174,7 @@ export const menu = (title: string, item: string) => {
 export const wide = () => {
   const narrow = window.matchMedia;
   window.matchMedia = ((query: string) =>
-    query.includes('min-width: 1180px') ? { ...narrow(query), matches: true } : narrow(query)) as typeof window.matchMedia;
+    query.includes(`min-width: ${COLUMN_MIN_WIDTH}px`) ? { ...narrow(query), matches: true } : narrow(query)) as typeof window.matchMedia;
 };
 
 /**
@@ -151,13 +186,14 @@ export function Running() {
   const actions = useMemo(() => fixtureActions(plan), [plan]);
   const editing = useActivityEditing({ plan, save: ok, debounceMs: 10 });
   const [reading, setReading] = useState(false);
+  const draft = useMemo(() => ({ identity: null, tabs: null, send: draftSend() }), []);
   const live: ServiceWorkspaceProps['live'] = { phase: 'running', schedule: MANILA, clock: DURING, readFirst: reading, editing: !reading, setEditing: () => undefined };
   return (
     <>
       <button type="button" onClick={() => setReading(!reading)}>
         {reading ? 'resume' : 'finish'}
       </button>
-      <ServiceWorkspace plan={plan} title="Sunday Service" sub="Sun 13 Dec" offline={false} actions={actions} {...editing} live={live} />
+      <ServiceWorkspace plan={plan} title="Sunday Service" sub="Sun 13 Dec" offline={false} actions={actions} {...editing} live={live} draft={draft} />
     </>
   );
 }

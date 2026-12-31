@@ -10,7 +10,12 @@ import type { AddressInfo } from 'net';
 import { NextRequest, type NextResponse } from 'next/server';
 import { APP_MAJOR_VERSION_COOKIE } from '@/lib/appVersionCookie';
 import { middleware } from '@/middleware';
-import { ATTEMPT_COOKIE, SIGNED_OUT_COOKIE } from '@/v3/signin/signInFlow';
+import { ATTEMPT_COOKIE, SIGNED_OUT_COOKIE, VERSION_RETURN_COOKIE } from '@/v3/signin/signInFlow';
+
+const mockAfter: (() => unknown)[] = [];
+jest.mock('next/server', () => ({ ...jest.requireActual('next/server'), after: (work: () => unknown) => void mockAfter.push(work) }));
+const mockTell = jest.fn(async () => undefined);
+jest.mock('@/mcp/signedIn', () => ({ tellAssistantsOfSignIn: (...args: unknown[]) => mockTell(...(args as [])) }));
 
 const APP = 'https://runsheet.example.test';
 const CLIENT_ID = 'test-client';
@@ -165,6 +170,24 @@ describe('GET /api/auth/callback', () => {
     expect(setCookie(res, ATTEMPT_COOKIE)).toBeUndefined();
   });
 
+  it('passes the sign-in on to the assistant connections after the answer, only while their switch is open', async () => {
+    for (const setting of [undefined, 'on']) {
+      mockAfter.length = 0;
+      if (setting) process.env.APP_MCP = setting;
+      try {
+        const { state, cookies } = await startSignIn('/api/auth/login');
+        const res = await get(`/api/auth/callback?code=abc&state=${state}`, cookies);
+        expect(res.cookies.get('appSession')?.value).toBeTruthy();
+      } finally {
+        delete process.env.APP_MCP;
+      }
+      expect(mockTell).not.toHaveBeenCalled();
+      expect(mockAfter).toHaveLength(setting ? 1 : 0);
+    }
+    await mockAfter[0]();
+    expect(mockTell).toHaveBeenCalledWith(expect.objectContaining({ sub: 'auth0|1' }));
+  });
+
   it('goes to problem=denied when Auth0 refused, with the return path from the attempt cookie', async () => {
     const { state, cookies } = await startSignIn('/api/auth/login?returnTo=%2Fservices%2F42');
     const res = await get(
@@ -243,5 +266,16 @@ describe('GET /api/auth/logout', () => {
     expect(res.status).toBe(302);
     expect(setCookie(res, SIGNED_OUT_COOKIE)).toBeUndefined();
     expect(setCookie(res, 'appSession')).toBeDefined();
+    // The page to come back to outlives this sign-out, and is no address the sign-out goes to.
+    expect(redirect.cookies.get(VERSION_RETURN_COOKIE)?.value).toBe('/roster');
+    expect(setCookie(res, VERSION_RETURN_COOKIE)).toBeUndefined();
+    expect(location(res)).not.toContain('roster');
+  });
+
+  it('drops the page to come back to at the next login and when the person signs out', async () => {
+    const held = { [VERSION_RETURN_COOKIE]: '/roster' };
+    expect(setCookie(await get('/api/auth/login?returnTo=%2Froster', held), VERSION_RETURN_COOKIE)).toMatch(/^runsheet_version_return=;.*Max-Age=0/);
+    expect(setCookie(await get('/api/auth/logout', held), VERSION_RETURN_COOKIE)).toMatch(/^runsheet_version_return=;.*Max-Age=0/);
+    expect(setCookie(await get('/api/auth/login'), VERSION_RETURN_COOKIE)).toBeUndefined();
   });
 });

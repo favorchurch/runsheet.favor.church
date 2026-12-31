@@ -1,7 +1,9 @@
 'use client';
 
+import { askToLeave } from '@/v3/draft/leave/guard';
 import { leavingWithOverlay } from '@/v3/ui/overlayHistory';
 import {
+  ArrowDownOnSquareIcon,
   ArrowDownTrayIcon,
   ArrowTopRightOnSquareIcon,
   DocumentDuplicateIcon,
@@ -12,11 +14,15 @@ import {
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { ServicePlan } from '@/lib/v3/plan/types';
 import { APP_URL } from '@/constants/client';
+import { isGlobalRunsheetTitle } from '@/lib/runsheetCampus';
+import { isMasterTemplateName } from '@/lib/runsheetTemplate';
 import { NARROW_MAX_WIDTH } from '@/v3/live-edit/useViewport';
 import { Button, Toast, type MenuItem } from '@/v3/ui';
 import type { TeamViewId } from '@/v3/workspace/model';
 import { useOnline } from '@/v3/workspace/useOnline';
 import { useCompareSet, type CompareSet } from './useCompareSet';
+import type { CopyReceipt } from '@/v3/draft/copyUndo';
+import { COPY_FROM_LABEL, CopyFromSheet } from './CopyFromSheet';
 import { CopyRowsSheet } from './CopyRowsSheet';
 import { DeleteServiceSheet } from './DeleteServiceSheet';
 import { DuplicateSheet } from './DuplicateSheet';
@@ -25,9 +31,17 @@ import { serviceLabel } from './services';
 import { ShareSheet } from './ShareSheet';
 import { serviceShareUrl } from './shareLink';
 import { SongSheet } from './SongSheet';
-import type { ServiceActionsApi } from './types';
+import type { CopyFromApi, ServiceActionsApi } from './types';
 
-export type ActionSheet = 'share' | 'export' | 'duplicate' | 'copy' | 'delete';
+export type ActionSheet = 'share' | 'export' | 'duplicate' | 'copy' | 'copyFrom' | 'delete';
+
+/** A copy into this service the server has answered, handed to the workspace, which keeps its Undo. */
+export interface CopiedRows {
+  channelId: number;
+  receipt: CopyReceipt;
+  /** What the copy did, said once its sheet is gone. */
+  message?: string;
+}
 
 export interface SongRef {
   id: number | string;
@@ -46,6 +60,8 @@ export interface ServiceActionParts {
    * the only way into compare (issue 330 removed the separate Compare services page).
    */
   compare: CompareSet;
+  /** The last copy into this service. */
+  copied?: CopiedRows;
 }
 
 export interface ServiceActionsHostProps {
@@ -63,6 +79,10 @@ export interface ServiceActionsHostProps {
   extraItems?: MenuItem[];
   /** Forces the connection state (fixtures). Defaults to the browser's. */
   offline?: boolean;
+  /** The service is running. */
+  live?: boolean;
+  /** Changes wait for Save (issue 542): copying in waits too. */
+  unsaved?: boolean;
   now?: Date;
   /** Origin of the share link. Defaults to the app URL. */
   origin?: string;
@@ -133,6 +153,7 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
   const [song, setSong] = useState<SongRef | null>(props.initialSong ?? null);
   const [toast, setToast] = useState<string | null>(null);
   const compare = useCompareSet({ plan, api, now, offline });
+  const [copied, setCopied] = useState<CopiedRows>();
 
   useEffect(() => {
     if (!toast) return;
@@ -141,14 +162,31 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
   }, [toast]);
 
   const canEdit = plan.canEdit;
+  // Section headings are not activities: the Duplicate and Delete sheets leave them out of the count.
+  const activityCount = plan.activities.filter((activity) => !activity.section).length;
   const readFirst = canEdit && Boolean(props.readFirst);
-  const open = (next: ActionSheet) => () => setSheet(next);
+  // With a draft open, these read or copy the stored runsheet: the draft is saved or discarded first (D5).
+  const open = (next: ActionSheet) => () => askToLeave(() => setSheet(next));
   const close = () => setSheet(null);
   /** A sheet that finishes after it was closed, or after another sheet opened, must not close that one. */
   const done = (finished: ActionSheet) => (message: string) => {
     setSheet((current) => (current === finished ? null : current));
     setToast(message);
   };
+
+  // Copy from: a runsheet of one campus. A Global runsheet and a template are not offered it.
+  const copyFrom =
+    api.listCopySources && api.loadCopySource && api.previewCopyFrom && api.applyCopyFrom && !isGlobalRunsheetTitle(plan.name) && !isMasterTemplateName(plan.name)
+      ? (api as ServiceActionsApi & CopyFromApi)
+      : null;
+  const copyFromLabel =
+    props.unsaved && !offline ? (
+      <>
+        {COPY_FROM_LABEL} <span className="v3-act-small v3-muted">Save first</span>
+      </>
+    ) : (
+      needsConnection(COPY_FROM_LABEL, offline)
+    );
 
   const items: MenuItem[] = [];
   if (!desktop) items.push({ id: 'share', label: 'Share', icon: icon(ShareIcon), onSelect: open('share') });
@@ -169,6 +207,7 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
   } else if (canEdit) {
     items.push(
       { id: 'propagate', label: needsConnection('Copy rows to another service', offline), icon: icon(ArrowTopRightOnSquareIcon), disabled: offline, onSelect: open('copy') },
+      ...(copyFrom ? [{ id: 'copy-from', label: copyFromLabel, icon: icon(ArrowDownOnSquareIcon), disabled: offline || props.unsaved, onSelect: open('copyFrom') }] : []),
       { id: 'delete', label: needsConnection('Delete service', offline), icon: icon(TrashIcon), danger: true, disabled: offline, separatorBefore: true, onSelect: open('delete') },
     );
   }
@@ -194,7 +233,7 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
 
   return (
     <>
-      {children({ moreItems: items, headerTools, openSong: (ref) => setSong(ref), compare })}
+      {children({ moreItems: items, headerTools, openSong: (ref) => setSong(ref), compare, copied })}
 
       {sheet === 'share' ? <ShareSheet url={serviceShareUrl(plan.channelId, props.origin ?? APP_URL)} onClose={close} /> : null}
       {sheet === 'export' ? (
@@ -204,7 +243,7 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
         <DuplicateSheet
           channelId={plan.channelId}
           sourceName={plan.name}
-          activityCount={plan.activities.length}
+          activityCount={activityCount}
           api={api}
           onClose={close}
           onDuplicated={(id) => leave(`/services/${id}`)}
@@ -212,11 +251,25 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
         />
       ) : null}
       {canEdit && !readFirst && sheet === 'copy' ? <CopyRowsSheet plan={plan} api={api} now={now} thisTime={props.time} onClose={close} onDone={done('copy')} /> : null}
+      {canEdit && !readFirst && sheet === 'copyFrom' && copyFrom ? (
+        <CopyFromSheet
+          plan={plan}
+          api={copyFrom}
+          now={now}
+          live={props.live}
+          offline={offline}
+          onCopied={(receipt) => setCopied({ channelId: plan.channelId, receipt })}
+          onClose={(message) => {
+            close();
+            if (message) setCopied((was) => was && { ...was, message });
+          }}
+        />
+      ) : null}
       {canEdit && !readFirst && sheet === 'delete' ? (
         <DeleteServiceSheet
           channelId={plan.channelId}
           label={label || plan.name}
-          activityCount={plan.activities.length}
+          activityCount={activityCount}
           api={api}
           onClose={close}
           onDeleted={() => leave('/services')}

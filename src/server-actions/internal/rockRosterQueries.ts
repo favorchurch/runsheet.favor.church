@@ -4,6 +4,7 @@ import { ROCK_ROSTER_GROUP_IDS } from '@/lib/rockRosterRoles';
 import type { RosterOccupant } from '@/lib/rockRosterSlots';
 import type { RockServiceCandidate } from '@/lib/rockServiceSchedule';
 import { initialsOf } from '@/lib/v3/roster/viewer/viewerRules';
+import { callerWantsFreshReads } from '@/auth0-hooks/server/callerSession';
 import { rockGet } from '@/server-actions/internal/rockFetch';
 
 /**
@@ -192,7 +193,9 @@ export function clearRosterScheduleMapCache(): void {
 }
 
 export async function fetchRosterScheduleMap(): Promise<RosterScheduleMap> {
-  if (scheduleMapCache && Date.now() - scheduleMapCache.at < SCHEDULE_MAP_TTL_MS) {
+  // A fresh read neither reads nor fills the shared map.
+  const fresh = callerWantsFreshReads();
+  if (!fresh && scheduleMapCache && Date.now() - scheduleMapCache.at < SCHEDULE_MAP_TTL_MS) {
     return scheduleMapCache.value;
   }
 
@@ -224,6 +227,6 @@ export async function fetchRosterScheduleMap(): Promise<RosterScheduleMap> {
   }
 
   const value: RosterScheduleMap = { services: [...services.values()], scheduleIdsByLocation };
-  scheduleMapCache = { at: Date.now(), value };
+  if (!fresh) scheduleMapCache = { at: Date.now(), value };
   return value;
 }

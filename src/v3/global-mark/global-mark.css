@@ -1,0 +1,44 @@
+/*
+ * Issue 543 C: the Global mark and the dark ground of a Global row and Home card. Tokens only; the only
+ * literal lengths are 1px hairlines. Loaded by tokens.css, so every selector starts at .v3 and carries
+ * enough weight to hold whatever the load order.
+ */
+.v3 .v3-gm {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--s1);
+  padding: 1px var(--s2) 1px var(--s1);
+  border-radius: var(--r-round);
+  background: var(--nav-bg);
+  color: var(--nav-ink);
+  font-size: var(--t-xs);
+  font-weight: 700;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.v3 .v3-gm svg {
+  flex: none;
+  width: var(--ic-s);
+  height: var(--ic-s);
+}
+
+/* The navigation colour of the look with light text. Everything inside reads these, so it turns with it. */
+.v3 .v3-gm-ground {
+  --ink: var(--nav-ink);
+  --muted: var(--nav-muted);
+  --sunk: var(--nav-cur);
+  --rule: var(--nav-cur);
+  --accent-text: var(--accent-on-dark);
+  --warn: var(--warn-on-dark);
+  --focus: var(--focus-on-dark);
+  --day-sat: var(--day-sat-on-dark);
+  --day-sun: var(--day-sun-on-dark);
+  background: var(--nav-bg);
+  color: var(--nav-ink);
+}
+/* On the dark ground the mark turns light. */
+.v3 .v3-gm-ground .v3-gm {
+  background: var(--nav-ink);
+  color: var(--nav-bg);
+}

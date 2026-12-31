@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
+import { runAsCaller } from '@/auth0-hooks/server/callerSession';
+import * as fieldLock from '@/lib/v3/fieldLock';
 import { fakeDataCache } from './__fixtures__/fakeDataCache';
 import {
   ATTRIBUTES,
@@ -36,18 +38,11 @@ afterEach(() => {
 
 import { addActivity, deleteActivity, duplicateActivity, moveActivity, restoreActivity } from './activities';
 import { appendCopiedActivity, gateEdit } from './operations';
+import { MAX_MOVE_PASSING } from './schemas';
 import { planCacheTag } from '@/server-actions/v3/internal/planCache';
 import { applyCopyRows, previewCopyRows } from '@/v3/actions/server/copyRows';
 
 const titles = () => fakeRock.channelItems(MNL_CHANNEL).map((item) => item.Title);
-
-// Rock stores what a create call sends; the shared fake keeps only the columns it models.
-const createInRock = fakeRock.post;
-fakeRock.post = async (url, body) => {
-  const result = await createInRock(url, body);
-  if (url === '/ContentChannelItems' && body.ForeignKey) Object.assign(fakeRock.items.get(result)!, { ForeignKey: body.ForeignKey });
-  return result;
-};
 
 describe('activity actions authorization', () => {
   it.each([
@@ -581,6 +576,52 @@ describe('activity actions', () => {
     expect(fakeRock.dataWrites()).toEqual([]);
   });
 
+  it('moves for Undo only while the activities to be passed are still there', async () => {
+    const stale = { status: 'failed', reason: 'conflict', error: 'The order changed since this move was made, so it was not applied.' };
+    for (const passing of [[3, 2], [2, 9], [2, 3, 9]]) {
+      expect(await moveActivity({ channelId: MNL_CHANNEL, itemId: 1, direction: 'down', passing })).toEqual(stale);
+    }
+    expect(await moveActivity({ channelId: MNL_CHANNEL, itemId: 1, direction: 'up', passing: [2] })).toEqual(stale);
+    expect(fakeRock.dataWrites()).toEqual([]);
+    // The reload that follows reads Rock, not the plan cached before the change there.
+    expect(fakeDataCache.invalidatedTags).toContain(planCacheTag(MNL_CHANNEL));
+
+    expect(await moveActivity({ channelId: MNL_CHANNEL, itemId: 1, direction: 'down', passing: [2, 3] })).toMatchObject({ status: 'saved' });
+    expect(titles()).toEqual(['Worship', 'Welcome', 'Sermon']);
+  });
+
+  it('moves for Undo a walk that stops short of the end of the runsheet', async () => {
+    // Sermon stands beyond the one activity to pass.
+    expect(await moveActivity({ channelId: MNL_CHANNEL, itemId: 1, direction: 'down', passing: [2] })).toMatchObject({ status: 'saved' });
+    expect(titles()).toEqual(['Worship', 'Welcome', 'Sermon']);
+
+    // Worship stands beyond the two to pass, going up.
+    fakeRock.addItem(MNL_CHANNEL, 9, 10, { ACTIVITYTITLE: 'Offering', DURATION: '5' }, 'Offering');
+    expect(await moveActivity({ channelId: MNL_CHANNEL, itemId: 9, direction: 'up', passing: [3, 1] })).toMatchObject({ status: 'saved' });
+    expect(titles()).toEqual(['Worship', 'Welcome', 'Offering', 'Sermon']);
+  });
+
+  it('leaves Roster rows and changes elsewhere out of the check of the activities to be passed', async () => {
+    fakeRock.addItem(MNL_CHANNEL, 9, 2, { ACTIVITYTITLE: 'Roster: Service Director', DURATION: '0' }, 'Roster: Service Director');
+    fakeRock.items.get(2)!.Order = 3;
+    fakeRock.items.get(3)!.Order = 4;
+    // Only Worship is to be passed: whatever stands beyond it does not matter.
+    expect(await moveActivity({ channelId: MNL_CHANNEL, itemId: 2, direction: 'up', passing: [1] })).toMatchObject({ status: 'saved' });
+    expect(titles()).toEqual(['Worship', 'Roster: Service Director', 'Welcome', 'Sermon']);
+  });
+
+  it.each([
+    ['nothing', []],
+    ['an id that is not a number', ['2']],
+    ['a negative id', [-2]],
+    ['a fraction', [2.5]],
+    ['too many ids', Array.from({ length: MAX_MOVE_PASSING + 1 }, () => 2)],
+  ])('writes nothing when the activities to be passed are %s', async (_name, passing) => {
+    const result = await moveActivity({ channelId: MNL_CHANNEL, itemId: 1, direction: 'down', passing: passing as number[] });
+    expect(result).toMatchObject({ status: 'failed', reason: 'invalid' });
+    expect(fakeRock.dataWrites()).toEqual([]);
+  });
+
   it('moves past the hidden Roster rows', async () => {
     fakeRock.addItem(MNL_CHANNEL, 9, 2, { ACTIVITYTITLE: 'Roster: Service Director', DURATION: '0' }, 'Roster: Service Director');
     fakeRock.items.get(2)!.Order = 3;
@@ -598,6 +639,14 @@ describe('activity actions', () => {
     expect(fakeRock.value(copyId, 'AUDIO')).toBe('<p>Mics on</p>');
     expect(fakeRock.value(copyId, 'DURATION')).toBe('5');
     expect(fakeRock.value(copyId, 'SIBLINGKEY')).toBeUndefined();
+  });
+
+  it.each([
+    ['addActivity', () => addActivity({ channelId: MNL_CHANNEL, afterItemId: 1, title: '<p>Prayer</p>' })],
+    ['duplicateActivity', () => duplicateActivity({ channelId: MNL_CHANNEL, itemId: 1 })],
+  ])('%s without a request marker writes none', async (_name, run) => {
+    expect(await run()).toMatchObject({ status: 'saved' });
+    expect(fakeRock.writes.filter((write) => 'ForeignKey' in ((write.body as object | undefined) ?? {}))).toEqual([]);
   });
 
   it('deletes an activity and restores it in place for Undo', async () => {
@@ -623,6 +672,25 @@ describe('activity actions', () => {
     expect(titles()).toEqual(['Welcome', 'Worship', 'Sermon']);
     expect(fakeRock.value(newId, 'PLATFORM')).toBe('Jo Leader');
     expect(fakeRock.value(newId, 'SONGITEMID')).toBe('555');
+  });
+
+  it.each([
+    ['with a request key', { requestKey: 'restore-music' }],
+    ['without one', {}],
+  ])('brings back the music mark of an activity with no song picked, %s (issue 499)', async (_name, key) => {
+    fakeRock.setValue(2, 'SONGITEMID', '0');
+    const deleted = await deleteActivity({ channelId: MNL_CHANNEL, itemId: 2 });
+    const restored = await restoreActivity({ channelId: MNL_CHANNEL, snapshot: (deleted as any).restore, ...key });
+    expect(restored).toMatchObject({ status: 'saved' });
+    expect(fakeRock.value((restored as { itemId: number }).itemId, 'SONGITEMID')).toBe('0');
+  });
+
+  it('duplicates the music mark of an activity with no song picked, and gives none to one that is not music (issue 499)', async () => {
+    fakeRock.setValue(2, 'SONGITEMID', '0');
+    const music = await duplicateActivity({ channelId: MNL_CHANNEL, itemId: 2 });
+    expect(fakeRock.value((music as { itemId: number }).itemId, 'SONGITEMID')).toBe('0');
+    const plain = await duplicateActivity({ channelId: MNL_CHANNEL, itemId: 1 });
+    expect(fakeRock.value((plain as { itemId: number }).itemId, 'SONGITEMID') ?? '').toBe('');
   });
 
   it('gives a repeated restore with the same request key the activity the first one made', async () => {
@@ -1045,5 +1113,161 @@ describe('activity actions', () => {
     const result = await deleteActivity({ channelId: MNL_CHANNEL, itemId: 3 });
     expect(result).toMatchObject({ status: 'saved', history: { recorded: false, reason: 'error' } });
     expect(fakeRock.items.has(3)).toBe(false);
+  });
+});
+
+describe('a delete that says what the person saw', () => {
+  const WORSHIP = { ACTIVITYTITLE: '<p>Worship</p>', DURATION: '20', SONGITEMID: '555', PLATFORM: 'Jo Leader', DESCRIPTION: '', AUDIO: '' };
+  const { get } = fakeRock;
+  afterEach(() => {
+    fakeRock.get = get;
+  });
+  const remove = (baseFields: Record<string, string>) => deleteActivity({ channelId: MNL_CHANNEL, itemId: 2, baseFields });
+
+  it('deletes a row that still reads the same', async () => {
+    expect(await remove(WORSHIP)).toMatchObject({ status: 'saved', itemId: 2 });
+    expect(titles()).toEqual(['Welcome', 'Sermon']);
+  });
+
+  it('knows a person by the name shown', async () => {
+    fakeRock.setValue(2, 'PLATFORM', '0b6f1c1e-1111-4222-8333-944445555666', 'Sam Example');
+    expect(await remove({ ...WORSHIP, PLATFORM: 'Sam Example' })).toMatchObject({ status: 'saved' });
+  });
+
+  it('knows a person Rock keeps only the key of by the name a plan looks up, and sees another person', async () => {
+    const [sam, ana] = ['0b6f1c1e-1111-4222-8333-944445555666', '7c9d2e4f-aaaa-4bbb-8ccc-9dddeeeefff0'];
+    fakeRock.get = async (url, params) =>
+      url === '/AttributeValues' && String(params?.$filter).startsWith('Value eq')
+        ? [{ Value: sam, PersistedTextValue: 'Sam Example' }, { Value: ana, PersistedTextValue: 'Ana Example' }].filter(({ Value }) => String(params?.$filter).includes(Value))
+        : get(url, params);
+    fakeRock.setValue(2, 'PLATFORM', ana);
+    expect(await remove({ ...WORSHIP, PLATFORM: 'Sam Example' })).toMatchObject({ status: 'failed', reason: 'conflict' });
+    fakeRock.setValue(2, 'PLATFORM', sam);
+    expect(await remove({ ...WORSHIP, PLATFORM: 'Sam Example' })).toMatchObject({ status: 'saved' });
+  });
+
+  it.each([
+    ['a key', '0b6f1c1e-1111-4222-8333-944445555666'],
+    ['a number', '1234'],
+  ])('knows a person whose readable text in Rock is itself %s', async (_what, key) => {
+    fakeRock.get = async (url, params) =>
+      url === '/AttributeValues' && String(params?.$filter).startsWith('Value eq') ? [{ Value: key, PersistedTextValue: 'Sam Example' }] : get(url, params);
+    fakeRock.setValue(2, 'PLATFORM', key, key);
+    expect(await remove({ ...WORSHIP, PLATFORM: 'Ana Example' })).toMatchObject({ status: 'failed', reason: 'conflict' });
+    expect(await remove({ ...WORSHIP, PLATFORM: 'Sam Example' })).toMatchObject({ status: 'saved' });
+  });
+
+  it.each([
+    ['DURATION', 'abc', '0'],
+    ['DURATION', '-5', '0'],
+    ['DURATION', '5 min', '5'],
+    ['SONGITEMID', '0', ''],
+    ['SONGITEMID', 'x', ''],
+  ])('takes a %s stored as %j as the plan shows it', async (key, stored, shown) => {
+    fakeRock.setValue(2, key, stored);
+    expect(await remove({ ...WORSHIP, [key]: key === 'DURATION' ? '7' : '9' })).toMatchObject({ status: 'failed', reason: 'conflict' });
+    expect(await remove({ ...WORSHIP, [key]: shown })).toMatchObject({ status: 'saved' });
+  });
+
+  it.each([
+    ['ACTIVITYTITLE', '<p>Worship set</p>'],
+    ['DURATION', '25'],
+    ['SONGITEMID', '556'],
+    ['PLATFORM', 'Sam Example'],
+    ['AUDIO', '<p>Two mics</p>'],
+  ])('keeps a row whose %s was changed since', async (key, value) => {
+    fakeRock.setValue(2, key, value);
+    expect(await remove(WORSHIP)).toEqual({ status: 'failed', reason: 'conflict', error: 'It was changed since, so it was left as it is. Check it and try again.' });
+    expect(fakeRock.dataWrites()).toEqual([]);
+    expect(fakeRock.value(2, key)).toBe(value);
+  });
+
+  it('sees an edit that lands while the delete is being prepared', async () => {
+    fakeRock.get = async (url, params) => {
+      const answer = await get(url, params);
+      if (url === '/Attributes') fakeRock.setValue(2, 'AUDIO', '<p>Just now</p>');
+      return answer;
+    };
+    expect(await remove(WORSHIP)).toMatchObject({ status: 'failed', reason: 'conflict' });
+    expect(titles()).toContain('Worship');
+  });
+});
+
+describe('an answer from Rock that is not a list', () => {
+  const { get } = fakeRock;
+  afterEach(() => {
+    fakeRock.get = get;
+  });
+  const snapshot = { title: '<p>X</p>', durationMinutes: 1, songItemId: null, attributeValues: {}, afterItemId: null, position: 0 };
+
+  it.each([
+    ['addActivity', () => addActivity({ channelId: MNL_CHANNEL, title: '<p>New</p>' })],
+    ['moveActivity', () => moveActivity({ channelId: MNL_CHANNEL, itemId: 2, direction: 'up' as const })],
+    ['duplicateActivity', () => duplicateActivity({ channelId: MNL_CHANNEL, itemId: 2 })],
+    ['deleteActivity', () => deleteActivity({ channelId: MNL_CHANNEL, itemId: 2 })],
+    ['restoreActivity', () => restoreActivity({ channelId: MNL_CHANNEL, snapshot, requestKey: 'k' })],
+  ])('stops %s as a Rock error and writes nothing', async (_name, run) => {
+    for (const answer of [null, 'text', {}]) {
+      fakeRock.get = async (url, params) => (url === '/ContentChannelItems' ? answer : get(url, params));
+      expect(await run()).toMatchObject({ status: 'failed', reason: 'rock-error' });
+    }
+    expect(fakeRock.dataWrites()).toEqual([]);
+  });
+
+  it('deletes nothing when the columns to compare cannot be read', async () => {
+    fakeRock.get = async (url, params) => (url === '/Attributes' ? null : get(url, params));
+    expect(await deleteActivity({ channelId: MNL_CHANNEL, itemId: 2, baseFields: {} })).toMatchObject({ status: 'failed', reason: 'rock-error' });
+    expect(fakeRock.dataWrites()).toEqual([]);
+  });
+
+  it('still adds to a runsheet with no activities', async () => {
+    fakeRock.items.clear();
+    expect(await addActivity({ channelId: MNL_CHANNEL, title: '<p>First</p>' })).toMatchObject({ status: 'saved' });
+    expect(titles()).toEqual(['First']);
+  });
+});
+
+describe('activity actions by a caller who may not write', () => {
+  const REFUSAL = { status: 'failed', reason: 'unauthorized', error: 'Rock writes are not available on this path.' };
+  const reader = { ...editorSession('MNL'), personId: 1, personIds: [1] } as never;
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it.each([
+    ['addActivity', () => addActivity({ channelId: MNL_CHANNEL, title: '<p>New</p>' })],
+    ['moveActivity', () => moveActivity({ channelId: MNL_CHANNEL, itemId: 2, direction: 'up' })],
+    ['duplicateActivity', () => duplicateActivity({ channelId: MNL_CHANNEL, itemId: 2 })],
+    ['deleteActivity', () => deleteActivity({ channelId: MNL_CHANNEL, itemId: 2 })],
+    [
+      'restoreActivity',
+      () =>
+        restoreActivity({
+          channelId: MNL_CHANNEL,
+          snapshot: { title: '<p>X</p>', durationMinutes: 1, songItemId: null, attributeValues: {}, afterItemId: null, position: 0 },
+        }),
+    ],
+    [
+      'addActivity as a heading',
+      () => addActivity({ channelId: MNL_CHANNEL, afterItemId: 1, title: '<p>Heading</p>', section: { kind: 'none' } }),
+    ],
+  ])('%s is refused before any lock is asked for or any item changes', async (_name, run) => {
+    const lock = jest.spyOn(fieldLock, 'acquireFieldLock');
+    const before = titles();
+    fakeRock.reads = [];
+    expect(await runAsCaller(reader, run)).toEqual(REFUSAL);
+    expect(fakeRock.reads.filter((url) => url.startsWith('/ContentChannelItems'))).toEqual([]);
+    expect(lock).not.toHaveBeenCalled();
+    expect(fakeRock.dataWrites()).toEqual([]);
+    expect(titles()).toEqual(before);
+  });
+});
+
+describe('activity actions by a caller who may write', () => {
+  it('adds the activity for a caller whose run may write', async () => {
+    const writer = { ...editorSession('MNL'), personId: 1, personIds: [1] } as never;
+    const result = await runAsCaller(writer, () => addActivity({ channelId: MNL_CHANNEL, title: '<p>Written</p>' }), { writes: true });
+    expect(result).toMatchObject({ status: 'saved' });
+    expect(fakeRock.dataWrites().length).toBeGreaterThan(0);
   });
 });

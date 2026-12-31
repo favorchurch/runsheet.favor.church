@@ -1,5 +1,6 @@
 'use server';
 
+import { CallerRefused } from '@/auth0-hooks/server/callerSession';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
 import { extractRunsheetCampuses } from '@/lib/runsheetCampus';
@@ -21,6 +22,7 @@ import { rockDelete, rockGet, rockPatch, rockPost } from '@/server-actions/inter
 import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheetItems';
 import { rockGetRunsheetDetails } from '@/server-actions/rockGetRunsheetDetails';
 import { assertRunsheetEditAccess } from '@/server-actions/runsheetAuthorization';
+import { callerRefusal } from '@/server-actions/v3/plan/callerRefusal';
 import { extractActorFromSession } from '@/server-actions/v3/internal/channelAccess';
 import type { RunsheetItemRow } from '@/types/Runsheet';
 import {
@@ -129,6 +131,7 @@ async function findGlobalChannelByGuid(guid: string): Promise<ExistingGlobalChan
       $top: 1,
     },
     true,
+    { mustBeList: true },
   )) as ExistingGlobalChannelRow[] | null;
   return rows?.[0] ?? null;
 }
@@ -143,6 +146,7 @@ async function findGlobalChannelByTitle(title: string): Promise<ExistingGlobalCh
       $top: 1,
     },
     true,
+    { mustBeList: true },
   )) as ExistingGlobalChannelRow[] | null;
   return rows?.[0] ?? null;
 }
@@ -185,11 +189,13 @@ async function rollbackCreatedChannel(channelId: number): Promise<boolean> {
         $top: 5000,
       },
       true,
+      { mustBeList: true },
     )) as Array<{ Id?: number }> | null;
 
-    const itemIds = (items || [])
-      .map((item) => Number(item?.Id))
-      .filter((id) => Number.isSafeInteger(id) && id > 0);
+    if (!items || items.some((item) => !item || typeof item.Id !== 'number' || !Number.isSafeInteger(item.Id) || item.Id <= 0)) {
+      throw new Error('Invalid Rock response: /ContentChannelItems');
+    }
+    const itemIds = items.map((item) => item.Id as number);
 
     for (const batch of chunk(itemIds, ITEM_DELETE_BATCH_SIZE)) {
       await Promise.all(
@@ -343,6 +349,9 @@ export async function createGlobalRunsheet(
         error: editGate.error || 'You do not have permission to create a Global runsheet.',
       };
     }
+
+    const refused = callerRefusal({ method: 'POST', path: '/ContentChannels' });
+    if (refused) return { ok: false, code: 'forbidden', error: refused };
 
     // 4. Existence check on deterministic Guid (with canonical title fallback) before POSTing.
     // The title omits the schedule id, so it only stands in for identity when no other
@@ -499,6 +508,7 @@ export async function createGlobalRunsheet(
       createdBy: actor.displayName,
     };
   } catch (error) {
+    if (error instanceof CallerRefused) return { ok: false, code: 'forbidden', error: error.message };
     console.error('[v3/global] createGlobalRunsheet failed', error instanceof Error ? error.message : error);
     return {
       ok: false,

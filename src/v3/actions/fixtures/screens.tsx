@@ -10,7 +10,7 @@ import { ServiceWorkspace } from '@/v3/workspace/ServiceWorkspace';
 import { ServiceActionsHost, type ActionSheet, type SongRef } from '../ServiceActions';
 import { useCompareSet } from '../useCompareSet';
 import { diffServiceApi, diffSourcePlan, DIFF_SERVICES, type DiffColumns } from './compareDiff';
-import { FIXTURE_NOW, fixtureServiceApi, sourcePlan } from './data';
+import { copySongApi, copySongSourcePlan, FIXTURE_NOW, fixtureServiceApi, sourcePlan } from './data';
 
 const MARA = { name: 'Mara Santos', initials: 'MS', campus: 'Manila', email: 'mara.santos@example.org' };
 const JUN = { name: 'Jun Dela Cruz', initials: 'JD', campus: 'Manila', email: 'jun.delacruz@example.org' };
@@ -18,9 +18,17 @@ const HEADING = { title: 'Sunday Service', time: '9:00 AM', sub: 'Sun 13 Dec · 
 const STEADFAST_REF: SongRef = { id: 's4', title: 'Steadfast', key: 'D', bpm: 68 };
 const noNavigation = () => undefined;
 
-function Screen({ canEdit = true, sheet, song }: { canEdit?: boolean; sheet?: ActionSheet; song?: SongRef }) {
-  const plan = useMemo(() => sourcePlan(canEdit), [canEdit]);
-  const api = useMemo(() => fixtureServiceApi(), []);
+interface ScreenProps {
+  canEdit?: boolean;
+  sheet?: ActionSheet;
+  song?: SongRef;
+  planFor?: typeof sourcePlan;
+  apiFor?: typeof fixtureServiceApi;
+}
+
+function Screen({ canEdit = true, sheet, song, planFor = sourcePlan, apiFor = fixtureServiceApi }: ScreenProps) {
+  const plan = useMemo(() => planFor(canEdit), [planFor, canEdit]);
+  const api = useMemo(() => apiFor(), [apiFor]);
   const actions = useMemo(() => (canEdit ? fixtureActions(plan) : undefined), [canEdit, plan]);
   return (
     <AppShell user={canEdit ? MARA : JUN} rosterCount={canEdit ? 1 : 3} current="services">
@@ -70,6 +78,34 @@ export function M38Share() {
 /** M41 "Copy rows": source activities and two existing targets. */
 export function M41CopyChanges() {
   return <Screen sheet="copy" />;
+}
+
+/** The rows and services ticked before the song preview, by part of their checkbox label. */
+const COPY_SONG_TICKS = ['Fast Songs', 'Slow Songs', '11:00 AM', '4:00 PM'];
+
+/** actions-copy-song: Copy rows taken to its preview, two activities' songs going to 11 AM and 4 PM. */
+export function CopySongPreview() {
+  useEffect(() => {
+    // The sheet keeps its picks to itself, so tick them as a person would, one per tick, then preview.
+    const timer = window.setInterval(() => {
+      if (document.querySelector('.v3-act-copy-review')) {
+        window.clearInterval(timer);
+        document.documentElement.setAttribute('data-copy-song-ready', 'true');
+        return;
+      }
+      const labels = [...document.querySelectorAll<HTMLLabelElement>('.v3-act-check')];
+      const boxes = COPY_SONG_TICKS.map((text) => labels.find((label) => label.textContent?.includes(text))?.querySelector('input'));
+      if (boxes.some((box) => !box)) return;
+      const unticked = boxes.find((box) => !box!.checked);
+      if (unticked) unticked.click();
+      else [...document.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Preview copy')?.click();
+    }, 50);
+    return () => {
+      window.clearInterval(timer);
+      document.documentElement.removeAttribute('data-copy-song-ready');
+    };
+  }, []);
+  return <Screen sheet="copy" planFor={copySongSourcePlan} apiFor={copySongApi} />;
 }
 
 /**

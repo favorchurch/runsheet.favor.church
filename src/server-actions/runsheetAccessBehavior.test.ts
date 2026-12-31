@@ -8,8 +8,6 @@ import { rockBulkSaveRunsheetItems } from './rockBulkSaveRunsheetItems';
 import { rockGetAvailableRunsheetChannels } from './rockGetAvailableRunsheetChannels';
 import { rockGetRunsheetDetails } from './rockGetRunsheetDetails';
 import { rockSearchSongs } from './rockSearchSongs';
-import { getRockContentChannelOptions } from './getRockContentChannelOptions';
-import { rockGetScheduleOptions } from './rockGetScheduleOptions';
 import { searchRockPeople } from './searchRockPeople';
 
 jest.mock('@/auth0-hooks/server/getRockSession', () => ({
@@ -65,6 +63,8 @@ describe('server-action access enforcement', () => {
 
   it('create accepts an editor on the title campus', async () => {
     mockGetRockSession.mockResolvedValue(session('MNL', true));
+    mockRockGet.mockImplementation((async (url: string) =>
+      url === '/ContentChannels/123' ? { Id: 123, Name: 'MNL // Runsheet Master Template', ContentChannelTypeId: 13 } : []) as any);
 
     const result = await rockCreateServiceRunsheet('MNL Service // August 16, 2026 // 10AM', 13);
 
@@ -209,6 +209,7 @@ describe('server-action access enforcement', () => {
       '/ContentChannelItems',
       { $filter: 'ContentChannelId eq 42', $select: 'Id' },
       true,
+      { mustBeList: true },
     );
     expect(mockRockDelete).toHaveBeenCalledWith('/ContentChannels/42', undefined, [404]);
   });
@@ -305,16 +306,12 @@ describe('server-action access enforcement', () => {
     mockRockGet.mockResolvedValue([]);
 
     expect((await rockSearchSongs('')).success).toBe(true);
-    expect((await getRockContentChannelOptions()).success).toBe(true);
-    expect((await rockGetScheduleOptions()).success).toBe(true);
   });
 
   it('rejects viewer-level reads for a principal without runsheet access', async () => {
     mockGetRockSession.mockResolvedValue({ rolesMap: {}, access: { runsheetCampuses: [] } } as any);
 
     expect((await rockSearchSongs('')).success).toBe(false);
-    expect((await getRockContentChannelOptions()).success).toBe(false);
-    expect((await rockGetScheduleOptions()).success).toBe(false);
     expect((await rockGetAvailableRunsheetChannels()).success).toBe(false);
     expect((await rockGetRunsheetDetails(42)).success).toBe(false);
     expect(mockRockGet).not.toHaveBeenCalled();
@@ -465,7 +462,8 @@ describe('server-action access enforcement', () => {
     mockGetRockSession.mockResolvedValue(session('MNL', true));
     mockRockGet.mockResolvedValue([]);
     expect(await searchRockPeople('Al')).toEqual([]);
-    expect(mockRockGet).toHaveBeenCalled();
+    // A one-campus editor is searched by campus; /People/Search cannot be limited to one.
+    expect(mockRockGet.mock.calls.map(([url]) => url)).toEqual(['/People', '/People']);
   });
 
   it('fails closed when the Rock session cannot be resolved for person search', async () => {
@@ -528,7 +526,7 @@ describe('server-action access enforcement', () => {
       const res = await rockDeleteServiceRunsheet(903);
       expect(res).toEqual({ success: true });
       expectNoRockWrites();
-      expect(mockRockGet).not.toHaveBeenCalledWith('/ContentChannelItems', expect.anything(), true);
+      expect(mockRockGet.mock.calls.filter(([url]) => url === '/ContentChannelItems')).toEqual([]);
     });
   });
 

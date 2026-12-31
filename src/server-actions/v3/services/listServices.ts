@@ -3,12 +3,19 @@
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { fetchAllRunsheetChannels } from '@/server-actions/v3/internal/runsheetChannelList';
 import { fetchGrowSchedules } from '@/server-actions/internal/rockGrowSchedules';
+import { eventsAwaiting, readAwaitingSchedules, type AwaitingScope } from '@/server-actions/v3/internal/awaitingEvents';
+import { markRunningPastMidnight } from '@/server-actions/v3/internal/runningPastMidnight';
 import { rockGetRunsheetDetails } from '@/server-actions/rockGetRunsheetDetails';
 import { assertRunsheetViewAccess } from '@/server-actions/runsheetAuthorization';
 import { hasGrowRole } from '@/lib/permissions';
 import { timed } from '@/lib/perfTiming';
-import { isGlobalRunsheetTitle, RUNSHEET_CAMPUS_CODES, type RunsheetCampusCode } from '@/lib/runsheetCampus';
-import { canEditRunsheetChannel, canViewRunsheetChannel } from '@/lib/runsheetChannelAccess';
+import { RUNSHEET_CAMPUS_CODES, type RunsheetCampusCode } from '@/lib/runsheetCampus';
+import {
+  canEditRunsheetChannel,
+  canViewRunsheetChannel,
+  runsheetHomeCampus,
+  runsheetViewCampusScope,
+} from '@/lib/runsheetChannelAccess';
 import { RUNSHEET_KIND_ORDER, type RunsheetKind } from '@/lib/runsheetKind';
 import { isMasterTemplateName } from '@/lib/runsheetTemplate';
 import { isCampusCode } from '@/lib/v3/services/createServiceInput';
@@ -30,12 +37,18 @@ export interface ListServicesInput {
   archived?: boolean;
   /** Runsheets with unseen changes, from the caller's seen markers; sets the Changed flag. */
   unseenChannelIds?: number[];
+  /** False skips the key-role flag, which reads each upcoming runsheet the caller may edit. */
+  keyRoles?: boolean;
+  /** Also give the upcoming events that have no runsheet yet, apart from the services: Global ones, or all. */
+  awaiting?: AwaitingScope;
 }
 
 export type ListServicesResult =
   | {
       ok: true;
       groups: ServiceGroup[];
+      /** Only when asked for: events with no runsheet yet. No service, so never among `groups`. */
+      awaiting?: ServiceRow[];
       /** Campuses with services or planning rights; the switcher shows when there are several. */
       campuses: RunsheetCampusCode[];
       /** Show New service and Templates. */
@@ -49,7 +62,8 @@ const KEY_ROLE_CHECK_LIMIT = 12;
 /**
  * The Services list. Access is the same per-runsheet check the rest of the
  * app uses, so Kids and Grow runsheets reach only their teams and other
- * campuses never appear.
+ * campuses never appear. A Global runsheet shows in every campus's list, on
+ * the clock of the campus asked for, or else the person's own.
  */
 export async function listServices(input: ListServicesInput = {}): Promise<ListServicesResult> {
   return timed('services-list', () => loadServices(input));
@@ -61,18 +75,22 @@ async function loadServices(input: ListServicesInput): Promise<ListServicesResul
     const access = assertRunsheetViewAccess(session);
     if (!access.allowed) return { ok: false, error: access.error || 'You do not have access to runsheets.' };
 
-    const [channels, growSchedules] = await Promise.all([
+    const awaitingScope = input.awaiting === 'all' || input.awaiting === 'global' ? input.awaiting : null;
+    const [channels, growSchedules, awaitingSchedules] = await Promise.all([
       fetchAllRunsheetChannels(),
       hasGrowRole(session) ? fetchGrowSchedules() : Promise.resolve([]),
+      awaitingScope ? readAwaitingSchedules(session, awaitingScope) : null,
     ]);
 
     const now = new Date();
-    const rows: ServiceRow[] = [];
+    const asked = isCampusCode(input.campus) ? input.campus : null;
+    const clockCampus = asked ?? runsheetHomeCampus(session) ?? 'MNL';
+    const viewable: ServiceRow[] = [];
     for (const channel of channels) {
       const title = channel.Name;
-      if (!title || isMasterTemplateName(title) || isGlobalRunsheetTitle(title) || !canViewRunsheetChannel(session, title, growSchedules)) continue;
+      if (!title || isMasterTemplateName(title) || !canViewRunsheetChannel(session, title, growSchedules)) continue;
       const canEdit = canEditRunsheetChannel(session, title, growSchedules);
-      const row = buildServiceRow({
+      viewable.push(buildServiceRow({
         id: Number(channel.Id),
         title,
         canEdit,
@@ -80,20 +98,28 @@ async function loadServices(input: ListServicesInput): Promise<ListServicesResul
         growSchedules,
         now,
         eventId: typeof channel.ForeignGuid === 'string' ? channel.ForeignGuid : null,
-      });
-      // Finished services are listed only when asked for, and only to people who may edit them.
-      if (row.group === 'archived' && !(input.archived && canEdit)) continue;
-      rows.push(row);
+        clockCampus,
+      }));
     }
+    await markRunningPastMidnight(viewable, now, asked);
+    // Finished services are listed only when asked for, and only to people who may edit them.
+    const rows = viewable.filter((row) => row.group !== 'archived' || (input.archived && row.canEdit));
+
+    const upcoming = awaitingSchedules
+      ? eventsAwaiting({ session, growSchedules, schedules: awaitingSchedules, channels, now, clockCampus })
+      : [];
 
     const planning = plannerCampuses(session);
+    // A Global service is on every campus, so it keeps the viewer's own campus listed.
+    const listed = [...rows, ...upcoming];
+    const sharedScope = listed.some((row) => row.global) ? runsheetViewCampusScope(session) : [];
     const campuses = RUNSHEET_CAMPUS_CODES.filter(
-      (code) => planning.includes(code) || rows.some((row) => row.campus === code),
+      (code) => planning.includes(code) || sharedScope.includes(code) || listed.some((row) => row.campus === code),
     );
 
     const unseen = new Set(input.unseenChannelIds || []);
     const filter = {
-      campus: isCampusCode(input.campus) ? input.campus : null,
+      campus: asked,
       type: input.type && RUNSHEET_KIND_ORDER.includes(input.type) ? input.type : null,
       query: typeof input.query === 'string' ? input.query : null,
     };
@@ -102,7 +128,7 @@ async function loadServices(input: ListServicesInput): Promise<ListServicesResul
 
     // Groups hold the row objects, so flags set below show in them.
     const grouped = groupServices(visible);
-    const toCheck = grouped
+    const toCheck = (input.keyRoles === false ? [] : grouped)
       .filter((group) => group.key === 'today' || group.key === 'week')
       .flatMap((group) => group.services)
       .filter((row) => row.canEdit)
@@ -118,7 +144,13 @@ async function loadServices(input: ListServicesInput): Promise<ListServicesResul
       }),
     );
 
-    return { ok: true, groups: grouped, campuses, canPlan: planning.length > 0 };
+    return {
+      ok: true,
+      groups: grouped,
+      ...(awaitingScope ? { awaiting: upcoming.filter((row) => matchesServiceFilter(row, filter)) } : {}),
+      campuses,
+      canPlan: planning.length > 0,
+    };
   } catch (error) {
     console.error('[v3/services] list failed', error instanceof Error ? error.message : error);
     return { ok: false, error: 'Could not load services from Rock. Try again.' };

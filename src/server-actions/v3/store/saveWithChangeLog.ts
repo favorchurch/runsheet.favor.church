@@ -19,6 +19,7 @@ import {
   type RockSaveScope,
 } from '@/server-actions/v3/internal/rockChannelState';
 import { appendChannelChanges } from '@/server-actions/v3/internal/storeRepository';
+import { withSectionSummaries } from '@/server-actions/v3/plan/sectionSummaries';
 import type {
   BulkSaveResult,
   DynamicAttributeColumn,
@@ -159,7 +160,7 @@ export async function v3SaveRunsheetWithHistory(
     const recorded = await appendChannelChanges(config, {
       channelId: input.channelId,
       actor: access.actor,
-      entries,
+      entries: await withSectionSummaries(input.channelId, entries),
       snapshot: input.snapshot != null ? buildRockChannelSnapshot(after) : null,
       snapshotSummary: null,
     });

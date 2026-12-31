@@ -1,3 +1,5 @@
+import type { ActivitySnapshot } from '@/lib/v3/plan/types';
+
 export type V3StoreUnavailableReason = 'unconfigured';
 
 export interface V3StoreActor {
@@ -66,6 +68,11 @@ export interface V3VersionSnapshot {
   summary: string;
   snapshot: Record<string, unknown>;
 }
+
+/** The snapshot of a revision recorded before changes from another service: what is about to be deleted. */
+export type V3ApplyPointSnapshot = {
+  activities: Array<ActivitySnapshot & { itemId: number }>;
+};
 
 export interface V3SeenMarker {
   channelId: number;

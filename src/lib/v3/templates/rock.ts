@@ -3,6 +3,7 @@
  * same code runs in server actions (through rockFetch) and in the migration
  * scripts (through a plain fetch client). Pure: relative imports only.
  */
+import { assertAskedChannel } from '../../rockChannelAnswer';
 import {
   RUNSHEET_CONTENT_CHANNEL_TYPE_ID,
   TEMPLATE_ATTRIBUTE_LIST,
@@ -84,7 +85,7 @@ export async function readTemplateAttributes(rock: TemplateRock): Promise<Templa
   });
 }
 
-async function resolveFieldTypeId(rock: TemplateRock, fieldTypeClass: string): Promise<number> {
+export async function resolveFieldTypeId(rock: TemplateRock, fieldTypeClass: string): Promise<number> {
   const rows = asArray<{ Id: number }>(
     await rock.get('/FieldTypes', { $filter: `Class eq '${fieldTypeClass}'`, $select: 'Id' }),
   );
@@ -181,6 +182,7 @@ export async function getTemplateChannel(rock: TemplateRock, channelId: number):
   if (!Number.isSafeInteger(channelId) || channelId <= 0) return null;
   try {
     const channel = (await rock.get(`/ContentChannels/${channelId}`, { loadAttributes: 'simple' })) as TemplateChannel | null;
+    assertAskedChannel(channel, channelId);
     if (!channel || channel.ContentChannelTypeId !== RUNSHEET_CONTENT_CHANNEL_TYPE_ID) return null;
     return channel;
   } catch (error) {
@@ -205,12 +207,12 @@ export async function createRunsheetChannel(rock: TemplateRock, name: string): P
 }
 
 export async function attributeHasValues(rock: TemplateRock, attributeId: number): Promise<boolean> {
-  const rows = asArray<{ Id: number }>(
-    await rock.get('/AttributeValues', {
-      $filter: `AttributeId eq ${attributeId} and Value ne ''`,
-      $select: 'Id',
-      $top: 1,
-    }),
-  );
+  const rows = await rock.get('/AttributeValues', {
+    $filter: `AttributeId eq ${attributeId} and Value ne ''`,
+    $select: 'Id',
+    $top: 1,
+  });
+  // The caller deletes an attribute with no values: an answer that is not a list says nothing about them.
+  if (!Array.isArray(rows)) throw new Error(`Rock returned an invalid list of values for attribute ${attributeId}.`);
   return rows.length > 0;
 }

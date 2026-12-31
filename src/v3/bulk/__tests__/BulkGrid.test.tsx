@@ -5,10 +5,11 @@ import '@testing-library/jest-dom';
 import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import fs from 'fs';
 import path from 'path';
-import type { SaveFieldResult } from '@/lib/v3/plan/types';
-import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
+import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
-import { DURING, Harness, MANILA, UPCOMING, clearMedia, failed, mockMedia, never, ok } from '../__fixtures__/harness';
+import { stored } from '@/v3/workspace/__fixtures__/cardsDraft';
+import { DURATION_HINT } from '../cells';
+import { DURING, Harness, MANILA, UPCOMING, barText, clearMedia, draftSend, mockMedia, notStored, ok, pressSave, saveBar, sentCells } from '../__fixtures__/harness';
 
 const FIXTURE = fixturePlan({ canEdit: true });
 /** A reload from Rock: an activity added at the top, or one removed. */
@@ -20,10 +21,11 @@ import { gridColumns } from '../BulkGrid';
 configure({ asyncUtilTimeout: 4000 });
 
 jest.mock('@/v3/editor/styles', () => ({}));
+jest.mock('@/v3/draft/ui/styles', () => ({}));
 
-const grid = () => screen.getByRole('table', { name: 'Bulk edit grid' });
+const grid = () => screen.getByRole('table', { name: 'Table grid' });
 const frame = () => document.querySelector('.v3-bk') as HTMLElement;
-const wrap = () => screen.getByRole('region', { name: /^Bulk edit\./ });
+const wrap = () => screen.getByRole('region', { name: /^Table view\./ });
 const headers = () => within(grid()).getAllByRole('columnheader');
 const header = (name: string) => headers().find((h) => h.getAttribute('data-key') === name)!;
 const minutes = (title: string) => within(grid()).getByRole('textbox', { name: `Duration, ${title}` });
@@ -90,7 +92,7 @@ describe('C7 grid frame', () => {
       expect([...grid().querySelectorAll('col')].map((c) => c.className)).toEqual(
         ['act', 'min', 'ppl', 'detail', 'band', 'screens', 'broadcast', 'lighting', 'audio'].map((w) => `v3-bk-c-${w}`),
       );
-      expect(wrap()).toHaveAccessibleName('Bulk edit. 13 activities, 9 columns. Scrolls sideways.');
+      expect(wrap()).toHaveAccessibleName('Table view. 13 activities, 9 columns. Scrolls sideways.');
       unmount();
     }
   });
@@ -269,9 +271,10 @@ describe('shared formatting tools (issues 322 and 351)', () => {
     for (const name of ['Bold', 'Italic', 'Underline', 'Strikethrough', 'Text colour', 'Highlight', 'Bulleted list', 'Numbered list', 'Align left', 'Align centre', 'Align right', 'Clear formatting']) {
       expect(within(formatBar()!).getByRole('button', { name })).toHaveAttribute('aria-disabled', 'false');
     }
-    // The tools are in the workspace bar, never in the table's own frame.
-    expect(formatBar()!.closest('.v3-wsbar')).not.toBeNull();
-    expect(frame().contains(formatBar())).toBe(false);
+    // The tools are in the header's workspace bar, never in the table. The header is inside the frame (issue 520).
+    expect(formatBar()!.closest('.v3-ws-top .v3-wsbar')).not.toBeNull();
+    expect(frame().querySelector('.v3-bk-lead-head')!.contains(formatBar())).toBe(true);
+    expect(grid().contains(formatBar())).toBe(false);
     expect(within(grid()).queryByRole('toolbar')).toBeNull();
   });
 
@@ -288,84 +291,111 @@ describe('shared formatting tools (issues 322 and 351)', () => {
 
   it('is absent for view-only people on the read-only table', () => {
     render(<Harness plan={fixturePlan({ canEdit: false })} initial={{}} />);
-    fireEvent.click(within(screen.getByRole('group', { name: 'Workspace layout' })).getByRole('button', { name: /Table/ }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: /Table/ }));
     expect(screen.getByRole('table', { name: 'Runsheet table' })).toBeInTheDocument();
     expect(formatBar()).toBeNull();
   });
 });
 
 describe('C10 saving', () => {
-  it('marks a cell on its way as pending, and the header says Saving, never Saved', async () => {
-    render(<Harness save={never} />);
-    fireEvent.change(minutes('Doors Open'), { target: { value: '30' } });
-    const cell = minutes('Doors Open').closest('td')!;
-    expect(cell).toHaveClass('v3-bk-pend');
-    expect(cell).toHaveTextContent('Saving');
-    await waitFor(() => expect(document.querySelector('.v3-svc-tools .v3-sync')).toHaveTextContent('Saving'));
-    expect(document.querySelector('.v3-svc-tools .v3-sync')).not.toHaveTextContent('Saved');
-  });
+  const chip = () => document.querySelector('.v3-svc-tools .v3-sync');
+  const cellFor = (name: string) => minutes(name).closest('td')!;
 
-  it('tints a cell that did not save, says so, and offers Retry in the header', async () => {
-    const save = jest.fn(failed);
-    render(<Harness save={save} />);
-    fireEvent.change(minutes('Doors Open'), { target: { value: '30' } });
-    expect(await screen.findByRole('button', { name: '1 not saved · Retry' })).toBeInTheDocument();
-    const cell = minutes('Doors Open').closest('td')!;
-    expect(cell).toHaveClass('v3-bk-bad');
-    expect(cell).not.toHaveClass('v3-bk-pend');
-    expect(cell).toHaveTextContent('Not saved');
-    expect(minutes('Pre-roll Starts').closest('td')).not.toHaveClass('v3-bk-bad');
-  });
-
-  it('a minutes cell cleared before it is sent is tinted, not sent, and goes back to the last valid value on blur', async () => {
+  it('marks a changed cell and says it is not saved, never Saved, and nothing is sent', async () => {
     const save = jest.fn(ok);
-    render(<Harness save={save} />);
+    const send = draftSend();
+    render(<Harness save={save} send={send} />);
+    fireEvent.change(minutes('Doors Open'), { target: { value: '30' } });
+    expect(cellFor('Doors Open')).toHaveClass('v3-dm-changed');
+    expect(cellFor('Doors Open')).toHaveTextContent('Changed');
+    expect(barText()).toBe('1 change not saved');
+    expect(chip()).toHaveTextContent('1 not saved');
+    expect(chip()).not.toHaveTextContent('Saved');
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(save).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('tints a cell that Save did not store, says so, and offers Try again', async () => {
+    render(<Harness send={notStored()} />);
+    fireEvent.change(minutes('Doors Open'), { target: { value: '30' } });
+    await pressSave();
+    expect(cellFor('Doors Open')).toHaveClass('v3-dm-bad');
+    expect(cellFor('Doors Open')).toHaveTextContent('Not saved');
+    expect(cellFor('Pre-roll Starts')).not.toHaveClass('v3-dm-bad');
+    expect(within(saveBar()).getByRole('button', { name: 'Try again' })).toBeEnabled();
+  });
+
+  it('keeps a cleared minutes cell as it is until it is fixed, and Save goes to it and sends nothing', async () => {
+    const send = draftSend();
+    render(<Harness send={send} />);
     fireEvent.change(minutes('Sermon'), { target: { value: '47' } });
     fireEvent.change(minutes('Sermon'), { target: { value: '' } });
-    expect(minutes('Sermon').closest('td')).toHaveClass('v3-bk-bad');
-    expect(startOf(11)).toHaveTextContent('10:31 AM');
-    await new Promise((r) => setTimeout(r, 50));
-    expect(save).not.toHaveBeenCalled();
-
     fireEvent.blur(minutes('Sermon'));
-    expect(minutes('Sermon')).toHaveValue('47');
-    await waitFor(() => expect(save).toHaveBeenCalledWith({ itemId: 11, field: 'DURATION', baseValue: '45', value: '47' }));
-  });
-
-  it('switching to Timeline while a minutes cell is cleared saves the last valid value', async () => {
-    const save = jest.fn(ok);
-    render(<Harness save={save} />);
+    expect(minutes('Sermon')).toHaveValue('');
+    await pressSave();
+    expect(send).not.toHaveBeenCalled();
+    expect(await screen.findByRole('alert')).toHaveTextContent(DURATION_HINT);
     fireEvent.change(minutes('Sermon'), { target: { value: '47' } });
-    fireEvent.change(minutes('Sermon'), { target: { value: 'x' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }));
-    await waitFor(() => expect(save).toHaveBeenCalledWith({ itemId: 11, field: 'DURATION', baseValue: '45', value: '47' }));
-    await waitFor(() => expect(document.querySelector('.v3-svc-tools .v3-sync')).toHaveTextContent('Saved'));
+    await pressSave();
+    expect(sentCells(send)).toEqual([expect.objectContaining({ itemId: 11, field: 'DURATION', value: '47' })]);
   });
 
-  it('clears the mark only once the save is confirmed', async () => {
-    let resolve: (r: SaveFieldResult) => void = () => undefined;
-    const save = jest.fn((r: FieldSaveRequest) => new Promise<SaveFieldResult>((done) => (resolve = () => done({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: { recorded: false, reason: 'unconfigured' } }))));
-    render(<Harness save={save} />);
+  it('asks before Cards while a cell is not saved, and sends nothing', () => {
+    const save = jest.fn(ok);
+    const send = draftSend();
+    render(<Harness save={save} send={send} />);
+    fireEvent.change(minutes('Sermon'), { target: { value: '47' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cards' }));
+    expect(screen.getByRole('dialog', { name: 'Save 1 change?' })).toBeInTheDocument();
+    expect(save).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('clears the mark only once the Save is answered', async () => {
+    let answer: () => void = () => undefined;
+    const send = jest.fn((input: SaveDraftInput) => new Promise<SaveDraftResult>((done) => (answer = () => done(stored(input)))));
+    render(<Harness send={send} />);
     fireEvent.change(minutes('Doors Open'), { target: { value: '30' } });
-    await waitFor(() => expect(save).toHaveBeenCalled());
-    expect(minutes('Doors Open').closest('td')).toHaveClass('v3-bk-pend');
-    await act(async () => resolve({} as SaveFieldResult));
-    await waitFor(() => expect(minutes('Doors Open').closest('td')).not.toHaveClass('v3-bk-pend'));
+    await pressSave();
+    expect(barText()).toBe('Saving 1 change');
+    expect(cellFor('Doors Open')).toHaveClass('v3-dm-changed');
+    await act(async () => answer());
+    await waitFor(() => expect(cellFor('Doors Open')).not.toHaveClass('v3-dm-changed'));
+    expect(barText()).toBe('Saved');
   });
 
-  it('shows a title conflict under the cell, and Keep mine sends over their value on purpose', async () => {
-    const save = jest
-      .fn<Promise<SaveFieldResult>, [FieldSaveRequest]>()
-      .mockResolvedValueOnce({ status: 'conflict', itemId: 11, field: 'ACTIVITYTITLE', theirs: 'Message', by: { personId: 2, displayName: 'Paolo Reyes', changedAt: '' } })
-      .mockImplementation(ok);
-    render(<Harness save={save} />);
+  it('asks which title stays when someone else saved it too, and sends over theirs only on that pick', async () => {
+    const send = draftSend();
+    send.mockImplementationOnce(async () => ({
+      status: 'review',
+      items: [],
+      conflicts: [
+        {
+          target: { kind: 'field', itemId: 11, field: 'ACTIVITYTITLE' },
+          itemId: 11,
+          kind: 'value',
+          field: 'ACTIVITYTITLE',
+          yours: 'Sermon part 3',
+          theirs: 'Message',
+          by: { personId: 2, displayName: 'Paolo Reyes', changedAt: '2026-12-13T01:00:00.000Z' },
+        },
+      ],
+      newIds: {},
+      changes: [],
+      history: { recorded: false, reason: 'unchanged' },
+    }));
+    render(<Harness send={send} />);
     fireEvent.change(title(11), { target: { value: 'Sermon part 3' } });
-    const note = await within(grid()).findByRole('alert');
-    expect(note).toHaveTextContent('Paolo Reyes changed Activity while you were typing.');
-    expect(note.closest('th')).toHaveClass('v3-bk-bad');
-    fireEvent.click(within(note).getByRole('button', { name: 'Keep mine' }));
-    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
-    expect(save.mock.calls[1][0]).toEqual({ itemId: 11, field: 'ACTIVITYTITLE', baseValue: 'Message', value: 'Sermon part 3' });
+    await pressSave();
+    const review = screen.getByRole('dialog', { name: '1 change to review' });
+    expect(send).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(review).getAllByRole('radio')[0]);
+    await act(async () => {
+      fireEvent.click(within(review).getByRole('button', { name: 'Save 1 change' }));
+    });
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[1][0].fields).toEqual([expect.objectContaining({ itemId: 11, field: 'ACTIVITYTITLE', baseValue: 'Message', value: 'Sermon part 3' })]);
   });
 });
 
@@ -421,9 +451,9 @@ describe('C11 team view in Bulk edit', () => {
   it('keeps one selection across Timeline and Bulk edit', () => {
     render(<Harness />);
     choose('Lighting');
-    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cards' }));
     expect(screen.getByRole('button', { name: 'View: Lighting' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Bulk edit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
     expect(header('LIGHTING')).toHaveClass('v3-bk-hit');
   });
 });
@@ -444,8 +474,8 @@ describe('C12 running service', () => {
 
   it('puts the time row after the last row once every row is past', () => {
     // Shortened here while the service runs (the plan Rock holds still ends at 10:46 AM).
-    const edits = [11, 12, 13].map((itemId) => ({ itemId, field: 'DURATION', value: '1' }));
-    render(<Harness schedule={MANILA} editing save={never} initial={{ layout: 'bulk', edits }} />);
+    render(<Harness schedule={MANILA} editing />);
+    for (const id of [11, 12, 13]) fireEvent.change(minutes(FIXTURE.activities.find((a) => a.id === id)!.titleText), { target: { value: '1' } });
     const now = grid().querySelector('tr.v3-bk-now')!;
     expect(now.previousElementSibling).toContainElement(title(13));
     expect(now.nextElementSibling).toBeNull();
@@ -480,21 +510,21 @@ describe('bulk edit on every width', () => {
     for (const touch of [true, false]) {
       mockMedia({ touch });
       const { unmount } = render(<Harness initial={{ layout: 'timeline' }} />);
-      fireEvent.click(screen.getByRole('button', { name: 'Bulk edit' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Table' }));
       expect(grid()).toBeInTheDocument();
       unmount();
     }
   });
 
-  it('keeps unsaved work when switching between Timeline and Bulk edit', () => {
-    render(<Harness save={never} />);
+  it('keeps unsaved work when a switch to Cards is turned down', () => {
+    const send = draftSend();
+    render(<Harness send={send} />);
     fireEvent.change(title(11), { target: { value: 'Message' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }));
-    const flow = screen.getByRole('list', { name: 'Service flow' });
-    expect(within(flow).getByText('Message')).toBeInTheDocument();
-    expect(document.querySelector('.v3-svc-tools .v3-sync')).toHaveTextContent('Saving');
-    fireEvent.click(screen.getByRole('button', { name: 'Bulk edit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cards' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
     expect(title(11)).toHaveValue('Message');
+    expect(barText()).toBe('1 change not saved');
+    expect(send).not.toHaveBeenCalled();
   });
 
   it('shows the View button in Bulk edit too', () => {
@@ -502,13 +532,17 @@ describe('bulk edit on every width', () => {
     expect(screen.getByRole('button', { name: 'View: All' })).toBeInTheDocument();
   });
 
-  it('saves a cell as it is typed and moves later starts at once', async () => {
+  it('moves later starts at once, and stores the cell only at Save', async () => {
     const save = jest.fn(ok);
-    render(<Harness save={save} />);
+    const send = draftSend();
+    render(<Harness save={save} send={send} />);
     fireEvent.change(minutes('Sermon'), { target: { value: '47' } });
     expect(startOf(11)).toHaveTextContent('10:31 AM');
     expect(screen.getByText('13 activities · Planned end 10:48 AM')).toBeInTheDocument();
-    await waitFor(() => expect(save).toHaveBeenCalledWith({ itemId: 11, field: 'DURATION', baseValue: '45', value: '47' }));
+    expect(send).not.toHaveBeenCalled();
+    await pressSave();
+    expect(sentCells(send)).toEqual([expect.objectContaining({ itemId: 11, field: 'DURATION', value: '47' })]);
+    expect(save).not.toHaveBeenCalled();
   });
 
   it('moves the selection across with Tab, down with Enter, back with Shift+Tab, and opens a text cell for typing (A2)', async () => {

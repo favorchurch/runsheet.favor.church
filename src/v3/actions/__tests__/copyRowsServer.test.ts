@@ -9,6 +9,7 @@ import { appendCopiedActivity, rollbackCopiedField, runSaveField, type SaveAttem
 import type { SaveFieldResult } from '@/lib/v3/plan/types';
 import { acquireFieldLock } from '@/lib/v3/fieldLock';
 import { applyCopyRows, previewCopyRows } from '../server/copyRows';
+import { runAsCaller } from '@/auth0-hooks/server/callerSession';
 
 const sourceName = 'MNL Sunday Service // December 13, 2026 // 9AM';
 const targetName = 'MNL Sunday Service // December 13, 2026 // 11AM';
@@ -344,5 +345,30 @@ describe('a row whose copy fails part way', () => {
     );
     expect(await apply()).toEqual({ added: 0, updated: 2, failures: [] });
     expect(rollback).not.toHaveBeenCalled();
+  });
+});
+
+describe('applyCopyRows by a caller who may not write', () => {
+  const REFUSAL = 'Rock writes are not available on this path.';
+  const reader = { personId: 42, personIds: [42] } as never;
+
+  it('is refused before the copy lock, any read of the services or any save', async () => {
+    const result = await runAsCaller(reader, () => applyCopyRows({ ...input, fingerprint: 'a'.repeat(64), replaceFields: [] }));
+    expect(result).toEqual({ added: 0, updated: 0, failures: [], error: REFUSAL });
+    expect(load).not.toHaveBeenCalled();
+    expect(acquireFieldLock).not.toHaveBeenCalled();
+    expect(add).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('is refused for a copy with no row to update, rather than answered as copied', async () => {
+    fixtures([row(21, 'Sermon', 0, 45)]);
+    const copy = { ...input, itemIds: [12] };
+    const previewed = await previewCopyRows(copy);
+    if (!previewed.success) throw new Error(previewed.error);
+    const result = await runAsCaller(reader, () => applyCopyRows({ ...copy, fingerprint: previewed.preview.fingerprint, replaceFields: [] }));
+    expect(result).toEqual({ added: 0, updated: 0, failures: [], error: REFUSAL });
+    expect(acquireFieldLock).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
   });
 });

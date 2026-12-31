@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { assertCallerMayWrite, CallerRefused } from '@/auth0-hooks/server/callerSession';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { SIGNED_OUT_SAVE_MESSAGE, sessionOrSignedOut } from '@/lib/signedOut';
 import { rockGet, rockPost } from '@/server-actions/internal/rockFetch';
@@ -120,6 +121,7 @@ async function addRockSchedule(
       $select: 'Id,iCalendarContent',
     },
     true,
+    { mustBeList: true },
   )) || []) as Array<{ Id: number; iCalendarContent?: string }>;
   const wanted = icalTimingLines(iCalendarContent).join('\n');
   const same = existing.find((s) => icalTimingLines(s.iCalendarContent || '').join('\n') === wanted);
@@ -142,6 +144,7 @@ async function runsheetExists(title: string): Promise<boolean> {
       $top: 1,
     },
     true,
+    { mustBeList: true },
   )) as Array<{ Id: number }> | null;
   return Boolean(existing?.length);
 }
@@ -177,6 +180,13 @@ export async function createService(input: CreateServiceInput): Promise<CreateSe
   const session = await sessionOrSignedOut(getRockSession);
   if (!session) return forbidden(SIGNED_OUT_SAVE_MESSAGE);
   if (!canUserEditRunsheet(session)) return forbidden(CREATE_SERVICE_ERRORS.notEditor);
+  // Before the create lock and the "already exists" answer.
+  try {
+    assertCallerMayWrite({ method: 'POST', path: '/ContentChannels' });
+  } catch (error) {
+    if (error instanceof CallerRefused) return forbidden(error.message);
+    throw error;
+  }
 
   const campus = input?.campus;
   const type = input?.type;
@@ -303,7 +313,11 @@ async function writeService(
   if (renewed !== 'ok') return newSchedule ? runsheetFailed() : leaseLost(renewed);
   let created: Awaited<ReturnType<typeof rockCreateServiceRunsheet>>;
   try {
-    created = await rockCreateServiceRunsheet(title, RUNSHEET_CONTENT_CHANNEL_TYPE_ID, undefined, { skipIfExists: true });
+    created = await rockCreateServiceRunsheet(title, RUNSHEET_CONTENT_CHANNEL_TYPE_ID, undefined, {
+      skipIfExists: true,
+      // The chosen start replaces the campus default below.
+      ...(startRows ? { templateOptional: true } : {}),
+    });
   } catch (error) {
     console.error('[v3/services] runsheet create threw', error instanceof Error ? error.message : error);
     return runsheetFailed();

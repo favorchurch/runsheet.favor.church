@@ -1,7 +1,8 @@
 'use server';
 
+import { CallerRefused } from '@/auth0-hooks/server/callerSession';
 import { coalesceFieldEdits } from '@/lib/v3/plan/offline';
-import type { ApplyOfflineBatchResult, OfflineItemRef, OfflineOp, OfflineOpResult } from '@/lib/v3/plan/types';
+import type { ApplyOfflineBatchResult, OfflineItemRef, OfflineOp, OfflineOpResult, PlanActionFailure } from '@/lib/v3/plan/types';
 import {
   failure,
   gateEdit,
@@ -12,6 +13,7 @@ import {
   runMoveActivity,
   runSaveField,
   type PlanWriteContext,
+  writeRefusal,
 } from './operations';
 import { ApplyOfflineBatchInputSchema } from './schemas';
 
@@ -71,7 +73,7 @@ async function applyOp(ctx: PlanWriteContext, op: OfflineOp, created: Map<string
  * someone else changed meanwhile comes back as a conflict instead of being overwritten. Rows added
  * earlier in the batch can be referred to by their `clientId`. One failed op does not stop the rest.
  * Replaying a batch whose response was lost is safe: field saves resolve as unchanged, rows created
- * by add or duplicate are found by their op marker, and moves carrying `baseAfterItemId` are skipped
+ * by add or duplicate are found, or finished, by their op marker, and moves carrying `baseAfterItemId` are skipped
  * as conflicts once the order no longer matches. Successive edits to one field are folded into one
  * save (first base, last value), so replaying them does not conflict with the user's own last edit.
  * Each op writes through rockBulkSaveRunsheetItems, which drops the channel's shared plan cache.
@@ -80,14 +82,12 @@ export async function applyOfflineBatch(input: { channelId: number; ops: Offline
   const parsed = ApplyOfflineBatchInputSchema.safeParse(input);
   if (!parsed.success) return { success: false, error: 'Invalid offline changes.', results: [] };
 
+  const perOp = (result: PlanActionFailure) => parsed.data.ops.map((op) => ({ opId: op.opId, result }));
   const gate = await gateEdit(parsed.data.channelId);
-  if (!gate.ok) {
-    return {
-      success: false,
-      error: gate.failure.error,
-      results: parsed.data.ops.map((op) => ({ opId: op.opId, result: gate.failure })),
-    };
-  }
+  if (!gate.ok) return { success: false, error: gate.failure.error, results: perOp(gate.failure) };
+  // Each op is answered with the refusal, as a caller who may not write is answered for every change.
+  const refused = writeRefusal({ method: 'PATCH', path: '/ContentChannelItems' });
+  if (refused) return { success: false, error: refused.error, results: perOp(refused) };
 
   const created = new Map<string, number>();
   const resultById = new Map<string, OfflineOpResult['result']>();
@@ -96,8 +96,12 @@ export async function applyOfflineBatch(input: { channelId: number; ops: Offline
     try {
       result = await applyOp(gate.ctx, step.op, created);
     } catch (error) {
-      console.error('[v3-plan] offline op failed:', error instanceof Error ? error.message : error);
-      result = failure('rock-error', 'Failed to save changes to Rock.');
+      if (error instanceof CallerRefused) {
+        result = failure('unauthorized', error.message);
+      } else {
+        console.error('[v3-plan] offline op failed:', error instanceof Error ? error.message : error);
+        result = failure('rock-error', 'Failed to save changes to Rock.');
+      }
     }
     for (const opId of step.opIds) resultById.set(opId, result);
   }

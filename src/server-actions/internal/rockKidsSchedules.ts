@@ -13,7 +13,7 @@ export async function fetchKidsScheduleIds(): Promise<Set<number>> {
     $filter: `EntityTypeId eq ${SCHEDULE_CATEGORY_ENTITY_TYPE_ID}`,
     $select: 'Id,ParentCategoryId',
     $top: 1000,
-  })) || []) as Array<{ Id: number; ParentCategoryId: number | null }>;
+  }, undefined, { mustBeList: true })) || []) as Array<{ Id: number; ParentCategoryId: number | null }>;
 
   const kidsCategoryIds = descendantCategoryIds(
     categories.map((c) => ({ id: Number(c.Id), parentId: c.ParentCategoryId ?? null })),
@@ -24,7 +24,7 @@ export async function fetchKidsScheduleIds(): Promise<Set<number>> {
     $filter: kidsCategoryIds.map((id) => `CategoryId eq ${id}`).join(' or '),
     $select: 'Id',
     $top: 1000,
-  })) || []) as Array<{ Id: number }>;
+  }, undefined, { mustBeList: true })) || []) as Array<{ Id: number }>;
 
   return new Set(schedules.map((s) => Number(s.Id)).filter((id) => id > 0));
 }

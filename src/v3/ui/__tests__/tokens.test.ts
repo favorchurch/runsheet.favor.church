@@ -218,16 +218,33 @@ describe('brand assets', () => {
     );
   });
 
-  it('uses the on-dark icon on a deep green rounded square for the favicon and app icon', () => {
+  it('ships the sage diamond, orange right side and white page on the app icon and favicons', () => {
     const favicon = fs.readFileSync(path.join(ROOT, 'src/app/icon.svg'), 'utf8');
-    expect(favicon).toBe(fs.readFileSync(path.join(LOGO_DIR, 'favicon.svg'), 'utf8'));
-    expect(favicon).toMatch(/<rect width="320" height="320" rx="64" fill="#18291f"\/>/);
-    // Front sheet is light green (on-dark), not the deep green of the light-ground icon.
-    expect(favicon).toContain('fill="#e8eee5"');
-    expect(favicon).not.toContain('#173C25');
-    const png = fs.readFileSync(path.join(ROOT, 'src/app/apple-icon.png'));
+    for (const file of ['favicon.svg', 'app-icon.svg', 'runsheet-icon.svg']) {
+      expect(favicon).toBe(fs.readFileSync(path.join(LOGO_DIR, file), 'utf8'));
+    }
+    expect(favicon).toContain('<rect width="320" height="320" rx="64" fill="#173C25"/>');
+    expect(favicon).toContain('fill="#829B78"');
+    // The orange sits straight to the right, so it shows on the upper right and the lower right edge.
+    expect(favicon).toContain('transform="translate(10 0)" fill="#FC6C04"');
+    // Opposite corners of the page have the same distance to the green edge, and the three lines are evenly spaced.
+    expect(favicon).toContain('<path d="M119.5 87.5 H179.5 L199.5 107.5 V213.5 Q199.5 225.5 187.5 225.5 H119.5 Q107.5 225.5 107.5 213.5 V99.5 Q107.5 87.5 119.5 87.5 Z M125.5 113.5 h50.4 v16 h-50.4 Z M125.5 148.5 h56 v16 h-56 Z M125.5 183.5 h42 v16 h-42 Z" fill="#FFFFFF" fill-rule="evenodd"/>');
+
+    const onDark = fs.readFileSync(path.join(LOGO_DIR, 'runsheet-icon-on-dark.svg'), 'utf8');
+    expect(onDark).not.toContain('<rect');
+    expect(onDark.match(/<path [^>]+>/g)).toEqual(favicon.match(/<path [^>]+>/g));
+
+    const lockup = fs.readFileSync(path.join(LOGO_DIR, 'runsheet-lockup.svg'), 'utf8');
+    expect(lockup.match(/<path [^>]+>/g)?.slice(0, 3)).toEqual(favicon.match(/<path [^>]+>/g));
+  });
+
+  it.each([
+    ['src/app/apple-icon.png', 180],
+    ['public/favicon.png', 512],
+  ])('ships %s at %i px square', (file, size) => {
+    const png = fs.readFileSync(path.join(ROOT, file));
     expect(png.subarray(1, 4).toString('latin1')).toBe('PNG');
-    expect(png.readUInt32BE(16)).toBe(180);
-    expect(png.readUInt32BE(20)).toBe(180);
+    expect(png.readUInt32BE(16)).toBe(size);
+    expect(png.readUInt32BE(20)).toBe(size);
   });
 });

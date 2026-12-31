@@ -4,6 +4,7 @@ import { sourcePlan } from '../fixtures/data';
 import { buildExportPayload } from '../exportPayload';
 import { payloadToExportModel } from '../exportModel';
 import { inflateSync } from 'zlib';
+import { sectionPlan } from '@/v3/sections/fixtures/rows';
 
 const plan = sourcePlan();
 const PREACHER_FILE = 'Rooted-part-3-deep-water-notes.pdf';
@@ -139,5 +140,34 @@ describe('export model', () => {
       });
     // The third header cell's right border reaches the page's usable width, leaving no blank column.
     expect(streams.some((stream) => /793\.\d+ 1 m\n793\.\d+ [\d.]+ l/.test(stream))).toBe(true);
+  });
+});
+
+describe('export of a runsheet with section headings (runsheet 255)', () => {
+  const views = ['all', 'platform', 'band', 'screens', 'broadcast', 'lighting', 'audio'] as const;
+  const model = (scene: 'sections' | 'over' | 'free', view: (typeof views)[number]) =>
+    payloadToExportModel(buildExportPayload(sectionPlan(scene, { canEdit: true }), { view, includeKeyRoles: false }));
+
+  it.each(views)('%s view: a heading has its set time and no start or duration', (view) => {
+    const headings = model('sections', view).rows.filter((row) => row.section);
+    expect(headings.map((row) => [row.activityTitle, row.section!.setTime, row.start, row.duration])).toEqual([
+      ['Pre-service', '', '', ''],
+      ['Fast Songs', 'Ends 9:15 AM', '', ''],
+      ['Welcome', '', '', ''],
+      ['Slow Songs', '20 min', '', ''],
+      ['Message', '', '', ''],
+    ]);
+    expect(headings[1].values).toMatchObject({ start: '', duration: '' });
+  });
+
+  it('prints songs with their own start and duration, counts them once, and says nothing about over or free', () => {
+    const over = model('over', 'band');
+    const songs = over.rows.filter((row) => ['Angels Medley', 'The Joy'].includes(row.activityTitle));
+    expect(songs.map((row) => row.duration)).toEqual(['8 min', '10 min']);
+    expect(songs[0].start).not.toBe(songs[1].start);
+    expect(songs.every((row) => row.start && !row.section)).toBe(true);
+    const minutes = sectionPlan('over', { canEdit: true }).activities.filter((a) => !a.section);
+    expect(over.totalDuration).toBe(`${minutes.reduce((sum, a) => sum + a.durationMinutes, 0)} min`);
+    expect(JSON.stringify(over.rows)).not.toMatch(/\b(over|free)\b/i);
   });
 });

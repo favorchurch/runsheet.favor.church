@@ -1,0 +1,214 @@
+[
+ {
+  "label": "First visit on Home: the welcome opens",
+  "pass": true
+ },
+ {
+  "label": "Title is \"Look and text size\"",
+  "pass": true
+ },
+ {
+  "label": "Two looks named exactly Rosemary and Classic",
+  "pass": true,
+  "note": "Rosemary,Classic"
+ },
+ {
+  "label": "Nothing saved: Rosemary and 100% are preselected",
+  "pass": true
+ },
+ {
+  "label": "Focus starts on the chosen look",
+  "pass": true
+ },
+ {
+  "label": "Opening saves nothing",
+  "pass": true,
+  "note": "{\"seen\":null,\"look\":null,\"attr\":null,\"size\":null,\"prefs\":null}"
+ },
+ {
+  "label": "Tab order: Smaller text, Larger text, Done, Close, the chosen look",
+  "pass": true,
+  "note": "Smaller text > Larger text > Done > Close > green"
+ },
+ {
+  "label": "Arrow key picks Classic: applied at once and saved",
+  "pass": true
+ },
+ {
+  "label": "The pick is announced: \"Look: Classic\"",
+  "pass": true
+ },
+ {
+  "label": "Picking Rosemary stores the value \"green\" and announces \"Look: Rosemary\"",
+  "pass": true
+ },
+ {
+  "label": "A+ applies and saves the size, the sample line grows, 113% shows",
+  "pass": true,
+  "note": "16px > 18px"
+ },
+ {
+  "label": "At the largest size A+ is marked unavailable and the dialog has not changed height",
+  "pass": true
+ },
+ {
+  "label": "Size change is announced",
+  "pass": true,
+  "note": "Text size: Largest, 150%"
+ },
+ {
+  "label": "Done closes it and records it as seen",
+  "pass": true
+ },
+ {
+  "label": "It does not come back on the next page load, and the choices hold",
+  "pass": true
+ },
+ {
+  "label": "No page errors",
+  "pass": true,
+  "note": ""
+ },
+ {
+  "label": "Escape closes it, keeps today's settings, records it as seen, stays on the page",
+  "pass": true,
+  "note": "{\"seen\":\"1\",\"look\":null,\"attr\":null,\"size\":null,\"prefs\":null} http://127.0.0.1:8521/?fx=home-day&seen=0&look=none&size=none&capture=1"
+ },
+ {
+  "label": "A tap outside closes it, keeps today's settings, records it as seen, stays on the page",
+  "pass": true,
+  "note": "{\"seen\":\"1\",\"look\":null,\"attr\":null,\"size\":null,\"prefs\":null} http://127.0.0.1:8521/?fx=home-day&seen=0&look=none&size=none&capture=1"
+ },
+ {
+  "label": "The X closes it, keeps today's settings, records it as seen, stays on the page",
+  "pass": true,
+  "note": "{\"seen\":\"1\",\"look\":null,\"attr\":null,\"size\":null,\"prefs\":null} http://127.0.0.1:8521/?fx=home-day&seen=0&look=none&size=none&capture=1"
+ },
+ {
+  "label": "Back closes it, keeps today's settings, records it as seen, stays on the page",
+  "pass": true,
+  "note": "{\"seen\":\"1\",\"look\":null,\"attr\":null,\"size\":null,\"prefs\":null} http://127.0.0.1:8521/?fx=home-day&seen=0&look=none&size=none&capture=1"
+ },
+ {
+  "label": "Someone with Classic at 125% saved sees both preselected",
+  "pass": true
+ },
+ {
+  "label": "Classic is on the page from the first paint (header colour)",
+  "pass": true
+ },
+ {
+  "label": "One tap on Done finishes and their choices are unchanged",
+  "pass": true
+ },
+ {
+  "label": "Waits on a live runsheet: no welcome, not recorded as seen",
+  "pass": true
+ },
+ {
+  "label": "Waits on a viewer on a shared runsheet link: no welcome, not recorded as seen",
+  "pass": true
+ },
+ {
+  "label": "Waits on the Table view: no welcome, not recorded as seen",
+  "pass": true
+ },
+ {
+  "label": "Waits on Home while a service is running: no welcome, not recorded as seen",
+  "pass": true
+ },
+ {
+  "label": "Aa sheet says Rosemary and Classic",
+  "pass": true,
+  "note": "Rosemary,Classic"
+ },
+ {
+  "label": "Aa announces \"Look: Rosemary\" and stores \"green\"",
+  "pass": true,
+  "note": "Saved\n· 9:46 AM,,Look: Rosemary"
+ },
+ {
+  "label": "Fits at 320, Rosemary, size -3: inside the window, no scrolling inside, no clipped text, 44px targets",
+  "pass": true,
+  "note": "{\"in\":true,\"scroll\":false,\"side\":false,\"over\":0,\"small\":0,\"h\":477,\"w\":320}"
+ },
+ {
+  "label": "Fits at 320, Rosemary, size 3: inside the window, no scrolling inside, no clipped text, 44px targets",
+  "pass": true,
+  "note": "{\"in\":true,\"scroll\":false,\"side\":false,\"over\":0,\"small\":0,\"h\":477,\"w\":320}"
+ },
+ {
+  "label": "Fits at 320, Classic, size -3: inside the window, no scrolling inside, no clipped text, 44px targets",
+  "pass": true,
+  "note": "{\"in\":true,\"scroll\":false,\"side\":false,\"over\":0,\"small\":0,\"h\":477,\"w\":320}"
+ },
+ {
+  "label": "Fits at 320, Classic, size 3: inside the window, no scrolling inside, no clipped text, 44px targets",
+  "pass": true,
+  "note": "{\"in\":true,\"scroll\":false,\"side\":false,\"over\":0,\"small\":0,\"h\":477,\"w\":320}"
+ },
+ {
+  "label": "Fits at 390, Rosemary, size -3: inside the window, no scrolling inside, no clipped text, 44px targets",
+  "pass": true,
+  "note": "{\"in\":true,\"scroll\":false,\"side\":false,\"over\":0,\"small\":0,\"h\":459,\"w\":390}"
+ },
+ {
+  "label": "Fits at 390, Rosemary, size 3: inside the window, no scrolling inside, no clipped text, 44px targets",
+  "pass": true,
+  "note": "{\"in\":true,\"scroll\":false,\"side\":false,\"over\":0,\"small\":0,\"h\":459,\"w\":390}"
+ },
+ {
+  "label": "Fits at 390, Classic, size -3: inside the window, no scrolling inside, no clipped text, 44px targets",
+  "pass": true,
+  "note": "{\"in\":true,\"scroll\":false,\"side\":false,\"over\":0,\"small\":0,\"h\":459,\"w\":390}"
+ },
+ {
+  "label": "Fits at 390, Classic, size 3: inside the window, no scrolling inside, no clipped text, 44px targets",
+  "pass": true,
+  "note": "{\"in\":true,\"scroll\":false,\"side\":false,\"over\":0,\"small\":0,\"h\":459,\"w\":390}"
+ },
+ {
+  "label": "Fits at 820, Rosemary, size -3: inside the window, no scrolling inside, no clipped text, 44px targets",
+  "pass": true,
+  "note": "{\"in\":true,\"scroll\":false,\"side\":false,\"over\":0,\"small\":0,\"h\":452,\"w\":512}"
+ },
+ {
+  "label": "Fits at 820, Rosemary, size 3: inside the window, no scrolling inside, no clipped text, 44px targets",
+  "pass": true,
+  "note": "{\"in\":true,\"scroll\":false,\"side\":false,\"over\":0,\"small\":0,\"h\":452,\"w\":512}"
+ },
+ {
+  "label": "Fits at 820, Classic, size -3: inside the window, no scrolling inside, no clipped text, 44px targets",
+  "pass": true,
+  "note": "{\"in\":true,\"scroll\":false,\"side\":false,\"over\":0,\"small\":0,\"h\":452,\"w\":512}"
+ },
+ {
+  "label": "Fits at 820, Classic, size 3: inside the window, no scrolling inside, no clipped text, 44px targets",
+  "pass": true,
+  "note": "{\"in\":true,\"scroll\":false,\"side\":false,\"over\":0,\"small\":0,\"h\":452,\"w\":512}"
+ },
+ {
+  "label": "Fits at 1280, Rosemary, size -3: inside the window, no scrolling inside, no clipped text, 44px targets",
+  "pass": true,
+  "note": "{\"in\":true,\"scroll\":false,\"side\":false,\"over\":0,\"small\":0,\"h\":452,\"w\":512}"
+ },
+ {
+  "label": "Fits at 1280, Rosemary, size 3: inside the window, no scrolling inside, no clipped text, 44px targets",
+  "pass": true,
+  "note": "{\"in\":true,\"scroll\":false,\"side\":false,\"over\":0,\"small\":0,\"h\":452,\"w\":512}"
+ },
+ {
+  "label": "Fits at 1280, Classic, size -3: inside the window, no scrolling inside, no clipped text, 44px targets",
+  "pass": true,
+  "note": "{\"in\":true,\"scroll\":false,\"side\":false,\"over\":0,\"small\":0,\"h\":452,\"w\":512}"
+ },
+ {
+  "label": "Fits at 1280, Classic, size 3: inside the window, no scrolling inside, no clipped text, 44px targets",
+  "pass": true,
+  "note": "{\"in\":true,\"scroll\":false,\"side\":false,\"over\":0,\"small\":0,\"h\":452,\"w\":512}"
+ },
+ {
+  "label": "Reduced motion: opens in its end state",
+  "pass": true
+ }
+]

@@ -114,8 +114,8 @@ export function D16KeyboardFocusRing() {
                   value={mode}
                   onChange={setMode}
                   options={[
-                    { value: 'timeline', label: 'Timeline', icon: <ListBulletIcon aria-hidden="true" className="v3-ic" /> },
-                    { value: 'bulk', label: 'Bulk edit', icon: <TableCellsIcon aria-hidden="true" className="v3-ic" /> },
+                    { value: 'timeline', label: 'Cards', icon: <ListBulletIcon aria-hidden="true" className="v3-ic" /> },
+                    { value: 'bulk', label: 'Table', icon: <TableCellsIcon aria-hidden="true" className="v3-ic" /> },
                   ]}
                 />
                 <Button icon={<ShareIcon aria-hidden="true" className="v3-ic" />}>Share</Button>
@@ -136,7 +136,7 @@ export function D16KeyboardFocusRing() {
           </header>
 
           <div className="v3-svc-body">
-            <section className="v3-tl" aria-label="Timeline">
+            <section className="v3-tl" aria-label="Cards">
               <div className="v3-chg-bar">
                 <Dot />
                 <span>

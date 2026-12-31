@@ -1,5 +1,6 @@
 import dynamic from 'next/dynamic';
 import type { ComponentType } from 'react';
+import { copyFromFixtures } from './copyFrom';
 
 // Loaded on demand: these fixtures import stylesheets, which Jest cannot parse, and the registry
 // is imported by tests that never render them.
@@ -14,4 +15,6 @@ export const actionFixtures: Record<string, ComponentType> = {
   'actions-export': dynamic(() => screens().then((m) => m.ExportSheetScreen)),
   'actions-duplicate': dynamic(() => screens().then((m) => m.DuplicateSheetScreen)),
   'actions-delete': dynamic(() => screens().then((m) => m.DeleteSheetScreen)),
+  'actions-copy-song': dynamic(() => screens().then((m) => m.CopySongPreview)),
+  ...copyFromFixtures,
 };

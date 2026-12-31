@@ -5,6 +5,7 @@ import {
   firstErrorField,
   formatClock,
   formatDayMonth,
+  formatEndTimes,
   nextDatesPreview,
   primaryLabel,
   scheduleChoiceLabel,
@@ -32,36 +33,18 @@ const FORM: NewServiceForm = {
 const names = (groups: ReturnType<typeof filterGroups>) => groups.map((g) => [g.key, g.services.map((s) => s.id)]);
 
 describe('filterGroups', () => {
-  const base = { campus: null, type: null, query: '', showArchived: false };
-
-  it('drops Archived unless asked for, keeping group order', () => {
-    expect(names(filterGroups(FIXTURE_GROUPS, base)).map(([k]) => k)).toEqual(['today', 'week', 'later']);
-    expect(names(filterGroups(FIXTURE_GROUPS, { ...base, showArchived: true })).map(([k]) => k)).toEqual([
-      'today',
-      'week',
-      'later',
-      'archived',
-    ]);
-  });
-
-  it('searches the shown title and time, case-insensitively, and drops empty groups', () => {
-    expect(names(filterGroups(FIXTURE_GROUPS, { ...base, query: 'YOUTH' }))).toEqual([['week', [104]]]);
-    expect(names(filterGroups(FIXTURE_GROUPS, { ...base, query: '4pm' }))).toEqual([['today', [103]]]);
-    expect(filterGroups(FIXTURE_GROUPS, { ...base, query: 'nothing like this' })).toEqual([]);
-  });
-
-  it('filters by type and campus', () => {
-    expect(names(filterGroups(FIXTURE_GROUPS, { ...base, type: 'grow' }))).toEqual([['week', [105]]]);
-    expect(filterGroups(FIXTURE_GROUPS, { ...base, campus: 'BNE' })).toEqual([]);
-    expect(filterGroups(FIXTURE_GROUPS, { ...base, campus: 'MNL' }).flatMap((g) => g.services)).toHaveLength(8);
+  it('lists one campus, keeping group order and Archived for the filter line to choose', () => {
+    expect(names(filterGroups(FIXTURE_GROUPS, null)).map(([k]) => k)).toEqual(['today', 'week', 'later', 'archived']);
+    expect(filterGroups(FIXTURE_GROUPS, 'BNE')).toEqual([]);
+    expect(filterGroups(FIXTURE_GROUPS, 'MNL')).toEqual(FIXTURE_GROUPS);
   });
 
   it('keeps a runsheet whose title names no campus under every campus', () => {
     const [first, ...rest] = FIXTURE_GROUPS;
     const unnamed = { ...first.services[0], id: 999, campus: null };
     const groups = [{ ...first, services: [...first.services, unnamed] }, ...rest];
-    expect(filterGroups(groups, { ...base, campus: 'MNL' }).flatMap((g) => g.services.map((s) => s.id))).toContain(999);
-    expect(names(filterGroups(groups, { ...base, campus: 'BNE' }))).toEqual([['today', [999]]]);
+    expect(filterGroups(groups, 'MNL').flatMap((g) => g.services.map((s) => s.id))).toContain(999);
+    expect(names(filterGroups(groups, 'BNE'))).toEqual([['today', [999]]]);
   });
 });
 
@@ -76,6 +59,14 @@ describe('row text', () => {
   it('titles a row by name and time, or the name alone when there is no time', () => {
     expect(serviceRowTitle({ name: 'Sunday Service', time: '11AM', title: 'x' })).toBe('Sunday Service · 11AM');
     expect(serviceRowTitle({ name: '', time: '', title: 'MNL Crowne' })).toBe('MNL Crowne');
+  });
+
+  it('formats end times in meta lines in short form and leaves rows without one unchanged (S3)', () => {
+    expect(formatEndTimes('Main Auditorium · 13 activities, ends 11:46 AM')).toBe('Main Auditorium · 13 activities, ends 11:46AM');
+    expect(formatEndTimes('Midweek · 9 activities, ends 1:00 PM')).toBe('Midweek · 9 activities, ends 1PM');
+    expect(formatEndTimes('11 activities, ends 12:15 AM')).toBe('11 activities, ends 12:15AM');
+    expect(formatEndTimes('Level 2 Hall · From template, not edited yet')).toBe('Level 2 Hall · From template, not edited yet');
+    expect(serviceRowMeta({ ...FIXTURE_GROUPS[0].services[0], meta: 'Sunday · 13 activities, ends 1:00 PM' })).toBe('Sunday · 13 activities, ends 1PM');
   });
 
   it('falls back to campus and type for the meta line', () => {

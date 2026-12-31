@@ -4,6 +4,7 @@ import 'server-only';
 
 import { revalidateTag } from 'next/cache';
 import { assertAuthenticated } from '@/auth0-hooks/server/assertAuthenticated';
+import { assertCallerMayWrite, callerWantsFreshReads } from '@/auth0-hooks/server/callerSession';
 import { ROCK_API_KEY, ROCK_API_URL, ROCK_FETCH_REVALIDATE_SECONDS } from '@/constants/server';
 import { redactRockUrl, serverLog, truncateForLog } from '@/lib/serverLog';
 import { bustRockObjectCache, readRockObjectCache, writeRockObjectCache } from '@/server-actions/internal/rockObjectCache';
@@ -75,7 +76,9 @@ export async function rockFetch(
    */
   ignoreStatuses?: number[],
   skipAuthentication = false,
+  options?: { mustBeList: true },
 ): Promise<any> {
+  if (method !== 'GET') assertCallerMayWrite({ method, path: url });
   if (!skipAuthentication) {
     await assertAuthenticated();
   }
@@ -103,9 +106,11 @@ export async function rockFetch(
     headers['Content-Length'] = '0';
   }
 
-  if (method === 'GET' && !noCache) {
+  const bypassCache = Boolean(noCache) || (method === 'GET' && callerWantsFreshReads());
+
+  if (method === 'GET' && !bypassCache) {
     const cached = await readRockObjectCache(url, method, params);
-    if (cached.hit) {
+    if (cached.hit && (!options?.mustBeList || Array.isArray(cached.value))) {
       return cached.value;
     }
   }
@@ -119,7 +124,7 @@ export async function rockFetch(
   if (body && (method === 'POST' || method === 'PATCH' || method === 'PUT')) {
     fetchOptions.body = JSON.stringify(body);
     fetchOptions.cache = 'no-store';
-  } else if (method === 'DELETE' || method === 'PUT' || noCache) {
+  } else if (method === 'DELETE' || method === 'PUT' || bypassCache) {
     fetchOptions.cache = 'no-store';
   } else {
     fetchOptions.next = {
@@ -128,31 +133,37 @@ export async function rockFetch(
     };
   }
 
-  if (noCache) {
-    fetchOptions.cache = 'no-store';
-    delete (fetchOptions.next as any)?.revalidate;
-  }
-
   // Trace GET URLs (helps debug Rock 400s from malformed OData). Gated behind
   // ROCK_DEBUG and redacted so searched contact names never reach the logs.
   if (method === 'GET') {
     log.debug('GET', redactRockUrl(fullUrl));
   }
 
-  const response = await fetch(fullUrl, fetchOptions);
-  const text = await response.text();
+  const read = async (fresh: boolean) => {
+    const { next: _next, ...withoutNext } = fetchOptions;
+    const response = await fetch(fullUrl, fresh
+      ? { ...withoutNext, cache: 'no-store', signal: AbortSignal.timeout(15000) }
+      : fetchOptions);
+    const text = await response.text();
+    let parsed: any;
+    try { parsed = JSON.parse(text); } catch { parsed = text; }
+    return { response, text, parsed };
+  };
+  let { response, text, parsed } = await read(false);
+  if (method === 'GET' && options?.mustBeList && response.ok && !Array.isArray(parsed) && !bypassCache) {
+    ({ response, text, parsed } = await read(true));
+  }
 
   if (response.ok) {
-    if (!text || text.trim() === '') return null;
-
-    let parsed: any;
-    try {
-      parsed = JSON.parse(text);
-    } catch {
-      parsed = text;
+    if (!text || text.trim() === '') {
+      if (method === 'GET' && options?.mustBeList) throw new Error(`Rock API returned an invalid list for ${url.split('?')[0]}`);
+      return null;
     }
 
-    if (method === 'GET' && !noCache) {
+    if (method === 'GET' && options?.mustBeList && !Array.isArray(parsed)) {
+      throw new Error(`Rock API returned an invalid list for ${url.split('?')[0]}`);
+    }
+    if (method === 'GET' && !bypassCache) {
       await writeRockObjectCache(url, method, params, parsed);
     } else if (method !== 'GET') {
       await bustRockObjectCache();
@@ -190,8 +201,8 @@ export async function rockFetch(
 // Writes default to `noCache: true` since the response is never worth caching.
 
 /** Cacheable GET. Pass `noCache` to bypass the read cache for always-fresh data. */
-export const rockGet = (url: string, params?: RockQueryParams, noCache?: boolean) =>
-  rockFetch(url, 'GET', params, undefined, noCache);
+export const rockGet = (url: string, params?: RockQueryParams, noCache?: boolean, options?: { mustBeList: true }) =>
+  rockFetch(url, 'GET', params, undefined, noCache, undefined, false, options);
 
 /**
  * Server-only GET for intentionally public data. Keep use narrow: callers
@@ -201,7 +212,8 @@ export const rockGetPublic = (
   url: string,
   params?: RockQueryParams,
   noCache?: boolean,
-) => rockFetch(url, 'GET', params, undefined, noCache, undefined, true);
+  options?: { mustBeList: true },
+) => rockFetch(url, 'GET', params, undefined, noCache, undefined, true, options);
 
 export const rockPost = (url: string, body: any, params?: RockQueryParams, noCache: boolean = true) =>
   rockFetch(url, 'POST', params, body, noCache);

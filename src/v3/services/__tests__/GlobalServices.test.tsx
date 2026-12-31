@@ -51,6 +51,7 @@ const openMenu = () => fireEvent.click(screen.getByRole('button', { name: /^Camp
 beforeEach(() => {
   push.mockReset();
   refresh.mockReset();
+  window.history.replaceState({}, '', '/services');
 });
 
 describe('Campus menu with Global', () => {
@@ -91,6 +92,20 @@ describe('Campus menu with Global', () => {
     expect(trigger).toHaveFocus();
   });
 
+  it('holds the place of the filter line while the Global events are read', () => {
+    render(
+      <ServicesScreen
+        data={fixtureData(true)}
+        serviceActions={fixtureServiceActions(true)}
+        templateActions={fixtureTemplateActions}
+        now={FIXTURE_NOW}
+        global={{ data: new Promise(() => undefined), actions: actionsOf(), initialGlobal: true }}
+      />,
+    );
+    expect(screen.getByRole('status', { name: 'Loading Global events' })).toBeInTheDocument();
+    expect(screen.getByRole('searchbox', { name: 'Search Global events' })).toBeDisabled();
+  });
+
   it('returns to the campus list when a campus is chosen again', () => {
     renderScreen(true);
     openMenu();
@@ -100,11 +115,54 @@ describe('Campus menu with Global', () => {
     expect(screen.getByRole('button', { name: 'Campus: Manila' })).toBeInTheDocument();
     expect(screen.queryByText('Events shared by every campus')).not.toBeInTheDocument();
   });
+
+  it('keeps one filter for the campus list and Global, so the box never disagrees with the address', () => {
+    renderScreen(true);
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Filter services' }), { target: { value: 'youth' } });
+    openMenu();
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Global' }));
+    const box = screen.getByRole('searchbox', { name: 'Search Global events' });
+    expect(box).toHaveValue('youth');
+    fireEvent.change(box, { target: { value: 'prayer' } });
+    openMenu();
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Manila' }));
+    expect(screen.getByRole('searchbox', { name: 'Filter services' })).toHaveValue('prayer');
+    expect(window.location.search).toBe('?q=prayer');
+  });
 });
 
 const ROW_BUTTON = 'Create runsheet for Global Prayer Night';
 
 describe('Global list', () => {
+  it('shows the filter line with chips when available, supports global, and has no Archived chip or type filter', () => {
+    renderList(
+      listData({
+        events: [
+          createdEvent({ scheduleId: 9001, scheduleName: 'Global Prayer Night', manilaDate: '2026-12-24' }),
+          createdEvent({ scheduleId: 9002, scheduleName: 'Global Leaders Briefing', manilaDate: '2026-12-25', runsheetId: 7002 }),
+        ],
+      }),
+    );
+    const box = screen.getByRole('searchbox', { name: 'Search Global events' });
+    expect(box).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Prayer' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Leaders Briefing' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Archived' })).not.toBeInTheDocument();
+    for (const text of [/All types/, /Special event/, /Suggest an event/, /Show archived services/, /Templates/]) {
+      expect(screen.queryByText(text)).not.toBeInTheDocument();
+    }
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+
+    fireEvent.change(box, { target: { value: 'global' } });
+    expect(screen.getAllByRole('link')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Prayer' }));
+    expect(screen.getAllByRole('link')).toHaveLength(1);
+    fireEvent.change(box, { target: { value: 'retreat' } });
+    expect(screen.getByText('No Prayer Global events match “retreat”.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filter' }));
+    expect(screen.getAllByRole('link')).toHaveLength(2);
+  });
+
   it('shows search only: no type filter, Special event, Suggest an event, archived toggle or Templates', () => {
     renderList();
     expect(screen.getByRole('searchbox', { name: 'Search Global events' })).toBeInTheDocument();
@@ -128,16 +186,17 @@ describe('Global list', () => {
     expect(row).toHaveTextContent('Global Prayer Night');
     expect(row).toHaveTextContent('No runsheet yet');
     expect(row).not.toHaveTextContent('Create runsheet');
-    expect(row.querySelectorAll('svg')).toHaveLength(1);
-    expect(row.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
-    expect(row.querySelector('svg')).toHaveClass('v3-lrow-chev');
+    // The mark's own icon, then the plus at the right edge.
+    expect(row.querySelectorAll('svg')).toHaveLength(2);
+    expect(row.querySelectorAll('svg[aria-hidden="true"]')).toHaveLength(2);
+    expect(row.lastElementChild).toHaveClass('v3-lrow-chev');
   });
 
   it('keeps the No runsheet yet row plain for someone who cannot create', () => {
     renderList(listData({ canCreate: false }));
     expect(screen.getByText('No runsheet yet')).toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
-    expect(screen.getByText('No runsheet yet').closest('.v3-gl-row')?.querySelector('svg')).toBeNull();
+    expect(screen.getByText('No runsheet yet').closest('.v3-gl-row')?.querySelector('.v3-lrow-chev')).toBeNull();
   });
 
   it('gives a viewer neither button, and an editor no New service once every event has a runsheet', () => {

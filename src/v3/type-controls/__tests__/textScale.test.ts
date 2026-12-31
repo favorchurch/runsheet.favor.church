@@ -11,6 +11,7 @@ const read = (rel: string) => fs.readFileSync(path.join(__dirname, '../..', rel)
 
 const SHEETS = ['workspace/workspace.css', 'bulk/bulk.css', 'actions/actions.css', 'styles/v3.css'];
 const typeCss = read('type-controls/type-controls.css');
+const tokens = read('styles/tokens.css');
 
 /** The seven steps as the share of Default each must give (63, 75, 88, 100, 113, 125, 150 %). */
 const STEPS: Record<string, number> = { '-3': 0.625, '-2': 0.75, '-1': 0.875, '0': 1, '1': 1.125, '2': 1.25, '3': 1.5 };
@@ -72,12 +73,22 @@ describe('text size reaches every text element in the Timeline and Bulk edit', (
     },
   );
 
-  it('defines the scaled tokens on the Timeline column, the Bulk edit change bar and all of Bulk edit, not only on rows and cells', () => {
+  it('defines the scaled tokens on the Timeline column and all of Bulk edit, not only on rows and cells', () => {
+    // Bulk edit's change bar and Key roles are inside .v3-bk (issue 520, tableScroll.test.tsx).
     const scope = typeCss.slice(0, typeCss.indexOf('--t-2xs:'));
     expect(scope).toContain('.v3 .v3-ws-tl,');
-    expect(scope).toContain('.v3 .v3-ws-bulk > .v3-chg-bar,');
     expect(scope).toContain('.v3 .v3-bk,');
     expect(scope).toContain('.v3 .v3-ws-list');
+  });
+
+  it('gives the header inside Bulk edit every fixed step back (issue 520)', () => {
+    const body = /\.v3 \.v3-bk \.v3-ws-top,\s*\.v3 \.v3-bk \.v3-bk-strip \{([^}]*)\}/.exec(typeCss)?.[1] ?? '';
+    for (const token of Object.keys(BASE)) {
+      expect(body).toContain(`--t-${token}: var(--tc-${token});`);
+      // The base is the step every other header has.
+      expect(tokens).toContain(`--t-${token}: ${BASE[token]}px;`);
+      expect(tokens).toContain(`--tc-${token}: ${BASE[token]}px;`);
+    }
   });
 
   it('defines each scaled token as its base times the step', () => {

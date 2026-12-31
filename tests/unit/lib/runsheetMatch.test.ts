@@ -11,6 +11,32 @@ function row(id: number, title: string, siblingKey?: string): RunsheetItemRow {
   };
 }
 
+describe('matchRows with section headings', () => {
+  const heading = (id: number, title: string): RunsheetItemRow => ({ ...row(id, title), attributeValues: { SECTION: 'end:75' } });
+
+  it('pairs a heading and an activity of the same title each with its own counterpart', () => {
+    const source = [heading(1, 'Songs'), row(2, 'Songs')];
+    const target = [row(10, 'Songs'), heading(11, 'Songs')];
+
+    const { matches } = matchRows(source, 99, target);
+
+    expect(matches.map((m) => [m.sourceRow.id, m.targetRow?.id, m.via])).toEqual([
+      [1, 11, 'title'],
+      [2, 10, 'title'],
+    ]);
+  });
+
+  it('never pairs a heading with an activity by title', () => {
+    expect(matchRows([heading(1, 'Songs')], 99, [row(10, 'Songs')]).matches[0].via).toBe('none');
+    expect(matchRows([row(1, 'Songs')], 99, [heading(10, 'Songs')]).matches[0].via).toBe('none');
+  });
+
+  it('still follows a SIBLINGKEY from an activity to the heading it became', () => {
+    const target = [{ ...heading(10, 'Songs'), attributeValues: { SECTION: 'none', SIBLINGKEY: 'k' } }];
+    expect(matchRows([row(1, 'Songs', 'k')], 99, target).matches[0].via).toBe('siblingKey');
+  });
+});
+
 describe('matchRows', () => {
   it('matches rows sharing a SIBLINGKEY regardless of title', () => {
     const source = [row(1, 'Welcome', 'abc-123')];

@@ -88,6 +88,8 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  /* Favorvetica capitals sit high in their line box; nudge down so the cap center meets the logo center. */
+  transform: translateY(var(--title-cap-shift));
 }
 .v3 .v3-top-r {
   display: flex;
@@ -106,6 +108,26 @@
   font-size: var(--t-s);
   font-weight: 700;
   text-align: center;
+}
+
+/* ---------- signing in: at the account's place (issue 624) ---------- */
+.v3 .v3-top-pend {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: var(--s2);
+  color: var(--muted);
+  font-size: var(--t-s);
+  white-space: nowrap;
+}
+.v3 .v3-top .v3-top-av.v3-av-pend,
+.v3 .v3-me .v3-av-pend {
+  border-color: transparent;
+  background: var(--nav-cur);
+  color: var(--nav-muted);
+}
+.v3 .v3-top .v3-av-pend {
+  margin-left: var(--s1);
 }
 
 /* content column under the header */
@@ -223,6 +245,7 @@
     top: calc(var(--s1) * 1.5);
     left: 50%;
     margin-left: var(--s2);
+    box-shadow: 0 0 0 2px var(--nav-bg);
   }
 
   /* Revision 5: the page header and the service header are deep green under 900. */
@@ -291,6 +314,9 @@
   .v3 .v3-top-av {
     display: none;
   }
+  .v3 .v3-top-pend {
+    display: none;
+  }
   .v3 .v3-page {
     max-width: var(--page-max-wide);
     padding-left: var(--s6);
@@ -343,7 +369,8 @@
   .v3 .v3-rail-min .v3-rail .v3-count {
     position: absolute;
     top: 2px;
-    right: 0;
+    /* From the icon's right edge outwards, so a wide number leaves the icon in view. */
+    left: calc(var(--s3) + var(--ic-l) - var(--s2));
     margin: 0;
   }
   /* Collapsed, the expand button folds into the logo: it shows on hover or keyboard focus. */
@@ -415,7 +442,9 @@
    workspace wraps that again: main > .v3-off-ws > [data-motion] > .v3-ws. The rules reach .v3-ws
    through either chain and fade its body: the header, the workspace bars (the read-first row is
    .v3-ws-reading) and the wrappers never fade. Under .v3-off-ws the offline strips, and the sheets,
-   dialogs and toasts beside or inside the workspace, stay as they are too. */
+   dialogs and toasts beside or inside the workspace, stay as they are too. The saved offline copy
+   (OfflinePage) wraps all of that once more in .v3-off-page, which is looked through the same way,
+   whether it holds a workspace or the list of kept runsheets with its header and offline strip. */
 @keyframes v3-body-in {
   from {
     opacity: 0;
@@ -429,13 +458,24 @@
 .v3 .v3-main > [data-fade],
 .v3 .v3-main > .v3-ws > [data-fade],
 .v3 .v3-main > [data-motion] > .v3-ws > [data-fade],
-.v3 .v3-main > .v3-off-ws > [data-motion] > .v3-ws > [data-fade] {
+.v3 .v3-main > .v3-off-ws > [data-motion] > .v3-ws > [data-fade],
+.v3 .v3-main > .v3-off-page > [data-fade],
+.v3 .v3-main > .v3-off-page > .v3-off-ws > [data-motion] > .v3-ws > [data-fade],
+.v3 .v3-main .v3-bk [data-fade] {
   animation: v3-body-in var(--nav-in) var(--m-effects) var(--nav-in-delay) backwards;
 }
-.v3 .v3-main[data-leaving] > :not(header, .v3-offline-strip, .v3-ws, .v3-off-ws, .v3-update),
-.v3 .v3-main[data-leaving] > .v3-ws > :not(header),
-.v3 .v3-main[data-leaving] > [data-motion] > .v3-ws > :not(header, .v3-wsbar, .v3-ws-reading),
-.v3 .v3-main[data-leaving] > .v3-off-ws > [data-motion] > .v3-ws > :not(header, .v3-wsbar, .v3-ws-reading, .v3-scrim, .v3-sheet, .v3-toast, .v3-pop, [role='dialog'], [role='alertdialog'], [inert]) {
+.v3 .v3-main[data-leaving] > :not(header, .v3-offline-strip, .v3-ws, .v3-off-ws, .v3-off-page, .v3-update),
+.v3 .v3-main[data-leaving] > .v3-ws > :not(header, .v3-bk),
+.v3 .v3-main[data-leaving] > [data-motion] > .v3-ws > :not(header, .v3-bk, .v3-wsbar, .v3-ws-reading),
+.v3 .v3-main[data-leaving] > .v3-off-ws > [data-motion] > .v3-ws > :not(header, .v3-bk, .v3-wsbar, .v3-ws-reading, .v3-scrim, .v3-sheet, .v3-toast, .v3-pop, [role='dialog'], [role='alertdialog'], [inert]),
+.v3 .v3-main[data-leaving] > .v3-off-page > :not(header, [role='status'], .v3-off-ws),
+.v3 .v3-main[data-leaving] > .v3-off-page > .v3-off-ws > [data-motion] > .v3-ws > :not(header, .v3-bk, .v3-wsbar, .v3-ws-reading, .v3-scrim, .v3-sheet, .v3-toast, .v3-pop, [role='dialog'], [role='alertdialog'], [inert]),
+/* The Table view (issue 520): the header and the strip are inside .v3-bk with the table, so it is faded by its parts. */
+.v3 .v3-main[data-leaving] .v3-bk-lead > :not(header),
+.v3 .v3-main[data-leaving] .v3-bk-top,
+.v3 .v3-main[data-leaving] .v3-bk-grid,
+.v3 .v3-main[data-leaving] .v3-bk-shade,
+.v3 .v3-main[data-leaving] .v3-bk-foot {
   animation: v3-body-out var(--nav-out) var(--m-effects-fast) forwards;
 }
 
@@ -448,13 +488,23 @@
   .v3 .v3-main > [data-fade],
   .v3 .v3-main > .v3-ws > [data-fade],
   .v3 .v3-main > [data-motion] > .v3-ws > [data-fade],
-  .v3 .v3-main > .v3-off-ws > [data-motion] > .v3-ws > [data-fade] {
+  .v3 .v3-main > .v3-off-ws > [data-motion] > .v3-ws > [data-fade],
+  .v3 .v3-main > .v3-off-page > [data-fade],
+  .v3 .v3-main > .v3-off-page > .v3-off-ws > [data-motion] > .v3-ws > [data-fade],
+  .v3 .v3-main .v3-bk [data-fade] {
     animation: v3-body-in 100ms linear !important;
   }
-  .v3 .v3-main[data-leaving] > :not(header, .v3-offline-strip, .v3-ws, .v3-off-ws, .v3-update),
-  .v3 .v3-main[data-leaving] > .v3-ws > :not(header),
-  .v3 .v3-main[data-leaving] > [data-motion] > .v3-ws > :not(header, .v3-wsbar, .v3-ws-reading),
-  .v3 .v3-main[data-leaving] > .v3-off-ws > [data-motion] > .v3-ws > :not(header, .v3-wsbar, .v3-ws-reading, .v3-scrim, .v3-sheet, .v3-toast, .v3-pop, [role='dialog'], [role='alertdialog'], [inert]) {
+  .v3 .v3-main[data-leaving] > :not(header, .v3-offline-strip, .v3-ws, .v3-off-ws, .v3-off-page, .v3-update),
+  .v3 .v3-main[data-leaving] > .v3-ws > :not(header, .v3-bk),
+  .v3 .v3-main[data-leaving] > [data-motion] > .v3-ws > :not(header, .v3-bk, .v3-wsbar, .v3-ws-reading),
+  .v3 .v3-main[data-leaving] > .v3-off-ws > [data-motion] > .v3-ws > :not(header, .v3-bk, .v3-wsbar, .v3-ws-reading, .v3-scrim, .v3-sheet, .v3-toast, .v3-pop, [role='dialog'], [role='alertdialog'], [inert]),
+  .v3 .v3-main[data-leaving] > .v3-off-page > :not(header, [role='status'], .v3-off-ws),
+  .v3 .v3-main[data-leaving] > .v3-off-page > .v3-off-ws > [data-motion] > .v3-ws > :not(header, .v3-bk, .v3-wsbar, .v3-ws-reading, .v3-scrim, .v3-sheet, .v3-toast, .v3-pop, [role='dialog'], [role='alertdialog'], [inert]),
+  .v3 .v3-main[data-leaving] .v3-bk-lead > :not(header),
+  .v3 .v3-main[data-leaving] .v3-bk-top,
+  .v3 .v3-main[data-leaving] .v3-bk-grid,
+  .v3 .v3-main[data-leaving] .v3-bk-shade,
+  .v3 .v3-main[data-leaving] .v3-bk-foot {
     animation: v3-body-out 100ms linear forwards !important;
   }
 }
@@ -555,5 +605,83 @@
   }
   .v3 .v3-rail .v3-live-dot {
     right: calc(var(--mark) * -1);
+  }
+}
+
+/* ---------- Connect AI: above the account in the rail, and on the account sheet where there is no rail ---------- */
+.v3 .v3-connect-ai {
+  display: block;
+  margin-top: auto;
+}
+.v3 .v3-connect-ai + .v3-me {
+  margin-top: 0;
+}
+.v3 .v3-acct-ai {
+  display: block;
+  margin-bottom: var(--s3);
+}
+@media (min-width: 900px) {
+  .v3 .v3-acct-ai {
+    display: none;
+  }
+}
+
+/* ---------- connected assistants in the Account sheet ---------- */
+.v3 .ai-conn {
+  margin-bottom: var(--s4);
+}
+.v3 .ai-conn-h {
+  font-size: var(--t-s);
+  font-weight: 700;
+  line-height: 1.45;
+  margin-bottom: var(--s1);
+}
+.v3 .ai-conn-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: var(--s2) 0;
+  min-height: var(--row-min);
+}
+.v3 .ai-conn-row .v3-row-t,
+.v3 .ai-conn-row .v3-row-m {
+  overflow-wrap: anywhere;
+}
+.v3 .ai-conn .v3-tag {
+  white-space: normal;
+  font-weight: 400;
+  font-size: var(--t-s);
+}
+.v3 .ai-conn .v3-err {
+  margin: 0 0 var(--s2);
+  overflow-wrap: anywhere;
+}
+.v3 .ai-conn .v3-pg-sk {
+  padding-top: 0;
+}
+.v3 .ai-conn .v3-pg-sk li {
+  min-height: var(--row-min);
+}
+.v3 .v3-acct-out-wide {
+  width: 100%;
+}
+.v3 .ai-conn-ok {
+  margin-bottom: var(--s3);
+  overflow-wrap: anywhere;
+}
+.v3 .ai-conn-ok > div {
+  min-width: 0;
+}
+.v3 .ai-conn-ok .v3-ic {
+  color: var(--ok);
+}
+
+/* Home bar title: "Runsheet" under 900, "Home" at 900 and up (hidden visually, read by screen readers). */
+@media (max-width: 899px) {
+  .v3 .v3-hd-t-desk {
+    display: none;
+  }
+}
+@media (min-width: 900px) {
+  .v3 .v3-hd-t-mob {
+    display: none;
   }
 }

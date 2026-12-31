@@ -3,6 +3,7 @@ import { rockGet } from '@/server-actions/internal/rockFetch';
 import { assertRunsheetViewAccess } from '@/server-actions/runsheetAuthorization';
 import { POLL_ACCESS, requireV3ChannelViewAccess } from '@/server-actions/v3/internal/channelAccess';
 import { readLiveWindow } from '@/server-actions/v3/internal/liveWindowSource';
+import { readGlobalLiveWindow } from '@/server-actions/v3/internal/globalLiveWindow';
 import { readLiveNavigation } from './readLiveNavigation';
 
 jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn() }));
@@ -16,6 +17,7 @@ jest.mock('@/server-actions/v3/internal/channelAccess', () => ({
   requireV3ChannelViewAccess: jest.fn(), POLL_ACCESS: { cachedGrowSchedules: true, cachedChannelName: true },
 }));
 jest.mock('@/server-actions/v3/internal/liveWindowSource', () => ({ readLiveWindow: jest.fn() }));
+jest.mock('@/server-actions/v3/internal/globalLiveWindow', () => ({ readGlobalLiveWindow: jest.fn() }));
 
 const list = jest.mocked(rockGet);
 const gate = jest.mocked(assertRunsheetViewAccess);
@@ -75,6 +77,32 @@ it('finds today’s service beyond 200 newer channels and stops after the last p
   expect(authorize).toHaveBeenCalledTimes(1);
 });
 
+it('reads across a midnight: yesterday’s still running and tomorrow’s prep of this evening', async () => {
+  const names: Record<number, string> = {
+    1: 'MNL Late // December 20, 2026 // 11PM',
+    2: 'MNL Ended // December 20, 2026 // 6PM',
+    3: 'MNL Vigil // December 22, 2026 // 12:30AM',
+    4: 'MNL Morning // December 22, 2026 // 10AM',
+    5: 'MNL Noon // December 22, 2026 // 12PM',
+  };
+  const windows: Record<number, { start: number; end: number }> = { 1: { start: 1320, end: 1470 }, 2: { start: 1020, end: 1140 }, 3: { start: -30, end: 45 }, 4: { start: 540, end: 700 } };
+  list.mockResolvedValue(Object.entries(names).map(([Id, Name]) => ({ Id: Number(Id), Name })));
+  authorize.mockImplementation(async (id) => ({
+    allowed: true, channelName: names[id], canEdit: false, session: {} as never, actor: { personId: 1, displayName: 'Demo' },
+  }));
+  window.mockImplementation(async (id) => windows[id]);
+
+  // 00:15 on Dec 21 in Manila: of Dec 20 only the one still running is kept.
+  jest.setSystemTime(new Date('2026-12-20T16:15:00Z'));
+  expect((await readLiveNavigation('MNL')).map(({ id }) => id)).toEqual([1]);
+  // 23:00 on Dec 21: the 12:30 AM prep is still to come. The 10 AM service is 11 hours off, so it is
+  // read and, preparing on its own day, dropped. A noon service's prep cannot be this evening.
+  window.mockClear();
+  jest.setSystemTime(new Date('2026-12-21T15:00:00Z'));
+  expect((await readLiveNavigation('MNL')).map(({ id }) => id)).toEqual([3]);
+  expect(window.mock.calls.map(([id]) => id)).toEqual([3, 4]);
+});
+
 it('does not enumerate Rock channels without runsheet access', async () => {
   gate.mockReturnValueOnce({ allowed: false, error: 'No access' });
   await expect(readLiveNavigation('MNL')).resolves.toEqual([]);
@@ -129,4 +157,24 @@ it('rejects the whole overlapping window set if one relevant service cannot be v
 
   await expect(readLiveNavigation('MNL')).rejects.toThrow('Could not verify live service windows.');
   expect(window).toHaveBeenCalledTimes(2);
+});
+
+it('reads a Global runsheet with the Global reader, for those who may see it without a roster', async () => {
+  const shared = { Id: 6, Name: 'Global Prayer Night // December 20, 2026 // 6PM' };
+  list.mockResolvedValue([shared]);
+  authorize.mockResolvedValue({
+    allowed: true, channelName: shared.Name, canEdit: false, session: {} as never, actor: { personId: 1, displayName: 'Demo' },
+  });
+  jest.mocked(readGlobalLiveWindow).mockResolvedValue({ start: 1020, end: 1110 });
+
+  const viewer = { rolesMap: { viewer: ['1'] }, access: { runsheetCampuses: ['BNE'] } };
+  jest.mocked(getRockSession).mockResolvedValue(viewer as never);
+  expect((await readLiveNavigation('BNE')).map(({ id, timeZone }) => [id, timeZone])).toEqual([[6, 'Asia/Manila']]);
+  expect(window).not.toHaveBeenCalled();
+
+  authorize.mockClear();
+  const rostered = { rolesMap: { rosteredViewer: ['global:801:2026-12-20'] }, access: { runsheetCampuses: ['MNL'] } };
+  jest.mocked(getRockSession).mockResolvedValue(rostered as never);
+  await expect(readLiveNavigation('MNL')).resolves.toEqual([]);
+  expect(authorize).not.toHaveBeenCalled();
 });

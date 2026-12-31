@@ -34,14 +34,13 @@ import {
 } from './useSuggestEvent';
 
 /**
- * The #149 event forms in the Runsheet V3 design: the same hooks, fields, messages and server
- * actions as the classic forms on /create, drawn with the V3 fields, buttons and notes. Outcomes show
- * inline. An outcome followed by navigation (a create or an accept that opens the service) also goes
- * to announce, which the V3 entries point at the app-wide toaster so it survives the route change, as
- * it did when V3 mounted the classic forms. Actions come in as props, so fixtures never call the server.
+ * The #149 event forms, drawn with the V3 fields, buttons and notes. Outcomes show inline. An outcome
+ * followed by navigation (a create or an accept that opens the service) also goes to announce, which the
+ * entries point at the app-wide toaster so it survives the route change. Actions come in as props, so
+ * fixtures never call the server.
  */
 
-/** An ISO date as words, anything else as stored (the classic rule). */
+/** An ISO date as words, anything else as stored. */
 const wordyDate = (date: string) => (/^\d{4}-\d{2}-\d{2}$/.test(date) ? formatWordyDate(date) : date);
 
 function Alert({ children }: { children: ReactNode }) {
@@ -185,7 +184,7 @@ export interface V3CreateEventFormProps extends CreateEventFormProps {
   initial?: CreateEventInitialValues;
 }
 
-/** Special event create inside the V3 dialog. Same fields, order and rules as the classic form. */
+/** Special event create inside the V3 dialog. */
 export function V3CreateEventForm({
   runsheetCampuses,
   homeCampus = null,
@@ -401,11 +400,11 @@ export interface V3SuggestEventFormProps {
   initial?: SuggestEventInitialValues;
 }
 
-/** Suggest an event inside the V3 dialog. Same search, fields, order and messages as the classic form. */
+/** Suggest an event inside the V3 dialog. */
 export function V3SuggestEventForm({ campuses, homeCampus = null, onOpenSession, actions, initial }: V3SuggestEventFormProps) {
   const form = useSuggestEventForm({ campuses, homeCampus, actions, initial });
   const { send, parsed } = form;
-  // Both messages show when both apply, as in the classic form.
+  // Both messages show when both apply.
   const timesErrors = [
     parsed.invalid ? `"${parsed.invalid}" is not a valid time. Use something like 9AM, 11:30AM, or 19:00.` : null,
     form.tooManySessions ? `An event can have at most ${MAX_EVENT_SESSIONS} sessions.` : null,

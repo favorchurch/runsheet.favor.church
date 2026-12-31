@@ -1,0 +1,148 @@
+/*
+ * The prep start pencil and its sheet (issue 543, part D; issue 645). workspace.css brings this file. Values come only
+ * from tokens.css.
+ */
+
+/* Inline pencil beside the first activity's start time (issue 645): sibling of the card button, 44 px hit area. */
+.v3 .v3-prep-pencil {
+  position: absolute;
+  top: calc(var(--s1) * -1);
+  left: calc(var(--s4) + var(--time-col) - var(--s3) - var(--s4));
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--touch);
+  height: var(--touch);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r1);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.v3 .v3-prep-pencil .v3-ic-s {
+  width: var(--t-s);
+  height: var(--t-s);
+}
+@media (hover: hover) {
+  .v3 .v3-prep-pencil:hover {
+    color: var(--ink);
+  }
+}
+.v3 .v3-prep-pencil:focus-visible {
+  outline: var(--ring) solid var(--focus);
+  outline-offset: calc(var(--ring) * -1);
+}
+@media (min-width: 600px) {
+  .v3 .v3-prep-pencil {
+    left: calc(var(--s5) + var(--time-col) - var(--s6) - var(--s2));
+  }
+}
+.v3 .v3-prep-day-tag {
+  display: block;
+  font-size: var(--t-xs);
+  font-weight: 400;
+  color: var(--muted);
+}
+/* Table view inline button: wraps the first timed activity's start time and pencil (issue 645). */
+.v3 .tc-act-time.tc-act-time-edit {
+  padding: 0;
+}
+.v3 .tc-act-time:has(.v3-prep-day-tag) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1);
+}
+.v3 .v3-prep-pencil-tbl {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1);
+  width: 100%;
+  min-width: var(--touch);
+  padding: var(--s2) var(--s3) 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.v3 .v3-prep-pencil-tbl .v3-ic-s {
+  flex: none;
+  width: var(--t-s);
+  height: var(--t-s);
+}
+@media (hover: hover) {
+  .v3 .v3-prep-pencil-tbl:hover {
+    color: var(--ink);
+  }
+}
+.v3 .v3-prep-pencil-tbl:focus-visible {
+  outline: var(--ring) solid var(--focus);
+  outline-offset: calc(var(--ring) * -1);
+}
+.v3 .v3-prep-empty {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  margin: var(--s2) 0 0;
+  font-size: var(--t-s);
+  color: var(--muted);
+}
+.v3 .v3-prep-empty b {
+  color: var(--ink);
+}
+.v3 .v3-prep-empty-b {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--touch);
+  height: var(--touch);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r1);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+/* The sheet steps aside while its question is open, and keeps what was typed. */
+.v3 .v3-prep-sheet[data-asking] {
+  opacity: 0;
+  pointer-events: none;
+}
+.v3 .v3-prep-note {
+  margin-bottom: var(--s3);
+}
+.v3 .v3-prep-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin-top: var(--s2);
+}
+.v3 .v3-prep-mnl {
+  margin: var(--s1) 0 0;
+  font-size: var(--t-s);
+  font-weight: 700;
+  color: var(--accent-text);
+}
+.v3 .v3-prep-what {
+  margin: var(--s3) 0;
+  font-size: var(--t-m);
+}
+.v3 .v3-prep-what > div {
+  display: grid;
+  grid-template-columns: calc(var(--s7) * 2) minmax(0, 1fr);
+  gap: var(--s2);
+  padding: var(--s1) 0;
+}
+.v3 .v3-prep-what dt {
+  color: var(--muted);
+}
+.v3 .v3-prep-what dd {
+  margin: 0;
+}

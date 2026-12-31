@@ -1,3 +1,4 @@
+import { runAsCaller, type CallerSession } from '@/auth0-hooks/server/callerSession';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet, rockPost } from '@/server-actions/internal/rockFetch';
 import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheetItems';
@@ -55,7 +56,7 @@ describe('rockEnsureRunsheetTemplate', () => {
 
     expect(res.success).toBe(false);
     expect(mockPost).not.toHaveBeenCalled();
-    expect(mockGet).not.toHaveBeenCalledWith('/ContentChannels', expect.anything());
+    expect(mockGet.mock.calls.filter(([url]) => url === '/ContentChannels')).toEqual([]);
   });
 
   it('lets an all-campus user reach any campus template', async () => {
@@ -69,5 +70,32 @@ describe('rockEnsureRunsheetTemplate', () => {
     const res = await rockEnsureRunsheetTemplate('XYZ' as any);
     expect(res.success).toBe(false);
     expect(mockGet).not.toHaveBeenCalled();
+  });
+});
+
+describe('rockEnsureRunsheetTemplate for a caller in the read lane', () => {
+  const reader = { personId: 1, personIds: [1] } as CallerSession;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockSession.mockResolvedValue(editor(['MNL']));
+  });
+
+  it('still answers with the template that exists', async () => {
+    mockGet.mockResolvedValue([{ Id: 7 }]);
+
+    expect(await runAsCaller(reader, () => rockEnsureRunsheetTemplate('MNL'))).toEqual({ success: true, id: 7 });
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  it('refuses to create a missing template with the refusal message, and seeds nothing', async () => {
+    mockGet.mockResolvedValue([]);
+
+    expect(await runAsCaller(reader, () => rockEnsureRunsheetTemplate('MNL'))).toEqual({
+      success: false,
+      error: 'Rock writes are not available on this path.',
+    });
+    expect(mockPost).not.toHaveBeenCalled();
+    expect(mockSave).not.toHaveBeenCalled();
   });
 });

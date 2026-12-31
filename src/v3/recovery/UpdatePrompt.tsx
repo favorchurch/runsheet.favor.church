@@ -1,14 +1,17 @@
 'use client';
 
-import { useEffect, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { getDraftDevice, type DraftDevice } from '@/v3/draft/device/store';
 import { Button, Toast } from '@/v3/ui';
 import { isAppOutdated, reportActionError, subscribeAppUpdate } from './appUpdate';
 
-export function UpdateToast({ onReload }: { onReload: () => void }) {
+/** `kept`: the draft is on the device. Null while that is not known, and then nothing is said of the changes. */
+export function UpdateToast({ onReload, kept = true }: { onReload: () => void; kept?: boolean | null }) {
+  const changes = kept ? 'Your unsaved changes are kept. Reload.' : 'Save your changes before you reload.';
   return (
     <div className="v3-update">
       <Toast action={<Button onClick={onReload}>Reload</Button>}>
-        Runsheet Studio was updated. Copy any unsaved text, then reload.
+        Runsheet Studio was updated.{kept === null ? null : ` ${changes}`}
       </Toast>
     </div>
   );
@@ -16,10 +19,20 @@ export function UpdateToast({ onReload }: { onReload: () => void }) {
 
 /**
  * Asks for a reload once a server action fails because this tab predates the current deployment.
- * It never reloads by itself: someone may have text open that has not been saved.
+ * It never reloads by itself: someone may have work on screen that has not been saved.
  */
 export function UpdatePrompt() {
   const outdated = useSyncExternalStore(subscribeAppUpdate, isAppOutdated, () => false);
+  const [device, setDevice] = useState<DraftDevice | null>(null);
+  // Followed while the prompt shows: a write that stops working, or works again, changes what it says.
+  const watch = useCallback((told: () => void) => device?.watch(told) ?? (() => undefined), [device]);
+  const kept = useSyncExternalStore(watch, () => device?.keeps ?? null, () => null);
+
+  // Asked only once the prompt shows, so a page without it opens no storage. Imported with the page: this tab is
+  // older than the deployment, so a chunk loaded now may be gone.
+  useEffect(() => {
+    if (outdated) void getDraftDevice().then(setDevice);
+  }, [outdated]);
 
   useEffect(() => {
     const onRejection = (event: PromiseRejectionEvent) => {
@@ -29,5 +42,5 @@ export function UpdatePrompt() {
     return () => window.removeEventListener('unhandledrejection', onRejection);
   }, []);
 
-  return outdated ? <UpdateToast onReload={() => window.location.reload()} /> : null;
+  return outdated ? <UpdateToast kept={kept} onReload={() => window.location.reload()} /> : null;
 }

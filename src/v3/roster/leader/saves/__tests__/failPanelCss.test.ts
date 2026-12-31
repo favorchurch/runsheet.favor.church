@@ -7,6 +7,10 @@ const tokens = css('src/v3/styles/tokens.css');
 const token = (name: string) => Number(tokens.match(new RegExp(`--${name}:\\s*(\\d+);`))?.[1]);
 
 describe('the list of changes that did not land', () => {
+  it('draws a focused entry’s outline inside it, where the scrolling list cannot cut it off', () => {
+    expect(css('src/v3/roster/leader/leader.css')).toMatch(/\.v3-lr-fails li:focus-visible \{\s*outline-offset: calc\(var\(--ring\) \* -1\);/);
+  });
+
   it('sits over the bottom nav and under the editor, so it never covers the sheet', () => {
     const leader = css('src/v3/roster/leader/leader.css');
     const at = leader.indexOf('.v3 .v3-lr-fails {');

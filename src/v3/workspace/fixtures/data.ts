@@ -1,4 +1,5 @@
 import type { ActivitySnapshot, PlanActivity, PlanKeyRole, ServicePlan } from '@/lib/v3/plan/types';
+import { sectionToStored } from '@/lib/v3/plan/sections';
 import { retime } from '../model';
 import type { WorkspaceActions, WorkspaceChanges, WorkspaceSong } from '../types';
 
@@ -260,9 +261,14 @@ export function fixtureActions(plan: Pick<ServicePlan, 'activities'>): Workspace
       insertAt(afterItemId === null ? 0 : order.indexOf(afterItemId) + 1 || order.length, id);
       return saved(id);
     },
-    moveActivity: ({ itemId, direction }) => {
+    moveActivity: ({ itemId, direction, passing }) => {
       const i = order.indexOf(itemId);
       const j = direction === 'up' ? i - 1 : i + 1;
+      // As the server: nothing is written when the activities to be passed are not there.
+      const step = direction === 'up' ? -1 : 1;
+      if (passing?.some((id, n) => i < 0 || order[i + step * (n + 1)] !== id)) {
+        return Promise.resolve({ status: 'failed' as const, reason: 'conflict' as const, error: 'The order changed since this move was made, so it was not applied.' });
+      }
       if (i >= 0 && j >= 0 && j < order.length) [order[i], order[j]] = [order[j], order[i]];
       return saved(itemId);
     },
@@ -289,6 +295,25 @@ export function fixtureActions(plan: Pick<ServicePlan, 'activities'>): Workspace
       const after = snapshot.afterItemId === null ? -1 : order.indexOf(snapshot.afterItemId);
       insertAt(after >= 0 ? after + 1 : Math.min(snapshot.position, order.length), id);
       return saved(id);
+    },
+    // As the server: the values are stored, a new heading gets an id, and the answer says how to take it back.
+    applySectionChange: ({ fields, insert, remove }) => {
+      const made = insert ? nextId++ : null;
+      if (insert && made !== null) {
+        const at = insert.beforeItemId === null ? -1 : order.indexOf(insert.beforeItemId);
+        insertAt(at < 0 ? order.length : at, made);
+      }
+      if (remove) order = order.filter((id) => id !== remove.itemId);
+      return Promise.resolve({
+        status: 'saved' as const,
+        saved: fields.map(({ itemId, field, value }) => ({ itemId, field, value })),
+        insertedItemId: made,
+        inverse: {
+          fields: fields.map(({ itemId, field, baseValue, value }) => ({ itemId, field, baseValue: value, value: baseValue ?? '' })),
+          ...(insert && made !== null ? { remove: { itemId: made, title: insert.title, section: sectionToStored(insert.section) } } : {}),
+        },
+        history,
+      });
     },
   };
 }

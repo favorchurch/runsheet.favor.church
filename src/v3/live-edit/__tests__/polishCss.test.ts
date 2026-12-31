@@ -35,7 +35,7 @@ describe('V3 motion polish', () => {
   });
 
   it('keeps the wrapped fade-out in shell.css and not in workspace.css', () => {
-    expect(shell).toMatch(/\.v3-main\[data-leaving\] > \[data-motion\] > \.v3-ws > :not\(header, \.v3-wsbar, \.v3-ws-reading\)/);
+    expect(shell).toMatch(/\.v3-main\[data-leaving\] > \[data-motion\] > \.v3-ws > :not\(header, \.v3-bk, \.v3-wsbar, \.v3-ws-reading\)/);
     expect(workspace).not.toMatch(/v3-body-out/);
   });
 

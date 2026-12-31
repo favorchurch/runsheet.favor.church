@@ -1,11 +1,19 @@
 import 'server-only';
 
+import type { CallerWrite } from '@/auth0-hooks/server/callerSession';
+import { callerRefusal } from './callerRefusal';
 import { acquireFieldLock, type FieldLock } from '@/lib/v3/fieldLock';
 import { htmlToPlainText } from '@/lib/richText';
 import { SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
 import type { CopyRowIdentity } from '@/v3/actions/copyRows';
+import { assertAskedChannel } from '@/lib/rockChannelAnswer';
 import { serverLog } from '@/lib/serverLog';
+import { APPLY_DELETE_FIELD_KEY } from '@/lib/v3/apply/types';
+import { durationToStored } from '@/lib/v3/plan/duration';
+import { isStoredSection, parseSection, SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
+import { endsTooEarly, endTooEarlyError } from '@/lib/v3/sections/change/timing';
 import { invalidatePlanCache } from '@/server-actions/v3/internal/planCache';
+import { resolvePersonNames } from '@/server-actions/v3/internal/sharedPlanSource';
 import {
   canonicalFieldKey,
   fieldValuesEqual,
@@ -39,6 +47,7 @@ import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheet
 import { requireV3ChannelEditAccess } from '@/server-actions/v3/internal/channelAccess';
 import { getV3StoreConfig } from '@/server-actions/v3/internal/postgrestClient';
 import { appendChannelChanges, fetchChannelChangeLog } from '@/server-actions/v3/internal/storeRepository';
+import { withSectionSummaries } from './sectionSummaries';
 import type { DynamicAttributeColumn, RunsheetItemRow } from '@/types/Runsheet';
 
 const log = serverLog('v3Plan');
@@ -50,31 +59,38 @@ const NO_CACHE = true;
 /** Same wording as rockBulkSaveRunsheetItems so both write paths deny alike. */
 export const INVALID_ITEM_ERROR = 'One or more runsheet items are not part of this runsheet.';
 const DELETED_ITEM_ERROR = 'This activity was deleted.';
-const SAVE_FAILED_ERROR = 'Failed to save changes to Rock.';
+/** What a delete says when the row no longer reads as it did for the person who asked. */
+export const CHANGED_ITEM_ERROR = 'It was changed since, so it was left as it is. Check it and try again.';
+export const SAVE_FAILED_ERROR = 'Failed to save changes to Rock.';
+/** What a save says when another one holds the field's lock, or took it over. */
+export const FIELD_BUSY_ERROR = 'This field is being saved. Please try again.';
 const NEW_ROW_CLIENT_ID = 'v3-new-activity';
 /**
- * Rows created by an offline op carry this marker in Rock's free-text item `ForeignKey` (unused by
- * the app for items), so a batch replayed after a lost response does not create them twice.
+ * Rows made by an offline add or duplicate, or by a restore with a request key, carry this marker in
+ * Rock's free-text item `ForeignKey` (unused by the app for items) once their fields are saved, so
+ * the same request sent again does not create them twice.
  */
 const OP_MARKER_PREFIX = 'v3op:';
 /**
- * A restore's row carries this from the create call on, until its fields are saved, so that a retry
- * of the same request finishes that row. It never equals an opMarker, so it never reads as done.
+ * Such a row carries this from the create call on, until its fields are saved, so that a retry of
+ * the same request finishes that row. It never equals an opMarker, so it never reads as done.
  */
 const PENDING_MARKER_PREFIX = 'v3pend:';
 /** `Approved` on Rock's ContentChannelItem status enum, as rockBulkSaveRunsheetItems creates rows. */
 const APPROVED_STATUS = 2;
 const INCOMPLETE_ROW_ERROR = 'An incomplete row may remain. Reload the destination before retrying.';
-const UNCONFIRMED_RESTORE_ERROR = 'It could not be confirmed.';
+const UNCONFIRMED_ERROR = 'It could not be confirmed.';
 /** How far back saveField looks in the change log to name the last editor of a field. */
 const LAST_EDITOR_LOOKBACK = 500;
 /** The DURATION attribute id rockBulkSaveRunsheetItems falls back to when the channel's own attribute list lacks it. */
-const FALLBACK_DURATION_ATTRIBUTE_ID = 8432;
+export const FALLBACK_DURATION_ATTRIBUTE_ID = 8432;
 
 /** The caller, already through the shared edit gate for this channel. */
 export interface PlanWriteContext {
   channelId: number;
   actor: V3StoreActor;
+  /** Set inside a Save (runsheet 542), which records its one version itself: entries are handed over here. */
+  collect?: V3ChangeEntryInput[];
 }
 
 interface RockAttributeEntry {
@@ -83,7 +99,7 @@ interface RockAttributeEntry {
   ValueFormatted?: string | null;
 }
 
-interface RockItem {
+export interface RockItem {
   Id: number;
   ContentChannelId: number;
   ContentChannelTypeId?: number;
@@ -99,6 +115,15 @@ export function opMarker(opId: string): string {
 
 export function failure(reason: PlanActionFailure['reason'], error: string): PlanActionFailure {
   return { status: 'failed', reason, error };
+}
+
+/**
+ * The failure a caller who may not write is answered with, or null for one who may and for the website. Asked before
+ * anything is locked or compared, so a refusal is never answered as saved.
+ */
+export function writeRefusal(write: CallerWrite): PlanActionFailure | null {
+  const message = callerRefusal(write);
+  return message === null ? null : failure('unauthorized', message);
 }
 
 /**
@@ -124,20 +149,23 @@ async function readItem(itemId: number): Promise<RockItem | null> {
     '/ContentChannelItems',
     { $filter: `Id eq ${itemId}`, $top: 1, loadAttributes: 'simple' },
     NO_CACHE,
-  )) as RockItem[] | null;
-  return rows?.find((row) => row?.Id === itemId) ?? null;
+    { mustBeList: true },
+  )) as RockItem[];
+  return rows.find((row) => row?.Id === itemId) ?? null;
 }
 
-async function readChannelRows(channelId: number): Promise<RockItem[]> {
+/** Every row of the runsheet. An answer that is not a list is an error, never an empty runsheet. */
+export async function readChannelRows(channelId: number): Promise<RockItem[]> {
   const rows = (await rockGet(
     '/ContentChannelItems',
     { $filter: `ContentChannelId eq ${channelId}`, $orderby: 'Order asc', $top: 5000, loadAttributes: 'simple' },
     NO_CACHE,
-  )) as RockItem[] | null;
-  return (rows || []).filter((row) => Number.isSafeInteger(row?.Id) && row.Id > 0);
+    { mustBeList: true },
+  )) as RockItem[];
+  return rows.filter((row) => Number.isSafeInteger(row?.Id) && row.Id > 0);
 }
 
-async function readItemColumns(channelId: number, contentChannelTypeId: number | undefined): Promise<DynamicAttributeColumn[]> {
+export async function readItemColumns(channelId: number, contentChannelTypeId: number | undefined): Promise<DynamicAttributeColumn[]> {
   const qualifiers = [`(EntityTypeQualifierColumn eq 'ContentChannelId' and EntityTypeQualifierValue eq '${channelId}')`];
   if (contentChannelTypeId) {
     qualifiers.push(
@@ -148,22 +176,23 @@ async function readItemColumns(channelId: number, contentChannelTypeId: number |
     '/Attributes',
     { $filter: `EntityTypeId eq ${CONTENT_CHANNEL_ITEM_ENTITY_TYPE_ID} and (${qualifiers.join(' or ')})` },
     NO_CACHE,
-  )) as Array<{ Id: number; Key: string; Name: string; FieldTypeId?: number }> | null;
-  return (attrs || []).map((attr) => ({ id: attr.Id, key: attr.Key, name: attr.Name, fieldTypeId: attr.FieldTypeId }));
+    { mustBeList: true },
+  )) as Array<{ Id: number; Key: string; Name: string; FieldTypeId?: number }>;
+  return attrs.map((attr) => ({ id: attr.Id, key: attr.Key, name: attr.Name, fieldTypeId: attr.FieldTypeId }));
 }
 
 /**
  * The item, but only when it belongs to this channel: the same item-id-belongs-to-channel rule
  * rockBulkSaveRunsheetItems applies, checked before any of the item's values are read or returned.
  */
-async function resolveOwnedItem(channelId: number, itemId: number): Promise<RockItem | PlanActionFailure> {
+export async function resolveOwnedItem(channelId: number, itemId: number): Promise<RockItem | PlanActionFailure> {
   const item = await readItem(itemId);
   if (!item) return failure('not-found', DELETED_ITEM_ERROR);
   if (item.ContentChannelId !== channelId) return failure('invalid', INVALID_ITEM_ERROR);
   return item;
 }
 
-function isFailure(value: unknown): value is PlanActionFailure {
+export function isFailure(value: unknown): value is PlanActionFailure {
   return typeof value === 'object' && value !== null && (value as PlanActionFailure).status === 'failed';
 }
 
@@ -178,11 +207,11 @@ function plainItemTitle(title: string): string {
   return htmlToPlainText(title) || 'New Segment';
 }
 
-function looksLikePersonKey(value: string): boolean {
+export function looksLikePersonKey(value: string): boolean {
   return /^\d+$/.test(value) || /^[0-9a-fA-F-]{32,36}$/.test(value);
 }
 
-function itemTitle(item: RockItem): string {
+export function itemTitle(item: RockItem): string {
   return rawValue(item, TITLE_FIELD_KEY) || item.Title || '';
 }
 
@@ -190,7 +219,7 @@ function itemTitle(item: RockItem): string {
  * A field's live value: `display` is what a person sees, `candidates` every stored form a client
  * may have loaded (a person cell holds an alias GUID in Value and the readable name beside it).
  */
-function storedValue(item: RockItem, kind: PlanFieldKind, key: string): { display: string; candidates: string[] } {
+export function storedValue(item: RockItem, kind: PlanFieldKind, key: string): { display: string; candidates: string[] } {
   if (kind === 'title') {
     const title = itemTitle(item);
     return { display: title, candidates: [title] };
@@ -204,6 +233,52 @@ function storedValue(item: RockItem, kind: PlanFieldKind, key: string): { displa
   }
   const value = rawValue(item, key);
   return { display: value, candidates: [value] };
+}
+
+/** A stored length or song as a plan shows it (Rock's "0", music with no song yet, is empty there); others as they are. */
+function planForm(kind: PlanFieldKind, value: string): string {
+  if (kind === 'duration') return durationToStored(normalizeDuration(parseFloat(value)));
+  if (kind !== 'song') return value;
+  const id = parseInt(value, 10);
+  return id > 0 ? String(id) : '';
+}
+
+/** What Rock gives as a person's readable text, which can still be their key. */
+const personText = (entry: { Value?: string | null; PersistedTextValue?: string | null } | undefined) => (entry?.PersistedTextValue || entry?.Value || '').trim();
+
+/** The names a plan shows for the people of a row that Rock keeps no readable text for, by their key. */
+function unreadPeople(item: RockItem, columns: readonly DynamicAttributeColumn[]): Promise<Map<string, string>> | Map<string, string> {
+  const keys = columns.flatMap(({ key }) => {
+    const text = personText(item.AttributeValues?.[key]);
+    return resolveFieldKind(key, columns) === 'person' && looksLikePersonKey(text) ? [text] : [];
+  });
+  return keys.length > 0 ? resolvePersonNames(keys) : new Map();
+}
+
+/** The row with those names beside their keys, as Rock would keep them. */
+function withPeople(item: RockItem, names: ReadonlyMap<string, string>): RockItem {
+  if (names.size === 0) return item;
+  const values = Object.entries(item.AttributeValues ?? {}).map(([key, entry]) => {
+    const name = names.get(personText(entry));
+    return [key, name ? { ...entry, PersistedTextValue: name } : entry];
+  });
+  return { ...item, AttributeValues: Object.fromEntries(values) };
+}
+
+/** What a row holds now that differs from `baseFields`, the row as the person had it. */
+export function changedSince(row: RockItem, baseFields: Record<string, string>, columns: readonly DynamicAttributeColumn[]) {
+  // A plan's fields name every column it shows: one it does not show is not compared.
+  const keys = new Set([TITLE_FIELD_KEY, DURATION_FIELD_KEY, SONG_FIELD_KEY, SECTION_FIELD_KEY, ...Object.keys(baseFields)]);
+  return [...keys].flatMap((key) => {
+    const kind = resolveFieldKind(key, columns);
+    if (!kind || key === SIBLINGKEY_ATTRIBUTE_KEY) return [];
+    const stored = storedValue(row, kind, key);
+    const base = baseFields[key] ?? '';
+    // A stored length or song also counts as what a plan shows for it: 0 or none where it cannot be read as one.
+    return [...stored.candidates, planForm(kind, stored.display)].some((candidate) => fieldValuesEqual(kind, planForm(kind, base), candidate))
+      ? []
+      : [{ field: key, base, theirs: stored.display }];
+  });
 }
 
 function rowFor(item: RockItem): Pick<RunsheetItemRow, 'id' | 'title' | 'order' | 'duration' | 'attributeValues'> {
@@ -232,16 +307,21 @@ function singleFieldRow(item: RockItem, kind: PlanFieldKind, key: string, value:
   return row;
 }
 
-function orderOnlyRow(item: RockItem, order: number): RunsheetItemRow {
+export function orderOnlyRow(item: RockItem, order: number): RunsheetItemRow {
   return { ...rowFor(item), order, changedKeys: ['order'] };
 }
 
 /** Records a change set in the V3 store. Never throws: the Rock write has already happened. */
-export async function recordPlanChanges(ctx: PlanWriteContext, entries: V3ChangeEntryInput[]): Promise<PlanHistoryOutcome> {
+export async function recordPlanChanges(ctx: PlanWriteContext, entries: V3ChangeEntryInput[], snapshot?: Record<string, unknown>): Promise<PlanHistoryOutcome> {
+  if (ctx.collect) {
+    ctx.collect.push(...entries);
+    return { recorded: false, reason: 'unchanged' };
+  }
   const config = getV3StoreConfig();
   if (!config) return { recorded: false, reason: 'unconfigured' };
   try {
-    const result = await appendChannelChanges(config, { channelId: ctx.channelId, actor: ctx.actor, entries });
+    const worded = await withSectionSummaries(ctx.channelId, entries);
+    const result = await appendChannelChanges(config, { channelId: ctx.channelId, actor: ctx.actor, entries: worded, snapshot });
     return { recorded: true, revision: result.revision };
   } catch (error) {
     log.warn('Rock write succeeded, but recording the V3 change set failed:', error instanceof Error ? error.message : error);
@@ -250,7 +330,7 @@ export async function recordPlanChanges(ctx: PlanWriteContext, entries: V3Change
 }
 
 /** The newest V3 change-log entry for one field, or null (no store, no entry, or the store failed). */
-async function latestFieldEntry(channelId: number, itemId: number, key: string): Promise<V3ChangeLogEntry | null> {
+export async function latestFieldEntry(channelId: number, itemId: number, key: string): Promise<V3ChangeLogEntry | null> {
   const config = getV3StoreConfig();
   if (!config) return null;
   try {
@@ -266,7 +346,7 @@ async function latestFieldEntry(channelId: number, itemId: number, key: string):
  * Writes through rockBulkSaveRunsheetItems, which re-applies the edit gate and the
  * item-belongs-to-channel check, so the V3 path cannot write anything the classic editor could not.
  */
-async function bulkWrite(
+export async function bulkWrite(
   ctx: PlanWriteContext,
   items: RunsheetItemRow[],
   deletedItemIds: number[] = [],
@@ -346,7 +426,7 @@ export interface SaveTrace {
 }
 
 /** The raw stored attribute, not the display form (a person cell stores an alias GUID here). */
-function storedRaw(item: RockItem, key: string): string {
+export function storedRaw(item: RockItem, key: string): string {
   const value = item.AttributeValues?.[key]?.Value;
   return typeof value === 'string' ? value : '';
 }
@@ -367,9 +447,9 @@ function copiedAttributeId(kind: PlanFieldKind, key: string, columns: readonly D
 }
 
 /** The requests that write one field of an existing item, as rockBulkSaveRunsheetItems would send them. */
-async function copiedWriteSteps(itemId: number, kind: PlanFieldKind, key: string, value: string, columns: readonly DynamicAttributeColumn[]): Promise<FieldWriteStep[]> {
+async function copiedWriteSteps(itemId: number, kind: PlanFieldKind, key: string, value: string, columns: readonly DynamicAttributeColumn[], form?: string): Promise<FieldWriteStep[]> {
   const attributeId = copiedAttributeId(kind, key, columns);
-  const stored = kind === 'duration' ? String(Number(value.trim()) || 0) : kind === 'song' ? (value.trim() ? String(Number(value.trim())) : '') : value;
+  const stored = form ?? (kind === 'duration' ? String(Number(value.trim()) || 0) : kind === 'song' ? (value.trim() ? String(Number(value.trim())) : '') : value);
   const steps: FieldWriteStep[] = [];
   if (kind === 'title') {
     const plain = plainItemTitle(value);
@@ -395,12 +475,14 @@ type CopiedWriteOutcome = { ok: true } | { ok: false; failure: PlanActionFailure
  * that last round trip is the known race tracked in issue #253. `trace.attempt` is set immediately
  * before each request goes out and is kept whatever follows; a failure before that leaves it unset.
  */
-async function writeCopiedField(w: {
+export async function writeCopiedField(w: {
   ctx: PlanWriteContext;
   item: RockItem;
   kind: PlanFieldKind;
   key: string;
   value: string;
+  /** The exact attribute value to store, when it is not the one this write makes from `value`. */
+  storedForm?: string;
   columns: readonly DynamicAttributeColumn[];
   checkLease: () => Promise<void>;
   /** Null while Rock still holds what the client loaded; otherwise what to return instead of writing. */
@@ -416,7 +498,7 @@ async function writeCopiedField(w: {
     const access = await requireV3ChannelEditAccess(ctx.channelId);
     if (!access.allowed) return { ok: false, failure: failure(access.notFound ? 'not-found' : 'unauthorized', access.error) };
     await checkLease();
-    steps = await copiedWriteSteps(item.Id, kind, key, w.value, w.columns);
+    steps = await copiedWriteSteps(item.Id, kind, key, w.value, w.columns, w.storedForm);
     await checkLease();
     const latest = await readItem(item.Id);
     await checkLease();
@@ -444,14 +526,23 @@ async function writeCopiedField(w: {
   return { ok: true };
 }
 
+export interface SaveFieldOptions {
+  /** `baseValue` is a person cell's stored attribute value: the name Rock keeps beside a key does not match it. */
+  rawPersonBase?: boolean;
+  /** Runs under the cell lock, right before the Rock write. A returned reason refuses the save. */
+  beforeWrite?: () => Promise<string | null>;
+}
+
 /** Field-level optimistic concurrency: writes only when Rock still holds the value the client loaded. */
 /** Cross-service copies also re-check the unique title before saving to the reviewed item. */
-export async function runSaveField(ctx: PlanWriteContext, input: Omit<SaveFieldInput, 'channelId'>, expectedCopyIdentity?: CopyRowIdentity, trace?: SaveTrace): Promise<SaveFieldResult> {
+export async function runSaveField(ctx: PlanWriteContext, input: Omit<SaveFieldInput, 'channelId'>, expectedCopyIdentity?: CopyRowIdentity, trace?: SaveTrace, options?: SaveFieldOptions): Promise<SaveFieldResult> {
+  const refused = writeRefusal({ method: 'PATCH', path: `/ContentChannelItems/${input.itemId}` });
+  if (refused) return refused;
   const key = canonicalFieldKey(input.field);
   const release = await acquireFieldLock(ctx.channelId, input.itemId, key);
-  if (!release) return failure('rock-error', 'This field is being saved. Please try again.');
+  if (!release) return failure('rock-error', FIELD_BUSY_ERROR);
   try {
-    return await saveFieldLocked(ctx, input, key, release, expectedCopyIdentity, trace);
+    return await saveFieldLocked(ctx, input, key, release, expectedCopyIdentity, trace, options);
   } catch (error) {
     // A failed renewal stops the save: no further Rock write, and at most one read to name their value.
     if (error instanceof FieldLeaseLost) {
@@ -463,7 +554,7 @@ export async function runSaveField(ctx: PlanWriteContext, input: Omit<SaveFieldI
           }
         } catch { /* A failed read cannot supply a reliable conflict value. */ }
       }
-      return failure('rock-error', 'This field is being saved. Please try again.');
+      return failure('rock-error', FIELD_BUSY_ERROR);
     }
     throw error;
   } finally {
@@ -471,7 +562,7 @@ export async function runSaveField(ctx: PlanWriteContext, input: Omit<SaveFieldI
   }
 }
 
-async function saveFieldLocked(ctx: PlanWriteContext, input: Omit<SaveFieldInput, 'channelId'>, key: string, lease: FieldLock, expectedCopyIdentity?: CopyRowIdentity, trace?: SaveTrace): Promise<SaveFieldResult> {
+async function saveFieldLocked(ctx: PlanWriteContext, input: Omit<SaveFieldInput, 'channelId'>, key: string, lease: FieldLock, expectedCopyIdentity?: CopyRowIdentity, trace?: SaveTrace, options?: SaveFieldOptions): Promise<SaveFieldResult> {
   let kind: PlanFieldKind | null = null;
   const checkLease = async () => { if (!(await lease.renew())) throw new FieldLeaseLost(kind); };
   await checkLease();
@@ -482,7 +573,9 @@ async function saveFieldLocked(ctx: PlanWriteContext, input: Omit<SaveFieldInput
     const { title, targetLineage, viaLineage } = expectedCopyIdentity;
     const currentLineage = (row: RockItem) => rawValue(row, SIBLINGKEY_ATTRIBUTE_KEY).trim() || undefined;
     const matchesIdentity = (row: RockItem) =>
-      viaLineage ? currentLineage(row) === targetLineage : normalizedCopyTitle(itemTitle(row)) === title;
+      viaLineage
+        ? currentLineage(row) === targetLineage
+        : normalizedCopyTitle(itemTitle(row)) === title && isHeading(row) === Boolean(expectedCopyIdentity.section);
     const matches = (await readChannelRows(ctx.channelId)).filter(matchesIdentity);
     if (matches.length !== 1 || matches[0].Id !== item.Id || !matchesIdentity(item) || currentLineage(matches[0]) !== targetLineage) {
       return failure('conflict', 'The matching activity changed. Preview again.');
@@ -492,19 +585,21 @@ async function saveFieldLocked(ctx: PlanWriteContext, input: Omit<SaveFieldInput
   await checkLease();
   const columns = await readItemColumns(ctx.channelId, item.ContentChannelTypeId);
   kind = resolveFieldKind(key, columns);
-  if (!kind || (kind === 'song' && !columns.some((col) => col.key === SONG_FIELD_KEY))) {
+  // Neither is ever a column, so a runsheet whose Rock channel lacks the field has nowhere to put it.
+  if (!kind || ((kind === 'song' || kind === 'section') && !columns.some((col) => col.key === key))) {
     return failure('invalid', 'This field cannot be edited.');
   }
 
-  const invalid = validateFieldValue(kind, input.value);
+  const invalid = validateFieldValue(kind, input.value, { restoring: input.restoring });
   if (invalid) return failure('rejected', invalid);
 
   const current = storedValue(item, kind, key);
   /** Null when Rock still holds the value the client loaded; otherwise the result to return without writing. */
   const staleness = async (row: RockItem): Promise<SaveFieldResult | null> => {
     const stored = storedValue(row, kind, key);
-    const matches = (value: string | null) => stored.candidates.some((candidate) => fieldValuesEqual(kind, value, candidate));
-    if (matches(input.baseValue)) return null;
+    const matches = (value: string | null, candidates = stored.candidates) => candidates.some((candidate) => fieldValuesEqual(kind, value, candidate));
+    const baseCandidates = options?.rawPersonBase && kind === 'person' ? [storedRaw(row, key)] : stored.candidates;
+    if (matches(input.baseValue, baseCandidates)) return null;
     // This exact change is already in Rock: a retry of the caller's own save that landed (even if Rock
     // re-encoded the markup), or someone else making the same edit. Nothing to write or resolve.
     if (matches(input.value)) {
@@ -514,6 +609,16 @@ async function saveFieldLocked(ctx: PlanWriteContext, input: Omit<SaveFieldInput
   };
   const early = await staleness(item);
   if (early) return early;
+
+  // A timed value must be in its stored form, so a restore cannot write minutes outside a day either.
+  // Any other value a restore brings goes back exactly as Rock held it.
+  if (kind === 'section' && /^(end|length):/.test(input.value) && !isStoredSection(input.value)) return failure('rejected', 'Invalid section time.');
+  // A restore puts back what was there, whatever has moved above it since.
+  if (kind === 'section' && input.value && !input.restoring) {
+    const section = parseSection(input.value);
+    const planned = timingRows(await readChannelRows(ctx.channelId)).map((row) => (row.id === item.Id ? { ...row, section } : row));
+    if (endsTooEarly(planned, new Set([item.Id])) !== null) return failure('rejected', endTooEarlyError(htmlToPlainText(itemTitle(item))));
+  }
 
   // Only Rock's known re-encodings (fieldValuesEqual) count as this write: a value that differs in
   // formatting alone is another editor's change, so it is a conflict, not a save.
@@ -528,6 +633,8 @@ async function saveFieldLocked(ctx: PlanWriteContext, input: Omit<SaveFieldInput
   const noteWrote = (row: RockItem) => {
     if (trace?.attempt) attempt.wrote = storedRaw(row, attributeKey);
   };
+  const refused = await options?.beforeWrite?.();
+  if (refused) return failure('rejected', refused);
   try {
     await checkLease();
     let writeFailure: PlanActionFailure | null = null;
@@ -589,7 +696,7 @@ async function saveFieldLocked(ctx: PlanWriteContext, input: Omit<SaveFieldInput
         return { status: 'conflict', itemId: item.Id, field: key, theirs: saved.display, by: null };
       }
     } catch { /* No reliable conflict value is available. */ }
-    return failure('rock-error', 'This field is being saved. Please try again.');
+    return failure('rock-error', FIELD_BUSY_ERROR);
   }
   const saved = storedValue(readBack, kind, key);
   // Rock's value either reflects this write (possibly re-encoded) or another writer replaced it
@@ -645,9 +752,14 @@ const ROLLBACK_PRIORITY: RollbackOutcome[] = ['still-held', 'unknown', 'changed'
  * and the write can still be overwritten. Each write is therefore read back: a stored value that is neither the one from
  * before nor the copied one is reported as changed by someone else, never as restored.
  */
-export async function rollbackCopiedField(ctx: PlanWriteContext, write: CopiedFieldWrite): Promise<RollbackOutcome> {
+export async function rollbackCopiedField(
+  ctx: PlanWriteContext,
+  write: CopiedFieldWrite,
+  /** The cell's lock, when the caller still holds it: it stays the caller's to release. */
+  held?: FieldLock,
+): Promise<RollbackOutcome> {
   const { itemId, key, kind, before, written, wrote, confirmed } = write;
-  const release = await acquireFieldLock(ctx.channelId, itemId, key);
+  const release = held ?? (await acquireFieldLock(ctx.channelId, itemId, key));
   if (!release) return 'unknown';
   let patched = false;
   try {
@@ -716,12 +828,12 @@ export async function rollbackCopiedField(ctx: PlanWriteContext, write: CopiedFi
     return 'unknown';
   } finally {
     if (patched) invalidatePlanCache(ctx.channelId);
-    await release();
+    if (!held) await release();
   }
 }
 
 /** A conflict naming the V3 editor whose change produced the value Rock holds, when there is one. */
-async function fieldConflict(
+export async function fieldConflict(
   ctx: PlanWriteContext,
   itemId: number,
   kind: PlanFieldKind,
@@ -767,11 +879,48 @@ function validateNewActivity(title: string, durationMinutes: number): PlanAction
 }
 
 /** The order a new row takes at `index` among the sorted rows, and the later rows moved down for it. */
-function roomAt(rows: RockItem[], index: number): { order: number; shifted: RunsheetItemRow[] } {
+export function roomAt(rows: RockItem[], index: number): { order: number; shifted: RunsheetItemRow[] } {
   const sorted = sortRows(rows.map((row) => ({ id: row.Id, order: row.Order ?? 0 })));
   const { order, updates } = planInsertAt(sorted, index);
   const byId = new Map(rows.map((row) => [row.Id, row]));
   return { order, shifted: updates.map((update) => orderOnlyRow(byId.get(update.id)!, update.order)) };
+}
+
+/** What a new activity is to hold. */
+type ActivityContent = Pick<ActivitySnapshot, 'title' | 'durationMinutes' | 'songItemId' | 'attributeValues'>;
+
+/** A new activity and the place it takes among the sorted rows. */
+interface Placement {
+  content: ActivityContent;
+  index: number;
+}
+
+/** How the change log words the way an activity came to be. */
+type MadeBy = 'Added' | 'Duplicated' | 'Restored';
+
+/** What the change log calls a row: a heading is a section, anything else an activity. */
+function rowNoun(attributeValues: Record<string, string>): string {
+  return parseSection(attributeValues[SECTION_FIELD_KEY]) ? 'section' : 'activity';
+}
+
+function recordMade(ctx: PlanWriteContext, itemId: number, madeBy: MadeBy, content: ActivityContent): Promise<PlanHistoryOutcome> {
+  const label = htmlToPlainText(content.title);
+  return recordPlanChanges(ctx, [
+    { itemId, fieldKey: 'activity', beforeValue: null, afterValue: label, summary: `${madeBy} ${rowNoun(content.attributeValues)} "${label}"` },
+  ]);
+}
+
+function isHeading(row: RockItem): boolean {
+  return parseSection(rawValue(row, SECTION_FIELD_KEY)) !== undefined;
+}
+
+/** The runsheet's activities and headings, in order, as the one walk of times takes them. */
+export function timingRows(rows: readonly RockItem[]) {
+  const byId = new Map(rows.map((row) => [row.Id, row]));
+  return sortRows(rows.filter((row) => !isRosterRow({ title: row.Title })).map((row) => ({ id: row.Id, order: row.Order ?? 0 }))).map(({ id }) => {
+    const row = byId.get(id)!;
+    return { id, durationMinutes: normalizeDuration(rawValue(row, DURATION_FIELD_KEY)), section: parseSection(rawValue(row, SECTION_FIELD_KEY)) };
+  });
 }
 
 /** Inserts a new row at `index` among the sorted rows, moving later rows down as needed. */
@@ -779,8 +928,7 @@ async function insertRow(
   ctx: PlanWriteContext,
   rows: RockItem[],
   index: number,
-  draft: { title: string; durationMinutes: number; songItemId?: number | null; attributeValues?: Record<string, string> },
-  marker?: string,
+  draft: ActivityContent,
 ): Promise<{ ok: true; itemId: number } | { ok: false; failure: PlanActionFailure }> {
   const { order, shifted } = roomAt(rows, index);
 
@@ -790,29 +938,28 @@ async function insertRow(
     title: draft.title,
     order,
     duration: draft.durationMinutes,
-    songItemId: draft.songItemId ?? null,
-    attributeValues: { ...(draft.attributeValues ?? {}), [TITLE_FIELD_KEY]: draft.title },
+    songItemId: draft.songItemId,
+    attributeValues: { ...draft.attributeValues, [TITLE_FIELD_KEY]: draft.title },
   };
 
   const write = await bulkWrite(ctx, [...shifted, newRow]);
   if (!write.ok) return write;
   if (!write.createdId) return { ok: false, failure: failure('rock-error', SAVE_FAILED_ERROR) };
-  if (marker) {
-    // The row already exists, so a failed marker only costs replay protection, not the add.
-    await rockPatch(`/ContentChannelItems/${write.createdId}`, { ForeignKey: marker }).catch((error: unknown) => {
-      log.warn('Could not mark an offline-created row:', error instanceof Error ? error.message : error);
-    });
-  }
   return { ok: true, itemId: write.createdId };
 }
 
-/** The row an earlier run of the same offline op created, if any. */
-function replayedRow(rows: RockItem[], marker: string | undefined): ActivityActionResult | null {
-  const row = marker ? rows.find((r) => r.ForeignKey === marker) : undefined;
+/** The answer for the row an earlier run of the same request finished, if any. */
+/** The marker a row carries until the request that makes it has saved its fields. */
+export function pendingMarker(marker: string): string {
+  return `${PENDING_MARKER_PREFIX}${marker.slice(OP_MARKER_PREFIX.length)}`;
+}
+
+function replayedRow(rows: RockItem[], marker: string): ActivityActionResult | null {
+  const row = rows.find((r) => r.ForeignKey === marker);
   return row ? { status: 'saved', itemId: row.Id, history: { recorded: false, reason: 'unchanged' } } : null;
 }
 
-function positionOf(rows: RockItem[], itemId: number): number {
+export function positionOf(rows: RockItem[], itemId: number): number {
   return sortRows(rows.map((row) => ({ id: row.Id, order: row.Order ?? 0 }))).findIndex((row) => row.id === itemId);
 }
 
@@ -826,8 +973,6 @@ export async function runAddActivity(
   if (invalid) return invalid;
 
   const rows = await readChannelRows(ctx.channelId);
-  const replayed = replayedRow(rows, marker);
-  if (replayed) return replayed;
   let index = rows.length;
   if (input.afterItemId === null) index = 0;
   else if (input.afterItemId !== undefined) {
@@ -836,14 +981,12 @@ export async function runAddActivity(
     if (anchor >= 0) index = anchor + 1;
   }
 
-  const inserted = await insertRow(ctx, rows, index, { title: input.title, durationMinutes }, marker);
-  if (!inserted.ok) return inserted.failure;
+  const content: ActivityContent = { title: input.title, durationMinutes, songItemId: null, attributeValues: {} };
+  if (marker) return createOnce(ctx, rows, marker, 'Added', () => ({ content, index }));
 
-  const label = htmlToPlainText(input.title);
-  const history = await recordPlanChanges(ctx, [
-    { itemId: inserted.itemId, fieldKey: 'activity', beforeValue: null, afterValue: label, summary: `Added activity "${label}"` },
-  ]);
-  return { status: 'saved', itemId: inserted.itemId, history };
+  const inserted = await insertRow(ctx, rows, index, content);
+  if (!inserted.ok) return inserted.failure;
+  return { status: 'saved', itemId: inserted.itemId, history: await recordMade(ctx, inserted.itemId, 'Added', content) };
 }
 
 function normalizedCopyTitle(value: string): string {
@@ -860,6 +1003,8 @@ export async function appendCopiedActivity(
   identity: CopyRowIdentity,
   checkLease: () => Promise<void>,
 ): Promise<ActivityActionResult> {
+  const refused = writeRefusal({ method: 'POST', path: '/ContentChannelItems' });
+  if (refused) return refused;
   const title = fields.find((field) => field.key === TITLE_FIELD_KEY)?.raw ?? '';
   const label = htmlToPlainText(title);
   if (isRosterRow({ title: label })) return failure('rejected', 'Roster rows cannot be copied.');
@@ -868,13 +1013,17 @@ export async function appendCopiedActivity(
     if (invalid) return failure('rejected', invalid);
   }
   const rows = await readChannelRows(ctx.channelId);
-  if (rows.some((row) => normalizedCopyTitle(itemTitle(row)) === identity.title ||
+  if (rows.some((row) => (normalizedCopyTitle(itemTitle(row)) === identity.title && isHeading(row) === Boolean(identity.section)) ||
     (identity.sourceLineage && rawValue(row, SIBLINGKEY_ATTRIBUTE_KEY).trim() === identity.sourceLineage))) {
     return failure('conflict', 'A row with this title now exists. Preview again.');
   }
   if (rows.length >= 5000) return failure('rejected', 'This runsheet has too many activities to append safely.');
   const order = rows.reduce((max, row) => Math.max(max, row.Order ?? 0), -1) + 1;
   if (order > 2_147_483_647) return failure('rejected', 'Unable to append at the end of this runsheet.');
+  const section = parseSection(fields.find((field) => field.key === SECTION_FIELD_KEY)?.raw);
+  if (section && endsTooEarly([...timingRows(rows), { id: 0, durationMinutes: 0, section }], new Set([0])) !== null) {
+    return failure('rejected', endTooEarlyError(label));
+  }
   const row: RunsheetItemRow = {
     id: NEW_ROW_CLIENT_ID,
     isNew: true,
@@ -889,27 +1038,32 @@ export async function appendCopiedActivity(
   if (!write.ok) return write.failure;
   if (!write.createdId) return failure('rock-error', SAVE_FAILED_ERROR);
   const history = await recordPlanChanges(ctx, [
-    { itemId: write.createdId, fieldKey: 'activity', beforeValue: null, afterValue: label, summary: `Copied activity "${label}"` },
+    { itemId: write.createdId, fieldKey: 'activity', beforeValue: null, afterValue: label, summary: `Copied ${section ? 'section' : 'activity'} "${label}"` },
   ]);
   return { status: 'saved', itemId: write.createdId, history };
 }
 
 export async function runMoveActivity(
   ctx: PlanWriteContext,
-  input: { itemId: number; direction: MoveDirection; baseAfterItemId?: number | null },
+  input: { itemId: number; direction: MoveDirection; baseAfterItemId?: number | null; passing?: number[] },
 ): Promise<ActivityActionResult> {
   const owned = await resolveOwnedItem(ctx.channelId, input.itemId);
   if (isFailure(owned)) return owned;
 
   const rows = await readChannelRows(ctx.channelId);
   const rosterIds = new Set(rows.filter((row) => isRosterRow({ title: row.Title })).map((row) => row.Id));
-  if (input.baseAfterItemId !== undefined) {
-    // An offline move applies only to the order it was made against, so a replay (or a reorder by
-    // someone else) is reported instead of moving the activity again.
+  if (input.baseAfterItemId !== undefined || input.passing) {
+    // An offline move, or a step of Undo or Redo, applies only to the order it was made against, so a replay
+    // (or a reorder by someone else) is reported instead of moving the activity again.
     const activities = sortRows(rows.map((row) => ({ id: row.Id, order: row.Order ?? 0 }))).filter((row) => !rosterIds.has(row.id));
     const index = activities.findIndex((row) => row.id === input.itemId);
     const above = index > 0 ? activities[index - 1].id : null;
-    if (above !== input.baseAfterItemId) {
+    const step = input.direction === 'up' ? -1 : 1;
+    const movedAbove = input.baseAfterItemId !== undefined && above !== input.baseAfterItemId;
+    const movedAhead = input.passing?.some((id, i) => index < 0 || activities[index + step * (i + 1)]?.id !== id);
+    if (movedAbove || movedAhead) {
+      // Rock changed outside V3, so nothing purged the cached plan: the reload has to read the order Rock has.
+      invalidatePlanCache(ctx.channelId);
       return failure('conflict', 'The order changed since this move was made, so it was not applied.');
     }
   }
@@ -934,7 +1088,7 @@ export async function runMoveActivity(
   return { status: 'saved', itemId: input.itemId, history };
 }
 
-function snapshotOf(item: RockItem, rows: RockItem[]): ActivitySnapshot {
+export function snapshotOf(item: RockItem, rows: RockItem[]): ActivitySnapshot {
   const sorted = sortRows(rows.map((row) => ({ id: row.Id, order: row.Order ?? 0 })));
   const position = sorted.findIndex((row) => row.id === item.Id);
   const attributeValues: Record<string, string> = {};
@@ -943,11 +1097,12 @@ function snapshotOf(item: RockItem, rows: RockItem[]): ActivitySnapshot {
     const value = rawValue(item, key);
     if (value) attributeValues[key] = value;
   }
-  const song = Number(rawValue(item, SONG_FIELD_KEY));
+  const storedSong = rawValue(item, SONG_FIELD_KEY).trim();
+  const song = Number(storedSong);
   return {
     title: itemTitle(item),
     durationMinutes: normalizeDuration(rawValue(item, DURATION_FIELD_KEY)),
-    songItemId: Number.isSafeInteger(song) && song > 0 ? song : null,
+    songItemId: Number.isSafeInteger(song) && (song > 0 || storedSong === '0') ? song : null,
     attributeValues,
     afterItemId: position > 0 ? sorted[position - 1].id : null,
     position: Math.max(position, 0),
@@ -959,39 +1114,72 @@ export async function runDuplicateActivity(
   input: { itemId: number },
   marker?: string,
 ): Promise<ActivityActionResult> {
-  // A replayed duplicate is found by its marker first: its source may have been deleted later in the batch.
   const rows = await readChannelRows(ctx.channelId);
-  const replayed = replayedRow(rows, marker);
-  if (replayed) return replayed;
+  const copy = async () => {
+    const owned = await resolveOwnedItem(ctx.channelId, input.itemId);
+    if (isFailure(owned)) return owned;
+    const source = snapshotOf(owned, rows);
+    // The copy is a new row, not a sibling of the original in other runsheets.
+    const { SIBLINGKEY: _lineage, ...attributeValues } = source.attributeValues;
+    return { content: { ...source, attributeValues }, index: positionOf(rows, owned.Id) + 1 };
+  };
+  // A replayed duplicate is found by its marker before its source is read: that may be deleted by now.
+  if (marker) return createOnce(ctx, rows, marker, 'Duplicated', copy);
 
-  const owned = await resolveOwnedItem(ctx.channelId, input.itemId);
-  if (isFailure(owned)) return owned;
-  const source = snapshotOf(owned, rows);
-  // The copy is a new row, not a sibling of the original in other runsheets.
-  const { SIBLINGKEY: _lineage, ...attributeValues } = source.attributeValues;
-  const inserted = await insertRow(ctx, rows, positionOf(rows, owned.Id) + 1, { ...source, attributeValues }, marker);
+  const made = await copy();
+  if (isFailure(made)) return made;
+  const inserted = await insertRow(ctx, rows, made.index, made.content);
   if (!inserted.ok) return inserted.failure;
-
-  const label = htmlToPlainText(source.title);
-  const history = await recordPlanChanges(ctx, [
-    { itemId: inserted.itemId, fieldKey: 'activity', beforeValue: null, afterValue: label, summary: `Duplicated activity "${label}"` },
-  ]);
-  return { status: 'saved', itemId: inserted.itemId, history };
+  return { status: 'saved', itemId: inserted.itemId, history: await recordMade(ctx, inserted.itemId, 'Duplicated', made.content) };
 }
 
-export async function runDeleteActivity(ctx: PlanWriteContext, input: { itemId: number }): Promise<DeleteActivityResult> {
-  const owned = await resolveOwnedItem(ctx.channelId, input.itemId);
+/** The change-log entry for a deleted activity, and for an apply's delete the link to its apply-point. */
+export function recordDeleted(
+  ctx: PlanWriteContext,
+  itemId: number,
+  title: string,
+  applyPoint?: number,
+  attributeValues: Record<string, string> = {},
+): Promise<PlanHistoryOutcome> {
+  const label = htmlToPlainText(title);
+  const summary = `Deleted ${rowNoun(attributeValues)} "${label}"`;
+  const entries: V3ChangeEntryInput[] = [{ itemId, fieldKey: 'activity', beforeValue: label, afterValue: null, summary }];
+  if (applyPoint !== undefined) entries.push({ itemId, fieldKey: APPLY_DELETE_FIELD_KEY, afterValue: String(applyPoint), summary });
+  return recordPlanChanges(ctx, entries);
+}
+
+export async function runDeleteActivity(
+  ctx: PlanWriteContext,
+  /** `baseFields`: the row as the person had it. One that reads otherwise in Rock by now stays. */
+  input: { itemId: number; baseFields?: Record<string, string> },
+  checkLease?: () => Promise<void>,
+  applyPoint?: number,
+  /** Runs right before the Rock delete. A returned reason refuses it. */
+  beforeDelete?: () => Promise<string | null>,
+): Promise<DeleteActivityResult> {
+  let owned = await resolveOwnedItem(ctx.channelId, input.itemId);
   if (isFailure(owned)) return owned;
 
   const rows = await readChannelRows(ctx.channelId);
+  if (input.baseFields) {
+    const columns = await readItemColumns(ctx.channelId, owned.ContentChannelTypeId);
+    const names = await unreadPeople(owned, columns);
+    // Read again, last of all, so that as little as possible can come between the check and the delete.
+    owned = await resolveOwnedItem(ctx.channelId, input.itemId);
+    if (isFailure(owned)) return owned;
+    if (changedSince(withPeople(owned, names), input.baseFields, columns).length > 0) {
+      // An edit made in Rock itself leaves the cached plan as it was: the reload must show it.
+      invalidatePlanCache(ctx.channelId);
+      return failure('conflict', CHANGED_ITEM_ERROR);
+    }
+  }
   const restore = snapshotOf(owned, rows);
-  const write = await bulkWrite(ctx, [], [owned.Id]);
+  const refused = await beforeDelete?.();
+  if (refused) return failure('rejected', refused);
+  const write = await bulkWrite(ctx, [], [owned.Id], checkLease);
   if (!write.ok) return write.failure;
 
-  const label = htmlToPlainText(restore.title);
-  const history = await recordPlanChanges(ctx, [
-    { itemId: owned.Id, fieldKey: 'activity', beforeValue: label, afterValue: null, summary: `Deleted activity "${label}"` },
-  ]);
+  const history = await recordDeleted(ctx, owned.Id, restore.title, applyPoint, restore.attributeValues);
   return { status: 'saved', itemId: owned.Id, restore, history };
 }
 
@@ -1002,37 +1190,34 @@ function restoreIndex(rows: RockItem[], snapshot: ActivitySnapshot): number {
   return anchor >= 0 ? anchor + 1 : Math.min(snapshot.position, rows.length);
 }
 
-function recordRestore(ctx: PlanWriteContext, itemId: number, snapshot: ActivitySnapshot): Promise<PlanHistoryOutcome> {
-  const label = htmlToPlainText(snapshot.title);
-  return recordPlanChanges(ctx, [
-    { itemId, fieldKey: 'activity', beforeValue: null, afterValue: label, summary: `Restored activity "${label}"` },
-  ]);
-}
-
-/** Creates the row of a marked restore in one request that already carries the pending marker. */
-async function createPendingRow(
+/** Creates a marked activity's row in one request that already carries the pending marker. */
+export async function createPendingRow(
   ctx: PlanWriteContext,
   rows: RockItem[],
-  snapshot: ActivitySnapshot,
+  content: ActivityContent,
+  index: number,
   pending: string,
+  checkLease?: () => Promise<void>,
 ): Promise<RockItem | PlanActionFailure> {
   // Read from the channel, not a sibling row: the runsheet may be empty.
   const channel = (await rockGet(`/ContentChannels/${ctx.channelId}`, undefined, NO_CACHE)) as { ContentChannelTypeId?: number } | null;
   if (!channel?.ContentChannelTypeId) return failure('rock-error', SAVE_FAILED_ERROR);
+  assertAskedChannel(channel, ctx.channelId);
 
-  const { order, shifted } = roomAt(rows, restoreIndex(rows, snapshot));
+  const { order, shifted } = roomAt(rows, index);
   // Run even with nothing to move: as part of a save with a new row, it repeats the edit gate and
   // keeps the channel manually ordered.
-  const moved = await bulkWrite(ctx, shifted);
+  const moved = await bulkWrite(ctx, shifted, [], checkLease);
   if (!moved.ok) return moved.failure;
 
   const row = {
     ContentChannelId: ctx.channelId,
     ContentChannelTypeId: channel.ContentChannelTypeId,
-    Title: plainItemTitle(snapshot.title),
+    Title: plainItemTitle(content.title),
     Order: order,
     ForeignKey: pending,
   };
+  await checkLease?.();
   const created = (await rockPost('/ContentChannelItems', { ...row, Status: APPROVED_STATUS })) as number | { Id?: number } | null;
   const id = Number(typeof created === 'object' ? created?.Id : created);
   if (!Number.isSafeInteger(id) || id <= 0) return failure('rock-error', SAVE_FAILED_ERROR);
@@ -1040,25 +1225,26 @@ async function createPendingRow(
 }
 
 /**
- * Saves the snapshot values the pending row does not hold yet, leaving any value already there, then
+ * Saves the values the pending row does not hold yet, leaving any value already there, then
  * marks it done. A failed done mark still counts as saved when the row can be read: it stays pending,
  * and a retry finds it. 'not-saved' when the field save failed, or the row has gone; 'unknown' when
  * that read fails too.
  */
-async function finishRestoredRow(
+export async function finishPendingRow(
   ctx: PlanWriteContext,
   row: RockItem,
-  snapshot: ActivitySnapshot,
+  content: ActivityContent,
   marker: string,
+  checkLease?: () => Promise<void>,
 ): Promise<'saved' | 'not-saved' | 'unknown'> {
   const wanted: Record<string, string> = {
-    ...snapshot.attributeValues,
-    [TITLE_FIELD_KEY]: snapshot.title,
-    [DURATION_FIELD_KEY]: String(snapshot.durationMinutes),
-    [SONG_FIELD_KEY]: String(snapshot.songItemId ?? ''),
+    ...content.attributeValues,
+    [TITLE_FIELD_KEY]: content.title,
+    [DURATION_FIELD_KEY]: String(content.durationMinutes),
+    [SONG_FIELD_KEY]: String(content.songItemId ?? ''),
   };
   // Saving the activity title also writes the item Title, which someone may have changed on its own.
-  const renamed = Boolean(row.Title) && row.Title !== plainItemTitle(snapshot.title);
+  const renamed = Boolean(row.Title) && row.Title !== plainItemTitle(content.title);
   const changedKeys = Object.keys(wanted).filter(
     (key) => wanted[key] && !rawValue(row, key) && !(renamed && key === TITLE_FIELD_KEY),
   );
@@ -1066,24 +1252,25 @@ async function finishRestoredRow(
     ctx,
     [{
       ...rowFor(row),
-      title: snapshot.title,
-      duration: snapshot.durationMinutes,
-      songItemId: snapshot.songItemId,
-      attributeValues: { ...snapshot.attributeValues, [TITLE_FIELD_KEY]: snapshot.title },
+      title: content.title,
+      duration: content.durationMinutes,
+      songItemId: content.songItemId,
+      attributeValues: { ...content.attributeValues, [TITLE_FIELD_KEY]: content.title },
       changedKeys,
     }],
     [],
-    undefined,
+    checkLease,
     undefined,
     // Never recreate the row if it has gone: the new one would carry no marker.
     true,
   );
   if (!write.ok) return 'not-saved';
+  await checkLease?.();
 
   try {
     await rockPatch(`/ContentChannelItems/${row.Id}`, { ForeignKey: marker });
   } catch (error) {
-    log.warn('Could not mark a restored row as done:', error instanceof Error ? error.message : error);
+    log.warn('Could not mark a new activity as done:', error instanceof Error ? error.message : error);
     // A first call that was still running may have taken the row out meanwhile: then nothing is saved.
     return readItem(row.Id).then((found) => (found ? 'saved' : 'not-saved'), () => 'unknown');
   }
@@ -1091,7 +1278,7 @@ async function finishRestoredRow(
 }
 
 /**
- * Takes out the row a restore could not fill, unless a retry has finished it since. False when an
+ * Takes out the row a call could not fill, unless a retry has finished it since. False when an
  * incomplete row may remain; it stays pending, for a retry to finish.
  */
 async function removeUnfinishedRow(ctx: PlanWriteContext, itemId: number, marker: string): Promise<boolean> {
@@ -1100,45 +1287,51 @@ async function removeUnfinishedRow(ctx: PlanWriteContext, itemId: number, marker
     if (!row || row.ForeignKey === marker) return true;
     if ((await bulkWrite(ctx, [], [itemId])).ok) return true;
   } catch { /* Reported below. */ }
-  log.warn('Could not remove a row left by a failed restore.', { channelId: ctx.channelId, itemId });
+  log.warn('Could not remove an unfinished activity.', { channelId: ctx.channelId, itemId });
   return false;
 }
 
 /**
- * A restore that carries a request marker. The same marker sent again answers with, or finishes, the
- * row an earlier call created, so it does not make a second one.
+ * A restore, add or duplicate that carries a request marker. The same marker sent again answers with,
+ * or finishes, the row an earlier call created, so it does not make a second one. `plan` says what the
+ * row is to hold and where it goes; it fails when that can no longer be read.
  */
-async function restoreOnce(
+async function createOnce(
   ctx: PlanWriteContext,
   rows: RockItem[],
-  snapshot: ActivitySnapshot,
   marker: string,
+  madeBy: MadeBy,
+  plan: () => Placement | PlanActionFailure | Promise<Placement | PlanActionFailure>,
 ): Promise<ActivityActionResult> {
   try {
     const done = replayedRow(rows, marker);
     if (done) return done;
 
-    const pending = `${PENDING_MARKER_PREFIX}${marker.slice(OP_MARKER_PREFIX.length)}`;
+    const pending = pendingMarker(marker);
     const left = rows.find((row) => row.ForeignKey === pending);
+    const planned = await plan();
+    // With no source to finish it from, the unfinished row stays as it is.
+    if (isFailure(planned)) return left ? failure(planned.reason, INCOMPLETE_ROW_ERROR) : planned;
+    const { content, index } = planned;
     if (left) {
       // It has been on the runsheet since the earlier call, so it stays even if this save fails.
-      const finished = await finishRestoredRow(ctx, left, snapshot, marker);
-      if (finished !== 'saved') return failure('rock-error', finished === 'unknown' ? UNCONFIRMED_RESTORE_ERROR : INCOMPLETE_ROW_ERROR);
+      const finished = await finishPendingRow(ctx, left, content, marker);
+      if (finished !== 'saved') return failure('rock-error', finished === 'unknown' ? UNCONFIRMED_ERROR : INCOMPLETE_ROW_ERROR);
       const recorded = await latestFieldEntry(ctx.channelId, left.Id, 'activity');
-      const history: PlanHistoryOutcome = recorded ? { recorded: false, reason: 'unchanged' } : await recordRestore(ctx, left.Id, snapshot);
+      const history: PlanHistoryOutcome = recorded ? { recorded: false, reason: 'unchanged' } : await recordMade(ctx, left.Id, madeBy, content);
       return { status: 'saved', itemId: left.Id, history };
     }
 
-    const row = await createPendingRow(ctx, rows, snapshot, pending);
+    const row = await createPendingRow(ctx, rows, content, index, pending);
     if (isFailure(row)) return row;
-    const finished = await finishRestoredRow(ctx, row, snapshot, marker);
+    const finished = await finishPendingRow(ctx, row, content, marker);
     // The row may be whole, so it is left for the same key to find.
-    if (finished === 'unknown') return failure('rock-error', UNCONFIRMED_RESTORE_ERROR);
+    if (finished === 'unknown') return failure('rock-error', UNCONFIRMED_ERROR);
     if (finished === 'not-saved') {
       const removed = await removeUnfinishedRow(ctx, row.Id, marker);
       return failure('rock-error', removed ? SAVE_FAILED_ERROR : INCOMPLETE_ROW_ERROR);
     }
-    return { status: 'saved', itemId: row.Id, history: await recordRestore(ctx, row.Id, snapshot) };
+    return { status: 'saved', itemId: row.Id, history: await recordMade(ctx, row.Id, madeBy, content) };
   } finally {
     // This call wrote, or an earlier one did and may have ended before it dropped the cached plan.
     invalidatePlanCache(ctx.channelId);
@@ -1154,9 +1347,9 @@ export async function runRestoreActivity(ctx: PlanWriteContext, snapshot: Activi
   }
 
   const rows = await readChannelRows(ctx.channelId);
-  if (marker) return restoreOnce(ctx, rows, snapshot, marker);
+  if (marker) return createOnce(ctx, rows, marker, 'Restored', () => ({ content: snapshot, index: restoreIndex(rows, snapshot) }));
 
   const inserted = await insertRow(ctx, rows, restoreIndex(rows, snapshot), snapshot);
   if (!inserted.ok) return inserted.failure;
-  return { status: 'saved', itemId: inserted.itemId, history: await recordRestore(ctx, inserted.itemId, snapshot) };
+  return { status: 'saved', itemId: inserted.itemId, history: await recordMade(ctx, inserted.itemId, 'Restored', snapshot) };
 }

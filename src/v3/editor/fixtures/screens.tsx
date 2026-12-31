@@ -127,7 +127,7 @@ export function M21Editor() {
   return <EditingWorkspace mode="pending" initial={{ editingId: ACT.sermon, edits: [{ itemId: ACT.sermon, field: DURATION_FIELD_KEY, value: '46' }] }} />;
 }
 
-/** M22 "Editor offline": the change is kept on this device. */
+/** M22 "Editor offline". This gallery page keeps no device copy, so it asks to keep the page open. */
 export function M22EditorOffline() {
   return (
     <EditingWorkspace mode="ok" offline initial={{ editingId: ACT.sermon, edits: [{ itemId: ACT.sermon, field: DURATION_FIELD_KEY, value: '46' }] }} />

@@ -41,9 +41,12 @@ export function pinchScale(startScale: number, startGap: number, gap: number): n
   return startGap > 0 ? (startScale * gap) / startGap : startScale;
 }
 
-/** Where a scroll position goes so the point under the pointer stays under it while the scale changes. */
-export function scrollAfterZoom(scroll: number, pointer: number, before: number, after: number): number {
-  return ((scroll + pointer) * after) / before - pointer;
+/**
+ * Where a scroll position goes so the point under the pointer stays under it while the scale changes. What comes before
+ * the table in the scroll does not scale (issue 520): it is `above` high before the change and `aboveNow` after it.
+ */
+export function scrollAfterZoom(scroll: number, pointer: number, before: number, after: number, above = 0, aboveNow = above): number {
+  return ((scroll + pointer - above) * after) / before - pointer + aboveNow;
 }
 
 /** "Pin Activity" shows once the pin is off and Activity has scrolled fully out of view, not a sliver of it left (C21). */

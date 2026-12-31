@@ -11,6 +11,8 @@ import {
   rockResolveAccess,
 } from '@/server-actions/internal/rockResolveAccess';
 import { clearSessionCache, getSessionCache, setSessionCache, type CachedSession } from '@/server-actions/sessionCache';
+import { callerSession } from './callerSession';
+import { ROCK_PERSON_FOUND_CLAIM, ROCK_PERSON_IDS_CLAIM, ROCK_PERSON_ID_CLAIM } from './claims';
 import { getServerSession } from './getServerSession';
 
 export type { ResolveResult, CachedSession };
@@ -27,11 +29,9 @@ interface RockSession extends ResolveResult {
    * `access` for anything access-related.
    */
   personIds: number[];
+  /** The connected assistant acting for this person, as it names itself. Absent for the website. */
+  assistant?: string;
 }
-
-const ROCK_PERSON_ID_CLAIM = 'https://auth.favor.church/rock_person_id';
-const ROCK_PERSON_FOUND_CLAIM = 'https://auth.favor.church/rock_person_found';
-const ROCK_PERSON_IDS_CLAIM = 'https://auth.favor.church/rock_person_ids';
 
 function parseRockPersonIds(rawPersonIds: unknown, personId: number): number[] {
   if (
@@ -91,13 +91,8 @@ function buildUnionPersonIds(personId: number, personFound: unknown, claimedPers
   return [personId, ...claimedPersonIds.filter((id) => id !== personId)];
 }
 
-async function resolveRockSession(): Promise<RockSession> {
-  const session = await getServerSession();
-  if (!session?.user) {
-    throw new SignedOutError();
-  }
-
-  const profile = session.user as Record<string, any>;
+/** What a sign-in's claims say about who it is: the inputs `rockResolveAccess` turns into a Rock person. */
+export function signInIdentity(profile: Record<string, any>) {
   const { personId, personFound } = resolvePersonIdFromClaims(profile);
   const claimedPersonIds = parseRockPersonIds(profile[ROCK_PERSON_IDS_CLAIM], personId);
   // Authorization id set (may be `[personId]`/`[]` when ungated) — computed
@@ -114,6 +109,16 @@ async function resolveRockSession(): Promise<RockSession> {
   // claim; every other shape, absence included, fails closed.
   const isEmailVerified = emailVerifiedClaim === true || emailVerifiedClaim === 'true';
   const email = isEmailVerified ? rawEmail : '';
+  return { personId, claimedPersonIds, unionPersonIds, email };
+}
+
+async function resolveRockSession(): Promise<RockSession> {
+  const session = await getServerSession();
+  if (!session?.user) {
+    throw new SignedOutError();
+  }
+
+  const { personId, claimedPersonIds, unionPersonIds, email } = signInIdentity(session.user as Record<string, any>);
 
   // Check cache first if valid personId
   if (personId > 0) {
@@ -181,7 +186,8 @@ const getRockSessionOncePerRequest = cache(() => timed('rock-session', resolveRo
  * access policy; authentication alone does not grant runsheet access.
  */
 export function getRockSession(): Promise<RockSession> {
-  return getRockSessionOncePerRequest();
+  const caller = callerSession();
+  return caller ? Promise.resolve(caller) : getRockSessionOncePerRequest();
 }
 
 /**
@@ -193,14 +199,11 @@ export async function invalidateRockSession(): Promise<void> {
     const session = await getServerSession();
     if (!session?.user) return;
 
-    const profile = session.user as Record<string, any>;
-    const { personId, personFound } = resolvePersonIdFromClaims(profile);
+    // Re-derive the same union set `getRockSession` would have written
+    // with, through the same helper, so logout/profile-change clears the
+    // key a session actually wrote instead of one nothing wrote.
+    const { personId, unionPersonIds } = signInIdentity(session.user as Record<string, any>);
     if (personId > 0) {
-      // Re-derive the same union set `getRockSession` would have written
-      // with, through the same helpers, so logout/profile-change clears the
-      // key a session actually wrote instead of one nothing wrote.
-      const claimedPersonIds = parseRockPersonIds(profile[ROCK_PERSON_IDS_CLAIM], personId);
-      const unionPersonIds = buildUnionPersonIds(personId, personFound, claimedPersonIds);
       await clearSessionCache(personId, unionPersonIds);
     }
   } catch {

@@ -11,6 +11,11 @@ export const ATTEMPT_COOKIE_SECONDS = 5 * 60;
 /** Set by signing out, cleared by the next successful sign-in. */
 export const SIGNED_OUT_COOKIE = 'runsheet_signed_out';
 export const SIGNED_OUT_COOKIE_SECONDS = 30 * 24 * 60 * 60;
+/** Set by the version sign-out only: the page to come back to, as Auth0 returns everyone to the site root. Used by /signin, cleared by the next login. */
+export const VERSION_RETURN_COOKIE = 'runsheet_version_return';
+export const VERSION_RETURN_COOKIE_SECONDS = 5 * 60;
+/** A browser drops a cookie over 4096 bytes: a longer return path is not kept. */
+export const MAX_ENCODED_RETURN_TO = 3000;
 /** Login route flag: ask Auth0 for a fresh sign-in, so another email can be used. */
 export const FRESH_SIGNIN_PARAM = 'fresh';
 

@@ -2,17 +2,18 @@ import type { LastEditor, SaveFieldResult } from '@/lib/v3/plan/types';
 import type { RowSyncState } from '@/v3/ui';
 
 /**
- * Field save engine for the editor and the bulk grid (SPEC "Editing", "Sync states").
+ * Field save engine (SPEC "Sync states"): the save a step of Undo or Redo writes a cell through in Cards. The
+ * editor and the grid work on the runsheet's draft (runsheet 542) and never write here.
  *
- * Every edit is kept per activity field. After a short pause it is sent to saveField with the
+ * Every value written is kept per activity field. After a short pause it is sent to saveField with the
  * value the client loaded as `baseValue`, one request per field at a time. A field reads as saved
  * only once the server confirmed the value now on screen: an edit made while a save is in flight is
  * sent again after it, a conflict waits for the person's decision, and a failure keeps the text and
- * waits for Retry (or the next keystroke). Nothing here touches React; see useFieldSync.
+ * waits for Retry (or the next write). Nothing here touches React; see useFieldSync.
  */
 
 export type FieldSaveState =
-  /** Waiting for the pause after typing. */
+  /** Waiting for its short pause before it is sent. */
   | 'pending'
   /** Sent, waiting for the server. */
   | 'saving'
@@ -368,7 +369,7 @@ export function createFieldSync(options: FieldSyncOptions): FieldSync {
     },
 
     dispose() {
-      // Leaving the service inside the typing pause (Home, Roster, Back) must not lose the edit:
+      // Leaving the service before a step of Undo has left (Home, Roster, Back) must not lose it:
       // what still waits is sent now, before the engine shuts down.
       for (const [key, entry] of [...entries]) if (entry.state === 'pending') void send(key);
       disposed = true;
@@ -423,7 +424,7 @@ export function summarize(snapshot: FieldSyncSnapshot): SyncSummary {
 
 export type FieldMark = 'saving' | 'local' | 'notSaved' | null;
 
-/** What a field label shows (SPEC sync table: "Saving", "On this device only", "Not saved"). */
+/** What a field label shows: a value not stored yet reads "Changed", one Rock did not take "Not saved". */
 export function fieldMark(entry: FieldEntry | undefined): FieldMark {
   if (!entry) return null;
   switch (entry.state) {

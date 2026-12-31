@@ -40,6 +40,8 @@ export interface RunsheetItemRow {
   detail?: string;
   /** Rock `ContentChannelItem.Id` of the linked Song, when the title cell is a music cell. */
   songItemId?: number | null;
+  /** What ties the row to the same row of the day's other services. Only the V3 plan read sets it. */
+  siblingKey?: string;
   changedKeys?: string[];
   anchorPreacher?: string;
   mainInstrument?: string;
@@ -74,4 +76,8 @@ export interface RunsheetDetails {
   contentChannelTypeId: number;
   columns: DynamicAttributeColumn[];
   items: RunsheetItemRow[];
+  /** A template's own name ("Sunday Template"), which its channel name may not carry. */
+  templateName?: string;
+  /** Set when Rock has the SECTION item attribute. Its value is on each row, never in `columns`. */
+  sectionsEnabled?: true;
 }

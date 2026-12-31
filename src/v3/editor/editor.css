@@ -16,6 +16,11 @@
   height: 100%;
   background: var(--bg);
 }
+/* A dialog over the editor (Save changes, Section timing): its shade lies over the editor too, which then takes
+   no press (issue 558). The dialog comes after its shade in the page, so it stays on top at the same level. */
+.v3:has(.v3-ed) .v3-scrim {
+  z-index: var(--z-sheet);
+}
 .v3 .v3-ed-h {
   gap: var(--s3);
 }
@@ -51,6 +56,31 @@
 }
 .v3 .v3-ed-songs {
   margin-bottom: var(--s2);
+}
+
+/* A draft's duration box (runsheet 542, B5): the number and "min" sit together in the middle cell. */
+.v3 .v3-ed .v3-ed-num {
+  display: grid;
+  grid-auto-flow: column;
+  /* the unit stands on the number's baseline; the pair is centred in the cell */
+  align-items: baseline;
+  align-content: center;
+  justify-content: center;
+  gap: var(--s1);
+  min-width: 0;
+  border-left: 1px solid var(--rule);
+  border-right: 1px solid var(--rule);
+  font-size: var(--t-b);
+  font-weight: 700;
+}
+.v3 .v3-ed .v3-ed-num input {
+  max-width: 100%;
+  min-height: var(--touch);
+  border: 0;
+  text-align: right;
+}
+.v3 .v3-ed .v3-ed-num input:only-child {
+  text-align: center;
 }
 
 /* people chips */

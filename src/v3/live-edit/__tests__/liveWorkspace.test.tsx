@@ -14,10 +14,9 @@ import { fixtureHistoryClient } from '@/v3/history/fixtures/data';
 import type { MenuItem } from '@/v3/ui';
 import { ACT, FIXTURE_SONGS, fixtureActions, fixtureChanges, fixturePlan } from '@/v3/workspace/fixtures/data';
 import { ServiceWorkspace, type ServiceWorkspaceProps, type TodayChoice, type WorkspaceLayout } from '@/v3/workspace/ServiceWorkspace';
-import type { WorkspaceActions } from '@/v3/workspace/types';
-import type { PendingWork } from '../finishMessage';
 import { serviceWindow, type ServiceSchedule } from '../lifecycle';
 import { useLiveService } from '../useLiveService';
+import { StubGrid } from '@/v3/workspace/__fixtures__/stubGrid';
 
 // Async waits get headroom for a loaded machine; the default 1s flaked under heavy parallel load.
 configure({ asyncUtilTimeout: 5000 });
@@ -50,7 +49,6 @@ interface HarnessProps {
   frozen?: boolean;
   initialEditing?: boolean;
   layout?: WorkspaceLayout;
-  pending?: PendingWork;
   entry?: 'tab' | 'link';
   onPick?: (id: number) => void;
   withMenu?: boolean;
@@ -66,7 +64,6 @@ function Harness({
   frozen = true,
   initialEditing,
   layout: initialLayout = 'timeline',
-  pending,
   entry = 'tab',
   onPick,
   withMenu = false,
@@ -102,7 +99,7 @@ function Harness({
       onPickService={onPick ?? (() => undefined)}
       layout={layout}
       onLayoutChange={setLayout}
-      renderBulk={() => <table aria-label="Bulk edit grid" />}
+      renderBulk={() => <StubGrid><table aria-label="Table grid" /></StubGrid>}
       renderEditor={(activity, close) => (
         <div>
           <p>Editing {activity.titleText}</p>
@@ -112,7 +109,6 @@ function Harness({
         </div>
       )}
       presence={<span>PR HL</span>}
-      pending={pending}
       changes={fixtureChanges()}
       moreItems={moreItems}
       {...extra}
@@ -215,7 +211,7 @@ describe('J1 a planner on a running service', () => {
   it('opens with editing on (Rico, 2026-12-20: planners edit during the service), with the live context shown', () => {
     render(<Harness />);
     expectLiveEditing();
-    expect(screen.getByRole('group', { name: 'Workspace layout' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'View' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
     expect(screen.getByText('Live')).toBeInTheDocument();
     expect(screen.getByText('9:47 AM Manila time. Activities above were planned for earlier.')).toBeInTheDocument();
@@ -251,10 +247,10 @@ describe('J1 a planner on a running service', () => {
 describe('J3 editing held across views, layouts and the editor', () => {
   it('stays on through Bulk edit, back to Timeline, a team view and the activity editor', () => {
     render(<Harness />);
-    fireEvent.click(screen.getByRole('button', { name: 'Bulk edit' }));
-    expect(screen.getByRole('table', { name: 'Bulk edit grid' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+    expect(screen.getByRole('table', { name: 'Table grid' })).toBeInTheDocument();
     expect(document.querySelector('.v3-wsbar')).toHaveAttribute('data-state', 'edit');
-    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cards' }));
     expect(document.querySelector('.v3-wsbar')).toHaveAttribute('data-state', 'edit');
     fireEvent.click(screen.getByRole('button', { name: 'View: All' }));
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Audio' }));
@@ -271,14 +267,14 @@ describe('J5 and J6: a service starting mid-edit', () => {
     // 7:59:30 AM Manila: the 9:00 AM service's first activity starts at 8:00.
     jest.useFakeTimers({ now: new Date('2026-12-12T23:59:30Z') });
     render(<Harness clock={{ dateKey: TODAY, minutes: 479.5 }} frozen={false} />);
-    expect(screen.getByRole('group', { name: 'Workspace layout' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'View' })).toBeInTheDocument();
     expect(screen.queryByText('Live')).not.toBeInTheDocument();
     act(() => {
       jest.advanceTimersByTime(40_000);
     });
     expect(screen.getByText('Live')).toBeInTheDocument();
     expectLiveEditing();
-    expect(screen.getByRole('group', { name: 'Workspace layout' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'View' })).toBeInTheDocument();
   });
 });
 
@@ -287,7 +283,7 @@ describe('no read-first during a service (Rico, 2026-12-20: "editing shouldn\'t 
     render(<Harness initialEditing={false} />);
     expectLiveEditing();
     expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
-    expect(screen.getByRole('group', { name: 'Workspace layout' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'View' })).toBeInTheDocument();
     fireEvent.click(rowButton('Sermon'));
     expect(screen.getByRole('button', { name: 'More actions for Sermon' })).toBeInTheDocument();
   });
@@ -305,10 +301,10 @@ describe('J8: no bypass', () => {
     // #305: the only bar a viewer gets is the Timeline / Table switch, and the table is read-only.
     expect(document.querySelector('.v3-wsbar')).toHaveAttribute('data-state', 'view');
     expect(document.querySelectorAll('.v3-bk-grid input, .v3-bk-grid [contenteditable="true"], .v3-bk-grid [role="textbox"]')).toHaveLength(0);
-    fireEvent.click(within(screen.getByRole('group', { name: 'Workspace layout' })).getByRole('button', { name: /Timeline/ }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: 'Cards' }));
     expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
     expect(screen.queryByText('Editing is off during the service')).not.toBeInTheDocument();
-    expect(screen.queryByRole('table', { name: 'Bulk edit grid' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: 'Table grid' })).not.toBeInTheDocument();
     expect(screen.queryByText('Editing Sermon')).not.toBeInTheDocument();
     fireEvent.click(rowButton('Sermon'));
     expect(screen.queryByRole('button', { name: 'Add below' })).not.toBeInTheDocument();
@@ -332,7 +328,7 @@ describe('bulk edit gate after the T14 restack', () => {
   it('J8: a viewer on an empty runsheet asked for Bulk edit gets the empty state, no grid', () => {
     render(<Harness canEdit={false} layout="bulk" extra={{ plan: emptyPlan(false) }} />);
     expect(screen.getByText('Nothing has been added to this runsheet yet.')).toBeInTheDocument();
-    expect(screen.queryByRole('table', { name: 'Bulk edit grid' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: 'Table grid' })).not.toBeInTheDocument();
   });
 
   it('opens the side editor for an add from the timeline when Bulk edit has no grid to show', async () => {
@@ -342,18 +338,17 @@ describe('bulk edit gate after the T14 restack', () => {
     expect(await screen.findByText('Editing New activity')).toBeInTheDocument();
   });
 
-  it('an add that lands after switching to Bulk edit queues no hidden side editor', async () => {
-    type Added = Awaited<ReturnType<WorkspaceActions['addActivity']>>;
-    let land: (value: Added) => void = () => undefined;
+  it('switching to Bulk edit over a new activity asks first, and nothing of it is sent', () => {
     const plan = { ...fixturePlan({ canEdit: true, startMinutes: 480 }), channelId: 2291 };
-    const actions: WorkspaceActions = { ...fixtureActions(plan), addActivity: () => new Promise<Added>((r) => (land = r)) };
+    const actions = fixtureActions(plan);
+    const add = jest.spyOn(actions, 'addActivity');
     render(<Harness clock={BEFORE} extra={{ actions }} />);
     const adds = screen.getAllByRole('button', { name: 'Add activity' });
     fireEvent.click(adds[adds.length - 1]);
-    fireEvent.click(screen.getByRole('button', { name: 'Bulk edit' }));
-    await act(async () => land({ status: 'saved', itemId: 4242 } as Added));
-    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }));
-    expect(screen.queryByText('Editing New activity')).not.toBeInTheDocument();
+    expect(screen.getByText('Editing New activity')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+    expect(screen.getByRole('dialog', { name: /^Save changes to/ })).toBeInTheDocument();
+    expect(add).not.toHaveBeenCalled();
   });
 });
 
@@ -423,7 +418,7 @@ describe('J17 to J19: entries and lifecycle', () => {
     expect(screen.queryByText(/Activities above were planned for earlier/)).not.toBeInTheDocument();
     expect(document.querySelectorAll('.v3-act-quiet')).toHaveLength(0);
     expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
-    expect(screen.getByRole('group', { name: 'Workspace layout' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'View' })).toBeInTheDocument();
     expect(scrollTo).not.toHaveBeenCalled();
   });
 
@@ -434,9 +429,9 @@ describe('J17 to J19: entries and lifecycle', () => {
     expect(screen.queryByRole('button', { name: 'Finish editing and return to reading' })).not.toBeInTheDocument();
   });
 
-  it('a template reads "Template · campus" with no live marks', () => {
+  it('a template reads "Template · campus", with no live marks and no claim to be the default', () => {
     render(<Harness entry="link" schedule={{ ...MANILA, dateKey: null, template: true }} />);
-    expect(document.querySelector('.v3-ws-sub')).toHaveTextContent('Template · Manila. New services start from this.');
+    expect(document.querySelector('.v3-ws-sub')).toHaveTextContent(/^Template · Manila$/);
     expect(screen.getByRole('button', { name: 'Add activity' })).toBeInTheDocument();
   });
 });
@@ -513,7 +508,8 @@ describe('T4 to T6 (14.21): the reading row, Edit in More, calm springs and swip
   it('the stylesheet gives the header one height per state under 900 and one bar height at 900 and up (issue 330: 60 and 48)', () => {
     const css = fs.readFileSync(path.join(process.cwd(), 'src/v3/workspace/workspace.css'), 'utf8');
     expect(css).toMatch(/--ws-head-read: calc\(var\(--tab-h\) \+ (?:1px|var\(--ws-hair\))\)/);
-    expect(css).toContain('--ws-head-edit: calc(var(--s7) * 2 + var(--s6))');
+    expect(css).toContain('--ws-bar-row: calc(var(--touch) + var(--s2))');
+    expect(css).toContain('--ws-head-edit: calc(var(--ws-head-read) + var(--ws-bar-row))');
     expect(css).toMatch(/@media \(min-width: 900px\) \{\s*\.v3 \.v3-wsbar \{[^}]*height: calc\(var\(--ws-bar2-h\)\)/);
     expect(css).toMatch(/\.v3 \.v3-ws-top \.v3-svc-bar \{[^}]*height: calc\(var\(--ws-bar1-h\) \+ var\(--ws-bar2-h\)\)/);
     const tokens = fs.readFileSync(path.join(process.cwd(), 'src/v3/styles/tokens.css'), 'utf8');

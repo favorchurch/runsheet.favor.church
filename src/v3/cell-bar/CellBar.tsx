@@ -9,7 +9,7 @@ export type CellBarMove = 'prev' | 'next' | 'down' | 'done';
 export interface CellBarProps {
   /** Column name, e.g. "Lighting". */
   column: string;
-  /** "Saving", "On this device only", "Not saved", or empty when saved. */
+  /** "Changed", "Not saved", or empty for a stored value. */
   state: string;
   stateTone?: 'pending' | 'bad' | null;
   /** Activity name, e.g. "Fast Songs". */
@@ -23,6 +23,28 @@ export interface CellBarProps {
 const keepFocus = (event: ReactPointerEvent | ReactMouseEvent) => event.preventDefault();
 /** A click this soon after a touch press is the same press: WebKit sends none once pointerdown is held. */
 const TOUCH_CLICK_MS = 800;
+
+/**
+ * The click of a touch press is hit-tested after its release, and Done takes the bar away at the release: that
+ * click would land on what is underneath, such as a tab of the tab bar. It goes nowhere instead. A new press is
+ * its own, and so is a click when the browser sends none for this one (WebKit).
+ */
+function swallowClick() {
+  const stop = (event: Event) => {
+    event.preventDefault();
+    // Before the document's own listeners: the leave guard reads a link's click there.
+    event.stopPropagation();
+    off();
+  };
+  const off = () => {
+    window.clearTimeout(timer);
+    window.removeEventListener('click', stop, true);
+    window.removeEventListener('pointerdown', off, true);
+  };
+  const timer = window.setTimeout(off, TOUCH_CLICK_MS);
+  window.addEventListener('click', stop, true);
+  window.addEventListener('pointerdown', off, true);
+}
 
 /**
  * The 52px cell bar on top of the on-screen keyboard (SPEC 13.5): the column and its save state, the
@@ -43,6 +65,7 @@ export const CellBar = forwardRef<HTMLDivElement, CellBarProps>(function CellBar
       onPointerUp={(event) => {
         if (event.pointerType !== 'touch' && event.pointerType !== 'pen') return;
         touchedAt.current = Date.now();
+        swallowClick();
         onMove(move);
       }}
       onClick={() => {

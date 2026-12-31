@@ -23,6 +23,7 @@ interface FakeItem {
   ContentChannelTypeId: number;
   Title: string;
   Order: number;
+  ForeignKey?: string;
 }
 
 interface FakeAttributeValue {
@@ -147,6 +148,7 @@ class FakeRock {
         ContentChannelTypeId: body.ContentChannelTypeId,
         Title: body.Title,
         Order: body.Order,
+        ...(body.ForeignKey ? { ForeignKey: body.ForeignKey } : {}),
       });
       return id;
     }
@@ -200,9 +202,16 @@ export function isItemRead(url: string, params: Record<string, any> | undefined,
   return url === '/ContentChannelItems' && params?.$filter === `Id eq ${itemId}`;
 }
 
+/** As rockFetch: a read that must be a list fails on any other answer. */
+async function read(url: string, params?: Record<string, any>, _noCache?: boolean, options?: { mustBeList: true }): Promise<any> {
+  const answer = await fakeRock.get(url, params);
+  if (options?.mustBeList && !Array.isArray(answer)) throw new Error(`Rock API returned an invalid list for ${url}`);
+  return answer;
+}
+
 export const rockFetchMock = {
-  rockGet: (url: string, params?: Record<string, any>) => fakeRock.get(url, params),
-  rockGetPublic: (url: string, params?: Record<string, any>) => fakeRock.get(url, params),
+  rockGet: read,
+  rockGetPublic: read,
   rockPost: (url: string, body?: unknown) => fakeRock.post(url, body),
   rockPatch: (url: string, body?: unknown) => fakeRock.patch(url, body),
   rockDelete: (url: string) => fakeRock.del(url),

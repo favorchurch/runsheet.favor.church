@@ -34,13 +34,13 @@ describe('runsheet loading server behavior', () => {
     await rockGetAvailableRunsheetChannels();
     await rockGetRunsheetDetails(42);
 
-    expect(mockRockGet).toHaveBeenCalledWith('/ContentChannels', expect.any(Object));
+    expect(mockRockGet).toHaveBeenCalledWith('/ContentChannels', expect.any(Object), undefined, { mustBeList: true });
     // The list may be cached. The runsheet's own content must not be: the Next.js
     // Data Cache served an older copy of a just-edited runsheet on reload.
     const listCall = mockRockGet.mock.calls.find(([url]) => url === '/ContentChannels');
     expect(listCall?.[2]).not.toBe(true);
     expect(mockRockGet).toHaveBeenCalledWith('/ContentChannels/42', undefined, true);
-    expect(mockRockGet).toHaveBeenCalledWith('/Attributes', expect.any(Object), true);
+    expect(mockRockGet).toHaveBeenCalledWith('/Attributes', expect.any(Object), true, { mustBeList: true });
   });
 
   it('starts independent attributes and item reads together after channel lookup', async () => {

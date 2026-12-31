@@ -9,6 +9,7 @@ import { useActivityEditing } from '@/v3/editor/useActivityEditing';
 import { FIXTURE_SONGS, fixturePlan, fixtureRoles } from '../fixtures/data';
 import type { KeyRolesStripProps } from '../KeyRolesStrip';
 import { ServiceWorkspace } from '../ServiceWorkspace';
+import { StubGrid } from '@/v3/workspace/__fixtures__/stubGrid';
 
 const STORE = 'runsheet.rosterStrip.v1';
 const MNL = 'MNL // December 20, 2026 // 9AM';
@@ -201,7 +202,7 @@ describe('a platform role', () => {
       <div className="v3-ws-bulk">
         {strip({ initialOpen: true })}
         <div className="v3-bk-wrap">
-          <table>
+          <table className="v3-bk-grid">
             <thead />
             <tbody>
               {PLAN.activities.map((activity) => (
@@ -239,6 +240,18 @@ describe('a platform role', () => {
     expect(screen.getByTestId('Sermon')).toHaveAttribute('data-kr-jump');
     act(() => void jest.advanceTimersByTime(1));
     expect(screen.getByTestId('Sermon')).not.toHaveAttribute('data-kr-jump');
+  });
+
+  it('brings its row under the notice strip, the position bar and the headings (issue 520, A5)', () => {
+    const { view, scrollTo } = inTable();
+    const frame = view.container.querySelector<HTMLElement>('.v3-bk-wrap')!;
+    for (const [name, height] of [['v3-bk-strip', 40], ['v3-bk-top', 8]] as const) {
+      const part = frame.appendChild(document.createElement('div'));
+      part.className = name;
+      part.getBoundingClientRect = () => ({ top: 200, height }) as DOMRect;
+    }
+    fireEvent.click(screen.getByRole('button', { name: /^Preacher:/ }));
+    expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 100 + 700 - 200 - (40 + 8 + 44) }));
   });
 
   it('jumps without animation when the device asks for less motion', () => {
@@ -286,7 +299,7 @@ describe('in the workspace', () => {
     sub: 'Manila',
     offline: false,
     onChangeRole: () => undefined,
-    renderBulk: () => <p>grid</p>,
+    renderBulk: () => <StubGrid />,
     onLayoutChange: () => undefined,
     layout: 'bulk' as const,
     initial: { disclosures: ['roles' as const] },
@@ -316,12 +329,18 @@ describe('in the workspace', () => {
     expect(pickers()).toHaveLength(0);
   });
 
-  it('reads the platform roles from the rows the table shows, edits and all', () => {
+  it('reads the platform roles from the rows the table shows, edits and all', async () => {
+    const sermon = RUNSHEET.activities.find((row) => row.titleText === 'Sermon')!.id;
+    // An edit of the Table is a change of the draft: not stored, and on screen at once.
     workspace({
-      overlay: (rows) =>
-        rows.map((row) => (row.titleText === 'Sermon' ? { ...row, people: [{ key: 'p', label: 'Preacher', names: ['Ben Cruz'] }] } : row)),
+      draft: {
+        identity: null,
+        tabs: null,
+        send: () => Promise.reject(new Error('Nothing is saved here.')),
+        onReady: ({ controller }) => void controller.apply({ kind: 'set', id: sermon, field: 'PLATFORM', value: 'Ben Cruz' }),
+      },
     });
-    expect(screen.getByRole('button', { name: 'Preacher: Ben Cruz. Show in the table' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Preacher: Ben Cruz. Show in the table' })).toBeInTheDocument();
   });
 
   it('names no campus on a Global runsheet, whose campus time is only the viewer clock', () => {
@@ -393,7 +412,8 @@ describe('the Aa text size', () => {
 
   it('scales the strip header, cells and footer with the table', () => {
     const scaled = rules('../../type-controls/type-controls.css').find((rule) => /--t-s:\s*calc\(.*var\(--tc,/.test(rule.body));
-    expect(scaled?.selectors).toContain('.v3 .v3-ws-bulk > .v3-kr');
+    // The strip is inside .v3-bk, the grid's frame (issue 520, tableScroll.test.tsx), which scales all it holds.
+    expect(scaled?.selectors).toContain('.v3 .v3-bk');
     expect(scaled?.body).toMatch(/--t-xs:\s*calc\(.*var\(--tc,/);
 
     const styles = rules('../workspace.css');
@@ -419,17 +439,14 @@ describe('when the screen is short of height', () => {
     expect(phone).toMatch(/\.v3-kr \.v3-ws-disc-b \{\s*max-height: 46dvh;/);
   });
 
-  it('lets the open strip give way and scroll so the table keeps room for rows', () => {
-    expect(always).toMatch(/\.v3-ws-bulk > \.v3-kr \{\s*flex: 0 1 auto;\s*min-height: var\(--touch\);/);
+  it('lets the open strip give way and scroll where it is not part of the table scroll (Cards and other places)', () => {
     expect(always).toMatch(/\.v3 \.v3-kr > \.v3-ws-disc \{\s*display: flex;\s*flex-direction: column;\s*min-height: 0;/);
     expect(always).toMatch(/\.v3-kr \.v3-ws-disc-b \{\s*min-height: 0;[^}]*overflow: auto;/);
   });
 
-  it('keeps the table floor off while a keyboard is up, when the strip is hidden', () => {
-    expect(always).toMatch(
-      /\.v3-ws-bulk:not\(:has\(\.v3-bk\[data-kb\]\)\) > \.v3-kr ~ \.v3-bk \{\s*min-height: calc\(var\(--touch\) \* 3\);/,
-    );
-    expect(always).toMatch(/\.v3-ws-bulk:has\(\.v3-bk\[data-kb\]\) > \.v3-kr \{\s*display: none;/);
+  it('neither gives the table a floor nor hides the strip for a keyboard: both are in one scroll (issue 520)', () => {
+    expect(css).not.toMatch(/\.v3-kr ~ \.v3-bk/);
+    expect(css).not.toMatch(/\[data-kb\][^{}]*\.v3-kr/);
   });
 
   it('draws the mark on a row a platform role jumped to', () => {

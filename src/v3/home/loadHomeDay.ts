@@ -4,18 +4,12 @@ import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { serverLog } from '@/lib/serverLog';
 import { buildServicePlan } from '@/lib/v3/plan/planModel';
 import type { MyAssignment } from '@/lib/v3/roster/rosterModel';
-import type { ServiceRow } from '@/lib/v3/services/serviceList';
 import {
-  campusVenue,
-  cardMeta,
+  campusShiftMinutes,
   compactRundown,
-  dayMeta,
   hasOwnStart,
   nextServiceDay,
-  serviceDayHeading,
-  serviceTimeLabel,
-  servingOn,
-  venueName,
+  readyHomeDay,
   type HomeDay,
   type HomeRundown,
 } from '@/lib/v3/home/nextServiceDay';
@@ -31,9 +25,9 @@ const log = serverLog('v3HomeDay');
  * the full runsheet page), then the shared plan entry, which holds nothing person-specific. The plan
  * model drops roster rows and restricted columns; Home keeps only each cue's title and time.
  * Any failure, including a runsheet that is gone, is this card's error (never "No rundown yet" and
- * never the page's error).
+ * never the page's error). `shiftMinutes` puts a Global runsheet's cue times on the campus clock.
  */
-export async function readHomeRundown(channelId: number): Promise<HomeRundown> {
+export async function readHomeRundown(channelId: number, shiftMinutes = 0): Promise<HomeRundown> {
   try {
     const access = await requireV3ChannelViewAccess(channelId);
     if (!access.allowed) return { state: 'error' };
@@ -44,7 +38,7 @@ export async function readHomeRundown(channelId: number): Promise<HomeRundown> {
       roster: null,
       preacherNotes: null,
     });
-    return compactRundown(plan.activities, hasOwnStart(shared.details));
+    return compactRundown(plan.activities, hasOwnStart(shared.details), shiftMinutes);
   } catch (error) {
     log.warn('Rundown read failed:', error instanceof Error ? error.message : error);
     return { state: 'error' };
@@ -65,34 +59,26 @@ export interface HomeDayInput {
  * already applies every visibility rule; a failed list is Home's error, never "No upcoming service".
  */
 export async function loadHomeDay(input: HomeDayInput): Promise<HomeDay> {
-  const list = await listServices({ campus: input.campus });
+  const list = await listServices({ campus: input.campus, awaiting: 'global' });
   if (!list.ok) return { state: 'error', campusName: input.campusName };
   const day = nextServiceDay(
-    list.groups.flatMap((g) => g.services),
+    [...list.groups.flatMap((g) => g.services), ...(list.awaiting ?? [])],
     input.today,
   );
   if (!day) return { state: 'none', campusName: input.campusName };
 
   const [assignments, rundowns] = await Promise.all([
     input.assignments,
-    Promise.all(day.rows.map((row) => readHomeRundown(row.id))),
+    Promise.all(
+      day.rows.map((row) => (row.awaiting ? ({ state: 'awaiting' } as const) : readHomeRundown(row.id, campusShiftMinutes(row)))),
+    ),
   ]);
-  const multiCampus = new Set(day.rows.map((row) => row.campus)).size > 1;
-  return {
-    state: 'ready',
+  return readyHomeDay({
+    campusName: input.campusName,
     date: day.date,
-    heading: serviceDayHeading(day.date),
-    meta: dayMeta(input.campusName, day.rows),
-    cards: day.rows.map((row: ServiceRow, i) => {
-      const time = serviceTimeLabel(row.time);
-      return {
-        id: row.id,
-        heading: time || (multiCampus ? campusVenue(row) : venueName(row)),
-        meta: cardMeta(row, { headingIsVenue: !time, multiCampus }),
-        serving: servingOn(row, assignments),
-        rundown: rundowns[i],
-        href: homeServiceHref(row.id),
-      };
-    }),
-  };
+    rows: day.rows,
+    rundowns,
+    assignments,
+    href: homeServiceHref,
+  });
 }

@@ -384,6 +384,48 @@ function notIn(cell: CompareCell, reference: CompareService): string {
   return 'Not in ' + compactName(cell.service, reference);
 }
 
+/** A service's cell when it has no such row here: named as not having it, or still being read. */
+function Absent({ cell, reference }: { cell: Exclude<CompareCell, OkCell>; reference: CompareService }) {
+  if (cell.status === 'missing') return <span className="v3-cmp-none">{notIn(cell, reference)}</span>;
+  return cell.status === 'loading' ? <Skeleton /> : null;
+}
+
+/**
+ * A section heading's set times, under its band and in the service columns (issue 255). Nothing when no
+ * service has one and the heading has not moved.
+ */
+function SetTimes({ row, reference }: { row: CompareRow; reference: CompareService }) {
+  const timed = row.present.some((cell) => cell.values.setTime);
+  if (!timed && !row.present.some((cell) => cell.moved)) return null;
+  return (
+    <tr role="row" className="v3-cmp-when v3-cmp-secat">
+      <td role="cell" className="v3-cmp-f v3-cmp-len" />
+      {row.cells.map((cell) => {
+        const setTime = cell.status === 'ok' && timed ? cell.values.setTime || 'No set time' : null;
+        return (
+          <td role="cell" key={cell.service.channelId} className="v3-cmp-at">
+            {cell.status === 'ok' ? (
+              <>
+                {setTime && cell.differs.setTime ? (
+                  <ins className="v3-cmp-n">
+                    <VisuallyHidden>Differs: </VisuallyHidden>
+                    {setTime}
+                  </ins>
+                ) : (
+                  setTime
+                )}
+                {cell.moved ? <span className="v3-cmp-moved">{cell.moved}</span> : null}
+              </>
+            ) : (
+              <Absent cell={cell} reference={reference} />
+            )}
+          </td>
+        );
+      })}
+    </tr>
+  );
+}
+
 /**
  * One activity: a green band with its title and tag, then, in the same band and the table's own
  * columns, its length under the field labels and each service's start time (no Start row). Then a
@@ -415,7 +457,7 @@ function ActivityRows({
   const ref = row.present[0];
   return (
     <>
-      <tr role="row" className="v3-cmp-band" data-here={here || undefined}>
+      <tr role="row" className={cx('v3-cmp-band', row.heading && 'v3-cmp-sec')} data-here={here || undefined}>
         <th role="rowheader" colSpan={n + 1} scope="colgroup">
           <div>
             <span className="v3-cmp-tt">{row.title}</span>
@@ -431,41 +473,43 @@ function ActivityRows({
           </td>
         </tr>
       ) : null}
-      <tr role="row" className="v3-cmp-when">
-        <td role="cell" className="v3-cmp-f v3-cmp-len">
-          {ref && row.same.duration ? (
-            <>
-              <VisuallyHidden>Length </VisuallyHidden>
-              {tightDuration(ref.values.duration)}
-            </>
-          ) : null}
-        </td>
-        {row.cells.map((cell) => (
-          <td role="cell" key={cell.service.channelId} className="v3-cmp-at">
-            {cell.status === 'ok' ? (
+      {row.heading ? (
+        <SetTimes row={row} reference={reference} />
+      ) : (
+        <tr role="row" className="v3-cmp-when">
+          <td role="cell" className="v3-cmp-f v3-cmp-len">
+            {ref && row.same.duration ? (
               <>
-                <a
-                  className="v3-cmp-at-a"
-                  href={serviceHref(cell.service.channelId, cell.activityId)}
-                  aria-label={`${cell.start}, open ${cell.title || 'this activity'} in ${compactName(cell.service, reference)}`}
-                  data-cmp-return={timeKey(cell.service.channelId, cell.activityId)}
-                  data-stays-on-page={cell.service.channelId === reference.channelId ? '' : undefined}
-                  onClick={(event) =>
-                    openInApp(event, () => onOpen(cell.service.channelId, cell.activityId, { control: timeKey(cell.service.channelId, cell.activityId), title: row.title }))
-                  }
-                >
-                  {cell.start}
-                </a>
-                {cell.moved ? <span className="v3-cmp-moved">{cell.moved}</span> : null}
+                <VisuallyHidden>Length </VisuallyHidden>
+                {tightDuration(ref.values.duration)}
               </>
-            ) : cell.status === 'missing' ? (
-              <span className="v3-cmp-none">{notIn(cell, reference)}</span>
-            ) : cell.status === 'loading' ? (
-              <Skeleton />
             ) : null}
           </td>
-        ))}
-      </tr>
+          {row.cells.map((cell) => (
+            <td role="cell" key={cell.service.channelId} className="v3-cmp-at">
+              {cell.status === 'ok' ? (
+                <>
+                  <a
+                    className="v3-cmp-at-a"
+                    href={serviceHref(cell.service.channelId, cell.activityId)}
+                    aria-label={`${cell.start}, open ${cell.title || 'this activity'} in ${compactName(cell.service, reference)}`}
+                    data-cmp-return={timeKey(cell.service.channelId, cell.activityId)}
+                    data-stays-on-page={cell.service.channelId === reference.channelId ? '' : undefined}
+                    onClick={(event) =>
+                      openInApp(event, () => onOpen(cell.service.channelId, cell.activityId, { control: timeKey(cell.service.channelId, cell.activityId), title: row.title }))
+                    }
+                  >
+                    {cell.start}
+                  </a>
+                  {cell.moved ? <span className="v3-cmp-moved">{cell.moved}</span> : null}
+                </>
+              ) : (
+                <Absent cell={cell} reference={reference} />
+              )}
+            </td>
+          ))}
+        </tr>
+      )}
       {lines.map((line) => {
         const shared = allOk && row.cells.length > 1 && line.key !== 'title' && row.same[line.key];
         return (
@@ -551,8 +595,10 @@ export function CompareTable({ slots: given, self: givenSelf, viewId, songTitle,
   const self = useMemo(() => slots.find((slot) => slot.service.channelId === givenSelf.channelId)?.service ?? givenSelf, [slots, givenSelf]);
   const comparison = useMemo(() => buildComparison(slots, viewId, songTitle), [slots, viewId, songTitle]);
   const n = slots.length;
-  const total = comparison.rows.length;
+  const total = comparison.rows.filter((row) => !row.heading).length;
   const differing = comparison.differCount;
+  // Headings are not counted, but a set time that differs must not read as "No differences".
+  const headingDiffers = comparison.rows.some((row) => row.heading && row.differs);
   const base = comparison.ready[0] ?? self;
   const baseName = compactTime(base.time);
   const loadingSlot = slots.find((slot) => slot.status === 'loading');
@@ -563,7 +609,7 @@ export function CompareTable({ slots: given, self: givenSelf, viewId, songTitle,
   let strip: ReactNode;
   if (comparison.ready.length < 2) {
     strip = loadingSlot ? <span>Reading {shortName(loadingSlot.service)}.</span> : <span>Nothing to compare yet.</span>;
-  } else if (differing === 0) {
+  } else if (differing === 0 && !headingDiffers) {
     strip = (
       <span>
         <b>No differences.</b> These {comparison.ready.length} services match.
@@ -572,13 +618,19 @@ export function CompareTable({ slots: given, self: givenSelf, viewId, songTitle,
   } else {
     strip = (
       <>
-        <span>
-          <b>
-            {differing} of {total}
-          </b>{' '}
-          activities differ from {baseName}
-          <span className="v3-cmp-long">, or from the first service that has the activity</span>.
-        </span>
+        {differing === 0 ? (
+          <span>
+            <b>No activities differ.</b> Section headings do.
+          </span>
+        ) : (
+          <span>
+            <b>
+              {differing} of {total}
+            </b>{' '}
+            activities differ from {baseName}
+            <span className="v3-cmp-long">, or from the first service that has the activity</span>.
+          </span>
+        )}
         <span className="v3-cmp-key">
           <span className="v3-cmp-hlkey">Highlighted</span> = different {others.length === 1 ? 'in ' + compactName(others[0], base) : 'from ' + baseName}
         </span>

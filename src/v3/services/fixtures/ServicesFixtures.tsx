@@ -3,7 +3,7 @@
 import { ArrowLeftIcon, CheckIcon } from '@heroicons/react/24/outline';
 import { useEffect, useState } from 'react';
 import { CREATE_MESSAGES } from '@/lib/v3/services/createServiceInput';
-import ServicesLoading from '@/app/(v3)/services/loading';
+import ServicesLoading from '@/app/(v3)/(list)/loading';
 import { SERVICE_FIXTURE } from '@/v3/fixtures/gallery/serviceFixture';
 import { AppShell } from '@/v3/shell/AppShell';
 import { ActivityRow, IconButton } from '@/v3/ui';
@@ -48,6 +48,7 @@ function Screen({
   scrollTo,
   campuses,
   groups,
+  templates,
 }: {
   canAddSchedules?: boolean;
   sheet?: 'newService' | 'newTemplate' | null;
@@ -56,6 +57,7 @@ function Screen({
   scrollTo?: 'templates' | 'bottom';
   campuses?: ServicesPageData['campuses'];
   groups?: ServicesPageData['groups'];
+  templates?: ServicesPageData['templates'];
 }) {
   useEffect(() => {
     if (scrollTo === 'bottom') window.scrollTo(0, document.body.scrollHeight);
@@ -65,7 +67,7 @@ function Screen({
   return (
     <AppShell user={PLANNER} rosterCount={1} current="services">
       <ServicesScreen
-        data={{ ...fixtureData(canAddSchedules), ...(campuses ? { campuses } : null), ...(groups ? { groups } : null) }}
+        data={{ ...fixtureData(canAddSchedules), ...(campuses ? { campuses } : null), ...(groups ? { groups } : null), ...(templates ? { templates } : null) }}
         serviceActions={fixtureServiceActions(canAddSchedules)}
         templateActions={fixtureTemplateActions}
         initialSheet={sheet}
@@ -98,7 +100,7 @@ export const ServicesEmpty = () => (
     />
   </AppShell>
 );
-/** The real Services loading route (src/app/(v3)/services/loading.tsx) inside the shell: the campus line shows while the list loads (T3). */
+/** The real Services loading route (src/app/(v3)/(list)/loading.tsx) inside the shell: the campus line shows while the list loads (T3). */
 export const ServicesLoadingState = () => (
   <AppShell user={PLANNER} rosterCount={1} current="services">
     <ServicesLoading />
@@ -108,6 +110,17 @@ export const ServicesLoadingState = () => (
 export const TemplatesList = () => <Screen scrollTo="templates" />;
 /** D19: Services scrolled to Templates, desktop. */
 export const ServicesTemplates = () => <Screen scrollTo="bottom" />;
+/** Runsheet 255: "Sunday with sections" beside the current Sunday Service template, which stays the default. */
+export const SectionTemplates = () => (
+  <Screen
+    scrollTo="templates"
+    templates={[
+      FIXTURE_TEMPLATES[0],
+      { ...FIXTURE_TEMPLATES[0], id: 904, name: 'Sunday with sections', isDefault: false, activityCount: 15, updated: '2026-12-13' },
+      ...FIXTURE_TEMPLATES.slice(1),
+    ]}
+  />
+);
 
 /** M46: New service with Rock schedules for the date. */
 export const NewServiceSchedules = () => <Screen sheet="newService" />;
@@ -177,7 +190,7 @@ function TemplateWorkspace({ dialog, openMenu }: { dialog?: 'settings' | 'delete
           <IconButton label="Back to Services" icon={<ArrowLeftIcon aria-hidden="true" className="v3-ic" />} />
           <div className="v3-svc-ttl">
             <h1>{template.name}</h1>
-            <p className="v3-svc-sub">Template · Manila. New services start from this.</p>
+            <p className="v3-svc-sub">Template · Manila</p>
           </div>
           <div className="v3-svc-tools">
             <span className="v3-sync" role="status">
@@ -195,7 +208,7 @@ function TemplateWorkspace({ dialog, openMenu }: { dialog?: 'settings' | 'delete
           </div>
         </div>
       </header>
-      <section className="v3-tl" aria-label="Timeline">
+      <section className="v3-tl" aria-label="Cards">
         <ul>
           {SERVICE_FIXTURE.activities.map((act) => (
             <ActivityRow

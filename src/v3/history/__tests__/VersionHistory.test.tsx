@@ -189,7 +189,8 @@ describe('Restore', () => {
     await waitFor(() => expect(versions()).toHaveLength(5));
     fireEvent.click(screen.getByRole('button', { name: 'Restore the version from Sat 12 Dec 9:14 PM' }));
     fireEvent.click(screen.getByRole('button', { name: 'Restore version' }));
-    await screen.findByText('Restored 1 of 2 fields. 1 changed again while restoring and were left as they are.');
+    await screen.findByText('1 of 2 fields were restored.');
+    expect(screen.getByRole('list', { name: 'Changed again while restoring and left as it is' })).toHaveTextContent('Detail on “MC2”');
     expect(onRestored).toHaveBeenCalled();
   });
 
@@ -197,24 +198,25 @@ describe('Restore', () => {
     const saveField = jest
       .fn()
       .mockResolvedValueOnce({ status: 'saved', itemId: ACT.mc2, field: 'DESCRIPTION', value: 'x', history: { recorded: true } })
-      .mockResolvedValueOnce({ status: 'failed', reason: 'rock-error', error: 'Rock did not answer.' });
+      .mockResolvedValueOnce({ status: 'failed', reason: 'rock-error', error: 'Rock did not save it.' });
     const c = client({ saveField });
     const { onRestored } = setup({ client: c });
     await waitFor(() => expect(versions()).toHaveLength(5));
     fireEvent.click(screen.getByRole('button', { name: 'Restore the version from Sat 12 Dec 9:14 PM' }));
     fireEvent.click(screen.getByRole('button', { name: 'Restore version' }));
-    await screen.findByText('Restore stopped: Rock did not answer. 1 of 2 fields were restored. Nothing else changed.');
+    await screen.findByText('1 of 2 fields were restored.');
+    expect(screen.getByRole('list', { name: 'Not restored' })).toHaveTextContent('Duration on “Sermon”: Rock returned an error');
     expect(onRestored).toHaveBeenCalledTimes(1);
     expect(c.listChanges).toHaveBeenCalledTimes(2);
   });
 
-  it('stops at a failure and says nothing else changed', async () => {
+  it('stops when edit access is gone and reloads nothing', async () => {
     const saveField = jest.fn().mockResolvedValue({ status: 'failed', reason: 'unauthorized', error: 'You no longer have edit access.' });
     const { onRestored } = setup({ client: client({ saveField }) });
     await waitFor(() => expect(versions()).toHaveLength(5));
     fireEvent.click(screen.getByRole('button', { name: 'Restore the version from Sat 12 Dec 9:14 PM' }));
     fireEvent.click(screen.getByRole('button', { name: 'Restore version' }));
-    await screen.findByText('Restore stopped: You no longer have edit access. 0 of 2 fields were restored. Nothing else changed.');
+    await screen.findByText('Restore stopped: You no longer have edit access. 0 of 2 fields were restored.');
     expect(saveField).toHaveBeenCalledTimes(1);
     expect(onRestored).not.toHaveBeenCalled();
   });

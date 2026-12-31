@@ -19,10 +19,12 @@ const PLATFORM_ROLE_ROWS: { label: string; queries: string[]; text?: boolean }[]
  * The platform roles block of the PDF (Runsheet Huddle, Huddle Hype, MC 1, MC 2, Preacher,
  * Wrap/Up Announcements), read from the full activity list so a team view cannot empty it.
  * People are every person column of the first matching row; the wrap-up value is its detail text.
+ * A section heading is never that row (runsheet 255): "Sermon" above "Sermon" reads the activity.
  */
 export function computePlanPlatformRoles(activities: readonly PlanActivity[], plainText: (html: string) => string): PlatformRole[] {
   const findRow = (queries: string[]) =>
     activities.find((activity) => {
+      if (activity.section) return false;
       const title = (activity.titleText || plainText(activity.title)).toLowerCase();
       return queries.some((query) => title.includes(query));
     });

@@ -29,6 +29,7 @@
     "next-env.d.ts",
     ".next/types/**/*.ts",
     "src/**/*.ts",
+    "src/app/.well-known/**/*.ts",
     "src/**/*.tsx",
     "src/**/*.js",
     "src/**/*.jsx",

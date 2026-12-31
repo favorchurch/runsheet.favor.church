@@ -33,11 +33,25 @@ export interface BulkUndo {
   redo: () => void;
 }
 
+/**
+ * Runsheet 542: the Table's draft. Undo and Redo step through it first and store nothing; with no draft they
+ * reach the saved steps of the history, which then join the draft.
+ */
+export interface DraftSteps {
+  canUndo: boolean;
+  canRedo: boolean;
+  /** No change is in the draft. */
+  empty: boolean;
+  undo: () => void;
+  redo: () => void;
+}
+
 export interface UndoKeys {
   /** Timeline: the keys work anywhere outside a text field, not only in the table and the bar. */
   page?: boolean;
   /** Something is open over the page that the page cannot show as a dialog (the editor as a sheet). */
   blocked?: () => boolean;
+  draft?: DraftSteps | null;
 }
 
 /**
@@ -75,11 +89,19 @@ export function useBulkUndo(
       }
       // A text cell whose editor is not up yet has nothing of its own to take back, and closing it would lose the keys typed so far.
       if (open?.formatting && !editor) return;
-      if (!(way === 'undo' ? history.canUndo : history.canRedo)) return;
+      const draft = keysRef.current?.draft;
+      const inDraft = Boolean(way === 'undo' ? draft?.canUndo : draft?.canRedo);
+      // A draft with nothing left to step stands as it is: a saved step is only reached with no draft.
+      if (!inDraft && (draft?.empty === false || !(way === 'undo' ? history.canUndo : history.canRedo))) return;
       // The table step may change the cell that is open: it closes first, its text kept.
       if (open && !open.closeCell()) return;
+      if (inDraft) {
+        draft![way]();
+        return;
+      }
       // A walk that ends after another service took over says nothing there.
-      void history.step(way).then((walk) => historyRef.current === history && reportRef.current?.(walk, way));
+      // Into a draft the step is only lent: nothing of it is stored yet.
+      void history.step(way, Boolean(draft)).then((walk) => historyRef.current === history && reportRef.current?.(walk, way));
     },
     [history],
   );
@@ -101,9 +123,11 @@ export function useBulkUndo(
     return () => document.removeEventListener('keydown', onKey, true);
   }, [enabled, step]);
 
+  const draft = keys?.draft;
+  const saved = draft?.empty !== false;
   return {
-    canUndo: history.canUndo || (editorState & 1) !== 0,
-    canRedo: history.canRedo || (editorState & 2) !== 0,
+    canUndo: Boolean(draft?.canUndo) || (saved && history.canUndo) || (editorState & 1) !== 0,
+    canRedo: Boolean(draft?.canRedo) || (saved && history.canRedo) || (editorState & 2) !== 0,
     undo,
     redo,
   };

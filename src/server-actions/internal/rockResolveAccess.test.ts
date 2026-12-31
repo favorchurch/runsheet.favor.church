@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { runAsCaller, type CallerSession } from '@/auth0-hooks/server/callerSession';
 import { CloudflareBlockError, rockResolveAccess } from './rockResolveAccess';
 import { canEditRunsheetChannel, runsheetHomeCampus } from '@/lib/runsheetChannelAccess';
 import { readRockObjectCache, writeRockObjectCache } from './rockObjectCache';
@@ -66,6 +67,144 @@ describe('rockResolveAccess', () => {
       return rockResponse(responseFor(url.pathname.replace(/^\/api/, ''), url));
     });
     global.fetch = mockFetch;
+  });
+
+  it.each(['', 'not json', 'null', '{}', '"text"'].flatMap((body) =>
+    ['/People', '/GroupMembers', '/PersonAlias'].map((path) => [body, path]),
+  ))(
+    'treats invalid Rock list %j from %s as a failed read',
+    async (body, path) => {
+      mockWriteRockObjectCache.mockClear();
+      mockFetch.mockImplementation(async (input) => {
+        const url = new URL(String(input));
+        const current = url.pathname.replace(/^\/api/, '');
+        if (current === path) return new Response(body);
+        return rockResponse(responseFor(current, url));
+      });
+      if (path === '/PersonAlias') {
+        const result = await rockResolveAccess([101]);
+        expect(result.rosterLookupFailed).toBe(true);
+      } else {
+        await expect(rockResolveAccess([101])).rejects.toThrow(`Rock API returned an invalid list for ${path}`);
+      }
+      expect(mockWriteRockObjectCache.mock.calls.some(([written]) => written === path)).toBe(false);
+    },
+  );
+
+  it('drops a secondary person with an unreadable response', async () => {
+    mockFetch.mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      const path = url.pathname.replace(/^\/api/, '');
+      if (path === '/People' && url.searchParams.get('$filter')?.includes('Id eq 102')) return new Response('null');
+      return rockResponse(responseFor(path, url));
+    });
+    const result = await rockResolveAccess([101, 102]);
+    expect(result.partial).toBe(true);
+    expect(result.contact.id).toBe(101);
+    const membershipFilters = mockFetch.mock.calls
+      .map(([input]) => new URL(String(input)))
+      .filter((url) => url.pathname.endsWith('/GroupMembers'))
+      .map((url) => url.searchParams.get('$filter'));
+    expect(membershipFilters.some((filter) => filter?.includes('PersonId eq 102'))).toBe(false);
+  });
+
+  it('uses fixed leader roles when the role response is unreadable', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    mockFetch.mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      const path = url.pathname.replace(/^\/api/, '');
+      if (path === '/GroupTypeRoles') return new Response('null');
+      if (path === '/GroupMembers') return rockResponse([{ Id: 1, GroupId: 19109, GroupRoleId: 20, GroupTypeId: 23 }]);
+      if (path === '/Groups' && url.searchParams.get('$filter') === 'GroupTypeId eq 23') return rockResponse([{ Id: 57, GroupTypeId: 23, Name: 'MNL', ParentGroupId: null }, { Id: 19109, GroupTypeId: 23, Name: 'MNL Production', ParentGroupId: 57 }]);
+      return rockResponse(responseFor(path, url));
+    });
+    const result = await rockResolveAccess([101]);
+    expect(result.access.teamRunsheetCampuses).toContain('MNL');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('GroupTypeRole.IsLeader lookup failed'), expect.any(Error));
+    warn.mockRestore();
+  });
+
+  it('keeps an empty person list denied and empty memberships without roles', async () => {
+    mockFetch.mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      const path = url.pathname.replace(/^\/api/, '');
+      if (path === '/People') return rockResponse([]);
+      return rockResponse(responseFor(path, url));
+    });
+    const denied = await rockResolveAccess([101]);
+    expect(denied.contact.id).toBe(0);
+    expect(denied.rolesMap).toEqual({});
+
+    mockFetch.mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      const path = url.pathname.replace(/^\/api/, '');
+      if (path === '/GroupMembers') return rockResponse([]);
+      return rockResponse(responseFor(path, url));
+    });
+    const noTeams = await rockResolveAccess([101]);
+    expect(noTeams.rolesMap).toEqual({});
+    mockFetch.mockImplementation(async () => new Response('null'));
+    await expect(rockResolveAccess([101])).rejects.toThrow('invalid list for /People');
+  });
+
+  it('retries a stored invalid person answer without Next cache and uses the fresh list', async () => {
+    let peopleReads = 0;
+    mockFetch.mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      const path = url.pathname.replace(/^\/api/, '');
+      if (path === '/People' && peopleReads++ === 0) return new Response('null');
+      return rockResponse(responseFor(path, url));
+    });
+    expect((await rockResolveAccess([101])).contact.id).toBe(101);
+    const calls = mockFetch.mock.calls.filter(([input]) => new URL(String(input)).pathname.endsWith('/People'));
+    expect(calls).toHaveLength(2);
+    expect(calls[0][1]?.next).toBeDefined();
+    expect(calls[1][1]?.cache).toBe('no-store');
+    expect(calls[1][1]?.next).toBeUndefined();
+    expect(calls[1][1]?.signal).not.toBe(calls[0][1]?.signal);
+    expect(mockWriteRockObjectCache).toHaveBeenCalledWith('/People', 'GET', expect.anything(), expect.any(Array));
+  });
+
+  it('retries invalid stored answers on later reads and never caches them', async () => {
+    mockFetch.mockImplementation(async () => new Response('null'));
+    for (let i = 0; i < 2; i++) await expect(rockResolveAccess([101])).rejects.toThrow('invalid list for /People');
+    expect(mockFetch).toHaveBeenCalledTimes(4);
+    expect(mockFetch.mock.calls[3][1]?.cache).toBe('no-store');
+    expect(mockWriteRockObjectCache).not.toHaveBeenCalled();
+  });
+
+  it('does not retry an invalid fresh read and propagates a retry HTTP error', async () => {
+    mockFetch.mockImplementation(async () => new Response('null'));
+    await expect(rockResolveAccess([101], undefined, { noCache: true })).rejects.toThrow('invalid list');
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    mockFetch.mockReset();
+    mockFetch.mockResolvedValueOnce(new Response('null')).mockResolvedValueOnce(new Response('error', { status: 500 }));
+    await expect(rockResolveAccess([101])).rejects.toThrow('Rock API error 500');
+  });
+
+  it('does not retry a cacheable list read after an HTTP error', async () => {
+    mockFetch.mockImplementation(async () => new Response('error', { status: 500 }));
+    await expect(rockResolveAccess([101])).rejects.toThrow('Rock API error 500');
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(mockFetch.mock.calls[0][1]?.next).toBeDefined();
+  });
+
+  it('reads Rock again when a cached list is invalid', async () => {
+    mockReadRockObjectCache.mockResolvedValue({ hit: true, value: { invalid: true } });
+    const result = await rockResolveAccess([101]);
+    expect(result.contact.id).toBe(101);
+    expect(mockFetch).toHaveBeenCalled();
+  });
+
+  it('reads everything about the person from Rock itself when asked to, and only shared lists from the cache', async () => {
+    mockReadRockObjectCache.mockResolvedValue({ hit: false });
+    await rockResolveAccess([101], undefined, { noCache: true });
+    const cached = mockFetch.mock.calls
+      .filter(([, init]) => init?.cache !== 'no-store')
+      .map(([input]) => new URL(String(input)).pathname.replace(/^\/api/, ''));
+    expect(cached.length).toBeGreaterThan(0);
+    for (const path of cached) expect(['/Groups', '/GroupTypeRoles', '/Schedules', '/Categories']).toContain(path);
+    expect(mockReadRockObjectCache.mock.calls.map(([path]) => path)).toEqual(expect.not.arrayContaining(['/People', '/GroupMembers', '/PersonAlias']));
   });
 
   it('resolves GroupType 1 global roles and gives them all-campus scope', async () => {
@@ -969,5 +1108,58 @@ describe('rockResolveAccess', () => {
       expect(result.rosterLookupFailed).toBe(true);
       expect(result.partial).toBe(true);
     });
+  });
+});
+
+describe('rockResolveAccess with fresh reads', () => {
+  const mockFetch = jest.fn<typeof fetch>();
+  const caller = { personId: 101, personIds: [101] } as CallerSession;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockReadRockObjectCache.mockResolvedValue({ hit: false });
+    mockFetchKidsScheduleIds.mockResolvedValue(new Set<number>());
+    global.fetch = mockFetch;
+  });
+
+  it('reads the person from Rock on a fresh read, and leaves the cached record as it was', async () => {
+    const cache = new Map<string, unknown>();
+    mockReadRockObjectCache.mockImplementation(async (url) =>
+      cache.has(url) ? { hit: true, value: cache.get(url) } : { hit: false },
+    );
+    mockWriteRockObjectCache.mockImplementation(async (url, _method, _params, value) => {
+      cache.set(url, value);
+    });
+
+    let firstName = 'Old';
+    mockFetch.mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      const path = url.pathname.replace(/^\/api/, '');
+      if (path === '/People') {
+        return rockResponse([{ Id: 101, FirstName: firstName, LastName: 'Editor', Email: 'editor@example.com', PrimaryCampusId: 1 }]);
+      }
+      return rockResponse(responseFor(path, url));
+    });
+
+    const first = await rockResolveAccess([101]);
+    expect(first.contact.firstName).toBe('Old');
+
+    firstName = 'New';
+    mockReadRockObjectCache.mockClear();
+    mockWriteRockObjectCache.mockClear();
+    const callsBeforeFresh = mockFetch.mock.calls.length;
+    const fresh = await runAsCaller(caller, () => rockResolveAccess([101]), { fresh: true });
+    expect(fresh.contact.firstName).toBe('New');
+    expect(mockReadRockObjectCache).not.toHaveBeenCalled();
+    expect(mockWriteRockObjectCache).not.toHaveBeenCalled();
+    const freshRequests = mockFetch.mock.calls.slice(callsBeforeFresh);
+    expect(freshRequests.length).toBeGreaterThan(0);
+    for (const [, init] of freshRequests) {
+      expect(init?.cache).toBe('no-store');
+      expect(init && 'next' in init).toBe(false);
+    }
+
+    const after = await rockResolveAccess([101]);
+    expect(after.contact.firstName).toBe('Old');
   });
 });

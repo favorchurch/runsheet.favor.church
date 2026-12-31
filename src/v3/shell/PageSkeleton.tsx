@@ -12,16 +12,29 @@ const ROWS = 5;
  * placeholders are replaced and the content fades in. Placeholders are plain blocks: nothing in
  * them animates or changes colour (14.20 S2).
  */
-export function PageSkeleton({ title, sub, campusLine = false }: { title: ReactNode; sub?: ReactNode; campusLine?: boolean }) {
+export function PageSkeleton({
+  title,
+  sub,
+  campusLine = false,
+  pageClassName,
+  beforeList,
+}: {
+  title: ReactNode;
+  sub?: ReactNode;
+  campusLine?: boolean;
+  pageClassName?: string;
+  beforeList?: ReactNode;
+}) {
   const campus = useShell()?.user.campus;
   const second = sub ?? (campusLine && campus ? `${campus} campus` : undefined);
   return (
     <>
       <PageHeader title={title} sub={second} />
-      <div className="v3-page" aria-busy="true">
+      <div className={pageClassName ? `v3-page ${pageClassName}` : 'v3-page'} aria-busy="true">
         <span className="v3-vh" role="status">
           Loading {typeof title === 'string' ? title.toLowerCase() : 'the page'}
         </span>
+        {beforeList}
         <ul className="v3-pg-sk" aria-hidden="true">
           {Array.from({ length: ROWS }, (_, index) => (
             <li key={index}>

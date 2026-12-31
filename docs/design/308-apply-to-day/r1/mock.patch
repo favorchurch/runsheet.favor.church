@@ -1,0 +1,560 @@
+diff --git a/src/v3/apply/ApplyToDay.tsx b/src/v3/apply/ApplyToDay.tsx
+new file mode 100644
+index 00000000..6ec2c276
+--- /dev/null
++++ b/src/v3/apply/ApplyToDay.tsx
+@@ -0,0 +1,219 @@
++'use client';
++
++import { XMarkIcon } from '@heroicons/react/24/outline';
++import { useEffect, useRef, useState, type ReactNode } from 'react';
++import { CheckRow } from '@/v3/actions/CheckRow';
++import { Button, Dialog, IconButton, Note, Spinner, Toast } from '@/v3/ui';
++
++/** Issue 308 design mock: the after-save offer and its review sheet. Simulated: nothing is read or written. */
++
++export interface DayChange {
++  key: string;
++  kind: 'edit' | 'rename' | 'delete';
++  /** The activity's name in the other services (before a rename). */
++  row: string;
++  field?: string;
++  from: string;
++  to: string;
++}
++export interface DayTarget {
++  id: number;
++  time: string;
++  phase?: 'Live' | 'Ended';
++}
++/** What another service holds where the change would land, when it is not simply the old value. */
++export type Fit = { kind: 'replace'; value: string } | { kind: 'missing' } | { kind: 'same' } | { kind: 'failed'; why: string };
++export type Fits = Record<string, Record<number, Fit>>;
++export type ApplyStart = 'line' | 'sheet' | 'loading' | 'error' | 'applying' | 'done' | 'failed' | 'dismissed';
++
++const plural = (n: number, one: string) => (n === 1 ? '1 ' + one : n + ' ' + one + 's');
++const list = (items: string[]) => (items.length < 2 ? items.join('') : items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1]);
++
++export function useApplyToDay({
++  changes, targets, fits, day = 'today', added = 0, start = 'line', failure, onClear, onKeep, offline = false,
++}: {
++  changes: DayChange[];
++  targets: DayTarget[];
++  fits: Fits;
++  day?: string;
++  added?: number;
++  start?: ApplyStart;
++  failure?: { change: string; target: number; why: string };
++  onClear?: () => void;
++  /** Some of it failed: keep only this change on the list. */
++  onKeep?: (key: string) => void;
++  offline?: boolean;
++}): { line: ReactNode; sheet: ReactNode } {
++  const [open, setOpen] = useState(['sheet', 'loading', 'error', 'applying', 'failed'].includes(start));
++  const [read, setRead] = useState<'loading' | 'error' | 'ready'>(start === 'loading' || start === 'error' ? start : 'ready');
++  const [hidden, setHidden] = useState(start === 'dismissed' || start === 'done');
++  const [offChanges, setOffChanges] = useState<ReadonlySet<string>>(new Set());
++  const [offTargets, setOffTargets] = useState<ReadonlySet<number>>(new Set());
++  const [busy, setBusy] = useState(start === 'applying');
++  const [left, setLeft] = useState(start === 'failed' ? failure : undefined);
++  const [toast, setToast] = useState<string | null>(start === 'done' ? 'Applied to 11AM and 4PM.' : null);
++
++  // A later save offers again, with everything saved since the last answer.
++  const signature = changes.map((c) => c.key + c.to).join('|');
++  const [answered, setAnswered] = useState(hidden ? signature : '');
++  useEffect(() => {
++    if (signature !== answered) setHidden(false);
++  }, [signature, answered]);
++  // After a part failure only that change stays on offer, until something new is saved.
++  const known = useRef<ReadonlySet<string>>(new Set(changes.map((c) => c.key + c.to)));
++  useEffect(() => {
++    if (left && changes.some((c) => !known.current.has(c.key + c.to))) {
++      setLeft(undefined);
++    }
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [signature]);
++  useEffect(() => {
++    if (!toast || start === 'done') return;
++    const timer = window.setTimeout(() => setToast(null), 6000);
++    return () => window.clearTimeout(timer);
++  }, [toast, start]);
++
++  const shownTargets = left ? targets.filter((t) => t.id === left.target) : targets;
++  const shownChanges = left ? changes.filter((c) => c.key === left.change) : changes;
++  const goes = (c: DayChange, t: DayTarget) => {
++    const fit = fits[c.key]?.[t.id];
++    return !fit || fit.kind === 'replace' || fit.kind === 'failed';
++  };
++  const onTargets = shownTargets.filter((t) => !offTargets.has(t.id));
++  const onChanges = shownChanges.filter((c) => !offChanges.has(c.key) && onTargets.some((t) => goes(c, t)));
++  const reached = onTargets.filter((t) => onChanges.some((c) => goes(c, t)));
++  const ready = onChanges.length > 0 && reached.length > 0;
++
++  const flip = <T,>(set: ReadonlySet<T>, key: T, on: boolean) => {
++    const next = new Set(set);
++    if (on) next.delete(key);
++    else next.add(key);
++    return next;
++  };
++  const answer = () => {
++    setAnswered(signature);
++    setHidden(true);
++    setLeft(undefined);
++    setOffChanges(new Set());
++    setOffTargets(new Set());
++    onClear?.();
++  };
++  const apply = () => {
++    if (busy || !ready) return;
++    setBusy(true);
++    window.setTimeout(() => {
++      setBusy(false);
++      if (failure && !left && onChanges.some((c) => c.key === failure.change) && onTargets.some((t) => t.id === failure.target)) {
++        known.current = new Set(changes.map((c) => c.key + c.to));
++        setLeft(failure);
++        onKeep?.(failure.change);
++        return;
++      }
++      setOpen(false);
++      setToast('Applied to ' + list(reached.map((t) => t.time)) + '.');
++      answer();
++    }, 1100);
++  };
++
++  const others = shownTargets.length === 1 ? 'the ' + shownTargets[0].time + ' service ' + day : 'the ' + targets.length + ' other services ' + day;
++  const these = shownChanges.length === 1 ? 'this change' : 'these changes';
++  const line =
++    hidden || offline || changes.length === 0 || targets.length === 0 ? null : (
++      <div className="v3-ap-line">
++        <p role="status">
++          Apply<span className="v3-ap-long"> {these}</span> to {others}?
++        </p>
++        <button type="button" className="v3-ap-rev" onClick={() => { setRead('ready'); setOpen(true); }}>
++          Review
++        </button>
++        <span className="v3-ap-gap" />
++        <IconButton label="Dismiss" icon={<XMarkIcon aria-hidden="true" className="v3-ic" />} onClick={answer} />
++      </div>
++    );
++
++  const hints = (c: DayChange) => {
++    const out: ReactNode[] = [];
++    const by = (kind: Fit['kind']) => onTargets.filter((t) => fits[c.key]?.[t.id]?.kind === kind);
++    const missing = by('missing');
++    const same = by('same');
++    for (const t of by('replace')) {
++      const fit = fits[c.key][t.id] as { value: string };
++      out.push(<span key={'r' + t.id} className="v3-ap-warn">{t.time} has “{fit.value}”. {c.kind === 'delete' ? 'It will be deleted.' : 'It will be replaced.'}</span>);
++    }
++    if (missing.length) out.push(<span key="m">{list(missing.map((t) => t.time))} {missing.length === 1 ? 'doesn’t' : 'don’t'} have this activity.</span>);
++    if (same.length) out.push(<span key="s">{list(same.map((t) => t.time))} already {same.length === 1 ? 'matches' : 'match'}.</span>);
++    if (left?.change === c.key) out.push(<span key="f" className="v3-ap-bad">{left.why}</span>);
++    return out;
++  };
++
++  const body =
++    read === 'loading' ? (
++      <p className="v3-act-status" role="status"><Spinner /> Reading {list(targets.map((t) => t.time))}</p>
++    ) : read === 'error' ? (
++      <div role="alert">
++        <Note tone="bad">Could not read the other services. Nothing was changed.</Note>
++        <div className="v3-act-gap"><Button onClick={() => setRead('ready')}>Try again</Button></div>
++      </div>
++    ) : (
++      <>
++        {left ? <div className="v3-ap-left" role="alert"><Note tone="warn">Everything else was applied. 1 change is left.</Note></div> : null}
++        <fieldset className="v3-ap-svcs" disabled={busy}>
++          <legend className="v3-vh">Services</legend>
++          {shownTargets.map((t) => (
++            <CheckRow key={t.id} checked={!offTargets.has(t.id)} onChange={(on) => setOffTargets((s) => flip(s, t.id, on))}>
++              {t.time}
++              {t.phase ? <span className="v3-ap-ph" data-phase={t.phase}>{t.phase}</span> : null}
++            </CheckRow>
++          ))}
++        </fieldset>
++        <fieldset className="v3-act-set v3-ap-set" disabled={busy}>
++          <legend className="v3-vh">Changes</legend>
++          {shownChanges.map((c) => {
++            const possible = targets.some((t) => goes(c, t));
++            const notes = hints(c);
++            return (
++              <CheckRow
++                key={c.key}
++                checked={possible && !offChanges.has(c.key)}
++                disabled={!possible}
++                onChange={(on) => setOffChanges((s) => flip(s, c.key, on))}
++                hint={
++                  <>
++                    {c.kind === 'edit' ? <span className="v3-ap-val"><del>{c.from || 'Blank'}</del> <span aria-hidden="true">→</span> <ins>{c.to || 'Blank'}</ins></span> : null}
++                    {notes}
++                  </>
++                }
++              >
++                {c.kind === 'delete' ? <>Delete {c.row}</> : c.kind === 'rename' ? <>Rename {c.row} to {c.to}</> : <>{c.row} <span className="v3-ap-f">{c.field}</span></>}
++              </CheckRow>
++            );
++          })}
++        </fieldset>
++        {added > 0 && !left ? <p className="v3-ap-added">{plural(added, 'added activity').replace('activitys', 'activities')} not listed. Use Copy rows in the More menu.</p> : null}
++      </>
++    );
++
++  const sheet = (
++    <>
++      <Dialog
++        open={open}
++        onClose={() => {
++          if (busy) return;
++          setOpen(false);
++        }}
++        title="Apply to other services"
++        footer={
++          read === 'ready' ? (
++            <Button variant="primary" busy={busy} busyLabel="Applying" disabled={!ready} onClick={apply}>
++              {left ? 'Try again' : ready ? 'Apply ' + plural(onChanges.length, 'change') + ' to ' + plural(reached.length, 'service') : 'Apply'}
++            </Button>
++          ) : undefined
++        }
++      >
++        {body}
++      </Dialog>
++      {toast ? <Toast>{toast}</Toast> : null}
++    </>
++  );
++  return { line, sheet };
++}
+diff --git a/src/v3/apply/apply.css b/src/v3/apply/apply.css
+new file mode 100644
+index 00000000..61b52265
+--- /dev/null
++++ b/src/v3/apply/apply.css
+@@ -0,0 +1,53 @@
++/* Issue 308: the after-save offer line and its review sheet. Tokens only. */
++.v3 .v3-ap-line {
++  display: flex;
++  align-items: center;
++  gap: var(--s1);
++  min-height: var(--touch);
++  padding: 0 var(--s2) 0 var(--s5);
++  background: var(--sunk);
++  color: var(--ink);
++  border-bottom: var(--hair) solid var(--rule);
++  font-size: var(--t-s);
++  line-height: 1.3;
++}
++.v3 .v3-ap-line p { min-width: 0; }
++.v3 .v3-ap-gap { flex: 1; }
++.v3 .v3-ap-rev {
++  flex: none;
++  min-width: var(--touch);
++  min-height: var(--touch);
++  padding: 0 var(--s2);
++  color: var(--link);
++  font-weight: 700;
++  text-decoration: underline;
++  text-underline-offset: var(--mark);
++}
++.v3 .v3-ap-line :is(.v3-ap-rev, .v3-btn):focus-visible { outline: var(--ring) solid var(--focus); outline-offset: calc(var(--ring) * -1); }
++.v3 .v3-ap-line .v3-btn { flex: none; color: var(--muted); background: transparent; border-color: transparent; }
++@media (max-width: 599px) {
++  .v3 .v3-ap-line { padding-left: var(--s4); padding-right: 0; }
++  .v3 .v3-ap-long { display: none; }
++}
++/* the sheet: services on one row, then one row per change */
++.v3 .v3-ap-svcs { display: flex; flex-wrap: wrap; column-gap: var(--s5); border: 0; margin: calc(var(--s3) * -1) 0 0; padding: 0; min-width: 0; }
++.v3 .v3-ap-svcs .v3-act-check { gap: var(--s2); font-weight: 700; }
++.v3 .v3-ap-ph { margin-left: var(--s2); font-size: var(--t-s); font-weight: 400; color: var(--muted); }
++.v3 .v3-ap-ph[data-phase='Live'] { color: var(--accent-text); font-weight: 700; }
++.v3 .v3-ap-set.v3-act-set { margin-top: 0; }
++.v3 .v3-ap-set .v3-act-check { align-items: flex-start; padding: var(--s2) 0; }
++.v3 .v3-ap-set .v3-act-check > input { margin-top: 1px; }
++.v3 .v3-ap-f { font-weight: 400; color: var(--muted); }
++.v3 .v3-ap-set .v3-act-check-hint > span { display: block; }
++.v3 .v3-ap-val del { text-decoration: line-through; }
++.v3 .v3-ap-val ins { color: var(--ink); text-decoration: none; }
++.v3 .v3-ap-warn { color: var(--warn); }
++.v3 .v3-ap-bad { color: var(--bad); font-weight: 700; }
++.v3 .v3-ap-left { margin-bottom: var(--s3); }
++.v3 .v3-ap-added { padding-top: var(--s2); border-top: var(--hair) solid var(--rule); font-size: var(--t-s); color: var(--muted); }
++/* what sticks under the header moves down by the line's height */
++.v3 .v3-ws:has(> .v3-ws-top > .v3-ap-line) { --ws-apply: var(--touch); }
++/* the shared dialog's footer has square corners past the rounded frame */
++@media (min-width: 600px) {
++  .v3 .v3-sheet:has(.v3-ap-svcs) .v3-sheet-f { border-radius: 0 0 var(--r2) var(--r2); }
++}
+diff --git a/src/v3/apply/scene.ts b/src/v3/apply/scene.ts
+new file mode 100644
+index 00000000..7db9af07
+--- /dev/null
++++ b/src/v3/apply/scene.ts
+@@ -0,0 +1,79 @@
++import { htmlToPlainText } from '@/lib/richText';
++import type { PlanActivity } from '@/lib/v3/plan/types';
++import { formatDuration, retime } from '@/v3/workspace/model';
++import { ACT } from '@/v3/workspace/fixtures/data';
++import type { ApplyStart, DayChange, DayTarget, Fits } from './ApplyToDay';
++
++/** Issue 308 design mock: made-up changes and what the other services hold. */
++export interface ApplyScene {
++  set?: 'four' | 'one' | 'long' | 'none-fit' | 'play';
++  start?: ApplyStart;
++  targets?: DayTarget[];
++  day?: string;
++  added?: number;
++  fails?: boolean;
++}
++export const T11: DayTarget = { id: 2292, time: '11AM' };
++export const T4: DayTarget = { id: 2293, time: '4PM' };
++
++const FOUR: DayChange[] = [
++  { key: 'light', kind: 'edit', row: 'Fast Songs', field: 'Lighting', from: 'High energy looks, haze on', to: 'Slow build, haze on' },
++  { key: 'mc2', kind: 'rename', row: 'MC2', from: 'MC2', to: 'MC2 and Offering' },
++  { key: 'jam', kind: 'delete', row: 'Just A Minute', from: '', to: '' },
++  { key: 'sermon', kind: 'edit', row: 'Sermon', field: 'Duration', from: '45 min', to: '50 min' },
++];
++const LONG: DayChange[] = [
++  { key: 'huddle', kind: 'edit', row: 'All-In Huddle', field: 'Detail', from: 'Vision, prayer and reminders. Everyone in the main auditorium.', to: 'Vision, prayer and reminders. Everyone in the main auditorium, phones away. Paolo closes with the run order and the Christmas Eve call times.' },
++  { key: 'pre', kind: 'edit', row: 'Pre-roll Starts', field: 'Lighting', from: 'House to 30% at 1:00', to: 'House to 20% at 1:00' },
++  FOUR[0],
++  { key: 'mc1', kind: 'edit', row: 'MC1', field: 'Anchor / Preacher', from: 'Liza Ramos', to: 'Bea Villanueva' },
++  { key: 'mc1o', kind: 'edit', row: 'MC1', field: 'Overlay / Broadcast', from: 'Name super: Liza Ramos', to: 'Name super: Bea Villanueva' },
++  FOUR[1],
++  { key: 'mc2s', kind: 'edit', row: 'MC2', field: 'LED / Live screens', from: 'Giving slide, then Next Steps slide', to: '' },
++  FOUR[2],
++  FOUR[3],
++  { key: 'min', kind: 'rename', row: 'Ministry Time and Salvation Altar Call', from: '', to: 'Ministry Time' },
++  { key: 'wrap', kind: 'edit', row: 'Wrap-up and Announcements', field: 'Audio', from: '', to: 'Handheld 1' },
++];
++const FITS: Fits = {
++  light: { 2293: { kind: 'replace', value: 'Blue wash, no haze' } },
++  jam: { 2293: { kind: 'missing' } },
++  mc1: { 2292: { kind: 'replace', value: 'Migs Fernandez' } },
++  pre: { 2292: { kind: 'same' }, 2293: { kind: 'same' } },
++};
++export function sceneData(scene: ApplyScene): { changes: DayChange[]; fits: Fits } {
++  if (scene.set === 'play') return { changes: [], fits: {} };
++  if (scene.set === 'one') return { changes: [FOUR[0]], fits: {} };
++  if (scene.set === 'long') return { changes: LONG, fits: FITS };
++  if (scene.set === 'none-fit') return { changes: [FOUR[2]], fits: { jam: { 2292: { kind: 'missing' }, 2293: { kind: 'missing' } } } };
++  return { changes: FOUR, fits: FITS };
++}
++/** The service on screen as it reads after the scene's saves. */
++export function afterSaves(rows: PlanActivity[], scene: ApplyScene, start: number): PlanActivity[] {
++  const keys = new Set(sceneData(scene).changes.map((c) => c.key));
++  const next = rows
++    .filter((a) => !(keys.has('jam') && a.id === ACT.justAMinute))
++    .map((a) => {
++      if (keys.has('mc2') && a.id === ACT.mc2) return { ...a, title: 'MC2 and Offering', titleText: 'MC2 and Offering' };
++      if (keys.has('sermon') && a.id === ACT.sermon) return { ...a, durationMinutes: 50 };
++      if (keys.has('light') && a.id === ACT.fastSongs) return { ...a, teamNotes: a.teamNotes.map((n) => (n.key === 'LIGHTING' ? { ...n, value: 'Slow build, haze on' } : n)) };
++      return a;
++    });
++  return retime(next, start);
++}
++/** One real save in the prototype, as a listed change. Going back to the first value takes it off the list. */
++export function savedChange(list: DayChange[], a: PlanActivity, columns: ReadonlyArray<{ key: string; name: string }>, field: string, raw: string): DayChange[] {
++  const plain = (v: string) => htmlToPlainText(v).trim();
++  const row = a.titleText;
++  const key = a.id + '/' + field;
++  const rest = list.filter((c) => c.key !== key);
++  let next: DayChange;
++  if (field === 'TITLE' || field === 'ACTIVITYTITLE') next = { key, kind: 'rename', row, from: row, to: plain(raw) };
++  else if (field === 'DURATION') next = { key, kind: 'edit', row, field: 'Duration', from: formatDuration(a.durationMinutes), to: formatDuration(Number(raw)) };
++  else {
++    const col = columns.find((c) => c.key === field);
++    const from = a.people.find((p) => p.key === field)?.names.join(', ') ?? a.teamNotes.find((n) => n.key === field)?.value ?? a.detail;
++    next = { key, kind: 'edit', row, field: col?.name ?? 'Song', from: plain(from), to: plain(raw) };
++  }
++  return next.from === next.to ? rest : [...rest, next];
++}
+diff --git a/src/v3/live-edit/fixtures/screens.tsx b/src/v3/live-edit/fixtures/screens.tsx
+index 59be9ba6..09d5f9c2 100644
+--- a/src/v3/live-edit/fixtures/screens.tsx
++++ b/src/v3/live-edit/fixtures/screens.tsx
+@@ -29,6 +29,8 @@ import { WorkspaceSkeleton } from '@/v3/workspace/states';
+ import '@/v3/workspace/workspace.css';
+ import { serviceWindow, type ServiceSchedule } from '../lifecycle';
+ import { useLiveService } from '../useLiveService';
++import { useApplyToDay, type DayChange } from '@/v3/apply/ApplyToDay';
++import { afterSaves, savedChange, sceneData, T11, T4, type ApplyScene } from '@/v3/apply/scene';
+ 
+ /**
+  * Revision 6 renders (SPEC 13.10, renders/R6-*) for /dev/v3/[render]: one workspace per service,
+@@ -200,6 +202,8 @@ export interface R6Options {
+   tip?: boolean;
+   /** The Motion setting of the account sheet (MG-43 plays reduced). */
+   motion?: 'reduced';
++  /** Issue 308 design mock. */
++  apply?: ApplyScene;
+   /** Open this activity's More menu on open (MG-D1). */
+   rowMenu?: number;
+ }
+@@ -311,6 +315,7 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
+   const plan = useMemo(() => {
+     const base = fixturePlan({ canEdit, startMinutes: service.start, channelId: service.id, roles: service.roles, entitled: canEdit && Boolean(service.busy) });
+     if (options.empty) return { ...base, activities: [] };
++    if (options.apply) return { ...base, name: applyName(service.id, base.name), activities: afterSaves(base.activities, options.apply, service.start) };
+     // Reordering renders start after the moves: the same activities in their new order, retimed.
+     if (options.reorder?.moves?.length) {
+       const moved = options.reorder.moves.reduce<PlanActivity[]>((rows, move) => moveTo(rows, move.from, move.to), base.activities);
+@@ -320,7 +325,28 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
+     return { ...base, activities: base.activities.map((a) => ({ ...a, detail: '', people: a.people.map((p) => ({ ...p, names: [] })), teamNotes: a.teamNotes.map((n) => ({ ...n, value: '' })) })) };
+     // eslint-disable-next-line react-hooks/exhaustive-deps
+   }, [canEdit, service, options.empty]);
+-  const actions = useMemo(() => (canEdit ? fixtureActions(plan) : undefined), [canEdit, plan]);
++  const scene = options.apply;
++  const seeded = useMemo(() => sceneData(scene ?? { set: 'play' }), [scene]);
++  const [mine, setMine] = useState<DayChange[]>(seeded.changes);
++  const plannedRow = (id: number) => plan.activities.find((a) => a.id === id);
++  const actions = useMemo(() => {
++    if (!canEdit) return undefined;
++    const base = fixtureActions(plan);
++    if (!options.apply) return base;
++    return {
++      ...base,
++      deleteActivity: (input: Parameters<typeof base.deleteActivity>[0]) => {
++        const a = plannedRow(input.itemId);
++        if (a) setMine((prev) => [...prev.filter((c) => !c.key.startsWith(a.id + '/')), { key: a.id + '/delete', kind: 'delete', row: a.titleText, from: '', to: '' }]);
++        return base.deleteActivity(input);
++      },
++      restoreActivity: (input: Parameters<typeof base.restoreActivity>[0]) => {
++        setMine((prev) => prev.filter((c, i) => !(c.kind === 'delete' && i === prev.length - 1)));
++        return base.restoreActivity(input);
++      },
++    };
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [canEdit, plan]);
+   // The "Was" marks the last move left, read from the plan before and after it.
+   const reorderStart = useMemo(() => {
+     const moves = options.reorder?.moves;
+@@ -336,7 +362,29 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
+   const [roles, setRoles] = useState(plan.keyRoles);
+   const [seen, setSeen] = useState(false);
+   const offline = Boolean(options.offline);
+-  const save = useMemo(() => fixtureSave(options.saveFail ? 'fail' : options.conflict ? 'conflict' : 'ok'), [options.conflict, options.saveFail]);
++  const save = useMemo<FieldSaveTransport>(() => {
++    const send = fixtureSave(options.saveFail ? 'fail' : options.conflict ? 'conflict' : 'ok');
++    if (!options.apply) return send;
++    return async (request) => {
++      const result = await send(request);
++      const a = plannedRow(request.itemId);
++      if (a && result.status === 'saved') setMine((prev) => savedChange(prev, a, plan.columns, request.field, request.value));
++      return result;
++    };
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [options.conflict, options.saveFail, plan]);
++  const day = useApplyToDay({
++    changes: scene ? mine : [],
++    targets: scene?.targets ?? [T11, T4],
++    fits: seeded.fits,
++    day: scene?.day,
++    added: scene?.added,
++    start: scene?.start,
++    offline,
++    failure: scene?.fails ? { change: 'light', target: 2293, why: 'Paolo Reyes is editing this in 4PM. Not applied.' } : undefined,
++    onClear: () => setMine([]),
++    onKeep: (key) => setMine((prev) => prev.filter((c) => c.key === key)),
++  });
+   const editing = useActivityEditing({
+     plan,
+     save,
+@@ -411,6 +459,9 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
+             // The R6 grid renders start with the changes already seen (the prototype's grid has no change bar).
+             changes={service.busy && !seen && !options.bulk ? fixtureChanges(() => setSeen(true)) : undefined}
+             headerTools={parts.headerTools}
++            compare={scene ? parts.compare : undefined}
++            applyLine={scene ? day.line : undefined}
++            applySheet={scene ? day.sheet : undefined}
+             moreItems={parts.moreItems}
+             initial={{
+               expanded: options.expanded,
+@@ -439,6 +490,9 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
+   );
+ }
+ 
++/** Same-day names, so the workspace bar offers its compare toggles as the app does. */
++const applyName = (id: number, name: string) => { const t = ({ 2291: '9AM', 2292: '11AM', 2293: '4PM' } as Record<number, string>)[id]; return t ? 'MNL Sunday Service // December 13, 2026 // ' + t : name; };
++
+ const USERS: Record<Role, { user: typeof MARA; rosterCount: number }> = {
+   planner: { user: MARA, rosterCount: 1 },
+   volunteer: { user: BEA, rosterCount: 3 },
+diff --git a/src/v3/workspace/ServiceWorkspace.tsx b/src/v3/workspace/ServiceWorkspace.tsx
+index 6afae7ea..f9902645 100644
+--- a/src/v3/workspace/ServiceWorkspace.tsx
++++ b/src/v3/workspace/ServiceWorkspace.tsx
+@@ -236,6 +236,9 @@ export interface ServiceWorkspaceProps {
+   navigate?: (href: string) => void;
+   /** The signed-in person: the first-use hint is shown once for each person (SPEC 14.8). */
+   personId?: number;
++  /** Issue 308 design mock: the after-save offer under the workspace bar, and its sheet and toast. */
++  applyLine?: ReactNode;
++  applySheet?: ReactNode;
+ }
+ 
+ interface UndoState {
+@@ -1280,6 +1283,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
+           ) : null}
+         </div>
+       </div>
++      {canEdit && !reorder.active ? props.applyLine : null}
+       {reorder.dragging ? (
+         <div className="v3-ws-cancel" data-over={reorder.overCancel || undefined} aria-hidden="true">
+           {reorder.overCancel ? RELEASE_TO_CANCEL : DROP_TO_CANCEL}
+@@ -1344,6 +1348,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
+         <ViewSelector value={viewId} onChange={changeView} />
+         <TypeControls surface="grid" />
+         {toastEl}
++        {props.applySheet}
+         {editing && renderEditor ? (
+           <aside className="v3-svc-side v3-ws-editor v3-ws-cmp-ed" aria-label="Edit activity">
+             {renderEditor(editing, () => {
+@@ -1374,6 +1379,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
+         <ViewSelector value={viewId} onChange={changeView} />
+         <TypeControls surface="grid" />
+         {toastEl}
++        {props.applySheet}
+       </div>
+     );
+   }
+@@ -1421,6 +1427,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
+           </aside>
+         </div>
+         {toastEl}
++        {props.applySheet}
+       </div>
+     );
+   }
+@@ -1676,6 +1683,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
+       </Dialog>
+ 
+       {toastEl}
++        {props.applySheet}
+     </div>
+   );
+ }
+diff --git a/src/v3/workspace/workspace.css b/src/v3/workspace/workspace.css
+index fe46ec75..788fafbb 100644
+--- a/src/v3/workspace/workspace.css
++++ b/src/v3/workspace/workspace.css
+@@ -1492,10 +1492,10 @@ html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
+ @media (min-width: 900px) {
+   .v3 .v3-ws {
+     /* the header's height, for what sticks under it: two bars and the ink rule, or one when there is no second */
+-    --ws-head: calc(var(--ws-bar1-h) + var(--ws-bar2-h) + var(--ws-hair));
++    --ws-head: calc(var(--ws-bar1-h) + var(--ws-bar2-h) + var(--ws-hair) + var(--ws-apply, 0px));
+   }
+   .v3 .v3-ws:not(:has(> .v3-ws-top .v3-wsbar)) {
+-    --ws-head: calc(var(--ws-bar1-h) + var(--ws-hair));
++    --ws-head: calc(var(--ws-bar1-h) + var(--ws-hair) + var(--ws-apply, 0px));
+   }
+   .v3 .v3-ws-top {
+     --cmp-chip-bar-h: var(--ws-chip-h);
+@@ -1525,7 +1525,7 @@ html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
+     height: var(--ws-bar1-h);
+   }
+   .v3 .v3-ws:not(:has(> .v3-ws-top .v3-wsbar:not([data-only-details]))) {
+-    --ws-head: calc(var(--ws-bar1-h) + var(--ws-hair));
++    --ws-head: calc(var(--ws-bar1-h) + var(--ws-hair) + var(--ws-apply, 0px));
+   }
+ }
+ @media (min-width: 1180px) {

@@ -8,6 +8,7 @@ import {
   edgeScroll,
   liftScale,
   movedMessage,
+  movesBetween,
   moveTo,
   orderKey,
   overCancelZone,
@@ -24,6 +25,41 @@ import {
 const rows = fixturePlan({ canEdit: true }).activities;
 const START = fixturePlan({ canEdit: true }).serviceStartMinutes;
 const title = (list: readonly PlanActivity[]) => list.map((row) => row.titleText);
+
+describe('movesBetween', () => {
+  /** Makes each move and checks the rows it says it passed are the ones beside it, then takes them all back. */
+  const walk = (before: number[], after: number[], moved: number[]) => {
+    const moves = movesBetween(before, after, new Set(moved));
+    let order = before.filter((id) => after.includes(id));
+    for (const { id, direction, passed } of moves) {
+      const from = order.indexOf(id);
+      const to = from + (direction === 'down' ? passed.length : -passed.length);
+      expect(passed).toEqual(direction === 'down' ? order.slice(from + 1, to + 1) : order.slice(to, from).reverse());
+      order = moveTo(order, from, to);
+    }
+    expect(order).toEqual(after.filter((id) => before.includes(id)));
+    for (const { id, direction, passed } of [...moves].reverse()) {
+      const from = order.indexOf(id);
+      order = moveTo(order, from, from + (direction === 'down' ? -passed.length : passed.length));
+    }
+    expect(order).toEqual(before.filter((id) => after.includes(id)));
+    return moves;
+  };
+  const orders = (ids: number[]): number[][] => (ids.length < 2 ? [ids] : ids.flatMap((first) => orders(ids.filter((id) => id !== first)).map((rest) => [first, ...rest])));
+
+  it('takes any order to any other and back, also when rows cross', () => {
+    for (const after of orders([1, 2, 3, 4, 5])) walk([1, 2, 3, 4, 5], after, [1, 2, 3, 4, 5]);
+  });
+
+  it('moves only the rows that changed place', () => {
+    expect(walk([1, 2, 3, 4, 5], [3, 1, 5, 2, 4], [3, 5]).map((move) => move.id)).toEqual([3, 5]);
+    expect(walk([1, 2, 3], [1, 2, 3], [2])).toEqual([]);
+  });
+
+  it('leaves out rows removed or added by the same Save', () => {
+    expect(walk([1, 2, 3, 4], [9, 4, 1, 3], [4])).toEqual([{ id: 4, direction: 'up', passed: [3, 1] }]);
+  });
+});
 
 describe('moveTo and stepsBetween', () => {
   it('moves one row and leaves the input alone', () => {

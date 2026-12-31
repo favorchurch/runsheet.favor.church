@@ -18,6 +18,7 @@ import {
   PreacherNotesCountLimitError,
   PreacherNotesLengthLimitError,
 } from '@/lib/preacherNotes';
+import { WRITE_LOCK_WAIT_MS } from '@/server-actions/internal/writeLock';
 import type { PreacherNote } from '@/types/PreacherNotes';
 
 jest.mock('@/server-actions/internal/rockFetch', () => ({
@@ -64,6 +65,17 @@ describe('rockPreacherNotesAttribute', () => {
       if (url === '/Attributes') return MOCK_ATTRIBUTE_ID;
       if (url.startsWith('/ContentChannels/AttributeValue/')) return 202;
       return 1;
+    });
+  });
+
+  describe('an answer for another runsheet', () => {
+    it('is an error, and no list is written from it', async () => {
+      mockRockGet.mockImplementation(async (url: string) => (url === '/ContentChannels/42' ? { Id: 43, AttributeValues: null } : [{ Id: 1 }]));
+      await expect(getPreacherNotesAttributeValue(42)).rejects.toThrow('Invalid Rock response: /ContentChannels/42');
+      const change = jest.fn((notes: PreacherNote[]) => notes);
+      await expect(mutatePreacherNotesAttribute(42, change)).rejects.toThrow('Invalid Rock response');
+      expect(change).not.toHaveBeenCalled();
+      expect(mockRockPost.mock.calls.filter(([url]) => url.startsWith('/ContentChannels/'))).toEqual([]);
     });
   });
 
@@ -408,6 +420,27 @@ describe('rockPreacherNotesAttribute', () => {
       expect(res2).toHaveLength(2);
       expect(res2.map((n) => n.name)).toEqual(['Note 1.pdf', 'Note 2.pdf']);
       expectNeverCalledAttributeValues();
+    });
+
+    it('queues a second change on this instance, so the write lock never refuses it', async () => {
+      jest.useFakeTimers();
+      try {
+        let finishFirst = () => {};
+        const firstMayFinish = new Promise<void>((resolve) => (finishFirst = resolve));
+        const first = mutatePreacherNotesAttribute(42, async (current) => {
+          await firstMayFinish;
+          return current;
+        });
+        const both = Promise.all([first, mutatePreacherNotesAttribute(42, (current) => current)]);
+
+        // Longer than a request waits for the lock.
+        await jest.advanceTimersByTimeAsync(WRITE_LOCK_WAIT_MS * 2);
+        finishFirst();
+
+        await expect(both).resolves.toEqual([[], []]);
+      } finally {
+        jest.useRealTimers();
+      }
     });
 
     it('skips rockPost when mutate leaves notes unchanged (e.g. unlinking non-existent note)', async () => {

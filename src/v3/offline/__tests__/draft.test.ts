@@ -1,4 +1,5 @@
 import { DURATION_FIELD_KEY } from '@/lib/v3/plan/types';
+import { sectionPlan, SECTION_ROW } from '@/v3/sections/fixtures/rows';
 import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
 import {
   createDraft,
@@ -247,5 +248,22 @@ describe('draft field engine', () => {
     sync.setDraft(null);
     expect(sync.getSnapshot().entries.size).toBe(0);
     expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe('the planned end of a plan with sections (runsheet 255)', () => {
+  // Each heading's set time is its own object, as a plan read from the server has them.
+  const sections: ReturnType<typeof sectionPlan> = JSON.parse(JSON.stringify(sectionPlan('sections', { canEdit: true, startMinutes: 8 * 60 })));
+  const ids = sections.activities.map((a) => a.id);
+  const moved = (itemId: number, direction: 'up' | 'down') => draftPlan(recordMove(createDraft(MARA, sections.channelId, sections), itemId, direction, ids));
+
+  it.each([
+    ['out of a section with a set time', SECTION_ROW.theJoy, 'down', 10],
+    ['into a section with a set time', ACT.mc1, 'up', -3],
+  ] as const)('follows a row moved %s, as the rows do', (_what, itemId, direction, shift) => {
+    const shown = moved(itemId, direction);
+    const last = shown.activities[shown.activities.length - 1];
+    expect(shown.plannedEndMinutes).toBe(sections.plannedEndMinutes + shift);
+    expect(shown.plannedEndMinutes).toBe(last.plannedEndMinutes);
   });
 });

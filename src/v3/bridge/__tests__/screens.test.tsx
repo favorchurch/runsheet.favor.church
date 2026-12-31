@@ -14,6 +14,7 @@ import { RosterScreen, type RosterScreenProps } from '@/v3/roster/RosterScreen';
 import * as V from '@/v3/roster/viewer/fixtureData';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
 import { ServiceWorkspace, type ServiceWorkspaceProps } from '@/v3/workspace/ServiceWorkspace';
+import { StubGrid } from '@/v3/workspace/__fixtures__/stubGrid';
 
 jest.mock('@/v3/shell/shell.css', () => ({}));
 jest.mock('@/v3/ui/campus-menu/campus-menu.css', () => ({}));
@@ -69,7 +70,7 @@ function service({ name = MNL, now = NOW, ...props }: { name?: string; now?: Fla
   );
 }
 
-const table = (props: Parameters<typeof service>[0] = {}) => service({ layout: 'bulk', renderBulk: () => <p>grid</p>, onLayoutChange: () => undefined, ...props });
+const table = (props: Parameters<typeof service>[0] = {}) => service({ layout: 'bulk', renderBulk: () => <StubGrid />, onLayoutChange: () => undefined, ...props });
 
 const headerLink = () => document.querySelector<HTMLAnchorElement>('a.v3-door-head');
 const rowLink = () => document.querySelector<HTMLAnchorElement>('a.v3-door-row');

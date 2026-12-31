@@ -1,0 +1,144 @@
+{
+ "Try it": [
+  [
+   "A runsheet of today: convert Fast Songs, then Slow Songs",
+   "s=play"
+  ],
+  [
+   "The same in Bulk edit",
+   "s=play&bulk=1"
+  ],
+  [
+   "A runsheet with sections: edit, move, delete",
+   "s=timeline"
+  ]
+ ],
+ "Timeline": [
+  [
+   "With sections",
+   "s=timeline"
+  ],
+  [
+   "A section opened: its own people and notes",
+   "s=open"
+  ],
+  [
+   "While live",
+   "s=live"
+  ],
+  [
+   "While live, earlier activities hidden",
+   "s=live-hidden"
+  ],
+  [
+   "View-only person",
+   "s=viewer"
+  ],
+  [
+   "Lighting view",
+   "s=lighting"
+  ],
+  [
+   "Songs run over the set time",
+   "s=over"
+  ],
+  [
+   "Songs run short of the set time",
+   "s=free"
+  ],
+  [
+   "Reordering",
+   "s=reorder"
+  ]
+ ],
+ "Bulk edit, Table and Compare": [
+  [
+   "Bulk edit",
+   "s=timeline&bulk=1"
+  ],
+  [
+   "Bulk edit, songs run over",
+   "s=over&bulk=1"
+  ],
+  [
+   "Table, view-only person",
+   "s=viewer&bulk=1"
+  ],
+  [
+   "Compare with 11AM",
+   "s=timeline&compare=1"
+  ]
+ ],
+ "Add and convert": [
+  [
+   "Before: a runsheet of today",
+   "s=before"
+  ],
+  [
+   "More menu on an activity",
+   "s=row-menu"
+  ],
+  [
+   "More menu on a section",
+   "s=heading-menu"
+  ],
+  [
+   "Convert to section",
+   "s=convert"
+  ],
+  [
+   "The issue's example, 5 and 10 min",
+   "s=convert-example"
+  ],
+  [
+   "Convert, songs run over",
+   "s=convert-over"
+  ],
+  [
+   "Convert with no set time, later rows move",
+   "s=convert-none"
+  ],
+  [
+   "Convert a row with no songs under it",
+   "s=convert-plain"
+  ],
+  [
+   "Convert, no next section",
+   "s=convert-long"
+  ],
+  [
+   "Section timing, ends at",
+   "s=timing"
+  ],
+  [
+   "Section timing, length",
+   "s=timing-length"
+  ],
+  [
+   "Section timing, none",
+   "s=timing-none"
+  ],
+  [
+   "Section timing, end before the start",
+   "s=timing-bad"
+  ],
+  [
+   "Edit section",
+   "s=editor"
+  ],
+  [
+   "Delete a section",
+   "s=delete"
+  ]
+ ],
+ "Template": [
+  [
+   "Templates list",
+   "s=templates"
+  ],
+  [
+   "The new Sunday template",
+   "s=template"
+  ]
+ ]
+}

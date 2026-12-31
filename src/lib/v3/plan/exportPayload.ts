@@ -15,7 +15,7 @@ export function toServicePlanExport(plan: ServicePlan): ServicePlanExport {
     serviceStartMinutes: plan.serviceStartMinutes,
     plannedEndMinutes: plan.plannedEndMinutes,
     columns: plan.columns.filter((col) => !isRestrictedColumn(col)).map((col) => ({ ...col })),
-    activities: plan.activities.map((activity) => ({
+    activities: plan.activities.map(({ siblingKey: _siblingKey, unpickedMusic: _unpickedMusic, ...activity }) => ({
       ...activity,
       people: activity.people.filter((cell) => !isRestrictedColumn({ key: cell.key, name: cell.label })).map((cell) => ({ ...cell, names: [...cell.names] })),
       teamNotes: activity.teamNotes.filter((note) => !isRestrictedColumn({ key: note.key, name: note.label })).map((note) => ({ ...note })),

@@ -16,13 +16,16 @@ import { ReadingRow } from '../../live-edit/WorkspaceBar';
 import { CompareTable } from '../../actions/CompareTable';
 import { diffServiceApi, diffSourcePlan } from '../../actions/fixtures/compareDiff';
 import { fixtureActions, fixturePlan } from '../../workspace/fixtures/data';
+import { OfflinePage } from '../../offline/OfflinePage';
 import { OfflineWorkspace } from '../../offline/OfflineWorkspace';
-import { fixtureServer, reviewDraft } from '../../offline/fixtures/data';
-import { OfflineStore, createMemoryArea } from '../../offline/store';
+import { fixtureServer } from '../../offline/fixtures/data';
+import { OfflineStore, createMemoryArea, getOfflineStore } from '../../offline/store';
 
 jest.mock('next/navigation', () => ({ usePathname: jest.fn(() => '/') }));
 jest.mock('@/v3/editor/styles', () => ({}));
 jest.mock('@/v3/offline/styles', () => ({}));
+jest.mock('../../offline/store', () => ({ ...jest.requireActual('../../offline/store'), getOfflineStore: jest.fn() }));
+jest.mock('@/server-actions/v3/plan/activities', () => ({}));
 const mockPathname = jest.mocked(usePathname);
 
 const USER = { name: 'Bea Villanueva', initials: 'BV', campus: 'Manila', email: 'bea@example.test' };
@@ -569,14 +572,13 @@ describe('a service in the offline workspace keeps its header and bars still (#4
   };
   const BARS_AND_OVERLAYS = 'header, .v3-wsbar, .v3-ws-reading, .v3-scrim, .v3-sheet, .v3-toast';
 
-  function Workspace({ canEdit = true, reading = false, review = false }: { canEdit?: boolean; reading?: boolean; review?: boolean }) {
-    const [{ plan, server, store, draft }] = useState(() => {
+  function Workspace({ canEdit = true, reading = false }: { canEdit?: boolean; reading?: boolean }) {
+    const [{ plan, server, store }] = useState(() => {
       const made = fixturePlan({ canEdit });
       return {
         plan: made,
         server: { ...fixtureServer(made), actions: fixtureActions(made) },
         store: new OfflineStore(createMemoryArea()),
-        draft: review ? reviewDraft(made) : null,
       };
     });
     return (
@@ -587,11 +589,9 @@ describe('a service in the offline workspace keeps its header and bars still (#4
         identity={{ personId: 4021, campus: 'MNL' }}
         server={server}
         store={store}
-        offline={!review}
+        offline
         cachePlan={false}
         live={reading ? READ_FIRST : undefined}
-        initialDraft={draft}
-        initialSheet={review}
       />
     );
   }
@@ -647,8 +647,9 @@ describe('a service in the offline workspace keeps its header and bars still (#4
   ])('fades the content in and out, never the header or a wrapper: %s', async (_name, props, body) => {
     await enter(<Workspace {...props} />);
     body.forEach((selector) => expect(content()).toContain(one(selector)));
-    // The offline strip is in the header, so it stays with it.
-    expect(one('.v3-off-strip').closest('header')).not.toBeNull();
+    // A viewer's offline strip is in the header, so it stays with it. An editor has none (runsheet 542, H5).
+    if ('canEdit' in props) expect(one('.v3-off-strip').closest('header')).not.toBeNull();
+    else expect(main().querySelector('.v3-off-strip')).toBeNull();
     const bar = one('reading' in props ? '.v3-ws > .v3-ws-reading' : 'header .v3-wsbar');
     enteringFadesOnlyTheContent();
     leaveFadesOnlyTheContent();
@@ -657,13 +658,21 @@ describe('a service in the offline workspace keeps its header and bars still (#4
 
   it('fades the content in and out, never the header or a wrapper: Bulk edit', async () => {
     await enter(<Workspace />);
-    fireEvent.click(screen.getByRole('button', { name: 'Bulk edit' }));
-    expect(content()).toContain(one('.v3-ws-bulk > .v3-bk'));
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+    // Issue 520: the header is inside the grid's frame, so the frame never fades: what else it holds does.
+    const frame = one('.v3-ws-bulk > .v3-bk');
+    expect(content()).toContain(frame);
+    const parts = ['.v3-kr', '.v3-bk-top', '.v3-bk-grid', '.v3-bk-foot', '.v3-bk-shade'].map(one);
+    const fading = content().flatMap((el) => (el === frame ? parts : [el]));
     // Switching layout is not a page change: nothing new fades in, and the header is still unmarked.
-    matched([...fadingIn('full'), ...fadingIn('reduced')]).forEach((el) => expect(content()).toContain(el));
-    expect(one('.v3-ws-bulk > .v3-bk')).not.toHaveAttribute('data-fade');
-    still().forEach((el) => expect(el).not.toHaveAttribute('data-fade'));
-    leaveFadesOnlyTheContent();
+    matched([...fadingIn('full'), ...fadingIn('reduced')]).forEach((el) => expect(fading).toContain(el));
+    // The header is under the grid's scroller now, not a child of the workspace.
+    const stays = [one('.v3-off-ws'), one('.v3-off-ws > [data-motion]'), one('.v3-ws .v3-bk-lead-head > header')];
+    for (const el of [frame, one('.v3-bk-wrap'), one('.v3-bk-lead-head'), ...stays, ...parts]) expect(el).not.toHaveAttribute('data-fade');
+    // Leaving from the Table view fades the same things: never the header or a box around it.
+    fireEvent.click(tab('Roster'));
+    expect(main()).toHaveAttribute('data-leaving');
+    for (const motion of ['full', 'reduced'] as const) expect(matched(fadingOut(motion))).toEqual(fading);
   });
 
   it('never fades a dialog or a toast that is open inside the workspace', async () => {
@@ -683,8 +692,20 @@ describe('a service in the offline workspace keeps its header and bars still (#4
     expect(matched(fadingOut())).toContain(one('.v3-ws-body'));
   });
 
+  // The offline workspace opens none of its own beside the workspace, so the tree is built by hand.
   it('does not mark a sheet that is open beside the workspace as the page arrives', async () => {
-    await enter(<Workspace review />);
+    await enter(
+      <div className="v3-off-ws">
+        <div data-motion="calm" className="contents">
+          <div className="v3-ws">
+            <header />
+            <div className="v3-ws-body" />
+          </div>
+        </div>
+        <div className="v3-scrim" />
+        <div className="v3-sheet" />
+      </div>,
+    );
     const sheet = one('.v3-off-ws > .v3-sheet');
     expect(sheet.closest('[data-fade]')).toBeNull();
     expect(one('.v3-off-ws > .v3-scrim').closest('[data-fade]')).toBeNull();
@@ -717,6 +738,128 @@ describe('a service in the offline workspace keeps its header and bars still (#4
     fireEvent.click(tab('Roster'));
     expect(matched(fadingOut('full'))).toEqual(body);
     expect(matched(fadingOut('reduced'))).toEqual(body);
+  });
+});
+
+// The saved offline copy: main > .v3-off-page > .v3-off-ws > [data-motion] > .v3-ws, or a list of runsheets (#449).
+describe('the saved offline copy keeps its header and bars still (#449)', () => {
+  const inV3 = (page: React.ReactNode) => <div className="v3">{shell(page)}</div>;
+  const load = () =>
+    act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+  const one = (selector: string) => {
+    const found = main().querySelector(selector);
+    expect(found).not.toBeNull();
+    return found as Element;
+  };
+  const all = (selector: string) => Array.from(main().querySelectorAll(selector));
+  const matched = (selectors: string[]) => all('*').filter((el) => selectors.some((selector) => el.matches(selector)));
+
+  /** Arrives at the offline copy from the Services list, with one runsheet kept on the device. */
+  async function arrive(path: string) {
+    const store = new OfflineStore(createMemoryArea());
+    await store.ensureIdentity(4021);
+    await store.savePlan(
+      { personId: 4021, campus: 'MNL' },
+      { channelId: 12, plan: fixturePlan({ canEdit: true }), title: 'Sunday Service', sub: 'Sun 13 Dec · Manila', songs: {}, confirmedAt: '2026-12-13T01:00:00.000Z' },
+    );
+    jest.mocked(getOfflineStore).mockResolvedValue(store);
+    const view = render(inV3(<Page title="Services" />));
+    goto(path);
+    view.rerender(inV3(<OfflinePage />));
+    await load();
+    expect(main().firstElementChild).toHaveClass('v3-off-page');
+  }
+
+  function leaveFadesOnly(content: () => Element[]) {
+    fireEvent.click(tab('Roster'));
+    expect(main()).toHaveAttribute('data-leaving');
+    for (const motion of ['full', 'reduced'] as const) {
+      expect(content().length).toBeGreaterThan(0);
+      expect(matched(fadingOut(motion))).toEqual(content());
+    }
+  }
+
+  it('fades only the content of a kept runsheet, never its header, bars, strip or a wrapper', async () => {
+    await arrive('/services/12');
+    await load();
+    const still = [one('.v3-off-page'), one('.v3-off-ws'), one('.v3-off-ws > [data-motion]'), one('.v3-ws > header')];
+    // An editor has no offline strip (runsheet 542, D3). The list of kept runsheets below still has one.
+    expect(all('.v3-off-strip')).toEqual([]);
+    still.forEach((el) => expect(el).not.toHaveAttribute('data-fade'));
+    expect(matched(fadingIn())).toEqual([]);
+    leaveFadesOnly(() => Array.from(one('.v3-ws').children).filter((el) => !el.matches('header, .v3-wsbar, .v3-ws-reading, .v3-scrim, .v3-sheet, .v3-toast')));
+  });
+
+  it('keeps the page header and offline strip of the list of kept runsheets', async () => {
+    await arrive('/offline');
+    const still = [one('.v3-off-page'), one('.v3-off-strip'), one('.v3-top')];
+    still.forEach((el) => expect(el).not.toHaveAttribute('data-fade'));
+    expect(matched(fadingIn())).toEqual([]);
+    leaveFadesOnly(() => [one('.v3-off-list'), one('.v3-off-empty')]);
+  });
+
+  // OfflinePage fills its wrapper after it is in main, so a wrapper that arrives already full is built by hand.
+  it.each([
+    [
+      'a workspace',
+      <div className="v3-off-page" key="ws">
+        <div className="v3-off-ws">
+          <div data-motion="calm" className="contents">
+            <div className="v3-ws">
+              <header />
+              <div className="v3-ws-body" data-content="" />
+            </div>
+          </div>
+          <div className="v3-off-strips" />
+        </div>
+      </div>,
+    ],
+    [
+      'a workspace in the Table view, whose header is inside the grid frame (issue 520)',
+      <div className="v3-off-page" key="table">
+        <div className="v3-off-ws">
+          <div data-motion="calm" className="contents">
+            <div className="v3-ws v3-ws-bulk">
+              <div className="v3-bk">
+                <div className="v3-bk-box">
+                  <div className="v3-bk-wrap">
+                    <div className="v3-bk-lead v3-bk-lead-head">
+                      <header />
+                    </div>
+                    <div className="v3-bk-lead">
+                      <div className="v3-kr" data-content="" />
+                    </div>
+                    <div className="v3-bk-top" data-content="" />
+                    <table className="v3-bk-grid" data-content="" />
+                    <div className="v3-bk-foot" data-content="" />
+                  </div>
+                  <i className="v3-bk-shade" data-content="" />
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>,
+    ],
+    [
+      'the list',
+      <div className="v3-off-page" key="list">
+        <div className="v3-off-strip" />
+        <header />
+        <ul className="v3-off-list" data-content="" />
+        <div className="v3-off-empty" data-content="" />
+      </div>,
+    ],
+  ])('marks only the content as %s arrives in the wrapper', async (_name, page) => {
+    const view = render(inV3(<Page title="Services" />));
+    view.rerender(inV3(page));
+    await act(async () => undefined);
+    expect(all('[data-fade]')).toEqual(all('[data-content]'));
+    for (const motion of ['full', 'reduced'] as const) {
+      expect(matched(fadingIn(motion))).toEqual(all('[data-content]'));
+    }
   });
 });
 

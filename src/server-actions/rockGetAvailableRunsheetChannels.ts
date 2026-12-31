@@ -3,6 +3,8 @@
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet } from '@/server-actions/internal/rockFetch';
 import { hasGrowRole } from '@/lib/permissions';
+import { isGlobalRunsheetTitle } from '@/lib/runsheetCampus';
+import { hasActiveFillToken } from '@/lib/v3/global/fillToken';
 import { canEditRunsheetChannel, canViewRunsheetChannel } from '@/lib/runsheetChannelAccess';
 import { fetchGrowSchedules } from '@/server-actions/internal/rockGrowSchedules';
 import { assertRunsheetViewAccess } from '@/server-actions/runsheetAuthorization';
@@ -71,20 +73,24 @@ async function listAvailableRunsheetChannels(includeArchived: boolean): Promise<
     const [channelRows, growSchedules] = await Promise.all([
       rockGet('/ContentChannels', {
         $filter: 'ContentChannelTypeId eq 13',
-        $select: 'Id,Name,ContentChannelTypeId',
+        $select: 'Id,Name,ContentChannelTypeId,ForeignId',
         $orderby: 'Id desc',
         $top: 200,
-      }),
+      }, undefined, { mustBeList: true }),
       hasGrowRole(session) ? fetchGrowSchedules() : Promise.resolve([]),
     ]);
-    const channels = channelRows as Array<{ Id: number; Name: string }> | null;
+    // An answer that is not a list is a failed read, never no runsheets.
+    if (!Array.isArray(channelRows)) throw new Error('Rock returned no runsheet list.');
+    const channels = channelRows as Array<{ Id: number; Name: string; ForeignId?: number | string | null }>;
 
     // Campus isolation applies to everyone; Grow roles add Grow Course
     // channels on top (see lib/runsheetChannelAccess). A past runsheet is
     // listed only when archived ones were asked for and the caller may edit
     // that channel; view-only access never reaches finished runsheets.
-    let available = (channels || []).filter(
+    // A Global runsheet still being filled is not one yet.
+    let available = channels.filter(
       (c) =>
+        !(isGlobalRunsheetTitle(c.Name) && hasActiveFillToken(c)) &&
         canViewRunsheetChannel(session, c.Name, growSchedules) &&
         (!isChannelPast(c.Name) || (includeArchived && canEditRunsheetChannel(session, c.Name, growSchedules))),
     );

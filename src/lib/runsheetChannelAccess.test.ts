@@ -1,11 +1,13 @@
 import { describe, expect, it } from '@jest/globals';
 import {
+  GROW_CLASS_NIGHT_TEMPLATE_GUIDS,
   canEditGlobalRunsheet,
   canEditRunsheetChannel,
   canEditRunsheetTitle,
   canViewGlobalOccurrence,
   canViewGlobalRunsheet,
   canViewRunsheetChannel,
+  hasBlanketGlobalView,
   runsheetEditCampuses,
   runsheetHomeCampus,
 } from './runsheetChannelAccess';
@@ -526,11 +528,86 @@ describe('Global runsheet access', () => {
     expect(canViewGlobalOccurrence(globalRosterFailed, 801, '2026-12-20')).toBe(false);
   });
 
-  it('denies campus-only viewers, Grow-only editors, and unprivileged users on Global runsheets', () => {
-    for (const s of [mnlViewerOnly, growOnlyEditor, { rolesMap: {}, access: { runsheetCampuses: [] } }, null]) {
+  it('C1: a viewer of any campus’s services may view a Global runsheet, and never edit it', () => {
+    for (const [campusId, code] of [[1, 'MNL'], [2, 'BNE'], [3, 'SEL']] as const) {
+      const viewer = { ...mnlViewerOnly, contact: { campusId }, access: { runsheetCampuses: [code], runsheetEditCampuses: [] } };
+      expect(canViewRunsheetChannel(viewer, GLOBAL_TITLE, grow)).toBe(true);
+      expect(canViewGlobalOccurrence(viewer, 801, '2026-12-20')).toBe(true);
+      expect(canEditGlobalRunsheet(viewer)).toBe(false);
+      expect(canEditRunsheetChannel(viewer, GLOBAL_TITLE, grow)).toBe(false);
+      expect(canEditRunsheetTitle(viewer, GLOBAL_TITLE)).toBe(false);
+    }
+  });
+
+  it('C2: C1 does not give that viewer the blanket view behind the Global menu entry', () => {
+    expect(hasBlanketGlobalView(mnlViewerOnly)).toBe(false);
+  });
+
+  it('limit: a rostered-only person gains nothing, whatever campus their scope names', () => {
+    const rosteredOnly = {
+      rolesMap: { rosteredViewer: ['MNL:2026-12-20:18:00:00'] },
+      contact: { campusId: 1 },
+      access: { runsheetCampuses: ['MNL'], runsheetEditCampuses: [] },
+    };
+    expect(canViewRunsheetChannel(rosteredOnly, GLOBAL_TITLE, grow, { channelGuid: GLOBAL_GUID })).toBe(false);
+    expect(canViewGlobalOccurrence(rosteredOnly, 801, '2026-12-20')).toBe(false);
+  });
+
+  it('limit: a viewer role with no campus in view scope gains nothing', () => {
+    const noScope = { ...mnlViewerOnly, access: { runsheetCampuses: [], runsheetEditCampuses: [] } };
+    const otherCampusOnly = { ...mnlViewerOnly, access: { runsheetCampuses: ['BNE'], runsheetEditCampuses: [] } };
+    for (const s of [noScope, otherCampusOnly]) {
+      expect(canViewRunsheetChannel(s, GLOBAL_TITLE, grow, { channelGuid: GLOBAL_GUID })).toBe(false);
+    }
+  });
+
+  it('denies Grow-only editors and unprivileged users on Global runsheets', () => {
+    const growOnlyWithScope = { ...growOnlyEditor, access: { runsheetCampuses: ['MNL'], runsheetEditCampuses: [] } };
+    for (const s of [growOnlyEditor, growOnlyWithScope, { rolesMap: {}, access: { runsheetCampuses: ['MNL'] } }, null]) {
       expect(canViewRunsheetChannel(s, GLOBAL_TITLE, grow, { channelGuid: GLOBAL_GUID })).toBe(false);
       expect(canViewGlobalRunsheet(s, GLOBAL_TITLE, { scheduleId: 801, date: '2026-12-20' })).toBe(false);
       expect(canEditRunsheetChannel(s, GLOBAL_TITLE, grow)).toBe(false);
+    }
+  });
+
+  const NIGHT = 'MNL // Grow class night // Runsheet Master Template';
+  const night = { channelGuid: GROW_CLASS_NIGHT_TEMPLATE_GUIDS[0] };
+
+  it.each([NIGHT, 'MNL // Course evening // Runsheet Master Template'])('lets a Grow-only editor see the Grow class night template as %s, and never edit it', (name) => {
+    for (const schedules of [[], grow]) {
+      expect(canViewRunsheetChannel(growOnlyEditor, name, schedules, night)).toBe(true);
+      expect(canViewRunsheetChannel(growOnlyEditor, name, schedules, { channelGuid: night.channelGuid.toUpperCase() })).toBe(true);
+      expect(canEditRunsheetChannel(growOnlyEditor, name, schedules)).toBe(false);
+    }
+  });
+
+  it.each([
+    NIGHT,
+    'BNE // Grow class night // Runsheet Master Template',
+    'MNL // Runsheet Master Template',
+    'MNL // Sunday Template // Runsheet Master Template',
+    'MNL // Grow graduation // Runsheet Master Template',
+  ])('keeps another channel named %s closed to a Grow-only editor', (name) => {
+    for (const context of [undefined, {}, { channelGuid: null }, { channelGuid: '' }, { channelGuid: GLOBAL_GUID }]) {
+      expect(canViewRunsheetChannel(growOnlyEditor, name, grow, context)).toBe(false);
+    }
+    expect(canEditRunsheetChannel(growOnlyEditor, name, grow)).toBe(false);
+  });
+
+  it.each([
+    'BNE // Grow class night // Runsheet Master Template',
+    'MNL BNE // Grow class night // Runsheet Master Template',
+    'MNL Grow class night // December 20, 2026 // 7PM',
+    'MNL Crowne // December 20, 2026 // 6PM',
+  ])('keeps that channel closed to them once it is named %s', (name) => {
+    expect(canViewRunsheetChannel(growOnlyEditor, name, grow, night)).toBe(false);
+  });
+
+  it('gives the Grow class night template to nobody else new', () => {
+    const noCampus = { rolesMap: { growEditor: ['19108'] }, access: { runsheetCampuses: [], runsheetEditCampuses: [] } };
+    const growVolunteer = { ...growOnlyEditor, rolesMap: { growViewer: ['1:2026-12-20'] } };
+    for (const s of [mnlViewerOnly, growVolunteer, globalRostered, bneEditor, noCampus, null]) {
+      expect(canViewRunsheetChannel(s, NIGHT, grow, night)).toBe(false);
     }
   });
 

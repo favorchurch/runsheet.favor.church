@@ -1,0 +1,165 @@
+[
+ {
+  "name": "welcome-first-rosemary",
+  "q": "fx=home-day&seen=0&look=none&size=none"
+ },
+ {
+  "name": "welcome-returning-classic-125",
+  "q": "fx=home-day&seen=0&look=classic&size=2"
+ },
+ {
+  "name": "welcome-smallest-rosemary",
+  "q": "fx=home-day&seen=0&look=none&size=-3",
+  "sizes": [
+   "w320",
+   "w1280"
+  ]
+ },
+ {
+  "name": "welcome-largest-rosemary",
+  "q": "fx=home-day&seen=0&look=none&size=3",
+  "sizes": [
+   "w320",
+   "w390",
+   "w1280"
+  ]
+ },
+ {
+  "name": "welcome-smallest-classic",
+  "q": "fx=home-day&seen=0&look=classic&size=-3",
+  "sizes": [
+   "w320",
+   "w1280"
+  ]
+ },
+ {
+  "name": "welcome-largest-classic",
+  "q": "fx=home-day&seen=0&look=classic&size=3",
+  "sizes": [
+   "w320",
+   "w1280"
+  ]
+ },
+ {
+  "name": "welcome-pick-classic-applies-behind",
+  "q": "fx=home-day&seen=0&look=none&size=none",
+  "sizes": [
+   "w390",
+   "w1280"
+  ],
+  "actions": [
+   {
+    "click": ".wl-look[data-look-opt=classic]"
+   }
+  ]
+ },
+ {
+  "name": "welcome-services",
+  "q": "fx=D04&seen=0&look=none&size=none",
+  "sizes": [
+   "w390",
+   "w1280"
+  ]
+ },
+ {
+  "name": "welcome-roster",
+  "q": "fx=D03&seen=0&look=none&size=none",
+  "sizes": [
+   "w390",
+   "w1280"
+  ]
+ },
+ {
+  "name": "welcome-focus-keyboard",
+  "q": "fx=home-day&seen=0&look=none&size=none",
+  "sizes": [
+   "w1280"
+  ],
+  "actions": [
+   {
+    "press": "Tab"
+   }
+  ]
+ },
+ {
+  "name": "welcome-reduced-motion",
+  "q": "fx=home-day&seen=0&look=none&size=none",
+  "sizes": [
+   "w390"
+  ],
+  "reduced": true
+ },
+ {
+  "name": "after-done-home",
+  "q": "fx=home-day&seen=0&look=none&size=none",
+  "sizes": [
+   "w390",
+   "w1280"
+  ],
+  "actions": [
+   {
+    "click": ".v3-sheet-f .v3-btn"
+   }
+  ]
+ },
+ {
+  "name": "waits-live-runsheet",
+  "q": "state=timeline-live&seen=0&look=none&size=none",
+  "sizes": [
+   "w390",
+   "w1280"
+  ]
+ },
+ {
+  "name": "waits-viewer-shared-link",
+  "q": "state=timeline-viewer&seen=0&look=none&size=none",
+  "sizes": [
+   "w390",
+   "w1280"
+  ]
+ },
+ {
+  "name": "waits-table",
+  "q": "state=table&seen=0&look=none&size=none",
+  "sizes": [
+   "w820",
+   "w1280"
+  ]
+ },
+ {
+  "name": "waits-home-live",
+  "q": "fx=home-day-live&live=1&seen=0&look=none&size=none",
+  "sizes": [
+   "w390",
+   "w1280"
+  ]
+ },
+ {
+  "name": "aa-rosemary-timeline",
+  "q": "state=timeline&aa=open&seen=1&look=green&size=none"
+ },
+ {
+  "name": "aa-rosemary-timeline-classic",
+  "q": "state=timeline&aa=open&seen=1&look=classic&size=none",
+  "sizes": [
+   "w320",
+   "w1280"
+  ]
+ },
+ {
+  "name": "aa-rosemary-table",
+  "q": "state=table&aa=open&seen=1&look=green&size=none",
+  "sizes": [
+   "w390",
+   "w1280"
+  ]
+ },
+ {
+  "name": "altB-no-done",
+  "q": "fx=home-day&seen=0&look=none&size=none&v=b",
+  "sizes": [
+   "w390",
+   "w1280"
+  ]
+ }
+]

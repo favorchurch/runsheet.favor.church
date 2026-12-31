@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { assertCallerMayWrite } from '@/auth0-hooks/server/callerSession';
 import {
   PREACHER_NOTES_ATTRIBUTE_GUID,
   PREACHER_NOTES_ATTRIBUTE_KEY,
@@ -13,7 +14,9 @@ import {
   parsePreacherNotes,
   serializePreacherNotes,
 } from '@/lib/preacherNotes';
+import { assertAskedChannel } from '@/lib/rockChannelAnswer';
 import { rockGet, rockPost } from '@/server-actions/internal/rockFetch';
+import { withWriteLock } from '@/server-actions/internal/writeLock';
 import type { PreacherNote } from '@/types/PreacherNotes';
 
 export const CONTENT_CHANNEL_ENTITY_TYPE_NAME = 'Rock.Model.ContentChannel';
@@ -173,11 +176,20 @@ export async function getPreacherNotesAttributeValue(channelId: number): Promise
     { loadAttributes: 'simple' },
     true,
   )) as { AttributeValues?: Record<string, { Value?: string }> } | null;
+  assertAskedChannel(channel, channelId);
 
   const rawValue = channel?.AttributeValues?.[PREACHER_NOTES_ATTRIBUTE_KEY]?.Value;
   if (!rawValue) return [];
 
   return parsePreacherNotes(rawValue);
+}
+
+/**
+ * Asked before the queue, the lock and the shared attribute lookup, so a caller who may not write never takes a turn
+ * another request is waiting on.
+ */
+function assertMayWriteNotes(channelId: number): void {
+  assertCallerMayWrite({ method: 'POST', path: `/ContentChannels/AttributeValue/${channelId}` });
 }
 
 /**
@@ -190,6 +202,7 @@ export async function setPreacherNotesAttributeValue(
   channelId: number,
   notes: PreacherNote[] | string,
 ): Promise<PreacherNote[]> {
+  assertMayWriteNotes(channelId);
   const parsedNotes = typeof notes === 'string' ? parsePreacherNotes(notes) : notes;
   if (parsedNotes.length > PREACHER_NOTES_MAX_COUNT) {
     throw new PreacherNotesCountLimitError(PREACHER_NOTES_COUNT_ERROR_MESSAGE);
@@ -218,10 +231,8 @@ export async function setPreacherNotesAttributeValue(
 
 /**
  * In-process promise queue per channelId to serialize read-modify-write operations
- * (e.g. concurrent uploads or unlinks for the same runsheet channel).
- *
- * NOTE: Cross-instance races remain in multi-instance or serverless environments
- * because Rock RMS does not support atomic AttributeValue updates or conditional ETag writes.
+ * (e.g. concurrent uploads or unlinks for the same runsheet channel), so requests on one
+ * instance wait in turn instead of contending for the write lock.
  */
 const channelQueues = new Map<number, Promise<unknown>>();
 
@@ -253,30 +264,31 @@ export async function serializeChannelMutation<T>(
 }
 
 /**
- * Reads, modifies, and writes the PreacherNotes attribute for a channelId atomically
- * within this process, serialized per channelId.
- * Re-reads the current list inside the critical section.
- *
- * NOTE: Cross-instance races remain in multi-instance or serverless environments
- * because Rock RMS does not support atomic AttributeValue updates or conditional ETag writes.
+ * Reads, modifies, and writes the PreacherNotes attribute for a channelId, serialized per channelId in this process
+ * and, under the `preacher-notes:<channelId>` write lock, across instances. Re-reads the current list inside the
+ * critical section. Throws WriteLockBusyError without reading or writing when the lock cannot be taken.
  */
 export async function mutatePreacherNotesAttribute(
   channelId: number,
   mutate: (current: PreacherNote[]) => PreacherNote[] | Promise<PreacherNote[]>,
 ): Promise<PreacherNote[]> {
-  return serializeChannelMutation(channelId, async () => {
-    const current = await getPreacherNotesAttributeValue(channelId);
-    const updated = await mutate(current);
+  // Also before an unchanged list is answered as done.
+  assertMayWriteNotes(channelId);
+  return serializeChannelMutation(channelId, () =>
+    withWriteLock(`preacher-notes:${channelId}`, async () => {
+      const current = await getPreacherNotesAttributeValue(channelId);
+      const updated = await mutate(current);
 
-    // If the list hasn't changed (e.g. unlinking a path not in the list), skip write
-    if (
-      current.length === updated.length &&
-      current.every((note, i) => note.path === updated[i]?.path && note.name === updated[i]?.name)
-    ) {
-      return current;
-    }
+      // If the list hasn't changed (e.g. unlinking a path not in the list), skip write
+      if (
+        current.length === updated.length &&
+        current.every((note, i) => note.path === updated[i]?.path && note.name === updated[i]?.name)
+      ) {
+        return current;
+      }
 
-    return await setPreacherNotesAttributeValue(channelId, updated);
-  });
+      return await setPreacherNotesAttributeValue(channelId, updated);
+    }),
+  );
 }
 

@@ -1,7 +1,9 @@
 import { extractRunsheetCampus, isGlobalRunsheetTitle, type RunsheetCampusCode } from '@/lib/runsheetCampus';
-import { getRunsheetDateKey, getRunsheetTimeZone, type CampusClock } from '@/lib/runsheetLiveProgress';
+import { getRunsheetDateKey, getRunsheetTimeZone, minutesSince, type CampusClock } from '@/lib/runsheetLiveProgress';
 import { isMasterTemplateName } from '@/lib/runsheetTemplate';
+import { walkRows } from '@/lib/v3/plan/sections';
 import type { PlanActivity } from '@/lib/v3/plan/types';
+import { titleStartMinutes } from '@/v3/workspace/heading';
 
 /** Where a service stands by campus-local time (SPEC 13.2). */
 export type ServicePhase = 'upcoming' | 'running' | 'past' | 'template';
@@ -19,6 +21,8 @@ export interface ServiceSchedule {
   template?: boolean;
   /** A Global runsheet (#286): planned in Manila time, shared by every campus. `campusName` reads "Global". */
   global?: true;
+  /** The event's start from the name, in minutes past midnight: prep is measured against it. */
+  eventMinutes?: number;
 }
 
 /** The campus of a runsheet name, as shown ("Manila"). Runsheets without a marker are Manila's. */
@@ -31,41 +35,46 @@ export function serviceSchedule(name: string): ServiceSchedule {
   const template = isMasterTemplateName(name);
   // A Global title names no campus, so its clock is Manila's, the source zone of Global events.
   const global = !template && isGlobalRunsheetTitle(name);
+  const dateKey = template ? null : getRunsheetDateKey(name);
+  const eventMinutes = dateKey ? titleStartMinutes(name) : null;
   return {
-    dateKey: template ? null : getRunsheetDateKey(name),
+    dateKey,
     timeZone: getRunsheetTimeZone(name),
     campusName: global ? 'Global' : campusName(name),
     ...(template ? { template: true } : {}),
     ...(global ? { global: true } : {}),
+    ...(eventMinutes === null ? {} : { eventMinutes }),
   };
 }
 
-/** Minutes past campus midnight from the first activity's planned start to the planned end. */
+/**
+ * Minutes from the midnight that begins the service's date, from the first row's planned start to the
+ * planned end. Negative when prep is on the evening before, 1440 or more past the end of the date.
+ */
 export interface ServiceWindow {
   start: number;
   end: number;
 }
 
 export function serviceWindow(
-  activities: ReadonlyArray<Pick<PlanActivity, 'plannedStartMinutes' | 'plannedEndMinutes'>>,
+  activities: ReadonlyArray<Pick<PlanActivity, 'plannedStartMinutes' | 'durationMinutes' | 'section'>>,
   serviceStartMinutes: number,
 ): ServiceWindow {
   if (activities.length === 0) return { start: serviceStartMinutes, end: serviceStartMinutes };
-  return { start: activities[0].plannedStartMinutes, end: activities[activities.length - 1].plannedEndMinutes };
+  return { start: activities[0].plannedStartMinutes, end: walkRows(activities, serviceStartMinutes).plannedEndMinutes };
 }
 
 /**
- * Running is from the first activity's planned start to the planned end, on the service's date in
- * its campus (R1: no grace period). Before that it is upcoming, after it, or on an earlier date,
- * past. A template has no date. An empty runsheet has no span, so it is never running.
+ * Running is from the first activity's planned start to the planned end, by the campus clock (R1: no
+ * grace period), also across a midnight. Before that it is upcoming, after it past. A template has no
+ * date. An empty runsheet has no span, so it is never running.
  */
 export function servicePhase(dateKey: string | null, window: ServiceWindow, clock: CampusClock | null): ServicePhase {
   if (!dateKey) return 'template';
   if (!clock) return 'upcoming';
-  if (dateKey < clock.dateKey) return 'past';
-  if (dateKey > clock.dateKey) return 'upcoming';
-  if (clock.minutes < window.start) return 'upcoming';
-  return clock.minutes < window.end ? 'running' : 'past';
+  const now = minutesSince(dateKey, clock);
+  if (now < window.start) return 'upcoming';
+  return now < window.end ? 'running' : 'past';
 }
 
 /** The word a phase adds to the header and the picker: "Live", "Ended" or nothing. */

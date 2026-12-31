@@ -1,4 +1,4 @@
-import type { R7Target } from './renders';
+import { hasR7520Reference, type R7Target } from './renders';
 import type { R7Note, R7Tolerance } from './r7';
 import { SONG_WRAP_LINE_PX } from './r7Footprint';
 
@@ -50,8 +50,8 @@ export const R7_CAUSES: readonly R7Cause[] = [
   {
     id: 'footer-band',
     sizes: ['desktop', 'tablet'],
-    reason: 'Issue 360 made the footer band under the table taller than the one the design was drawn on. It is left out of both images (maskFor in r7.ts).',
-    source: 'issue 360, 745f7d1e',
+    reason: 'Issue 360 made the Bulk edit footer band taller than the one the design was drawn on, and issue 502 moved the bar to the window bottom under the View and Aa buttons. The design drew its bar 138 px above the bottom of its capture, over an empty band. At 900 and up both images lose the band from the higher of the two bar tops to the bottom (maskFor in r7.ts).',
+    source: 'issue 360, 745f7d1e; issue 502',
   },
 ];
 
@@ -180,7 +180,8 @@ export function r7SceneCauses(target: Pick<R7Target, 'size' | 'scene'>): R7Cause
 /** The tolerance a scene is held to at a size, and what the difference is made of. */
 export function r7ToleranceFor(target: Pick<R7Target, 'size' | 'scene'>): R7Tolerance {
   const ratio = R7_RATIOS[target.size + '-' + target.scene];
-  if (ratio === undefined) return { ratio: 0.001, notes: [] };
+  // A 520 picture is a capture of the build itself, so none of the causes below applies: the scene is held to the strict ratio.
+  if (ratio === undefined || hasR7520Reference(target)) return { ratio: 0.001, notes: [] };
   const applies = (cause: R7Cause) => cause.sizes.includes(target.size) && (!cause.scenes || cause.scenes.includes(target.scene));
   return { ratio, notes: R7_CAUSES.filter(applies).map(({ reason, source }) => ({ reason, source })) };
 }

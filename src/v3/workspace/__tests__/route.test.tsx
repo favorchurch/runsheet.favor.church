@@ -2,9 +2,9 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { configure, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import ServiceWorkspacePage from '@/app/(v3)/services/[channelId]/page';
-import ServiceWorkspaceLoading from '@/app/(v3)/services/[channelId]/loading';
+import ServiceWorkspaceLoading from '@/app/(v3)/services/loading';
 import { getServicePlan } from '@/server-actions/v3/plan/getServicePlan';
 import { requireV3User } from '@/v3/signin/gate';
 import { fixturePlan } from '../fixtures/data';
@@ -32,6 +32,9 @@ jest.mock('@/server-actions/v3/plan/activities', () => ({
   deleteActivity: jest.fn(),
   restoreActivity: jest.fn(),
 }));
+jest.mock('@/server-actions/v3/plan/saveDraft', () => ({ saveDraft: jest.fn() }));
+jest.mock('@/v3/editor/styles', () => ({}));
+jest.mock('@/v3/draft/ui/styles', () => ({}));
 jest.mock('@/v3/signin/gate', () => ({ requireV3User: jest.fn() }));
 jest.mock('../loadSongs', () => ({ loadWorkspaceSongs: jest.fn() }));
 const mockRefresh = jest.fn();
@@ -235,26 +238,47 @@ describe('/services/[channelId]', () => {
     });
   });
 
+  const pressSave = () => fireEvent.click(within(document.querySelector<HTMLElement>('.v3-ed')!).getByRole('button', { name: 'Save' }));
+
   it('gives editors the planner controls, bound to this channel', async () => {
     const { addActivity } = jest.requireMock('@/server-actions/v3/plan/activities');
-    addActivity.mockResolvedValue({ status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' });
+    const { saveDraft } = jest.requireMock('@/server-actions/v3/plan/saveDraft');
+    saveDraft.mockResolvedValue({ status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' });
     mockPlan.mockResolvedValueOnce({ success: true, plan: { ...fixturePlan({ canEdit: true }), channelId: 42 } });
     await open('42');
     fireEvent.click(screen.getByRole('button', { name: 'Add activity' }));
-    expect(addActivity).toHaveBeenCalledWith({ channelId: 42, afterItemId: 13, title: 'New activity', durationMinutes: 5 });
-    expect(await screen.findByText('Could not add an activity. Failed to save changes to Rock.')).toBeInTheDocument();
+    expect(saveDraft).not.toHaveBeenCalled();
+    pressSave();
+    await waitFor(() =>
+      expect(saveDraft).toHaveBeenCalledWith(
+        expect.objectContaining({ channelId: 42, newRows: [expect.objectContaining({ afterItemId: 13, title: 'New activity', durationMinutes: 5 })] }),
+      ),
+    );
+    expect(addActivity).not.toHaveBeenCalled();
+    expect(await screen.findByText('Could not save.')).toBeInTheDocument();
   });
 
-  it('reloads the plan from Rock after a change lands', async () => {
+  it('reloads the plan from Rock after a Save lands', async () => {
     const { duplicateActivity } = jest.requireMock('@/server-actions/v3/plan/activities');
-    duplicateActivity.mockResolvedValue({ status: 'saved', itemId: 500, history: { recorded: false } });
+    const { saveDraft } = jest.requireMock('@/server-actions/v3/plan/saveDraft');
+    saveDraft.mockImplementation(async (input: { newRows: Array<{ clientId: string }> }) => ({
+      status: 'saved',
+      items: input.newRows.map((row) => ({ target: { kind: 'row', clientId: row.clientId }, state: 'stored' })),
+      conflicts: [],
+      newIds: Object.fromEntries(input.newRows.map((row) => [row.clientId, 500])),
+      changes: [],
+      history: { recorded: true },
+    }));
     mockPlan.mockResolvedValueOnce({ success: true, plan: { ...fixturePlan({ canEdit: true }), channelId: 42 } });
     await open('42');
     fireEvent.click(screen.getByRole('button', { name: /MC1/ }));
     fireEvent.click(screen.getByRole('button', { name: 'More actions for MC1' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Duplicate' }));
+    expect(mockRefresh).not.toHaveBeenCalled();
+    pressSave();
     await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
-    expect(duplicateActivity).toHaveBeenCalledWith({ channelId: 42, itemId: 7 });
+    expect(saveDraft).toHaveBeenCalledWith(expect.objectContaining({ newRows: [expect.objectContaining({ afterItemId: 7 })] }));
+    expect(duplicateActivity).not.toHaveBeenCalled();
   });
 
   describe('?activity= (a link from compare, Rico compare R5)', () => {

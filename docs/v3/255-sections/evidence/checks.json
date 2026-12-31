@@ -1,0 +1,250 @@
+{
+ "base": "http://127.0.0.1:8255",
+ "at": "2026-12-22T07:18:17.412Z",
+ "total": 56,
+ "failed": 0,
+ "checks": [
+  {
+   "label": "Convert starts on Ends at, with the time the row had",
+   "pass": true
+  },
+  {
+   "label": "Only the songs are listed, sharing the 15 min",
+   "pass": true
+  },
+  {
+   "label": "Default changes nothing later",
+   "pass": true,
+   "note": "Activities total 15 min. Later activities keep their times."
+  },
+  {
+   "label": "The issue example, 5 and 10 min, fits exactly",
+   "pass": true,
+   "note": "Activities total 15 min. Later activities keep their times."
+  },
+  {
+   "label": "The row is now a heading with its set time",
+   "pass": true
+  },
+  {
+   "label": "Songs have their own start and length",
+   "pass": true
+  },
+  {
+   "label": "The next section heading was added",
+   "pass": true
+  },
+  {
+   "label": "First cue after the block did not move",
+   "pass": true,
+   "note": "9:15 AM"
+  },
+  {
+   "label": "Its people and notes are still there",
+   "pass": true
+  },
+  {
+   "label": "Too long: the sheet says so before saving, and later cues hold",
+   "pass": true,
+   "note": "3 min over. Activities total 23 min. Later activities keep their times."
+  },
+  {
+   "label": "With no set time it says what moves",
+   "pass": true,
+   "note": "Activities total 23 min. MC2 and what follows start 3 min later, 9:41 AM."
+  },
+  {
+   "label": "Overrun stays visible on the heading",
+   "pass": true
+  },
+  {
+   "label": "Overrun does not push MC2",
+   "pass": true,
+   "note": "9:38 AM"
+  },
+  {
+   "label": "Undo brings the activity back as it was",
+   "pass": true
+  },
+  {
+   "label": "Convert to activity keeps people, notes and later cues",
+   "pass": true,
+   "note": "9:15 AM"
+  },
+  {
+   "label": "No page errors",
+   "pass": true,
+   "note": ""
+  },
+  {
+   "label": "An end before the start is refused",
+   "pass": true
+  },
+  {
+   "label": "Minutes that are not minutes are refused",
+   "pass": true
+  },
+  {
+   "label": "Escape closes the sheet and saves nothing",
+   "pass": true
+  },
+  {
+   "label": "Back closes the sheet and stays on the runsheet",
+   "pass": true
+  },
+  {
+   "label": "Delete says the activities stay",
+   "pass": true
+  },
+  {
+   "label": "Deleting a heading keeps its songs and times",
+   "pass": true
+  },
+  {
+   "label": "Add row offers Activity and Section",
+   "pass": true
+  },
+  {
+   "label": "A new section is a heading with no time, its editor open",
+   "pass": true
+  },
+  {
+   "label": "Its editor shows only title and timing",
+   "pass": true,
+   "note": "2"
+  },
+  {
+   "label": "Add section above puts one in place",
+   "pass": true,
+   "note": "7"
+  },
+  {
+   "label": "Table: headings do not count as activities",
+   "pass": true
+  },
+  {
+   "label": "Table: 5 heading rows, no start time on them",
+   "pass": true
+  },
+  {
+   "label": "Table: heading people cell shares the row ground",
+   "pass": true
+  },
+  {
+   "label": "Table: double-click the time opens Section timing",
+   "pass": true
+  },
+  {
+   "label": "Table menu: Insert section above and Convert to section",
+   "pass": true,
+   "note": "Insert above,Insert below,Insert section above,Move up,Move down,Add song,Convert to section…,Delete activity…"
+  },
+  {
+   "label": "Table menu on a heading: Section timing and Convert to activity",
+   "pass": true,
+   "note": "Insert above,Insert below,Insert section above,Move up,Move down,Section timing…,Convert to activity,Delete section…"
+  },
+  {
+   "label": "Table: convert back works",
+   "pass": true
+  },
+  {
+   "label": "No page errors in the table",
+   "pass": true,
+   "note": ""
+  },
+  {
+   "label": "Viewer: headings, no edit controls, no mismatch words",
+   "pass": true
+  },
+  {
+   "label": "Viewer: an empty heading is not a button that does nothing",
+   "pass": true
+  },
+  {
+   "label": "Viewer: a heading with notes opens them, with no buttons",
+   "pass": true
+  },
+  {
+   "label": "Editor sees 3 min over",
+   "pass": true
+  },
+  {
+   "label": "Live with Earlier hidden: the running section heading stays",
+   "pass": true
+  },
+  {
+   "label": "Earlier counts activities only",
+   "pass": true,
+   "note": "Earlier · 12 activities, 8:00 AM to 9:44 AM Show"
+  },
+  {
+   "label": "phone: no sideways scroll",
+   "pass": true
+  },
+  {
+   "label": "phone: heading rows are at least 44px and not white",
+   "pass": true
+  },
+  {
+   "label": "phone: heading contrast is at least 4.5:1",
+   "pass": true,
+   "note": "5.763495619686078"
+  },
+  {
+   "label": "phone: long list scrolls, the result and button stay in view",
+   "pass": true
+  },
+  {
+   "label": "small phone: no sideways scroll",
+   "pass": true
+  },
+  {
+   "label": "small phone: heading rows are at least 44px and not white",
+   "pass": true
+  },
+  {
+   "label": "small phone: heading contrast is at least 4.5:1",
+   "pass": true,
+   "note": "5.763495619686078"
+  },
+  {
+   "label": "small phone: long list scrolls, the result and button stay in view",
+   "pass": true
+  },
+  {
+   "label": "tablet: no sideways scroll",
+   "pass": true
+  },
+  {
+   "label": "tablet: heading rows are at least 44px and not white",
+   "pass": true
+  },
+  {
+   "label": "tablet: heading contrast is at least 4.5:1",
+   "pass": true,
+   "note": "5.763495619686078"
+  },
+  {
+   "label": "tablet: long list scrolls, the result and button stay in view",
+   "pass": true
+  },
+  {
+   "label": "desktop: no sideways scroll",
+   "pass": true
+  },
+  {
+   "label": "desktop: heading rows are at least 44px and not white",
+   "pass": true
+  },
+  {
+   "label": "desktop: heading contrast is at least 4.5:1",
+   "pass": true,
+   "note": "5.763495619686078"
+  },
+  {
+   "label": "desktop: long list scrolls, the result and button stay in view",
+   "pass": true
+  }
+ ]
+}

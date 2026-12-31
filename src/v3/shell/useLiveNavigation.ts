@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
-import { readCampusClock } from '@/lib/runsheetLiveProgress';
+import { minutesSince, readCampusClock } from '@/lib/runsheetLiveProgress';
+import { isAppOutdated, reportActionError } from '@/v3/recovery/appUpdate';
 import type { TodayService } from '@/v3/runsheet-tab/schedule';
 import { discoverNav, runsheetNav, type ReadLiveNav, type RunsheetNav } from './liveNavigation';
 
@@ -12,10 +13,10 @@ const SERVICE_DAY_REFRESH_MS = 15_000;
 function nextBoundary(services: readonly TodayService[], now: Date): number {
   let delay = Infinity;
   for (const service of services) {
-    const clock = readCampusClock(now, service.timeZone);
-    if (clock.dateKey !== service.dateKey) continue;
-    for (const boundary of [service.window.start, Math.min(service.window.end, 24 * 60)]) {
-      const remaining = (boundary - clock.minutes) * 60_000 - now.getMilliseconds();
+    // A window may open the evening before its date and close after it, so the clock is counted from that date.
+    const since = minutesSince(service.dateKey, readCampusClock(now, service.timeZone));
+    for (const boundary of [service.window.start, service.window.end]) {
+      const remaining = (boundary - since) * 60_000 - now.getMilliseconds();
       if (remaining > 0) delay = Math.min(delay, Math.max(250, Math.round(remaining)));
     }
   }
@@ -27,7 +28,14 @@ function nextRefresh(services: readonly TodayService[], now: Date): number {
 }
 
 /**
- * The Runsheet link for the selected service, or null when no service is selected. With a selection
+ * Whether a service is running for the campus the shell watches. `quiet` is a known no from a read
+ * started for this page, also when there is no campus to ask about. `unknown` is not read yet, and
+ * `failed` is a read that did not answer. A running service already known says `running` at once.
+ */
+export type LiveAnswer = 'unknown' | 'running' | 'quiet' | 'failed';
+
+/**
+ * `nav` is the Runsheet link for the selected service, or null when no service is selected. With a selection
  * it reads that campus's services (never without one) and reports whether this exact service is
  * running. A read for another campus or service, an error or being offline all mean not live.
  */
@@ -37,8 +45,13 @@ export function useLiveNavigation(
   selectedId?: number,
   pathname?: string | null,
   discover = false,
-): RunsheetNav | null {
+): { nav: RunsheetNav | null; answer: LiveAnswer } {
   const [read, setRead] = useState<{ campus: RunsheetCampusCode; services: TodayService[] } | null>(null);
+  // The campus and page whose read succeeded, and whose latest read failed, so an older page's read
+  // never answers for a new one.
+  const [succeeded, setSucceeded] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const asked = campus + ' ' + pathname;
   const [now, setNow] = useState(() => new Date());
 
   // The read is the campus's services, which answers a selected service and discovery alike: only a
@@ -46,6 +59,9 @@ export function useLiveNavigation(
   useEffect(() => setRead(null), [campus]);
 
   useEffect(() => {
+    // Kept when the same page reads again. Dropped on leaving it, so coming back waits for its own read.
+    setSucceeded((page) => (page === campus + ' ' + pathname ? page : null));
+    setFailed(null);
     if (!readServices || !campus || (selectedId === undefined && !discover)) return;
     const scopeCampus = campus;
     const readForCampus = () => readServices(scopeCampus);
@@ -58,7 +74,8 @@ export function useLiveNavigation(
       if (canRead()) timer = window.setTimeout(refresh, delay);
     }
     async function refresh() {
-      if (!canRead() || pending) return;
+      // Once a new version is out, this tab's reads cannot work again until it is reloaded.
+      if (!canRead() || pending || isAppOutdated()) return;
       window.clearTimeout(timer);
       pending = true;
       const requestGeneration = generation;
@@ -68,13 +85,18 @@ export function useLiveNavigation(
         const checkedAt = new Date();
         setNow(checkedAt);
         setRead({ campus: scopeCampus, services });
+        setSucceeded(scopeCampus + ' ' + pathname);
+        setFailed(null);
         // Writes invalidate the server window tag. Re-read on the service day and at either
         // boundary, rather than showing or hiding from an old cached plan's timing.
         schedule(nextRefresh(services, checkedAt));
-      } catch {
+      } catch (error) {
+        // Asks for the reload, also when the page has moved on since: it is about the tab, not the page.
+        reportActionError(error);
         if (!canRead() || requestGeneration !== generation) return;
         // Fail closed while refreshing promptly; an error is not a confirmed empty day.
         setRead(null);
+        setFailed(scopeCampus + ' ' + pathname);
         schedule(SERVICE_DAY_REFRESH_MS);
       } finally {
         pending = false;
@@ -134,6 +156,11 @@ export function useLiveNavigation(
   }, [read, readServices, campus, selectedId]);
 
   const current = read?.campus === campus ? read.services : [];
-  if (selectedId === undefined && discover) return discoverNav(current, now);
-  return runsheetNav(selectedId, current, now);
+  const nav = selectedId === undefined && discover ? discoverNav(current, now) : runsheetNav(selectedId, current, now);
+  let answer: LiveAnswer = 'unknown';
+  if (!readServices || !campus) answer = 'quiet';
+  else if (read?.campus === campus && discoverNav(current, now)) answer = 'running';
+  else if (read?.campus === campus && succeeded === asked) answer = 'quiet';
+  else if (failed === asked) answer = 'failed';
+  return { nav, answer };
 }

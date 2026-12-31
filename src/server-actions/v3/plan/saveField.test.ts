@@ -40,7 +40,7 @@ afterEach(() => {
 });
 
 import { saveField } from './saveField';
-import type { SaveTrace } from './operations';
+import type { SaveFieldOptions, SaveTrace } from './operations';
 import { applyOfflineBatch } from './applyOfflineBatch';
 
 describe('saveField authorization', () => {
@@ -91,6 +91,61 @@ describe('saveField authorization', () => {
   ])('refuses %s', async (_label, field) => {
     const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field, baseValue: '', value: 'x' });
     expect(result).toMatchObject({ status: 'failed', reason: 'invalid' });
+    expect(fakeRock.dataWrites()).toEqual([]);
+  });
+});
+
+describe('saving a field as a caller who may not write', () => {
+  const REFUSAL = { status: 'failed', reason: 'unauthorized', error: 'Rock writes are not available on this path.' };
+  const input = { channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p>New</p>' };
+  const asRefused = async <T>(work: () => Promise<T>) => {
+    const { runAsCaller } = await import('@/auth0-hooks/server/callerSession');
+    return runAsCaller({ ...editorSession('MNL'), personId: 1, personIds: [1] } as never, work);
+  };
+  beforeEach(() => {
+    jest.mocked(isRedisEnabled).mockReturnValue(true);
+  });
+
+  it('asks for no lock and writes nothing', async () => {
+    await expect(asRefused(() => saveField(input))).resolves.toEqual(REFUSAL);
+
+    expect(redisCommand).not.toHaveBeenCalled();
+    expect(fakeRock.dataWrites()).toEqual([]);
+  });
+
+  it('is not answered as saved when Rock already holds the same value', async () => {
+    await expect(asRefused(() => saveField({ ...input, baseValue: '<p>Old</p>', value: '<p>Mics on</p>' }))).resolves.toEqual(REFUSAL);
+  });
+
+  it('answers each replayed offline edit with the refusal', async () => {
+    const result = await asRefused(() =>
+      applyOfflineBatch({
+        channelId: MNL_CHANNEL,
+        ops: [{ opId: 'op-1', kind: 'saveField', itemId: 1, field: 'AUDIO', baseValue: input.baseValue, value: input.value }],
+      }),
+    );
+
+    expect(result).toEqual({ success: false, error: REFUSAL.error, results: [{ opId: 'op-1', result: REFUSAL }] });
+    expect(redisCommand).not.toHaveBeenCalled();
+    expect(fakeRock.dataWrites()).toEqual([]);
+  });
+
+  it('refuses both ways a copy writes, without marking a request as sent', async () => {
+    const { appendCopiedActivity, gateEdit, runSaveField } = await import('./operations');
+    const gate = await gateEdit(MNL_CHANNEL);
+    if (!gate.ok) throw new Error('gate refused');
+    const trace: SaveTrace = {};
+    const checkLease = jest.fn(async () => {});
+
+    await expect(asRefused(() => runSaveField(gate.ctx, input, undefined, trace))).resolves.toEqual(REFUSAL);
+    await expect(
+      asRefused(() =>
+        appendCopiedActivity(gate.ctx, [{ key: 'ACTIVITYTITLE', kind: 'title', raw: '<p>Welcome</p>' }], { title: 'welcome' } as never, checkLease),
+      ),
+    ).resolves.toEqual(REFUSAL);
+
+    expect(trace).toEqual({});
+    expect(redisCommand).not.toHaveBeenCalled();
     expect(fakeRock.dataWrites()).toEqual([]);
   });
 });
@@ -1041,11 +1096,11 @@ describe('runSaveField trace for a copy', () => {
     });
     return { expire: () => { holder = ''; } };
   }
-  async function run(input: { itemId: number; field: string; baseValue: string | null; value: string }, trace: SaveTrace) {
+  async function run(input: { itemId: number; field: string; baseValue: string | null; value: string }, trace: SaveTrace, options?: SaveFieldOptions) {
     const { gateEdit, runSaveField } = await import('./operations');
     const gate = await gateEdit(MNL_CHANNEL);
     if (!gate.ok) throw new Error(gate.failure.error);
-    return runSaveField(gate.ctx, input, undefined, trace);
+    return runSaveField(gate.ctx, input, undefined, trace, options);
   }
 
   it('records the stored value a write replaced: a person alias GUID, not the name it displays', async () => {
@@ -1096,6 +1151,21 @@ describe('runSaveField trace for a copy', () => {
     expect(trace.attempt).toBeUndefined();
     expect(fakeRock.dataWrites()).toEqual([]);
     expect(fakeRock.value(3, 'DURATION')).toBe('30');
+  });
+
+  it('with a raw person base, refuses a key that appears just before the write under the same shown name', async () => {
+    fakeRock.setValue(2, 'PLATFORM', 'Jo Leader');
+    const restore = editAfterFirstRead(2, () => fakeRock.setValue(2, 'PLATFORM', GUID, 'Jo Leader'));
+    const trace: SaveTrace = {};
+    try {
+      const input = { itemId: 2, field: 'PLATFORM', baseValue: 'Jo Leader', value: 'Sam Leader' };
+      expect(await run(input, trace, { rawPersonBase: true })).toMatchObject({ status: 'conflict', theirs: 'Jo Leader' });
+    } finally {
+      restore();
+    }
+    expect(trace.attempt).toBeUndefined();
+    expect(fakeRock.dataWrites()).toEqual([]);
+    expect(fakeRock.value(2, 'PLATFORM')).toBe(GUID);
   });
 
   it('keeps a Rock write error when the read-back shows another editor\'s value, and marks the write as unconfirmed', async () => {
@@ -1369,5 +1439,77 @@ describe('runSaveField trace for a copy', () => {
     }
     expect(fakeRock.value(3, 'DURATION')).toBe('50');
     expect(fakeRock.dataWrites()).toHaveLength(1);
+  });
+});
+
+describe('saveField restoring a song of "0" (music, no song yet)', () => {
+  const song = { channelId: MNL_CHANNEL, itemId: 2, field: 'SONGITEMID', baseValue: '555', value: '0' };
+
+  it('stores "0" in Rock when the restoring flag is set', async () => {
+    const result = await saveField({ ...song, restoring: true });
+
+    expect(result).toMatchObject({ status: 'saved', value: '0' });
+    expect(fakeRock.value(2, 'SONGITEMID')).toBe('0');
+  });
+
+  it('stores "0" on an activity Rock holds no song value row for', async () => {
+    const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'SONGITEMID', baseValue: '', value: '0', restoring: true });
+
+    expect(result).toMatchObject({ status: 'saved', value: '0' });
+    expect(fakeRock.value(1, 'SONGITEMID')).toBe('0');
+  });
+
+  it.each([{}, { restoring: false }])('still refuses "0" with %j', async (flag) => {
+    const result = await saveField({ ...song, ...flag });
+
+    expect(result).toEqual({ status: 'failed', reason: 'rejected', error: 'Invalid song.' });
+    expect(fakeRock.value(2, 'SONGITEMID')).toBe('555');
+    expect(fakeRock.dataWrites()).toEqual([]);
+  });
+
+  it.each([
+    [2, 'SONGITEMID', '555', 'abc'],
+    [2, 'SONGITEMID', '555', '-1'],
+    [2, 'SONGITEMID', '555', ' 0'],
+    [2, 'DURATION', '20', ''],
+    [2, 'ACTIVITYTITLE', '<p>Worship</p>', '<p></p>'],
+    [1, 'AUDIO', '<p>Mics on</p>', '<script>x</script>'],
+  ])('refuses every other invalid value while restoring (item %i %s)', async (itemId, field, baseValue, value) => {
+    const result = await saveField({ channelId: MNL_CHANNEL, itemId, field, baseValue, value, restoring: true });
+
+    expect(result).toMatchObject({ status: 'failed', reason: 'rejected' });
+    expect(fakeRock.dataWrites()).toEqual([]);
+  });
+
+  it('keeps the check against live Rock: a song changed since is left as it is', async () => {
+    fakeRock.setValue(2, 'SONGITEMID', '777');
+
+    expect(await saveField({ ...song, restoring: true })).toMatchObject({ status: 'conflict', theirs: '777' });
+    expect(fakeRock.value(2, 'SONGITEMID')).toBe('777');
+    expect(fakeRock.dataWrites()).toEqual([]);
+  });
+
+  it('does not treat an empty base value as the stored "0"', async () => {
+    fakeRock.setValue(2, 'SONGITEMID', '0');
+
+    expect(await saveField({ ...song, baseValue: '', value: '555' })).toMatchObject({ status: 'conflict', theirs: '0' });
+    expect(fakeRock.value(2, 'SONGITEMID')).toBe('0');
+  });
+
+  it('gives a viewer no more with the flag', async () => {
+    mockSession.mockResolvedValue(viewerSession());
+
+    expect(await saveField({ ...song, restoring: true })).toMatchObject({ status: 'failed', reason: 'unauthorized' });
+    expect(fakeRock.dataWrites()).toEqual([]);
+  });
+
+  it('is not a flag the offline batch passes on', async () => {
+    const result = await applyOfflineBatch({
+      channelId: MNL_CHANNEL,
+      ops: [{ opId: 'a', kind: 'saveField', itemId: 2, field: 'SONGITEMID', baseValue: '555', value: '0', restoring: true } as never],
+    });
+
+    expect(result.results[0].result).toEqual({ status: 'failed', reason: 'rejected', error: 'Invalid song.' });
+    expect(fakeRock.value(2, 'SONGITEMID')).toBe('555');
   });
 });

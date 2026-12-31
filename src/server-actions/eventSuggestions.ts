@@ -1,5 +1,6 @@
 'use server';
 
+import { assertCallerMayWrite, CallerRefused } from '@/auth0-hooks/server/callerSession';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { ALL_CAMPUSES, type RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { runsheetEditCampuses, runsheetViewCampusScope } from '@/lib/runsheetChannelAccess';
@@ -132,6 +133,7 @@ export async function suggestEvent(input: EventSuggestionInput): Promise<Suggest
     }
     if (prior.data) return { success: true, existing: true, suggestion: toEventSuggestion(prior.data as EventSuggestionRow) };
 
+    assertCallerMayWrite({ method: 'POST', path: 'event_suggestions' });
     const inserted = await table()
       .insert({
         campus: s.campus,
@@ -161,6 +163,7 @@ export async function suggestEvent(input: EventSuggestionInput): Promise<Suggest
     }
     return { success: true, suggestion: toEventSuggestion(inserted.data as EventSuggestionRow) };
   } catch (err) {
+    if (err instanceof CallerRefused) return { success: false, error: err.message };
     logStoreError('suggest', err);
     return { success: false, error: STORE_FAILED };
   }
@@ -259,6 +262,7 @@ export async function resolveEventSuggestion(input: ResolveEventSuggestionInput)
     // already exist, and an empty list lets a claim that dies mid-create be
     // retaken once it counts as stalled.
     const retakeStalled = action === 'accept' && isStalledAccept(row, Date.now());
+    assertCallerMayWrite({ method: 'PATCH', path: 'event_suggestions' });
     const claimQuery = table()
       .update({
         status: targetStatus,
@@ -369,6 +373,7 @@ export async function resolveEventSuggestion(input: ResolveEventSuggestionInput)
       suggestion: toEventSuggestion((stored.data as EventSuggestionRow | null) ?? { ...claimed, created_runsheet_ids: runsheetIds }),
     };
   } catch (err) {
+    if (err instanceof CallerRefused) return { success: false, error: err.message };
     logStoreError('resolve', err);
     return { success: false, error: STORE_FAILED };
   }

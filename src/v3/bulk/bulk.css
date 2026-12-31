@@ -12,25 +12,22 @@
   --v3-bk-hair: 1px;
 }
 
-/* ---------- frame: fills the space between the header and the tab bar (or the keyboard) ---------- */
+/* ---------- frame: the window's height; under 900 it stops above the tab bar, and the keyboard sets its own ---------- */
 .v3 .v3-ws-bulk {
   --v3-kb-h: calc(var(--s1) * 0);
   display: flex;
   flex-direction: column;
-  height: calc(100dvh - var(--bar-offset));
+  height: 100dvh;
   min-width: 0;
   overflow: hidden;
-}
-.v3 .v3-ws-bulk > .v3-ws-top {
-  flex: none;
 }
 .v3 .v3-ws-bulk:has(.v3-bk[data-kb]) {
   height: calc(100dvh - var(--v3-kb-h));
 }
-/* With the keyboard up the tab bar and the View button step aside; on a short screen the header too. */
+/* With the keyboard up the tab bar and the View button step aside. The header and Key roles stay where they
+   are, inside the scroller (issue 520): hiding them would move the table by their height. */
 .v3 .v3-shell:has(.v3-bk[data-kb]) .v3-tabbar,
-.v3 .v3-ws-bulk:has(.v3-bk[data-kb]) .v3-ws-fab,
-.v3 .v3-ws-bulk[data-landscape]:has(.v3-bk[data-kb]) > .v3-ws-top {
+.v3 .v3-ws-bulk:has(.v3-bk[data-kb]) .v3-ws-fab {
   display: none;
 }
 
@@ -47,10 +44,49 @@
   --v3-bk-lighting: calc(var(--s7) * 3 + var(--s6) + var(--s1));
   --v3-bk-audio: calc(var(--s7) * 4 + var(--s2));
   --v3-bk-team: calc(var(--s7) * 4 + var(--s2));
+  /* the position bar's height, which the column headings stick under */
+  --v3-bk-pos-h: var(--s2);
+  --v3-bk-notice: calc(var(--s1) * 0);
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
+}
+
+/* ---------- one scroll (issue 520): the blocks above the table and the position bar are inside the scroller ---------- */
+/* Sideways they keep their place, as wide as the frame shows. */
+.v3 .v3-bk-lead,
+.v3 .v3-bk-strip,
+.v3 .v3-bk-top {
+  position: sticky;
+  left: 0;
+  flex: none;
+  width: var(--v3-bk-cw, 100%);
+}
+.v3 .v3-bk-lead {
+  background: var(--bg);
+}
+/* The header keeps the layer it had as the page's header, over the table's own sticky parts and the bar. While a
+   menu or a dialog of its is open it lies over the app's bars and buttons too. */
+.v3 .v3-bk-lead-head {
+  z-index: var(--z-fab);
+}
+.v3 .v3-bk-lead-head:has(.v3-pop, [role='dialog']) {
+  z-index: var(--z-pop);
+}
+.v3 .v3-bk-lead > .v3-ws-top {
+  position: relative;
+}
+/* The notice strip stays at the top once the header has left (S1), over the position bar and the headings, which
+   stick under it: the grid measures it into --v3-bk-notice. */
+.v3 .v3-bk-strip {
+  top: 0;
+  z-index: 5;
+}
+.v3 .v3-bk-top {
+  top: var(--v3-bk-notice);
+  z-index: 4;
+  height: var(--v3-bk-pos-h);
 }
 
 /* position bar: where the screen is across the columns */
@@ -68,6 +104,9 @@
   min-width: var(--s5);
   background: var(--ink);
   border-radius: 2px;
+}
+.v3 .v3-bk[data-fits] {
+  --v3-bk-pos-h: 1px;
 }
 .v3 .v3-bk[data-fits] .v3-bk-pos {
   height: 1px;
@@ -91,14 +130,16 @@
   overflow: auto;
   overscroll-behavior: contain;
   touch-action: pan-x pan-y;
+  /* What changes above the table is answered by the grid, never by the browser's own anchoring (issue 520). */
+  overflow-anchor: none;
 }
 .v3 .v3-bk-wrap:focus {
   outline: none;
 }
 /* soft shade down the right edge while more columns are to the right */
-.v3 .v3-bk-box::after {
-  content: '';
+.v3 .v3-bk-shade {
   position: absolute;
+  /* below the headings, wherever they are: the grid measures them and sets this on the shade itself */
   top: var(--touch);
   right: 0;
   bottom: 0;
@@ -109,7 +150,8 @@
 }
 .v3 .v3-bk-more {
   position: absolute;
-  top: 0;
+  /* on the heading row, under the position bar, and rides with it */
+  top: 100%;
   right: 0;
   z-index: 4;
   width: var(--touch);
@@ -131,8 +173,8 @@
 }
 .v3 .v3-bk[data-end] .v3-bk-more,
 .v3 .v3-bk[data-fits] .v3-bk-more,
-.v3 .v3-bk[data-end] .v3-bk-box::after,
-.v3 .v3-bk[data-fits] .v3-bk-box::after {
+.v3 .v3-bk[data-end] .v3-bk-shade,
+.v3 .v3-bk[data-fits] .v3-bk-shade {
   display: none;
 }
 
@@ -158,7 +200,8 @@
 
 .v3 .v3-bk-grid thead th {
   position: sticky;
-  top: 0;
+  /* Under the strip and the position bar, which are outside the zoomed table: their height is over the scale here. */
+  top: calc((var(--v3-bk-notice) + var(--v3-bk-pos-h)) * var(--v3-bk-inv, 1));
   z-index: 2;
   height: var(--touch);
   background: var(--sunk);
@@ -187,7 +230,9 @@
   background: var(--surface);
   text-align: left;
   font-weight: 400;
-  scroll-margin: calc(var(--touch) + var(--s3)) calc(var(--s4) + var(--s1)) var(--s3) var(--v3-bk-act);
+  /* The top clears all that sticks there (issue 520), which the grid measures on the screen: in the table's own,
+     zoomed, lengths that is over the scale. */
+  scroll-margin: calc(var(--v3-bk-cover, var(--touch)) * var(--v3-bk-inv, 1) + var(--s3)) calc(var(--s4) + var(--s1)) var(--s3) var(--v3-bk-act);
   cursor: text;
 }
 .v3 .v3-bk-grid .v3-bk-sticky {
@@ -428,7 +473,7 @@
   white-space: normal;
 }
 
-/* footer: follows the last row under 900 and stays in view sideways; fixed under the grid at 900 and up */
+/* footer: follows the last row under 900 and stays in view sideways; pinned to the bottom of the frame at 900 and up */
 .v3 .v3-bk-foot {
   position: sticky;
   left: 0;
@@ -572,24 +617,86 @@
 }
 
 @media (min-width: 900px) {
+  /* Issues 502, 507: the bar is one line, 69 px with its border. Its items stay on that line, and only the hint may be cut,
+     with an ellipsis. The right padding is the room for the View and Aa buttons, which sit inside the bar. */
   .v3 .v3-bk-foot {
     bottom: 0;
     z-index: 4;
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    align-items: center;
     gap: var(--s4);
-    /* Issue 360: the bottom padding reserves the View and Aa line: the button's offset below, its height, and a gap,
-       so at the end of the scroll the last row and the footer copy sit above the buttons. */
-    padding: var(--s3) var(--s4) calc(var(--touch) * 2 + var(--s3) * 2 + var(--s4) + var(--v3-bk-hair) + var(--fab-clear));
+    flex: none;
+    min-height: calc(var(--touch) + var(--s3) * 2 + var(--v3-bk-hair));
+    margin-top: auto;
+    padding: var(--s3) var(--s4);
+    padding-right: calc(var(--s4) + var(--touch) * 2 + var(--s2) + var(--s4));
     border-top: 1px solid var(--rule);
   }
+  .v3 .v3-bk-foot > :not(.v3-bk-end):not(.v3-bk-note) {
+    flex: none;
+  }
+  /* The count never wraps or shrinks. The hint shrinks first, with an ellipsis. */
   .v3 .v3-bk-end {
+    flex: none;
+    white-space: nowrap;
     color: var(--muted);
     font-weight: 400;
   }
-  /* The View button sits 16px above the grid footer. */
+  .v3 .v3-bk-note {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* The table has no room under its last row: scrolled to the end, the last row meets the bar's top. A column with the
+     footer's auto top margin keeps the bar on the window bottom at any table length. A cell the arrow keys move to is
+     scrolled above the bar. */
+  .v3 .v3-bk-grid {
+    flex: none;
+  }
+  .v3 .v3-bk-wrap {
+    display: flex;
+    flex-direction: column;
+    scroll-padding-bottom: calc(var(--touch) + var(--s3) * 2 + var(--v3-bk-hair));
+  }
+  /* Issue 507: the View and Aa buttons sit inside the bar, 12 px above the window bottom, at its right end. */
   .v3 .v3-ws-bulk .v3-ws-fab {
-    bottom: calc(var(--touch) + var(--s3) * 2 + var(--s4) + var(--v3-bk-hair));
+    left: auto;
+    right: calc(var(--s4) + var(--touch) + var(--s2));
+    bottom: var(--s3);
+    transform: none;
+  }
+  .v3 .v3-ws-bulk .v3-ws-fab .v3-pop {
+    left: auto;
+    right: 0;
+    transform: none;
+  }
+  /* A message drawn anywhere in the app, the update prompt included, rises above the bar line, clear of the buttons. */
+  .v3:has(.v3-ws-bulk) .v3-toast {
+    bottom: calc(var(--touch) + var(--s3) * 3 + var(--v3-bk-hair));
+  }
+  /* An opened View menu or Aa sheet lies above any message. The controls keep their main z-index, under the scrim, the
+     sheets and the pickers, so the message drops under --z-fab while one is open and returns to --z-toast on close. */
+  .v3:has(.v3-ws-bulk .v3-ws-fab [aria-expanded='true'], .v3-ws-bulk .tc-float[data-open]) .v3-toast {
+    z-index: calc(var(--z-fab) - 1);
+  }
+}
+/* The hint is left out where the bar has no room for it on one line: under 1180 px at every text size. */
+@media (min-width: 900px) and (max-width: 1179px) {
+  .v3 .v3-bk-note {
+    display: none;
+  }
+}
+/* Text size 3 (150%) from 900 and below 1440 px: the hint is left out, so the count and the planned end stay on one line and Add activity keeps its width. */
+@media (min-width: 900px) {
+  html[data-tc-size='3'] .v3 .v3-bk-note {
+    display: none;
+  }
+}
+@media (min-width: 1440px) {
+  html[data-tc-size='3'] .v3 .v3-bk-note {
+    display: block;
   }
 }
 
@@ -980,6 +1087,44 @@
 }
 .v3 .v3-bk-grid tr[data-drop='before'] > * {
   box-shadow: inset 0 var(--s1) 0 var(--focus) !important;
+}
+
+/*
+ * Runsheet 255: a section heading is a row on the sunk ground under an ink rule, its title bold. A draft's mark
+ * (draft.css) is still over this ground, and so is a lifted row's.
+ */
+.v3 .v3-bk-grid tbody tr.v3-bk-sec > :is(th, td, td.v3-bk-ro.v3-bk-ppl[data-cell]:not(.v3-bk-pend):not(.v3-bk-bad)) {
+  border-top: var(--hair) solid var(--ink);
+}
+.v3 .v3-bk-grid tbody tr.v3-bk-sec:not([data-lifted]) > :is(th, td, td.v3-bk-ro.v3-bk-ppl[data-cell]:not(.v3-bk-pend):not(.v3-bk-bad)) {
+  background: var(--sunk);
+}
+.v3 .v3-bk-grid tr.v3-bk-sec > th :is(textarea, .v3-bk-view) {
+  font-weight: 700;
+}
+/* Its set time, in the Duration column: "Ends 9:15 AM" over two lines, "3 min over" under it. */
+.v3 .v3-bk-sec-t {
+  min-height: var(--cell);
+  padding: var(--s2) var(--s2) var(--s2) var(--s3);
+  font-size: var(--t-s);
+  line-height: 1.35;
+  color: var(--muted);
+}
+.v3 .v3-bk-sec-t .v3-sec-off {
+  display: block;
+}
+/* "Add row" (runsheet 255): its menu opens upwards from the bar's left end, over the table and the bar above. */
+.v3 .v3-bk-foot:has([aria-expanded='true']) {
+  z-index: 5;
+}
+.v3 .v3-bk-foot .v3-pop-up {
+  left: 0;
+  transform: none;
+}
+/* From 900 the Save bar stands between the table and this bar: it drops under the open menu, so both choices can be
+   pressed. Nothing else changes layer. */
+.v3 .v3-bk:has(.v3-bk-foot [aria-expanded='true']) .v3-dbar {
+  z-index: 4;
 }
 
 /* Delete activity asks first (M6): a small dialog at every size. */

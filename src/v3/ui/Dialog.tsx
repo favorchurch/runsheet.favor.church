@@ -51,6 +51,8 @@ export interface DialogProps {
   /** Clicking the scrim closes unless this is false (destructive confirms may keep it). */
   closeOnScrim?: boolean;
   closeLabel?: string;
+  /** False while it must stay open (a write on its way): X, Escape, the scrim, a drag and Back leave it. */
+  canClose?: boolean;
 }
 
 /**
@@ -69,24 +71,30 @@ export function Dialog({
   returnFocusRef,
   closeOnScrim = true,
   closeLabel = 'Close',
+  canClose = true,
 }: DialogProps) {
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const scrimRef = useRef<HTMLDivElement>(null);
+  const canCloseRef = useRef(canClose);
+  canCloseRef.current = canClose;
   const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+  onCloseRef.current = () => {
+    if (canCloseRef.current) onClose();
+  };
+  const close = () => onCloseRef.current();
   // Read at close time, so a target that mounts after open is still honoured.
   const returnFocusTarget = useRef(returnFocusRef);
   returnFocusTarget.current = returnFocusRef;
   const dismissedByDrag = useRef(false);
   // Issue 342: an open dialog is one history entry, so the phone's Back closes it.
-  useOverlayHistory(open, () => onCloseRef.current());
+  useOverlayHistory(open, close, { canClose: () => canCloseRef.current });
   const sheetDrag = useSheetDrag({
     open,
-    enabled: () => size !== 'full' && !isWideViewport(),
+    enabled: () => canCloseRef.current && size !== 'full' && !isWideViewport(),
     panelRef,
     scrimRef,
-    onDismiss: onClose,
+    onDismiss: close,
     dismissedRef: dismissedByDrag,
   });
 
@@ -181,7 +189,7 @@ export function Dialog({
 
   return (
     <>
-      <div ref={scrimRef} className="v3-scrim" aria-hidden="true" onClick={closeOnScrim ? onClose : undefined} />
+      <div ref={scrimRef} className="v3-scrim" aria-hidden="true" onClick={closeOnScrim ? close : undefined} />
       <div
         ref={panelRef}
         role="dialog"
@@ -193,7 +201,7 @@ export function Dialog({
         <div className="v3-sheet-h" {...sheetDrag}>
           {size === 'full' ? null : <span className="v3-grab" aria-hidden="true" />}
           <h2 id={titleId}>{title}</h2>
-          <IconButton label={closeLabel} icon={<XMarkIcon aria-hidden="true" className="v3-ic" />} onClick={onClose} />
+          <IconButton label={closeLabel} icon={<XMarkIcon aria-hidden="true" className="v3-ic" />} onClick={close} disabled={!canClose} />
         </div>
         <div className="v3-sheet-b">{children}</div>
         {footer ? <div className="v3-sheet-f">{footer}</div> : null}

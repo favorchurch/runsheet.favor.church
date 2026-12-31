@@ -1,5 +1,6 @@
 import { htmlToPlainText } from '@/lib/richText';
 import { formatDuration } from '@/lib/v3/plan/duration';
+import { walkRows } from '@/lib/v3/plan/sections';
 import { MAX_FIELD_VALUE_LENGTH } from '@/lib/v3/plan/fields';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type MoveDirection, type PlanActivity } from '@/lib/v3/plan/types';
 import { fieldKey } from '@/v3/sync/fieldSync';
@@ -146,7 +147,8 @@ export function draftPlan(draft: OfflineDraft): CachedServicePlan {
     order.map((id) => byId.get(id)!),
     draft.base.serviceStartMinutes,
   );
-  return { ...draft.base, activities };
+  // A row moved into or out of a section with a set time changes where the runsheet ends (#255).
+  return { ...draft.base, activities, plannedEndMinutes: walkRows(activities, draft.base.serviceStartMinutes).plannedEndMinutes };
 }
 
 /** Changes still on this device: typed fields, moves and decisions waiting. */
