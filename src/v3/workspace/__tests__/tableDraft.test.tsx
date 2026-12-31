@@ -8,7 +8,6 @@ import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types'
 import { FIXTURE_NOW, fixtureServiceApi, sourcePlan } from '@/v3/actions/fixtures/data';
 import { useCompareSet } from '@/v3/actions/useCompareSet';
 import { clearMedia, MANILA, mockMedia } from '@/v3/bulk/__fixtures__/harness';
-import { loadStyles } from '@/v3/editor/useStyledLayout';
 import { openDraftDevice } from '@/v3/draft/device/store';
 import { createFakeIndexedDb } from '@/v3/offline/__fixtures__/fakeIndexedDb';
 import { SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
@@ -108,9 +107,7 @@ const partly =
     return { ...all, status: 'partial', items: all.items.map((item) => (item.target.kind === 'field' && item.target.field === not ? { ...item, state: 'not-stored' as const } : item)) };
   };
 
-beforeAll(async () => {
-  // As after a moment on Cards: the Table then shows at the press.
-  await loadStyles();
+beforeAll(() => {
   const rect = { x: 0, y: 0, width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0, toJSON: () => ({}) };
   Range.prototype.getClientRects = () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as unknown as DOMRectList;
   Range.prototype.getBoundingClientRect = () => rect as DOMRect;

@@ -13,7 +13,6 @@ import { useOnline } from '@/v3/workspace/useOnline';
 import { ActivityEditor } from './ActivityEditor';
 import type { MorphPose } from './morph';
 import type { EditorServices } from './types';
-import { useStyledLayout } from './useStyledLayout';
 import { layoutFor } from '@/v3/service-day/place';
 
 /**
@@ -55,7 +54,6 @@ export type ActivityEditingProps = Pick<
   | 'rowSync'
   | 'layout'
   | 'onLayoutChange'
-  | 'layoutWaiting'
   | 'renderBulk'
   | 'overlay'
   | 'onRowsChange'
@@ -147,7 +145,12 @@ export function useActivityEditing(options: UseActivityEditingOptions): Activity
   const browserOnline = useOnline();
   const online = options.offline === undefined ? browserOnline : !options.offline;
   const { sync, snapshot } = useFieldSync({ save, online, debounceMs: options.debounceMs });
-  const shownLayout = useStyledLayout(() => initial?.layout ?? layoutFor(plan.channelId));
+  const [mode, setMode] = useState<WorkspaceLayout>(() => initial?.layout ?? layoutFor(plan.channelId));
+
+  // The editor and grid styles load with the editing feature (the route page only loads the workspace's).
+  useEffect(() => {
+    import('./styles').catch(() => undefined);
+  }, []);
 
   const initialEdits = useRef(fixture?.edits ?? initial?.edits);
   useEffect(() => {
@@ -202,7 +205,8 @@ export function useActivityEditing(options: UseActivityEditingOptions): Activity
   // #305: view-only people get the table layout with editing off; songs still show (issue 351 S3).
   if (!plan.canEdit) {
     return {
-      ...shownLayout,
+      layout: mode,
+      onLayoutChange: setMode,
       songs,
       renderBulk: (rows) => <BulkGrid rows={rows} plan={plan} songs={songs} readOnly />,
     };
@@ -227,7 +231,8 @@ export function useActivityEditing(options: UseActivityEditingOptions): Activity
     fieldSync: sync,
     songs,
     // Bulk edit on every width (SPEC 13.5).
-    ...shownLayout,
+    layout: mode,
+    onLayoutChange: setMode,
     // T21: sends a step of Undo that has not left yet before the workspace changes service.
     flushSaves: () => sync.flush(),
     initialEditingId: initial?.editingId,

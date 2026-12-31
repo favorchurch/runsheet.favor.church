@@ -3,7 +3,6 @@
  */
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { loadStyles } from '@/v3/editor/useStyledLayout';
 import fs from 'fs';
 import path from 'path';
 import { Harness, clearMedia } from '@/v3/bulk/__fixtures__/harness';
@@ -19,9 +18,6 @@ const follows = (first: Element, second: Element) => Boolean(first.compareDocume
 const viewButton = (name: string) => within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name });
 
 afterEach(clearMedia);
-
-// As after a moment on the page: the Table then shows at the press (issue 545).
-beforeAll(() => loadStyles());
 
 describe('one scroll in the Table view (issue 520, A1, reading order)', () => {
   it.each([

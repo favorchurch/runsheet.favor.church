@@ -266,8 +266,6 @@ export interface ServiceWorkspaceProps {
   rowSync?: Readonly<Record<number, RowSyncState>>;
   /** `bulk` renders renderBulk in place of the timeline and context column. */
   layout?: WorkspaceLayout;
-  /** A layout has been chosen and shows once it can (issue 545): the address waits for it. */
-  layoutWaiting?: boolean;
   /** `readOnly` is set for view-only people (#305): the grid must render with editing off. */
   renderBulk?: (rows: PlanActivity[], controls: BulkControls) => ReactNode;
   /** Lays unsaved local values over the activities before they are shown (timeline, editor, grid). */
@@ -531,7 +529,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       compare?.clear();
       onLayoutChange?.(target.view);
     },
-    settling: (compare?.settling ?? false) || (props.layoutWaiting ?? false),
+    settling: compare?.settling ?? false,
     frozen: props.saved !== undefined,
     owns: () => !switchesTo(channelId, window.location.href),
   });
