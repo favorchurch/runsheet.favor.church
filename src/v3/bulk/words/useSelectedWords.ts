@@ -45,12 +45,15 @@ export function useSelectedWords(editor: Editor | null): boolean {
     read();
     editor.on('transaction', onTransaction);
     document.addEventListener('focusin', read);
+    // Focus dropped from the bar to nowhere comes with no focusin and no editor transaction.
+    document.addEventListener('focusout', later);
     document.addEventListener('mousedown', onDown, true);
     for (const type of ends) document.addEventListener(type, onUp, true);
     return () => {
       window.clearTimeout(timer);
       editor.off('transaction', onTransaction);
       document.removeEventListener('focusin', read);
+      document.removeEventListener('focusout', later);
       document.removeEventListener('mousedown', onDown, true);
       for (const type of ends) document.removeEventListener(type, onUp, true);
       setSelected(false);

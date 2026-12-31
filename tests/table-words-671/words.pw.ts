@@ -438,6 +438,22 @@ test('Alt+F10 goes into the bar, the keys move along it, Escape returns to the w
   await expect(editorBox(page)).toHaveCount(0);
 });
 
+test('Escape shuts swatches the mouse opened, and the cell keeps what was typed', async ({ page }) => {
+  await openTable(page);
+  await openCell(page, LAST_ROW, DETAIL);
+  await page.keyboard.type(' Check');
+  await drag(page, 13);
+  await tool(page, 'Text colour').click();
+  const swatches = page.getByRole('dialog', { name: 'Text colour' });
+  await expect(swatches).toBeVisible();
+  await expect(editorBox(page)).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(swatches).toHaveCount(0);
+  await expect(editorBox(page)).toContainText('Check');
+  await expect(editorBox(page)).toBeFocused();
+  expect(await selectedText(page)).toBe('Christmas Eve');
+});
+
 test('Attach link gives the link to the cell', async ({ page }) => {
   await openTable(page);
   await openCell(page, LAST_ROW, DETAIL);

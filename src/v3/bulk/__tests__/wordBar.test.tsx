@@ -29,6 +29,8 @@ beforeEach(() => {
   jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
     if (this.classList.contains('v3-bk-wrap')) return box(0, 0, 1000, 700);
     if (this.classList.contains('v3-bk-link')) return box(wordsAt.bottom, 280, 200, 40);
+    if (this.classList.contains('v3-bk-problem')) return box(wordsAt.bottom + 40, 280, 200, 20);
+    if (this.classList.contains('v3-bk-foot')) return box(600, 0, 1000, 100);
     return this.closest('.v3-wb') ? box(buttonAt, 300, 32, 32) : box(0, 0, 0, 0);
   });
   Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 1000 });
@@ -181,6 +183,13 @@ describe('the small bar beside the selected words (issue 671)', () => {
     await waitFor(() => expect(bar()).not.toBeInTheDocument());
     fireEvent.mouseUp(document.body);
     await waitFor(() => expect(bar()).toBeInTheDocument());
+    // A drag of the words and a menu opened mid-press end without a mouseup.
+    for (const end of ['dragEnd', 'contextMenu'] as const) {
+      fireEvent.mouseDown(editor.view.dom.querySelector('p')!, { button: 0 });
+      await waitFor(() => expect(bar()).not.toBeInTheDocument());
+      fireEvent[end](document.body);
+      await waitFor(() => expect(bar()).toBeInTheDocument());
+    }
     delete (document as { elementFromPoint?: unknown }).elementFromPoint;
   });
 
@@ -233,6 +242,83 @@ describe('the small bar beside the selected words (issue 671)', () => {
     expect(tool('Text colour')).toHaveFocus();
   });
 
+  /** As a browser does, and jsdom does not: what is hidden from sight cannot take the focus. */
+  const hiddenTakesNoFocus = () => {
+    const real = HTMLElement.prototype.focus;
+    jest.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement, options?: FocusOptions) {
+      if (!this.closest('[style*="visibility: hidden"]')) real.call(this, options);
+    });
+  };
+
+  it('keeps the focus in the words under swatches a press opened, when the bar moves', async () => {
+    hiddenTakesNoFocus();
+    render(<Harness />);
+    const { editor } = await openWithWords();
+    await act(async () => void fireEvent.click(tool('Text colour')));
+    expect(editor.view.dom).toHaveFocus();
+    wordsAt = box(300, 300, 80, 18);
+    await scroll();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(editor.view.dom).toHaveFocus();
+  });
+
+  it('shuts swatches a press opened on Escape, keeping the cell and what was typed', async () => {
+    hiddenTakesNoFocus();
+    render(<Harness />);
+    const { cell, editor } = await openWithWords();
+    await act(async () => void fireEvent.click(tool('Bold')));
+    await act(async () => void fireEvent.click(tool('Text colour')));
+    expect(screen.getByRole('dialog', { name: 'Text colour' })).toBeInTheDocument();
+    await key(editor.view.dom, 'Escape');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(cell.querySelector('.ProseMirror')).toBeInTheDocument();
+    expect(cell.querySelector('strong')).toHaveTextContent('Final');
+    expect(words(editor)).toBe('Final');
+    expect(bar()).toBeInTheDocument();
+  });
+
+  it('is hidden when the words are behind the bar pinned over the bottom of the table', async () => {
+    render(<Harness />);
+    await openWithWords();
+    // Where the header scrolls with the table, the bar under it is inside the table's frame, pinned to its bottom.
+    const foot = Object.assign(document.createElement('div'), { className: 'v3-bk-foot' });
+    foot.style.bottom = '0px';
+    document.querySelector('.v3-bk-wrap')!.appendChild(foot);
+    const el = bar()!;
+    wordsAt = box(620, 300, 80, 18);
+    await scroll();
+    expect(el).toHaveStyle({ visibility: 'hidden' });
+    wordsAt = box(400, 300, 80, 18);
+    await scroll();
+    expect(el).not.toHaveStyle({ visibility: 'hidden' });
+  });
+
+  it('gives the focus back to the words when the second row shuts from under it', async () => {
+    render(<Harness />);
+    const { editor } = await openWithWords();
+    fireEvent.click(tool('More tools'));
+    await act(async () => tool('Italic').focus());
+    // 60px above the words and 60px below them: one row fits, two do not.
+    wordsAt = box(60, 300, 80, 580);
+    await scroll();
+    expect(tool('More tools')).toHaveAttribute('aria-expanded', 'false');
+    expect(editor.view.dom).toHaveFocus();
+  });
+
+  it('leaves when the focus is dropped from the bar', async () => {
+    render(<Harness />);
+    const { editor } = await openWithWords();
+    await key(editor.view.dom, 'F10', { altKey: true });
+    await act(async () => tool('Bold').blur());
+    await waitFor(() => expect(bar()).not.toBeInTheDocument());
+  });
+
+  it('keeps the cell and the words through a press between its buttons', async () => {
+    render(<Harness />);
+    await openWithWords();
+    expect(fireEvent.mouseDown(bar()!.querySelector('.v3-wb-sep')!)).toBe(false);
+  });
+
   it('opens the swatches away from the words when the bar is below them', async () => {
     wordsAt = box(20, 300, 80, 18);
     render(<Harness />);
@@ -279,6 +365,18 @@ describe('the small bar beside the selected words (issue 671)', () => {
     expect(bar()).toHaveStyle({ top: '46px' });
     await act(async () => void fireEvent.click(tool('Attach link')));
     expect(bar()).toHaveStyle({ top: '86px' });
+  });
+
+  it('stands below the message about a refused link, not over it', async () => {
+    wordsAt = box(20, 300, 80, 18);
+    render(<Harness />);
+    const { cell } = await openWithWords();
+    await act(async () => void fireEvent.click(tool('Attach link')));
+    const field = within(cell).getByPlaceholderText(LINK_PLACEHOLDER);
+    fireEvent.change(field, { target: { value: 'not a link' } });
+    await key(field, 'Enter');
+    expect(within(cell).getByRole('alert')).toBeInTheDocument();
+    await waitFor(() => expect(bar()).toHaveStyle({ top: '106px' }));
   });
 
   it('leaves when the focus goes to another cell while the words stay selected', async () => {
