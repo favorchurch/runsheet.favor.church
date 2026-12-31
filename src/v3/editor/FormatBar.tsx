@@ -30,11 +30,16 @@ const EMPTY: FormatState = {
   highlight: null,
 };
 
+const sameState = (a: FormatState, b: FormatState) => (Object.keys(EMPTY) as (keyof FormatState)[]).every((key) => a[key] === b[key]);
+
 /** Reads the marks at the selection; follows the editor's own events and ignores a destroyed one. */
 export function useFormatState(editor: Editor | null, options: { whileBlurred?: boolean } = {}): FormatState {
   const whileBlurred = options.whileBlurred ?? false;
-  const [state, setState] = useState<FormatState>(EMPTY);
+  const [state, replaceState] = useState<FormatState>(EMPTY);
   useEffect(() => {
+    // Every key press is a transaction. One that changes nothing here keeps the old object, so nothing draws again:
+    // a new object each time made very fast typing throw "Maximum update depth exceeded" (issue 556).
+    const setState = (next: FormatState) => replaceState((now) => (sameState(now, next) ? now : next));
     if (!editor) {
       setState(EMPTY);
       return;

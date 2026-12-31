@@ -1,9 +1,12 @@
 {
   "name": "runsheet-favor-church",
 <<<<<<< HEAD
+<<<<<<< HEAD
   "version": "2.20.2",
 =======
 >>>>>>> origin/feat/roster-calendar-toggle
+=======
+>>>>>>> origin/fix/small-screen-faults-1231
   "private": true,
   "ts-node": {
     "esm": true,

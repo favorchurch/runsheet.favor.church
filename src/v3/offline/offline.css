@@ -32,8 +32,13 @@
 .v3 .v3-off-page {
   min-height: 100dvh;
 }
+/* The list and the button share the title's column, so the text starts under it at every width (issue 486). */
+.v3 .v3-off-list,
+.v3 .v3-off-empty {
+  max-width: var(--page-max);
+  margin: 0 auto;
+}
 .v3 .v3-off-list {
-  margin: 0;
   padding: 0;
   list-style: none;
   border-top: 1px solid var(--rule);
@@ -64,4 +69,14 @@
   padding: var(--s5) var(--s4);
   font-size: var(--t-m);
   color: var(--muted);
+}
+@media (min-width: 900px) {
+  .v3 .v3-off-list,
+  .v3 .v3-off-empty {
+    max-width: var(--page-max-wide);
+  }
+  .v3 .v3-off-list a,
+  .v3 .v3-off-empty {
+    padding-inline: var(--s6);
+  }
 }
