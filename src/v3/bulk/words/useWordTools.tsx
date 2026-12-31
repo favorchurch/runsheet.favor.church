@@ -18,12 +18,13 @@ export const WORD_TOOLS_NAME = 'Format the selected words';
  * The format tools and their pressed state are the Bulk edit bar's own; Attach link is the cell's, as in the header.
  */
 export function useWordTools(editor: Editor | null, link: WordLink, swatchSide?: SwatchSide) {
-  const { tools, swatches, dismiss } = useFormatTools(editor, swatchSide);
+  const { tools, swatches, dismiss, close } = useFormatTools(editor, swatchSide);
   const attach: FormatTool = { label: 'Attach link', pressed: link.open, face: <LinkIcon aria-hidden="true" className="v3-ic" />, run: link.toggle };
   return {
     first: [tools.bold, tools.colour, tools.bulletList, tools.orderedList, attach],
     rest: [tools.italic, tools.underline, tools.strike, tools.highlight, tools.left, tools.center, tools.right, tools.clear],
     swatches,
     dismiss,
+    close,
   };
 }

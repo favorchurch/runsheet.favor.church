@@ -24,15 +24,15 @@ export const WORD_GAP = 8;
 
 /**
  * Where the small bar goes (issue 671, F): above the words, or below them when the headings are in the way. It stays
- * inside the table's room and never covers the words. Null, so it hides, when the words have left the room or are so
- * tall that neither side has room for it.
+ * inside the table's room and never covers the words, nor the cell's open link `field` under them. Null, so it hides,
+ * when the words have left the room or are so tall that neither side has room for it.
  */
-export function placeWordBar(words: Box, room: WordRoom, bar: { width: number; height: number }): WordPlace | null {
+export function placeWordBar(words: Box, room: WordRoom, bar: { width: number; height: number }, field?: Box): WordPlace | null {
   if (words.bottom <= room.top || words.top >= room.bottom || words.right <= room.seen || words.left >= room.right) return null;
   let top = words.top - WORD_GAP - bar.height;
   const under = top < room.top;
   if (under) {
-    top = words.bottom + WORD_GAP;
+    top = Math.max(words.bottom, field?.bottom ?? 0) + WORD_GAP;
     if (top + bar.height > room.bottom) return null;
   }
   const centred = (words.left + words.right) / 2 - bar.width / 2;

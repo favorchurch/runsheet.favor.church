@@ -11,18 +11,22 @@ import { Harness, clearMedia, mockMedia } from '../__fixtures__/harness';
 configure({ asyncUtilTimeout: 4000 });
 jest.mock('@/v3/editor/styles', () => ({}));
 jest.mock('@/v3/draft/ui/styles', () => ({}));
-jest.mock('@/v3/bulk/words/styles', () => ({}));
+jest.mock('@/v3/bulk/words/styles', () => ({}), { virtual: true });
 
 const box = (top: number, left: number, width: number, height: number) => ({ top, left, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => '' }) as DOMRect;
 /** The room of the table and the words in it, which jsdom does not lay out. */
 let wordsAt = box(400, 300, 80, 18);
+/** The height of the bar's second row when it shows. */
+const MORE_ROW = 41;
 
 beforeEach(() => {
   wordsAt = box(400, 300, 80, 18);
   (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo = jest.fn();
   jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
   jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-    return this.classList.contains('v3-bk-wrap') ? box(0, 0, 1000, 700) : box(0, 0, 0, 0);
+    if (this.classList.contains('v3-bk-wrap')) return box(0, 0, 1000, 700);
+    if (this.classList.contains('v3-bk-link')) return box(wordsAt.bottom, 280, 200, 40);
+    return this.closest('.v3-wb') ? box(500, 300, 32, 32) : box(0, 0, 0, 0);
   });
   Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 1000 });
   Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
@@ -34,7 +38,8 @@ beforeEach(() => {
   Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
     configurable: true,
     get(this: HTMLElement) {
-      return this.classList.contains('v3-wb') ? 42 : 0;
+      if (this.classList.contains('v3-wb-more')) return MORE_ROW;
+      return this.classList.contains('v3-wb') ? 42 + (this.querySelector('.v3-wb-more') ? MORE_ROW : 0) : 0;
     },
   });
   Range.prototype.getBoundingClientRect = () => wordsAt;
@@ -187,6 +192,76 @@ describe('the small bar beside the selected words (issue 671)', () => {
     await act(async () => void fireEvent.scroll(document.querySelector('.v3-bk-wrap')!));
     expect(el).not.toHaveStyle({ visibility: 'hidden' });
     expect(el).toHaveStyle({ top: '46px' });
+  });
+
+  const scroll = () => act(async () => void fireEvent.scroll(document.querySelector('.v3-bk-wrap')!));
+
+  it('shuts the second row, and does not vanish, when only one row has room beside the words', async () => {
+    render(<Harness />);
+    await openWithWords();
+    // 60px above the words and 60px below them.
+    wordsAt = box(60, 300, 80, 580);
+    await scroll();
+    fireEvent.click(tool('More tools'));
+    expect(bar()).toBeInTheDocument();
+    expect(tool('More tools')).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('gives the focus back to the words when the bar leaves the room with the focus in it', async () => {
+    render(<Harness />);
+    const { editor } = await openWithWords();
+    await key(editor.view.dom, 'F10', { altKey: true });
+    expect(tool('Bold')).toHaveFocus();
+    wordsAt = box(900, 300, 80, 18);
+    await scroll();
+    expect(editor.view.dom).toHaveFocus();
+  });
+
+  it('keeps the focus on the button when the bar moves under open swatches', async () => {
+    render(<Harness />);
+    const { editor } = await openWithWords();
+    await key(editor.view.dom, 'F10', { altKey: true });
+    await act(async () => tool('Text colour').focus());
+    await act(async () => void fireEvent.click(tool('Text colour')));
+    expect(screen.getByRole('radio', { name: 'Default colour' })).toHaveFocus();
+    wordsAt = box(300, 300, 80, 18);
+    await scroll();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(tool('Text colour')).toHaveFocus();
+  });
+
+  it('opens the swatches away from the words when the bar is below them', async () => {
+    wordsAt = box(20, 300, 80, 18);
+    render(<Harness />);
+    await openWithWords();
+    await act(async () => void fireEvent.click(tool('Text colour')));
+    expect(screen.getByRole('dialog', { name: 'Text colour' })).toHaveStyle({ top: '536px' });
+  });
+
+  it('stands below the open link field, not over it, when the bar is below the words', async () => {
+    wordsAt = box(20, 300, 80, 18);
+    render(<Harness />);
+    await openWithWords();
+    expect(bar()).toHaveStyle({ top: '46px' });
+    await act(async () => void fireEvent.click(tool('Attach link')));
+    expect(bar()).toHaveStyle({ top: '86px' });
+  });
+
+  it('leaves when the focus goes to another cell while the words stay selected', async () => {
+    render(<Harness />);
+    const { cell, editor } = await openWithWords();
+    await act(async () => cellAt('Detail, Pre-roll Starts').focus());
+    expect(cell.querySelector('.ProseMirror')).toBeInTheDocument();
+    expect(words(editor)).toBe('Final');
+    await waitFor(() => expect(bar()).not.toBeInTheDocument());
+  });
+
+  it('does not show for a selected space', async () => {
+    render(<Harness />);
+    const { editor } = await openCell();
+    await select(editor, 6, 7);
+    expect(words(editor)).toBe(' ');
+    expect(bar()).not.toBeInTheDocument();
   });
 
   it('does not show for a selection in the title, in Duration or in the link field', async () => {

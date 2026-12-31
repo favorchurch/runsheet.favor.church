@@ -172,7 +172,8 @@ test.describe('the scenes open in the state of their pictures', () => {
     await openTable(page, '/dev/v3/S671-words-top');
     await expect.poll(() => selectedText(page)).toBe('Service Producer');
     await expect.poll(() => page.locator('.v3-bk-wrap').evaluate((el) => el.scrollTop)).toBe(235);
-    await expect(bar(page)).toBeHidden();
+    // There, and hidden: not merely absent.
+    await expect(page.locator('.v3-wb')).toHaveCSS('visibility', 'hidden');
     await picture(page, 'S671-words-top');
   });
 });
@@ -244,6 +245,16 @@ test('below the words when the headings are in the way, gone when the words leav
   await expect(bar(page)).toBeVisible();
   await scrollWordsTo(page, 20);
   await expectBeside(page, 'below');
+  // Its swatches open away from the words, and the link field it opens is not under it.
+  await tool(page, 'Text colour').click();
+  const under = (await bar(page).boundingBox())!;
+  expect((await page.getByRole('dialog', { name: 'Text colour' }).boundingBox())!.y).toBeGreaterThanOrEqual(under.y + under.height - 2);
+  await tool(page, 'Text colour').click();
+  await tool(page, 'Attach link').click();
+  await expect
+    .poll(async () => (await bar(page).boundingBox())!.y - (await page.locator('.v3-bk-link').boundingBox().then((b) => b!.y + b!.height)))
+    .toBeGreaterThanOrEqual(7.5);
+  await tool(page, 'Attach link').click();
   await scrollWordsTo(page, -80);
   await expect(bar(page)).toBeHidden();
   await scrollWordsTo(page, 200);

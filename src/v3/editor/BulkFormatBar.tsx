@@ -262,7 +262,7 @@ export function useFormatTools(editor: Editor | null, swatchSide?: SwatchSide) {
       />
     ) : null;
 
-  return { tools, swatches, dismiss };
+  return { tools, swatches, dismiss, close: closePicker };
 }
 
 /** The button of one format tool. A press keeps the focus and the selection in the cell, so the command applies to it. */

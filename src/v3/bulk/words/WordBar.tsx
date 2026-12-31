@@ -47,7 +47,7 @@ function Bar({ editor, wrap, edge, link }: { editor: Editor; wrap: HTMLElement; 
   const ref = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<WordPlace | null>(null);
   const [more, setMore] = useState(false);
-  const { first, rest, swatches, dismiss } = useWordTools(editor, link, place?.under ? 'down' : 'up');
+  const { first, rest, swatches, dismiss, close } = useWordTools(editor, link, place?.under ? 'down' : 'up');
   const shown = useRef(false);
   shown.current = place !== null;
   const edgeRef = useRef(edge);
@@ -60,7 +60,17 @@ function Bar({ editor, wrap, edge, link }: { editor: Editor; wrap: HTMLElement; 
     const read = () => {
       if (editor.isDestroyed) return;
       const words = wordsBox(editor);
-      const next = words && placeWordBar(words, wordRoom(wrap, edgeRef.current(wrap)), { width: el.offsetWidth, height: el.offsetHeight });
+      const room = wordRoom(wrap, edgeRef.current(wrap));
+      const field = editor.view.dom.closest('td')?.querySelector('.v3-bk-link')?.getBoundingClientRect();
+      const size = { width: el.offsetWidth, height: el.offsetHeight };
+      const next = words && placeWordBar(words, room, size, field);
+      if (!next) {
+        // The second row can be what no longer fits: it shuts rather than take the whole bar away.
+        const extra = el.querySelector<HTMLElement>('.v3-wb-more');
+        if (words && extra && placeWordBar(words, room, { ...size, height: size.height - extra.offsetHeight }, field)) return setMore(false);
+        // A hidden button cannot keep the focus: it goes back to the words.
+        if (el.contains(document.activeElement)) editor.view.focus();
+      }
       setPlace((prev) => (prev && next && prev.top === next.top && prev.left === next.left && prev.under === next.under ? prev : next));
     };
     read();
@@ -79,10 +89,13 @@ function Bar({ editor, wrap, edge, link }: { editor: Editor; wrap: HTMLElement; 
       sizes?.disconnect();
       marks.disconnect();
     };
-  }, [editor, wrap, more]);
+  }, [editor, wrap, more, link.open]);
 
-  // Swatches hang from a button: they shut when the bar moves.
-  useEffect(dismiss, [place?.top, place?.left, dismiss]);
+  // Swatches hang from a button, so they shut when the bar moves. Focus in them goes back to that button.
+  useEffect(() => {
+    if (ref.current?.querySelector('.tc-pop')?.contains(document.activeElement)) close();
+    else dismiss();
+  }, [place?.top, place?.left, dismiss, close]);
 
   // Alt+F10 goes from the words into the bar.
   useEffect(() => {

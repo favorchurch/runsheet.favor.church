@@ -18,6 +18,12 @@ describe('where the small bar goes (issue 671, F)', () => {
     expect(placeWordBar(words(149, 720), ROOM, BAR)).toMatchObject({ under: true });
   });
 
+  it('goes below the open link field, and above the words without minding it', () => {
+    const field = words(128, 700, 200, 40);
+    expect(placeWordBar(words(110, 720), ROOM, BAR, field)).toMatchObject({ top: 168 + WORD_GAP, under: true });
+    expect(placeWordBar(words(400, 720), ROOM, BAR, words(418, 700, 200, 40))).toMatchObject({ top: 350, under: false });
+  });
+
   it('stays inside the room at the first and the last column', () => {
     // Words that show past the pinned column: the bar is centred on them, and no further out than 8px inside the room.
     expect(placeWordBar(words(400, 470, 20), ROOM, BAR)?.left).toBe(480 - BAR.width / 2);
