@@ -74,6 +74,7 @@ async function readAllPages(
       path,
       { $filter: filter, $select: params.$select, $orderby: 'Id asc', $top: PAGE_SIZE },
       noCache,
+      { mustBeList: true },
     )) || []) as any[];
     if (batch.length === 0) return rows;
     if (page === MAX_PAGES) throw new RockPagingLimitError(path);

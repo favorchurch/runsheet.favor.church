@@ -73,13 +73,14 @@ export async function loadScheduleChoices(
         $orderby: 'Name asc',
       },
       options.noCache,
+      { mustBeList: true },
     )) || []) as RockScheduleRow[];
   } else {
     const categories = ((await rockGet('/Categories', {
       $filter: `EntityTypeId eq ${SCHEDULE_CATEGORY_ENTITY_TYPE_ID}`,
       $select: 'Id,ParentCategoryId',
       $top: 1000,
-    })) || []) as Array<{ Id: number; ParentCategoryId: number | null }>;
+    }, undefined, { mustBeList: true })) || []) as Array<{ Id: number; ParentCategoryId: number | null }>;
     const tree = categories.map((c) => ({ id: Number(c.Id), parentId: c.ParentCategoryId ?? null }));
     // Grow Courses sits inside Manila's events folder but is its own type (F5).
     const grow = new Set(descendantCategoryIds(tree, GROW_SCHEDULE_CATEGORY_ID));
@@ -93,6 +94,7 @@ export async function loadScheduleChoices(
         $orderby: 'Name asc',
       },
       options.noCache,
+      { mustBeList: true },
     )) || []) as RockScheduleRow[];
 
     // Kids and Youth schedules filed in another tree stay out of it, as in the legacy picker.

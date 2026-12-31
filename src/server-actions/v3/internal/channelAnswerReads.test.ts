@@ -78,10 +78,20 @@ describe('the channel lookup', () => {
     expect(await requireV3ChannelViewAccess(42)).toMatchObject({ allowed: true, channelName: RIGHT.Name });
   });
 
-  it.each([['an empty answer', { body: '' }], ['a 404', { body: 'missing', status: 404 }]])('still reports %s as not found', async (_label, answer) => {
-    installRock(answer);
+  it('reports a 404 as not found', async () => {
+    installRock({ body: 'missing', status: 404 });
     expect(await requireV3ChannelViewAccess(42)).toMatchObject({ allowed: false, notFound: true });
     expect(channelReads()).toBe(1);
+  });
+
+  it('treats an empty answer like a failed request, never as not found, and tries once more', async () => {
+    installRock({ body: '' });
+    const failed = await requireV3ChannelViewAccess(42);
+    expect(failed).toMatchObject({ allowed: false });
+    expect(failed).not.toHaveProperty('notFound');
+    expect(channelReads()).toBe(2);
+    installRock({ body: '' }, json(RIGHT));
+    expect(await requireV3ChannelViewAccess(42)).toMatchObject({ allowed: true, channelName: RIGHT.Name });
   });
 
   it('reads Rock again once a stored answer with another Id has expired, and use does not extend it', async () => {
@@ -114,8 +124,12 @@ describe('the shared plan', () => {
     expect((await load()).details).toMatchObject({ channelId: 42, name: RIGHT.Name });
   });
 
-  it.each([['an empty answer', { body: '' }], ['a 404', { body: 'missing', status: 404 }]])('still reports %s as not found', async (_label, answer) => {
-    installRock(answer);
+  it('reports a 404 as not found, and an empty answer as a failed read', async () => {
+    installRock({ body: 'missing', status: 404 });
     await expect(load()).rejects.toBeInstanceOf(SharedPlanNotFoundError);
+    installRock({ body: '' });
+    const error = await load().then(() => null, (reason: unknown) => reason);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(SharedPlanNotFoundError);
   });
 });
