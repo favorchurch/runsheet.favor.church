@@ -118,8 +118,9 @@ function AddSong({ activityTitle, selected, offline, onAdd, onKey }: SongAddProp
       }}
       onKeyDown={onKey}
     >
+      <MusicalNoteIcon aria-hidden="true" className="v3-bk-song-add-note" />
       <PlusIcon aria-hidden="true" />
-      <span className="v3-bk-song-add-t">Add song</span>
+      <span className="v3-bk-song-add-t">Song</span>
     </button>
   );
 }
