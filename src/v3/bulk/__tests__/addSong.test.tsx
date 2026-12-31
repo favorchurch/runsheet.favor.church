@@ -58,6 +58,7 @@ describe('Bulk edit Add song line (issue 251, add-song)', () => {
     const selected = within(cell).getByRole('button', { name: 'Add song to ' + NAME });
     expect(selected).not.toHaveAttribute('aria-hidden');
     expect(selected).toHaveAttribute('tabindex', '0');
+    expect(selected).not.toHaveClass('v3-bk-song');
   });
 
   it('gives no Add song line to a heading or to a viewer', () => {
