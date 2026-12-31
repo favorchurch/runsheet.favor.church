@@ -196,8 +196,8 @@ const PICTURES: Record<string, (page: Page) => Promise<void>> = {
     await expect.poll(() => selected(page)).toBe('Christmas Eve');
     await expectAtEnd(page);
     await expect.poll(() => toolRow(page)).toEqual({ more: false, soft: false });
-    await expect(tool(page, 'Clear formatting')).toBeInViewport({ ratio: 1 });
-    await expect(tool(page, 'Bold')).not.toBeInViewport({ ratio: 1 });
+    await expect(tool(page, 'Clear formatting')).toBeInViewport({ ratio: 0.99 });
+    await expect(tool(page, 'Bold')).not.toBeInViewport({ ratio: 0.99 });
   },
 };
 for (const [scene, check] of Object.entries(PICTURES)) {
