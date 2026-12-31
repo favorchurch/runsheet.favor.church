@@ -49,6 +49,7 @@ import { prepFixtures } from '@/v3/prep/fixtures';
 import { arrivalSkeletonFixtures } from '@/v3/arrival/skeleton/fixtureIndex';
 import { arrivalHomeFixtures } from '@/v3/arrival/home/fixtureIndex';
 import { arrivalRunsheetFixtures } from '@/v3/arrival/runsheet/fixtureIndex';
+import { s671PhoneFixtures } from '@/v3/bulk/words/s671PhoneIndex';
 import { s671WordsFixtures } from '@/v3/bulk/words/s671WordsIndex';
 
 /**
@@ -111,5 +112,6 @@ export const fixtureRegistry: Record<string, ComponentType> = {
   ...arrivalSkeletonFixtures,
   ...arrivalHomeFixtures,
   ...arrivalRunsheetFixtures,
+  ...s671PhoneFixtures,
   ...s671WordsFixtures,
 };

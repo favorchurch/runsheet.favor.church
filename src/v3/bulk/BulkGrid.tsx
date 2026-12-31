@@ -60,6 +60,8 @@ import { PinToggle } from './zoom/PinToggle';
 import { useTableZoom } from './zoom/useTableZoom';
 import { createZoomStore } from './zoom/zoomStore';
 import { stickyBottom, stickyTop } from './stickyTop';
+import { PhoneWordTools } from './words/PhoneWordTools';
+import { useSelectedWords } from './words/useSelectedWords';
 import { WordBar } from './words/WordBar';
 import { useRowDrag } from './rows/useRowDrag';
 
@@ -400,6 +402,8 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
   // editor when it arrives.
   const cellOpen = editing && !readOnly && selColumn !== undefined;
   const textOpen = cellOpen && selColumn?.kind === 'rich';
+  // Issue 671 G: on a phone the tools for selected words take the cell bar's name and arrows, while the words are selected.
+  const wordsSelected = useSelectedWords(keyboard && textOpen ? editor : null);
   const toolsColumn = textOpen ? selColumn.label : undefined;
   const toolsActivity = textOpen && selActivity ? selActivity.titleText || 'Untitled activity' : undefined;
   const toggleLinkRef = useRef(() => undefined);
@@ -1766,6 +1770,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
           stateTone={selDraft.tone}
           activity={selActivity.titleText || 'Untitled activity'}
           bottom={inset}
+          wordTools={wordsSelected && editor ? <PhoneWordTools editor={editor} link={{ open: linkOpen, toggle: () => toggleLinkRef.current() }} /> : null}
           onMove={onBarMove}
         />
       ) : null}

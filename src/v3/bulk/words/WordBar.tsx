@@ -50,7 +50,7 @@ function Bar({ editor, wrap, edge, link }: { editor: Editor; wrap: HTMLElement; 
   /** The words as last read: swatches with no room beside the bar go to their other side. */
   const chosen = useRef<Box | null>(null);
   const clear = place?.under ? chosen.current?.top : chosen.current?.bottom;
-  const { first, rest, swatches, dismiss, close } = useWordTools(editor, link, place?.under ? 'down' : 'up', clear);
+  const { first, rest, swatches, dismiss, close } = useWordTools(editor, link, { side: place?.under ? 'down' : 'up', clear });
   const shown = useRef(false);
   shown.current = place !== null;
   const edgeRef = useRef(edge);

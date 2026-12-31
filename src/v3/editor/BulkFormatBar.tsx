@@ -3,6 +3,7 @@
 import { CheckIcon, ListBulletIcon, NumberedListIcon } from '@heroicons/react/24/outline';
 import type { Editor } from '@tiptap/react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { keepFocus, usePress, type Press } from '@/v3/cell-bar/press';
 import { cx, VisuallyHidden } from '@/v3/ui';
 import { useFormatState } from './FormatBar';
 import { HIGHLIGHT_COLOURS, TEXT_COLOURS, type ContentColour } from './palette';
@@ -37,6 +38,15 @@ type Picker = 'colour' | 'highlight';
 /** Where swatches go from their button. A bar that stands clear of the selected words opens them away from the words. */
 export type SwatchSide = 'up' | 'down';
 
+/** Where the swatches of a bar open from their button. */
+export interface SwatchOptions {
+  side?: SwatchSide;
+  /** The far edge of the selected words from the bar, for `swatchTop`. */
+  clear?: number;
+  /** A touch keyboard is up: the swatches take no focus, so the keyboard stays up. */
+  touch?: boolean;
+}
+
 /**
  * The top of the swatches. Without a side, under the button. With one, they open away from the selected words, on the
  * button's side of them; with no room there, on the other side of the words, past their far edge, `clear`; with no
@@ -67,6 +77,7 @@ function SwatchPicker({
   onClose,
   side,
   clear,
+  touch,
 }: {
   kind: Picker;
   anchor: HTMLElement;
@@ -76,6 +87,7 @@ function SwatchPicker({
   side?: SwatchSide;
   /** The far edge of the selected words from the bar: their bottom with the bar above them, their top with it below. */
   clear?: number;
+  touch?: boolean;
 }) {
   const title = kind === 'colour' ? 'Text colour' : 'Highlight';
   const colours = kind === 'colour' ? TEXT_COLOURS : HIGHLIGHT_CHOICES;
@@ -88,6 +100,7 @@ function SwatchPicker({
   const popRef = useRef<HTMLDivElement>(null);
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const press = usePress();
 
   useLayoutEffect(() => {
     const r = anchor.getBoundingClientRect();
@@ -95,11 +108,14 @@ function SwatchPicker({
     setPos({ top: swatchTop(r, popRef.current?.offsetHeight ?? 0, side, clear), left: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)) });
   }, [anchor, side, clear]);
 
-  useEffect(() => refs.current[active]?.focus(), [active]);
+  // A touch keyboard stays up: the swatches take no focus from the cell.
+  useEffect(() => {
+    if (!touch) refs.current[active]?.focus();
+  }, [active, touch]);
 
   // Beside the words a press from the keyboard goes into the swatches: they can take the focus only once placed.
   useEffect(() => {
-    if (side && pos && document.activeElement === anchor) refs.current[active]?.focus();
+    if (side && pos && !touch && document.activeElement === anchor) refs.current[active]?.focus();
     // Once, when they are placed: `active` has its own effect above.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pos]);
@@ -160,11 +176,10 @@ function SwatchPicker({
             title={colour.label}
             aria-checked={index === selected}
             tabIndex={index === active ? 0 : -1}
-            onMouseDown={(event) => event.preventDefault()}
+            {...press(() => onChoose(colour.value))}
             onMouseEnter={() => setHover(colour.label)}
             onMouseLeave={() => setHover(null)}
             onFocus={() => setActive(index)}
-            onClick={() => onChoose(colour.value)}
           >
             <span style={colour.value ? { background: colour.value } : undefined}>
               <CheckIcon aria-hidden="true" />
@@ -192,9 +207,10 @@ export interface FormatTool {
 
 /**
  * The one set of format tools, with their commands, pressed state and swatches. Every bar that formats a cell draws its
- * buttons from it: the workspace bar, the cell menu and the small bar beside the selected words (issue 671).
+ * buttons from it: the workspace bar, the cell menu, the small bar beside the selected words (issue 671) and the phone's
+ * cell bar.
  */
-export function useFormatTools(editor: Editor | null, swatchSide?: SwatchSide, swatchClear?: number) {
+export function useFormatTools(editor: Editor | null, { side, clear, touch }: SwatchOptions = {}) {
   const state = useFormatState(editor, { whileBlurred: true });
   const active = Boolean(editor && !editor.isDestroyed);
   const [picker, setPicker] = useState<Picker | null>(null);
@@ -208,10 +224,10 @@ export function useFormatTools(editor: Editor | null, swatchSide?: SwatchSide, s
 
   const closePicker = useCallback(() => {
     setPicker((current) => {
-      if (current) buttons.current.get(current)?.focus();
+      if (current && !touch) buttons.current.get(current)?.focus();
       return null;
     });
-  }, []);
+  }, [touch]);
   /** Shuts the swatches and leaves the focus where it is: what they hung from has moved. */
   const dismiss = useCallback(() => setPicker(null), []);
 
@@ -264,8 +280,9 @@ export function useFormatTools(editor: Editor | null, swatchSide?: SwatchSide, s
       <SwatchPicker
         kind={picker}
         anchor={anchor}
-        side={swatchSide}
-        clear={swatchClear}
+        side={side}
+        clear={clear}
+        touch={touch}
         current={picker === 'colour' ? state.color : state.highlight}
         onClose={closePicker}
         onChoose={(value) => {
@@ -283,7 +300,10 @@ export function useFormatTools(editor: Editor | null, swatchSide?: SwatchSide, s
 }
 
 /** The button of one format tool. A press keeps the focus and the selection in the cell, so the command applies to it. */
-export function FormatToolButton({ tool, active = true, tabIndex }: { tool: FormatTool; active?: boolean; tabIndex?: number }) {
+export function FormatToolButton({ tool, active = true, tabIndex, press }: { tool: FormatTool; active?: boolean; tabIndex?: number; press?: Press }) {
+  const run = () => {
+    if (active) tool.run();
+  };
   return (
     <button
       ref={tool.popup?.anchor}
@@ -295,10 +315,7 @@ export function FormatToolButton({ tool, active = true, tabIndex }: { tool: Form
       aria-haspopup={tool.popup ? 'dialog' : undefined}
       aria-expanded={tool.popup?.expanded}
       aria-disabled={!active}
-      onMouseDown={(event) => event.preventDefault()}
-      onClick={() => {
-        if (active) tool.run();
-      }}
+      {...(press ? press(run) : { onMouseDown: keepFocus, onClick: run })}
     >
       {tool.face}
     </button>
