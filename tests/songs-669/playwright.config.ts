@@ -5,7 +5,8 @@ import { devServerCommand } from '../../scripts/v3-visual/r7Server';
 
 /**
  * Issue 669, part 1: Songs in the navigation and the library, over the fixtures (/dev/v3/S669-*), in
- * Chromium and WebKit.
+ * Chromium and WebKit. WebKit runs as three projects, `webkit`, `webkit-library-widths` and
+ * `webkit-song-widths`: all of WebKit needs all three.
  *
  *   pnpm exec playwright test -c tests/songs-669/playwright.config.ts
  *
@@ -27,6 +28,9 @@ const PORT = choosePort();
 // Decided once and handed to the workers by env.
 process.env.SONGS_PORT = String(PORT);
 const ROOT = path.resolve(__dirname, '../..');
+/** The two tests that open every scene at four widths, about 60 page loads each. */
+const LIBRARY_WIDTHS = /nothing scrolls sideways at/;
+const SONG_WIDTHS = /no song scene or song sheet scrolls sideways at/;
 
 export default defineConfig({
   testDir: __dirname,
@@ -43,7 +47,12 @@ export default defineConfig({
   use: { baseURL: `http://127.0.0.1:${PORT}`, actionTimeout: 30_000, timezoneId: 'Asia/Manila' },
   projects: [
     { name: 'chromium', use: { browserName: 'chromium' } },
-    { name: 'webkit', use: { browserName: 'webkit' } },
+    // A page load in WebKit hangs in a long list in one browser and never alone (seen twice after about 75
+    // loads, at "from 600 to 1179"). A project of its own gets a fresh worker and browser. The cause is NOT
+    // proven: this split avoids the hang, it does not fix it (as in tests/sections-255-timeline).
+    { name: 'webkit', use: { browserName: 'webkit' }, grepInvert: [LIBRARY_WIDTHS, SONG_WIDTHS] },
+    { name: 'webkit-library-widths', use: { browserName: 'webkit' }, grep: LIBRARY_WIDTHS },
+    { name: 'webkit-song-widths', use: { browserName: 'webkit' }, grep: SONG_WIDTHS },
   ],
   webServer: {
     command: devServerCommand(PORT),
