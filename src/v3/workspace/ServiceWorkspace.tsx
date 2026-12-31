@@ -1976,7 +1976,26 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     canEdit && !bulk && !comparing && !reorder.active && draftRows.length > 1
       ? { id: 'reorder', label: 'Reorder activities', icon: <ArrowsUpDownIcon aria-hidden="true" className="v3-ic" />, onSelect: () => draft.ask(() => reorderHandle.current?.start()) }
       : null;
-  const menuBase = props.moreItems ?? [];
+  // Issue 309: the prep sheet from the menu too, after Duplicate, for whoever could press its pencil. Where the
+  // pencil hides for a reason that passes, the line stays and says the reason.
+  const startBlocked = offline ? 'Needs a connection' : bulk && draft.dirty ? 'Save first' : null;
+  const startItem: MenuItem | null =
+    canEdit && props.prep?.client && !reorder.active
+      ? {
+          id: 'start-time',
+          label: startBlocked ? (
+            <>
+              Change start time <span className="v3-act-small v3-muted">{startBlocked}</span>
+            </>
+          ) : (
+            'Change start time'
+          ),
+          icon: <PencilSquareIcon aria-hidden="true" className="v3-ic" />,
+          disabled: startBlocked !== null,
+          onSelect: prep.press,
+        }
+      : null;
+  const menuBase = (props.moreItems ?? []).flatMap((item) => (item.id === 'duplicate' && startItem ? [item, startItem] : [item]));
   const pdfAt = menuBase.findIndex((item) => item.id === 'pdf');
   // Issue 670: Compare is here, with the day's other services to choose from.
   const compareItem: MenuItem | null = canCompare
@@ -1984,7 +2003,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     : null;
   const added = [compareItem, reorderItem].filter((item): item is MenuItem => item !== null);
   const withReorder: MenuItem[] | undefined =
-    added.length > 0 ? [...menuBase.slice(0, pdfAt + 1), ...added, ...menuBase.slice(pdfAt + 1)] : props.moreItems;
+    added.length > 0 ? [...menuBase.slice(0, pdfAt + 1), ...added, ...menuBase.slice(pdfAt + 1)] : props.moreItems && menuBase;
   const moreItems: MenuItem[] | undefined =
     readFirst && withReorder && withReorder.length > 0
       ? [{ id: 'edit', label: 'Edit', icon: <PencilSquareIcon aria-hidden="true" className="v3-ic" />, onSelect: startEditing }, ...withReorder]
