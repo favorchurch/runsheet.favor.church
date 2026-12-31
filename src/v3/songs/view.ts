@@ -102,9 +102,12 @@ export function emptyMessage(address: SongsAddress): string {
   return find ? `No songs match “${find}”.` : 'No songs match these filters.';
 }
 
+/** Phones type ’ and “ for ' and ", and Rock holds either: Find takes one for the other. */
+const plain = (text: string) => text.normalize('NFC').replace(/[‘’ʼ]/g, "'").replace(/[“”]/g, '"');
+
 /** What Find searches in each song, built once for all the typing. */
 export function searchIndex(songs: readonly LibrarySong[], words: Record<number, string> = {}): Map<number, string> {
-  return new Map(songs.map((song) => [song.id, searchText(song, words[song.id])]));
+  return new Map(songs.map((song) => [song.id, plain(searchText(song, words[song.id]))]));
 }
 
 const collator = new Intl.Collator('en', { sensitivity: 'base' });
@@ -131,7 +134,7 @@ export function visibleSongs(
   index: ReadonlyMap<number, string>,
   usage: SongUsage | undefined,
 ): LibrarySong[] {
-  const find = address.find.trim().toLowerCase();
+  const find = plain(address.find.trim().toLowerCase());
   return songs
     .filter(
       (song) =>

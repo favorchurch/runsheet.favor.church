@@ -8,6 +8,7 @@ import path from 'path';
 import { AppShell } from '@/v3/shell/AppShell';
 import { WorkspaceSkeleton } from '@/v3/workspace/states';
 import { ArrivalShell } from '../ArrivalShell';
+import { isV3Page } from '../page';
 
 const mockPathname = jest.fn(() => '/');
 jest.mock('next/navigation', () => ({ usePathname: () => mockPathname() }));
@@ -31,6 +32,10 @@ function texts(root: Element): string[] {
 }
 
 describe('the shell before anybody is confirmed', () => {
+  it('counts Songs among the app’s pages, with its filters', () => {
+    expect(['/songs', '/songs?key=G', '/songs/', '/songsx'].map(isV3Page)).toEqual([true, true, true, false]);
+  });
+
   it.each(PAGES)('%s carries no person, count, live tab or account control', (page) => {
     const { container } = render(<ArrivalShell path={page} />);
     expect(container.querySelectorAll('.v3-me-n, .v3-count, .v3-tab-live, .v3-photo, .v3-connect-ai, [role="dialog"]')).toHaveLength(0);

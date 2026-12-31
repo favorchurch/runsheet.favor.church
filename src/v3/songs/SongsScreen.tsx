@@ -36,7 +36,7 @@ export interface SongsLoaders {
 /** What the slot for the open song is given. */
 export interface OpenSong {
   songId: number;
-  /** The song's row. Absent while the library is read, and when the song is not in it. */
+  /** The song's row. Absent when the library this person gets does not hold it. */
   song: LibrarySong | undefined;
   canEdit: boolean;
   online: boolean;
@@ -247,19 +247,20 @@ export function SongsScreen({ loaders, renderSong, online: forcedOnline, now }: 
     );
   }
 
-  const open = address.song === null ? null : songs?.find((song) => song.id === address.song);
+  const open = songs?.find((song) => song.id === address.song);
 
   return (
     <>
       <Frame online={online} loadedAt={loadedAt} sub={sub}>
         {body}
       </Frame>
-      {address.song !== null ? (
+      {/* Under 1180 the song takes the screen: until the library is read, its loading and error states keep it. */}
+      {address.song !== null && songs ? (
         <aside className="sg-pane" aria-label={open?.title ?? 'Song'}>
           {renderSong ? (
             renderSong({
               songId: address.song,
-              song: open ?? undefined,
+              song: open,
               canEdit,
               online,
               usage: usage ? 'ready' : usageFailed ? 'failed' : 'loading',
@@ -267,7 +268,7 @@ export function SongsScreen({ loaders, renderSong, online: forcedOnline, now }: 
               onClose: closeSong,
             })
           ) : (
-            <SongPaneBar title={open?.title ?? (songs ? 'This song is not in the library.' : 'Song')} onClose={closeSong} />
+            <SongPaneBar title={open?.title ?? 'Song'} onClose={closeSong} />
           )}
         </aside>
       ) : null}

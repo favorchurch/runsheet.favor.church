@@ -15,7 +15,11 @@ export function useAnswer<T extends { ok: boolean }>(load: (() => Promise<T>) | 
 
   useEffect(() => {
     if (!load) return;
-    if (asked.current?.attempt !== attempt) asked.current = { attempt, answer: load() };
+    if (asked.current?.attempt !== attempt) {
+      asked.current = { attempt, answer: load() };
+      // Asked anew: a failure from before is not the answer.
+      setGot(undefined);
+    }
     const mine = asked.current;
     let live = true;
     const take = (value: T | null) => {

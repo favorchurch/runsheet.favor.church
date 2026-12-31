@@ -24,8 +24,8 @@ const SONGS = [
   song(4, { title: 'Zion', bpm: '80', added: '2025-01-01', missing: ['artist', 'original key'] }),
 ];
 const USAGE: SongUsage = {
-  1: { sung: 2, coming: 0, last: { date: '2026-11-01', campus: 'MNL' } },
-  2: { sung: 9, coming: 0, last: { date: '2026-03-01', campus: null } },
+  1: { sung: 9, coming: 0, last: { date: '2026-03-01', campus: 'MNL' } },
+  2: { sung: 2, coming: 0, last: { date: '2026-11-01', campus: null } },
 };
 
 const at = (patch: Partial<SongsAddress> = {}) => ({ ...EMPTY_ADDRESS, ...patch });
@@ -60,8 +60,8 @@ describe('which songs show', () => {
   });
 
   it('sorts by last sung, most sung and newest, never sung last', () => {
-    expect(ids({ sort: 'last' })).toEqual([1, 2, 4]);
-    expect(ids({ sort: 'most' })).toEqual([2, 1, 4]);
+    expect(ids({ sort: 'last' })).toEqual([2, 1, 4]);
+    expect(ids({ sort: 'most' })).toEqual([1, 2, 4]);
     expect(ids({ sort: 'new' })).toEqual([2, 4, 1]);
   });
 
