@@ -642,3 +642,112 @@ describe('K2: Also set for 4PM appears only after a key is set in this visit', (
     expect(within(row).queryByRole('button', { name: 'Also set for 4PM' })).not.toBeInTheDocument();
   });
 });
+
+describe('K5: single line button, editing a further key, removing middle key, one Undo each', () => {
+  function tripleKeyPlan(): ServicePlan {
+    const base = keyedPlan();
+    return {
+      ...base,
+      activities: base.activities.map((a) =>
+        a.id === ACT.fastSongs
+          ? { ...a, songKeys: 'Bb-B-C', fields: { ...a.fields, SONGKEYS: 'Bb-B-C' } }
+          : a,
+      ),
+    };
+  }
+
+  it('shows only one button with no repeated key text on Cards, Editor, Table line, and Table SongPicker', async () => {
+    const plan = tripleKeyPlan();
+    const send = jest.fn(async (input: SaveDraftInput): Promise<SaveDraftResult> => storedWithChanges(input, plan));
+    const fieldSave = jest.fn(async (r: FieldSaveRequest): Promise<SaveFieldResult> => ({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: { recorded: false, reason: 'unchanged' } }));
+    render(<Harness plan={plan} send={send} fieldSave={fieldSave} />);
+
+    // Cards
+    expand('Morning Praise');
+    const cardKeyWrap = rowOf('Morning Praise').querySelector('.v3-sk-wrap')!;
+    expect(cardKeyWrap.querySelectorAll('button')).toHaveLength(1);
+    expect(cardKeyWrap.textContent).toBe('Bb-B-C');
+
+    // Editor
+    openEditorOn('Morning Praise');
+    const edKeyWrap = editor()!.querySelector('.v3-sk-wrap')!;
+    expect(edKeyWrap.querySelectorAll('button')).toHaveLength(1);
+    expect(edKeyWrap.textContent).toBe('Bb-B-C');
+    press('Cancel');
+
+    // Table line & SongPicker
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+    const tableRow = tableRowNamed(screen.getByRole('table', { name: 'Table grid' }), 'Morning Praise');
+    const lineKeyWrap = tableRow.querySelector('.v3-sk-wrap')!;
+    expect(lineKeyWrap.querySelectorAll('button')).toHaveLength(1);
+    expect(lineKeyWrap.textContent).toBe('Bb-B-C');
+
+    fireEvent.click(within(tableRow).getByRole('button', { name: /Change or remove song Paper Lantern Road/ }));
+    const picker = await screen.findByRole('dialog', { name: /^Song,/ });
+    const pickerKeyWrap = picker.querySelector('.v3-sk-wrap')!;
+    expect(pickerKeyWrap.querySelectorAll('button')).toHaveLength(1);
+    expect(pickerKeyWrap.textContent).toBe('Bb-B-C');
+  });
+
+  it('Cards: changes second key (Bb-B-C to Bb-E-C) and reverts in one Undo', async () => {
+    const plan = tripleKeyPlan();
+    const send = jest.fn(async (input: SaveDraftInput): Promise<SaveDraftResult> => storedWithChanges(input, plan));
+    const fieldSave = jest.fn(async (r: FieldSaveRequest): Promise<SaveFieldResult> => ({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: { recorded: false, reason: 'unchanged' } }));
+    render(<Harness plan={plan} send={send} fieldSave={fieldSave} />);
+
+    expand('Morning Praise');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Change key Bb-B-C for Paper Lantern Road' }));
+    const dialog = screen.getByRole('dialog', { name: 'Key for this service' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Key 2 of 3: B for Paper Lantern Road' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'E' }));
+    expect(screen.getByRole('button', { name: 'Change key Bb-E-C for Paper Lantern Road' })).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    });
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(send.mock.calls[0][0].fields).toEqual([
+      expect.objectContaining({ itemId: ACT.fastSongs, field: SONG_KEYS_FIELD_KEY, baseValue: 'Bb-B-C', value: 'Bb-E-C', songItemId: 555 }),
+    ]);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    });
+    await waitFor(() => expect(fieldSave).toHaveBeenCalledTimes(1));
+    expect(fieldSave.mock.calls[0][0]).toMatchObject({ itemId: ACT.fastSongs, field: SONG_KEYS_FIELD_KEY, baseValue: 'Bb-E-C', value: 'Bb-B-C', songItemId: 555 });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Change key Bb-B-C for Paper Lantern Road' })).toBeInTheDocument());
+  });
+
+  it('Cards: removes middle key (Bb-B-C to Bb-C) keeping dialog open and focus inside, and reverts in one Undo', async () => {
+    const plan = tripleKeyPlan();
+    const send = jest.fn(async (input: SaveDraftInput): Promise<SaveDraftResult> => storedWithChanges(input, plan));
+    const fieldSave = jest.fn(async (r: FieldSaveRequest): Promise<SaveFieldResult> => ({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: { recorded: false, reason: 'unchanged' } }));
+    render(<Harness plan={plan} send={send} fieldSave={fieldSave} />);
+
+    expand('Morning Praise');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Change key Bb-B-C for Paper Lantern Road' }));
+    const dialog = screen.getByRole('dialog', { name: 'Key for this service' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove key B for Paper Lantern Road' }));
+    expect(screen.getByRole('dialog', { name: 'Key for this service' })).toBeInTheDocument();
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(screen.getByRole('button', { name: 'Change key Bb-C for Paper Lantern Road' })).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    });
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(send.mock.calls[0][0].fields).toEqual([
+      expect.objectContaining({ itemId: ACT.fastSongs, field: SONG_KEYS_FIELD_KEY, baseValue: 'Bb-B-C', value: 'Bb-C', songItemId: 555 }),
+    ]);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    });
+    await waitFor(() => expect(fieldSave).toHaveBeenCalledTimes(1));
+    expect(fieldSave.mock.calls[0][0]).toMatchObject({ itemId: ACT.fastSongs, field: SONG_KEYS_FIELD_KEY, baseValue: 'Bb-C', value: 'Bb-B-C', songItemId: 555 });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Change key Bb-B-C for Paper Lantern Road' })).toBeInTheDocument());
+  });
+});

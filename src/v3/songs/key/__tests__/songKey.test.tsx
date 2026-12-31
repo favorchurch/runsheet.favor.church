@@ -64,7 +64,27 @@ describe('song key model', () => {
 });
 
 describe('KeyPicker', () => {
-  it('opens the R1 key list with Original key muted, picks in one tap, adds/removes further keys, and clears', () => {
+  it('shows only one button on the line with no chips or inline Add another key', () => {
+    const { container } = render(
+      <KeyPicker
+        songKeys="Bb-B-C-D"
+        activityTitle="Evening Worship"
+        originalKey="Ab"
+        songTitle="Paper Lantern Road"
+        onChange={jest.fn()}
+      />,
+    );
+
+    const buttons = screen.getAllByRole('button');
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]).toHaveAccessibleName('Change key Bb-B-C-D for Paper Lantern Road');
+    expect(buttons[0]).toHaveTextContent('Bb-B-C-D');
+    expect(container.textContent).toBe('Bb-B-C-D');
+    expect(screen.queryByRole('button', { name: /Add another key/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Remove key/ })).not.toBeInTheDocument();
+  });
+
+  it('opens the R1 key list with Original key muted, hides the order row for 0/1 keys, picks in one tap, adds in dialog, and clears', () => {
     const onChange = jest.fn();
     const { rerender } = render(
       <KeyPicker
@@ -80,6 +100,7 @@ describe('KeyPicker', () => {
     fireEvent.click(openBtn);
     const dialog = screen.getByRole('dialog', { name: 'Key for this service' });
     expect(within(dialog).getByText('Original key Ab')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('group', { name: 'Keys in order' })).not.toBeInTheDocument();
     expect(within(dialog).getAllByRole('button', { pressed: false }).filter((b) => b.classList.contains('v3-sk-opt'))).toHaveLength(28);
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Bb' }));
@@ -96,9 +117,13 @@ describe('KeyPicker', () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Add another key for Paper Lantern Road' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Change key Bb for Paper Lantern Road' }));
+    const oneKeyDialog = screen.getByRole('dialog', { name: 'Key for this service' });
+    expect(within(oneKeyDialog).queryByRole('group', { name: 'Keys in order' })).not.toBeInTheDocument();
+    fireEvent.click(within(oneKeyDialog).getByRole('button', { name: 'Add another key' }));
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Add another key' })).getByRole('button', { name: 'B' }));
     expect(onChange).toHaveBeenLastCalledWith('Bb-B');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
     rerender(
       <KeyPicker
@@ -110,7 +135,8 @@ describe('KeyPicker', () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Add another key for Paper Lantern Road' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Change key Bb-B for Paper Lantern Road' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Add another key' }));
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Add another key' })).getByRole('button', { name: 'C' }));
     expect(onChange).toHaveBeenLastCalledWith('Bb-B-C');
 
@@ -124,12 +150,96 @@ describe('KeyPicker', () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Remove key B for Paper Lantern Road' }));
-    expect(onChange).toHaveBeenLastCalledWith('Bb-C');
-
     fireEvent.click(screen.getByRole('button', { name: 'Change key Bb-B-C for Paper Lantern Road' }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Clear' }));
     expect(onChange).toHaveBeenLastCalledWith('');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('K5: selects and changes the second key (Bb-B-C to Bb-E-C), removes the middle key keeping dialog open and focus inside', () => {
+    const onChange = jest.fn();
+    const { rerender } = render(
+      <KeyPicker
+        songKeys="Bb-B-C"
+        activityTitle="Evening Worship"
+        originalKey="Ab"
+        songTitle="Paper Lantern Road"
+        onChange={onChange}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Change key Bb-B-C for Paper Lantern Road' }));
+    const dialog = screen.getByRole('dialog', { name: 'Key for this service' });
+    const row = within(dialog).getByRole('group', { name: 'Keys in order' });
+    const keyButtons = within(row).getAllByRole('button').filter((b) => b.classList.contains('v3-sk-seq-key'));
+    expect(keyButtons.map((b) => b.textContent)).toEqual(['Bb', 'B', 'C']);
+    expect(keyButtons[0]).toHaveAttribute('aria-pressed', 'true');
+    expect(keyButtons[1]).toHaveAttribute('aria-pressed', 'false');
+    expect(within(row).queryByRole('button', { name: /Remove key Bb/ })).not.toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Remove key B for Paper Lantern Road' })).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Remove key C for Paper Lantern Road' })).toBeInTheDocument();
+
+    // Choose the second key (B) and change it to E -> Bb-E-C.
+    fireEvent.click(keyButtons[1]);
+    expect(keyButtons[0]).toHaveAttribute('aria-pressed', 'false');
+    expect(keyButtons[1]).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'E' }));
+    expect(onChange).toHaveBeenLastCalledWith('Bb-E-C');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    // Reopen and remove the middle key (B): dialog stays open and focus stays inside it.
+    fireEvent.click(screen.getByRole('button', { name: 'Change key Bb-B-C for Paper Lantern Road' }));
+    const reopenDialog = screen.getByRole('dialog', { name: 'Key for this service' });
+    fireEvent.click(within(reopenDialog).getByRole('button', { name: 'Remove key B for Paper Lantern Road' }));
+    expect(onChange).toHaveBeenLastCalledWith('Bb-C');
+
+    rerender(
+      <KeyPicker
+        songKeys="Bb-C"
+        activityTitle="Evening Worship"
+        originalKey="Ab"
+        songTitle="Paper Lantern Road"
+        onChange={onChange}
+      />,
+    );
+    expect(screen.getByRole('dialog', { name: 'Key for this service' })).toBeInTheDocument();
+    expect(reopenDialog.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).toHaveTextContent('C');
+
+    // Removing the last extra key (C from Bb-C) leaves 1 key, hides the row, keeps dialog open, and keeps focus inside.
+    fireEvent.click(within(reopenDialog).getByRole('button', { name: 'Remove key C for Paper Lantern Road' }));
+    expect(onChange).toHaveBeenLastCalledWith('Bb');
+
+    rerender(
+      <KeyPicker
+        songKeys="Bb"
+        activityTitle="Evening Worship"
+        originalKey="Ab"
+        songTitle="Paper Lantern Road"
+        onChange={onChange}
+      />,
+    );
+    expect(screen.getByRole('dialog', { name: 'Key for this service' })).toBeInTheDocument();
+    expect(within(reopenDialog).queryByRole('group', { name: 'Keys in order' })).not.toBeInTheDocument();
+    expect(reopenDialog.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).toHaveTextContent('Bb');
+  });
+
+  it('K5: adjusts the edited index when a key before it is removed', () => {
+    const onChange = jest.fn();
+    const { rerender } = render(
+      <KeyPicker songKeys="Bb-B-C" activityTitle="Evening Worship" songTitle="Song" onChange={onChange} />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Change key Bb-B-C for Song' }));
+    const dialog = screen.getByRole('dialog', { name: 'Key for this service' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Key 3 of 3: C for Song' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove key B for Song' }));
+    rerender(<KeyPicker songKeys="Bb-C" activityTitle="Evening Worship" songTitle="Song" onChange={onChange} />);
+
+    // C is now at index 1; picking F replaces C rather than appending.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'F' }));
+    expect(onChange).toHaveBeenLastCalledWith('Bb-F');
   });
 
   it('closes on Escape and returns focus to its trigger', () => {
@@ -141,6 +251,7 @@ describe('KeyPicker', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
   });
+
   it('closes when disabled flips true and blocks clicks while disabled', () => {
     const onChange = jest.fn();
     const { rerender } = render(<KeyPicker songKeys="D" activityTitle="Song" onChange={onChange} />);
@@ -154,11 +265,6 @@ describe('KeyPicker', () => {
     fireEvent.click(trigger);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(onChange).not.toHaveBeenCalled();
-  });
-
-  it('hides inline Add another key button in compact mode', () => {
-    render(<KeyPicker songKeys="D" activityTitle="Song" compact onChange={jest.fn()} />);
-    expect(screen.queryByRole('button', { name: /Add another key/ })).not.toBeInTheDocument();
   });
 });
 

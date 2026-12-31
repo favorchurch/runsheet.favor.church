@@ -1,4 +1,4 @@
-import { expect, test } from 'playwright/test';
+import { expect, test, type Page } from 'playwright/test';
 
 const WIDTHS = [
   { width: 360, height: 780 },
@@ -7,7 +7,13 @@ const WIDTHS = [
   { width: 1440, height: 900 },
 ] as const;
 
-async function assertNoHorizontalOverflow(page: import('playwright/test').Page, label: string) {
+type Box = { x: number; y: number; width: number; height: number };
+
+function overlaps(a: Box, b: Box): boolean {
+  return a.x < b.x + b.width - 0.5 && a.x + a.width > b.x + 0.5 && a.y < b.y + b.height - 0.5 && a.y + a.height > b.y + 0.5;
+}
+
+async function assertNoHorizontalOverflow(page: Page, label: string) {
   const dims = await page.evaluate(() => ({
     viewport: document.documentElement.clientWidth,
     body: document.body.scrollWidth,
@@ -17,54 +23,119 @@ async function assertNoHorizontalOverflow(page: import('playwright/test').Page, 
   expect(dims.doc, `${label}: documentElement scrollWidth ${dims.doc} > viewport ${dims.viewport}`).toBeLessThanOrEqual(dims.viewport);
 }
 
+async function assertDialogPhoneSizes(page: Page, label: string) {
+  const dialog = page.getByRole('dialog', { name: 'Key for this service' });
+  await expect(dialog).toBeVisible();
+  const controls = await dialog
+    .locator('.v3-sk-seq-key, .v3-sk-seq-rm, .v3-sk-opt, .v3-sk-act, .v3-sk-close')
+    .evaluateAll((els) =>
+      els.map((el) => {
+        const rect = el.getBoundingClientRect();
+        return {
+          cls: el.className,
+          text: el.textContent?.trim() || el.getAttribute('aria-label') || '',
+          width: rect.width,
+          height: rect.height,
+        };
+      }),
+    );
+  expect(controls.length, `${label}: dialog controls count`).toBeGreaterThanOrEqual(32);
+  for (const item of controls) {
+    expect(item.height, `${label}: ${item.text} height ${item.height}`).toBeGreaterThanOrEqual(44);
+    if (String(item.cls).includes('v3-sk-seq-rm')) {
+      expect(item.width, `${label}: ${item.text} width ${item.width}`).toBeGreaterThanOrEqual(44);
+    }
+  }
+}
+
 test.describe('S251-edit song key controls', () => {
-  test('44px key targets on phones, no sideways scroll at 360/390/820/1440, keyboard flow', async ({ page, browserName }) => {
+  test('K5: single line button, 44px phone sizes with several keys, non-overlapping touch area, 5 keys at 360, keyboard flow', async ({ page, browserName }) => {
     for (const vp of WIDTHS) {
       await page.setViewportSize(vp);
       await page.goto('/dev/v3/S251-edit', { waitUntil: 'networkidle' });
       await page.waitForSelector('.v3-sk-btn', { timeout: 30_000 });
       await assertNoHorizontalOverflow(page, `${browserName} Cards ${vp.width}`);
 
-      const trigger = page.getByRole('button', { name: /^Change key Bb-B for / }).first();
-      await trigger.click();
-      const dialog = page.getByRole('dialog', { name: 'Key for this service' });
-      await expect(dialog).toBeVisible();
-      await assertNoHorizontalOverflow(page, `${browserName} Cards+KeyList ${vp.width}`);
+      // Single button on the line: no chips or inline Add another key.
+      const cardLine = page.locator('.v3-ws-songs li:has(.v3-sk-wrap)').first();
+      await expect(cardLine.locator('.v3-sk-wrap button')).toHaveCount(1);
+      await expect(cardLine.locator('.v3-sk-extra, .v3-sk-add')).toHaveCount(0);
 
+      const trigger = page.getByRole('button', { name: /^Change key Bb-B-C-D for / }).first();
       if (vp.width < 600) {
-        const heights = await dialog.locator('.v3-sk-opt, .v3-sk-act, .v3-sk-close').evaluateAll((els) =>
-          els.map((el) => ({ text: el.textContent?.trim() || el.getAttribute('aria-label'), height: el.getBoundingClientRect().height })),
-        );
-        expect(heights.length).toBeGreaterThanOrEqual(30);
-        for (const item of heights) {
-          expect(item.height, `${browserName} ${vp.width} control ${item.text} height`).toBeGreaterThanOrEqual(44);
+        const btnBox = (await trigger.boundingBox())!;
+        expect(btnBox.height, `${browserName} Cards ${vp.width} line button height`).toBeGreaterThanOrEqual(44);
+        const songBox = (await cardLine.locator('.v3-ws-song').boundingBox())!;
+        expect(overlaps(btnBox, songBox), `${browserName} Cards ${vp.width} line button overlaps song name`).toBe(false);
+        const nextRow = page.locator('.v3-act:has(.v3-sk-wrap) + .v3-act').first();
+        if (await nextRow.count()) {
+          const nextBox = (await nextRow.boundingBox())!;
+          expect(overlaps(btnBox, nextBox), `${browserName} Cards ${vp.width} line button overlaps row below`).toBe(false);
         }
       }
 
-      // Keyboard Escape returns focus to the trigger.
+      await trigger.click();
+      const dialog = page.getByRole('dialog', { name: 'Key for this service' });
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByRole('group', { name: 'Keys in order' })).toBeVisible();
+      await assertNoHorizontalOverflow(page, `${browserName} Cards+KeyList ${vp.width}`);
+
+      if (vp.width < 600) {
+        await assertDialogPhoneSizes(page, `${browserName} Cards ${vp.width}`);
+      }
+
       await page.keyboard.press('Escape');
       await expect(dialog).toBeHidden();
       await expect(trigger).toBeFocused();
 
-      // Table view overflow check + Table phone key dialog check.
+      // Table view overflow + single button + phone touch-area checks.
       await page.getByRole('button', { name: 'Table' }).click();
       await page.waitForSelector('.v3-bk-grid', { timeout: 30_000 });
       await assertNoHorizontalOverflow(page, `${browserName} Table ${vp.width}`);
 
+      const tableSongRow = page.locator('.v3-bk-song-row').first();
+      await expect(tableSongRow.locator('.v3-sk-wrap button')).toHaveCount(1);
+
+      const tableTrigger = page.getByRole('button', { name: /^Change key Bb-B-C-D for / }).first();
       if (vp.width < 600) {
-        const tableTrigger = page.getByRole('button', { name: /^Change key Bb-B for / }).first();
+        const tBtnBox = (await tableTrigger.boundingBox())!;
+        expect(tBtnBox.height, `${browserName} Table ${vp.width} line button height`).toBeGreaterThanOrEqual(44);
+        const tSongBox = (await tableSongRow.locator('.v3-bk-song').boundingBox())!;
+        expect(overlaps(tBtnBox, tSongBox), `${browserName} Table ${vp.width} line button overlaps song name`).toBe(false);
+        const nextTr = page.locator('tbody tr[data-row]:has(.v3-sk-wrap) + tr[data-row]').first();
+        if (await nextTr.count()) {
+          const nextTrBox = (await nextTr.boundingBox())!;
+          expect(overlaps(tBtnBox, nextTrBox), `${browserName} Table ${vp.width} line button overlaps row below`).toBe(false);
+        }
         await tableTrigger.click();
-        const tableDialog = page.getByRole('dialog', { name: 'Key for this service' });
-        await expect(tableDialog).toBeVisible();
-        const tableHeights = await tableDialog.locator('.v3-sk-opt').evaluateAll((els) =>
-          els.map((el) => el.getBoundingClientRect().height),
-        );
-        expect(tableHeights).toHaveLength(28);
-        for (const h of tableHeights) expect(h).toBeGreaterThanOrEqual(44);
+        await assertDialogPhoneSizes(page, `${browserName} Table ${vp.width}`);
         await assertNoHorizontalOverflow(page, `${browserName} Table+KeyList ${vp.width}`);
         await page.keyboard.press('Escape');
       }
     }
+
+    // Five keys at 360px: add a 5th key (E) to Bb-B-C-D, check no overflow and 44px controls in both Cards and Table.
+    await page.setViewportSize({ width: 360, height: 780 });
+    await page.goto('/dev/v3/S251-edit', { waitUntil: 'networkidle' });
+    const fourKeyBtn = page.getByRole('button', { name: /^Change key Bb-B-C-D for / }).first();
+    await fourKeyBtn.click();
+    const fiveDialog = page.getByRole('dialog', { name: 'Key for this service' });
+    await fiveDialog.getByRole('button', { name: 'Add another key' }).click();
+    await page.getByRole('dialog', { name: 'Add another key' }).getByRole('button', { name: 'E', exact: true }).click();
+    await expect(page.getByRole('button', { name: /^Change key Bb-B-C-D-E for / }).first()).toBeVisible();
+    await assertNoHorizontalOverflow(page, `${browserName} Cards 5-keys 360`);
+    await page.getByRole('button', { name: /^Change key Bb-B-C-D-E for / }).first().click();
+    await assertDialogPhoneSizes(page, `${browserName} Cards+KeyList 5-keys 360`);
+    await assertNoHorizontalOverflow(page, `${browserName} Cards+KeyList 5-keys 360`);
+    await page.keyboard.press('Escape');
+
+    await page.getByRole('button', { name: 'Table' }).click();
+    await page.waitForSelector('.v3-bk-grid', { timeout: 30_000 });
+    await assertNoHorizontalOverflow(page, `${browserName} Table 5-keys 360`);
+    await page.getByRole('button', { name: /^Change key Bb-B-C-D-E for / }).first().click();
+    await assertDialogPhoneSizes(page, `${browserName} Table+KeyList 5-keys 360`);
+    await assertNoHorizontalOverflow(page, `${browserName} Table+KeyList 5-keys 360`);
+    await page.keyboard.press('Escape');
 
     // Keyboard pick & "Also set for 4PM" flow in Cards at 1440 (K2: no offer before setting a key).
     await page.setViewportSize({ width: 1440, height: 900 });

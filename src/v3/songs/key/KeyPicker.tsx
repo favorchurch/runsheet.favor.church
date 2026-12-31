@@ -43,9 +43,10 @@ const EDGE = 12;
 const GAP = 4;
 
 /**
- * Service song key control (runsheet 251, R1 key list).
- * One tap opens the 28-key list; one tap picks a key and saves it to the draft.
- * Supports any number of additional keys (each removable on its own) and Clear.
+ * Service song key control (runsheet 251, R1 key list, K5 single line button).
+ * The line shows one button with the full key text (or "Set key").
+ * When two or more keys are set, the dialog shows them in played order under the heading
+ * so any key can be selected and changed, and every key after the first can be removed.
  */
 export function KeyPicker({
   songKeys,
@@ -63,27 +64,30 @@ export function KeyPicker({
   /** Index being edited: 0 for primary/first key, k for further key, keys.length to append. */
   const [targetIndex, setTargetIndex] = useState(0);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const activeOpenerRef = useRef<HTMLButtonElement | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const wasOpenRef = useRef(false);
+  const focusGridRef = useRef(false);
+  const focusAfterRemoveRef = useRef<{ nextText: string; focusIndex: number } | null>(null);
   const id = useId();
   const labelId = `${id}-h`;
 
   const close = useCallback((refocus = true) => {
     setOpen(false);
-    if (refocus) (activeOpenerRef.current ?? triggerRef.current)?.focus();
+    focusAfterRemoveRef.current = null;
+    focusGridRef.current = false;
+    if (refocus) triggerRef.current?.focus();
   }, []);
 
-  const openFor = (index: number, opener: HTMLButtonElement | null) => {
+  const openPicker = () => {
     if (disabled) return;
-    activeOpenerRef.current = opener;
-    setTargetIndex(index);
+    setTargetIndex(0);
     setOpen(true);
   };
 
   // Position the floating dialog near its trigger without overflowing the viewport.
   const locate = useCallback(() => {
     const panel = panelRef.current;
-    const anchor = activeOpenerRef.current ?? triggerRef.current;
+    const anchor = triggerRef.current;
     if (!panel || !anchor) return;
     const rect = anchor.getBoundingClientRect();
     const isPhone = window.innerWidth < 600;
@@ -113,22 +117,54 @@ export function KeyPicker({
       window.removeEventListener('resize', locate);
       window.removeEventListener('scroll', locate, { capture: true });
     };
-  }, [open, locate]);
+  }, [open, locate, current.keys.length]);
 
   useEffect(() => {
     if (disabled && open) close(false);
   }, [disabled, open, close]);
 
+  const isAdding = targetIndex >= current.keys.length && current.keys.length > 0;
+
+  // Focus the active grid option on open, or the first grid option when switching into "Add another key".
   useEffect(() => {
+    const justOpened = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
     if (!open) return;
-    const selected = panelRef.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
-    const first = panelRef.current?.querySelector<HTMLButtonElement>('.v3-sk-opt');
-    (selected ?? first)?.focus();
-  }, [open, targetIndex]);
+    if (justOpened) {
+      const selected = panelRef.current?.querySelector<HTMLButtonElement>('.v3-sk-opt[aria-pressed="true"]');
+      const first = panelRef.current?.querySelector<HTMLButtonElement>('.v3-sk-opt');
+      (selected ?? first)?.focus();
+      return;
+    }
+    if (focusGridRef.current && isAdding) {
+      focusGridRef.current = false;
+      panelRef.current?.querySelector<HTMLButtonElement>('.v3-sk-opt')?.focus();
+    }
+  }, [open, isAdding]);
 
+  // After removing a key from the row, keep the dialog open and place focus on a remaining control inside it.
   useEffect(() => {
-    if (disabled && open) close(false);
-  }, [disabled, open, close]);
+    if (!open) {
+      focusAfterRemoveRef.current = null;
+      return;
+    }
+    const pending = focusAfterRemoveRef.current;
+    if (!pending || current.text !== pending.nextText) return;
+    focusAfterRemoveRef.current = null;
+    const panel = panelRef.current;
+    if (!panel) return;
+    if (current.keys.length >= 2) {
+      const buttons = panel.querySelectorAll<HTMLButtonElement>('.v3-sk-seq-key');
+      const nextButton = buttons[Math.min(pending.focusIndex, buttons.length - 1)];
+      if (nextButton) {
+        nextButton.focus();
+        return;
+      }
+    }
+    const selected = panel.querySelector<HTMLButtonElement>('.v3-sk-opt[aria-pressed="true"]');
+    const first = panel.querySelector<HTMLButtonElement>('.v3-sk-opt');
+    (selected ?? first)?.focus();
+  }, [open, current.text, current.keys.length]);
 
   useEffect(() => {
     if (!open) return;
@@ -136,7 +172,6 @@ export function KeyPicker({
       const target = event.target as Node | null;
       if (!target) return;
       if (panelRef.current?.contains(target) || triggerRef.current?.contains(target)) return;
-      if (activeOpenerRef.current?.contains(target)) return;
       close(false);
     };
     document.addEventListener('pointerdown', onPointerDown, true);
@@ -165,12 +200,23 @@ export function KeyPicker({
   };
 
   const removeFurther = (index: number) => {
-    if (disabled) return;
+    if (disabled || index <= 0) return;
     const next = removeKeyAt(current.keys, index);
-    onChange(joinSongKeys(next));
+    const nextText = joinSongKeys(next);
+    focusAfterRemoveRef.current = {
+      nextText,
+      focusIndex: Math.min(index, Math.max(0, next.length - 1)),
+    };
+    if (isAdding) {
+      setTargetIndex(next.length);
+    } else if (index < targetIndex) {
+      setTargetIndex(targetIndex - 1);
+    } else if (index === targetIndex) {
+      setTargetIndex(Math.min(index, Math.max(0, next.length - 1)));
+    }
+    onChange(nextText);
   };
 
-  const isAdding = targetIndex >= current.keys.length && current.keys.length > 0;
   const activeKey = isAdding ? undefined : current.keys[targetIndex];
   const forSong = songTitle ? ` for ${songTitle}` : '';
   const triggerLabel = current.text
@@ -210,6 +256,42 @@ export function KeyPicker({
                 <XMarkIcon aria-hidden="true" className="v3-ic" />
               </button>
             </div>
+
+            {current.keys.length >= 2 ? (
+              <div className="v3-sk-seq" role="group" aria-label="Keys in order">
+                {current.keys.map((key, index) => {
+                  const selected = !isAdding && targetIndex === index;
+                  return (
+                    <span key={`${index}-${key}`} className={cx('v3-sk-seq-item', selected && 'is-selected')}>
+                      <button
+                        type="button"
+                        className={cx('v3-sk-seq-key', selected && 'is-selected')}
+                        aria-pressed={selected}
+                        aria-label={`Key ${index + 1} of ${current.keys.length}: ${key}${forSong}`}
+                        disabled={disabled}
+                        onClick={() => setTargetIndex(index)}
+                      >
+                        {key}
+                      </button>
+                      {index > 0 ? (
+                        <button
+                          type="button"
+                          className="v3-sk-seq-rm"
+                          aria-label={`Remove key ${key}${forSong}`}
+                          disabled={disabled}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            removeFurther(index);
+                          }}
+                        >
+                          <XMarkIcon aria-hidden="true" className="v3-ic-s" />
+                        </button>
+                      ) : null}
+                    </span>
+                  );
+                })}
+              </div>
+            ) : null}
 
             <div className="v3-sk-groups">
               <div className="v3-sk-group" role="group" aria-label="Major keys">
@@ -254,7 +336,10 @@ export function KeyPicker({
                   type="button"
                   className="v3-sk-act"
                   disabled={disabled}
-                  onClick={() => setTargetIndex(current.keys.length)}
+                  onClick={() => {
+                    focusGridRef.current = true;
+                    setTargetIndex(current.keys.length);
+                  }}
                 >
                   <PlusIcon aria-hidden="true" className="v3-ic-s" />
                   Add another key
@@ -276,80 +361,27 @@ export function KeyPicker({
 
   return (
     <span className={cx('v3-sk-wrap', compact && 'is-compact', className)} onMouseDown={stop} onDoubleClick={stop} onClick={stop}>
-      {current.keys.length === 0 ? (
-        <button
-          ref={triggerRef}
-          type="button"
-          className={cx('v3-sk-btn', 'is-empty', compact && 'is-compact')}
-          aria-label={triggerLabel}
-          aria-haspopup="dialog"
-          aria-expanded={open}
-          disabled={disabled}
-          onClick={(event) => {
-            event.stopPropagation();
-            if (open) close(true);
-            else openFor(0, event.currentTarget);
-          }}
-        >
-          Set key
-        </button>
-      ) : (
-        <span className="v3-sk-chips">
-          <button
-            ref={triggerRef}
-            type="button"
-            className={cx('v3-sk-btn', current.source === 'title' && 'is-title', compact && 'is-compact')}
-            aria-label={triggerLabel}
-            aria-haspopup="dialog"
-            aria-expanded={open}
-            disabled={disabled}
-            onClick={(event) => {
-              event.stopPropagation();
-              if (open && !isAdding) close(true);
-              else openFor(0, event.currentTarget);
-            }}
-          >
-            {current.text}
-          </button>
-          {current.keys.slice(1).map((key, offset) => {
-            const index = offset + 1;
-            return (
-              <span key={`${index}-${key}`} className="v3-sk-extra">
-                <button
-                  type="button"
-                  className="v3-sk-extra-rm"
-                  aria-label={`Remove key ${key}${forSong}`}
-                  disabled={disabled}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    removeFurther(index);
-                  }}
-                >
-                  <span>{key}</span>
-                  <XMarkIcon aria-hidden="true" className="v3-ic-s" />
-                </button>
-              </span>
-            );
-          })}
-          {!compact ? (
-            <button
-              type="button"
-              className="v3-sk-add"
-              aria-label={`Add another key${forSong}`}
-              aria-haspopup="dialog"
-              aria-expanded={open && isAdding}
-              disabled={disabled}
-              onClick={(event) => {
-                event.stopPropagation();
-                openFor(current.keys.length, event.currentTarget);
-              }}
-            >
-              <PlusIcon aria-hidden="true" className="v3-ic-s" />
-              Add another key
-            </button>
-          ) : null}
-        </span>
-      )}
+      <button
+        ref={triggerRef}
+        type="button"
+        className={cx(
+          'v3-sk-btn',
+          current.keys.length === 0 && 'is-empty',
+          current.source === 'title' && 'is-title',
+          compact && 'is-compact',
+        )}
+        aria-label={triggerLabel}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        disabled={disabled}
+        onClick={(event) => {
+          event.stopPropagation();
+          if (open) close(true);
+          else openPicker();
+        }}
+      >
+        <span className="v3-sk-pill">{current.keys.length === 0 ? 'Set key' : current.text}</span>
+      </button>
       {after}
       {dialog}
     </span>
