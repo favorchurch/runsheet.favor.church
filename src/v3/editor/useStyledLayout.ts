@@ -18,11 +18,14 @@ export function loadStyles(): Promise<void> {
   return loading;
 }
 
+/** Styles still on their way by then no longer keep the Table back: a stalled request may never end. */
+const STYLES_WAIT_MS = 5_000;
+
 /**
  * The layout of an editing host. Its editor and grid styles load with the editing feature (the route page only
  * loads the workspace's), and a Table asked for before they are there waits for them: Cards stay on screen, so the
- * Table is never seen without its styles (issue 545). `waiting` is true in between. Styles that cannot be read do
- * not keep the Table away.
+ * Table is never seen without its styles (issue 545). `layoutWaiting` is true in between. Styles that cannot
+ * be read, or do not come, do not keep the Table away.
  */
 export function useStyledLayout(initial: () => WorkspaceLayout) {
   const [layout, setLayout] = useState<WorkspaceLayout>(initial);
@@ -41,12 +44,15 @@ export function useStyledLayout(initial: () => WorkspaceLayout) {
     wanted.current = choice;
     const show = () => {
       if (wanted.current !== choice) return;
+      wanted.current = null;
       setLayout(next);
       setWaiting(false);
     };
     if (next !== 'bulk' || ready) return show();
     setWaiting(true);
+    // The first of the two shows it; the other finds it shown.
     void loadStyles().then(show);
+    window.setTimeout(show, STYLES_WAIT_MS);
   }, []);
 
   return { layout, onLayoutChange: choose, layoutWaiting: waiting };

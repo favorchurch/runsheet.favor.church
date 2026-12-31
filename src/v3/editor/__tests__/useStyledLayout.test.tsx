@@ -60,3 +60,17 @@ it('shows the Table also when the styles cannot be read, and reads them again at
   expect(reads()).toBe(2);
   expect(now()).toMatchObject({ layout: 'bulk', layoutWaiting: false });
 });
+
+it('shows the Table when the styles never come', async () => {
+  jest.useFakeTimers();
+  try {
+    const { now } = await setup();
+    act(() => now().onLayoutChange('bulk'));
+    act(() => void jest.advanceTimersByTime(4_000));
+    expect(now()).toMatchObject({ layout: 'timeline', layoutWaiting: true });
+    act(() => void jest.advanceTimersByTime(1_500));
+    expect(now()).toMatchObject({ layout: 'bulk', layoutWaiting: false });
+  } finally {
+    jest.useRealTimers();
+  }
+});

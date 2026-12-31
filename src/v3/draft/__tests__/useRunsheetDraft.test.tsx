@@ -135,7 +135,8 @@ describe('the draft controller', () => {
     jest.useFakeTimers();
     try {
       let answer = (_: DraftDevice) => undefined as void;
-      const next = world.make({ device: () => new Promise<DraftDevice>((resolve) => (answer = resolve)) });
+      const legacy = jest.fn(async () => null);
+      const next = world.make({ legacy, device: () => new Promise<DraftDevice>((resolve) => (answer = resolve)) });
       void next.load();
       await jest.advanceTimersByTimeAsync(5_500);
       expect(next.apply(AUDIO)).toBe(true);
@@ -144,6 +145,10 @@ describe('the draft controller', () => {
       await new Promise((resolve) => setTimeout(resolve, 40));
       expect(next.getSnapshot().found).toBeNull();
       expect(Object.keys(next.getSnapshot().draft.edits.cells)).toEqual([`${ACT.mc2}|AUDIO`]);
+      expect(next.getSnapshot().deviceError).toBe('failed');
+      expect(legacy).not.toHaveBeenCalled();
+      // The copy itself is as it was, for the next visit.
+      expect(Object.keys((await world.kept())!.draft.edits.cells)).toEqual([`${ACT.mc1}|DURATION`]);
     } finally {
       jest.useRealTimers();
     }
