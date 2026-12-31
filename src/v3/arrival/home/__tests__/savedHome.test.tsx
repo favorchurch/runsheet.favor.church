@@ -32,7 +32,7 @@ const mockRefresh = jest.fn();
 let mockStore: OfflineStore;
 jest.mock('next/navigation', () => ({
   usePathname: () => mockPath,
-  useRouter: () => ({ refresh: mockRefresh }),
+  useRouter: () => ({ prefetch: jest.fn(), refresh: mockRefresh }),
   redirect: jest.fn(),
   unstable_rethrow: jest.fn(),
 }));

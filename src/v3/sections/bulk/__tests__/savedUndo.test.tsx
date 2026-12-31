@@ -30,7 +30,7 @@ jest.mock('@/v3/history/client', () => ({ historyClient: {} }));
 jest.mock('@/v3/awareness', () => ({ PresenceAvatars: () => null, useServiceUpdates: () => ({ toast: null, others: [], editing: {} }) }));
 jest.mock('@/v3/awareness/client', () => ({ awarenessClient: {} }));
 jest.mock('next/navigation', () => ({
-  useRouter: () => ({ refresh: jest.fn(), push: jest.fn(), replace: jest.fn() }),
+  useRouter: () => ({ prefetch: jest.fn(), refresh: jest.fn(), push: jest.fn(), replace: jest.fn() }),
   usePathname: () => '/services/20',
 }));
 

@@ -1,6 +1,7 @@
 import { rockGet } from '@/server-actions/internal/rockFetch';
 import { globalRunsheetGuid } from '@/lib/v3/global';
 import { editorOf, globalEditor, growEditor, growTeamOf, rosteredVolunteer, viewerOf } from '@/lib/v3/services/testSessions';
+import { canViewRunsheetChannel } from '@/lib/runsheetChannelAccess';
 import { eventsAwaiting, readAwaitingSchedules, type AwaitingScope } from './awaitingEvents';
 import type { ChannelRow } from './runsheetChannelList';
 
@@ -204,6 +205,38 @@ describe('an event that may have been moved after its runsheet was made', () => 
     const channels = [{ Id: 9, Name: 'Global Prayer Night // January 27, 2027 // 6PM' }];
     expect(await list(editorOf('MNL'), channels, 'global')).toHaveLength(1);
     expect(await earlier(editorOf('MNL'), channels, 'Global Prayer Night', '2027-01-20')).toBeUndefined();
+  });
+
+  it('keeps a weekly Global event to its own week', async () => {
+    // January 20 was taken out of the schedule.
+    schedules = [{ ...SCHEDULES[0], iCalendarContent: event('DTSTART:20270106T180000\r\nRRULE:FREQ=WEEKLY;BYDAY=WE\r\nEXDATE:20270120T180000') }];
+    const on = (date: string) => [{ Id: 9, Name: `Global Prayer Night // ${date} // 6PM` }];
+    const asked = (await list(editorOf('MNL'), on('January 20, 2027'), 'global')).filter((r) => r.awaiting?.earlier);
+    expect(asked).toEqual([]);
+    expect(await earlier(editorOf('MNL'), on('January 21, 2027'), 'Global Prayer Night', '2027-01-27')).toEqual([{ id: 9, date: '2027-01-21', time: '6PM' }]);
+  });
+
+  it('does not name a Global runsheet that is over', async () => {
+    now = new Date('2027-01-15T09:00:00+08:00');
+    const on = (date: string) => [{ Id: 9, Name: `Global Prayer Night // ${date} // 6PM` }];
+    expect(await earlier(editorOf('MNL'), on('January 14, 2027'), 'Global Prayer Night', '2027-01-20')).toBeUndefined();
+    expect(await earlier(editorOf('MNL'), on('January 15, 2027'), 'Global Prayer Night', '2027-01-20')).toHaveLength(1);
+  });
+
+  it('knows an event without a start time by its name and day, whatever time its runsheet has', async () => {
+    const once = (Id: number, stamp: string) => ({ Id, Name: 'MNL Prayer Night', CategoryId: 481, iCalendarContent: event(`DTSTART${stamp}`) });
+    schedules = [once(1, ';VALUE=DATE:20270118'), once(2, ':20270125T190000')];
+    expect(await earlier(editorOf('MNL'), [night(5, 'January 18, 2027', '7PM')], 'MNL Prayer Night', '2027-01-25')).toBeUndefined();
+    expect(await earlier(editorOf('MNL'), [night(5, 'January 19, 2027', '7PM')], 'MNL Prayer Night', '2027-01-25')).toHaveLength(1);
+  });
+
+  it('does not name a runsheet of the same name that the person may not open', async () => {
+    // On the Events Team: edits the campus's services, and is not on the Kids team.
+    const events = { ...editorOf('MNL'), access: { ...editorOf('MNL').access, teamRunsheetCampuses: [] } };
+    const kids = { Id: 7, Name: 'MNL Prayer Night // January 18, 2027 // 6PM // Kids' };
+    expect(canViewRunsheetChannel(events as never, kids.Name, [])).toBe(false);
+    expect(await earlier(events, [kids], 'MNL Prayer Night', '2027-01-18')).toBeUndefined();
+    expect(await earlier(events, [night(7, 'January 18, 2027', '6PM')], 'MNL Prayer Night', '2027-01-18')).toHaveLength(1);
   });
 
   it('tells a person who may start only some events about those alone', async () => {

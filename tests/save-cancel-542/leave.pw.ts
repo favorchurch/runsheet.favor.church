@@ -60,11 +60,15 @@ test('header Back asks', async ({ page, screens }) => {
 });
 
 test('browser Back asks', async ({ page, screens }) => {
-  const services = await screens.open('/services');
-  // A step taken in the app, so that there is a page of it to go Back to.
-  await page.getByRole('button', { name: /^Compare with / }).first().click();
-  await page.getByRole('link', { name: /^Edit 11\s?PM service$/ }).click();
-  await expect.poll(() => new URL(page.url()).pathname).toBe(`/services/${services.other}`);
+  await screens.open('/services');
+  // A step taken in the app, so that there is a page of it to go Back to: a service of the same day would not ask.
+  await page.locator('.v3-rail').getByRole('link', { name: 'Services', exact: true }).click();
+  await expect(page).toHaveURL(/\/services$/);
+  await page.goBack();
+  await expect(flow(page)).toBeVisible();
+  await page.goForward();
+  await expect(page).toHaveURL(/\/services$/);
+  await page.locator('a[href^="/services/"]').first().click();
   await expect(flow(page)).toBeVisible();
   await draftInTable(page);
   await tableAsks(page, screens, () => page.goBack());
@@ -91,19 +95,21 @@ test('Save in the question stores, then goes where the person was going', async 
   expect(screens.saves()).toBe(1);
 });
 
-test('a compare toggle asks', async ({ page, screens }) => {
+test('Compare asks', async ({ page, screens }) => {
   await screens.open('/services');
   await draftInTable(page);
-  await tableAsks(page, screens, () => page.getByRole('button', { name: /^Compare with / }).first().click());
+  await tableAsks(page, screens, () => moreActions(page, 'Compare'));
 });
 
-test('the service picker asks', async ({ page, screens }) => {
+test('the service picker asks nothing: the draft waits in its service (issue 670)', async ({ page, screens }) => {
   await screens.open('/runsheet');
   await draftInTable(page);
-  await tableAsks(page, screens, async () => {
-    await page.getByRole('button', { name: /Choose another service today$/ }).click();
-    await page.getByRole('menuitemradio', { name: /11:00 PM|11PM/ }).click();
-  });
+  await page.getByRole('button', { name: /Choose another service today$/ }).click();
+  await page.getByRole('menuitemradio', { name: /11:00 PM|11PM/ }).click();
+  await expect(page.getByRole('link', { name: '9PM, unsaved changes' })).toBeVisible();
+  await expect(page.getByRole('link', { name: '11PM', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(writes(), screens.sent().join('\n')).toEqual([]);
 });
 
 for (const route of ['/services', '/runsheet'] as const satisfies readonly Route[]) {

@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
+import { ALL_CAMPUSES } from '@/lib/runsheetCampus';
 import { rockGet } from '@/server-actions/internal/rockFetch';
 import { fakeRock, type FakeDb } from '@/server-actions/v3/roster/leader/read/leaderRockFake.testkit';
-import { ANA, BEN, CARA, DEV, GUS, ME, aliasOf, leaderSession, leaderWorld } from '@/server-actions/v3/roster/leader/read/leaderWorld.testkit';
+import { ANA, BEN, CARA, DEV, GUS, ME, aliasOf, attendance, leaderSession, leaderWorld } from '@/server-actions/v3/roster/leader/read/leaderWorld.testkit';
 import { clearLeaderRefusedLookupsForTests } from '@/server-actions/v3/roster/leader/read/leaderRockReads';
-import { getLeaderScope, searchLeaderPicker } from '@/server-actions/v3/roster/leader/read/leaderReadActions';
+import { getLeaderScope, getLeaderTeamGrid, searchLeaderPicker } from '@/server-actions/v3/roster/leader/read/leaderReadActions';
 import { GUEST_LIMIT, MEMBER_LIMIT } from '@/server-actions/v3/roster/leader/read/picker';
 import type { PickerCandidate, PickerResult } from '@/lib/v3/roster/leader/leaderTypes';
 
@@ -54,6 +55,10 @@ async function pick(input: Partial<typeof TARGET> & { query?: string } = {}): Pr
   return result.data;
 }
 
+/** ME, also as a runsheet editor of every campus. */
+const globalEditor = () =>
+  mockSession.mockResolvedValue(leaderSession(ME, { rolesMap: { editor: ['7001'] }, access: { campusIds: [1], runsheetCampuses: [ALL_CAMPUSES], runsheetEditCampuses: [ALL_CAMPUSES] } }));
+
 const named = (r: PickerResult, name: string): PickerCandidate => {
   const found = r.candidates.find((c) => c.name === name);
   if (!found) throw new Error(`${name} is not in ${r.candidates.map((c) => c.name).join(', ')}`);
@@ -73,7 +78,8 @@ describe('picker: who is offered', () => {
     expect(r.candidates.map((c) => c.name)).not.toContain('Dev Eze');
   });
 
-  it('puts matching team members ahead of guests found across Rock', async () => {
+  it('puts matching team members ahead of guests', async () => {
+    globalEditor();
     const r = await pick({ query: 'rey' });
     expect(r.candidates.map((c) => [c.name, c.source])).toEqual([
       ['Ana Reyes', 'team-member'],
@@ -95,12 +101,13 @@ describe('picker: who is offered', () => {
     expect(r.candidates.filter((c) => c.name === 'Ana Reyes')).toHaveLength(1);
   });
 
-  it('finds guests from other campuses, and leaves out inactive and deceased people', async () => {
+  it('leaves out inactive and deceased people', async () => {
     const r = await pick({ query: 'guest' });
     expect(r.candidates.map((c) => [c.name, c.source, c.campus])).toEqual([['Gus Guest', 'guest', 'BNE']]);
   });
 
   it('matches every word of a multi-word search', async () => {
+    globalEditor();
     expect((await pick({ query: 'greta rey' })).candidates.map((c) => c.name)).toEqual(['Greta Reyes']);
     expect((await pick({ query: 'greta cruz' })).candidates).toEqual([]);
   });
@@ -141,6 +148,81 @@ describe('picker: who is offered', () => {
 
   it('is not truncated when everything fits', async () => {
     expect((await pick()).truncated).toBe(false);
+  });
+});
+
+describe('picker: whose people a guest search finds (issue 491)', () => {
+  const add = (personId: number, NickName: string, PrimaryCampusId: number | null) => {
+    db.People.push({ Id: personId, NickName, FirstName: NickName, LastName: 'Testcampus', PrimaryCampusId, RecordStatusValueId: 3, IsDeceased: false });
+    db.PersonAlias.push({ Id: aliasOf(personId), PersonId: personId });
+  };
+  beforeEach(() => {
+    add(7001, 'Manila', 1);
+    add(7002, 'Brisbane', 2);
+    add(7003, 'Seoul', 3);
+    add(7004, 'Nowhere', null);
+  });
+  const leadOnly = (...groupIds: number[]) => {
+    db.GroupMembers = db.GroupMembers.filter((m) => m.PersonId !== ME || groupIds.includes(m.GroupId));
+  };
+  const found = async (input: Parameters<typeof pick>[0] = {}) =>
+    (await pick({ query: 'testcampus', ...input })).candidates.map((c) => c.name.split(' ')[0]).sort();
+  const guestFilters = () => rock.callsTo('/People').map((c) => String(c.params.$filter)).filter((f) => f.includes('substringof'));
+
+  it('finds only people of the one campus a leader has teams in, and asks Rock for no others', async () => {
+    leadOnly(5001);
+    expect(await found()).toEqual(['Manila']);
+    expect(guestFilters()).toHaveLength(1);
+    expect(guestFilters()[0]).toContain('(PrimaryCampusId eq 1)');
+  });
+
+  it('finds people of both campuses for a leader with teams in two', async () => {
+    expect(await found()).toEqual(['Brisbane', 'Manila']);
+    expect(guestFilters()[0]).toContain('(PrimaryCampusId eq 1 or PrimaryCampusId eq 2)');
+  });
+
+  it('finds everyone for a Global editor, people with no campus included', async () => {
+    globalEditor();
+    expect(await found()).toEqual(['Brisbane', 'Manila', 'Nowhere', 'Seoul']);
+  });
+
+  it('does not widen for someone who sees every campus but edits one', async () => {
+    leadOnly(5001);
+    mockSession.mockResolvedValue(
+      leaderSession(ME, { rolesMap: { editor: ['7001'] }, access: { campusIds: [1], runsheetCampuses: [ALL_CAMPUSES], runsheetEditCampuses: ['MNL'] } }),
+    );
+    expect(await found()).toEqual(['Manila']);
+  });
+
+  it('finds no guests, and does not ask Rock, when no campus resolves', async () => {
+    leadOnly(5004);
+    db.Groups.find((g) => g.Id === 5004)!.ParentGroupId = null;
+    expect(await found({ groupId: 5004, locationId: 1004 })).toEqual([]);
+    expect(guestFilters()).toEqual([]);
+  });
+
+  it('drops a person of another campus even when Rock ignores the campus condition', async () => {
+    leadOnly(5001);
+    mockGet.mockImplementation((async (path: string, params: any, noCache?: boolean) =>
+      rock.get(path, { ...params, $filter: String(params?.$filter ?? '').replace(/ and \(PrimaryCampusId[^)]*\)/, '') || undefined }, noCache)) as any);
+    expect(await found()).toEqual(['Manila']);
+  });
+
+  it("keeps the team's own members of any campus, or none, and those already on the grid", async () => {
+    leadOnly(5001);
+    for (const PersonId of [7003, 7004]) {
+      db.GroupMembers.push({ Id: 9500 + PersonId, GroupId: 5001, PersonId, GroupRoleId: 30, GroupTypeId: 23, GroupMemberStatus: 1, IsArchived: false });
+    }
+    const r = await pick({ query: 'testcampus' });
+    expect(r.candidates.map((c) => [c.name, c.source])).toEqual([
+      ['Nowhere Testcampus', 'team-member'],
+      ['Seoul Testcampus', 'team-member'],
+      ['Manila Testcampus', 'guest'],
+    ]);
+    // Gus of Brisbane is already in a cell; the grid read has no campus condition.
+    db.Attendances.push(attendance(9002, GUS, 'confirmed'));
+    const grid = await getLeaderTeamGrid({ groupId: 5001, from: '2026-12-06', to: '2026-12-06' });
+    expect(JSON.stringify(grid)).toContain('Gus Guest');
   });
 });
 
@@ -534,6 +616,7 @@ describe('picker: team roles', () => {
   });
 
   it('labels members in search results and leaves guests beside them unlabelled', async () => {
+    globalEditor();
     expect(rolesOf(await pick({ query: 'rey' }))).toEqual([
       ['Ana Reyes', ['Member']],
       ['Greta Reyes', []],

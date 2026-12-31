@@ -3,6 +3,7 @@
  */
 import '@testing-library/jest-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { dayTabs } from '@/v3/actions/__fixtures__/compareMenu';
 import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import { FIXTURE_NOW, fixtureServiceApi, sourcePlan } from '@/v3/actions/fixtures/data';
 import { useCompareSet } from '@/v3/actions/useCompareSet';
@@ -711,10 +712,14 @@ describe('Cancel, Saving and what did not save', () => {
     render(<WithCompare />);
     fireEvent.click(screen.getByRole('button', { name: 'Table' }));
     typeMinutes('All-In Huddle', '20');
-    const toggle = await screen.findByRole('button', { name: 'Compare with MNL Sunday Service · 11:00 AM · today' }, { timeout: 5000 });
-    fireEvent.click(toggle);
+    await dayTabs();
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Compare' }));
     const question = screen.getByRole('dialog', { name: 'Save 1 change?' });
     await act(async () => void fireEvent.click(within(question).getByRole('button', { name: 'Discard' })));
+    // The way in was the menu: with the changes gone its sheet opens.
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Compare with' })).getByRole('checkbox', { name: /^11AM/ }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Compare with' })).getByRole('button', { name: 'Compare' }));
     await waitFor(tableGone);
     undoDiscarded();
     await backWithItsBar(w);

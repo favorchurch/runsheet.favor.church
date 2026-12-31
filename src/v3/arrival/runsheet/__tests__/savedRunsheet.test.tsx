@@ -119,7 +119,7 @@ jest.mock('@/v3/history/client', () => ({ historyClient: {} }));
 jest.mock('next/navigation', () => ({
   usePathname: () => mockPath,
   useParams: () => ({ channelId: mockPath.split('/')[2] }),
-  useRouter: () => ({ refresh: mockRefresh, push: jest.fn(), replace: jest.fn() }),
+  useRouter: () => ({ prefetch: jest.fn(), refresh: mockRefresh, push: jest.fn(), replace: jest.fn() }),
 }));
 
 /** Sunday 13 December in Manila. 7:00, before the service; 9:47, while it runs. The copy was read at 6:41. */

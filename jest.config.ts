@@ -28,7 +28,8 @@ const slowSuites: string[] =
 
 const config: Config = {
   maxWorkers: resolveMaxWorkers(),
-  testTimeout: 30000,
+  // Real time, so it has to hold on a busy Mac: one test draws the whole workspace 40 times and takes 23 s nearly alone.
+  testTimeout: 120_000,
   collectCoverage: false,
   moduleFileExtensions: [
     'js',
@@ -51,6 +52,7 @@ const config: Config = {
   watchman: false,
   testEnvironment: 'jest-environment-node',
   setupFiles: ['<rootDir>/tests/setup.ts'],
+  setupFilesAfterEnv: ['<rootDir>/tests/setupAfterEnv.ts'],
   // tests/bulk-r7 holds the Playwright specs of the Bulk edit design acceptance (pnpm exec playwright test -c
   // tests/bulk-r7/playwright.config.ts), tests/apply-308 those of the apply line, tests/bulk-foot those of the Bulk edit bar
   // (issue 502), and tests/welcome-521 those of the one-time welcome. Jest's default match would collect them. The negated pattern also holds when a

@@ -2,6 +2,7 @@
 
 import { z } from 'zod';
 import { timed } from '@/lib/perfTiming';
+import { ALL_CAMPUSES } from '@/lib/runsheetCampus';
 import { normalizeQuery, windowError } from '@/lib/v3/roster/leader/leaderRules';
 import type {
   LeaderReadFailure,
@@ -13,7 +14,7 @@ import type {
   TeamGrid,
 } from '@/lib/v3/roster/leader/leaderTypes';
 import { LeaderRockRefused, refusedFailure } from '@/server-actions/v3/roster/leader/read/leaderRockReads';
-import { loadPicker } from '@/server-actions/v3/roster/leader/read/picker';
+import { loadPicker, type GuestCampuses } from '@/server-actions/v3/roster/leader/read/picker';
 import { loadTeamGrid } from '@/server-actions/v3/roster/leader/read/teamGrid';
 import {
   findLedTeam,
@@ -39,12 +40,13 @@ function failureOf(error: unknown, label: string): LeaderReadFailure {
 /** Resolves the signed-in leader's scope, or the failure to return. */
 async function withScope<T>(
   label: string,
-  run: (scope: LeaderScope) => Promise<LeaderReadResult<T>>,
+  run: (scope: LeaderScope, guestCampuses: GuestCampuses) => Promise<LeaderReadResult<T>>,
 ): Promise<LeaderReadResult<T>> {
   const who = await signedInLeaderCandidate();
   if (!who.ok) return who;
   try {
-    return await run(await resolveLeaderScope(who.personId));
+    const scope = await resolveLeaderScope(who.personId);
+    return await run(scope, who.editsEveryCampus ? ALL_CAMPUSES : scope.campuses);
   } catch (error) {
     return failureOf(error, label);
   }
@@ -54,12 +56,12 @@ async function withScope<T>(
 function withTeam<T>(
   label: string,
   groupId: number,
-  run: (team: LeaderTeam, notices: LookupNotice[]) => Promise<LeaderReadResult<T>>,
+  run: (team: LeaderTeam, notices: LookupNotice[], guestCampuses: GuestCampuses) => Promise<LeaderReadResult<T>>,
 ): Promise<LeaderReadResult<T>> {
-  return withScope(label, async (scope) => {
+  return withScope(label, async (scope, guestCampuses) => {
     const team = findLedTeam(scope, groupId);
     if (!team) return { ok: false, kind: 'not-found', error: LEADER_NOT_FOUND };
-    return run(team, [...scope.degraded]);
+    return run(team, [...scope.degraded], guestCampuses);
   });
 }
 
@@ -99,7 +101,8 @@ const pickerSchema = z
 
 /**
  * Who a leader may put in one position at one service: team members first, then
- * guests found across Rock (name and campus only), each marked for blackouts and
+ * guests (name and campus only) from the campuses the leader has teams in, or
+ * from anywhere for a Global editor. Each is marked for blackouts and
  * overlapping assignments.
  */
 export async function searchLeaderPicker(input: {
@@ -115,8 +118,8 @@ export async function searchLeaderPicker(input: {
   const { groupId, locationId, scheduleId, date } = parsed.data;
   const query = normalizeQuery(parsed.data.query);
   return timed('leader-picker', () =>
-    withTeam('picker', groupId, async (team, notices) => {
-      const result = await loadPicker(team, { locationId, scheduleId, date }, query, notices);
+    withTeam('picker', groupId, async (team, notices, guestCampuses) => {
+      const result = await loadPicker(team, { locationId, scheduleId, date }, query, guestCampuses, notices);
       // A position or service the team does not run is not found, as is a team the person does not lead.
       return result ? { ok: true, data: result } : { ok: false, kind: 'not-found', error: LEADER_NOT_FOUND };
     }),

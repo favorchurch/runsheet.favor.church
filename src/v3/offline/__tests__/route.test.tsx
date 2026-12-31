@@ -41,7 +41,7 @@ jest.mock('@/v3/workspace/loadSongs', () => ({ loadWorkspaceSongs: jest.fn() }))
 jest.mock('next/headers', () => ({ headers: jest.fn(), cookies: jest.fn() }));
 jest.mock('next/navigation', () => ({
   usePathname: () => '/services/42',
-  useRouter: () => ({ refresh: jest.fn(), push: jest.fn(), replace: jest.fn() }),
+  useRouter: () => ({ prefetch: jest.fn(), refresh: jest.fn(), push: jest.fn(), replace: jest.fn() }),
   redirect: jest.fn((url: string) => {
     throw new Error(`NEXT_REDIRECT: ${url}`);
   }),
