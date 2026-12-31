@@ -298,6 +298,8 @@ export interface ServiceWorkspaceProps {
   today?: string;
   /** Issue 624: this is the saved copy of the runsheet, shown read-only while the current one is read. */
   saved?: SavedCopyMarks;
+  /** Issue 555: a line under the header, in Cards and the Table. */
+  notice?: ReactNode;
 }
 
 const activityLabel = (activity: PlanActivity) => activity.titleText || 'Untitled activity';
@@ -2052,6 +2054,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       header,
       below: (
         <>
+          {props.notice}
           <KeyRolesStrip
             {...roleProps}
             service={plan.name}
@@ -2131,6 +2134,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     return (
       <div className="v3-ws">
         {header}
+        {props.notice}
         {readingRow}
         {/* Issue 330: an empty runsheet keeps the right column (and the disclosures under 1180). */}
         <div className="v3-svc-body v3-ws-body">
@@ -2408,6 +2412,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   return (
     <div className="v3-ws" data-phase={phase}>
       {header}
+      {props.notice}
       {readingRow}
       <div className="v3-svc-body v3-ws-body">
         <section className="v3-tl v3-ws-tl" aria-label="Cards">

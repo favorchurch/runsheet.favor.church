@@ -1,0 +1,41 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import type { CachedServicePlan, OfflineIdentity } from '@/v3/offline/types';
+import { getDraftDevice, type DraftDevice } from './device/store';
+import type { ReadLegacy } from './legacy';
+import { readLostChanges, type LostChanges } from './lost';
+
+/**
+ * The unsaved changes this person has here for a runsheet they may no longer edit, or null. With edit access the
+ * draft itself offers them (useRunsheetDraft).
+ */
+export function useLostChanges(
+  plan: CachedServicePlan & { canEdit: boolean },
+  identity: OfflineIdentity | null,
+  legacy?: ReadLegacy,
+  device: () => Promise<DraftDevice> = getDraftDevice,
+): { lost: LostChanges | null; remove: () => Promise<boolean> } {
+  const [lost, setLost] = useState<LostChanges | null>(null);
+  const { canEdit } = plan;
+  useEffect(() => {
+    let live = true;
+    setLost(null);
+    if (canEdit || !identity) return;
+    void device()
+      .then((opened) => readLostChanges(plan, identity, opened, legacy))
+      .then((found) => {
+        if (live) setLost(found);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [plan, canEdit, identity, legacy, device]);
+  const remove = async () => {
+    const done = (await lost?.remove()) ?? true;
+    if (done) setLost(null);
+    return done;
+  };
+  return { lost: canEdit ? null : lost, remove };
+}
