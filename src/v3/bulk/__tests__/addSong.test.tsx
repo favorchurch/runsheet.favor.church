@@ -123,17 +123,15 @@ describe('Bulk edit Add song line (issue 251, add-song)', () => {
     expect(cell.nextElementSibling).toHaveAttribute('data-selected');
   });
 
-  it('lets Tab from the selected title reach Add song, then moves on from it as from the cell', () => {
+  it('moves Tab from the selected title to Add song, and Tab on from it as from the cell, when it is laid out', () => {
     // jsdom has no layout: the button counts as laid out here.
     jest.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
     render(<Harness services={{ searchSongs }} />);
     const cell = activityCell(3);
     selectCell(cell);
-
-    // The browser moves focus to Add song: the grid does not take this Tab.
-    expect(fireEvent.keyDown(cell, { key: 'Tab' })).toBe(true);
-    // From Add song, Tab selects the next cell and Shift+Tab goes back to the title.
-    const add = within(cell).getByRole('button', { name: 'Add song to ' + NAME });
+    expect(fireEvent.keyDown(cell, { key: 'Tab' })).toBe(false);
+    const add = within(cell).getByLabelText('Add song to ' + NAME);
+    expect(add).toHaveFocus();
     expect(fireEvent.keyDown(add, { key: 'Tab' })).toBe(false);
     expect(cell.nextElementSibling).toHaveAttribute('data-selected');
   });
