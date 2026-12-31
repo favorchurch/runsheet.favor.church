@@ -107,21 +107,32 @@ function storedWithChanges(input: SaveDraftInput, plan: ServicePlan): SaveDraftR
 const tableRowNamed = (table: HTMLElement, title: string) =>
   [...table.querySelectorAll<HTMLElement>('tbody tr[data-row]')].find((tr) => tr.querySelector('textarea')?.value === title)!;
 
+const DEFAULT_SONGS = { [ACT.fastSongs]: [SONG_A], [ACT.slowSongs]: [SONG_C], [ACT.sermon]: [SONG_E] };
+
 function Harness({
   plan: initialPlan,
   send,
   fieldSave,
-  songs = { [ACT.fastSongs]: [SONG_A], [ACT.slowSongs]: [SONG_C], [ACT.sermon]: [SONG_E] },
+  songs = DEFAULT_SONGS,
+  otherServiceKeyTargets,
+  applyKeyToOtherService,
+  onKeySet,
 }: {
   plan?: ServicePlan;
   send: DraftHost['send'];
   fieldSave: (r: FieldSaveRequest) => Promise<SaveFieldResult>;
   songs?: Record<number, typeof ALL_SONGS>;
+  otherServiceKeyTargets?: DraftHost['otherServiceKeyTargets'];
+  applyKeyToOtherService?: DraftHost['applyKeyToOtherService'];
+  onKeySet?: DraftHost['onKeySet'];
 }) {
   const plan = useMemo(() => initialPlan ?? keyedPlan(), [initialPlan]);
   const actions = useMemo(() => fixtureActions(plan), [plan]);
   const editing = useActivityEditing({ plan, save: fieldSave, songs, services: SERVICES, debounceMs: 1 });
-  const draft = useMemo<DraftHost>(() => ({ identity: null, tabs: null, send }), [send]);
+  const draft = useMemo<DraftHost>(
+    () => ({ identity: null, tabs: null, send, otherServiceKeyTargets, applyKeyToOtherService, onKeySet }),
+    [send, otherServiceKeyTargets, applyKeyToOtherService, onKeySet],
+  );
   return <ServiceWorkspace plan={plan} title="Sunday Service" sub="Sun 13 Dec" actions={actions} offline={false} {...editing} draft={draft} />;
 }
 
@@ -539,5 +550,94 @@ describe('Duplicate and Remove + Bring back keep SONGKEYS', () => {
 
     // Reload after Save: still keeps SONGKEYS with the song.
     expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe('K2: Also set for 4PM appears only after a key is set in this visit', () => {
+  it('Cards: no offer on open when keys differ, shown after set, gone after Save + Undo', async () => {
+    const plan = keyedPlan();
+    const send = jest.fn(async (input: SaveDraftInput): Promise<SaveDraftResult> => storedWithChanges(input, plan));
+    const fieldSave = jest.fn(async (r: FieldSaveRequest): Promise<SaveFieldResult> => ({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: { recorded: false, reason: 'unchanged' } }));
+    const onKeySet = jest.fn();
+    const otherServiceKeyTargets = jest.fn(() => [{ channelId: 2293, time: '4PM', itemId: 901, songItemId: 555, currentKeys: 'G' }]);
+    const applyKeyToOtherService = jest.fn(async () => ({ ok: true as const }));
+
+    render(
+      <Harness
+        plan={plan}
+        send={send}
+        fieldSave={fieldSave}
+        onKeySet={onKeySet}
+        otherServiceKeyTargets={otherServiceKeyTargets}
+        applyKeyToOtherService={applyKeyToOtherService}
+      />,
+    );
+
+    // Cards opened activity: NO offer on open even though 4PM has G and 9AM has Bb-B.
+    expand('Morning Praise');
+    expect(screen.queryByRole('button', { name: 'Also set for 4PM' })).not.toBeInTheDocument();
+    expect(onKeySet).not.toHaveBeenCalled();
+    expect(otherServiceKeyTargets).not.toHaveBeenCalled();
+
+    // Set key E in Cards -> offer appears!
+    fireEvent.click(screen.getByRole('button', { name: 'Change key Bb-B for Paper Lantern Road' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'E', exact: true }));
+    expect(onKeySet).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Also set for 4PM' })).toBeInTheDocument();
+
+    // Save then Undo -> key reverts to Bb-B and offer disappears!
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    });
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    });
+    await waitFor(() => expect(fieldSave).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Change key Bb-B for/ })).toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Also set for 4PM' })).not.toBeInTheDocument());
+  });
+
+  it('Table: no offer on open in SongLine or SongPicker when keys differ, shown after set, gone after Undo', async () => {
+    const plan = keyedPlan();
+    const send = jest.fn(async (input: SaveDraftInput): Promise<SaveDraftResult> => storedWithChanges(input, plan));
+    const fieldSave = jest.fn(async (r: FieldSaveRequest): Promise<SaveFieldResult> => ({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: { recorded: false, reason: 'unchanged' } }));
+    const onKeySet = jest.fn();
+    const otherServiceKeyTargets = jest.fn(() => [{ channelId: 2293, time: '4PM', itemId: 901, songItemId: 555, currentKeys: 'G' }]);
+    const applyKeyToOtherService = jest.fn(async () => ({ ok: true as const }));
+
+    render(
+      <Harness
+        plan={plan}
+        send={send}
+        fieldSave={fieldSave}
+        onKeySet={onKeySet}
+        otherServiceKeyTargets={otherServiceKeyTargets}
+        applyKeyToOtherService={applyKeyToOtherService}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+    const table = screen.getByRole('table', { name: 'Table grid' });
+    const row = tableRowNamed(table, 'Morning Praise');
+
+    // No offer on open on SongLine or inside SongPicker.
+    expect(within(row).queryByRole('button', { name: 'Also set for 4PM' })).not.toBeInTheDocument();
+    fireEvent.click(within(row).getByRole('button', { name: /Change or remove song Paper Lantern Road/ }));
+    const picker = await screen.findByRole('dialog', { name: /^Song,/ });
+    expect(within(picker).queryByRole('button', { name: 'Also set for 4PM' })).not.toBeInTheDocument();
+    expect(onKeySet).not.toHaveBeenCalled();
+
+    // Set key E inside SongPicker -> offer appears in both SongPicker and SongLine!
+    fireEvent.click(within(picker).getByRole('button', { name: 'Change key Bb-B for Paper Lantern Road' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Key for this service' })).getByRole('button', { name: 'E', exact: true }));
+    expect(onKeySet).toHaveBeenCalledTimes(1);
+    expect(within(picker).getByRole('button', { name: 'Also set for 4PM' })).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Also set for 4PM' })).toBeInTheDocument();
+
+    // Close picker and press Undo -> offer disappears!
+    fireEvent.keyDown(picker, { key: 'Escape' });
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(within(row).queryByRole('button', { name: 'Also set for 4PM' })).not.toBeInTheDocument();
   });
 });

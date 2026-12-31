@@ -214,7 +214,6 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
   const [sheet, setSheet] = useState<TableSheetAsk | null>(null);
   /** The activity whose Song picker is open (R2). */
   const [songFor, setSongFor] = useState<number | null>(null);
-  const [justSetKeys, setJustSetKeys] = useState<Record<number, string>>({});
   /** Whether the open text cell's link field ("Paste a link, then Enter") is open (R3). */
   const [linkOpen, setLinkOpen] = useState(false);
   /** The copied cell, outlined dashed until something is pasted (M5), and what it held. */
@@ -253,18 +252,13 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
   const peopleOpen = editing && selKind === 'people';
   const applySongKey = (activity: PlanActivity, nextKeys: string) => {
     const writes = keyEditWrites(activity, nextKeys);
+    draft?.onKeySet?.(activity.id, activity.songItemId, nextKeys);
     if (draft?.setMany) draft.setMany(activity.id, writes);
     else {
       seal();
       for (const [field, value] of writes) edit(activity, field, value);
       seal();
     }
-    setJustSetKeys((prev) => {
-      if (nextKeys) return { ...prev, [activity.id]: nextKeys };
-      if (!(activity.id in prev)) return prev;
-      const { [activity.id]: _gone, ...rest } = prev;
-      return rest;
-    });
   };
   const songOpen = !readOnly && songFor !== null;
   // People has its own sheet: the cell bar is for the cells that take the keyboard.
@@ -1530,10 +1524,10 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
             onOpen={() => openSongFor(activity, rowIndex)}
             onKeyChange={(nextKeys) => applySongKey(activity, nextKeys)}
             afterKey={
-              justSetKeys[activity.id] && activity.songKeys === justSetKeys[activity.id] && activity.songItemId !== null && draft?.otherServiceKeyTargets && draft?.applyKeyToOtherService ? (
+              activity.songKeys && activity.songItemId !== null && draft?.otherServiceKeyTargets && draft?.applyKeyToOtherService ? (
                 <OtherServiceKeyOffer
-                  targets={draft.otherServiceKeyTargets(activity.songItemId, activity.id)}
-                  keys={justSetKeys[activity.id]}
+                  targets={draft.otherServiceKeyTargets(activity.songItemId, activity.id, activity.songKeys)}
+                  keys={activity.songKeys}
                   disabled={offline}
                   onApply={draft.applyKeyToOtherService}
                 />
@@ -1903,7 +1897,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
           afterKey={
             songActivity.songKeys && songActivity.songItemId !== null && draft?.otherServiceKeyTargets && draft?.applyKeyToOtherService ? (
               <OtherServiceKeyOffer
-                targets={draft.otherServiceKeyTargets(songActivity.songItemId, songActivity.id)}
+                targets={draft.otherServiceKeyTargets(songActivity.songItemId, songActivity.id, songActivity.songKeys)}
                 keys={songActivity.songKeys}
                 disabled={offline}
                 onApply={draft.applyKeyToOtherService}
@@ -1919,21 +1913,11 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
           onPick={(song) => {
             onSongPicked?.(song);
             draft?.onSongPicked(song);
-            setJustSetKeys((prev) => {
-              if (!(songActivity.id in prev)) return prev;
-              const { [songActivity.id]: _gone, ...rest } = prev;
-              return rest;
-            });
             seal();
             edit(songActivity, SONG_FIELD_KEY, String(song.id));
             seal();
           }}
           onRemove={() => {
-            setJustSetKeys((prev) => {
-              if (!(songActivity.id in prev)) return prev;
-              const { [songActivity.id]: _gone, ...rest } = prev;
-              return rest;
-            });
             seal();
             edit(songActivity, SONG_FIELD_KEY, '');
             seal();

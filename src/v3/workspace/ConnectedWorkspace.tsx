@@ -6,9 +6,12 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import type { CampusClock } from '@/lib/runsheetLiveProgress';
 import { prepareSaveFieldInput } from '@/lib/v3/plan/clientSave';
+import { DRAFT_ID_PATTERN } from '@/lib/v3/plan/draft/types';
+import { htmlToPlainText } from '@/lib/richText';
 import type { PlanKeyRole, ServicePlan } from '@/lib/v3/plan/types';
+import { TITLE_FIELD_KEY } from '@/lib/v3/plan/types';
 import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
-import type { OtherServiceKeyResult, OtherServiceKeyTarget } from '@/v3/songs/key';
+import { keyEditWrites, type OtherServiceKeyResult, type OtherServiceKeyTarget } from '@/v3/songs/key';
 import {
   addActivity,
   deleteActivity,
@@ -295,22 +298,31 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
     return { ...bound, actions: { ...bound.actions, applySectionChange: sectionChange } };
   }, [identity, channelId, columns, reload, apply, sectionChange]);
 
-  // Runsheet 251: other same-day services that share a song, for the "Also set for 4PM" offer.
+  // Runsheet 251 (K1/K2): other same-day services that share a song. Never read on page open — loaded
+  // lazily only after a key is set in this visit, and saved through saveDraft so title+key move together.
   const [otherServicePlans, setOtherServicePlans] = useState<Array<{ channelId: number; time: string; plan: ServicePlan }>>([]);
+  const otherPlansRef = useRef(otherServicePlans);
+  otherPlansRef.current = otherServicePlans;
+  const otherLoadStarted = useRef<number | null>(null);
+  const otherSaveSeq = useRef(0);
   useEffect(() => {
-    if (!loaded.canEdit || !loaded.songKeysEnabled || held) {
-      setOtherServicePlans([]);
-      return;
-    }
-    let cancelled = false;
+    otherLoadStarted.current = null;
+    setOtherServicePlans([]);
+  }, [channelId]);
+
+  const loadOtherServicePlans = useCallback(() => {
+    if (!loaded.canEdit || !loaded.songKeysEnabled || held) return;
+    if (otherLoadStarted.current === channelId) return;
+    otherLoadStarted.current = channelId;
+    const requestedChannel = channelId;
     void (async () => {
       try {
         const [{ listApplyTargets }, { getServicePlan }] = await Promise.all([
           import('@/server-actions/v3/apply/listApplyTargets'),
           import('@/server-actions/v3/plan/getServicePlan'),
         ]);
-        const listed = await listApplyTargets(channelId);
-        if (cancelled || !listed.success) return;
+        const listed = await listApplyTargets(requestedChannel);
+        if (otherLoadStarted.current !== requestedChannel || !listed.success) return;
         const results = await Promise.all(
           listed.targets.map(async (target) => {
             const read = await getServicePlan(target.channelId);
@@ -318,14 +330,13 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
             return { channelId: target.channelId, time: target.time || target.name, plan: read.plan };
           }),
         );
-        if (!cancelled) setOtherServicePlans(results.filter((item): item is { channelId: number; time: string; plan: ServicePlan } => item !== null));
+        if (otherLoadStarted.current === requestedChannel) {
+          setOtherServicePlans(results.filter((item): item is { channelId: number; time: string; plan: ServicePlan } => item !== null));
+        }
       } catch {
         // Leave the offer hidden when sibling services cannot be loaded.
       }
     })();
-    return () => {
-      cancelled = true;
-    };
   }, [loaded.canEdit, loaded.songKeysEnabled, channelId, held]);
 
   const otherServiceKeyTargets = useCallback(
@@ -353,64 +364,104 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
 
   const applyKeyToOtherService = useCallback(
     async (target: OtherServiceKeyTarget, keys: string): Promise<OtherServiceKeyResult> => {
-      const { saveField } = await import('@/server-actions/v3/plan/saveField');
-      const result = await saveField({
-        channelId: target.channelId,
-        itemId: target.itemId,
-        field: SONG_KEYS_FIELD_KEY,
-        baseValue: target.currentKeys,
-        value: keys,
-        songItemId: target.songItemId,
-      });
-      if (result.status === 'saved') {
+      const other = otherPlansRef.current.find((entry) => entry.channelId === target.channelId);
+      const activity = other?.plan.activities.find((a) => a.id === target.itemId);
+      if (!other || !activity) return { ok: false, error: `Could not find that song in ${target.time}.` };
+      const writes = keyEditWrites(activity, keys);
+      otherSaveSeq.current += 1;
+      const saveKey = `sk-${target.channelId}-${target.itemId}-${otherSaveSeq.current}`.slice(0, 40);
+      const safeSaveKey = DRAFT_ID_PATTERN.test(saveKey) ? saveKey : `sk-${otherSaveSeq.current}`;
+      const { saveDraft } = await import('@/server-actions/v3/plan/saveDraft');
+      const result = await saveDraft(
+        prepareDraftInput(
+          { columns: other.plan.columns },
+          {
+            channelId: target.channelId,
+            saveKey: safeSaveKey,
+            baseOrder: other.plan.activities.map((a) => a.id),
+            fields: writes.map(([field, value]) => ({
+              itemId: target.itemId,
+              field,
+              baseValue: field === SONG_KEYS_FIELD_KEY ? (activity.fields[SONG_KEYS_FIELD_KEY] ?? activity.songKeys ?? '') : (activity.fields[field] ?? activity.title),
+              value,
+              ...(field === SONG_KEYS_FIELD_KEY ? { songItemId: target.songItemId } : {}),
+            })),
+            newRows: [],
+            groups: [],
+            moves: [],
+            deletes: [],
+          },
+        ),
+      );
+
+      const patchActivity = (updates: ReadonlyArray<readonly [string, string]>) => {
+        if (updates.length === 0) return;
         setOtherServicePlans((prev) =>
-          prev.map((other) =>
-            other.channelId !== target.channelId
-              ? other
+          prev.map((entry) =>
+            entry.channelId !== target.channelId
+              ? entry
               : {
-                  ...other,
+                  ...entry,
                   plan: {
-                    ...other.plan,
-                    activities: other.plan.activities.map((a) =>
-                      a.id !== target.itemId
-                        ? a
-                        : {
-                            ...a,
-                            songKeys: keys || undefined,
-                            fields: { ...a.fields, [SONG_KEYS_FIELD_KEY]: keys },
-                          },
-                    ),
+                    ...entry.plan,
+                    activities: entry.plan.activities.map((a) => {
+                      if (a.id !== target.itemId) return a;
+                      const fields = { ...a.fields };
+                      let songKeys = a.songKeys;
+                      let title = a.title;
+                      let titleText = a.titleText;
+                      for (const [field, value] of updates) {
+                        fields[field] = value;
+                        if (field === SONG_KEYS_FIELD_KEY) songKeys = value || undefined;
+                        if (field === TITLE_FIELD_KEY) {
+                          title = value;
+                          titleText = htmlToPlainText(value);
+                        }
+                      }
+                      const { songKeys: _old, ...rest } = a;
+                      return { ...rest, ...(songKeys ? { songKeys } : {}), title, titleText, fields };
+                    }),
                   },
                 },
           ),
         );
+      };
+
+      if (result.status === 'saved') {
+        const keyStored = result.items.some(
+          (item) => item.target.kind === 'field' && item.target.itemId === target.itemId && item.target.field === SONG_KEYS_FIELD_KEY && item.state === 'stored',
+        );
+        const notStored = result.items.find((item) => item.state !== 'stored');
+        if (!keyStored || notStored) {
+          return { ok: false, error: notStored?.error || `Could not save key for ${target.time}.` };
+        }
+        patchActivity(writes);
         return { ok: true };
       }
-      if (result.status === 'conflict') {
-        // Refresh cached currentKeys to Rock's value so a retry can use the up-to-date baseValue.
-        setOtherServicePlans((prev) =>
-          prev.map((other) =>
-            other.channelId !== target.channelId
-              ? other
-              : {
-                  ...other,
-                  plan: {
-                    ...other.plan,
-                    activities: other.plan.activities.map((a) =>
-                      a.id !== target.itemId
-                        ? a
-                        : {
-                            ...a,
-                            songKeys: result.theirs || undefined,
-                            fields: { ...a.fields, [SONG_KEYS_FIELD_KEY]: result.theirs },
-                          },
-                    ),
-                  },
-                },
-          ),
-        );
-        return { ok: false, error: `Changed in ${target.time} by someone else.` };
+
+      if (result.status === 'review') {
+        const theirs: Array<readonly [string, string]> = [];
+        for (const conflict of result.conflicts) {
+          if (conflict.kind === 'value' && conflict.itemId === target.itemId) {
+            theirs.push([conflict.field, conflict.theirs]);
+          }
+        }
+        patchActivity(theirs);
+        const hasTitle = result.conflicts.some((c) => c.kind === 'value' && c.field === TITLE_FIELD_KEY);
+        const hasKey = result.conflicts.some((c) => c.kind === 'value' && c.field === SONG_KEYS_FIELD_KEY);
+        const what = hasTitle && hasKey ? 'Title and key' : hasTitle ? 'Title' : 'Key';
+        return { ok: false, error: `${what} changed in ${target.time} by someone else.` };
       }
+
+      if (result.status === 'partial') {
+        const storedUpdates = writes.filter(([field]) =>
+          result.items.some((item) => item.target.kind === 'field' && item.target.itemId === target.itemId && item.target.field === field && item.state === 'stored'),
+        );
+        patchActivity(storedUpdates);
+        const refused = result.items.find((item) => item.state !== 'stored');
+        return { ok: false, error: refused?.error || `Could not save all changes for ${target.time}.` };
+      }
+
       return { ok: false, error: result.error || `Could not save key for ${target.time}.` };
     },
     [],
@@ -425,6 +476,7 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
       legacy: legacyChanges(),
       keep: true,
       broughtBack: apply.broughtBack,
+      onKeySet: loadOtherServicePlans,
       otherServiceKeyTargets,
       applyKeyToOtherService,
       send: apply.wrapDraft(async (input) => {
@@ -432,7 +484,7 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
         return saveDraft(prepareDraftInput({ columns }, input));
       }),
     }),
-    [personId, campus, columns, apply, otherServiceKeyTargets, applyKeyToOtherService],
+    [personId, campus, columns, apply, loadOtherServicePlans, otherServiceKeyTargets, applyKeyToOtherService],
   );
 
   // Issue 543: the prep start. Everyone reads it, and only those who may edit can change it.

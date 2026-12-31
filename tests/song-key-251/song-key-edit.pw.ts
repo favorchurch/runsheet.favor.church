@@ -66,9 +66,10 @@ test.describe('S251-edit song key controls', () => {
       }
     }
 
-    // Keyboard pick & "Also set for 4PM" flow in Cards at 1440.
+    // Keyboard pick & "Also set for 4PM" flow in Cards at 1440 (K2: no offer before setting a key).
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/dev/v3/S251-edit', { waitUntil: 'networkidle' });
+    await expect(page.getByRole('button', { name: 'Also set for 4PM' })).toHaveCount(0);
     const trigger = page.getByRole('button', { name: /^Change key Bb-B for / }).first();
     await trigger.focus();
     await page.keyboard.press('Enter');

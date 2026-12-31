@@ -49,7 +49,8 @@ export interface TableDraft {
   newHeading: (itemId: number) => boolean;
   songs: Readonly<Record<number, readonly WorkspaceSong[]>>;
   onSongPicked: (song: WorkspaceSong) => void;
-  otherServiceKeyTargets?: (songItemId: number, itemId: number) => readonly OtherServiceKeyTarget[];
+  onKeySet?: (itemId: number, songItemId: number | null, nextKeys: string) => void;
+  otherServiceKeyTargets?: (songItemId: number, itemId: number, currentKeys?: string) => readonly OtherServiceKeyTarget[];
   applyKeyToOtherService?: (target: OtherServiceKeyTarget, keys: string) => Promise<OtherServiceKeyResult>;
   /** The cell Save stopped at, to be opened with its words. `press` changes with each Save. */
   invalid: { id: number; field: string; message: string; press: number } | null;

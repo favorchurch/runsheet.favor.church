@@ -2455,12 +2455,13 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
                   offline,
                   onKeyChange: (nextKeys) => {
                     const writes = keyEditWrites(activity, nextKeys);
+                    draft.onKeySet(activity.id, activity.songItemId, nextKeys);
                     draft.setMany(activity.id, writes);
                   },
                   otherServiceOffer:
                     activity.songKeys && draft.otherServiceKeyTargets && draft.applyKeyToOtherService ? (
                       <OtherServiceKeyOffer
-                        targets={draft.otherServiceKeyTargets(activity.songItemId, activity.id)}
+                        targets={draft.otherServiceKeyTargets(activity.songItemId, activity.id, activity.songKeys)}
                         keys={activity.songKeys}
                         disabled={offline}
                         onApply={draft.applyKeyToOtherService}

@@ -21,9 +21,11 @@ export interface EditorDraft {
   setMany?: (writes: ReadonlyArray<[field: string, value: string]>) => void;
   /** True when the runsheet has the SONGKEYS field and the key control may be shown. */
   songKeysEnabled?: boolean;
-  /** Other same-day services that hold the same song and support SONGKEYS. */
-  otherServiceKeyTargets?: (songItemId: number, itemId: number) => readonly OtherServiceKeyTarget[];
-  /** Applies the key to another service through that service's own save, access check, and lock. */
+  /** Marks a key as just set in this visit so sibling service offers load and show (K2). */
+  onKeySet?: (songItemId: number | null, nextKeys: string) => void;
+  /** Other same-day services that hold the same song and support SONGKEYS (only after a key is set). */
+  otherServiceKeyTargets?: (songItemId: number, itemId: number, currentKeys?: string) => readonly OtherServiceKeyTarget[];
+  /** Applies the key to another service through that service's own saveDraft, access check, and lock. */
   applyKeyToOtherService?: (target: OtherServiceKeyTarget, keys: string) => Promise<OtherServiceKeyResult>;
   changed: (field: string) => boolean;
   notSaved: (field: string) => boolean;

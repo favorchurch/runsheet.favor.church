@@ -65,9 +65,11 @@ export interface DraftHost {
   savedMs?: number;
   /** Fixtures: runs once when the draft is ready, to put a scene on screen. */
   onReady?: (screen: DraftScreen) => void;
+  /** Called when a key is set in this visit, so sibling service plans load lazily (K2). */
+  onKeySet?: () => void;
   /** Other same-day services that have the same song and support SONGKEYS. */
   otherServiceKeyTargets?: (songItemId: number, itemId: number) => readonly OtherServiceKeyTarget[];
-  /** Applies a key to another service through its own save, access check, and lock. */
+  /** Applies a key to another service through its own saveDraft, access check, and lock. */
   applyKeyToOtherService?: (target: OtherServiceKeyTarget, keys: string) => Promise<OtherServiceKeyResult>;
 }
 
@@ -219,6 +221,8 @@ export function useCardsDraft(options: CardsDraftOptions) {
   const [barSaved, setBarSaved] = useState(false);
   /** The cell the Table's Save stopped at. */
   const [invalid, setInvalid] = useState<TableDraft['invalid']>(null);
+  /** Shared "just set" key state across Cards, Editor, Table line, and SongPicker (K2). */
+  const [justSetKeys, setJustSetKeys] = useState<Record<number, { songItemId: number; keys: string }>>({});
   /** Changes of one cell between two seals are one step of the draft. */
   const sealed = useRef(0);
   const [last, setLast] = useState<StoredResult | null>(null);
@@ -254,6 +258,15 @@ export function useCardsDraft(options: CardsDraftOptions) {
         values.push({ itemId, field, value });
         // Laid before Rock confirmed it, and replaced now: what was typed over it is over the new one.
         if (mine && mine.value !== mine.stored) replaced.push({ itemId, field, from: current, to: value });
+        if (field === SONG_FIELD_KEY || field === SONG_KEYS_FIELD_KEY) {
+          setJustSetKeys((prev) => {
+            const just = prev[itemId];
+            if (!just) return prev;
+            if (field === SONG_KEYS_FIELD_KEY && just.keys === value) return prev;
+            const { [itemId]: _gone, ...rest } = prev;
+            return rest;
+          });
+        }
       }
       confirmValues(values, replaced);
     };
@@ -579,9 +592,39 @@ export function useCardsDraft(options: CardsDraftOptions) {
 
   // ---- one field ----------------------------------------------------------------------------
 
+  const recordKeySet = (id: number, songItemId: number | null, nextKeys: string) => {
+    const resolvedId = resolve(id);
+    if (!nextKeys || songItemId === null) {
+      setJustSetKeys((prev) => {
+        if (!(resolvedId in prev)) return prev;
+        const { [resolvedId]: _gone, ...rest } = prev;
+        return rest;
+      });
+      return;
+    }
+    setJustSetKeys((prev) => ({ ...prev, [resolvedId]: { songItemId, keys: nextKeys } }));
+    host.onKeySet?.();
+  };
+
+  /** Returns sibling key targets ONLY when this row's key was just set in this visit and still matches. */
+  const offerKeyTargets = (songItemId: number, itemId: number, currentKeys?: string): readonly OtherServiceKeyTarget[] => {
+    const resolvedId = resolve(itemId);
+    const just = justSetKeys[resolvedId];
+    if (!just || just.songItemId !== songItemId || !currentKeys || just.keys !== currentKeys) return [];
+    return host.otherServiceKeyTargets?.(songItemId, itemId) ?? [];
+  };
+
   /** A value as typed into a field of a stored or new row, `step` naming the run of changes Undo takes back. */
   const setField = (id: number, field: string, typed: string, step: string) => {
     const key = canonicalFieldKey(field);
+    if (key === SONG_FIELD_KEY) {
+      const resolvedId = resolve(id);
+      setJustSetKeys((prev) => {
+        if (!(resolvedId in prev)) return prev;
+        const { [resolvedId]: _gone, ...rest } = prev;
+        return rest;
+      });
+    }
     let value = typed;
     const row = controller.getSnapshot().plan.activities.find((one) => one.id === id);
     if (row) {
@@ -693,7 +736,8 @@ export function useCardsDraft(options: CardsDraftOptions) {
       newHeading: (itemId) => draft.edits.groups.some((group) => group.id === itemId && group.insert !== undefined),
       songs: Object.fromEntries(shownInTable.map((row) => [row.id, songList(row)])),
       onSongPicked: (song) => known.set(Number(song.id), song),
-      otherServiceKeyTargets: host.otherServiceKeyTargets,
+      onKeySet: recordKeySet,
+      otherServiceKeyTargets: offerKeyTargets,
       applyKeyToOtherService: host.applyKeyToOtherService,
       invalid,
       bar: {
@@ -760,7 +804,8 @@ export function useCardsDraft(options: CardsDraftOptions) {
           sealed.current += 1;
         },
         songKeysEnabled: Boolean(base.songKeysEnabled),
-        otherServiceKeyTargets: host.otherServiceKeyTargets,
+        onKeySet: (songItemId, nextKeys) => recordKeySet(id, songItemId, nextKeys),
+        otherServiceKeyTargets: offerKeyTargets,
         applyKeyToOtherService: host.applyKeyToOtherService,
         changed: (field) => !isNew && (marks.get(keyOf(field)) === 'changed' || marks.get(keyOf(field)) === 'review'),
         notSaved: (field) => marks.get(keyOf(field)) === 'notSaved',
@@ -977,7 +1022,8 @@ export function useCardsDraft(options: CardsDraftOptions) {
     cancelTable,
     conflictCount: conflicts.length,
     openReview: () => setReviewOpen(true),
-    otherServiceKeyTargets: host.otherServiceKeyTargets,
+    onKeySet: recordKeySet,
+    otherServiceKeyTargets: offerKeyTargets,
     applyKeyToOtherService: host.applyKeyToOtherService,
     /** A section change as one step of the draft. */
     section: (change: SectionChange): boolean => apply(sectionOp(change, resolve)),

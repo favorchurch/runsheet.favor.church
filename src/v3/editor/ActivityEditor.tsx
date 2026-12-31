@@ -262,6 +262,7 @@ function DraftedEditor({ activity, plan, services, onSongPicked, onClose, pose, 
                 }}
                 onKeyChange={(nextKeys) => {
                   const writes = keyEditWrites(activity, nextKeys);
+                  draft.onKeySet?.(activity.songItemId, nextKeys);
                   if (draft.setMany && writes.length > 1) draft.setMany(writes);
                   else for (const [field, value] of writes) edit(field, value);
                 }}
@@ -544,12 +545,8 @@ function SongField({
   onRemove: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [justSetKey, setJustSetKey] = useState<string | undefined>(undefined);
   const addRef = useRef<HTMLButtonElement>(null);
   const found = useRef(new Map<string, WorkspaceSong>());
-  useEffect(() => {
-    setJustSetKey(undefined);
-  }, [activity.id]);
   const close = () => {
     setOpen(false);
     addRef.current?.focus();
@@ -558,10 +555,10 @@ function SongField({
   const shown: readonly Pick<WorkspaceSong, 'id' | 'title' | 'key'>[] =
     songs.length > 0 ? songs : songItemId !== null ? [{ id: songItemId, title: 'Song from the library' }] : [];
   const canChange = Boolean(search) && online;
-  const activeKey = justSetKey !== undefined ? justSetKey : (activity.songKeys ?? '');
+  const activeKey = activity.songKeys ?? '';
   const targets =
     songKeysEnabled && songItemId !== null && activeKey && otherServiceKeyTargets && applyKeyToOtherService
-      ? otherServiceKeyTargets(songItemId, activity.id)
+      ? otherServiceKeyTargets(songItemId, activity.id, activeKey)
       : [];
   const offer =
     targets.length > 0 && applyKeyToOtherService ? (
@@ -610,10 +607,7 @@ function SongField({
                   originalKey={song.key}
                   songTitle={song.title}
                   disabled={!online}
-                  onChange={(nextKeys) => {
-                    setJustSetKey(nextKeys);
-                    onKeyChange(nextKeys);
-                  }}
+                  onChange={onKeyChange}
                   after={offer}
                 />
               ) : null}
@@ -650,10 +644,7 @@ function SongField({
               onClose={close}
               onPick={(option) => {
                 const picked = found.current.get(option.id);
-                if (picked) {
-                  setJustSetKey(undefined);
-                  onPick(picked);
-                }
+                if (picked) onPick(picked);
                 close();
               }}
             />
