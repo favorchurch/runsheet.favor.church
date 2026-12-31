@@ -32,8 +32,12 @@ async function open(page: Page, search = '', size = DESKTOP) {
   await expect(tabs(page)).toBeVisible();
 }
 
+/** The time shown lies over its field, so a press goes to the cell. */
+const cellOf = (page: Page, activity: string) => duration(page, activity).locator('xpath=ancestor::td[1]');
+
 async function changeDuration(page: Page, activity: string, value: string) {
-  await duration(page, activity).dblclick();
+  await cellOf(page, activity).click();
+  await page.keyboard.press('F2');
   await duration(page, activity).fill(value);
   await page.keyboard.press('Enter');
 }
@@ -81,7 +85,7 @@ test('unsaved work waits in its own service, marked on its tab, with its own Und
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(tab(page, /^9AM, unsaved changes$/)).toBeVisible();
   await expect(duration(page, 'All-In Huddle')).not.toHaveValue('22');
-  await expect(saveBar(page)).toHaveCount(0);
+  await expect(saveBar(page)).toHaveText('');
   await expect(page.getByRole('button', { name: /^Undo/ })).toBeDisabled();
 
   await tab(page, /^9AM/).click();
@@ -94,7 +98,8 @@ test('unsaved work waits in its own service, marked on its tab, with its own Und
 });
 
 test('Back and Forward between services ask nothing and keep unsaved work', async ({ page }) => {
-  await open(page, '?view=bulk');
+  // Each entry names its service, as on the real routes.
+  await open(page, '?service=2291&view=bulk');
   await tab(page, /^4PM/).click();
   await expect(tab(page, /^4PM/)).toHaveAttribute('aria-current', 'page');
   await changeDuration(page, 'All-In Huddle', '23');
@@ -115,14 +120,14 @@ test('a Save on its way ends for its own service', async ({ page }) => {
   await expect(tab(page, /^4PM/)).toHaveAttribute('aria-current', 'page');
   await expect(tab(page, /^9AM, unsaved changes$/)).toBeVisible();
   await expect(tab(page, /^9AM$/)).toBeVisible();
-  await expect(saveBar(page)).toHaveCount(0);
+  await expect(saveBar(page)).toHaveText('');
 });
 
 test('the same cell stays selected, and the table keeps its place', async ({ page }) => {
   await open(page, '?view=bulk', { width: 820, height: 700 });
   const row = page.locator('.v3-bk-grid tbody tr[data-row]').filter({ has: page.getByRole('textbox', { name: 'Duration, MC2' }) });
   await row.scrollIntoViewIfNeeded();
-  await duration(page, 'MC2').click();
+  await cellOf(page, 'MC2').click();
   await page.waitForTimeout(400);
   const before = await page.evaluate(() => {
     const wrap = document.querySelector('.v3-bk-wrap')!;

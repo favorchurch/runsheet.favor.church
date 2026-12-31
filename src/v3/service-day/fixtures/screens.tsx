@@ -19,7 +19,9 @@ function stored(input: SaveDraftInput): SaveDraftResult {
     status: 'saved',
     saveKey: input.saveKey,
     items: input.fields.map(({ itemId, field }) => ({ target: { kind: 'field', itemId, field }, state: 'stored' })),
+    conflicts: [],
     newIds: {},
+    changes: [],
   } as unknown as SaveDraftResult;
 }
 

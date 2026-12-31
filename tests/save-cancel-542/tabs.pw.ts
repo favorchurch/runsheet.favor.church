@@ -54,7 +54,7 @@ test('a Save on its way when the person switches is stored, and shown on the way
   await tab(page, '9PM').click();
   await isOpen(page, '9PM');
   await expect(minutes(page, 'Praise')).toHaveValue('20');
-  await expect(tableBar(page)).toHaveCount(0);
+  await expect(tableBar(page).getByRole('status')).toHaveText('');
   await view(page, 'Cards').click();
   await expect(flow(page)).toContainText('20 min');
   expect(screens.saves()).toBe(1);
