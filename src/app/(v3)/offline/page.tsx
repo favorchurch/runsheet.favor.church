@@ -5,6 +5,7 @@ import '@/v3/offline/offline.css';
 // chunk, so the shell carries them (src/v3/offline/serviceWorkerSource.ts caches what this page's HTML names).
 import '@/v3/editor/editor.css';
 import '@/v3/bulk/bulk.css';
+import '@/v3/songs/key/key.css';
 import '@/v3/sync/sync.css';
 import { OfflinePage } from '@/v3/offline/OfflinePage';
 import { requireV3User } from '@/v3/signin/gate';
