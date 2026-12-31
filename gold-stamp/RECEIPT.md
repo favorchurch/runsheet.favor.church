@@ -1,6 +1,6 @@
 # Receipt · Runsheet Songs (issue 669)
 
-Status: GOLD STAMPED on R2. Correction R3 (the Runsheet tab on an open service) awaits Rico's yes, because the hash changed.
+Status: GOLD STAMPED on R3 (R2 stamped first, then the correction of the Runsheet tab on an open service). IMPLEMENTATION READY.
 
 - Intent: Rico, typed, 2026-12-31: "Runsheet songs, I want a song manager as well for runsheet. We had one in v1. /design-grilling then we gold stamp via fable after." Mission: issue 669 and ~/Git/rico-mode/state/briefs/runsheet-song-manager-stamp-1231.md.
 - Added during the design, relayed in the session on 2026-12-31: YouTube embeds for songs that have a link, kept below. The top bars dark green on desktop too, Songs drawn to match. "Wait for my stamp", no build before it.
@@ -34,7 +34,8 @@ Status: GOLD STAMPED on R2. Correction R3 (the Runsheet tab on an open service) 
 - R3 hash: sha256 of MANIFEST.sha256 = 6f2b9469c0fa6f905520f8cda4cf4fdafe6c17a37755842a761314f930b6cc7c (164 files). R2, stamped, is commit b156037979bba8b0f0f608d124f5f8dfc4ac9251 on branch design/669-song-manager, unchanged.
 - Evidence: 144 captures (48 scenes and steps at 390, 820, 1440). 69 checks in Chromium and the same 69 in WebKit, 0 failed. Ten of them are new: five tabs at 360 and 390 with no cut label, every tab at least 44 px, the roster number and the live dot inside the screen.
 - Pictures for Rico's yes: evidence/phone-around--service.png, evidence/phone-around--service-live.png, evidence/desktop-around--service.png.
-- Rico's yes on R3: not given yet.
+- Rico's yes on R3: given. 2026-12-31, question card, recorded 19:05 Manila: "Yes, stamp this version (Recommended)" for revision 3, manifest 6f2b9469c0fa6f905520f8cda4cf4fdafe6c17a37755842a761314f930b6cc7c. Source: the "19:05" part of ~/Git/rico-mode/state/briefs/song-manager-stamped-1231.md, relayed by rico-mode main. Checked when this was written: the file on disk has that hash. R3 is commit 336429b2a8184f8f9e9fa8b48bf726431641195b.
+- The stamp now stands on R3. The build runs on a separate pane and builds from R3.
 
 ## After the stamp
 - Handoff: HANDOFF.md beside this file, also posted on issue 669.
