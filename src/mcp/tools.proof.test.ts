@@ -612,9 +612,13 @@ redisSuite('the tools, role by role', () => {
 
   it('says a roster that cannot be read is one, and never "no team" or "not rostered"', async () => {
     const ask = await connected('team-member');
-    rock.broken.add('/GroupMembers');
-    rock.broken.add('/Attendances');
-    rock.broken.add('/PersonAlias');
+    const breakRoster = () => ['/GroupMembers', '/Attendances', '/PersonAlias'].forEach((path) => rock.broken.add(path));
+    breakRoster();
+    // What the person may see comes from the same reads: until that is known, no tool runs at all.
+    expect(await ask('runsheet_my_roster', {})).toMatchObject({ status: 503, body: { error: 'unavailable' } });
+    rock.broken.clear();
+    await ask('runsheet_me', {});
+    breakRoster();
     for (const [tool, args] of [
       ['runsheet_my_roster', {}],
       ['runsheet_team_roster', {}],
