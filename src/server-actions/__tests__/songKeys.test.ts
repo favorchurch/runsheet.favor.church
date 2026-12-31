@@ -17,7 +17,7 @@ import type { ApplyChange } from '@/lib/v3/apply/types';
 import type { SaveDraftInput } from '@/lib/v3/plan/draft/types';
 import type { RunsheetItemRow } from '@/types/Runsheet';
 import { fakeDataCache } from '../v3/plan/__fixtures__/fakeDataCache';
-import { ATTRIBUTES, configureStore, editorSession, fakeRock, seedRunsheets, unconfigureStore } from '../v3/plan/__fixtures__/fakeRock';
+import { ATTRIBUTES, configureStore, editorSession, fakeRock, isItemRead, seedRunsheets, unconfigureStore } from '../v3/plan/__fixtures__/fakeRock';
 
 jest.mock('@/server-actions/internal/redisClient', () => ({ isRedisEnabled: jest.fn(() => false), redisCommand: jest.fn() }));
 jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn() }));
@@ -53,7 +53,7 @@ const LIBRARY = 18;
 const KEYS_ATTRIBUTE = { Id: 7100, Key: 'SONGKEYS', Name: 'Song keys', FieldTypeId: 1 };
 const KEYS_ID = KEYS_ATTRIBUTE.Id;
 const SONG_ID = 7002;
-const originals = { post: fakeRock.post, patch: fakeRock.patch };
+const originals = { get: fakeRock.get, post: fakeRock.post, patch: fakeRock.patch };
 const originalEnv = { ...process.env };
 const originalFetch = global.fetch;
 
@@ -84,6 +84,20 @@ afterEach(() => {
   unconfigureStore();
   jest.restoreAllMocks();
 });
+
+/** Serves the version snapshots the store was sent: what a resent Save reads to know what it recorded. */
+function serveSnapshots() {
+  const recordingFetch = global.fetch;
+  global.fetch = (async (url: string, init?: RequestInit) => {
+    if (!String(url).includes('version_snapshots')) return recordingFetch(url, init);
+    const rows = store.appended.flatMap((body, n) =>
+      body.p_snapshot
+        ? [{ id: n + 1, channel_id: body.p_channel_id, revision: n + 1, actor_person_id: body.p_actor_person_id, snapshot: body.p_snapshot }]
+        : [],
+    );
+    return { ok: true, status: 200, text: async () => JSON.stringify(rows.reverse()) } as Response;
+  }) as typeof fetch;
+}
 
 /** The library song is untouched, and nothing was sent to it or to its channel. */
 function libraryUntouched() {
@@ -256,6 +270,7 @@ describe('a song change', () => {
   });
 
   it('that stores neither the song nor the key back is still written by the next send', async () => {
+    serveSnapshots();
     const value = (attribute: number) => fakeRock.values.find((one) => one.EntityId === 2 && one.AttributeId === attribute)!.Id;
     const [songValue, keyValue] = [value(SONG_ID), value(KEYS_ID)];
     fakeRock.patch = async (url, body) => {
@@ -600,7 +615,18 @@ describe('the key goes with the song', () => {
   it('through apply when Rock stores the song and then answers with an error', async () => {
     fakeRock.post = async (url, body) => {
       const answer = await originals.post(url, body);
-      if (url === '/AttributeValues' && body.AttributeId === SONG_ID) throw new Error('Rock API error: 500');
+      if (url === '/AttributeValues' && body.AttributeId === SONG_ID) {
+        // The save's own read-back gets no answer either, so apply has to look for itself.
+        let lost = false;
+        fakeRock.get = async (read, params) => {
+          if (!lost && isItemRead(read, params, 102)) {
+            lost = true;
+            throw new Error('Rock API error: 500');
+          }
+          return originals.get(read, params);
+        };
+        throw new Error('Rock API error: 500');
+      }
       return answer;
     };
     expect(await apply([SONG_CHANGE])).toMatchObject({ outcomes: [{ status: 'saved' }] });
