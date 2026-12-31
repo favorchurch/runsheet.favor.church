@@ -20,10 +20,13 @@ let wordsAt = box(400, 300, 80, 18);
 const MORE_ROW = 41;
 /** Where the bar's buttons stand, for what hangs from them. */
 let buttonAt = 500;
+/** The height of an open swatch popover. */
+let popHeight = 0;
 
 beforeEach(() => {
   wordsAt = box(400, 300, 80, 18);
   buttonAt = 500;
+  popHeight = 0;
   (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo = jest.fn();
   jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
   jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
@@ -44,6 +47,7 @@ beforeEach(() => {
     configurable: true,
     get(this: HTMLElement) {
       if (this.classList.contains('v3-wb-more')) return MORE_ROW;
+      if (this.classList.contains('tc-pop')) return popHeight;
       return this.classList.contains('v3-wb') ? 42 + (this.querySelector('.v3-wb-more') ? MORE_ROW : 0) : 0;
     },
   });
@@ -104,6 +108,8 @@ describe('the small bar beside the selected words (issue 671)', () => {
     await openWithWords();
     fireEvent.click(tool('More tools'));
     expect(names(bar()!).slice(6)).toEqual(['Italic', 'Underline', 'Strikethrough', 'Highlight', 'Align left', 'Align centre', 'Align right', 'Clear formatting']);
+    // Two rows are taller: the bar moves up to stay 8px above the words.
+    expect(bar()).toHaveStyle({ top: '309px' });
     fireEvent.click(tool('Fewer tools'));
     expect(names(bar()!)).toHaveLength(6);
   });
@@ -319,8 +325,30 @@ describe('the small bar beside the selected words (issue 671)', () => {
     render(<Harness />);
     const { editor } = await openWithWords();
     await key(editor.view.dom, 'F10', { altKey: true });
+    // Past the read that the editor's own blur queued, so that only the drop itself is left to be noticed.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(bar()).toBeInTheDocument();
+    // Focus dropped to nowhere. A browser names no element it goes to, where jsdom's blur() names the document.
     await act(async () => tool('Bold').blur());
+    await act(async () => void fireEvent.focusOut(document.body, { relatedTarget: null }));
     await waitFor(() => expect(bar()).not.toBeInTheDocument());
+  });
+
+  it('leaves when the editor loses the focus to nowhere', async () => {
+    render(<Harness />);
+    const { editor } = await openWithWords();
+    await act(async () => (editor.view.dom as HTMLElement).blur());
+    await waitFor(() => expect(bar()).not.toBeInTheDocument());
+  });
+
+  it('sends the swatches past the words when there is no room under a bar below them', async () => {
+    wordsAt = box(40, 300, 80, 18);
+    buttonAt = 740;
+    popHeight = 20;
+    render(<Harness />);
+    await openWithWords();
+    await act(async () => void fireEvent.click(tool('Text colour')));
+    expect(screen.getByRole('dialog', { name: 'Text colour' })).toHaveStyle({ top: '16px' });
   });
 
   it('keeps the cell and the words through a press between its buttons', async () => {
