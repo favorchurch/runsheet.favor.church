@@ -165,6 +165,9 @@ describe('assistant date and host rules', () => {
   it('joins connected date and last used with a middle dot', () => {
     expect(formatAssistantMeta(CLAUDE, FIXED_NOW)).toBe('Since 12 Dec · used today');
     expect(formatAssistantMeta(POCKET, FIXED_NOW)).toBe('Since 20 Dec · never used');
+    const sendsTo = 'pockethelper.example';
+    expect(formatAssistantMeta({ ...POCKET, sendsTo }, FIXED_NOW)).toBe('Since 20 Dec · never used · sends to pockethelper.example');
+    expect(formatAssistantMeta({ ...CLAUDE, sendsTo }, FIXED_NOW)).toBe('Since 12 Dec · used today');
     expect(
       formatAssistantMeta({ since: at(2025, 12, 12), lastUsed: at(2026, 12, 21, 10) }, FIXED_NOW),
     ).toBe('Since 12 Dec 2025 · used yesterday');

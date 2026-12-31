@@ -40,12 +40,13 @@ export function formatAssistantUsed(lastUsed: number | null, now: number): strin
 }
 
 export function formatAssistantMeta(
-  assistant: Pick<ConnectedAssistant, 'since' | 'lastUsed'>,
+  assistant: Pick<ConnectedAssistant, 'since' | 'lastUsed'> & Partial<Pick<ConnectedAssistant, 'checked' | 'sendsTo'>>,
   now: number,
 ): string {
   const since = formatAssistantDate(assistant.since, now);
   const used = formatAssistantUsed(assistant.lastUsed, now);
-  return since ? `Since ${since} · ${used}` : used;
+  const sendsTo = !assistant.checked && assistant.sendsTo ? `sends to ${assistant.sendsTo}` : '';
+  return [since && `Since ${since}`, used, sendsTo].filter(Boolean).join(' · ');
 }
 
 /** Returns the built-in host IDs represented by checked assistants with exact matching names. */

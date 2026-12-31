@@ -1,4 +1,4 @@
-/* favor-app-mcp 0.5.3 sha256:fea32e0c581f3b30a59e276aa14fa8a2c25719ebdc7f5015318153a94d25a9a2. Generated: do not edit. */
+/* favor-app-mcp 0.5.5 sha256:62437c0d704f1175ec591476a03970f6dfb05fd3a73827c6f52b17d26787d28f. Generated: do not edit. */
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 var TimedOut = class extends Error {
 };
@@ -13,7 +13,7 @@ function timed(redis, ms) {
   const bounded = (call) => within(Promise.resolve().then(call), ms);
   return {
     get: (key) => bounded(() => redis.get(key)),
-    set: (key, value, options) => bounded(() => redis.set(key, value, options)),
+    set: (key, value2, options) => bounded(() => redis.set(key, value2, options)),
     del: (key) => bounded(() => redis.del(key)),
     eval: (script, keys, args) => bounded(() => redis.eval(script, keys, args))
   };
@@ -44,13 +44,13 @@ async function takeLimits(redis, redisPrefix, limits) {
   );
   return wait === 0 ? { ok: true } : { ok: false, retryAfter: Number(wait) };
 }
-function ordered(value) {
-  if (Array.isArray(value)) return `[${value.map(ordered).join(",")}]`;
-  if (typeof value !== "object" || value === null) return JSON.stringify(value) ?? "null";
-  const entries = Object.entries(value).sort(([a], [b]) => a < b ? -1 : 1);
+function ordered(value2) {
+  if (Array.isArray(value2)) return `[${value2.map(ordered).join(",")}]`;
+  if (typeof value2 !== "object" || value2 === null) return JSON.stringify(value2) ?? "null";
+  const entries = Object.entries(value2).sort(([a], [b]) => a < b ? -1 : 1);
   return `{${entries.map(([name, inner]) => `${JSON.stringify(name)}:${ordered(inner)}`).join(",")}}`;
 }
-var digest = (value) => createHash("sha256").update(ordered(value)).digest("base64url");
+var digest = (value2) => createHash("sha256").update(ordered(value2)).digest("base64url");
 var CLAIM = `
 local claim, edit, state, value
 local stored = redis.call('GET', KEYS[1])
@@ -76,8 +76,8 @@ async function claimOnce(redis, at, edit, seconds, waitingFor = "") {
   if (state === "mine" || state === "ended") return { state };
   throw new Error("the claim was not answered");
 }
-async function endOnce(redis, at, edit, state, value, seconds) {
-  await redis.eval(END, [at], [edit.claim, `${edit.digest} ${state} ${value}`, String(seconds)]);
+async function endOnce(redis, at, edit, state, value2, seconds) {
+  await redis.eval(END, [at], [edit.claim, `${edit.digest} ${state} ${value2}`, String(seconds)]);
 }
 async function takeEdit(redis, at, edit, seconds, until) {
   let waitingFor = "";
@@ -131,7 +131,7 @@ var PAGE_MAX = 100;
 var MAX_RANGE_DAYS = 26 * 7;
 var MAX_NAME = 40;
 var MAX_DESCRIPTION = 400;
-var isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var isRecord = (value2) => typeof value2 === "object" && value2 !== null && !Array.isArray(value2);
 function dayNumber(date) {
   const time = /^\d{4}-\d{2}-\d{2}$/.test(date) ? Date.parse(`${date}T00:00:00Z`) : NaN;
   if (Number.isNaN(time) || new Date(time).toISOString().slice(0, 10) !== date) {
@@ -163,18 +163,18 @@ function inputSchemaOf(tool) {
   const properties = isRecord(tool.inputSchema["properties"]) ? tool.inputSchema["properties"] : {};
   return closed({ ...tool.inputSchema, properties: tool.paged ? { ...properties, ...PAGE_INPUTS } : properties });
 }
-function unknownField(schema, value, path = "") {
+function unknownField(schema, value2, path = "") {
   if (!isRecord(schema)) return void 0;
-  if (Array.isArray(value)) {
-    for (const item2 of value) {
+  if (Array.isArray(value2)) {
+    for (const item2 of value2) {
       const found = unknownField(schema["items"], item2, `${path}[]`);
       if (found !== void 0) return found;
     }
     return void 0;
   }
   const properties = schema["properties"];
-  if (!isRecord(value) || !isRecord(properties)) return void 0;
-  for (const [name, inner] of Object.entries(value)) {
+  if (!isRecord(value2) || !isRecord(properties)) return void 0;
+  for (const [name, inner] of Object.entries(value2)) {
     const at = path ? `${path}.${name}` : name;
     if (!Object.hasOwn(properties, name)) {
       if (schema["additionalProperties"] === false) return at;
@@ -294,8 +294,8 @@ function addressBytes(address2) {
   const right = groups(tail);
   const gap = tail === void 0 ? 0 : 8 - left.length - right.length;
   return [...left, ...Array(gap).fill("0"), ...right].flatMap((group) => {
-    const value = parseInt(group, 16);
-    return [value >> 8, value & 255];
+    const value2 = parseInt(group, 16);
+    return [value2 >> 8, value2 & 255];
   });
 }
 function inRange(bytes, [start, bits]) {
@@ -398,7 +398,7 @@ async function fetchClientDocument(url, network) {
 
 import { createHash as createHash2, randomBytes as randomBytes2, timingSafeEqual as timingSafeEqual2 } from "node:crypto";
 var randomSecret = () => randomBytes2(32).toString("base64url");
-var secretHash = (value) => createHash2("sha256").update(value).digest("hex");
+var secretHash = (value2) => createHash2("sha256").update(value2).digest("hex");
 var sameSecret = (a, b) => timingSafeEqual2(createHash2("sha256").update(a).digest(), createHash2("sha256").update(b).digest());
 var pkceS256 = (verifier) => createHash2("sha256").update(verifier).digest("base64url");
 
@@ -426,6 +426,11 @@ function loopbackRedirectKey(uri) {
   if (!match || Number(match[2] ?? 0) > 65535) return null;
   return `${match[1]} ${match[3] ?? ""}`;
 }
+function sendsToWords(redirectUri) {
+  if (!URL.canParse(redirectUri)) return redirectUri;
+  const { host, hostname } = new URL(redirectUri);
+  return loopbackRedirectKey(redirectUri) !== null ? `an app on this computer (${hostname})` : host || redirectUri;
+}
 function isAllowedRedirect(uri) {
   if (uri.length > 2e3 || !/^[\x21-\x7e]+$/.test(uri) || uri.includes("#") || uri.includes("\\")) return false;
   if (uri.startsWith("http:")) return loopbackRedirectKey(uri) !== null;
@@ -438,8 +443,8 @@ function redirectMatches(registered, requested) {
   const key = loopbackRedirectKey(requested);
   return key !== null && registered.some((uri) => loopbackRedirectKey(uri) === key);
 }
-function cleanClientName(value) {
-  const text = typeof value === "string" ? value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "").trim() : "";
+function cleanClientName(value2) {
+  const text = typeof value2 === "string" ? value2.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "").trim() : "";
   return [...text].slice(0, 80).join("") || "Unnamed assistant";
 }
 function documentClientUrl(clientId) {
@@ -497,6 +502,7 @@ function signInJson(status, body2, headers = {}) {
   });
 }
 var signInError = (status, error, description, headers) => signInJson(status, { error, error_description: description }, headers);
+var connectAgain = (app) => `This connection has stopped. Sign in to ${app.charAt(0).toUpperCase()}${app.slice(1)} again, then reconnect this assistant.`;
 var signInUnavailable = (retrySeconds = 30) => signInError(503, "temporarily_unavailable", "Sign-in is not available right now.", { "retry-after": String(retrySeconds) });
 var methodNotAllowed = (allow) => signInError(405, "invalid_request", `Use ${allow}.`, { allow });
 async function readLimitedBody(request2, limit) {
@@ -505,15 +511,15 @@ async function readLimitedBody(request2, limit) {
   const chunks = [];
   let size = 0;
   for (; ; ) {
-    const { done, value } = await reader.read();
+    const { done, value: value2 } = await reader.read();
     if (done) return Buffer3.concat(chunks).toString("utf8");
-    size += value.byteLength;
+    size += value2.byteLength;
     if (size > limit) {
       await reader.cancel().catch(() => {
       });
       return null;
     }
-    chunks.push(value);
+    chunks.push(value2);
   }
 }
 async function readForm(request2) {
@@ -534,33 +540,46 @@ var ACCESS_PASS_MS = 60 * 60 * 1e3;
 var REFRESH_IDLE_MS = 30 * 24 * 60 * 60 * 1e3;
 var GRANT_TOTAL_MS = 90 * 24 * 60 * 60 * 1e3;
 var REUSE_GRACE_MS = 10 * 1e3;
+var SIGNED_IN_MS = 30 * 24 * 60 * 60 * 1e3;
+var SIGN_IN_KEPT_MS = GRANT_TOTAL_MS + SIGNED_IN_MS;
 var grantKey = (id) => `grant:${id}`;
 var endedKey = (id) => `ended:${id}`;
 var personKey = (personId) => `person:${personId}`;
 var signInKey = (sub) => `sign-in:${secretHash(sub)}`;
+var signedInKey = (sub) => `signed-in:${secretHash(sub)}`;
 var accessKey = (pass) => `access:${secretHash(pass)}`;
 var refreshKey = (pass) => `refresh:${secretHash(pass)}`;
 var passPrefix = (context, kind) => `favor_${context.app}_${context.environment}_${kind}_`;
 var ANY_APP_ACCESS_PASS = /^favor_[a-z0-9-]+_(?:production|preview|development)_at_[A-Za-z0-9_-]{43}$/;
 var newPass = (context, kind) => passPrefix(context, kind) + randomSecret();
-function hasPassShape(context, kind, value) {
+function hasPassShape(context, kind, value2) {
   const prefix = passPrefix(context, kind);
-  return value.startsWith(prefix) && /^[A-Za-z0-9_-]{43}$/.test(value.slice(prefix.length));
+  return value2.startsWith(prefix) && /^[A-Za-z0-9_-]{43}$/.test(value2.slice(prefix.length));
 }
-var hasAnyAppPassShape = (value) => ANY_APP_ACCESS_PASS.test(value);
+var hasAnyAppPassShape = (value2) => ANY_APP_ACCESS_PASS.test(value2);
 var ownerKeys = ({ personId, sub }) => [
   personKey(personId),
   ...sub ? [signInKey(sub)] : []
 ];
 var isOwnGrant = (person, grant) => grant.personId === person.personId || !!person.sub && grant.sub === person.sub;
 var listGrant = (grant) => ownerKeys(grant).map((key) => ({ op: "add", key, member: grant.id, ttlSeconds: GRANT_TOTAL_MS / 1e3 }));
+async function keepSignIn(context, { sub, personId, personIds }) {
+  if (!sub) throw new Error("A sign-in without a subject");
+  await context.store.put(signedInKey(sub), JSON.stringify({ at: context.now(), personId, personIds }), SIGN_IN_KEPT_MS / 1e3);
+}
+async function stillTheirs(context, grant) {
+  const raw = grant.sub ? await context.store.get(signedInKey(grant.sub)) : null;
+  const last = raw ? JSON.parse(raw) : null;
+  if (context.now() >= Math.max(grant.createdAt, last?.at ?? 0) + SIGNED_IN_MS) return false;
+  return !last || last.personId === grant.personId && grant.personIds.every((id) => id === last.personId || last.personIds.includes(id));
+}
 var grantEnd = (grant) => Math.min(grant.createdAt + GRANT_TOTAL_MS, grant.refreshedAt + REFRESH_IDLE_MS);
 var secondsUntil = (context, time) => (time - context.now()) / 1e3;
 async function readStoredGrant(context, id) {
   const raw = await context.store.get(grantKey(id));
   if (!raw) return null;
   const grant = JSON.parse(raw);
-  return context.now() < grantEnd(grant) ? { raw, grant } : null;
+  return context.now() < grantEnd(grant) && await stillTheirs(context, grant) ? { raw, grant } : null;
 }
 async function endGrant(context, id) {
   await context.store.commit(null, [
@@ -613,15 +632,15 @@ function consentAnswer(context, status, view) {
 var redirect = (status, location, cookie) => new Response(null, { status, headers: { ...PAGE_HEADERS, location, ...cookie ? { "set-cookie": cookie } : {} } });
 function answerAddress(context, redirectUri, fields) {
   const url = new URL(redirectUri);
-  for (const [name, value] of Object.entries({ ...fields, iss: context.origin })) {
-    if (value !== void 0) url.searchParams.set(name, value);
+  for (const [name, value2] of Object.entries({ ...fields, iss: context.origin })) {
+    if (value2 !== void 0) url.searchParams.set(name, value2);
   }
   return url.toString();
 }
-function bindingCookie(context, requestId, value, maxAge) {
+function bindingCookie(context, requestId, value2, maxAge) {
   const secure = context.origin.startsWith("https:");
   const name = `${secure ? "__Host-" : ""}favor_mcp_${secretHash(requestId).slice(0, 16)}`;
-  const header = `${name}=${value}; Path=/; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`;
+  const header = `${name}=${value2}; Path=/; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`;
   return { name, header };
 }
 var cookieValue = (headers, name) => (headers.get("cookie") ?? "").split(";").map((part2) => part2.trim()).find((part2) => part2.startsWith(`${name}=`))?.slice(name.length + 1) ?? "";
@@ -636,14 +655,14 @@ var wayBack = (context, { redirectUri, state }) => ({
   backHref: answerAddress(context, redirectUri, { error: "access_denied", state })
 });
 var otherPerson = (context, id) => context.signOutPath ? { switchHref: `${context.origin}${context.signOutPath}?returnTo=${encodeURIComponent(`${CONSENT_PATH}?request=${id}`)}` } : {};
-var unanswered = (context, id, value, person) => consentAnswer(context, 503, {
+var unanswered = (context, id, value2, person) => consentAnswer(context, 503, {
   state: "unavailable",
-  ...askedBy(value),
+  ...askedBy(value2),
   ...signedIn(person),
-  ...wayBack(context, value),
+  ...wayBack(context, value2),
   retryHref: consentAddress(context, id)
 });
-var closedAnswer = (context, closed3, id, value, person) => closed3.off ? consentAnswer(context, 503, { state: "off", ...askedBy(value) }) : unanswered(context, id, value, person);
+var closedAnswer = (context, closed3, id, value2, person) => closed3.off ? consentAnswer(context, 503, { state: "off", ...askedBy(value2) }) : unanswered(context, id, value2, person);
 async function answerAuthorize(context, request2) {
   if (request2.method !== "GET") return methodNotAllowed("GET");
   const open = await context.openScopes();
@@ -684,11 +703,11 @@ async function answerAuthorize(context, request2) {
 }
 async function openRequest(context, request2, id) {
   const raw = id ? await context.store.get(requestKey(id)) : null;
-  const value = raw ? JSON.parse(raw) : null;
-  if (!raw || !value || context.now() >= value.expiresAt) return consentAnswer(context, 400, { state: "expired" });
+  const value2 = raw ? JSON.parse(raw) : null;
+  if (!raw || !value2 || context.now() >= value2.expiresAt) return consentAnswer(context, 400, { state: "expired" });
   const binding = cookieValue(request2.headers, bindingCookie(context, id, "", 0).name);
-  if (!sameSecret(secretHash(binding), value.browser)) return consentAnswer(context, 403, { state: "refused" });
-  return { raw, value };
+  if (!sameSecret(secretHash(binding), value2.browser)) return consentAnswer(context, 403, { state: "refused" });
+  return { raw, value: value2 };
 }
 async function showConsent(context, request2) {
   const params = new URL(request2.url).searchParams;
@@ -698,25 +717,25 @@ async function showConsent(context, request2) {
   const person = await context.browserPerson();
   if (!person) {
     if (params.has("back")) {
-      const { value: value2 } = found;
-      return consentAnswer(context, 403, { state: "no-access", ...askedBy(value2), ...wayBack(context, value2), ...otherPerson(context, id) });
+      const { value: value3 } = found;
+      return consentAnswer(context, 403, { state: "no-access", ...askedBy(value3), ...wayBack(context, value3), ...otherPerson(context, id) });
     }
     const back = `${CONSENT_PATH}?request=${id}&back=1`;
     return redirect(302, `${context.origin}${context.signInPath}?returnTo=${encodeURIComponent(back)}`);
   }
   const open = await context.openScopes(person);
-  const { value } = found;
-  if (!open.ok) return closedAnswer(context, open, id, value, person);
-  const scopes = grantableScopes(value.scopes, open.scopes);
+  const { value: value2 } = found;
+  if (!open.ok) return closedAnswer(context, open, id, value2, person);
+  const scopes = grantableScopes(value2.scopes, open.scopes);
   const token = randomSecret();
-  const form = { request: requestKey(id), personId: person.personId, sub: person.sub, browser: value.browser, scopes };
-  await context.store.put(formKey(token), JSON.stringify(form), (value.expiresAt - context.now()) / 1e3);
+  const form = { request: requestKey(id), personId: person.personId, sub: person.sub, browser: value2.browser, scopes };
+  await context.store.put(formKey(token), JSON.stringify(form), (value2.expiresAt - context.now()) / 1e3);
   return consentAnswer(context, 200, {
     state: "ask",
     app: context.app,
-    clientName: value.clientName,
-    checked: value.checked,
-    redirectUri: value.redirectUri,
+    clientName: value2.clientName,
+    checked: value2.checked,
+    redirectUri: value2.redirectUri,
     scopes,
     ...signedIn(person),
     ...otherPerson(context, id),
@@ -740,28 +759,28 @@ async function decideConsent(context, request2) {
   const stored = await context.store.get(formKey(token));
   if (!stored) return expired();
   const form = JSON.parse(stored);
-  const { raw, value } = found;
-  if (form.request !== requestKey(id) || form.browser !== value.browser || form.personId !== person.personId || form.sub !== person.sub) {
+  const { raw, value: value2 } = found;
+  if (form.request !== requestKey(id) || form.browser !== value2.browser || form.personId !== person.personId || form.sub !== person.sub) {
     return refused();
   }
   const guard = { key: requestKey(id), equals: raw };
   const used = [{ op: "del", key: requestKey(id) }, { op: "del", key: formKey(token) }];
   const cleared = bindingCookie(context, id, "", 0).header;
-  const { redirectUri, state } = value;
+  const { redirectUri, state } = value2;
   if (decision === "cancel") {
     if (!await context.store.commit(guard, used)) return expired();
     return redirect(303, answerAddress(context, redirectUri, { error: "access_denied", state }), cleared);
   }
   const open = await context.openScopes(person);
-  if (!open.ok) return closedAnswer(context, open, id, value, person);
+  if (!open.ok) return closedAnswer(context, open, id, value2, person);
   const grant = {
     id: randomSecret(),
     personId: person.personId,
     personIds: person.personIds,
     sub: person.sub,
-    clientId: value.clientId,
-    clientName: value.clientName,
-    checked: value.checked,
+    clientId: value2.clientId,
+    clientName: value2.clientName,
+    checked: value2.checked,
     scopes: grantableScopes(form.scopes, open.scopes),
     createdAt: context.now(),
     lastUsedAt: context.now()
@@ -770,11 +789,11 @@ async function decideConsent(context, request2) {
   if (!access.ok) {
     return access.why === "no-access" ? consentAnswer(context, 403, {
       state: "no-access",
-      ...askedBy(value),
+      ...askedBy(value2),
       ...signedIn(person),
-      ...wayBack(context, value),
+      ...wayBack(context, value2),
       ...otherPerson(context, id)
-    }) : unanswered(context, id, value, person);
+    }) : unanswered(context, id, value2, person);
   }
   const code = randomSecret();
   const forCode = {
@@ -790,12 +809,12 @@ async function decideConsent(context, request2) {
     checked: grant.checked,
     scopes: grant.scopes,
     redirectUri,
-    challenge: value.challenge,
+    challenge: value2.challenge,
     expiresAt: context.now() + CODE_SECONDS * 1e3
   };
-  if (!documentClientUrl(value.clientId)) {
-    const client = await context.store.get(registeredClientKey(value.clientId));
-    if (client) await context.store.put(registeredClientKey(value.clientId), client, REGISTRATION_TTL_SECONDS);
+  if (!documentClientUrl(value2.clientId)) {
+    const client = await context.store.get(registeredClientKey(value2.clientId));
+    if (client) await context.store.put(registeredClientKey(value2.clientId), client, REGISTRATION_TTL_SECONDS);
   }
   const made = await context.store.commit(guard, [
     ...used,
@@ -910,18 +929,18 @@ function heldLocks() {
   const hold = holds.getStore();
   return hold && !hold.over ? [...hold.heldLocks] : [];
 }
-var refusal = (hold, sentence) => hold.asked ? new Error(sentence) : new ToolRefusal(sentence);
+var refusal = (hold, sentence2) => hold.asked ? new Error(sentence2) : new ToolRefusal(sentence2);
 function stopped(hold, why) {
   hold.stop ??= why;
   return refusal(hold, SENTENCE[hold.stop]);
 }
-var plain = (value) => JSON.parse(JSON.stringify(value ?? null));
+var plain = (value2) => JSON.parse(JSON.stringify(value2 ?? null));
 async function compare(shown, record) {
   const seen = shown.seen.filter((one) => one.record === record);
   const fields = [...new Set(seen.flatMap((one) => Object.keys(one.fields)))];
   try {
     const now = await shown.reread(record, fields);
-    const same = now && seen.every((one) => Object.entries(one.fields).every(([field, value]) => isDeepStrictEqual(plain(now[field]), plain(value))));
+    const same = now && seen.every((one) => Object.entries(one.fields).every(([field, value2]) => isDeepStrictEqual(plain(now[field]), plain(value2))));
     return same ? void 0 : "differs";
   } catch {
     return "unread";
@@ -1120,7 +1139,7 @@ async function runWithApproval(approval, work, claim) {
   if (blockedAfter) return { done: false, why: blockedAfter };
   const hold = holdOf("approval", [], approval.recipients, void 0, { changeId: approval.changeId, claim });
   try {
-    const value = await behind(hold, work);
+    const value2 = await behind(hold, work);
     if (hold.claiming.size) {
       hold.returning = true;
       if (!await waitForClaims(hold, hold.claimTimeoutMs)) {
@@ -1130,7 +1149,7 @@ async function runWithApproval(approval, work, claim) {
     }
     const why = jobProblem(hold);
     hold.over ??= "ended";
-    return why ? { done: false, why } : { done: true, value };
+    return why ? { done: false, why } : { done: true, value: value2 };
   } catch (error) {
     hold.over ??= "abandoned";
     if (hold.notSent) await waitForClaims(hold, hold.claimTimeoutMs);
@@ -1220,12 +1239,12 @@ function redisStore(redis, prefix) {
   const full = (key) => prefix + key;
   return {
     get: (key) => redis.get(full(key)),
-    put: async (key, value, ttlSeconds) => {
-      await redis.set(full(key), value, { ttlSeconds: wholeSeconds(ttlSeconds) });
+    put: async (key, value2, ttlSeconds) => {
+      await redis.set(full(key), value2, { ttlSeconds: wholeSeconds(ttlSeconds) });
     },
     take: async (key) => {
-      const value = await redis.eval(TAKE, [full(key)], []);
-      return typeof value === "string" ? value : null;
+      const value2 = await redis.eval(TAKE, [full(key)], []);
+      return typeof value2 === "string" ? value2 : null;
     },
     count: async (key, windowSeconds) => Number(await redis.eval(COUNT2, [full(key)], [String(windowSeconds)])),
     members: async (key) => {
@@ -1238,9 +1257,9 @@ function redisStore(redis, prefix) {
       const mode = guard === null ? "none" : guard.equals === null ? "absent" : "equals";
       const args = [mode, guard?.equals ?? "", notAfter === void 0 ? "" : String(Math.floor(notAfter))];
       for (const write of writes) {
-        const value = write.op === "put" ? write.value : "member" in write ? write.member : "";
+        const value2 = write.op === "put" ? write.value : "member" in write ? write.member : "";
         const ttl = "ttlSeconds" in write ? String(wholeSeconds(write.ttlSeconds)) : "";
-        args.push(write.op, value, ttl);
+        args.push(write.op, value2, ttl);
       }
       const wrote = await redis.eval(COMMIT, guard ? [full(guard.key), ...keys] : keys, args);
       return wrote === -1 ? tooLate() : wrote === 1;
@@ -1255,23 +1274,23 @@ function memoryStore(clock2 = Date.now) {
     return records.get(key);
   };
   const text = (key) => {
-    const value = live(key)?.value;
-    return typeof value === "string" ? value : null;
+    const value2 = live(key)?.value;
+    return typeof value2 === "string" ? value2 : null;
   };
   const set = (key) => {
-    const value = live(key)?.value;
-    return value instanceof Set ? value : new Set();
+    const value2 = live(key)?.value;
+    return value2 instanceof Set ? value2 : new Set();
   };
-  const save = (key, value, ttlSeconds) => {
-    records.set(key, { value, expiresAt: clock2() + wholeSeconds(ttlSeconds) * 1e3 });
+  const save = (key, value2, ttlSeconds) => {
+    records.set(key, { value: value2, expiresAt: clock2() + wholeSeconds(ttlSeconds) * 1e3 });
   };
   return {
     get: async (key) => text(key),
-    put: async (key, value, ttlSeconds) => save(key, value, ttlSeconds),
+    put: async (key, value2, ttlSeconds) => save(key, value2, ttlSeconds),
     take: async (key) => {
-      const value = text(key);
+      const value2 = text(key);
       records.delete(key);
-      return value;
+      return value2;
     },
     count: async (key, windowSeconds) => {
       const before = live(key);
@@ -1294,8 +1313,8 @@ function memoryStore(clock2 = Date.now) {
       return true;
     },
     dump: () => [...records.keys()].flatMap((key) => {
-      const value = live(key)?.value;
-      return value === void 0 ? [] : [[key, typeof value === "string" ? value : [...value]]];
+      const value2 = live(key)?.value;
+      return value2 === void 0 ? [] : [[key, typeof value2 === "string" ? value2 : [...value2]]];
     })
   };
 }
@@ -1310,7 +1329,7 @@ var byText = (list2, text) => [...list2].sort((a, b) => text(a) < text(b) ? -1 :
 function normalPreview(preview) {
   const seen = preview.seen.map((one) => ({
     ...one,
-    fields: Object.fromEntries(Object.entries(one.fields).map(([field, value]) => [field, value ?? null]))
+    fields: Object.fromEntries(Object.entries(one.fields).map(([field, value2]) => [field, value2 ?? null]))
   }));
   const kept = JSON.parse(JSON.stringify({ ...preview, seen }));
   return {
@@ -1641,7 +1660,7 @@ function changeStatusTool(deps, place, stillOpen) {
 import { randomUUID } from "node:crypto";
 
 var switchAt = (prefix) => `${prefix}switch`;
-var isSwitch = (value) => isRecord(value) && Object.entries(value).every(([name, part2]) => {
+var isSwitch = (value2) => isRecord(value2) && Object.entries(value2).every(([name, part2]) => {
   if (name === "all") return typeof part2 === "boolean";
   if (name === "steps") return Array.isArray(part2) && part2.every((step) => Number.isInteger(step));
   if (name === "tools") return Array.isArray(part2) && part2.every((tool) => typeof tool === "string");
@@ -1734,9 +1753,17 @@ async function listConnections(context) {
     if (!found) {
       await context.store.commit(null, lists.map((key) => ({ op: "remove", key, member: id })));
     } else if (isOwnGrant(person, found.grant)) {
-      const { clientName, scopes, createdAt } = found.grant;
+      const { clientName, scopes, createdAt, sendsTo } = found.grant;
       const checked = found.grant.checked === true;
-      connections.push({ id, clientName, checked, scopes, createdAt, lastUsedAt: await lastUsed(context, found.grant) });
+      connections.push({
+        id,
+        clientName,
+        checked,
+        ...!checked && sendsTo ? { sendsTo } : {},
+        scopes,
+        createdAt,
+        lastUsedAt: await lastUsed(context, found.grant)
+      });
     }
   }
   return { ok: true, connections: connections.sort((a, b) => b.createdAt - a.createdAt) };
@@ -1760,7 +1787,7 @@ var HEADINGS2 = {
 var HOW2 = { email: "Email", sms: "Text message", invite: "Calendar invite" };
 var GROUPS = [["now", "Now"], ["later", "Later"], ["if it fails", "Only if something fails"]];
 var ENTITIES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
-var asText = (value) => value.replace(/[&<>"']/g, (character) => ENTITIES[character]);
+var asText = (value2) => value2.replace(/[&<>"']/g, (character) => ENTITIES[character]);
 var list = (heading2, rows) => rows.length ? `<h2>${asText(heading2)}</h2><ul>${rows.map((row) => `<li>${asText(row)}</li>`).join("")}</ul>` : "";
 var rowsOf = (items2) => items2.map((one) => one.detail ? `${one.title}: ${one.detail}` : one.title);
 var address = (one) => one.id.includes("@") && one.id !== one.name ? `${one.name} (${one.id})` : one.name;
@@ -1788,7 +1815,7 @@ function messages(preview, told = false) {
   return `<h2>${told ? "Who is told" : "Who gets a message"}</h2>${nobody}${groups}${list("Cannot be reached", unreachable)}`;
 }
 function buttons(action, fields, confirm) {
-  const hidden = Object.entries(fields).map(([name, value]) => `<input type="hidden" name="${name}" value="${asText(value)}">`).join("");
+  const hidden = Object.entries(fields).map(([name, value2]) => `<input type="hidden" name="${name}" value="${asText(value2)}">`).join("");
   return `<form method="post" action="${asText(action)}">${hidden}<button name="decision" value="cancel">Cancel</button>${confirm ? ` <button name="decision" value="confirm">${confirm}</button>` : ""}</form>`;
 }
 var NOTES = {
@@ -1871,10 +1898,10 @@ async function runWrite(write, work) {
   const hold = write.hold ?? holdOf("direct");
   if (!change) hold.heldLocks = keys;
   const run = () => behind(hold, () => ports.run(session, work, { writes: true, fresh: true, ...change ? { change } : {} })).then(
-    (value) => {
+    (value2) => {
       if (!hold.claiming.size) {
         hold.over ??= "ended";
-        return value;
+        return value2;
       }
       hold.returning = true;
       return waitForClaims(hold, hold.claimTimeoutMs).then((settled) => {
@@ -1883,7 +1910,7 @@ async function runWrite(write, work) {
           hold.over ??= "abandoned";
           hold.unclaimed = true;
         }
-        return value;
+        return value2;
       });
     },
     (error) => {
@@ -2378,8 +2405,8 @@ import { randomUUID as randomUUID2 } from "node:crypto";
 import { createHash as createHash3 } from "node:crypto";
 
 var KEY_LINE = /^([a-z][a-z-]*):(.*)$/;
-function unquote(value) {
-  return value.length >= 2 && /^(["']).*\1$/.test(value) ? value.slice(1, -1) : value;
+function unquote(value2) {
+  return value2.length >= 2 && /^(["']).*\1$/.test(value2) ? value2.slice(1, -1) : value2;
 }
 function readFrontMatter(text) {
   const lines = text.split("\n").map((line) => line.replace(/\r$/, ""));
@@ -2397,8 +2424,8 @@ function readFrontMatter(text) {
   }
   return { ok: true, fields };
 }
-function toolsIn(value) {
-  const inner = /^\[(.*)\]$/.exec(value.trim())?.[1] ?? value;
+function toolsIn(value2) {
+  const inner = /^\[(.*)\]$/.exec(value2.trim())?.[1] ?? value2;
   return inner.split(",").map((name) => name.trim()).filter((name) => name !== "");
 }
 
@@ -2578,8 +2605,8 @@ function respond(status, body2, headers = {}) {
     headers: { ...body2 === null ? {} : { "content-type": "application/json" }, "cache-control": "no-store", ...headers }
   });
 }
-function deny(status, error, sentence, headers = {}) {
-  return respond(status, { error, error_description: sentence }, headers);
+function deny(status, error, sentence2, headers = {}) {
+  return respond(status, { error, error_description: sentence2 }, headers);
 }
 function rpcError(status, id, code, message, data) {
   return respond(status, { jsonrpc: "2.0", id, error: { code, message, ...data === void 0 ? {} : { data } } });
@@ -2597,23 +2624,23 @@ async function readBody(request2) {
   let size = 0;
   const reader = request2.body.getReader();
   for (; ; ) {
-    const { done, value } = await reader.read();
+    const { done, value: value2 } = await reader.read();
     if (done) return Buffer.concat(chunks).toString("utf8");
-    size += value.byteLength;
+    size += value2.byteLength;
     if (size > MAX_BODY_BYTES) {
       await reader.cancel();
       return null;
     }
-    chunks.push(value);
+    chunks.push(value2);
   }
 }
-function deeperThan(value, levels) {
-  if (typeof value !== "object" || value === null) return false;
-  return levels === 0 || Object.values(value).some((inner) => deeperThan(inner, levels - 1));
+function deeperThan(value2, levels) {
+  if (typeof value2 !== "object" || value2 === null) return false;
+  return levels === 0 || Object.values(value2).some((inner) => deeperThan(inner, levels - 1));
 }
-function headerName(value) {
-  const encoded = value === null ? null : /^=\?base64\?(.*)\?=$/.exec(value);
-  return encoded ? Buffer.from(encoded[1], "base64").toString("utf8") : value;
+function headerName(value2) {
+  const encoded = value2 === null ? null : /^=\?base64\?(.*)\?=$/.exec(value2);
+  return encoded ? Buffer.from(encoded[1], "base64").toString("utf8") : value2;
 }
 function modernProblem(request2, message) {
   const { id, method, params } = message;
@@ -2654,7 +2681,7 @@ function abilities(capabilities) {
     url: isRecord(elicitation["url"])
   };
 }
-var jsonBytes = (value) => Buffer.byteLength(JSON.stringify(value) ?? "", "utf8");
+var jsonBytes = (value2) => Buffer.byteLength(JSON.stringify(value2) ?? "", "utf8");
 var toolResult = (text, data, screen) => ({
   content: [{ type: "text", text }],
   structuredContent: data,
@@ -2991,7 +3018,8 @@ There is more. For the next page, call again with cursor: ${cursor}`;
     const who = await signIn.authenticate(request2).catch(() => ({ ok: false, why: "outage" }));
     if (!who.ok) {
       if (who.why === "outage") return unavailable();
-      return deny(401, "unauthorized", "Sign in to use this address.", { "www-authenticate": unauthorizedChallenge(origin) });
+      const words = request2.headers.has("authorization") ? connectAgain(ports.app) : "Sign in to use this address.";
+      return deny(401, "unauthorized", words, { "www-authenticate": unauthorizedChallenge(origin) });
     }
     const { grant } = who;
     line.personId = grant.personId;
@@ -3114,7 +3142,8 @@ var PAGE_SCRIPT = String.raw`(function () {
 })();`;
 
 var ENTITIES2 = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
-var asHtml = (value) => value.replace(/[&<>"']/g, (character) => ENTITIES2[character]);
+var asHtml = (value2) => value2.replace(/[&<>"']/g, (character) => ENTITIES2[character]);
+var typed = (value2) => `<bdi>${asHtml(value2)}</bdi>`;
 var ICONS = {
   archive: ["m20.25 7.5-.625 10.632a2.25 2.25 0 0 1-2.247 2.118H6.622a2.25 2.25 0 0 1-2.247-2.118L3.75 7.5M10 11.25h4M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125Z"],
   bad: ["M12 9v3.75m9-.75a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 3.75h.008v.008H12v-.008Z"],
@@ -3141,12 +3170,12 @@ var screenIcon = (name, className = "fm-ic") => `<svg class="${className}" data-
 var isWebAddress = (address2) => /^https?:\/\//i.test(address2 ?? "");
 var link = (href, className, inner) => `<a class="${className}" href="${asHtml(href)}">${inner}</a>`;
 var linkButton = (href, label, className = "") => link(href, `fm-btn${className ? ` ${className}` : ""}`, label);
-function decisionButton(value, label, kind, busy, sending = false) {
+function decisionButton(value2, label, kind, busy, sending = false) {
   const state = sending ? busy ? ' aria-busy="true" aria-disabled="true"' : ' aria-disabled="true"' : "";
   const inner = busy ? `<span class="fm-idle">${asHtml(label)}</span><span class="fm-busy">${screenIcon("spin", "fm-ic-s fm-spin")}${asHtml(busy)}</span>` : asHtml(label);
-  return `<button class="fm-btn${kind ? ` ${kind}` : ""}" name="decision" value="${value}"${busy ? ` data-busy="${asHtml(busy)}"` : ""}${state}>${inner}</button>`;
+  return `<button class="fm-btn${kind ? ` ${kind}` : ""}" name="decision" value="${value2}"${busy ? ` data-busy="${asHtml(busy)}"` : ""}${state}>${inner}</button>`;
 }
-var postForm = (action, fields, buttons2, one = false) => `<form method="post" action="${asHtml(action)}">` + Object.entries(fields).map(([name, value]) => `<input type="hidden" name="${asHtml(name)}" value="${asHtml(value)}">`).join("") + `<div class="fm-actions"${one ? " data-one" : ""}>${buttons2}</div></form>`;
+var postForm = (action, fields, buttons2, one = false) => `<form method="post" action="${asHtml(action)}">` + Object.entries(fields).map(([name, value2]) => `<input type="hidden" name="${asHtml(name)}" value="${asHtml(value2)}">`).join("") + `<div class="fm-actions"${one ? " data-one" : ""}>${buttons2}</div></form>`;
 var pageNote = (tone, icon, inner, role = "") => `<div class="fm-note"${tone ? ` data-tone="${tone}"` : ""}${role ? ` role="${role}"` : ""}>${screenIcon(icon)}<div>${inner}</div></div>`;
 var pageTitle = (text) => `<h1 class="fm-title" tabindex="-1">${asHtml(text)}</h1>`;
 var pageLead = (text) => `<p class="fm-lead">${asHtml(text)}</p>`;
@@ -3180,10 +3209,12 @@ function day(at) {
 }
 var changedTag = () => `<span class="fm-tag">${screenIcon("warn", "fm-ic-s")}<span>Changed since you looked</span></span>`;
 var heading = (title, count) => `<h2 class="fm-sec-h">${asHtml(title)}${count === void 0 ? "" : ` <span class="fm-n">${count}</span>`}</h2>`;
+var value = (text) => ({ html: typed(text) });
+var sentence = (text) => ({ html: asHtml(text) });
 function items(title, rows, tone = "") {
   if (!rows.length) return "";
   const drawn = rows.map(
-    (row) => `<li>${screenIcon(row.icon)}<span>${asHtml(row.title)}${row.detail ? `<small>${asHtml(row.detail)}</small>` : ""}${row.changed ? changedTag() : ""}</span></li>`
+    (row) => `<li>${screenIcon(row.icon)}<span>${row.title.html}${row.detail ? `<small>${row.detail.html}</small>` : ""}${row.changed ? changedTag() : ""}</span></li>`
   ).join("");
   return `<section class="fm-sec">${heading(title, rows.length)}<ul class="fm-items"${tone ? ` data-tone="${tone}"` : ""}>${drawn}</ul></section>`;
 }
@@ -3191,10 +3222,10 @@ var sameEdit = (a, b) => a.what === b.what && a.field === b.field && a.before ==
 function sideBySide(title, preview, previous) {
   const edits = preview.edits ?? [];
   if (!edits.length) return "";
-  const cell = (label, value, className) => `<div class="fm-ba-cell ${className}"><span class="fm-vh">${label}: </span>${value ? asHtml(value) : '<span class="fm-empty">Empty</span>'}</div>`;
+  const cell = (label, text, className) => `<div class="fm-ba-cell ${className}"><span class="fm-vh">${label}: </span>${text ? typed(text) : '<span class="fm-empty">Empty</span>'}</div>`;
   const rows = edits.map((edit) => {
     const changed = previous && !(previous.edits ?? []).some((one) => sameEdit(one, edit));
-    return `<div class="fm-ba-row"><div class="fm-ba-what"><b>${asHtml(edit.what)}</b><span>${asHtml(edit.field)}</span>${changed ? changedTag() : ""}</div>${cell("Now", edit.before, "fm-now")}${cell("After", edit.after, "fm-after")}</div>`;
+    return `<div class="fm-ba-row"><div class="fm-ba-what"><b>${typed(edit.what)}</b><span>${asHtml(edit.field)}</span>${changed ? changedTag() : ""}</div>${cell("Now", edit.before, "fm-now")}${cell("After", edit.after, "fm-after")}</div>`;
   }).join("");
   return `<section class="fm-sec">${heading(title, edits.length)}<div class="fm-ba"><div class="fm-ba-head" aria-hidden="true"><span>Now</span><span>After</span></div>${rows}</div></section>`;
 }
@@ -3205,8 +3236,8 @@ function listSection(list2, tense, previous) {
     const untrue = tense !== "done" && item2.detail?.toLowerCase() === done.toLowerCase();
     return {
       icon: tense === "done" && list2.kind !== "remove" ? "check" : LIST_ICONS[list2.kind],
-      title: item2.title,
-      detail: untrue ? void 0 : item2.detail,
+      title: value(item2.title),
+      detail: untrue || !item2.detail ? void 0 : value(item2.detail),
       changed: before && !before.some((one) => one.title === item2.title && one.detail === item2.detail)
     };
   });
@@ -3218,8 +3249,8 @@ function whatHappens(preview, tense, previous) {
     "What changed",
     (preview.edits ?? []).map((edit) => ({
       icon: "check",
-      title: `${edit.what}, ${edit.field.toLowerCase()}`,
-      detail: edit.after || "Empty"
+      title: { html: `${typed(edit.what)}, ${asHtml(edit.field.toLowerCase())}` },
+      detail: edit.after ? value(edit.after) : sentence("Empty")
     })),
     "ok"
   ) : sideBySide(tense === "ahead" ? "What will change" : "What was asked", preview, previous);
@@ -3227,20 +3258,20 @@ function whatHappens(preview, tense, previous) {
     LIST_HEADINGS.do[tense],
     preview.lines.map((line) => ({
       icon: tense === "done" ? "check" : "right",
-      title: line,
+      title: sentence(line),
       changed: previous && !previous.lines.includes(line)
     })),
     tense === "done" ? "ok" : ""
   );
   return edits + lines + (preview.lists ?? []).map((list2) => listSection(list2, tense, previous)).join("");
 }
-var nameOf = (one) => one.id.includes("@") && one.id !== one.name ? `${one.name} (${one.id})` : one.name;
-var sentLine = (one) => `${SENT_AS[one.how][1]}${one.why ? `. ${one.why}` : ""}`;
+var nameOf = (one) => one.id.includes("@") && one.id !== one.name ? { html: `${typed(one.name)} (${typed(one.id)})` } : value(one.name);
+var sentLine = (one) => sentence(`${SENT_AS[one.how][1]}${one.why ? `. ${one.why}` : ""}`);
 function messages2(preview, told, previous) {
   const unreachable = preview.unreachable ?? [];
   const title = told ? "Who is told" : "Who gets a message";
   const group = (label, rows, tone = "") => rows.length ? `<p class="fm-grp">${label}</p><ul class="fm-items"${tone ? ` data-tone="${tone}"` : ""}>` + rows.map(
-    (row) => `<li>${screenIcon(row.icon)}<span>${asHtml(row.title)}<small>${asHtml(row.detail ?? "")}</small>${row.changed ? changedTag() : ""}</span></li>`
+    (row) => `<li>${screenIcon(row.icon)}<span>${row.title.html}<small>${row.detail?.html ?? ""}</small>${row.changed ? changedTag() : ""}</span></li>`
   ).join("") + "</ul>" : "";
   const groups = WHEN.map(
     ([when, label]) => group(
@@ -3256,7 +3287,7 @@ function messages2(preview, told, previous) {
   const nobody = preview.recipients.length ? "" : `<p class="fm-plain">${screenIcon("none")}<span>${told ? "Nobody. No email, text or invite was sent." : "Nobody. This sends no email, text or invite."}</span></p>`;
   const cannot = group(
     "Cannot be reached",
-    unreachable.map((one) => ({ icon: "warn", title: one.name, detail: one.why })),
+    unreachable.map((one) => ({ icon: "warn", title: value(one.name), detail: sentence(one.why) })),
     "warn"
   );
   return `<section class="fm-sec">${heading(title, preview.recipients.length || void 0)}${nobody}${groups}${cannot}</section>`;
@@ -3320,7 +3351,7 @@ function outcome(look, view) {
     }
     case "partly": {
       const { done = [], notDone = [], notSent = [], someSent, maybeSent, rest, message } = change.outcome ?? {};
-      const rows = (list2, icon) => list2.map((one) => ({ icon, ...one }));
+      const rows = (list2, icon) => list2.map(({ title, detail }) => ({ icon, title: value(title), ...detail && { detail: value(detail) } }));
       const held = change.outcome?.held !== false;
       const unsent = (notSent.length > 0 || change.outcome?.held === true) && !notDone.length && done.length > 0 && held;
       const why = message ?? (!held ? void 0 : someSent ? SENTENCE.someHeld : maybeSent ? `${SENTENCE.heldThisRun} ${SENTENCE.twice}` : void 0);
@@ -3403,12 +3434,10 @@ var may = (icon, title, detail) => `<li>${screenIcon(icon)}<span><span class="fm
 function ask(look, view) {
   const named = namedOf(view);
   const unknown = !view.checked;
-  const address2 = URL.canParse(view.redirectUri) ? new URL(view.redirectUri) : void 0;
-  const to = loopbackRedirectKey(view.redirectUri) !== null ? `an app on this computer (${address2.hostname})` : address2?.host || view.redirectUri;
   const warning = unknown ? pageNote(
     "warn",
     "warn",
-    `<b>Favor has not checked this assistant.</b> It calls itself &ldquo;${asHtml(view.clientName)}&rdquo;. If you allow, it sends you to <span class="fm-mono">${asHtml(to)}</span>. Allow only if you set it up yourself.`
+    `<b>Favor has not checked this assistant.</b> It calls itself &ldquo;${asHtml(view.clientName)}&rdquo;. If you allow, it sends you to <span class="fm-mono">${asHtml(sendsToWords(view.redirectUri))}</span>. Allow only if you set it up yourself.`
   ) : "";
   const { words } = look;
   const changes = view.scopes.includes("write") ? may("pencil", "Make the changes you can make", words.changes) + may(
@@ -4237,7 +4266,7 @@ function question2(view) {
   const app = view.app.charAt(0).toUpperCase() + view.app.slice(1);
   const client = asHtml(view.clientName);
   const unchecked = view.checked ? "" : `<p><strong>Favor has not checked this assistant.</strong> Allow sends you to ${asHtml(view.redirectUri)}</p>`;
-  const hidden = Object.entries(view.fields).map(([name, value]) => `<input type="hidden" name="${name}" value="${asHtml(value)}">`).join("");
+  const hidden = Object.entries(view.fields).map(([name, value2]) => `<input type="hidden" name="${name}" value="${asHtml(value2)}">`).join("");
   const may2 = view.scopes.includes("write") ? "see and change" : "see (not change)";
   return `<h1>${client} wants to use ${app} as you</h1><p>Signed in as ${asHtml(view.personName)}. It will ${may2} what you can in ${app}.</p>` + unchecked +
   `<form method="post" action="${asHtml(view.action)}" onsubmit="if(this.dataset.sent)return false;this.dataset.sent='1'">${hidden}<button name="decision" value="allow">Allow</button> <button name="decision" value="cancel">Cancel</button></form>`;
@@ -4280,7 +4309,7 @@ var answerServerMetadata = (context, request2) => metadata(context, request2, {
   client_id_metadata_document_supported: true,
   authorization_response_iss_parameter_supported: true
 });
-var strings = (value) => Array.isArray(value) && value.every((item2) => typeof item2 === "string");
+var strings = (value2) => Array.isArray(value2) && value2.every((item2) => typeof item2 === "string");
 async function answerRegister(context, request2) {
   if (request2.method !== "POST") return methodNotAllowed("POST");
   const limited = await overLimit(context, request2, "register", 10, 60 * 60);
@@ -4394,6 +4423,7 @@ async function exchangeCode(context, form) {
     clientId: issued.clientId,
     clientName: issued.clientName,
     checked: issued.checked,
+    ...issued.checked === true ? {} : { sendsTo: sendsToWords(issued.redirectUri) },
     scopes: issued.scopes,
     createdAt: context.now(),
     refreshedAt: context.now(),
@@ -4405,23 +4435,24 @@ async function exchangeCode(context, form) {
   return kept ? passes.answer() : badGrant();
 }
 async function refreshPasses(context, form, heardBy) {
+  const stopped2 = () => signInError(400, "invalid_grant", connectAgain(context.app));
   const presented = form.get("refresh_token") ?? "";
   const clientId = form.get("client_id");
   if (!presented || !clientId) return signInError(400, "invalid_request", "refresh_token and client_id are required.");
-  if (!hasPassShape(context, "rt", presented)) return badGrant();
+  if (!hasPassShape(context, "rt", presented)) return stopped2();
   const grantId = await context.store.get(refreshKey(presented));
   const found = grantId ? await readStoredGrant(context, grantId) : null;
   if (!(await context.openScopes(found?.grant)).ok) return retryShortly();
-  if (!found) return badGrant();
+  if (!found) return stopped2();
   const { raw, grant } = found;
   const hash = secretHash(presented);
   const now = context.now();
   const recent = grant.recent.filter(([, replacedAt]) => now - replacedAt < REUSE_GRACE_MS);
   if (hash !== grant.refreshHash) {
     if (!recent.some(([replaced]) => replaced === hash)) await endGrant(context, grant.id);
-    return badGrant();
+    return stopped2();
   }
-  if (clientId !== grant.clientId) return badGrant();
+  if (clientId !== grant.clientId) return stopped2();
   const refresh = newPass(context, "rt");
   const next = { ...grant, refreshedAt: now, refreshHash: secretHash(refresh), recent: [...recent, [hash, now]] };
   const passes = issuePasses(context, next, refresh);
@@ -4430,7 +4461,7 @@ async function refreshPasses(context, form, heardBy) {
   const landBy = heardBy - context.deadlineMs / 4;
   const commit = context.store.commit(guard, passes.writes, storeNow + landBy - Date.now());
   const wrote = await signInDeadline(heardBy - Date.now(), commit).catch(() => void 0);
-  if (wrote === false) return badGrant();
+  if (wrote === false) return stopped2();
   if (wrote && Date.now() <= heardBy) return passes.answer();
   await context.store.commit({ key: guard.key, equals: JSON.stringify(next) }, [
     { op: "put", key: guard.key, value: raw, ttlSeconds: secondsUntil(context, grantEnd(grant)) }
@@ -4513,6 +4544,7 @@ function createSignIn(ports, options) {
     saveCaps: (grantId, caps) => within2(saveGrantCaps(context, grantId, caps)),
     connections: () => within2(listConnections(context)).catch(() => ({ ok: false, why: "outage" })),
     disconnect: (grantId, headers) => within2(endOwnConnection(context, grantId, headers)).catch(() => ({ ok: false, why: "outage" })),
+    signedIn: (person) => within2(keepSignIn(context, person)),
     challenge: () => signInChallenge(origin)
   };
 }
@@ -4570,6 +4602,7 @@ export {
   RESOURCE_METADATA_PATH,
   REUSE_GRACE_MS,
   SERVED_VERSIONS,
+  SIGNED_IN_MS,
   TOKEN_RETRY_SECONDS,
   ToolInputError,
   ToolNotFound,
@@ -4592,6 +4625,7 @@ export {
   cleanClientName,
   codeGrantKey,
   codeKey,
+  connectAgain,
   consentAnswer,
   createAppMcp,
   createConfirmPage,
@@ -4619,6 +4653,7 @@ export {
   isPublicAddress,
   isThisResource,
   issuePasses,
+  keepSignIn,
   knownAssistantName,
   listConnections,
   listGrant,
@@ -4646,6 +4681,7 @@ export {
   saveGrantCaps,
   secondsUntil,
   secretHash,
+  sendsToWords,
   signInChallenge,
   signInDeadline,
   signInError,

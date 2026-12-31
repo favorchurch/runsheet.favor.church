@@ -1,4 +1,4 @@
-/* favor-app-mcp 0.5.3 sha256:813424a7aaaa9612d30b3300ad985e9c80d3fe84472fabaaff49aa48be1fd619. Generated: do not edit. */
+/* favor-app-mcp 0.5.5 sha256:cc161c3898960a0c73a6b36ac685dcec537502b18fe48b9c014deaeb815fa9c9. Generated: do not edit. */
 export declare const CONFIRM_PATH: string;
 declare const confirmAddress: (origin: string, id: string) => string;
 declare const statusToolName: (app: string) => string;
@@ -761,6 +761,7 @@ export type ConsentScreen = (Ask & {
 declare function drawConsentScreen(look: Look, view: ConsentScreen, nonce: string): string;
 
 declare const asHtml: (value: string) => string;
+declare const typed: (value: string) => string;
 declare const ICONS: {
     archive: string[];
     bad: string[];
@@ -846,6 +847,7 @@ export declare function authenticatePass(context: SignInContext, request: Reques
 export declare function saveGrantCaps(context: SignInContext, grantId: string, caps: NonNullable<Grant['caps']>): Promise<void>;
 export type Connection = Pick<Grant, 'id' | 'clientName' | 'scopes' | 'createdAt' | 'lastUsedAt'> & {
     checked: boolean;
+    sendsTo?: string;
 };
 export type ConnectionList = {
     ok: true;
@@ -891,6 +893,7 @@ export declare const KNOWN_ASSISTANTS: readonly {
 }[];
 export declare function knownAssistantName(clientId: string, redirectUri: string): string | null;
 export declare function loopbackRedirectKey(uri: string): string | null;
+export declare function sendsToWords(redirectUri: string): string;
 export declare function isAllowedRedirect(uri: string): boolean;
 export declare function redirectMatches(registered: readonly string[], requested: string): boolean;
 export declare function cleanClientName(value: unknown): string;
@@ -965,8 +968,10 @@ export declare const ACCESS_PASS_MS: number;
 export declare const REFRESH_IDLE_MS: number;
 export declare const GRANT_TOTAL_MS: number;
 export declare const REUSE_GRACE_MS: number;
+export declare const SIGNED_IN_MS: number;
 export type StoredGrant = Omit<Grant, 'caps' | 'lastUsedAt'> & {
     refreshedAt: number;
+    sendsTo?: string;
     refreshHash: string;
     recent: [hash: string, replacedAt: number][];
 };
@@ -980,6 +985,8 @@ export declare const hasAnyAppPassShape: (value: string) => boolean;
 export declare const ownerKeys: ({ personId, sub }: Pick<Grant, "personId" | "sub">) => string[];
 export declare const isOwnGrant: (person: Pick<Grant, "personId" | "sub">, grant: Pick<Grant, "personId" | "sub">) => boolean;
 export declare const listGrant: (grant: Pick<Grant, "id" | "personId" | "sub">) => StoreWrite[];
+export type WebsiteSignIn = Pick<Grant, 'personId' | 'personIds' | 'sub'>;
+export declare function keepSignIn(context: SignInContext, { sub, personId, personIds }: WebsiteSignIn): Promise<void>;
 export declare const grantEnd: (grant: StoredGrant) => number;
 export declare const secondsUntil: (context: SignInContext, time: number) => number;
 export declare function readStoredGrant(context: SignInContext, id: string): Promise<{
@@ -994,6 +1001,7 @@ export declare function issuePasses(context: SignInContext, grant: StoredGrant, 
 
 export declare function signInJson(status: number, body: unknown, headers?: Record<string, string>): Response;
 export declare const signInError: (status: number, error: string, description: string, headers?: Record<string, string>) => Response;
+export declare const connectAgain: (app: AppId) => string;
 export declare const signInUnavailable: (retrySeconds?: number) => Response;
 export declare const methodNotAllowed: (allow: string) => Response;
 export declare function readLimitedBody(request: Request, limit: number): Promise<string | null>;
@@ -1024,6 +1032,7 @@ export type SignInServer = SignIn & {
     testPass(request: Request): Promise<Response>;
     connections(): Promise<ConnectionList>;
     disconnect(grantId: string, headers: Headers): Promise<Disconnection>;
+    signedIn(person: WebsiteSignIn): Promise<void>;
     challenge(): string;
 };
 export declare function createSignIn<Session>(ports: AppPorts<Session>, options: SignInOptions): SignInServer;
