@@ -462,7 +462,7 @@ describe('activity editor', () => {
     const target = { channelId: 2293, time: '4PM', itemId: 901, songItemId: 555, currentKeys: 'G' };
     const makeDraft = (rows: ServicePlan['activities']): EditorDraft => ({
       rows,
-      songs: { 555: [{ id: 555, title: 'Paper Lantern Road', key: 'G' }] },
+      songs: [{ id: 555, title: 'Paper Lantern Road', key: 'G' }],
       songKeysEnabled: true,
       isNew: false,
       ready: true,
@@ -489,7 +489,7 @@ describe('activity editor', () => {
     const { rerender } = render(
       <MotionProvider>
         <EditorDraftContext.Provider value={makeDraft([rowA, rowB])}>
-          <ActivityEditor activity={rowA} plan={plan} pose="open" onClose={() => undefined} />
+          <ActivityEditor activity={rowA} plan={plan} onClose={() => undefined} />
         </EditorDraftContext.Provider>
       </MotionProvider>,
     );
@@ -499,7 +499,7 @@ describe('activity editor', () => {
     rerender(
       <MotionProvider>
         <EditorDraftContext.Provider value={makeDraft([rowA, rowB])}>
-          <ActivityEditor activity={rowB} plan={plan} pose="open" onClose={() => undefined} />
+          <ActivityEditor activity={rowB} plan={plan} onClose={() => undefined} />
         </EditorDraftContext.Provider>
       </MotionProvider>,
     );
