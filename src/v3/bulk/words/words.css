@@ -1,0 +1,68 @@
+/* Issue 671 F: the small formatting bar beside the selected words. Its sizes are fixed: it follows neither the
+   Runsheet text size nor the table zoom, so that it stays a target. */
+.v3 .v3-wb {
+  position: fixed;
+  z-index: var(--z-pop);
+  width: max-content;
+  padding: var(--s1);
+  border: 1px solid var(--rule-2);
+  border-radius: calc(var(--r1) + var(--s1));
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  font-family: var(--font-inter), Arial, sans-serif;
+}
+.v3 .v3-wb-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.v3 .v3-wb-more {
+  margin-top: var(--s1);
+  padding-top: var(--s1);
+  border-top: 1px solid var(--rule);
+}
+.v3 .v3-wb-row > button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--s6);
+  height: var(--s6);
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r1);
+  background: none;
+  color: var(--ink);
+  font-size: var(--t-m);
+  line-height: 1;
+  text-align: center;
+}
+.v3 .v3-wb-row > button > svg {
+  width: var(--t-l);
+  height: var(--t-l);
+}
+.v3 .v3-wb-row > button:is([aria-pressed='true'], [aria-expanded='true']) {
+  background: var(--sunk);
+}
+.v3 .v3-wb-row > button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: calc(var(--ring-offset) * -1);
+}
+@media (hover: hover) {
+  .v3 .v3-wb-row > button:hover {
+    background: var(--sunk);
+  }
+}
+.v3 .v3-wb-sep {
+  flex: none;
+  width: 1px;
+  height: var(--s5);
+  margin: 0 2px;
+  background: var(--rule);
+}
+/* The swatches are the workspace bar's own, hung from the button. */
+.v3 .v3-wb .v3-pop {
+  position: fixed;
+  padding: var(--s2);
+  min-width: 0;
+}
