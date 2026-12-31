@@ -238,17 +238,16 @@ function RosterGrid({ entries, perRow }: { entries: RunsheetExportRosterEntry[];
   );
 }
 
-/** About half a page of notes. A heading with more has to break across pages. */
+/** The lines a section heading, title and notes, may be kept whole at. One with more has to break across pages. */
 const UNBROKEN_HEADING_LINES = 30;
-/** Roughly what one line of the notes holds across the page. */
-const NOTE_LINE_CHARS = 150;
 
 /** A section heading across the table: its title and set time, then its people and notes. */
 function SectionHeading({ title, setTime, notes, wholeLines }: { title: string; setTime: string; notes: string; wholeLines: number }) {
-  const lines = notes.split('\n').reduce((sum, line) => sum + Math.ceil(line.length / NOTE_LINE_CHARS), 0);
+  // Its set time takes up to a fifth of the title's line.
+  const lines = Math.ceil((mostHeight(title, CONTENT_WIDTH * 0.8, 10) + mostHeight(notes, CONTENT_WIDTH, 7.5) + 12) / CELL_LINE);
   return (
     // Stays whole, and keeps room for the first row under it, so it is not left at the foot of a page.
-    <View wrap={lines > Math.min(UNBROKEN_HEADING_LINES, wholeLines - 2)} minPresenceAhead={30} style={styles.sectionRow}>
+    <View wrap={lines > Math.min(UNBROKEN_HEADING_LINES, wholeLines)} minPresenceAhead={30} style={styles.sectionRow}>
       <View style={styles.sectionLine}>
         <Text style={styles.sectionTitle}>{title}</Text>
         {setTime ? <Text style={styles.sectionSetTime}>{setTime}</Text> : null}
