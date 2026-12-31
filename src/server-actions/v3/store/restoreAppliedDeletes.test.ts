@@ -524,6 +524,32 @@ describe('restoreAppliedDeletes', () => {
     expect(only('Offering').Id).toBe(putBack);
   });
 
+  it('makes no second copy of a restored one deleted by hand and put back with Undo, twice over (issue 480)', async () => {
+    // Without a sibling key, only the marker says which activity it was.
+    fakeRock.setValue(104, 'SIBLINGKEY', '');
+    await deleteOffering();
+    const applied = point();
+    expect(await restore(applied)).toEqual(restoredOne);
+    for (const requestKey of ['3f0c2a5e-1111-4222-8333-944445555666', 'undo-again']) {
+      const deleted = await deleteActivity({ channelId: FOUR, itemId: only('Offering').Id });
+      if (deleted.status !== 'saved') throw new Error('not deleted');
+      expect(deleted.restore.restoredFrom).toEqual({ point: applied, itemId: 104 });
+      const back = await restoreActivity({ channelId: FOUR, snapshot: deleted.restore, requestKey });
+      const again = await restoreActivity({ channelId: FOUR, snapshot: deleted.restore, requestKey });
+      expect(again).toMatchObject({ status: 'saved', itemId: (back as { itemId: number }).itemId });
+      const putBack = only('Offering');
+      expect(putBack.ForeignKey!.length).toBeLessThanOrEqual(100);
+      expect(await restore(applied)).toEqual({ success: true, restored: 0, came: [], failed: [] });
+      expect(only('Offering').Id).toBe(putBack.Id);
+    }
+  });
+
+  it('gives an ordinary deleted activity no such mark', async () => {
+    const deleted = await deleteActivity({ channelId: FOUR, itemId: 104 });
+    expect(deleted).toMatchObject({ status: 'saved' });
+    expect((deleted as { restore: object }).restore).not.toHaveProperty('restoredFrom');
+  });
+
   it('says a half-made copy did not come back when a value of the chosen version cannot be written', async () => {
     await save(101, 'DURATION', '5', '6');
     const older = newest();
