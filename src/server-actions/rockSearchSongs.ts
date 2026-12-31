@@ -26,16 +26,17 @@ export async function rockSearchSongs(query = ''): Promise<{
       ? `ContentChannelId eq 18 and substringof('${q}', Title)`
       : `ContentChannelId eq 18`;
 
-    const items = (await rockGet('/ContentChannelItems', {
-      $filter: filter,
-      $select: 'Id,Title',
-      $top: 50,
-      $orderby: 'Title asc',
-    })) as Array<{ Id: number; Title: string }> | null;
-
-    if (!items) {
-      return { success: true, songs: [] };
-    }
+    const items = (await rockGet(
+      '/ContentChannelItems',
+      {
+        $filter: filter,
+        $select: 'Id,Title',
+        $top: 50,
+        $orderby: 'Title asc',
+      },
+      undefined,
+      { mustBeList: true },
+    )) as Array<{ Id: number; Title: string }>;
 
     const seenCleanTitles = new Set<string>();
     const songs: SongOption[] = [];

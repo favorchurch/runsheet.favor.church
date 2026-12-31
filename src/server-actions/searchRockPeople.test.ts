@@ -3,7 +3,7 @@ import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { ROCK_CAMPUS_CODES } from '@/lib/rosterAccess';
 import { ALL_CAMPUSES, type RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { rockGet } from '@/server-actions/internal/rockFetch';
-import { searchRockPeople } from './searchRockPeople';
+import { findRockPeople, searchRockPeople } from './searchRockPeople';
 
 jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn() }));
 jest.mock('@/server-actions/internal/rockFetch', () => ({ rockGet: jest.fn() }));
@@ -261,5 +261,35 @@ describe('a Global editor', () => {
       ['Rock /People/Search failed, falling back to OData:', 'status unknown'],
       ['Error searching Rock people:', 'status unknown'],
     ]);
+  });
+});
+
+describe('whether the search could be read', () => {
+  const down = () => new Error('down');
+  const nameless = { PersonId: 4, FirstName: 'Abe', LastName: 'Testcruz' };
+
+  it.each([
+    ['nobody found', manila, [[], []], 0, false],
+    ['the first query failed', manila, [down()], 0, true],
+    ['the second failed', manila, [[row(1)], down()], 1, true],
+    ['the second answered nothing', manila, [[], null], 0, true],
+    ['the first answered nothing, the second people', manila, [null, [row(1)]], 1, false],
+    ['nobody found anywhere', global, [[], []], 0, false],
+    ['people of the search', global, [[nameless]], 1, false],
+    ['the search failed, the names found nobody', global, [down(), []], 0, true],
+    ['the names failed', global, [[], down()], 0, true],
+    ['the names answered nothing', global, [[], null], 0, true],
+  ])('%s', async (_label, session, list, count, unread) => {
+    mockSession.mockResolvedValue(session as any);
+    answers(...(list as unknown[]));
+    const found = await findRockPeople('cruz');
+    expect([found.people.length, found.unread]).toEqual([count, unread]);
+  });
+
+  it('is not in doubt for someone who may search nobody, and is when the session fails', async () => {
+    mockSession.mockResolvedValue({ rolesMap: { viewer: ['7001'] } } as any);
+    expect(await findRockPeople('cruz')).toEqual({ people: [], unread: false });
+    mockSession.mockRejectedValue(down());
+    expect(await findRockPeople('cruz')).toEqual({ people: [], unread: true });
   });
 });

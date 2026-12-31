@@ -114,10 +114,11 @@ const NOTES = JSON.stringify([{ name: NOTE_NAME, path: 'BinaryFile/00000000-0000
 
 /**
  * The made-up Rock of the role proof: it answers for the people of `testPeople.ts`. Reads only. `broken` holds the paths
- * it fails on, and `reads` every path it was asked for.
+ * it fails on, `blank` those it answers with 200 and nothing at all, and `reads` every path it was asked for.
  */
 export function roleRock(options: { items?: unknown[] } = {}) {
   const broken = new Set<string>();
+  const blank = new Set<string>();
   const reads: string[] = [];
   const removed = new Set<number>();
   const people: [string, MadeUpPerson][] = ROLES.map((role) => [emailOf(role), PEOPLE[role]]);
@@ -225,6 +226,7 @@ export function roleRock(options: { items?: unknown[] } = {}) {
     reads.push(path);
     const withNotes = url.searchParams.get('loadAttributes') && path.startsWith('/ContentChannels/');
     if (broken.has(path) || (withNotes && broken.has('notes'))) return new Response('down', { status: 500 });
+    if (blank.has(path) || (withNotes && blank.has('notes'))) return new Response('');
     const one = /^\/ContentChannels\/(\d+)$/.exec(path);
     const found = one
       ? Object.values(ROLE_RUNSHEETS).find(({ Id }) => Id === Number(one[1]))
@@ -233,5 +235,5 @@ export function roleRock(options: { items?: unknown[] } = {}) {
     return new Response(JSON.stringify(one ? { ...found, ContentChannelTypeId: 13, ...(withNotes ? { AttributeValues: { PreacherNotes: { Value: NOTES } } } : {}) } : found));
   };
 
-  return { fetchFake, broken, reads, takeRoleAway: (recordId: number) => void removed.add(recordId) };
+  return { fetchFake, broken, blank, reads, takeRoleAway: (recordId: number) => void removed.add(recordId) };
 }

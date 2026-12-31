@@ -62,7 +62,7 @@ async function fetchCampusEventOccurrences(
     $filter: `EntityTypeId eq ${SCHEDULE_CATEGORY_ENTITY_TYPE_ID}`,
     $select: 'Id,ParentCategoryId',
     $top: 1000,
-  })) as Array<{ Id: number; ParentCategoryId: number | null }> | null;
+  }, undefined, { mustBeList: true })) as Array<{ Id: number; ParentCategoryId: number | null }> | null;
 
   const tree = (categoryRows || []).map((c) => ({ id: Number(c.Id), parentId: c.ParentCategoryId ?? null }));
   const growIds = new Set(descendantCategoryIds(tree, GROW_SCHEDULE_CATEGORY_ID));
@@ -75,7 +75,7 @@ async function fetchCampusEventOccurrences(
     $filter: `IsActive eq true and (${categoryIds.map((id) => `CategoryId eq ${id}`).join(' or ')})`,
     $select: 'Id,Name,CategoryId,iCalendarContent,EffectiveEndDate',
     $orderby: 'Name asc',
-  })) as Array<{ Id: number; Name: string; iCalendarContent?: string; EffectiveEndDate?: string | null }> | null;
+  }, undefined, { mustBeList: true })) as Array<{ Id: number; Name: string; iCalendarContent?: string; EffectiveEndDate?: string | null }> | null;
 
   const today = getCampusTodayIso(campus);
   const windowStart = targetIsoDate ? shiftIsoDate(targetIsoDate, -DATE_WINDOW_DAYS) : null;

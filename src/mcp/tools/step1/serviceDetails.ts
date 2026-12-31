@@ -9,7 +9,7 @@ import { formatClock, TEAM_VIEWS, type TeamViewId } from '@/v3/workspace/model';
 import { PAGE_DEFAULT, type McpTool } from '../../kernel/app-mcp';
 import { when } from '../../order';
 import { readPlan, songTitles } from '../plan';
-import { appOrigin, cellText, id, oneLine, parsed, written } from '../words';
+import { ACCESS_INCOMPLETE, accessIncomplete, appOrigin, cellText, id, oneLine, parsed, written } from '../words';
 
 const VIEWS = TEAM_VIEWS.map((view) => view.id) as [TeamViewId, ...TeamViewId[]];
 const input = z.object({ serviceId: id, view: z.enum(VIEWS).optional() }).strict();
@@ -101,6 +101,7 @@ export const serviceDetails: McpTool<CallerSession, Input> = {
         ...written([...head, '', ...(lines.length ? lines : ['No activities.'])]),
         ...(first && rolesUnread ? ['The key roles could not be read from Rock just now. Try again in a moment.'] : []),
         ...(first && notes === null ? ['The preacher notes could not be read from Rock just now. Try again in a moment.'] : []),
+        ...(!plan.canEdit && accessIncomplete(session) ? [ACCESS_INCOMPLETE] : []),
         ...(left ? [`${left} more activities on the next page.`] : []),
         ...(first ? [`Page: ${service.page}`, `PDF: ${service.pdf}`] : []),
       ].join('\n'),
