@@ -43,11 +43,13 @@ import { leaveFixtures } from '@/v3/draft/leave/fixtures';
 import { draftUiFixtures } from '@/v3/draft/ui/fixtures';
 import { saveCancelCardsFixtures } from '@/v3/workspace/fixtures/saveCancel';
 import { saveCancelTableFixtures } from '@/v3/workspace/fixtures/saveCancel/table';
+import { serviceTabsFixtures } from '@/v3/service-day/fixtures';
 import { sectionTableFixtures } from '@/v3/sections/bulk/fixtures';
 import { prepFixtures } from '@/v3/prep/fixtures';
 import { arrivalSkeletonFixtures } from '@/v3/arrival/skeleton/fixtureIndex';
 import { arrivalHomeFixtures } from '@/v3/arrival/home/fixtureIndex';
 import { arrivalRunsheetFixtures } from '@/v3/arrival/runsheet/fixtureIndex';
+import { resetFixtures } from '@/v3/reset/fixtures';
 
 /**
  * Render id (SPEC section 9, e.g. "D16") -> fixture screen for /dev/v3/[render].
@@ -100,6 +102,7 @@ export const fixtureRegistry: Record<string, ComponentType> = {
   ...draftUiFixtures,
   ...saveCancelCardsFixtures,
   ...saveCancelTableFixtures,
+  ...serviceTabsFixtures,
   ...sectionTableFixtures,
   ...servicesFilterFixtures,
   ...awaitingFixtures,
@@ -108,4 +111,5 @@ export const fixtureRegistry: Record<string, ComponentType> = {
   ...arrivalSkeletonFixtures,
   ...arrivalHomeFixtures,
   ...arrivalRunsheetFixtures,
+  ...resetFixtures,
 };

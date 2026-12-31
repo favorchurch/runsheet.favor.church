@@ -39,9 +39,9 @@ export function refusalStatus(error: unknown): number | null {
 type Params = Record<string, string | number | boolean>;
 
 /** A Rock GET whose 401 or 403 is thrown as a LeaderRockRefused naming `GET <path>`. */
-export async function rockRead(path: string, params: Params, noCache?: boolean): Promise<any> {
+export async function rockRead(path: string, params: Params, noCache?: boolean, options?: { mustBeList: true }): Promise<any> {
   try {
-    return await rockGet(path, params, noCache);
+    return await rockGet(path, params, noCache, options);
   } catch (error) {
     const status = refusalStatus(error);
     if (status !== null) throw new LeaderRockRefused(`GET ${path}`, status);
@@ -64,7 +64,7 @@ export async function readAll(
   let lastId: number | null = null;
   for (let page = 0; page <= MAX_PAGES; page++) {
     const filter: string = lastId === null ? query.filter : `(${query.filter}) and Id gt ${lastId}`;
-    const batch = ((await rockRead(path, { $filter: filter, $select: select, $orderby: 'Id asc', $top: PAGE_SIZE }, noCache)) ||
+    const batch = ((await rockRead(path, { $filter: filter, $select: select, $orderby: 'Id asc', $top: PAGE_SIZE }, noCache, { mustBeList: true })) ||
       []) as any[];
     if (batch.length === 0) return rows;
     if (page === MAX_PAGES) throw new RockPagingLimitError(path);

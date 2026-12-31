@@ -29,8 +29,17 @@ export function restoreKey(channelId: number, point: number, itemId: number): st
   return `ap-${channelId}-${point}-${itemId}`;
 }
 
+function copyName({ ForeignKey }: { ForeignKey?: string | null }, channelId: number): { point: number; from: number } | null {
+  const match = /:ap-(\d+)-(\d+)-(\d+)$/.exec(ForeignKey ?? '');
+  return match && Number(match[1]) === channelId ? { point: Number(match[2]), from: Number(match[3]) } : null;
+}
+
 /** The activity that a row, whole or half made, was recreated from by a restore, or null. */
-export function restoredFrom({ ForeignKey }: { ForeignKey?: string | null }, channelId: number): number | null {
-  const match = /:ap-(\d+)-\d+-(\d+)$/.exec(ForeignKey ?? '');
-  return match && Number(match[1]) === channelId ? Number(match[2]) : null;
+export function restoredFrom(row: { ForeignKey?: string | null }, channelId: number): number | null {
+  return copyName(row, channelId)?.from ?? null;
+}
+
+/** The revision that kept the activity a row was recreated from, or null. */
+export function restoredFromPoint(row: { ForeignKey?: string | null }, channelId: number): number | null {
+  return copyName(row, channelId)?.point ?? null;
 }

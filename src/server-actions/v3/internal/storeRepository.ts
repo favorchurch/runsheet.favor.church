@@ -279,6 +279,36 @@ export async function fetchChannelChangeLog(
     .sort((a, b) => b.revision - a.revision || b.entryIndex - a.entryIndex);
 }
 
+/** The newest entries of these kinds on a channel, newest first. */
+export async function fetchChannelEntriesOf(
+  config: V3StoreConfig,
+  channelId: number,
+  fieldKeys: readonly string[],
+  limit: number,
+): Promise<V3ChangeLogEntry[]> {
+  const rows = await postgrestRequest<RawChangeLogRow[] | null>(config, {
+    method: 'GET',
+    path: buildV3StoreNames(config.tablePrefix).changeLog,
+    query: {
+      channel_id: `eq.${channelId}`,
+      field_key: `in.(${fieldKeys.join(',')})`,
+      order: 'revision.desc,entry_index.desc',
+      limit,
+    },
+  });
+  return asRowArray(rows).map(mapChangeLogRow);
+}
+
+/** The snapshot stored with one revision, or null when there is none. */
+export async function fetchRevisionSnapshot(config: V3StoreConfig, channelId: number, revision: number): Promise<Record<string, unknown> | null> {
+  const rows = await postgrestRequest<Array<Pick<RawVersionSnapshotRow, 'revision' | 'snapshot'>> | null>(config, {
+    method: 'GET',
+    path: buildV3StoreNames(config.tablePrefix).versionSnapshots,
+    query: { channel_id: `eq.${channelId}`, revision: `in.(${revision})`, select: 'revision,snapshot' },
+  });
+  return asRowArray(rows).find((row) => Number(row.revision) === revision)?.snapshot ?? null;
+}
+
 /**
  * The most recently recorded `after_value` per `(itemId, fieldKey)` for the given items, keyed
  * `${itemId}:${fieldKey}`. Recorded values were checked against Rock when written, so they are

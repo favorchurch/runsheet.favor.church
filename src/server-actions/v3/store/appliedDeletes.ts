@@ -5,9 +5,10 @@ import { htmlToPlainText } from '@/lib/richText';
 import { APPLY_DELETE_FIELD_KEY, APPLY_POINT_FIELD_KEY } from '@/lib/v3/apply/types';
 import { canonicalFieldKey, normalizeDuration } from '@/lib/v3/plan';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type ActivitySnapshot } from '@/lib/v3/plan/types';
+import { RESET_POINT_FIELD_KEY } from '@/lib/v3/reset/types';
 import { buildV3StoreNames } from '@/lib/v3/store/config';
 import type { V3ApplyPointSnapshot, V3ChangeEntryInput, V3ChangeLogEntry, V3StoreConfig } from '@/lib/v3/store/types';
-import { canRecreate, restoredFrom, restoreKey } from '@/server-actions/v3/apply/restorable';
+import { canRecreate, restoredFrom, restoredFromPoint, restoreKey } from '@/server-actions/v3/apply/restorable';
 import { postgrestRequest } from '@/server-actions/v3/internal/postgrestClient';
 import { fetchChannelChangeLog } from '@/server-actions/v3/internal/storeRepository';
 import { opMarker, readChannelRows, storedRaw, type RockItem } from '@/server-actions/v3/plan/operations';
@@ -113,6 +114,18 @@ function families(entries: V3ChangeLogEntry[], rows: RockItem[], channelId: numb
   return (itemId) => [...(known.get(itemId) ?? [itemId])].sort((a, b) => a - b);
 }
 
+/** The revisions that saved the whole runsheet, for a reset or a put back. */
+function resetRevisions(entries: V3ChangeLogEntry[]): Set<number> {
+  return new Set(entries.filter((e) => e.fieldKey === RESET_POINT_FIELD_KEY).map((e) => e.revision));
+}
+
+/** Every id each activity has had, how many logged links say so, and the revisions of resets and put backs. */
+export async function readFamilies(config: V3StoreConfig, channelId: number, rows: RockItem[]): Promise<{ familyOf: (itemId: number) => number[]; links: number; resets: Set<number> }> {
+  const entries = await readLog(config, channelId);
+  const links = entries.filter((e) => e.fieldKey === APPLY_DELETE_FIELD_KEY && e.beforeValue !== null).length;
+  return { familyOf: families(entries, rows, channelId), links, resets: resetRevisions(entries) };
+}
+
 /** Added after the version, so it was never part of it. */
 function madeAfter(mine: V3ChangeLogEntry[], revision: number): boolean {
   return mine.some(
@@ -190,10 +203,11 @@ function standIn(
 export async function findAppliedDeletes(config: V3StoreConfig, channelId: number, revision: number): Promise<FoundAppliedDeletes> {
   const entries = await readLog(config, channelId);
   const points = entries.filter((e) => e.fieldKey === APPLY_POINT_FIELD_KEY);
-  if (points.length === 0) return { gone: [], back: {} };
+  const resets = resetRevisions(entries);
+  if (points.length === 0 && resets.size === 0) return { gone: [], back: {} };
 
   const [listings, rows] = await Promise.all([
-    readListings(config, channelId, points),
+    points.length > 0 ? readListings(config, channelId, points) : new Map<number, Listing[]>(),
     readChannelRows(channelId),
   ]);
   const live = new Set(rows.map((row) => row.Id));
@@ -202,11 +216,20 @@ export async function findAppliedDeletes(config: V3StoreConfig, channelId: numbe
 
   const gone: Array<AppliedDelete & { point: number }> = [];
   const back: Record<number, number> = {};
+  // What a reset took out and a put back made again goes on as its copy.
+  for (const row of rows) {
+    if (!resets.has(restoredFromPoint(row, channelId) ?? 0)) continue;
+    for (const id of familyOf(row.Id)) {
+      if (!live.has(id) && !madeAfter(entries.filter((e) => e.itemId === id), revision)) back[id] = row.Id;
+    }
+  }
   for (const [itemId, listed] of listings) {
     if (live.has(itemId)) continue;
     const mine = entries.filter((e) => e.itemId === itemId);
     const listing = deletedByApply(listed, mine, revision);
     if (!listing || madeAfter(mine, revision)) continue;
+    // With no logged delete, a later reset may be what took it out. That is put back as a whole, never one by one.
+    if (!mine.some((e) => e.fieldKey === 'activity' && e.afterValue === null) && [...resets].some((reset) => reset > listing.point.revision)) continue;
     const point = listing.point.revision;
     const marker = opMarker(restoreKey(channelId, point, itemId));
     const family = familyOf(itemId);

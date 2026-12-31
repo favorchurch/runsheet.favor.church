@@ -23,8 +23,8 @@ export interface ServiceUpdatesOptions {
   /** The plan's activities as shown now: names the changed activities and finds rows to tint. */
   activities: readonly PlanActivity[];
   client: AwarenessClient;
-  /** Someone else's change landed: reload the plan (expanded rows and the view are kept). */
-  onRemoteChange?: () => void;
+  /** Someone else's changes landed: reload the plan (expanded rows and the view are kept). */
+  onRemoteChange?: (changes: readonly V3ChangeLogEntry[]) => void;
   /** The activity this person has open in the editor, announced to others as "is editing". */
   editingItemId?: number | null;
   /** How long the landed-change toast stays (fixtures may hold it). */
@@ -170,7 +170,7 @@ export function useServiceUpdates({
       setUnseen((prev) => mergeEntries(prev, remote));
       const text = landedMessage(remote, rows);
       setToast(text === null ? null : { text });
-      onRemoteChangeRef.current?.();
+      onRemoteChangeRef.current?.(remote);
     };
 
     /** First visit: who am I, where was I, and what changed since. */

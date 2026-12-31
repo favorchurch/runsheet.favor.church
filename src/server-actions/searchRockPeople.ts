@@ -17,6 +17,12 @@ export interface RockPersonSearchResult {
   email?: string;
 }
 
+/** The people a search found. `unread`: part of the search failed, so others may be missing. */
+export interface RockPeopleFound {
+  people: RockPersonSearchResult[];
+  unread: boolean;
+}
+
 /** Escapes a value for use inside an OData string literal. */
 function escapeODataString(value: string): string {
   return value.replace(/'/g, "''");
@@ -32,7 +38,7 @@ const startsWith: Match = (field, word) => `startswith(${field}, '${word}')`;
 const contains: Match = (field, word) => `substringof('${word}', ${field})`;
 
 /** One Rock `/People` read limited to `campusIds`; each row's campus is checked again here. */
-async function queryCampusPeople(typed: string[], campusIds: number[], match: Match): Promise<RockPersonSearchResult[]> {
+async function queryCampusPeople(typed: string[], campusIds: number[], match: Match): Promise<RockPeopleFound> {
   const campuses = campusIds.map((id) => `PrimaryCampusId eq ${id}`).join(' or ');
   const words = typed
     .map(escapeODataString)
@@ -48,8 +54,8 @@ async function queryCampusPeople(typed: string[], campusIds: number[], match: Ma
     true,
   )) as any[];
 
-  if (!Array.isArray(rows)) return [];
-  return rows
+  if (!Array.isArray(rows)) return { people: [], unread: true };
+  const people = rows
     .filter((person) => campusIds.includes(person?.PrimaryCampusId))
     .map((person) => ({
       id: person.Id,
@@ -58,6 +64,7 @@ async function queryCampusPeople(typed: string[], campusIds: number[], match: Ma
       lastName: person.LastName || '',
       email: person.Email || '',
     }));
+  return { people, unread: false };
 }
 
 /**
@@ -65,27 +72,28 @@ async function queryCampusPeople(typed: string[], campusIds: number[], match: Ma
  * one contains query only when the first gives fewer than MAX_RESULTS.
  * `/People/Search` is never used because it cannot be limited by campus.
  */
-async function searchCampusPeople(query: string, campusIds: number[]): Promise<RockPersonSearchResult[]> {
+async function searchCampusPeople(query: string, campusIds: number[]): Promise<RockPeopleFound> {
   // Commas split too, for "Last, First". With no word left, the filter would match the whole campus.
   const words = query.split(/[\s,]+/).filter(Boolean).slice(0, MAX_WORDS);
-  if (words.length === 0) return [];
+  if (words.length === 0) return { people: [], unread: false };
 
   let first: RockPersonSearchResult[];
   try {
-    first = await queryCampusPeople(words, campusIds, startsWith);
+    first = (await queryCampusPeople(words, campusIds, startsWith)).people;
   } catch (err) {
     console.error('Campus person search failed:', errorStatus(err));
-    return [];
+    return { people: [], unread: true };
   }
-  if (first.length >= MAX_RESULTS) return first;
+  if (first.length >= MAX_RESULTS) return { people: first, unread: false };
 
   try {
     const known = new Set(first.map((person) => person.id));
-    const more = (await queryCampusPeople(words, campusIds, contains)).filter((person) => !known.has(person.id));
-    return [...first, ...more].slice(0, MAX_RESULTS);
+    // Whoever a name starts with is in this one too, so it alone tells whether anybody is missing.
+    const { people, unread } = await queryCampusPeople(words, campusIds, contains);
+    return { people: [...first, ...people.filter((person) => !known.has(person.id))].slice(0, MAX_RESULTS), unread };
   } catch (err) {
     console.error('Campus person contains-search failed:', errorStatus(err));
-    return first;
+    return { people: first, unread: true };
   }
 }
 
@@ -97,8 +105,13 @@ async function searchCampusPeople(query: string, campusIds: number[]): Promise<R
  * and partial names), then an OData `substringof` query on first/last name.
  */
 export async function searchRockPeople(query: string): Promise<RockPersonSearchResult[]> {
+  return (await findRockPeople(query)).people;
+}
+
+/** The same search, which also says whether it could be read. */
+export async function findRockPeople(query: string): Promise<RockPeopleFound> {
   const trimmed = typeof query === 'string' ? query.trim() : '';
-  if (trimmed.length < MIN_QUERY_LENGTH) return [];
+  if (trimmed.length < MIN_QUERY_LENGTH) return { people: [], unread: false };
 
   // Person search powers the assign affordance, so viewers get nobody even
   // though viewer-level runsheet content reads remain allowed by D4.
@@ -107,21 +120,24 @@ export async function searchRockPeople(query: string): Promise<RockPersonSearchR
     scope = peopleSearchScope(await getRockSession());
   } catch (err) {
     console.error('Could not resolve Rock session for person search:', err);
-    return [];
+    return { people: [], unread: true };
   }
-  if (scope !== ALL_CAMPUSES) return scope.length ? searchCampusPeople(trimmed, scope) : [];
+  if (scope !== ALL_CAMPUSES) return scope.length ? searchCampusPeople(trimmed, scope) : { people: [], unread: false };
 
+  let unread = true;
   try {
     const searchResults = (await rockGet('/People/Search', { name: trimmed }, true)) as any[];
+    unread = !Array.isArray(searchResults);
 
     if (Array.isArray(searchResults) && searchResults.length > 0) {
-      return searchResults.slice(0, MAX_RESULTS).map((person) => ({
+      const people = searchResults.slice(0, MAX_RESULTS).map((person) => ({
         id: person.Id || person.PersonId || person.id,
         name: person.Name || `${person.FirstName || ''} ${person.LastName || ''}`.trim(),
         firstName: person.FirstName || '',
         lastName: person.LastName || '',
         email: person.Email || person.email || '',
       }));
+      return { people, unread };
     }
   } catch (err) {
     console.warn('Rock /People/Search failed, falling back to OData:', errorStatus(err));
@@ -141,17 +157,18 @@ export async function searchRockPeople(query: string): Promise<RockPersonSearchR
     )) as any[];
 
     if (Array.isArray(odataResults)) {
-      return odataResults.map((person) => ({
+      const people = odataResults.map((person) => ({
         id: person.Id,
         name: `${person.FirstName || ''} ${person.LastName || ''}`.trim(),
         firstName: person.FirstName || '',
         lastName: person.LastName || '',
         email: person.Email,
       }));
+      return { people, unread };
     }
   } catch (err) {
     console.error('Error searching Rock people:', errorStatus(err));
   }
 
-  return [];
+  return { people: [], unread: true };
 }

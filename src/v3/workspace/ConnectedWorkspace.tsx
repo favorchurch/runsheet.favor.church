@@ -1,6 +1,7 @@
 'use client';
 
 import { ClockIcon } from '@heroicons/react/24/outline';
+import { PrefetchKind } from 'next/dist/client/components/router-reducer/router-reducer-types';
 import { useRouter } from 'next/navigation';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import type { CampusClock } from '@/lib/runsheetLiveProgress';
@@ -19,6 +20,7 @@ import { connectServiceActions } from '@/v3/actions/connected';
 import type { EditorServices } from '@/v3/editor/types';
 import { useActivityEditing, type UseActivityEditingOptions } from '@/v3/editor/useActivityEditing';
 import { askToLeave } from '@/v3/draft/leave/guard';
+import { onKeptSettled } from '@/v3/draft/kept';
 import { legacyChanges } from '@/v3/draft/legacy';
 import { prepareDraftInput } from '@/v3/draft/prepare';
 import type { DraftHost } from './cardsDraft/useCardsDraft';
@@ -54,6 +56,12 @@ import { Toast, type MenuItem } from '@/v3/ui';
 import { ApplySheet } from '@/v3/apply/ApplySheet';
 import { serverApplyClient } from '@/v3/apply/client';
 import { ApplyContext, useApplyController } from '@/v3/apply/useApply';
+// Issue 309: reset to the default template, and putting the runsheet back.
+import { RESET_POINT_FIELD_KEY } from '@/lib/v3/reset/types';
+import { connectReset } from '@/v3/reset/client';
+import { ResetSheet } from '@/v3/reset/ResetSheet';
+import { ResetContext, useReset } from '@/v3/reset/useReset';
+import { useOnline } from './useOnline';
 
 /** "9:46 AM" in the viewer's own clock. Read after mount so the server and first paint agree. */
 function useLocalTime(iso: string): string | undefined {
@@ -298,6 +306,7 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
     () => ({
       identity: personId === undefined || campus === undefined ? null : { personId, campus },
       legacy: legacyChanges(),
+      keep: true,
       broughtBack: apply.broughtBack,
       send: apply.wrapDraft(async (input) => {
         const { saveDraft } = await import('@/server-actions/v3/plan/saveDraft');
@@ -336,15 +345,33 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
     [channelId, columns],
   );
 
-  // T12: poll for others' changes and presence while open; a landed change reloads the plan.
+  // Issue 309: nothing of a reset joins the Apply list, and what it still offers names activities that are gone.
+  const onReset = useCallback(() => {
+    apply.dismiss();
+    reload();
+  }, [apply, reload]);
+  const online = useOnline();
   const [editingItemId, setEditingItemId] = useState<number | null>(null);
+  const { reset, followElsewhere } = useReset({
+    channelId,
+    connect: connectReset,
+    enabled: plan.canEdit && !held && !schedule.template,
+    offline: !online,
+    unsaved: hasDraft || editingItemId !== null,
+    onChanged: onReset,
+  });
+
+  // T12: poll for others' changes and presence while open; a landed change reloads the plan.
   // SPEC 14.9: while the order is being rearranged the toast for someone else's change waits for Done.
   const [reordering, setReordering] = useState(false);
   const awareness = useServiceUpdates({
     channelId,
     activities: plan.activities,
     client: held ? HELD_AWARENESS : awarenessClient,
-    onRemoteChange: reload,
+    onRemoteChange: (changes) => {
+      reload();
+      if (changes.some(({ fieldKey }) => fieldKey === RESET_POINT_FIELD_KEY)) followElsewhere();
+    },
     editingItemId,
     loadedAt: plan.loadedAt,
     hold: reordering,
@@ -382,9 +409,23 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
   }, [held]);
   const navigate = useCallback((href: string) => router.push(href), [router]);
 
+  // Issue 670: the day's other services. The Runsheet tab stays the tab for those it can open.
+  const serviceHref = useCallback(
+    (id: number) => {
+      if (entry === 'tab' && services?.some((service) => service.id === id)) return `/runsheet?service=${id}`;
+      return `/services/${id}${backHref === '/' ? '?from=home' : ''}`;
+    },
+    [entry, services, backHref],
+  );
+  // The whole page, plan included, so that a switch shows it at once.
+  const preload = useCallback((href: string) => router.prefetch(href, { kind: PrefetchKind.FULL }), [router]);
+  // A Save of a service switched away from has ended: the pages read ahead are from before it.
+  useEffect(() => onKeptSettled(reload), [reload]);
+
   return (
     <PersonContext.Provider value={identity?.personId}>
     <ApplyContext.Provider value={apply}>
+    <ResetContext.Provider value={reset}>
     <ReorderingContext.Provider value={setReordering}>
     <KeyRoleSourceContext.Provider value={roleSource}>
       <ServiceActionsHost
@@ -432,6 +473,8 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
             // end T12
             // Rico (compare R5): compare's links open a service in the app, at an activity.
             navigate,
+            serviceHref,
+            preload,
             focusActivityId: openActivityId,
             draft: draftHost,
             onDraftChange,
@@ -462,11 +505,14 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
         client={history}
         onRestored={reload}
         readFirst={live.readFirst}
+        putBack={reset?.history}
       />
       {/* end T12 */}
+      {reset ? <ResetSheet reset={reset} live={live.phase === 'running'} /> : null}
       <ApplySheet apply={apply} />
     </KeyRoleSourceContext.Provider>
     </ReorderingContext.Provider>
+    </ResetContext.Provider>
     </ApplyContext.Provider>
     </PersonContext.Provider>
   );

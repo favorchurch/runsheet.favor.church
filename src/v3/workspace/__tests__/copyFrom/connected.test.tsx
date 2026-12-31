@@ -32,7 +32,7 @@ jest.mock('@/v3/history/client', () => ({ historyClient: {} }));
 // A reload of the route reads the plan again.
 let mockReload = () => {};
 jest.mock('next/navigation', () => ({
-  useRouter: () => ({ refresh: () => mockReload(), replace: jest.fn(), push: jest.fn() }),
+  useRouter: () => ({ prefetch: jest.fn(), refresh: () => mockReload(), replace: jest.fn(), push: jest.fn() }),
   usePathname: () => '/services/2291',
 }));
 jest.mock('@/v3/prep/connected', () => ({ connectPrep: () => ({}) }));

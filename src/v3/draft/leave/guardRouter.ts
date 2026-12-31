@@ -16,7 +16,7 @@ export function guardRouter(router: AppRouterInstance): AppRouterInstance {
       askToLeave(() => {
         leaveOverlays();
         go(href, options);
-      });
+      }, href);
     };
   return { ...router, push: guarded(router.push), replace: guarded(router.replace) };
 }

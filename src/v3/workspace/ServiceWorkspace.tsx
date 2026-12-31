@@ -1,5 +1,7 @@
 'use client';
 
+import { titleKeys } from '@/lib/v3/songs/titleKey';
+
 import {
   ArrowsRightLeftIcon,
   ArrowsUpDownIcon,
@@ -14,8 +16,10 @@ import {
   SignalIcon,
   SignalSlashIcon,
   TrashIcon,
+  ViewColumnsIcon,
 } from '@heroicons/react/24/outline';
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
 import { isRichTextEmpty } from '@/lib/richText';
 import { formatShift } from '@/lib/v3/plan/duration';
@@ -56,6 +60,8 @@ import type { CopiedRows } from '@/v3/actions/ServiceActions';
 import type { CopyUndoClient } from '@/v3/draft/copyUndo';
 import { COPY_STEP, useCopyStep } from './cardsDraft/useCopyStep';
 import { PREP_STEP, usePrepStart } from '@/v3/prep/usePrepStart';
+import { withReset } from '@/v3/reset/menuItem';
+import { useResetPage } from '@/v3/reset/useReset';
 import type { PrepHost } from '@/v3/prep/types';
 import { useCardsDraft, type DraftHost, type ReorderHandle, type StoredResult } from './cardsDraft/useCardsDraft';
 import { storedSections } from '@/v3/sections/bulk/stored';
@@ -63,7 +69,7 @@ import { useViewportFlags } from '@/v3/live-edit/useViewport';
 import { ReadingRow, WorkspaceBar, type ReorderBarProps, type WorkspaceBarState } from '@/v3/live-edit/WorkspaceBar';
 import { HINT_TIPS, MotionProvider, useMotion, type MotionPreference } from '@/v3/motion';
 import { Button, Dialog, Dot, LiveRegion, Menu, PanelRightIcon, Tag, Toast, VisuallyHidden, type MenuItem, type RowSyncState } from '@/v3/ui';
-import { isOverlayStep, useOverlayHistory } from '@/v3/ui/overlayHistory';
+import { isOverlayStep, useOverlayHistory, leavingWithOverlay } from '@/v3/ui/overlayHistory';
 import { ApplyLine, dayWords } from '@/v3/apply/ApplyLine';
 import { ApplyContext } from '@/v3/apply/useApply';
 import { restoreScroll } from '@/v3/shell/scrollMemory';
@@ -131,9 +137,14 @@ import {
 import { applyStoredSideCollapsed, setSideCollapsed, useSideCollapsed } from './useSideCollapsed';
 import { compactName, compactTime } from '@/v3/actions/compareModel';
 import type { CompareSet } from '@/v3/actions/useCompareSet';
+import { CompareSheet } from '@/v3/actions/CompareSheet';
+import { ServiceTabs } from '@/v3/service-day/ServiceTabs';
+import { dayOf, rememberDay, servicesOfDay, switchesTo } from '@/v3/service-day/day';
+import { findRow, placeFor, rowName, trackPlace, type GridPlace, type Place } from '@/v3/service-day/place';
+import { useKeptMarks } from '@/v3/draft/kept';
 import { ViewSelector } from './ViewSelector';
 import { useViewParam } from './useViewParam';
-import { parseView } from './viewParam';
+import { parseView, TIMELINE, withView } from './viewParam';
 
 /**
  * Pass as `flash` to turn change awareness on. Rows are never tinted for a remote change (SPEC 14.9),
@@ -195,8 +206,8 @@ export interface ServiceWorkspaceProps {
   /** The Timeline / Bulk edit switch. Without it the bar has no switch. */
   onLayoutChange?: (layout: WorkspaceLayout) => void;
   /**
-   * Issue 303 (Rico's compare R4): the same-day compare toggles in the second bar. A pressed toggle
-   * shows the compare table in place of the timeline or the grid, under the same header.
+   * Issue 303: compare, opened from the toggles in Cards and from the More menu in the Table (issue 670). It shows the compare table in place of the
+   * timeline or the grid, under the same header. Its service list also names the day's tabs.
    */
   compare?: CompareSet;
   /** Sends a step of Undo that has not left yet (before another service replaces this one). */
@@ -277,6 +288,9 @@ export interface ServiceWorkspaceProps {
   focusActivityId?: number;
   /** Moves to another page in the app (router.push). Defaults to a full page load. */
   navigate?: (href: string) => void;
+  /** Issue 670: the address of another service of the day, and what reads that page ahead. */
+  serviceHref?: (channelId: number) => string;
+  preload?: (href: string) => void;
   /** The signed-in person: the first-use hint is shown once for each person (SPEC 14.8). */
   personId?: number;
   /**
@@ -311,6 +325,12 @@ const onViewerClock = (row: PlanActivity, shift: number): PlanActivity => ({
 });
 
 /** A heading's set time is no plan column, so reading a row as one of its versions asks for it here. */
+/** A service's address with the view on screen in it: a switch from the Table opens the Table. */
+const withViewOf = (href: string, bulk: boolean) => {
+  const [path, search = ''] = href.split('?');
+  return path + withView(search, bulk ? { view: 'bulk', with: [] } : TIMELINE);
+};
+
 const sameSection = (row: PlanActivity, versions: readonly PlanActivity[]) => versions.some((version) => sectionToStored(version.section) === sectionToStored(row.section));
 
 /** A section heading with nothing to open: no people, detail, team notes or songs. */
@@ -336,23 +356,20 @@ function toggled<T>(set: ReadonlySet<T>, key: T): Set<T> {
   return next;
 }
 
-/** A song key at the end of a title, as planners type it: "Manger Throne (B)", "(Eb)", "(F#m)". */
-const TITLE_KEY = /^(.*\S)\s+\(([A-G](?:#|b|♯|♭)?m?)\)$/;
-
 /**
- * A title whose song key reads as a small outlined badge after it (Dec 2026 prototype). The brackets
- * stay in the text for screen readers and copy, only hidden from sight.
+ * A title whose song key reads as a small outlined badge after it (Dec 2026 prototype). The typed
+ * key prefix and suffix remain in the text for screen readers and copy, hidden from sight.
  */
 function TitleWithKey({ title }: { title: string }) {
-  const parts = TITLE_KEY.exec(title);
+  const parts = titleKeys(title);
   if (!parts) return <>{title}</>;
   return (
     <>
-      {parts[1]}{' '}
+      {parts.name}{' '}
       <span className="v3-act-key">
-        <span className="v3-vh">(</span>
-        {parts[2]}
-        <span className="v3-vh">)</span>
+        <span className="v3-vh">{parts.lead}</span>
+        {parts.text}
+        <span className="v3-vh">{parts.tail}</span>
       </span>
     </>
   );
@@ -484,6 +501,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     return true;
   }
   const channelId = plan.channelId;
+  const serviceAddress = (id: number) => props.serviceHref?.(id) ?? '/services/' + id;
   // Back and Forward, seen before the view param moves the view, so compare still reads as it was when
   // the step was taken. A listener of its own would run after that update in a browser (issue 423).
   function onHistoryStep(): boolean {
@@ -506,6 +524,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     apply: (target) => {
       if (target.view === 'compare') {
         compare?.apply(target.with);
+        // An address names Compare and not the view under it. That is Cards, as on a reload.
+        if (bulk) onLayoutChange?.('timeline');
         return;
       }
       compare?.clear();
@@ -513,6 +533,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     },
     settling: compare?.settling ?? false,
     frozen: props.saved !== undefined,
+    owns: () => !switchesTo(channelId, window.location.href),
   });
   // SPEC 14.4: one swiped row at a time, and while one is open or a finger is down nothing incoming lands (14.9).
   const swipe = useSwipeRows(canEdit, initial?.swiped);
@@ -526,7 +547,9 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const [notes, setNotes] = usePreacherNotes(plan.preacherNotes);
   const [rows, setRows] = useState<PlanActivity[]>(plan.activities);
   const [expanded, setExpanded] = useState<Set<number>>(() => new Set(carried?.expanded ?? initial?.expanded ?? []));
-  const [viewId, setViewId] = useState<TeamViewId>(carried?.view ?? initial?.view ?? 'all');
+  // Issue 670: switched here from another service of the day, it opens at the place that one was left at.
+  const [arrived] = useState(() => placeFor(channelId));
+  const [viewId, setViewId] = useState<TeamViewId>(carried?.view ?? arrived?.team ?? initial?.view ?? 'all');
   const [disclosures, setDisclosures] = useState(() => new Set(carried?.disclosures ?? initial?.disclosures ?? []));
   const [hideEarlier, setHideEarlier] = useState(initial?.hideEarlier ?? false);
   const [confirmDelete, setConfirmDelete] = useState<PlanActivity | null>(
@@ -541,11 +564,12 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   // Issue 351: the text cell open in the grid (for the bar's format tools).
   const [tools, setTools] = useState<BulkTools | null>(null);
   // Issue 351 Z6: the table's zoom and Activity's pin last for this visit and are gone when the runsheet is left.
-  const [zoom] = useState(createZoomStore);
+  const [zoom] = useState(() => arrived?.zoom ?? createZoomStore());
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
   const [toast, setToast] = useState<{ message: string; undo?: HistoryStep } | null>(null);
   const [announcement, setAnnouncement] = useState('');
+  const [compareOpen, setCompareOpen] = useState(false);
   // Issue 307: the undo history belongs to one service. Another service in place starts an empty one, and
   // nothing recorded or still in flight for the last one can write to it.
   const [visit, setVisit] = useState<Visit>(() => createVisit(channelId));
@@ -803,6 +827,19 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       rowFailure();
     },
   });
+  // Issue 309: a reset replaces every activity, so the undo steps, the message and the editor that name one go.
+  const resetPage = useResetPage({
+    busyRef,
+    setBusy,
+    fieldSync: props.fieldSync,
+    flushSaves: props.flushSaves,
+    onReplaced: () => {
+      setVisit(createVisit(channelId));
+      setToast(null);
+      setEditingId(null);
+      draft.clearSaved();
+    },
+  });
   const { onDraftChange } = props;
   const unsaved = draft.open || prep.unsaved;
   useEffect(() => onDraftChange?.(unsaved), [onDraftChange, unsaved]);
@@ -990,6 +1027,14 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     }
     // A link from compare opens at its activity, whatever the phase.
     if (props.focusActivityId !== undefined && scrollToRow(props.focusActivityId)) return;
+    // Issue 670: a switch from another service of the day stays at the same activity, or as far down the page.
+    const place = placeFor(channelId);
+    if (place && !bulk) {
+      const at = place.cards ? findRow(rows, place.cards.row) : -1;
+      const row = at < 0 ? null : rowRefs.current.get(rows[at].id)?.closest('li');
+      if (place.cards && row) window.scrollBy(0, row.getBoundingClientRect().top - place.cards.top);
+      return;
+    }
     const line = running ? (hideEarlier ? earlierRef.current : nowRef.current) : null;
     if (line) {
       const header = headerRef.current?.offsetHeight ?? 0;
@@ -1033,9 +1078,10 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const gridElapsed = tableLive ? (running ? elapsedCount(tableLive, live?.schedule.dateKey ?? null, clock) : 0) : elapsed;
   const gridBefore = tableDraft && tableLive ? (gridElapsed < tableLive.length ? tableDraft.rows.indexOf(tableLive[gridElapsed]) : tableDraft.rows.length) : elapsed;
   const gridNow = running && clock ? gridTimeLine(clock.minutes + shift, campusName ?? '', gridElapsed > 0) : null;
+  const gridPlace = useRef<(() => GridPlace | null) | null>(null);
   const gridContext = useMemo<BulkGridContextValue>(
-    () => ({ view: viewId, now: gridNow ? { before: gridBefore, text: gridNow } : null, shift, offline, history, setTools, zoom }),
-    [viewId, gridNow, gridBefore, shift, offline, history, zoom],
+    () => ({ view: viewId, now: gridNow ? { before: gridBefore, text: gridNow } : null, shift, offline, history, setTools, zoom, place: gridPlace, channelId }),
+    [viewId, gridNow, gridBefore, shift, offline, history, zoom, channelId],
   );
   // Undo and Redo, in the bar and on the keys, for Timeline and Bulk edit (issue 307). Compare has neither
   // (review of #399), and nor does reordering, which keeps its own Undo.
@@ -1069,7 +1115,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const editorIsSheet = () =>
     announcedId !== null && !(typeof window.matchMedia === 'function' && window.matchMedia(`(min-width: ${COLUMN_MIN_WIDTH}px)`).matches);
   // Runsheet 542: in Cards a step is stored at once. Offline it would wait and then go without a press.
-  const stepsWait = offline && !tableDraft;
+  const stepsWait = (offline && !tableDraft) || resetPage.running;
   const steps = useBulkUndo(history, bulk ? tools : null, historyShown, report, {
     page: !bulk,
     draft: tableDraft ? draft.steps : null,
@@ -1088,6 +1134,17 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       rows.map((row) => ({ id: row.id, el: rowRefs.current.get(row.id)?.closest('li') })),
       headerRef.current?.getBoundingClientRect().bottom ?? 0,
     );
+
+  // Issue 670: where the person is, for the service of the day they switch to. A saved copy hands it to the fresh one.
+  const readPlace = (): Place => {
+    const anchor = bulk || window.scrollY <= 0 ? null : captureAnchor();
+    const row = anchor && rowName(rows, anchor.id);
+    return { layout: bulk ? 'bulk' : 'timeline', team: viewId, zoom, cards: anchor && row ? { row, top: anchor.top } : null, table: bulk ? (gridPlace.current?.() ?? null) : null };
+  };
+  const readPlaceRef = useRef(readPlace);
+  readPlaceRef.current = readPlace;
+  const savedCopy = props.saved !== undefined;
+  useLayoutEffect(() => (savedCopy ? undefined : trackPlace(channelId, () => readPlaceRef.current())), [channelId, savedCopy]);
 
   if (props.saved && carry) {
     carry.read = () => ({
@@ -1188,7 +1245,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       if (id !== plan.channelId) props.flushSaves?.();
       props.onPickService?.(id);
     };
-    if (id === plan.channelId) pick();
+    // A service of this day: the draft waits here (issue 670).
+    if (id === plan.channelId || (props.draft?.keep && switchesTo(channelId, serviceAddress(id)))) pick();
     else draft.ask(pick);
   };
 
@@ -1836,7 +1894,36 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
 
   // T21: the workspace bar (13.3). Planners get the full bar; view-only people only the Timeline / Table switch (#305).
   const viewerSwitch = viewer && props.renderBulk !== undefined && props.onLayoutChange !== undefined;
-  const compareToggles = Boolean(compare && compare.toggles.length > 0);
+  // Issue 670: the services of this day at this venue. The list is read once the page is idle; after a switch the
+  // day is known already.
+  const listed = useMemo(
+    () => (compare?.listing === 'ready' ? servicesOfDay({ channelId, name: plan.name }, compare.services) : null),
+    [compare?.listing, compare?.services, channelId, plan.name],
+  );
+  useEffect(() => {
+    if (listed) rememberDay(channelId, listed);
+  }, [listed, channelId]);
+  const day = props.saved ? [] : (listed ?? dayOf(channelId));
+  const keptMarks = useKeptMarks();
+  const unsavedServices = draft.count > 0 && draft.dirty ? new Set([...keptMarks, channelId]) : keptMarks;
+  // In the Table alone (Rico, 31 Dec): Cards has the compare toggles in that place.
+  const tabs =
+    bulk && day.length > 1 ? (
+      <ServiceTabs
+        services={day}
+        openId={channelId}
+        unsaved={unsavedServices}
+        hrefOf={(id) => withViewOf(serviceAddress(id), true)}
+        onOpenPressed={() => comparing && changeLayout('bulk')}
+        onSwitch={props.flushSaves}
+        preload={props.preload}
+        readAt={plan.loadedAt}
+        offline={offline}
+      />
+    ) : undefined;
+  const compareToggles = !bulk && Boolean(compare && compare.toggles.length > 0);
+  /** In the Table Compare is in the More menu. */
+  const menuCompare = bulk && Boolean(compare && compare.toggles.length > 0);
   // Issue 330: the right column's details toggle ends the second bar from 1180, while the column is there to
   // hide: not in compare, Bulk edit or while the activity editor holds that column (an empty runsheet keeps it).
   const filledRoles = plan.keyRoles.filter(isRoleFilled).length;
@@ -1844,7 +1931,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     !comparing && !bulk && !editing ? (
       <DetailsToggle collapsed={sideCollapsed} filled={filledRoles} total={plan.keyRoles.length} onToggle={() => setSideCollapsed(!sideCollapsed)} />
     ) : undefined;
-  const barState: WorkspaceBarState | null = !planner ? (viewerSwitch || compareToggles || details ? 'view' : null) : readFirst ? 'read' : reorder.active ? 'reorder' : 'edit';
+  const barState: WorkspaceBarState | null = !planner ? (viewerSwitch || compareToggles || tabs || details ? 'view' : null) : readFirst ? 'read' : reorder.active ? 'reorder' : 'edit';
   const reorderBar: ReorderBarProps | undefined = reorder.active
     ? {
         moved: draft.movedCount,
@@ -1884,7 +1971,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
         </>
       ) : null}
     </div>
-  ) : barState && (barState !== 'edit' || layoutSwitch || props.presence || compareToggles || details || historyShown) && (barState !== 'read' || readingInHeader) ? (
+  ) : barState && (barState !== 'edit' || layoutSwitch || props.presence || compareToggles || tabs || details || historyShown) && (barState !== 'read' || readingInHeader) ? (
     <WorkspaceBar
       state={barState}
       reorder={reorderBar}
@@ -1894,6 +1981,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       formatting={bulk && historyShown && tools?.formatting === true}
       zoom={bulk && !comparing ? <ZoomPills store={zoom} /> : undefined}
       onLayoutChange={layoutSwitch}
+      tabs={tabs}
       compare={barCompare}
       onEdit={startEditing}
       onFinish={finishEditing}
@@ -1908,11 +1996,42 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     canEdit && !bulk && !comparing && !reorder.active && draftRows.length > 1
       ? { id: 'reorder', label: 'Reorder activities', icon: <ArrowsUpDownIcon aria-hidden="true" className="v3-ic" />, onSelect: () => draft.ask(() => reorderHandle.current?.start()) }
       : null;
-  const menuBase = props.moreItems ?? [];
+  // Issue 309: the prep sheet from the menu too, after Duplicate, for whoever could press its pencil. Where the
+  // pencil hides for a reason that passes, the line stays and says the reason. Not on a template, and not in
+  // compare, which has no prep sheet.
+  const startBlocked = offline ? 'Needs a connection' : bulk && draft.dirty ? 'Save first' : null;
+  const startItem: MenuItem | null =
+    canEdit && props.prep?.client && !reorder.active && !comparing && !live?.schedule.template
+      ? {
+          id: 'start-time',
+          label: startBlocked ? (
+            <>
+              Change start time <span className="v3-act-small v3-muted">{startBlocked}</span>
+            </>
+          ) : (
+            'Change start time'
+          ),
+          icon: <PencilSquareIcon aria-hidden="true" className="v3-ic" />,
+          disabled: startBlocked !== null,
+          onSelect: prep.press,
+        }
+      : null;
+  const withStartTime = (props.moreItems ?? []).flatMap((item) => (item.id === 'duplicate' && startItem ? [item, startItem] : [item]));
+  // Offline it is not known whether there is a template to go back to: the line says why it waits.
+  const resettable = canEdit && resetPage.reset && !reorder.active && !comparing && !live?.schedule.template && (resetPage.offered ?? offline);
+  const menuBase = resettable
+    ? withReset(withStartTime, startBlocked, () => {
+        if (!draft.elsewhere()) draft.ask(() => void resetPage.reset?.ask());
+      })
+    : withStartTime;
   const pdfAt = menuBase.findIndex((item) => item.id === 'pdf');
-  const withReorder: MenuItem[] | undefined = reorderItem
-    ? [...menuBase.slice(0, pdfAt + 1), reorderItem, ...menuBase.slice(pdfAt + 1)]
-    : props.moreItems;
+  // Issue 670: in the Table Compare is here, with the day's other services to choose from.
+  const compareItem: MenuItem | null = menuCompare
+    ? { id: 'compare', label: 'Compare', icon: <ViewColumnsIcon aria-hidden="true" className="v3-ic" />, onSelect: () => draft.ask(() => setCompareOpen(true)) }
+    : null;
+  const added = [compareItem, reorderItem].filter((item): item is MenuItem => item !== null);
+  const withReorder: MenuItem[] | undefined =
+    added.length > 0 ? [...menuBase.slice(0, pdfAt + 1), ...added, ...menuBase.slice(pdfAt + 1)] : props.moreItems && menuBase;
   const moreItems: MenuItem[] | undefined =
     readFirst && withReorder && withReorder.length > 0
       ? [{ id: 'edit', label: 'Edit', icon: <PencilSquareIcon aria-hidden="true" className="v3-ic" />, onSelect: startEditing }, ...withReorder]
@@ -1963,6 +2082,21 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
         </div>
       ) : null}
       {planner || historyShown ? <LiveRegion>{announcement}</LiveRegion> : null}
+      {compareOpen && compare && menuCompare
+        ? createPortal(
+            <CompareSheet
+              set={compare}
+              onClose={() => setCompareOpen(false)}
+              onCompare={(ids) => {
+                // Compare is a step of its own: the sheet's close must not step back over it.
+                leavingWithOverlay();
+                setCompareOpen(false);
+                compare.apply(ids);
+              }}
+            />,
+            document.querySelector('.v3') ?? document.body,
+          )
+        : null}
     </header>
   );
 

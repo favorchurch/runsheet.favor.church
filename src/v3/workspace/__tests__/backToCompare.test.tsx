@@ -3,7 +3,8 @@
  */
 import '@testing-library/jest-dom';
 import { OVERLAY_KEY } from '@/v3/ui/overlayHistory';
-import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, configure, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { comparedServices, dayBar, pressCompare } from '@/v3/actions/__fixtures__/compareMenu';
 import type { ServicePlan } from '@/lib/v3/plan/types';
 import { FIXTURE_NOW } from '@/v3/actions/fixtures/data';
 import { DIFF_SOURCE_ID, diffServiceApi, diffSourcePlan } from '@/v3/actions/fixtures/compareDiff';
@@ -51,13 +52,13 @@ async function fourPmPlan(canEdit = true): Promise<ServicePlan> {
   return { ...result.plan, canEdit };
 }
 
-const toggles = () => screen.findByRole('group', { name: 'Services on the same day' });
+const toggles = dayBar;
 const back = () => screen.getByRole('link', { name: /^Back to / });
 
 /** 9AM with 4PM toggled on, scrolled down the run. */
 async function compareWithFour() {
-  const group = await toggles();
-  fireEvent.click(await within(group).findByRole('button', { name: 'Compare with ' + OTHER('4:00 PM') }));
+  await toggles();
+  pressCompare(OTHER('4:00 PM'));
   await waitFor(() => expect(document.querySelector('.v3-cmp-strip')).toHaveTextContent(/activities differ from 9AM/));
   Object.defineProperty(window, 'scrollY', { value: SCROLLED, configurable: true });
 }
@@ -112,14 +113,13 @@ describe('Back to compare (issue 330)', () => {
 
     // Back lands on 9AM's compare entry: the same compare, the 4PM chip pressed, the scroll put back.
     arriveAt(entry.href, () => renderService(nine));
-    const group = await toggles();
-    await waitFor(() => expect(within(group).getByRole('button', { name: 'Remove ' + OTHER('4:00 PM') + ' from compare' })).toHaveAttribute('aria-pressed', 'true'));
-    expect(within(group).getByRole('button', { name: 'Compare with ' + OTHER('11:00 AM') })).toHaveAttribute('aria-pressed', 'false');
+    await toggles();
     expect(screen.getByRole('table')).toBeInTheDocument();
     await waitFor(() => expect(window.scrollTo).toHaveBeenLastCalledWith(0, SCROLLED));
     expect(screen.getByRole('link', { name: 'Edit 4PM service' })).toHaveFocus();
     expect(screen.getAllByRole('status').some((el) => el.textContent === 'Back in compare, 9AM with 4PM.')).toBe(true);
     expect(document.querySelector('tr.v3-cmp-band[data-here]')).toBeNull();
+    expect(comparedServices()).toEqual(['4PM']);
   });
 
   it('compare > an activity\'s time > Back: "You were here" on that band for 4 seconds, and the place is announced', async () => {
@@ -210,10 +210,9 @@ describe('Back to compare (issue 330)', () => {
     fireEvent.click(screen.getByRole('link', { name: 'Edit 4PM service' }));
     const entry = readCompareReturn(new URLSearchParams((first.navigate.mock.calls[0][0] as string).split('?')[1]).get('back'))!;
     arriveAt(entry.href, () => renderService(nine));
-    const group = await toggles();
-    const four = await within(group).findByRole('button', { name: 'Remove ' + OTHER('4:00 PM') + ' from compare' });
+    await toggles();
     await screen.findByRole('table');
-    fireEvent.click(four);
+    pressCompare(OTHER('4:00 PM'), false);
     expect(await screen.findByRole('list', { name: 'Service flow' })).toBeInTheDocument();
     expect(window.location.search).toBe('');
   });
@@ -293,10 +292,10 @@ describe("Back after this service's own column, as a browser runs it (issue 423)
     await compareWithFour();
     fireEvent.click(screen.getByRole('link', { name: 'Edit 9AM service' }));
     await screen.findByRole('list', { name: 'Service flow' });
-    fireEvent.click(within(await toggles()).getByRole('button', { name: 'Compare with ' + OTHER('4:00 PM') }));
+    pressCompare(OTHER('4:00 PM'));
     await waitFor(() => expect(window.location.search).toMatch(/back=\w+&view=compare&with=3303$/));
     await screen.findByRole('table');
-    fireEvent.click(within(await toggles()).getByRole('button', { name: 'Compare with ' + OTHER('11:00 AM') }));
+    pressCompare(OTHER('11:00 AM'));
     await waitFor(() => expect(document.querySelectorAll('thead .v3-cmp-time')).toHaveLength(3));
 
     loadPlan.mockClear();
@@ -316,7 +315,7 @@ describe("Back after this service's own column, as a browser runs it (issue 423)
     await screen.findByRole('list', { name: 'Service flow' });
     act(() => window.history.back());
     await waitFor(() => expect(screen.getByRole('link', { name: 'Edit 9AM service' })).toHaveFocus());
-    fireEvent.click(within(await toggles()).getByRole('button', { name: 'Compare with ' + OTHER('11:00 AM') }));
+    pressCompare(OTHER('11:00 AM'));
     await waitFor(() => expect(window.location.search).toContain('with=3303%2C'));
     await waitFor(() => expect(document.querySelectorAll('thead .v3-cmp-time')).toHaveLength(3));
 
@@ -335,7 +334,7 @@ describe("Back after this service's own column, as a browser runs it (issue 423)
     fireEvent.click(screen.getByRole('link', { name: 'Edit 9AM service' }));
     await screen.findByRole('list', { name: 'Service flow' });
     // Compare again from the timeline step, then the editor over it: its entry is at an address with ?back=.
-    fireEvent.click(within(await toggles()).getByRole('button', { name: 'Compare with ' + OTHER('4:00 PM') }));
+    pressCompare(OTHER('4:00 PM'));
     await waitFor(() => expect(window.location.search).toMatch(/back=\w+.*view=compare/));
     fireEvent.click((await screen.findAllByRole('link', { name: /, open Sermon in 9AM$/ }))[0]);
     expect(screen.getByText('Editing Sermon')).toBeInTheDocument();
@@ -343,7 +342,7 @@ describe("Back after this service's own column, as a browser runs it (issue 423)
     act(() => window.history.back());
     await waitFor(() => expect(screen.queryByText('Editing Sermon')).not.toBeInTheDocument());
     expect(screen.getByRole('table')).toBeInTheDocument();
-    expect(within(await toggles()).getByRole('button', { name: 'Remove ' + OTHER('4:00 PM') + ' from compare' })).toHaveAttribute('aria-pressed', 'true');
+    expect(comparedServices()).toEqual(['4PM']);
   });
 
   it('with a service list that cannot be read, Back still puts compare back and adds no history step', async () => {
@@ -452,8 +451,8 @@ describe('Back to compare on a phone, from a column the table has to scroll to',
   ])('left by %s in the last column: Back shows that column, with focus on the control', async (_by, name, marked) => {
     const nine = diffSourcePlan();
     const first = renderService(nine);
-    const group = await toggles();
-    for (const time of ['11:00 AM', '4:00 PM', '6:30 PM']) fireEvent.click(await within(group).findByRole('button', { name: 'Compare with ' + OTHER(time) }));
+    await toggles();
+    pressCompare(['11:00 AM', '4:00 PM', '6:30 PM'].map(OTHER));
     await waitFor(() => expect(document.querySelectorAll('thead .v3-cmp-time')).toHaveLength(4));
     await waitFor(() => expect(screen.getAllByRole('link', { name }).length).toBeGreaterThan(0));
     fireEvent.click(screen.getAllByRole('link', { name })[0]);

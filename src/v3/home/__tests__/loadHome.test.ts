@@ -165,6 +165,19 @@ describe('loadHomeSections', () => {
     jest.spyOn(console, 'warn').mockImplementation(() => undefined);
   });
 
+  it('a reset that was given up before it changed anything is no change', async () => {
+    mockList.mockResolvedValue({ ok: true, canPlan: true, campuses: ['MNL'], groups: [{ key: 'today', label: 'Today', services: [row(4101, TODAY), row(4102, TODAY)] }] });
+    store({ 4101: 3, 4102: 3 });
+    const point = { ...entry(4, 'Reset to template "Sunday Service".', 12), fieldKey: 'reset-point' };
+    const mark = (how: string) => ({ ...entry(5, 'Reset to template "Sunday Service".', 12), fieldKey: 'reset-mark', beforeValue: how, afterValue: '4' });
+    mockLog.mockImplementation(async (_config, id) => [mark(id === 4101 ? 'void' : 'done'), point]);
+
+    const result = await loadHomeSections({ campus: 'MNL', today: TODAY, assignments: [], now: NOW });
+
+    expect(result.services.state === 'ready' && result.services.items.map((item) => 'changed' in item && item.changed)).toEqual([undefined, 'Changed 12 min ago']);
+    expect(result.changes.state === 'ready' && result.changes.items.map((item) => item.id)).toEqual([4102]);
+  });
+
   it('builds services with their flags and the changes the person has not seen', async () => {
     mockList.mockResolvedValue({
       ok: true,

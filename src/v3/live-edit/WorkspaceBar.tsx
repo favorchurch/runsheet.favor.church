@@ -25,7 +25,7 @@ const VIEWS = [
  * read: a planner reading a running service. edit: editing outside a running service. live-edit: editing a
  * running service. reorder: the reordering state (SPEC 14.5), in either of the two editing cases.
  */
-/** 'view': a view-only person; only the view buttons (#305) and the compare toggles. */
+/** 'view': a view-only person; only the view buttons (#305) and the compare toggles or the day's tabs. */
 export type WorkspaceBarState = 'read' | 'edit' | 'live-edit' | 'reorder' | 'view';
 
 export const READ_FIRST_MESSAGE = 'Editing is off during the service';
@@ -63,9 +63,11 @@ export interface WorkspaceBarProps {
   zoom?: ReactNode;
   /** Without it there are no view buttons. */
   onLayoutChange?: (layout: WorkspaceLayoutMode) => void;
+  /** Issue 670: in the Table, the services of the day as tabs ("10AM | 4PM"). Without other services there are none. */
+  tabs?: ReactNode;
   /**
-   * Issue 303 (Rico's compare R4): the same-day toggles lead the bar ("10AM with [4PM]"); a pressed one
-   * shows compare in place of the timeline. There is no separate Compare button.
+   * Issue 303 (Rico's compare R4): in Cards the same-day toggles lead the bar ("10AM with [4PM]"); a pressed one
+   * shows compare in place of the timeline. In the Table, which has the tabs there, compare is in the More menu.
    */
   compare?: CompareSet;
   onEdit: () => void;
@@ -112,10 +114,11 @@ function ReadControls({ presence, onEdit, toggleRef }: Pick<WorkspaceBarProps, '
  * of the dark header while editing; at 900 and up it is the header's second bar (issue 330), 48 high
  * in every state, with the right column's details toggle at its end from 1180. Reading a running service under 900 moves to ReadingRow
  * (14.21 T4), so the header is not taller for it. Planners get it in full; view-only people get only the
- * view buttons ('view', #305). Issue 303: the same-day compare toggles lead it, and the Cards and Table
- * buttons are at its end; the row before them scrolls sideways rather than wrap.
+ * view buttons ('view', #305). The Cards and Table buttons are at its end. What leads it belongs to the view: in Cards
+ * the same-day compare toggles (issue 303), in the Table the day's services as tabs (issue 670), each in a part that
+ * scrolls sideways inside itself.
  */
-export function WorkspaceBar({ state, reorder, presence, layout, tools, formatting, zoom, onLayoutChange, compare, onEdit, onFinish, toggleRef, details }: WorkspaceBarProps) {
+export function WorkspaceBar({ state, reorder, presence, layout, tools, formatting, zoom, onLayoutChange, tabs, compare, onEdit, onFinish, toggleRef, details }: WorkspaceBarProps) {
   if (state === 'reorder' && reorder) return <ReorderBar {...reorder} />;
   const end = details ? <DetailsSlot>{details}</DetailsSlot> : null;
   if (state === 'read') {
@@ -126,10 +129,10 @@ export function WorkspaceBar({ state, reorder, presence, layout, tools, formatti
       </div>
     );
   }
-  const toggles = compare && compare.toggles.length > 0 ? compare : null;
+  const toggles = layout === 'timeline' && compare && compare.toggles.length > 0 ? compare : null;
   const comparing = Boolean(compare?.active);
   // Only the details toggle: the bar is shown from 1180, where that toggle is (issue 330).
-  const onlyDetails = !toggles && !onLayoutChange && !presence && !tools && (state === 'view' || state === 'edit');
+  const onlyDetails = !toggles && !tabs && !onLayoutChange && !presence && !tools && (state === 'view' || state === 'edit');
   // A view button also leaves compare: while comparing neither is pressed.
   const pick = (next: WorkspaceLayoutMode) => {
     if (comparing) compare?.clear();
@@ -148,7 +151,7 @@ export function WorkspaceBar({ state, reorder, presence, layout, tools, formatti
   const parts = (
     <>
       {tools}
-      {toggles ? <CompareToggles set={toggles} className="v3-wsbar-cmp" /> : null}
+      {toggles ? <CompareToggles set={toggles} className="v3-wsbar-cmp" /> : tabs}
       <span className="v3-wsbar-gap" />
       {presence}
       {zoom}
@@ -159,6 +162,7 @@ export function WorkspaceBar({ state, reorder, presence, layout, tools, formatti
       className="v3-wsbar"
       data-state={state}
       data-compare={toggles ? '' : undefined}
+      data-tabs={tabs ? '' : undefined}
       data-formatting={formatting || undefined}
       data-only-details={onlyDetails || undefined}
     >

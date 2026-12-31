@@ -2,10 +2,11 @@ import 'server-only';
 
 import { z } from 'zod';
 import type { CallerSession } from '@/auth0-hooks/server/callerSession';
+import { canUserEditRunsheet } from '@/lib/permissions';
 import { rockGetSongDetails } from '@/server-actions/rockGetSongDetails';
 import { rockSearchSongs } from '@/server-actions/rockSearchSongs';
 import { ToolInputError, ToolRefusal, type McpTool } from '../../kernel/app-mcp';
-import { id, oneLine, parsed, written } from '../words';
+import { id, oneLine, parsed, refuseUnread, written } from '../words';
 
 const input = z.object({ query: z.string().trim().min(1).max(100).optional(), songId: id.optional() }).strict();
 type Input = z.infer<typeof input>;
@@ -52,14 +53,14 @@ export const songs: McpTool<CallerSession, Input> = {
   name: 'runsheet_songs',
   title: 'Songs',
   description:
-    'Finds songs of the church song library by words in the title, or gives one song by songId: artist, library key, tempo, themes, its parts, sheet music and video links. It does not give lyrics, and it does not say when a song is sung: use runsheet_service_details for the songs of a service.',
+    'Finds songs of the church song library by words in the title, for people who may edit runsheets, or gives anyone one song by songId: artist, library key, tempo, themes, its parts, sheet music and video links. It does not give lyrics, and it does not say when a song is sung: use runsheet_service_details for the songs of a service.',
   step: 1,
   class: 'read',
   inputSchema: {
     type: 'object',
     properties: {
       query: { type: 'string', maxLength: 100, description: 'Words from the title. Left out with no songId: the first songs by title.' },
-      songId: { type: 'integer', minimum: 1, description: 'One song, from an earlier answer.' },
+      songId: { type: 'integer', minimum: 1, description: 'One song, from an earlier answer or from runsheet_service_details.' },
     },
     additionalProperties: false,
   },
@@ -69,8 +70,13 @@ export const songs: McpTool<CallerSession, Input> = {
     if (asked.query && asked.songId) throw new ToolInputError('songId: give words or a songId, not both.');
     return asked;
   },
-  run: async ({ query, songId }) => {
+  run: async ({ query, songId }, { session }) => {
     if (songId) return oneSong(songId);
+    // The page has the song search in the activity editor. The sheet of a song in a service opens for viewers too.
+    if (!canUserEditRunsheet(session)) {
+      refuseUnread(session);
+      throw new ToolRefusal('Only runsheet editors can search the songs. Take a songId from runsheet_service_details.');
+    }
     const read = await rockSearchSongs(query);
     if (!read.success) throw new ToolRefusal(UNREAD);
     const found = read.songs.map((song) => ({ songId: song.id, title: oneLine(song.cleanTitle) }));
