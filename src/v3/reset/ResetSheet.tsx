@@ -36,7 +36,7 @@ const Reading = () => (
   </p>
 );
 
-function Facts({ facts, live }: { facts: ResetFacts; live: boolean }) {
+function Facts({ facts, live, now }: { facts: ResetFacts; live: boolean; now?: Date }) {
   const { template, editing, blocked } = facts;
   return (
     <>
@@ -61,7 +61,7 @@ function Facts({ facts, live }: { facts: ResetFacts; live: boolean }) {
         <span style={WRAP}>
           <b>{template.name}</b>
           <span className="v3-muted" style={CARD_SUB}>
-            {templateLine(template)}
+            {templateLine(template, now)}
           </span>
         </span>
       </p>
@@ -88,7 +88,7 @@ const icon = (Icon: typeof ArrowPathIcon) => <Icon aria-hidden="true" className=
  * The one sheet of Reset to template (issue 309, A3 and A5) and the message after it. It stays the same dialog from
  * the question to the end, so the page under it never shows through between two states.
  */
-export function ResetSheet({ reset, live }: { reset: ResetController; live: boolean }) {
+export function ResetSheet({ reset, live, now }: { reset: ResetController; live: boolean; /** Fixtures: a fixed clock. */ now?: Date }) {
   const { sheet, toast, running } = useResetSnapshot(reset);
   const body = useRef<HTMLDivElement>(null);
   const first = useRef<HTMLButtonElement>(null);
@@ -108,7 +108,7 @@ export function ResetSheet({ reset, live }: { reset: ResetController; live: bool
     if (!active || !dialog.contains(active) || (active instanceof HTMLButtonElement && active.disabled)) (first.current?.disabled === false ? first.current : (dialog as HTMLElement)).focus();
   }, [reached]);
 
-  const { title, content, footer } = parts(sheet, reset, live, first);
+  const { title, content, footer } = parts(sheet, reset, { live, now }, first);
   return (
     <>
       <Dialog open={sheet !== null} onClose={reset.close} title={title} canClose={!running} closeOnScrim={!running} initialFocusRef={first} footer={footer}>
@@ -133,7 +133,7 @@ export function ResetSheet({ reset, live }: { reset: ResetController; live: bool
   );
 }
 
-function parts(sheet: ResetSheetState | null, reset: ResetController, live: boolean, first: RefObject<HTMLButtonElement | null>): { title: string; content: ReactNode; footer: ReactNode } {
+function parts(sheet: ResetSheetState | null, reset: ResetController, { live, now }: { live: boolean; now?: Date }, first: RefObject<HTMLButtonElement | null>): { title: string; content: ReactNode; footer: ReactNode } {
   if (!sheet) return { title: '', content: null, footer: null };
   if (sheet.kind === 'ask') {
     const { facts, note, off, busy } = sheet;
@@ -142,7 +142,7 @@ function parts(sheet: ResetSheetState | null, reset: ResetController, live: bool
       content: (
         <>
           {note ? <Said note={note} /> : null}
-          {facts ? <Facts facts={facts} live={live} /> : note ? null : <Reading />}
+          {facts ? <Facts facts={facts} live={live} now={now} /> : note ? null : <Reading />}
         </>
       ),
       footer: (

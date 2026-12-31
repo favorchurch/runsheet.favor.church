@@ -47,7 +47,7 @@ function Page({ w, server, isTemplate = false, withCompare = false, running = fa
   return (
     <ResetContext.Provider value={reset}>
       <Screen world={w} plan={plan} moreItems={MENU} offline={offline} onDraftChange={setUnsaved} compare={withCompare ? compare : undefined} {...props} />
-      {reset ? <ResetSheet reset={reset} live={running} /> : null}
+      {reset ? <ResetSheet reset={reset} live={running} now={FIXTURE_NOW} /> : null}
     </ResetContext.Provider>
   );
 }

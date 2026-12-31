@@ -52,10 +52,24 @@ export function isApplyRecord({ fieldKey }: Pick<V3ChangeLogEntry, 'fieldKey'>):
   return fieldKey === APPLY_POINT_FIELD_KEY || fieldKey === APPLY_DELETE_FIELD_KEY || fieldKey === RESET_MARK_FIELD_KEY;
 }
 
+/** The resets and put backs that were given up before they wrote anything: their mark says so, by revision. */
+export function givenUpResets(entries: readonly V3ChangeLogEntry[]): Set<number> {
+  return new Set(entries.flatMap((entry) => (entry.fieldKey === RESET_MARK_FIELD_KEY && entry.beforeValue === 'void' ? [Number(entry.afterValue)] : [])));
+}
+
+/**
+ * The entries that tell of a change to the runsheet: without the records of an apply or a reset, and without a
+ * reset that was given up. Give it the log as it was read, since only the marks in it say which those are.
+ */
+export function changesOnly(entries: readonly V3ChangeLogEntry[]): V3ChangeLogEntry[] {
+  const gone = givenUpResets(entries);
+  return entries.filter((entry) => !isApplyRecord(entry) && !gone.has(entry.revision));
+}
+
 /** Changes made by someone other than `selfPersonId`. Unknown self: nothing counts as remote. */
 export function remoteEntries(entries: readonly V3ChangeLogEntry[], selfPersonId: number | null): V3ChangeLogEntry[] {
   if (selfPersonId === null) return [];
-  return entries.filter((entry) => entry.actorPersonId !== selfPersonId && !isApplyRecord(entry));
+  return changesOnly(entries).filter((entry) => entry.actorPersonId !== selfPersonId);
 }
 
 /** Merges two entry lists without duplicates, newest first. */

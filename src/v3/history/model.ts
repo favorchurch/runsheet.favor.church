@@ -9,7 +9,7 @@ import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type SaveFieldInpu
 import { isRestrictedPreacherNoteField } from '@/lib/v3/store/redaction';
 import type { V3ChangeLogEntry } from '@/lib/v3/store/types';
 import { PREP_START_FIELD_KEY } from '@/server-actions/v3/prep/types';
-import { isApplyRecord } from '@/v3/awareness/model';
+import { givenUpResets, isApplyRecord } from '@/v3/awareness/model';
 import type { AppliedDeletes } from './types';
 
 /** One saved version: every change recorded by one save (one revision). */
@@ -93,14 +93,9 @@ function saidByConvert(entry: V3ChangeLogEntry, version: readonly V3ChangeLogEnt
   );
 }
 
-/** The resets and put backs that were given up before they wrote anything: they are no versions. */
-function givenUp(entries: readonly V3ChangeLogEntry[]): Set<number> {
-  return new Set(entries.flatMap((e) => (e.fieldKey === RESET_MARK_FIELD_KEY && e.beforeValue === 'void' ? [Number(e.afterValue)] : [])));
-}
-
 /** The resets and put backs that saved the whole runsheet, oldest first. */
 export function resetPoints(entries: readonly V3ChangeLogEntry[]): number[] {
-  const gone = givenUp(entries);
+  const gone = givenUpResets(entries);
   return entries
     .filter((e) => e.fieldKey === RESET_POINT_FIELD_KEY && !gone.has(e.revision))
     .map((e) => e.revision)
@@ -109,7 +104,7 @@ export function resetPoints(entries: readonly V3ChangeLogEntry[]): number[] {
 
 /** Whether a restore to `revision` still has something to take back that was changed before the reset `point`. */
 export function changedBefore(entries: readonly V3ChangeLogEntry[], revision: number, point: number): boolean {
-  const gone = givenUp(entries);
+  const gone = givenUpResets(entries);
   return entries.some((e) => e.revision > revision && e.revision < point && !gone.has(e.revision) && !isApplyRecord(e) && e.fieldKey !== PREP_START_FIELD_KEY);
 }
 
@@ -129,7 +124,7 @@ export function withoutUndone(entries: readonly V3ChangeLogEntry[], point: numbe
  */
 export function groupVersions(entries: readonly V3ChangeLogEntry[], plan?: PlanLike): HistoryVersion[] {
   const byRevision = new Map<number, V3ChangeLogEntry[]>();
-  const gone = givenUp(entries);
+  const gone = givenUpResets(entries);
   for (const entry of entries) {
     if (entry.fieldKey === RESET_MARK_FIELD_KEY || gone.has(entry.revision)) continue;
     const list = byRevision.get(entry.revision);

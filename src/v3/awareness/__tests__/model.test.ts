@@ -4,6 +4,7 @@ import {
   POLL_HIDDEN_MS,
   POLL_MAX_MS,
   POLL_VISIBLE_MS,
+  changesOnly,
   editingByItem,
   initials,
   landedMessage,
@@ -63,6 +64,23 @@ describe('poll cadence', () => {
     expect(pollDelay(true, 2)).toBe(20_000);
     expect(pollDelay(true, 10)).toBe(POLL_MAX_MS);
     expect(pollDelay(false, 3)).toBe(POLL_HIDDEN_MS);
+  });
+});
+
+describe('a reset in the log', () => {
+  const point = (revision: number) => entry({ revision, itemId: null, fieldKey: 'reset-point', summary: 'Reset to template "Sunday Service".' });
+  const mark = (revision: number, how: string, of: number) => entry({ revision, itemId: null, fieldKey: 'reset-mark', beforeValue: how, afterValue: String(of) });
+
+  it('is a change, its marks are not, and one given up before it wrote anything is none', () => {
+    const edit = entry({ revision: 2 });
+    const log = [mark(8, 'done', 6), mark(7, 'begun', 6), point(6), mark(5, 'void', 4), point(4), edit];
+    expect(changesOnly(log).map(({ revision }) => revision)).toEqual([6, 2]);
+    expect(remoteEntries(log, 1).map(({ revision }) => revision)).toEqual([6, 2]);
+  });
+
+  it('given up takes along what was logged beside it', () => {
+    const link = { ...point(4), entryIndex: 1, fieldKey: 'apply-delete', itemId: 9 };
+    expect(changesOnly([mark(5, 'void', 4), link, point(4)])).toEqual([]);
   });
 });
 

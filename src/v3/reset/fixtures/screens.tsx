@@ -177,7 +177,7 @@ function Workspace({ scene }: { scene: ResetScene }) {
         now={HISTORY_NOW}
         timeZone={HISTORY_TIME_ZONE}
       />
-      {reset ? <ResetSheet reset={reset} live={live.phase === 'running'} /> : null}
+      {reset ? <ResetSheet reset={reset} live={live.phase === 'running'} now={FIXTURE_NOW} /> : null}
     </ResetContext.Provider>
   );
 }
