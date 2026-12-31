@@ -49,12 +49,16 @@ describe('shell CSS (SPEC sections 4 and 5)', () => {
     expect(rule(wide, '.v3 .v3-tabbar')).toMatch(/display: none/);
   });
 
-  it('makes the page and service headers deep green with the on-dark focus ring under 900 only', () => {
-    const chrome = rule(narrow, '.v3 .v3-svc-top');
-    expect(chrome).toMatch(/--focus: var\(--focus-on-dark\)/);
-    expect(chrome).toMatch(/--ink: var\(--nav-ink\)/);
+  it('makes the page header deep green under 900 only, and the service header at every width, with the on-dark focus ring', () => {
+    // Outside every width query (issue 670).
+    const service = shellCss.replace(narrow, '').replace(wide, '');
+    for (const chrome of [rule(narrow, '.v3 .v3-top'), rule(service, '.v3 .v3-svc-top')]) {
+      expect(chrome).toMatch(/--focus: var\(--focus-on-dark\)/);
+      expect(chrome).toMatch(/--ink: var\(--nav-ink\)/);
+    }
+    expect(rule(service, '.v3 .v3-svc-top')).toMatch(/background: var\(--nav-bg\)/);
+    expect(service).toMatch(/\.v3 \.v3-svc-top :focus-visible \{\s*outline-color: var\(--focus-on-dark\)/);
     expect(narrow).toMatch(/\.v3 \.v3-top \{\s*max-width: none;\s*background: var\(--nav-bg\)/);
-    expect(narrow).toMatch(/\.v3 \.v3-svc-top \{\s*background: var\(--nav-bg\)/);
     expect(narrow).toMatch(/:focus-visible \{\s*outline-color: var\(--focus-on-dark\)/);
     expect(wide).not.toMatch(/--nav-bg/);
     expect(rule(wide, '.v3 .v3-top-mark')).toMatch(/display: none/);

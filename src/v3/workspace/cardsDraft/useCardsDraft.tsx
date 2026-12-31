@@ -6,7 +6,7 @@
  * called above the view switch, so a change of view can be asked about. It changes nothing for someone who
  * may not edit.
  */
-import { useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import type { DraftConflict, SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import { canonicalFieldKey } from '@/lib/v3/plan/fields';
@@ -31,6 +31,7 @@ import { MovedDialog } from '@/v3/draft/ui/MovedDialog';
 import { pickOf, ReviewList, type ReviewPicks } from '@/v3/draft/ui/ReviewList';
 import { MOVED_WORDS, type DraftBarState } from '@/v3/draft/ui/words';
 import { useRunsheetDraft, type DraftController } from '@/v3/draft/useRunsheetDraft';
+import { switchesTo } from '@/v3/service-day/day';
 import type { EditorDraft } from '@/v3/editor/draftContext';
 import { displayValue, fieldLabel } from '@/v3/offline/draft';
 import { NEW_SECTION_TITLE } from '@/v3/sections/sheet/model';
@@ -56,6 +57,8 @@ export interface DraftHost {
   tabs?: DraftTabs | null;
   /** What the version before Save and Cancel left on the device, offered once with the draft. */
   legacy?: ReadLegacy;
+  /** The draft waits while the person is on another service of the day (issue 670). */
+  keep?: boolean;
   /** Fixtures: how long the Table's bar says "Saved". */
   savedMs?: number;
   /** Fixtures: runs once when the draft is ready, to put a scene on screen. */
@@ -121,6 +124,26 @@ interface Discarded {
 
 const nothing = () => undefined;
 
+/** What the screens of one draft share: it can be left for another service and opened again with a Save on its way. */
+interface DraftMemo {
+  /** Rows a Save made: their draft ids still name them in what was asked before it. */
+  made: Map<number, number>;
+  /** Songs by the names this visit knows them by. */
+  known: Map<number, WorkspaceSong>;
+  /** The activity whose editor was open. */
+  editing: number | null;
+  /** The screen that is up now: a Save that ends hands it what was stored. */
+  screen: Pick<CardsDraftOptions, 'onStored' | 'setEditingId'> | null;
+}
+
+const memos = new WeakMap<object, DraftMemo>();
+
+function memoOf(controller: object): DraftMemo {
+  let memo = memos.get(controller);
+  if (!memo) memos.set(controller, (memo = { made: new Map(), known: new Map(), editing: null, screen: null }));
+  return memo;
+}
+
 /**
  * A section change as the draft records it: one step, stored whole at its Save or not at all. `seen`: its base
  * values are what the person saw, so what someone else saves meanwhile is asked about and never written over.
@@ -165,8 +188,10 @@ export function useCardsDraft(options: CardsDraftOptions) {
     device: host.device,
     tabs: host.tabs,
     legacy: host.legacy,
+    keep: host.keep,
   });
-  const { controller, draft, plan: base, found, saving, outcome, ready } = draftState;
+  const { controller, draft, plan: base, found, saving, outcome, ready, returned } = draftState;
+  const memo = memoOf(controller);
   const moved = on && draftState.moved;
   const count = on ? draftState.count : 0;
   const dirty = on && count > 0 && found === null;
@@ -176,8 +201,7 @@ export function useCardsDraft(options: CardsDraftOptions) {
   latest.current = options;
   const editingRef = useRef(editingId);
   editingRef.current = editingId;
-  /** Rows a Save made: their draft ids still name them in what was asked before it. */
-  const made = useRef(new Map<number, number>());
+  const made = useRef(memo.made);
   const resolve = (id: number) => made.current.get(id) ?? id;
 
   const [movedNotice, setMovedNotice] = useState(false);
@@ -192,7 +216,7 @@ export function useCardsDraft(options: CardsDraftOptions) {
   /** Changes of one cell between two seals are one step of the draft. */
   const sealed = useRef(0);
   const [last, setLast] = useState<StoredResult | null>(null);
-  const [known] = useState(() => new Map<number, WorkspaceSong>());
+  const [known] = useState(memo.known);
   for (const list of Object.values(songs ?? {})) for (const song of list) known.set(Number(song.id), song);
   // Undo and Redo in Cards store at once, through the field save. The draft and its editor stand on each value
   // while its write is under way, so what is typed next is typed over it, and go back when Rock did not take it.
@@ -304,8 +328,8 @@ export function useCardsDraft(options: CardsDraftOptions) {
         // Drawn in one go: a new activity is never for a moment in neither the draft nor the rows.
         flushSync(() => {
           publish();
-          latest.current.onStored(before, answer);
-          setEditingId((current) => (current === null ? null : resolve(current)));
+          memo.screen?.onStored(before, answer);
+          memo.screen?.setEditingId((current) => (current === null ? null : resolve(current)));
         });
       });
     } finally {
@@ -452,6 +476,7 @@ export function useCardsDraft(options: CardsDraftOptions) {
     dirty,
     save,
     discard,
+    keeps: host.keep ? (href) => switchesTo(plan.channelId, href) : undefined,
     dialog: (question) => (
       <LeaveDialog
         open
@@ -783,10 +808,35 @@ export function useCardsDraft(options: CardsDraftOptions) {
     else showContinued(found.view);
   };
 
+  // Runsheet 670: back from another service of the day, what was being changed is open again.
+  const reopened = useRef(false);
+  useEffect(() => {
+    if (reopened.current) return;
+    reopened.current = true;
+    const state = controller.getSnapshot();
+    if (returned === null || state.found || draftCount(state.draft) === 0) return;
+    if (returned === 'cards' && memo.editing !== null) {
+      if (latest.current.view === 'table') latest.current.openCards();
+      setEditingId(resolve(memo.editing));
+    } else if (returned !== latest.current.view || returned === 'cards') showContinued(returned);
+    // Once, on arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // After the effect above, which reads what the screen before this one had open.
+  useEffect(() => {
+    memo.editing = editingId;
+  }, [memo, editingId]);
+  useLayoutEffect(() => {
+    const screen = { onStored: options.onStored, setEditingId };
+    memo.screen = screen;
+    return () => {
+      if (memo.screen === screen) memo.screen = null;
+    };
+  });
+
   const elements: ReactNode = on ? (
     <>
-      {guard.dialog}
-      {found ? (
+      {guard.dialog}      {found ? (
         <FoundDialog
           open
           count={draftCount(found.draft)}
