@@ -248,9 +248,8 @@
     box-shadow: 0 0 0 2px var(--nav-bg);
   }
 
-  /* Revision 5: the page header and the service header are deep green under 900. */
-  .v3 .v3-top,
-  .v3 .v3-svc-top {
+  /* Revision 5: the page header is deep green under 900. */
+  .v3 .v3-top {
     --ink: var(--nav-ink);
     --muted: var(--nav-muted);
     --sunk: var(--nav-cur);
@@ -260,8 +259,7 @@
     --link: var(--link-on-dark);
     color: var(--nav-ink);
   }
-  .v3 .v3-top :focus-visible,
-  .v3 .v3-svc-top :focus-visible {
+  .v3 .v3-top :focus-visible {
     outline-color: var(--focus-on-dark);
   }
   .v3 .v3-top {
@@ -299,10 +297,23 @@
     color: var(--nav-bg);
     border-color: transparent;
   }
-  .v3 .v3-svc-top {
-    background: var(--nav-bg);
-    border-bottom-color: var(--nav-rule);
-  }
+}
+
+/* The service header, its title bar and the toolbar under it, is deep green at every width (issue 670). */
+.v3 .v3-svc-top {
+  --ink: var(--nav-ink);
+  --muted: var(--nav-muted);
+  --sunk: var(--nav-cur);
+  --focus: var(--focus-on-dark);
+  --warn: var(--warn-on-dark);
+  --bad: var(--bad-on-dark);
+  --link: var(--link-on-dark);
+  color: var(--nav-ink);
+  background: var(--nav-bg);
+  border-bottom-color: var(--nav-rule);
+}
+.v3 .v3-svc-top :focus-visible {
+  outline-color: var(--focus-on-dark);
 }
 
 /* ---------- 900 and up: rail, headers on the sage ground ---------- */

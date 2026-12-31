@@ -1,8 +1,9 @@
 'use client';
 
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext, type MutableRefObject, type ReactNode } from 'react';
 import type { TeamViewId } from '@/v3/workspace/model';
 import { createTableHistory, type BulkTools, type TableHistory } from './history';
+import type { GridPlace } from '@/v3/service-day/place';
 import type { TableDraft } from './tableDraft';
 import type { ZoomStore } from './zoom/zoomStore';
 
@@ -34,6 +35,9 @@ export interface BulkGridContextValue {
   prepDay?: string | null;
   /** Inline prep start editor on the first timed activity in Table view (issue 645). */
   prepEdit?: { label: string; onPress: () => void };
+  /** Issue 670: the service on screen, and where the grid says its place for a switch to another one of the day. */
+  channelId?: number;
+  place?: MutableRefObject<(() => GridPlace | null) | null>;
   /** Runsheet 542: Save and Cancel. Set for someone who may edit. */
   draft?: TableDraft;
 }

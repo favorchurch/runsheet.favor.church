@@ -34,6 +34,7 @@ import { fieldKey, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
 import { useTitleDraft } from '@/v3/sync/useDrafts';
 import { titleToStored, validateLocalField } from '@/v3/sync/values';
 import { useViewportFlags } from '@/v3/live-edit/useViewport';
+import { findRow, placeFor, rowName, type GridPlace, type RowName } from '@/v3/service-day/place';
 import { SET_TIME_HINT, tableHeadings, UNSAVED_HEADING_HINT } from '@/v3/sections/bulk/headings';
 import { TableSectionSheet, type TableSheetAsk } from '@/v3/sections/bulk/TableSectionSheet';
 import { Button, cx, EmptyValue, Menu, VisuallyHidden } from '@/v3/ui';
@@ -161,7 +162,7 @@ function setFieldValue(el: HTMLInputElement | HTMLTextAreaElement, value: string
  * stored is red with "!". On a touch keyboard the cell bar sits on the keyboard. The frame takes pans only.
  */
 export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searchPeople, songs: storedSongs, searchSongs, onSongPicked, onSong }: BulkGridProps) {
-  const { view, now, shift = 0, prepDay, prepEdit, offline, history, setTools, zoom, lead, draft: given } = useBulkGridContext();
+  const { view, now, shift = 0, prepDay, prepEdit, offline, history, setTools, zoom, lead, draft: given, channelId, place } = useBulkGridContext();
   // Runsheet 542: the grid shows the draft and writes to it. Without one there is nothing to write to.
   const draft = viewOnly ? undefined : given;
   const readOnly = draft === undefined;
@@ -546,6 +547,54 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     }, CARET_SETTLE_MS);
     return () => window.clearTimeout(timer);
   }, [selKey, editing]);
+
+  // Issue 670: where the person is, for the service of the day they switch to; and, switched here, the same place.
+  const readPlace = (): GridPlace | null => {
+    const wrap = wrapRef.current;
+    if (!wrap) return null;
+    const edge = wrap.getBoundingClientRect().top + stickyTop(wrap);
+    const lines = [...(tableRef.current?.querySelectorAll<HTMLElement>('tbody tr[data-row]') ?? [])];
+    const selected = selAt && lines[selAt.row];
+    // The selected row leads, while it is on screen: it is the one being worked on.
+    const seen = (line: HTMLElement) => line.getBoundingClientRect().bottom > edge && line.getBoundingClientRect().top < wrap.getBoundingClientRect().bottom;
+    const line = selected && seen(selected) ? selected : lines.find((one) => one.getBoundingClientRect().bottom > edge);
+    const cell = selAt && rowName(rows, rows[selAt.row].id);
+    return {
+      selected: selAt && cell ? { row: cell, column: table[selAt.col].key } : null,
+      row: line ? rowName(rows, rows[Number(line.dataset.row)]?.id) : null,
+      top: line?.getBoundingClientRect().top ?? 0,
+      scrollTop: wrap.scrollTop,
+      scrollLeft: wrap.scrollLeft,
+    };
+  };
+  const readPlaceRef = useRef(readPlace);
+  readPlaceRef.current = readPlace;
+  useLayoutEffect(() => {
+    if (!place) return;
+    const read = () => readPlaceRef.current();
+    place.current = read;
+    return () => {
+      if (place.current === read) place.current = null;
+    };
+  }, [place]);
+  useLayoutEffect(() => {
+    const from = channelId === undefined ? null : placeFor(channelId)?.table;
+    const wrap = wrapRef.current;
+    if (!from || !wrap) return;
+    const lineOf = (name: RowName | null) => {
+      const at = name ? findRow(rows, name) : -1;
+      return { at, line: at < 0 ? null : tableRef.current?.querySelector<HTMLElement>('tbody tr[data-row="' + at + '"]') };
+    };
+    const { line } = lineOf(from.row);
+    wrap.scrollLeft = from.scrollLeft;
+    wrap.scrollTop = line ? wrap.scrollTop + line.getBoundingClientRect().top - from.top : from.scrollTop;
+    const col = from.selected ? table.findIndex((column) => column.key === from.selected!.column) : -1;
+    const { at } = lineOf(from.selected?.row ?? null);
+    if (!readOnly && at >= 0 && col >= 0) select({ row: at, col }, { preventScroll: true });
+    syncScroll();
+    // Once, on open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   /** Where a line stops showing at the bottom: the bar's top where it is pinned over the table, else the frame's. */
   const roomEdge = (wrap: HTMLElement) => {
@@ -1366,7 +1415,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
           <th scope="row" key={column.key} className="v3-bk-sticky v3-bk-title">
             {startLine}
             <div className="v3-bk-view">{activity.titleText || <span className="v3-muted">Untitled activity</span>}</div>
-            <SongLine songs={songs?.[activity.id] ?? []} songItemId={activity.songItemId} readOnly />
+            <SongLine activityTitle={activity.titleText} songs={songs?.[activity.id] ?? []} songItemId={activity.songItemId} readOnly />
           </th>
         );
       }
@@ -1418,6 +1467,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
             onKeyDown={(event) => onFieldKey(event, at)}
           />
           <SongLine
+            activityTitle={activity.titleText}
             songs={songs?.[activity.id] ?? []}
             songItemId={activity.songItemId}
             readOnly={isDeleted(activity)}
