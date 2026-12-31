@@ -44,7 +44,7 @@ function useWordSteps(scene: WordsScene) {
       target.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
       // The editor takes the focus and puts the caret at its end first.
       when(
-        () => (document.activeElement?.closest('.v3-bk-grid .ProseMirror') as HTMLElement | null) ?? null,
+        () => document.activeElement?.closest<HTMLElement>('.v3-bk-grid .ProseMirror'),
         (box) => {
           const text = document.createTreeWalker(box, NodeFilter.SHOW_TEXT).nextNode();
           if (!text) return;

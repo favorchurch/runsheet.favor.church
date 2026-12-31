@@ -121,6 +121,7 @@ function Bar({ editor, wrap, edge, link }: { editor: Editor; wrap: HTMLElement; 
     all[to]?.focus();
   };
 
+  const moreLabel = more ? 'Fewer tools' : 'More tools';
   // Out of the page's Tab order: Alt+F10 is the way in.
   return (
     <div
@@ -139,7 +140,7 @@ function Bar({ editor, wrap, edge, link }: { editor: Editor; wrap: HTMLElement; 
           <FormatToolButton key={tool.label} tool={tool} tabIndex={-1} />
         ))}
         <i className="v3-wb-sep" aria-hidden="true" />
-        <button type="button" tabIndex={-1} aria-label={more ? 'Fewer tools' : 'More tools'} title={more ? 'Fewer tools' : 'More tools'} aria-expanded={more} onClick={() => setMore((open) => !open)}>
+        <button type="button" tabIndex={-1} aria-label={moreLabel} title={moreLabel} aria-expanded={more} onClick={() => setMore((open) => !open)}>
           <EllipsisHorizontalIcon aria-hidden="true" className="v3-ic" />
         </button>
       </div>

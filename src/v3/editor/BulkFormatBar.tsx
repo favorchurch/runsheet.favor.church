@@ -81,6 +81,13 @@ function SwatchPicker({
 
   useEffect(() => refs.current[active]?.focus(), [active]);
 
+  // Beside the words a press from the keyboard goes into the swatches: they can take the focus only once placed.
+  useEffect(() => {
+    if (side && pos && document.activeElement === anchor) refs.current[active]?.focus();
+    // Once, when they are placed: `active` has its own effect above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pos]);
+
   useEffect(() => {
     const onDown = (event: PointerEvent | MouseEvent) => {
       const target = event.target as Node;
