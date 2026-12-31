@@ -254,10 +254,10 @@ test.describe('Bulk edit R7 checks (port of R7/tools/checks.mjs)', () => {
     // A copy made here is a block: what does not fit stays as it was, and the note at the block says so.
     const note = async () => (await p.locator('.v3-bk-said').allTextContents()).join('');
     await p.keyboard.press('ArrowRight');
-    const minutes = await text(p, 2, 1);
+    const minutes = await durationText(p, 2);
     await p.keyboard.press('ControlOrMeta+v');
     await p.waitForTimeout(200);
-    check('Pasting text that is not a duration is refused with a message', (await note()) === '1 duration was not a time. Left as it was.' && (await text(p, 2, 1)) === minutes, await note());
+    check('Pasting text that is not a duration is refused with a message', (await note()) === '1 duration was not a time. Left as it was.' && /\d/.test(minutes) && (await durationText(p, 2)) === minutes, await note());
     await p.keyboard.press('ArrowRight');
     const people = await text(p, 2, 2);
     await p.keyboard.press('ControlOrMeta+v');

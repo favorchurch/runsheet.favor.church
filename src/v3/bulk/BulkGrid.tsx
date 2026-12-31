@@ -95,7 +95,7 @@ function setStyle(el: HTMLElement, name: string, value: string) {
 export interface BulkGridProps {
   /** Every activity as shown. With the workspace's draft the grid shows the draft's rows instead. */
   rows: readonly PlanActivity[];
-  plan: Pick<ServicePlan, 'columns' | 'serviceStartMinutes' | 'sectionsEnabled'>;
+  plan: Pick<ServicePlan, 'channelId' | 'columns' | 'serviceStartMinutes' | 'sectionsEnabled'>;
   /** #305: view-only people. Every cell is plain text: nothing to type in, no Add activity. A grid without a draft is the same. */
   readOnly?: boolean;
   /** Rock people search for the People cell (the editor's own service); without it people can be removed but not added. */
