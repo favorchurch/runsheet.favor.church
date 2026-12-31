@@ -8,7 +8,6 @@ import { dayBar, pressCompare } from '@/v3/actions/__fixtures__/compareMenu';
 import { FIXTURE_NOW, fixtureServiceApi } from '@/v3/actions/fixtures/data';
 import { useCompareSet } from '@/v3/actions/useCompareSet';
 import { clearMedia, DURING, MANILA, mockMedia } from '@/v3/bulk/__fixtures__/harness';
-import { keepEditing } from '@/v3/draft/leave/guard';
 import { fakeResetServer, type FakeResetOptions } from '@/v3/reset/fixtures/fakeServer';
 import { readAt, sectionTemplateRows, templateRows } from '@/v3/reset/fixtures/rows';
 import { ResetSheet } from '@/v3/reset/ResetSheet';
@@ -226,6 +225,11 @@ it('waits for a save on its way, and holds Undo and new saves back until it is o
   openEditorOn('MC1');
   typeInEditor('Title', 'MC1 and welcome');
   await act(async () => press('Save'));
+  // A second step, so that one is left for Undo while the first is taken back.
+  await act(async () => {});
+  openEditorOn('MC2');
+  typeInEditor('Title', 'MC2 and giving');
+  await act(async () => press('Save'));
   const undo = () => within(document.querySelector<HTMLElement>('.v3-wsbar')!).getByRole<HTMLButtonElement>('button', { name: 'Undo' });
   const off = () => undo().disabled || undo().getAttribute('aria-disabled') === 'true';
   await waitFor(() => expect(off()).toBe(false));
@@ -249,6 +253,8 @@ it('Undo in the message asks about unsaved changes first', async () => {
   const { server } = show();
   await resetNow();
   await waitFor(() => expect(toast()).toHaveTextContent('Reset to Sunday Service.'));
+  // The closed sheet has left the browser's history by the time a person opens an activity.
+  await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
   openEditorOn('MC1');
   typeInEditor('Title', 'MC1 and welcome');
   const back = jest.spyOn(server.client, 'previewPutBack');
@@ -257,7 +263,8 @@ it('Undo in the message asks about unsaved changes first', async () => {
   expect(screen.queryByRole('dialog', { name: 'Put the runsheet back?' })).toBeNull();
   expect(back).not.toHaveBeenCalled();
   expect(server.rows()).toHaveLength(18);
-  act(() => keepEditing());
+  fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+  await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
 });
 
 it('activities that are not as they were saved are named, and it is no success', async () => {

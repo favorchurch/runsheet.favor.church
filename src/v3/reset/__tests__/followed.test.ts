@@ -58,6 +58,8 @@ it('a second stop is still followed to its end by someone else', async () => {
   const { server, reset, changed, sheet } = await stoppedElsewhere();
   void reset.begin();
   await until(() => sheet()?.kind === 'stopped');
+  // The look that follows the sheet has met the stopped reset by now.
+  await quick(4000);
   const again = { status: 'stopped', reason: 'edited', activity: 'Sermon', changed: true, error: '"Sermon" was changed.' };
   jest.spyOn(server.client, 'step').mockResolvedValueOnce(again);
   await reset.tryAgain();
