@@ -75,6 +75,7 @@ export const ActivitySnapshotSchema = z.object({
   attributeValues: z.record(z.string().trim().min(1).max(120), ValueSchema).refine((v) => Object.keys(v).length <= 100),
   afterItemId: ItemIdSchema.nullable(),
   position: z.number().int().min(0).max(5000),
+  restoredFrom: z.object({ point: z.number().int().positive().max(Number.MAX_SAFE_INTEGER), itemId: ItemIdSchema }).strict().optional(),
 });
 
 /** Short enough to fit Rock's 100-character ForeignKey with the op marker prefix. */

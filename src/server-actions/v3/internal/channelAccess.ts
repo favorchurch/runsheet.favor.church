@@ -45,6 +45,8 @@ export type V3ChannelAccessResult =
       allowed: false;
       error: string;
       notFound?: boolean;
+      /** Rock could not be read, so this refusal does not say that the caller may not. */
+      lookupFailed?: true;
     };
 
 type ChannelLookup =
@@ -101,8 +103,8 @@ async function resolveRunsheetChannelName(channelId: number, cached = false): Pr
         Guid?: string | null;
         ForeignId?: number | string | null;
         ContentChannelTypeId?: number;
-      } | null;
-      if (!channel) return { status: 'missing' };
+      };
+      // Rock answers a channel that is not there with 404. An empty answer is a failed read.
       assertChannelAnswer(channel, channelId);
       if (channel.ContentChannelTypeId !== RUNSHEET_CONTENT_CHANNEL_TYPE_ID) {
         return { status: 'not-runsheet' };
@@ -249,6 +251,7 @@ export async function requireV3ChannelEditAccess(channelId: number): Promise<V3C
       allowed: false,
       error: editDecision.error ?? 'Unauthorized: Only runsheet editors can perform this action.',
       notFound: editDecision.notFound,
+      ...(editDecision.lookupFailed ? { lookupFailed: true as const } : {}),
     };
   }
 

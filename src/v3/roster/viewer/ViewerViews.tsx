@@ -5,7 +5,8 @@ import { useState } from 'react';
 import type { GridOccupant, GridOccurrence, GridPosition, TeamGrid } from '@/lib/v3/roster/leader/leaderTypes';
 import { viewerPhotoPath } from '@/lib/v3/roster/viewer/viewerRules';
 import { Button, cx, IconButton, VisuallyHidden } from '@/v3/ui';
-import { cellAt, dayLabel, dateGroups, serviceDates, timeLabel } from '../leader/leaderModel';
+import { setUpLabel } from '@/lib/v3/roster/setUpTimes';
+import { cellAt, columnNote, dayLabel, dateGroups, declinedLast, serviceDates, timeLabel } from '../leader/leaderModel';
 import { LeaderStatus } from '../leader/LeaderViews';
 import { TeamDayLabel, useTeamDayRsvp } from '@/v3/bridge/teamDay';
 import type { PhotoSrc, ViewerView } from './types';
@@ -134,7 +135,7 @@ export function ViewerWorkspace({ viewer: V, photoSrc = viewerPhotoPath }: { vie
       </section>
       {grid && grid.unsupportedSchedules.length ? (
         <p className="v3-lr-note">
-          Not listed here: {grid.unsupportedSchedules.map((s) => s.service).join(', ')}. Rock repeats{' '}
+          Not listed here: {grid.unsupportedSchedules.map((s) => setUpLabel(s) ?? s.service).join(', ')}. Rock repeats{' '}
           {grid.unsupportedSchedules.length === 1 ? 'it' : 'them'} monthly or yearly, which this roster cannot show yet.
         </p>
       ) : null}
@@ -201,9 +202,7 @@ function ViewerMatrix({ viewer: V, grid, groupId, photoSrc }: { viewer: ViewerRo
             {columns.map(({ past, occurrence, first }) => (
               <th key={occurrence.key} scope="col" className={cx('v3-lr-time', first && 'v3-lr-start', past && 'v3-lr-old')}>
                 {timeLabel(occurrence)}
-                <span>
-                  {occurrence.service} · {past ? 'Past' : openNote(occurrence.gapCount)}
-                </span>
+                <span>{columnNote(occurrence, past ? 'Past' : openNote(occurrence.gapCount))}</span>
               </th>
             ))}
           </tr>
@@ -253,7 +252,7 @@ function ViewerCell({
   return (
     <div className={cx('v3-lr-cell', open && 'v3-lr-gap')}>
       {open ? <span className="pv-open">Open</span> : cell.occupants.length === 0 ? 'Open' : null}
-      {cell.occupants.map((o) => (
+      {declinedLast(cell.occupants).map((o) => (
         <ViewerEntry key={o.attendanceId} occupant={o} you={isYou(o, V.personId)} groupId={groupId} photoSrc={photoSrc} />
       ))}
     </div>

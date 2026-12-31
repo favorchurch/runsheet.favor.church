@@ -8,10 +8,11 @@ import { needsResponseCount, type RosterCount } from '@/lib/v3/roster/rosterMode
 import type { ViewerScope } from '@/lib/v3/roster/viewer/viewerTypes';
 import { PageHeader } from '@/v3/shell/PageHeader';
 import { useShell } from '@/v3/shell/ShellContext';
-import { Button, cx, MiniLoading, Streamed, useSettled, VisuallyHidden, type Streamable } from '@/v3/ui';
+import { Button, cx, MiniLoading, PanelRightIcon, Streamed, useSettled, VisuallyHidden, type Streamable } from '@/v3/ui';
 import { CampusMenu } from '@/v3/ui/campus-menu';
 import { AssignmentSheets, useAssignmentActions, type SheetState } from './AssignmentSheets';
 import { AssignmentTip, SwipeScope, useAssignmentSwiping } from './AssignmentTip';
+import { calendarStartsHidden, saveCalendarHidden } from './calendarPreference';
 import { LoadError } from './LoadError';
 import {
   addMonths,
@@ -99,6 +100,8 @@ export interface RosterScreenProps {
   onReload?: () => void;
   /** Whose roster this is and when it was read: the Roster badge then follows it (issue 654). */
   counted?: Pick<RosterCount, 'personId' | 'readAt'>;
+  /** This person hid the calendar on this device; read from the cookie on the server, so the first paint is right. */
+  calendarHidden?: boolean;
   /** Fixtures: pin online or offline. */
   online?: boolean;
   /** Team leaders get My roster, Team grid and Member schedule. */
@@ -186,12 +189,28 @@ export function RosterScreen(props: RosterScreenProps) {
     ) : viewing && viewer.campusMenu && viewer.campus ? (
       <CampusMenu campuses={viewer.campuses} value={viewer.campus} onChange={viewer.setCampus} names={CAMPUS_NAMES} />
     ) : null;
+  const personId = props.counted?.personId;
+  const [calendarHidden, setCalendarHidden] = useState(() => calendarStartsHidden(personId, props.calendarHidden ?? false));
+  // Beside the read-only grid the calendar shows only with assignments to mark on it, so only then is there one to hide.
+  const calendarBeside =
+    mine?.state !== 'error' &&
+    (!teamView || lead || (mine !== null && campusAssignments(mine.assignments, viewer.campus, viewer.campuses).length > 0));
+  const calendarToggle = calendarBeside ? (
+    <CalendarToggle
+      hidden={calendarHidden}
+      besideTeam={teamView}
+      onToggle={() => {
+        saveCalendarHidden(personId, !calendarHidden);
+        setCalendarHidden(!calendarHidden);
+      }}
+    />
+  ) : null;
   const board = lead ? (
     <LeaderWorkspace leader={leader} />
   ) : (
     <ViewerWorkspace viewer={viewer} photoSrc={props.viewer?.photoSrc} />
   );
-  const workspace = <TeamSplit workspace={board} aside={null} />;
+  const workspace = <TeamSplit workspace={board} aside={null} calendarHidden={calendarHidden} />;
   const team: TeamViews | null = lead
     ? { views: leader, board, leads: true, calendarNeedsAssignments: false }
     : viewing
@@ -202,7 +221,7 @@ export function RosterScreen(props: RosterScreenProps) {
     <>
       {online ? null : <Strip loadedAt={props.loadedAt} />}
       {props.leader ? <SaveStatus saves={props.leader.saves ?? appSaves} gridShown={lead && leader.view === 'team'} online={online} /> : null}
-      <PageHeader title="Roster" sub={lead || viewing ? undefined : ROSTER_SUB} actions={campusAction} />
+      <PageHeader title="Roster" sub={lead || viewing ? undefined : ROSTER_SUB} actions={<>{campusAction}{calendarToggle}</>} />
       <div className={cx('v3-page', (lead || viewing) && 'v3-roster-lead')}>
         {lead ? <LeaderTabs view={leader.view} onView={leader.setView} /> : viewing ? <ViewerTabs view={viewer.view} onView={viewer.setView} /> : null}
         {holding ? (
@@ -219,7 +238,7 @@ export function RosterScreen(props: RosterScreenProps) {
                   </div>
                 )
               ) : (
-                <RosterBody {...props} assignments={data.assignments} offline={!online} team={team} />
+                <RosterBody {...props} assignments={data.assignments} offline={!online} team={team} calendarHidden={calendarHidden} />
               )
             }
           </Streamed>
@@ -245,10 +264,24 @@ interface TeamViews {
   calendarNeedsAssignments: boolean;
 }
 
-/** At 1180 and up the personal calendar stays beside the team and member views. */
-function TeamSplit({ workspace, aside }: { workspace: ReactNode; aside: ReactNode }) {
+/**
+ * Hides the calendar to the right and brings it back: the service page's panel toggle (its icon and look), last in
+ * the page bar, so it stays in one place in both states. The stylesheet shows it only where there is a right
+ * column: from 900 on My roster, from 1180 beside the team views.
+ */
+function CalendarToggle({ hidden, besideTeam, onToggle }: { hidden: boolean; besideTeam: boolean; onToggle: () => void }) {
+  const name = hidden ? 'Show calendar' : 'Hide calendar';
   return (
-    <div className="v3-lr-layout">
+    <button type="button" className="v3-cal-tog" data-team={besideTeam || undefined} aria-pressed={!hidden} aria-label={name} title={name} onClick={onToggle}>
+      <PanelRightIcon className="v3-ic" />
+    </button>
+  );
+}
+
+/** At 1180 and up the personal calendar stays beside the team and member views, unless it is hidden. */
+function TeamSplit({ workspace, aside, calendarHidden }: { workspace: ReactNode; aside: ReactNode; calendarHidden: boolean }) {
+  return (
+    <div className="v3-lr-layout" data-calendar={calendarHidden ? 'hidden' : undefined}>
       {workspace}
       {aside ? (
         <aside className="v3-lr-cal" aria-label="My roster">
@@ -287,6 +320,7 @@ function RosterBody({
   initial: start = {},
   team,
   counted,
+  calendarHidden = false,
 }: Omit<RosterScreenProps, 'leader' | 'viewer'> & { assignments: MyAssignment[]; offline: boolean; team: TeamViews | null }) {
   const responses = useAssignmentResponses(initial, respond, start.ui, start.toast);
   const actions = useAssignmentActions(responses, start.sheet ?? null);
@@ -406,7 +440,7 @@ function RosterBody({
   if (team && team.views.view !== 'mine') {
     return (
       <>
-        <TeamSplit workspace={team.board} aside={team.calendarNeedsAssignments && assignments.length === 0 ? null : calendar} />
+        <TeamSplit workspace={team.board} aside={team.calendarNeedsAssignments && assignments.length === 0 ? null : calendar} calendarHidden={calendarHidden} />
         <AssignmentSheets responses={responses} actions={actions} offline={offline} />
       </>
     );
@@ -414,7 +448,7 @@ function RosterBody({
 
   return (
     <SwipeScope host={swiping.host}>
-      <div className="v3-roster">
+      <div className="v3-roster" data-calendar={calendarHidden ? 'hidden' : undefined}>
         <div className="v3-roster-side">
           {calendar}
           <div className="v3-filterbar">

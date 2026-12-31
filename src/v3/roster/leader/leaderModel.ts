@@ -14,7 +14,8 @@ import type {
 } from '@/lib/v3/roster/leader/leaderTypes';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { addIsoDays, type AssignmentStatus, type MyAssignment } from '@/lib/v3/roster/rosterModel';
-import { clockLabel, dateParts } from '../model';
+import { setUpLabel, type SetUpNamed } from '@/lib/v3/roster/setUpTimes';
+import { clockLabel, dateParts, startLabel } from '../model';
 import { isLeaving, savingOf, type ShownOccupant } from './saves/gridOps';
 
 /** Past keeps four weeks of history. */
@@ -48,9 +49,25 @@ export function dateOption(date: string): string {
   return `${p.day} ${p.monthShort}`;
 }
 
-/** "9:00 AM", or the service name when Rock holds no time for it. */
-export function timeLabel(occurrence: Pick<GridOccurrence, 'startTime' | 'service'>): string {
-  return occurrence.startTime ? clockLabel(occurrence.startTime) : occurrence.service;
+/** "9AM", "Ingress" for a set-up time, or the service name when Rock holds no time for it. */
+export function timeLabel(occurrence: SetUpNamed & Pick<GridOccurrence, 'startTime'>): string {
+  return setUpLabel(occurrence) ?? (occurrence.startTime ? clockLabel(occurrence.startTime) : occurrence.service);
+}
+
+/** The line under a column's time: "MNL Crowne · 1 gap". An ingress or egress is named above, so only the note. */
+export function columnNote(occurrence: SetUpNamed, note: string): string {
+  return setUpLabel(occurrence) ? note : `${occurrence.service} · ${note}`;
+}
+
+/** "MNL Crowne 9AM", as read out in one breath. An ingress or egress is the word alone. */
+export function spokenService(occurrence: SetUpNamed & Pick<GridOccurrence, 'startTime'>): string {
+  const time = startLabel(occurrence);
+  return setUpLabel(occurrence) ?? (time ? `${occurrence.service} ${time}` : occurrence.service);
+}
+
+/** Someone who said no is listed after everyone who serves or may serve. The order is otherwise Rock's. */
+export function declinedLast<T extends Pick<GridOccupant, 'status'>>(people: readonly T[]): T[] {
+  return [...people.filter((p) => p.status !== 'declined'), ...people.filter((p) => p.status === 'declined')];
 }
 
 /** "3 gaps", "1 gap" or "All filled". */
@@ -125,14 +142,28 @@ export function cellAt(occurrence: GridOccurrence, locationId: number): GridCell
   return occurrence.cells.find((c) => c.locationId === locationId) ?? null;
 }
 
+/** Declined and staying so: a name on its way to another state keeps its look until Rock answers. */
+export const isMuted = (o: GridOccupant): boolean => o.status === 'declined' && !savingOf(o);
+
+/** Nobody serves here and nobody is on the way in or out: empty, or everyone in it declined. */
+export const readsOpen = (cell: Pick<GridCell, 'gap' | 'occupants'>): boolean => cell.gap && cell.occupants.every(isMuted);
+
 /** The accessible name of a Team grid cell. One still on its way to Rock says so, as its tag does. */
 export function cellName(position: GridPosition, occurrence: GridOccurrence, cell: GridCell): string {
-  const who = cell.occupants.length
-    ? cell.occupants
-        .map((o) => `${o.name}, ${savingOf(o) ? (isLeaving(o) ? 'Saving, leaving' : 'Saving') : LEADER_STATUS[o.status]}`)
-        .join('; ')
-    : 'Open';
-  return `Edit ${position.name}, ${dayLabel(occurrence.date)}, ${occurrence.service} ${timeLabel(occurrence)}, ${who}`;
+  const people = declinedLast(cell.occupants).map(
+    (o) => `${o.name}, ${savingOf(o) ? (isLeaving(o) ? 'Saving, leaving' : 'Saving') : LEADER_STATUS[o.status]}`,
+  );
+  return `${cellNameStart(position, occurrence)}${[...(readsOpen(cell) ? ['Open'] : []), ...people].join('; ')}`;
+}
+
+/** How a cell's name starts, whoever is in it: focus finds the cell again by this. */
+export function cellNameStart(position: Pick<GridPosition, 'name'>, occurrence: GridOccurrence): string {
+  return `Edit ${position.name}, ${dayLabel(occurrence.date)}, ${spokenService(occurrence)}, `;
+}
+
+/** How a Member schedule duty's name starts, whatever its status. */
+export function dutyNameStart(position: Pick<GridPosition, 'name'>, occurrence: GridOccurrence): string {
+  return `${position.name}, ${spokenService(occurrence)}, `;
 }
 
 export interface Duty {

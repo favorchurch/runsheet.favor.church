@@ -4,7 +4,7 @@
 import '@testing-library/jest-dom';
 import { OVERLAY_KEY } from '@/v3/ui/overlayHistory';
 import { act, cleanup, configure, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { comparedServices, dayTabs, pressCompare } from '@/v3/actions/__fixtures__/compareMenu';
+import { comparedServices, dayBar, pressCompare } from '@/v3/actions/__fixtures__/compareMenu';
 import type { ServicePlan } from '@/lib/v3/plan/types';
 import { FIXTURE_NOW } from '@/v3/actions/fixtures/data';
 import { DIFF_SOURCE_ID, diffServiceApi, diffSourcePlan } from '@/v3/actions/fixtures/compareDiff';
@@ -52,7 +52,7 @@ async function fourPmPlan(canEdit = true): Promise<ServicePlan> {
   return { ...result.plan, canEdit };
 }
 
-const toggles = dayTabs;
+const toggles = dayBar;
 const back = () => screen.getByRole('link', { name: /^Back to / });
 
 /** 9AM with 4PM toggled on, scrolled down the run. */

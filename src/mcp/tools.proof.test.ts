@@ -2,20 +2,26 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, jest 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { ROCK_PERSON_FOUND_CLAIM, ROCK_PERSON_ID_CLAIM, ROCK_PERSON_IDS_CLAIM } from '@/auth0-hooks/server/claims';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
+import { canUserEditRunsheet } from '@/lib/permissions';
 import { runsheetEditCampuses, runsheetViewCampusScope } from '@/lib/runsheetChannelAccess';
 import { clearRosterScheduleMapCache } from '@/server-actions/internal/rockRosterQueries';
 import { assertRunsheetViewAccess } from '@/server-actions/runsheetAuthorization';
 import { clearSessionCache } from '@/server-actions/sessionCache';
 import { listTemplates } from '@/server-actions/v3/templates/templateActions';
 import { getServicePlanningOptions } from '@/server-actions/v3/services/planningOptions';
+import { rockGetSongDetails } from '@/server-actions/rockGetSongDetails';
 import { rockSearchSongs } from '@/server-actions/rockSearchSongs';
 import { v3GetChangeLog } from '@/server-actions/v3/store/changeLog';
 import * as channelAccess from '@/server-actions/v3/internal/channelAccess';
+import * as pastMidnight from '@/server-actions/v3/internal/runningPastMidnight';
+import * as liveNavigation from '@/server-actions/v3/shell/readLiveNavigation';
 import { getServicePlan } from '@/server-actions/v3/plan/getServicePlan';
+import * as rosterActions from '@/server-actions/v3/roster/rosterActions';
 import { getMyAssignments } from '@/server-actions/v3/roster/rosterActions';
 import { searchRockPeople } from '@/server-actions/searchRockPeople';
 import { peopleSearchScope } from '@/lib/peopleSearchScope';
 import { getViewerScope, getViewerTeamGrid } from '@/server-actions/v3/roster/viewer/viewerReadActions';
+import { plannerCampuses } from '@/lib/v3/services/servicePermissions';
 import { listServices } from '@/server-actions/v3/services/listServices';
 import type { V3ChangeLogEntry } from '@/lib/v3/store/types';
 import { appMcp, TOOLS } from './appMcp';
@@ -23,6 +29,7 @@ import { callTool, mcpRoleMatrix, passFor, type MatrixCase, type Outcome, type P
 import expectedByRole from './roles.expected.json';
 import { emailOf, PEOPLE, ROLES, type MadeUpPerson, type Role } from './testPeople';
 import { redisSuite } from './testRedis';
+import { changes as changesTool } from './tools/step1/changes';
 import { ASSIGNED, ITEMS, NOTE_NAME, NOW, POSITION, ROLE_RUNSHEETS, roleRock, ROSTERED_TEAM } from './testRock';
 
 /**
@@ -55,9 +62,11 @@ jest.mock('@/server-actions/internal/rockObjectCache', () => ({
   bustRockObjectCache: async () => undefined,
 }));
 
-/** The made-up history of every service: two versions, and someone who has it open. */
+/** The made-up history of every service: two versions, of which everybody saw the first, and someone who has it open. */
 const mockHistory = {
   entries: [] as V3ChangeLogEntry[],
+  /** The version everybody last saw. Null: nobody opened a service yet. */
+  seen: 1 as number | null,
   broken: false,
 };
 jest.mock('@/server-actions/v3/internal/postgrestClient', () => ({
@@ -67,12 +76,14 @@ jest.mock('@/server-actions/v3/internal/postgrestClient', () => ({
 jest.mock('@/server-actions/v3/internal/storeRepository', () => ({
   ...(jest.requireActual('@/server-actions/v3/internal/storeRepository') as object),
   fetchChannelCurrentRevision: async () => 2,
-  fetchChannelSeenMarkers: async () => [],
+  fetchChannelSeenMarkers: async () =>
+    mockHistory.seen === null ? [] : Object.values(PEOPLE).map(({ id }) => ({ personId: id, lastSeenRevision: mockHistory.seen })),
   fetchActiveChannelPresence: async () => [{ personId: 1, displayName: 'Made-up Colleague', mode: 'editing' }],
-  fetchChannelChangeLog: async (_config: unknown, _id: number, options: { limit?: number; before?: { revision: number; entryIndex: number } } = {}) => {
+  fetchChannelChangeLog: async (_config: unknown, _id: number, options: { limit?: number; sinceRevision?: number; before?: { revision: number; entryIndex: number } } = {}) => {
     if (mockHistory.broken) throw new Error('down');
-    const { before, limit = 100 } = options;
+    const { before, limit = 100, sinceRevision = 0 } = options;
     return mockHistory.entries
+      .filter((one) => one.revision > sinceRevision)
       .filter((one) => !before || one.revision < before.revision || (one.revision === before.revision && one.entryIndex < before.entryIndex))
       .slice(0, limit);
   },
@@ -242,13 +253,15 @@ const CASES: (MatrixCase & { expected: Record<string, Outcome> })[] = [
   })),
 ];
 
+const NO_SONGS: Outcome = { refused: 'rule', message: 'Only runsheet editors can search the songs. Take a songId from runsheet_service_details.' };
+const NO_TEMPLATES: Outcome = { refused: 'rule', message: 'Only people who may start new services can see the templates.' };
 /** Who may plan: those with a campus or Grow role. The tool is hidden from someone who is only rostered. */
-const forPlanners = (read: () => Promise<(string | number)[]>) =>
+const forPlanners = (read: () => Promise<(string | number)[] | Outcome>) =>
   onWebsite(async () => {
     const { rolesMap } = await getRockSession();
     return ['editor', 'viewer', 'growEditor'].some((role) => rolesMap[role]?.length) ? read() : HIDDEN;
   });
-const plannersOnly = (of: (allowed: NonNullable<Allowed>, role: Role) => (string | number)[]) =>
+const plannersOnly = (of: (allowed: NonNullable<Allowed>, role: Role) => (string | number)[] | Outcome) =>
   byRole((allowed, role) => (role.startsWith('rostered-') ? HIDDEN : of(allowed, role)));
 
 CASES.push(
@@ -257,11 +270,14 @@ CASES.push(
     tool: 'runsheet_changes',
     args: { serviceId: idOf(sheet) },
     website: onWebsite(async () => {
-      const read = await v3GetChangeLog(idOf(sheet));
-      return read.success ? [...new Set(read.entries!.map(({ revision }) => revision))] : NOT_FOUND;
+      // The page has the version history for editors. Others see what is marked as new to them.
+      const read = await getServicePlan(idOf(sheet));
+      if (!read.success) return NOT_FOUND;
+      const log = await v3GetChangeLog(idOf(sheet), read.plan.canEdit ? {} : { sinceRevision: mockHistory.seen! });
+      return [...new Set(log.entries!.map(({ revision }) => revision))];
     }),
     ids: (data: Record<string, unknown>) => (data.changes as { version: number }[]).map(({ version }) => String(version)),
-    expected: byRole(({ view }) => (view.includes(sheet) ? [2, 1] : NOT_FOUND)),
+    expected: byRole(({ view, edit }) => (edit.includes(sheet) ? [2, 1] : view.includes(sheet) ? [2] : NOT_FOUND)),
   })),
   {
     name: 'two services side by side',
@@ -279,8 +295,16 @@ CASES.push(
     name: 'songs by words',
     tool: 'runsheet_songs',
     args: { query: 'Made-up' },
-    website: onWebsite(async () => (await rockSearchSongs('Made-up')).songs.map(({ id }) => id)),
+    website: onWebsite(async () => (canUserEditRunsheet(await getRockSession()) ? (await rockSearchSongs('Made-up')).songs.map(({ id }) => id) : NO_SONGS)),
     ids: (data) => (data.songs as { songId: number }[]).map(({ songId }) => String(songId)),
+    expected: byRole(({ edit }) => (edit.length ? [901] : NO_SONGS)),
+  },
+  {
+    name: 'one song, as its sheet opens from a service',
+    tool: 'runsheet_songs',
+    args: { songId: 901 },
+    website: onWebsite(async () => [(await rockGetSongDetails({ songId: 901 })).song!.id]),
+    ids: (data) => [String((data.song as { songId: number }).songId)],
     expected: byRole(() => [901]),
   },
   {
@@ -288,12 +312,13 @@ CASES.push(
     tool: 'runsheet_planning_options',
     args: { about: 'templates' },
     website: forPlanners(async () => {
+      if (!plannerCampuses(await getRockSession()).length) return NO_TEMPLATES;
       const read = await listTemplates();
       if (!read.success) throw new Error(read.error);
       return read.templates.map(({ id }) => id);
     }),
     ids: (data) => (data.templates as { templateId: number }[]).map(({ templateId }) => String(templateId)),
-    expected: plannersOnly(({ view }) => (view.includes('mnl-template') ? [idOf('mnl-template')] : [])),
+    expected: plannersOnly(({ view, edit }) => (!edit.length ? NO_TEMPLATES : view.includes('mnl-template') ? [idOf('mnl-template')] : [])),
   },
   {
     name: 'where a new service may be started',
@@ -389,6 +414,7 @@ redisSuite('the tools, role by role', () => {
     useRock(roleRock());
     clearRosterScheduleMapCache();
     mockHistory.entries = [change(2), change(1)];
+    mockHistory.seen = 1;
     mockHistory.broken = false;
     for (const method of ['log', 'info', 'warn', 'error'] as const) jest.spyOn(console, method).mockImplementation(() => undefined);
   });
@@ -519,6 +545,193 @@ redisSuite('the tools, role by role', () => {
       expect(said(me)).toContain('The serving teams could not be read');
     });
 
+    const UNREAD_ACCESS = /^Your roster or access could not be read from Rock just now/;
+    const TIMES = { about: 'times', campus: 'MNL', type: 'sunday', date: '2027-01-03' };
+
+    it('an unread access, where a viewer would be refused or given nothing', async () => {
+      rock.broken.add('/Attendances');
+      const ask = await connected('campus-viewer');
+      for (const [tool, args] of [
+        ['runsheet_planning_options', { about: 'new_service' }],
+        ['runsheet_planning_options', { about: 'templates' }],
+        ['runsheet_planning_options', TIMES],
+        ['runsheet_planning_options', { about: 'events', campus: 'BNE', query: 'Prayer' }],
+        ['runsheet_planning_options', { about: 'suggestions', campus: 'MNL' }],
+        ['runsheet_songs', { query: 'Made-up' }],
+        ['runsheet_people_search', { name: 'Made-up' }],
+        ['runsheet_people_search', { serviceId: 101, keyRole: 'Service Director' }],
+        ['runsheet_compare', { serviceId: 101 }],
+      ] as const) {
+        const answer = await ask(tool, args);
+        expect([tool, args, answer.body.result?.isError]).toEqual([tool, args, true]);
+        expect(said(answer)).toMatch(UNREAD_ACCESS);
+      }
+      const nothing = await ask('runsheet_services', { query: 'no such service' });
+      expect(said(nothing)).toMatch(UNREAD_ACCESS);
+      expect(JSON.stringify(nothing.body)).not.toContain('No service fits.');
+    });
+
+    it('an unread access, beside what a viewer is given', async () => {
+      const given = [
+        ['runsheet_service_details', { serviceId: 101 }],
+        ['runsheet_changes', { serviceId: 101 }],
+        ['runsheet_compare', { serviceId: 101, with: [105] }],
+        ['runsheet_me', {}],
+      ] as const;
+      const RIGHTS = 'services or rights of yours may be missing';
+      const whole = await connected('campus-viewer');
+      for (const [tool, args] of given) expect([tool, said(await whole(tool, args)).includes(RIGHTS)]).toEqual([tool, false]);
+      await clearSessionCache(PEOPLE['campus-viewer'].id, idsOf('campus-viewer'));
+      rock.broken.add('/Attendances');
+      const ask = await connected('campus-viewer');
+      for (const [tool, args] of given) {
+        const answer = await ask(tool, args);
+        expect([tool, answer.body.result?.isError ?? false, said(answer).split(RIGHTS).length]).toEqual([tool, false, 2]);
+      }
+    });
+
+    it('an unread access keeps nothing from an editor', async () => {
+      rock.broken.add('/Attendances');
+      const ask = await connected('campus-editor');
+      for (const [tool, args] of [
+        ['runsheet_planning_options', { about: 'new_service' }],
+        ['runsheet_planning_options', { about: 'templates' }],
+        ['runsheet_planning_options', TIMES],
+        ['runsheet_songs', { query: 'Made-up' }],
+        ['runsheet_people_search', { name: 'Made-up' }],
+        ['runsheet_compare', { serviceId: 101 }],
+      ] as const) {
+        expect([tool, args, (await ask(tool, args)).body.result?.isError ?? false]).toEqual([tool, args, false]);
+      }
+      expect(dataOf(await ask('runsheet_planning_options', { about: 'new_service' })).accessIncomplete).toBe(true);
+      expect(dataOf(await ask('runsheet_planning_options', TIMES)).accessIncomplete).toBe(false);
+      for (const tool of ['runsheet_service_details', 'runsheet_changes']) {
+        expect([tool, said(await ask(tool, { serviceId: 101 }))]).toEqual([tool, expect.not.stringMatching('rights of yours')]);
+      }
+    });
+
+    it('the events without a runsheet', async () => {
+      for (const role of ['campus-viewer', 'campus-editor'] as const) {
+        const ask = await connected(role);
+        rock.broken.clear();
+        expect(said(await ask('runsheet_services', { withoutRunsheet: true }))).toBe('No upcoming event without a runsheet fits.');
+        rock.broken.add('/Categories');
+        const answer = await ask('runsheet_services', { withoutRunsheet: true });
+        expect([role, answer.body.result?.isError]).toEqual([role, true]);
+        expect(said(answer)).toContain('could not be read just now');
+        expect((await ask('runsheet_services', {})).body.result?.isError ?? false).toBe(false);
+      }
+    });
+
+    it('people by name', async () => {
+      const ask = await connected('campus-editor');
+      const viewer = await connected('campus-viewer');
+      await ask('runsheet_me', {});
+      await viewer('runsheet_me', {});
+      rock.broken.add('/People');
+      const answer = await ask('runsheet_people_search', { name: 'Made-up' });
+      expect(answer.body.result?.isError).toBe(true);
+      expect(said(answer)).toMatch(UNREAD);
+      expect(said(await viewer('runsheet_people_search', { name: 'Made-up' }))).toBe('Only runsheet editors can search people by name.');
+    });
+
+    it('an empty answer of Rock', async () => {
+      const leader = await connected('team-leader');
+      const editor = await connected('campus-editor');
+      await leader('runsheet_me', {});
+      await editor('runsheet_me', {});
+      for (const [path, ask, tool, args] of [
+        ['/PersonAlias', leader, 'runsheet_my_roster', {}],
+        ['/GroupMembers', leader, 'runsheet_team_roster', {}],
+        ['/GroupLocations', leader, 'runsheet_team_roster', { teamId: ROSTERED_TEAM }],
+        ['/ContentChannelItems', editor, 'runsheet_songs', { query: 'Made-up' }],
+        ['/ContentChannelItems', editor, 'runsheet_songs', { songId: 901 }],
+        ['/Schedules', editor, 'runsheet_planning_options', TIMES],
+        ['/Categories', editor, 'runsheet_planning_options', TIMES],
+        ['/Schedules', editor, 'runsheet_planning_options', { about: 'events', campus: 'MNL', query: 'Made-up' }],
+        ['/Categories', editor, 'runsheet_planning_options', { about: 'events', campus: 'MNL', query: 'Made-up' }],
+        ['/ContentChannels', editor, 'runsheet_planning_options', { about: 'templates' }],
+        ['/GroupLocations', editor, 'runsheet_people_search', { serviceId: 101, keyRole: 'Service Director' }],
+        ['/ContentChannels/101', editor, 'runsheet_order', { serviceId: 101 }],
+        ['/ContentChannels/101', editor, 'runsheet_changes', { serviceId: 101 }],
+      ] as const) {
+        rock.blank.clear();
+        expect([path, (await ask(tool, args)).body.result?.isError ?? false]).toEqual([path, false]);
+        rock.blank.add(path);
+        clearRosterScheduleMapCache();
+        const answer = await ask(tool, args);
+        expect([path, tool, answer.body]).toEqual([path, tool, expect.objectContaining({ result: expect.objectContaining({ isError: true }) })]);
+        expect(said(answer)).toMatch(/Rock|could not|failed/i);
+        expect(said(answer)).not.toMatch(/not found|not there|No event fits|Rock has no time/);
+      }
+    });
+
+    it('preacher notes that come back empty, and a service that may take changes', async () => {
+      const editor = await connected('campus-editor');
+      const whole = dataOf(await editor('runsheet_compare', { serviceId: 101 }));
+      expect(whole.canTakeChangesIncomplete).toBe(false);
+      rock.blank.add('notes');
+      const details = await editor('runsheet_service_details', { serviceId: 101 });
+      expect(dataOf(details).preacherNotes).toBeNull();
+      expect(said(details)).toContain('The preacher notes could not be read');
+      rock.blank.clear();
+      rock.broken.add('/ContentChannels/103');
+      const compared = await editor('runsheet_compare', { serviceId: 101, with: [105] });
+      expect(dataOf(compared)).toMatchObject({ canTakeChanges: null, canTakeChangesIncomplete: true });
+      expect(said(compared)).toContain('Which services can take changes could not be read just now.');
+    });
+
+    it('whether a service of the day before still runs', async () => {
+      const ask = await connected('campus-viewer');
+      const spy = jest.spyOn(pastMidnight, 'markRunningPastMidnight').mockResolvedValue(true);
+      const NOT_KNOWN = 'whether a service of the day before still runs';
+      // What is live is read apart from the list, so nothing live is certain then.
+      const live = jest.spyOn(liveNavigation, 'readLiveNavigation').mockResolvedValue([]);
+      const nothing = await ask('runsheet_services', { when: 'now' });
+      expect([nothing.body.result?.isError ?? false, said(nothing)]).toEqual([false, 'Nothing is live now.']);
+      // One is live that the list left out.
+      live.mockResolvedValue([{ id: 999, name: 'Made-up', dateKey: '2026-12-26', timeZone: 'Asia/Manila', window: { start: 0, end: 1_440 } }] as never);
+      const missing = await ask('runsheet_services', { when: 'now' });
+      expect([missing.body.result?.isError, said(missing)]).toEqual([true, expect.stringContaining(NOT_KNOWN)]);
+      live.mockRestore();
+      const all = await ask('runsheet_services', {});
+      expect(said(all)).toContain('Whether a service of the day before still runs could not be read');
+      expect(dataOf(all).runningUnread).toBe(true);
+      expect(said(await ask('runsheet_services', { when: 'week' }))).not.toContain('day before');
+      spy.mockRestore();
+    });
+
+    it('an unread access, where the runsheet of an assignment is not known', async () => {
+      const whole = await (await connected('rostered-viewer'))('runsheet_my_roster', {});
+      expect(dataOf(whole).runsheetsUnread).toBe(false);
+      await clearSessionCache(PEOPLE['campus-viewer'].id, idsOf('campus-viewer'));
+      rock.broken.add('/Attendances');
+      const ask = await connected('campus-viewer');
+      await ask('runsheet_me', {});
+      const read = jest.spyOn(rosterActions, 'getMyAssignments').mockResolvedValue({
+        success: true,
+        assignments: [{ attendanceId: 1, date: '2027-01-03', service: 'Made-up', team: 'Made-up', role: 'Made-up', status: 'confirmed', declineReasons: [] }],
+      } as never);
+      const answer = await ask('runsheet_my_roster', {});
+      expect(dataOf(answer).runsheetsUnread).toBe(true);
+      expect(said(answer)).toContain('the serviceId of some may be missing');
+      read.mockRestore();
+    });
+
+    it('an unread access, where the person is told who they are or searches people', async () => {
+      const whole = await connected('campus-viewer');
+      expect(said(await whole('runsheet_me', {}))).toContain('Can edit the runsheets of: none.');
+      for (const role of ['campus-viewer', 'campus-editor'] as const) await clearSessionCache(PEOPLE[role].id, idsOf(role));
+      rock.broken.add('/Attendances');
+      const me = said(await (await connected('campus-viewer'))('runsheet_me', {}));
+      expect(me).toContain('Can see the runsheets of: at least ');
+      expect(me).toContain('Can edit the runsheets of: not known just now.');
+      expect(me).not.toMatch(/: none\.|only those they are rostered on/);
+      const found = await (await connected('campus-editor'))('runsheet_people_search', { name: 'Made-up' });
+      expect(dataOf(found)).toMatchObject({ incomplete: true });
+      expect(said(found)).toMatch(UNREAD);
+    });
+
     it('the list of services, without a word of Rock', async () => {
       const ask = await connected('campus-editor');
       rock.broken.add('/ContentChannels');
@@ -536,7 +749,7 @@ redisSuite('the tools, role by role', () => {
       change(2),
       change(1),
     ];
-    const ask = await connected('campus-viewer');
+    const ask = await connected('campus-editor');
     const versions: number[] = [];
     let cursor: string | undefined;
     for (let page = 0; page < 10; page += 1) {
@@ -559,7 +772,61 @@ redisSuite('the tools, role by role', () => {
     expect(said(answer)).toContain('It changed since you last looked at it.');
     expect(said(answer)).toContain('Made-up Editor: Set Lighting on "Worship & prayer" to "Made-up 2.0"');
     mockHistory.broken = true;
-    expect((await ask('runsheet_changes', { serviceId: 101 })).body.result?.isError).toBe(true);
+    for (const role of ['campus-viewer', 'campus-editor'] as const) {
+      expect([role, (await (await connected(role))('runsheet_changes', { serviceId: 101 })).body.result?.isError]).toEqual([role, true]);
+    }
+  });
+
+  it('tells someone who may not edit only what the page marks as new to them', async () => {
+    const FULL = 'The full history shows to people who may edit this service.';
+    const versions = (answer: Rpc) => dataOf(answer).changes.map(({ version }: { version: number }) => version);
+    const viewer = await connected('campus-viewer');
+    const editor = await connected('campus-editor');
+    const asked = { serviceId: 101 };
+    mockHistory.entries = [
+      change(6, 0, { itemId: 13 }),
+      change(5, 0, { actorPersonId: PEOPLE['campus-viewer'].id, itemId: 11 }),
+      change(4),
+      change(3),
+      change(2, 0, { actorDisplayName: 'Made-up Second', itemId: 11 }),
+      change(1),
+    ];
+    // Not their own change, not one they saw, and of an activity the newest alone.
+    const some = await viewer('runsheet_changes', asked);
+    expect(versions(some)).toEqual([6, 4, 2]);
+    expect(said(some)).toContain(FULL);
+    expect(dataOf(some).changedSinceYouLooked).toBe(true);
+    const full = await editor('runsheet_changes', asked);
+    expect(versions(full)).toEqual([6, 5, 4, 3, 2, 1]);
+    expect(said(full)).not.toContain(FULL);
+
+    const first = await viewer('runsheet_changes', { ...asked, limit: 1 });
+    expect(versions(first)).toEqual([6]);
+    expect(dataOf(first).nextCursor).toBeUndefined();
+    expect(said(first)).toContain('More is new to you than fits here.');
+
+    const older = await mockSignedIn.run('campus-viewer', async () =>
+      (changesTool as unknown as { run(args: object, ctx: object): Promise<{ data: object }> }).run(asked, {
+        session: await getRockSession(),
+        page: { limit: 10, after: '6:0' },
+      }),
+    );
+    expect(older.data).toMatchObject({ changes: [] });
+    expect(older).not.toHaveProperty('next');
+
+    mockHistory.seen = 6;
+    const none = await viewer('runsheet_changes', asked);
+    expect(versions(none)).toEqual([]);
+    expect(said(none)).toContain('Nothing changed since you last looked at it.');
+
+    mockHistory.seen = null;
+    const never = await viewer('runsheet_changes', asked);
+    expect(versions(never)).toEqual([]);
+    expect(dataOf(never).changedSinceYouLooked).toBeNull();
+    expect(said(never)).toContain('You have not opened it in Runsheet yet.');
+    const neverEdited = await (await connected('campus-editor'))('runsheet_changes', asked);
+    expect(dataOf(neverEdited).changedSinceYouLooked).toBeNull();
+    expect(said(neverEdited)).not.toContain('It changed since you last looked');
   });
 
   it('compares with the other services of the day, and names those that can take changes for editors only', async () => {
