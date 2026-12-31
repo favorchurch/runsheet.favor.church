@@ -4,7 +4,7 @@
  */
 .v3 .sg-page { padding-top: 0; }
 .v3 .sg-n { font-weight: 400; opacity: 0.75; margin-left: var(--s1); font-variant-numeric: tabular-nums; }
-.v3 .sg-chev { width: var(--s3); height: var(--s3); margin-left: var(--s1); vertical-align: -1px; stroke-width: 2.5; }
+.v3 .sg-chev { width: var(--s3); height: var(--s3); margin-left: var(--s1); vertical-align: calc(var(--hair) * -1); stroke-width: 2.5; }
 .v3 .sg-chip-on { background: var(--ink); border-color: var(--ink); color: var(--bg); }
 .v3 .v3-fl-strip .sg-chip { display: inline-flex; align-items: center; }
 .v3 .v3-pop .sg-n { margin-left: var(--s2); }

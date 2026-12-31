@@ -71,8 +71,10 @@ export interface SongsScreenProps {
 
 const SUB = 'One library for every campus';
 /** A song opens beside the list from here, and as a page of its own under it. */
-const BESIDE = '(min-width: 1180px)';
-const PHONE = '(max-width: 599px)';
+const BESIDE_MIN_WIDTH = 1180;
+const PHONE_MAX_WIDTH = 599;
+const BESIDE = `(min-width: ${BESIDE_MIN_WIDTH}px)`;
+const PHONE = `(max-width: ${PHONE_MAX_WIDTH}px)`;
 
 const media = (query: string) => (typeof window.matchMedia === 'function' ? window.matchMedia(query) : null);
 
