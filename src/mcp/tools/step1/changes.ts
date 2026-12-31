@@ -16,19 +16,30 @@ import { id, oneLine, parsed, written } from '../words';
 const input = z.object({ serviceId: id }).strict();
 type Input = z.infer<typeof input>;
 
-const READ_AT_ONCE = 300;
-
-/** The entries of whole versions. The last one read may go on beyond what was read, so it waits for the next page. */
-function wholeVersions(entries: V3ChangeLogEntry[]): V3ChangeLogEntry[] {
-  if (entries.length < READ_AT_ONCE) return entries;
-  const last = entries[entries.length - 1].revision;
-  const whole = entries.filter(({ revision }) => revision !== last);
-  return whole.length ? whole : entries;
-}
+/** The most that one read may take. */
+const READ_AT_ONCE = 500;
 
 /** The store cuts restricted notes out as it writes. Cut again here, so that this answer does not rest on every row being so. */
 const unrestricted = (entry: V3ChangeLogEntry): V3ChangeLogEntry =>
   isRestrictedChangeFieldKey(entry.fieldKey) ? { ...entry, ...sanitizeChangeEntry(entry) } : entry;
+
+/**
+ * The next whole versions, newest first, and whether there may be more. The last version of a full read may go on beyond
+ * it, so it waits for the next page. When a read holds that one version alone, the rest of it is read as well.
+ */
+async function readVersions(serviceId: number, after: { revision: number; entryIndex: number } | undefined) {
+  const read: V3ChangeLogEntry[] = [];
+  for (let before = after; ; ) {
+    const log = await v3GetChangeLog(serviceId, { limit: READ_AT_ONCE, ...(before ? { before } : {}) });
+    if (!log.success) throw new Error('The changes could not be read');
+    const batch = (log.entries ?? []).map(unrestricted).sort(newestFirst);
+    read.push(...batch);
+    if (batch.length < READ_AT_ONCE) return { kept: log.available, entries: read, older: false };
+    const { revision, entryIndex } = batch[batch.length - 1];
+    if (revision !== read[0].revision) return { kept: log.available, entries: read.filter((entry) => entry.revision !== revision), older: true };
+    before = { revision, entryIndex };
+  }
+}
 
 export const changes: McpTool<CallerSession, Input> = {
   name: 'runsheet_changes',
@@ -50,16 +61,13 @@ export const changes: McpTool<CallerSession, Input> = {
     // The plan names the fields and activities, and its read is what lets this person in.
     const { plan } = await readPlan(serviceId, session);
     const cursor = page?.after?.split(':').map(Number);
-    const [log, awareness] = await Promise.all([
-      v3GetChangeLog(serviceId, { limit: READ_AT_ONCE, ...(cursor ? { before: { revision: cursor[0], entryIndex: cursor[1] } } : {}) }),
+    const [{ kept, entries, older }, awareness] = await Promise.all([
+      readVersions(serviceId, cursor && { revision: cursor[0], entryIndex: cursor[1] }),
       cursor ? null : v3GetChannelAwareness(serviceId),
     ]);
-    if (!log.success) throw new Error('The changes could not be read');
 
     const now = new Date();
     const timeZone = getRunsheetTimeZone(plan.name);
-    const read = (log.entries ?? []).map(unrestricted).sort(newestFirst);
-    const entries = wholeVersions(read);
     const all = groupVersions(entries.filter((entry) => !isApplyRecord(entry)), plan);
     const limit = page?.limit ?? PAGE_DEFAULT;
     const versions = all.slice(0, limit).map(({ revision, at, by, summary }) => ({
@@ -72,12 +80,12 @@ export const changes: McpTool<CallerSession, Input> = {
     // The next page starts right after the last entry that this one has told.
     const following = all[limit];
     const told = following ? entries.filter(({ revision }) => revision > following.revision) : entries;
-    const more = Boolean(following) || entries.length < read.length || read.length === READ_AT_ONCE;
+    const more = Boolean(following) || older;
     const last = told[told.length - 1];
 
     const seen = awareness?.success && awareness.available ? awareness.awareness : undefined;
     const open = seen?.activeUsers.map(({ displayName, mode }) => ({ name: oneLine(displayName), doing: mode }));
-    const kept = log.available;
+    const none = cursor || more ? 'No changes to tell on this page.' : 'No changes are recorded.';
     return {
       text: [
         ...(!kept ? ['This Runsheet does not keep a history.'] : []),
@@ -87,7 +95,7 @@ export const changes: McpTool<CallerSession, Input> = {
           ...(open ? [`Open now: ${open.map(({ name, doing }) => `${name} (${doing})`).join(', ') || 'nobody'}.`] : []),
           ...versions.map(({ version, when, by, what }) => `- ${when}, ${by}: ${what} [version ${version}]`),
         ]),
-        ...(kept && !versions.length ? ['No changes are recorded.'] : []),
+        ...(kept && !versions.length ? [none] : []),
         `Times are in ${timeZone}.`,
         ...(more ? ['Older changes are on the next page.'] : []),
       ].join('\n'),
@@ -103,7 +111,7 @@ export const changes: McpTool<CallerSession, Input> = {
       screen: {
         title: 'Changes',
         groups: [{ rows: versions.map(({ version, when, by, what }) => ({ id: String(version), title: what, meta: `${when}, ${by}` })) }],
-        empty: 'No changes are recorded.',
+        empty: none,
       },
       ...(more && last ? { next: `${last.revision}:${last.entryIndex}` } : {}),
     };

@@ -477,7 +477,7 @@ redisSuite('the tools, role by role', () => {
     const PREACHER = 'preachernotes';
     mockHistory.entries = [
       change(4, 0, { fieldKey: PREACHER, beforeValue: null, afterValue: 'Secret-value', summary: 'Set notes to "Secret-summary"' }),
-      ...Array.from({ length: 350 }, (_, at) => change(3, 349 - at)),
+      ...Array.from({ length: 1_100 }, (_, at) => change(3, 1_099 - at)),
       change(2),
       change(1),
     ];
@@ -494,7 +494,7 @@ redisSuite('the tools, role by role', () => {
       if (!cursor) break;
     }
     expect(cursor).toBeUndefined();
-    expect([...new Set(versions)]).toEqual([4, 3, 2, 1]);
+    expect(versions).toEqual([4, 3, 2, 1]);
   });
 
   it('says who has a service open and that it changed, and a history that cannot be read is an error', async () => {
