@@ -3,7 +3,7 @@
  * One test per way out.
  */
 import type { Page } from 'playwright/test';
-import { compare, editor, expand, expect, flow, openEditor, row, table, tableBar, test, typeMinutes, versions, view, writes, type Route, type Screens } from './screens';
+import { editor, expand, expect, flow, openEditor, row, table, tableBar, test, typeMinutes, versions, view, writes, type Route, type Screens } from './screens';
 
 const question = (page: Page, name: string) => page.getByRole('dialog', { name });
 const address = (page: Page) => {

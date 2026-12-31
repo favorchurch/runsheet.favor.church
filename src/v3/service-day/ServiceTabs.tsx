@@ -2,7 +2,6 @@
 
 import Link from 'next/link';
 import { useEffect, useLayoutEffect, useRef, type MouseEvent } from 'react';
-import { VisuallyHidden } from '@/v3/ui';
 import type { DayService } from './day';
 
 export interface ServiceTabsProps {
@@ -25,6 +24,9 @@ export interface ServiceTabsProps {
 
 /** Next keeps a page read ahead for two minutes. It is read again a little after that, while someone is here. */
 const PRELOAD_AGAIN_MS = 125_000;
+/** On opening, once the page has settled. After a change is stored the pages are read again, but not at each of several Saves. */
+const PRELOAD_FIRST_MS = 300;
+const PRELOAD_AFTER_CHANGE_MS = 4_000;
 
 /**
  * The services of the day at this venue (issue 670), in time order: "10AM | 4PM". Each is a link to that service in
@@ -48,13 +50,14 @@ export function ServiceTabs({ services, openId, unsaved, hrefOf, onOpenPressed, 
   latest.current = { services, hrefOf, preload };
   const readAhead = (id: number) => latest.current.preload?.(latest.current.hrefOf(id));
   const reading = !offline && preload !== undefined;
+  const firstRead = useRef(readAt);
   useEffect(() => {
     if (!reading) return;
     const all = () => {
       if (document.visibilityState !== 'visible') return;
       for (const { channelId } of latest.current.services) if (channelId !== openId) readAhead(channelId);
     };
-    const start = window.setTimeout(all, 300);
+    const start = window.setTimeout(all, readAt === firstRead.current ? PRELOAD_FIRST_MS : PRELOAD_AFTER_CHANGE_MS);
     const again = window.setInterval(all, PRELOAD_AGAIN_MS);
     return () => {
       window.clearTimeout(start);
@@ -85,18 +88,14 @@ export function ServiceTabs({ services, openId, unsaved, hrefOf, onOpenPressed, 
             className="v3-day-tab"
             aria-current={open ? 'page' : undefined}
             aria-disabled={(offline && !open) || undefined}
+            aria-label={unsaved.has(channelId) ? text + ', unsaved changes' : undefined}
             title={offline && !open ? 'Needs a connection' : undefined}
             onClick={(event) => press(event, channelId)}
             onPointerEnter={ahead}
             onFocus={ahead}
           >
             {text}
-            {unsaved.has(channelId) ? (
-              <>
-                <i className="v3-day-dot" aria-hidden="true" />
-                <VisuallyHidden>, unsaved changes</VisuallyHidden>
-              </>
-            ) : null}
+            {unsaved.has(channelId) ? <i className="v3-day-dot" aria-hidden="true" /> : null}
           </Link>
         );
       })}

@@ -31,7 +31,6 @@ import { MovedDialog } from '@/v3/draft/ui/MovedDialog';
 import { pickOf, ReviewList, type ReviewPicks } from '@/v3/draft/ui/ReviewList';
 import { MOVED_WORDS, type DraftBarState } from '@/v3/draft/ui/words';
 import { useRunsheetDraft, type DraftController } from '@/v3/draft/useRunsheetDraft';
-import { KeptLeaveDialog } from '@/v3/service-day/KeptLeaveDialog';
 import { switchesTo } from '@/v3/service-day/day';
 import type { EditorDraft } from '@/v3/editor/draftContext';
 import { displayValue, fieldLabel } from '@/v3/offline/draft';
@@ -110,8 +109,6 @@ export interface CardsDraftOptions {
   reorder: MutableRefObject<ReorderHandle | null>;
   openTable: () => void;
   openCards: () => void;
-  /** Opens another service of the day, to see why its Save did not go through. */
-  openService?: (channelId: number) => void;
   /** The values a new activity of the Table starts with. */
   newRow: () => Record<string, string>;
 }
@@ -839,9 +836,7 @@ export function useCardsDraft(options: CardsDraftOptions) {
 
   const elements: ReactNode = on ? (
     <>
-      {guard.dialog}
-      <KeptLeaveDialog onOpen={options.openService} />
-      {found ? (
+      {guard.dialog}      {found ? (
         <FoundDialog
           open
           count={draftCount(found.draft)}

@@ -23,12 +23,12 @@ const DAY = [
 ];
 const plans = new Map([1, 2].map((id) => [id, fixturePlan({ canEdit: true, channelId: id })]));
 
-let device: ReturnType<typeof openDraftDevice>;
+let device: Awaited<ReturnType<typeof openDraftDevice>>;
 let sends: Record<number, jest.Mock<Promise<SaveDraftResult>, [SaveDraftInput]>>;
 
 function Service({ id }: { id: number }) {
   const plan = plans.get(id)!;
-  const draft = useRunsheetDraft({ plan, identity: PERSON, view: 'table', send: (input) => sends[id](input), device: device as never, tabs: null, keep: true });
+  const draft = useRunsheetDraft({ plan, identity: PERSON, view: 'table', send: (input) => sends[id](input), device, tabs: null, keep: true });
   const { controller, count } = draft;
   const guard = useLeaveGuard({ dirty: count > 0, save: async () => true, discard: () => void controller.drop(), keeps: (href) => switchesTo(id, href), dialog: () => <p>asked</p> });
   const marks = useKeptMarks();

@@ -76,7 +76,7 @@ describe('compare in the workspace (issue 303, Rico compare R4)', () => {
       schedule: { dateKey: '2026-12-13', timeZone: 'Asia/Manila', campusName: 'Manila' },
     } as unknown as ServiceWorkspaceProps['live'];
     setup({ live });
-    const group = await toggles();
+    await toggles();
     expect(screen.queryByText('Editing is off during the service')).not.toBeInTheDocument();
     pressCompare(ELEVEN);
     await waitFor(() => expect(screen.getByRole('table')).toBeInTheDocument());
@@ -85,7 +85,7 @@ describe('compare in the workspace (issue 303, Rico compare R4)', () => {
   it('takes the table tools and their Undo keys away while compare hides the Bulk edit grid (review of #399)', async () => {
     setup({ layout: 'bulk' });
     expect(screen.getByRole('group', { name: 'Table tools' })).toBeInTheDocument();
-    const group = await toggles();
+    await toggles();
     pressCompare(ELEVEN);
     await screen.findByRole('table');
     expect(screen.queryByRole('group', { name: 'Table tools' })).not.toBeInTheDocument();
@@ -105,7 +105,7 @@ describe('compare in the workspace (issue 303, Rico compare R4)', () => {
 
   it('leaves compare from the menu, from Timeline, and from Bulk edit', async () => {
     const { onLayoutChange } = setup();
-    const group = await toggles();
+    await toggles();
     pressCompare(ELEVEN);
     await screen.findByRole('table');
     pressCompare(ELEVEN, false);
@@ -176,7 +176,7 @@ describe('compare with more than two services a day, and opening a compared serv
 
   it('compares three other services at once, a column each, every one chosen in the menu', async () => {
     diffSetup();
-    const group = await compareAll();
+    await compareAll();
     expect(comparedServices()).toEqual(['11AM', '4PM', '6:30PM']);
     expect(within(screen.getByRole('table').querySelector('thead')!).getAllByRole('columnheader')).toHaveLength(5);
     // Turning one off keeps the other two.
@@ -252,7 +252,7 @@ describe('compare with more than two services a day, and opening a compared serv
 
   it('closes an editor opened over compare when compare is turned off, so it never reopens over the timeline (issue 342)', async () => {
     diffSetup();
-    const group = await compareAll();
+    await compareAll();
     fireEvent.click(screen.getAllByRole('link', { name: /, open Sermon in 9AM$/ })[0]);
     expect(await screen.findByText('Editing Sermon')).toBeInTheDocument();
     pressCompare(['11:00 AM', '4:00 PM', '6:30 PM'].map(OTHER), false);
@@ -263,7 +263,7 @@ describe('compare with more than two services a day, and opening a compared serv
   it('keeps the timeline when compare is turned off with the editor open: its close does not step back over the view change (review of #376)', async () => {
     window.history.replaceState(null, '', '/services/1');
     diffSetup();
-    const group = await compareAll();
+    await compareAll();
     expect(window.location.search).toContain('view=compare');
     fireEvent.click(screen.getAllByRole('link', { name: /, open Sermon in 9AM$/ })[0]);
     expect(await screen.findByText('Editing Sermon')).toBeInTheDocument();

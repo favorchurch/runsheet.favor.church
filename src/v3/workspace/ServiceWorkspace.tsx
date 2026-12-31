@@ -704,7 +704,6 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     reorder: reorderHandle,
     openTable: () => openTableRef.current(),
     openCards: () => openCardsRef.current(),
-    openService: (id) => props.navigate?.(serviceAddress(id)),
     newRow: () => ({ [TITLE_FIELD_KEY]: titleToStored(NEW_ACTIVITY_TITLE), [DURATION_FIELD_KEY]: String(NEW_ACTIVITY_MINUTES) }),
   });
   const draftRows = draft.rows;
