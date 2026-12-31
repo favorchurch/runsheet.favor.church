@@ -48,6 +48,12 @@ const tools = (page: Page) => page.getByRole('toolbar', { name: 'Format the sele
 const tool = (page: Page, name: string) => tools(page).getByRole('button', { name, exact: true });
 const cellBar = (page: Page) => page.locator('.v3-cb');
 
+/**
+ * ProseMirror looks at the selection again 20ms after its editor is focused, and writes its own back over one it has not
+ * read yet. A timer queued now with the same delay fires after that look, so this returns once it has happened.
+ */
+const afterFocusCheck = (page: Page) => page.evaluate(() => new Promise<void>((done) => void setTimeout(done, 20)));
+
 /** Opens the Detail cell of the last row: a tap selects it, a second tap opens it. */
 async function openLastDetail(page: Page) {
   await page.goto(TABLE);
@@ -55,6 +61,7 @@ async function openLastDetail(page: Page) {
   await cellAt(page, LAST_ROW, DETAIL).tap();
   await cellAt(page, LAST_ROW, DETAIL).tap();
   await expect(editor(page)).toBeFocused();
+  await afterFocusCheck(page);
 }
 
 /** Selects the first `count` words of the open cell, and answers with their text. */
