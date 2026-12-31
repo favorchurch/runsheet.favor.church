@@ -36,7 +36,7 @@ for (const entry of ['Copy rows from another service', 'Copy rows to another ser
   test(`${entry}: the services are listed when it opens during a request`, async ({ page, screens }) => {
     const hold = await holder(page);
     await screens.open('/services');
-    await expect(page.getByRole('navigation', { name: 'Services of this day' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Compare with / }).first()).toBeVisible();
     hold.next('action');
     await hold.running('action');
 

@@ -104,7 +104,7 @@ describe('desktop layout (issue 330, sections 3.1, 3.2, 3.4, 3.5)', () => {
   });
 
   it('has two header bars from 900: 60 and 48', () => {
-    expect([px('ws-bar1-h'), px('ws-bar2-h')]).toEqual([60, 48]);
+    expect([px('ws-bar1-h'), px('ws-bar2-h'), px('ws-chip-h')]).toEqual([60, 48, 36]);
   });
 
   it('makes the right column 320 wide from 1180 and 400 from 1440, and collapses it from the device choice', () => {

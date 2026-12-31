@@ -527,6 +527,83 @@
 }
 /* ---------- issue 323: word diff, quick toggles, denser rows (design rev 2, proto.css) ---------- */
 
+/* ---------- NEW: quick toggles ---------- */
+.v3 .v3-cmp-quick {
+  align-items: center;
+  gap: var(--s2);
+  display: flex;
+  min-width: 0;
+}
+.v3 .v3-cmp-quick-l {
+  font-size: var(--t-s);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.v3 .v3-cmp-quick-l b {
+  color: var(--ink);
+  font-weight: 700;
+}
+.v3 .v3-cmp-qt {
+  position: relative;
+  align-items: center;
+  gap: var(--s1);
+  height: var(--cmp-chip-h);
+  padding: 0 var(--s3);
+  border: 1px solid var(--ink);
+  border-radius: var(--r1);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--t-s);
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+.v3 .v3-cmp-qt::after {
+  content: '';
+  position: absolute;
+  inset: var(--cmp-hit-y) var(--cmp-hit-x);
+}
+.v3 .v3-cmp-qt svg {
+  width: var(--cmp-qt-ic);
+  height: var(--cmp-qt-ic);
+  margin-left: var(--cmp-qt-ic-nudge);
+  display: none;
+}
+.v3 .v3-cmp-qt[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--bg);
+  padding-left: var(--s2);
+}
+.v3 .v3-cmp-qt[aria-pressed='true'] svg {
+  display: block;
+}
+.v3 .v3-cmp-qt[aria-disabled='true'] {
+  opacity: .55;
+  cursor: not-allowed;
+}
+.v3 .v3-cmp-qt[data-state='loading'] svg {
+  display: block;
+  animation: 1s linear infinite v3-cmp-spin;
+}
+.v3 .v3-cmp-qt[data-state='failed'] {
+  border-color: var(--bad);
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+.v3 .v3-cmp-qt:focus-visible {
+  outline: var(--ring) solid var(--focus);
+  outline-offset: var(--ring-offset);
+}
+@media (hover: hover) {
+  .v3 .v3-cmp-qt:hover:not([aria-pressed='true']):not([aria-disabled='true']) {
+    background: var(--sunk);
+  }
+}
+
 /* ---------- CHANGED: strip gets the key and one line ---------- */
 .v3 .v3-cmp-strip {
   min-height: 0;
@@ -640,6 +717,12 @@
   }
   .v3 .v3-cmp-tb thead .v3-btn-icon {
     display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v3 .v3-cmp-qt[data-state='loading'] svg {
+    animation: none;
   }
 }
 

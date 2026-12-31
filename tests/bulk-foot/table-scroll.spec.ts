@@ -1195,7 +1195,7 @@ const buttons = (page: Page) =>
         width: box.width,
         height: box.height,
         inView: box.left >= 0 && box.right <= window.innerWidth,
-        inToggles: Boolean(button.closest('.v3-day')),
+        inToggles: Boolean(button.closest('.v3-wsbar-scroll, .v3-day')),
       };
     }),
   );
