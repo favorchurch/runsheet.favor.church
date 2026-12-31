@@ -44,6 +44,7 @@ export interface CopiedRows {
 }
 
 export interface SongRef {
+  activityTitle?: string;
   id: number | string;
   title: string;
   key?: string;
@@ -279,6 +280,7 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
       ) : null}
       {song ? (
         <SongSheet
+          activityTitle={song.activityTitle}
           songId={song.id}
           title={song.title}
           songKey={song.key}

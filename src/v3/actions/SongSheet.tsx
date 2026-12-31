@@ -5,11 +5,13 @@ import { Button, Dialog, Note, Spinner, Tag } from '@/v3/ui';
 import type { SongDetails } from '@/types/Song';
 import type { ServiceActionsApi } from './types';
 import { useLoad } from './useLoad';
+import { titleKeys } from '@/lib/v3/songs/titleKey';
 import { safeHref } from '@/lib/safeHref';
 
-function Facts({ song, fallbackKey, fallbackBpm }: { song: Partial<SongDetails>; fallbackKey?: string; fallbackBpm?: string | number }) {
+function Facts({ song, fallbackKey, fallbackBpm, activityTitle }: { song: Partial<SongDetails>; fallbackKey?: string; fallbackBpm?: string | number; activityTitle?: string }) {
   const facts: Array<[string, string | undefined]> = [
-    ['Key', song.key ?? fallbackKey],
+    ['Key for this service', titleKeys(activityTitle ?? '')?.text],
+    ['Original key', song.key ?? fallbackKey],
     ['BPM', song.bpm ?? (fallbackBpm === undefined ? undefined : String(fallbackBpm))],
     ['Time', song.timeSignature],
     ['CCLI', song.ccli],
@@ -34,6 +36,7 @@ function Facts({ song, fallbackKey, fallbackBpm }: { song: Partial<SongDetails>;
  */
 export function SongSheet({
   songId,
+  activityTitle,
   title,
   songKey,
   bpm,
@@ -43,6 +46,7 @@ export function SongSheet({
   archived = false,
 }: {
   songId: number | string;
+  activityTitle?: string;
   title: string;
   songKey?: string;
   bpm?: string | number;
@@ -62,7 +66,7 @@ export function SongSheet({
   if (state.status === 'loading') {
     body = (
       <>
-        <Facts song={{}} fallbackKey={songKey} fallbackBpm={bpm} />
+        <Facts activityTitle={activityTitle} song={{}} fallbackKey={songKey} fallbackBpm={bpm} />
         <p className="v3-act-status" role="status">
           <Spinner /> Loading song
         </p>
@@ -71,7 +75,7 @@ export function SongSheet({
   } else if (state.status === 'error' || !state.data.success) {
     body = (
       <div role="alert">
-        <Facts song={{}} fallbackKey={songKey} fallbackBpm={bpm} />
+        <Facts activityTitle={activityTitle} song={{}} fallbackKey={songKey} fallbackBpm={bpm} />
         <Note tone="bad">
           <b>Could not load this song.</b> Check your connection and try again.
         </Note>
@@ -83,7 +87,7 @@ export function SongSheet({
   } else if (!song) {
     body = (
       <>
-        <Facts song={{}} fallbackKey={songKey} fallbackBpm={bpm} />
+        <Facts activityTitle={activityTitle} song={{}} fallbackKey={songKey} fallbackBpm={bpm} />
         <p className="v3-muted">This song is not in the Rock song library, so there are no chords or lyrics to show.</p>
       </>
     );
@@ -98,7 +102,7 @@ export function SongSheet({
             </Tag>
           </p>
         ) : null}
-        <Facts song={song} fallbackKey={songKey} fallbackBpm={bpm} />
+        <Facts activityTitle={activityTitle} song={song} fallbackKey={songKey} fallbackBpm={bpm} />
         {youtubeHref ? (
           <div className="v3-act-files">
             <a className="v3-btn" href={youtubeHref} target="_blank" rel="noopener noreferrer">

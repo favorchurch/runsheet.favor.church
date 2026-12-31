@@ -70,7 +70,7 @@ describe('editor motion fixtures (MG-32, MG-33, MG-34, MG-D6, MG-T3)', () => {
     frame();
     render(<MG33EditorOpen />);
     const songs = document.querySelectorAll('.v3-ed .v3-ed-songs li');
-    expect([...songs].map((li) => li.textContent)).toEqual(['Morning MerciesKey G', 'Higher Than the HillsKey A', 'Alive in UsKey B']);
+    expect([...songs].map((li) => li.textContent)).toEqual(['Morning MerciesOriginal key G', 'Higher Than the HillsOriginal key A', 'Alive in UsOriginal key B']);
     expect(document.querySelector('.v3-ed')).toHaveTextContent('Add song');
   });
 

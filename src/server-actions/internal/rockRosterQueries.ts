@@ -57,7 +57,7 @@ async function fetchChunked(
   const pages = await Promise.all(
     chunk(ids).map(
       (batch) =>
-        rockGet(path, { $filter: buildFilter(batch), $select: select }, true) as Promise<any[] | null>,
+        rockGet(path, { $filter: buildFilter(batch), $select: select }, true, { mustBeList: true }) as Promise<any[] | null>,
     ),
   );
   return pages.flatMap((page) => page || []);
@@ -206,7 +206,7 @@ export async function fetchRosterScheduleMap(): Promise<RosterScheduleMap> {
           $filter: `GroupId eq ${groupId}`,
           $expand: 'Schedules',
           $select: 'GroupId,LocationId,Schedules/Id,Schedules/Name',
-        }) as Promise<any[] | null>,
+        }, undefined, { mustBeList: true }) as Promise<any[] | null>,
     ),
   );
 

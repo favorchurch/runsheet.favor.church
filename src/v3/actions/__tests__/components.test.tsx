@@ -284,7 +284,7 @@ describe('SongSheet (M37)', () => {
     render(<SongSheet songId={4} title="Steadfast" api={api()} onClose={() => undefined} />);
     expect(await screen.findByRole('dialog', { name: 'Steadfast' })).toBeInTheDocument();
     expect(await screen.findByText('Favor Worship')).toBeInTheDocument();
-    for (const [label, value] of [['Key', 'D'], ['BPM', '68'], ['Time', '6/8'], ['CCLI', '7177412']]) {
+    for (const [label, value] of [['Original key', 'D'], ['BPM', '68'], ['Time', '6/8'], ['CCLI', '7177412']]) {
       expect(screen.getByText(label).parentElement).toHaveTextContent(value);
     }
     const chart = screen.getByRole('link', { name: 'Chord chart (D)' });
@@ -323,9 +323,33 @@ describe('SongSheet (M37)', () => {
     const pending = new Promise<{ success: boolean; song: null }>((r) => (resolve = r));
     render(<SongSheet songId={4} title="Steadfast" songKey="D" bpm={68} api={api({ loadSong: () => pending })} onClose={() => undefined} />);
     expect(screen.getByText('Loading song')).toBeInTheDocument();
-    expect(screen.getByText('Key').parentElement).toHaveTextContent('D');
+    expect(screen.getByText('Original key').parentElement).toHaveTextContent('D');
     await act(async () => resolve({ success: true, song: null }));
     expect(await screen.findByText(/not in the Rock song library/)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['Song (E)', 'E'],
+    ['Song (Bb–B→C)', 'Bb-B-C'],
+    ['Song (Live)', null],
+  ])('shows service keys for %s through loading, failure and loaded states', async (activityTitle, expected) => {
+    let resolve: (value: any) => void = () => undefined;
+    const pending = new Promise<any>((r) => { resolve = r; });
+    const loadSong = jest.fn().mockReturnValueOnce(pending).mockResolvedValue({ success: true, song: STEADFAST });
+    render(<SongSheet songId={4} title="Steadfast" activityTitle={activityTitle} songKey="D" api={api({ loadSong })} onClose={() => undefined} />);
+    const check = () => {
+      const key = screen.queryByText('Key for this service');
+      if (expected) expect(key?.parentElement).toHaveTextContent(expected);
+      else expect(key).not.toBeInTheDocument();
+      expect(screen.getByText('Original key').parentElement).toHaveTextContent('D');
+    };
+    check();
+    await act(async () => resolve({ success: false, song: null, error: 'x' }));
+    await screen.findByRole('alert');
+    check();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await screen.findByText('Favor Worship');
+    check();
   });
 
   it('retries after an error', async () => {
@@ -478,6 +502,13 @@ describe('ServiceActionsHost', () => {
     expect(await screen.findByRole('dialog', { name: 'Steadfast' })).toBeInTheDocument();
     expect(await screen.findByText('Favor Worship')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Open in Songs' })).toBeNull();
+  });
+
+  it('shows the key typed in the activity title as the key for this service', async () => {
+    const { parts } = renderHost();
+    act(() => parts().openSong({ id: 4, title: 'Steadfast', activityTitle: 'Song (Bb-B)' }));
+    expect(await screen.findByRole('dialog', { name: 'Steadfast' })).toBeInTheDocument();
+    expect(screen.getByText('Key for this service').parentElement).toHaveTextContent('Bb-B');
   });
 
   it('deletes the service, then leaves for the services list', async () => {
