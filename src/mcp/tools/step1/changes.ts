@@ -9,7 +9,7 @@ import type { V3AwarenessActionResult, V3ChangeLogEntry } from '@/lib/v3/store/t
 import { v3GetChannelAwareness } from '@/server-actions/v3/store/awareness';
 import { v3GetChangeLog } from '@/server-actions/v3/store/changeLog';
 import { readAllChanges } from '@/v3/awareness/changeLogPages';
-import { isApplyRecord, newestFirst, remoteEntries } from '@/v3/awareness/model';
+import { changesOnly, newestFirst, remoteEntries } from '@/v3/awareness/model';
 import { formatVersionTime, groupVersions } from '@/v3/history/model';
 import { PAGE_DEFAULT, type McpTool } from '../../kernel/app-mcp';
 import { readPlan } from '../plan';
@@ -95,7 +95,7 @@ export const changes: McpTool<CallerSession, Input> = {
 
     const now = new Date();
     const timeZone = getRunsheetTimeZone(plan.name);
-    const all = groupVersions(entries.filter((entry) => !isApplyRecord(entry)), plan);
+    const all = groupVersions(changesOnly(entries), plan);
     const limit = page?.limit ?? PAGE_DEFAULT;
     const versions = all.slice(0, limit).map(({ revision, at, by, summary }) => ({
       version: revision,

@@ -1,4 +1,5 @@
 import { APPLY_DELETE_FIELD_KEY, APPLY_POINT_FIELD_KEY } from '@/lib/v3/apply/types';
+import { RESET_MARK_FIELD_KEY } from '@/lib/v3/reset/types';
 import type { PlanActivity } from '@/lib/v3/plan/types';
 import type { V3ChangeLogEntry, V3PresenceEntry } from '@/lib/v3/store/types';
 import type { WorkspaceChange, WorkspaceChanges } from '@/v3/workspace/types';
@@ -46,15 +47,29 @@ export function newestFirst(a: V3ChangeLogEntry, b: V3ChangeLogEntry): number {
   return b.revision - a.revision || b.entryIndex - a.entryIndex;
 }
 
-/** What an apply logs about itself, not about the runsheet: its way back, and the link on each delete. */
+/** What an apply or a reset logs about itself, not about the runsheet: its way back, the link on each delete, its end. */
 export function isApplyRecord({ fieldKey }: Pick<V3ChangeLogEntry, 'fieldKey'>): boolean {
-  return fieldKey === APPLY_POINT_FIELD_KEY || fieldKey === APPLY_DELETE_FIELD_KEY;
+  return fieldKey === APPLY_POINT_FIELD_KEY || fieldKey === APPLY_DELETE_FIELD_KEY || fieldKey === RESET_MARK_FIELD_KEY;
+}
+
+/** The resets and put backs that were given up before they wrote anything: their mark says so, by revision. */
+export function givenUpResets(entries: readonly V3ChangeLogEntry[]): Set<number> {
+  return new Set(entries.flatMap((entry) => (entry.fieldKey === RESET_MARK_FIELD_KEY && entry.beforeValue === 'void' ? [Number(entry.afterValue)] : [])));
+}
+
+/**
+ * The entries that tell of a change to the runsheet: without the records of an apply or a reset, and without a
+ * reset that was given up. Give it the log as it was read, since only the marks in it say which those are.
+ */
+export function changesOnly(entries: readonly V3ChangeLogEntry[]): V3ChangeLogEntry[] {
+  const gone = givenUpResets(entries);
+  return entries.filter((entry) => !isApplyRecord(entry) && !gone.has(entry.revision));
 }
 
 /** Changes made by someone other than `selfPersonId`. Unknown self: nothing counts as remote. */
 export function remoteEntries(entries: readonly V3ChangeLogEntry[], selfPersonId: number | null): V3ChangeLogEntry[] {
   if (selfPersonId === null) return [];
-  return entries.filter((entry) => entry.actorPersonId !== selfPersonId && !isApplyRecord(entry));
+  return changesOnly(entries).filter((entry) => entry.actorPersonId !== selfPersonId);
 }
 
 /** Merges two entry lists without duplicates, newest first. */

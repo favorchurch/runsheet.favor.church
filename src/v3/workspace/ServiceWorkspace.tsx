@@ -60,6 +60,8 @@ import type { CopiedRows } from '@/v3/actions/ServiceActions';
 import type { CopyUndoClient } from '@/v3/draft/copyUndo';
 import { COPY_STEP, useCopyStep } from './cardsDraft/useCopyStep';
 import { PREP_STEP, usePrepStart } from '@/v3/prep/usePrepStart';
+import { withReset } from '@/v3/reset/menuItem';
+import { useResetPage } from '@/v3/reset/useReset';
 import type { PrepHost } from '@/v3/prep/types';
 import { useCardsDraft, type DraftHost, type ReorderHandle, type StoredResult } from './cardsDraft/useCardsDraft';
 import { storedSections } from '@/v3/sections/bulk/stored';
@@ -825,6 +827,19 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       rowFailure();
     },
   });
+  // Issue 309: a reset replaces every activity, so the undo steps, the message and the editor that name one go.
+  const resetPage = useResetPage({
+    busyRef,
+    setBusy,
+    fieldSync: props.fieldSync,
+    flushSaves: props.flushSaves,
+    onReplaced: () => {
+      setVisit(createVisit(channelId));
+      setToast(null);
+      setEditingId(null);
+      draft.clearSaved();
+    },
+  });
   const { onDraftChange } = props;
   const unsaved = draft.open || prep.unsaved;
   useEffect(() => onDraftChange?.(unsaved), [onDraftChange, unsaved]);
@@ -1100,7 +1115,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const editorIsSheet = () =>
     announcedId !== null && !(typeof window.matchMedia === 'function' && window.matchMedia(`(min-width: ${COLUMN_MIN_WIDTH}px)`).matches);
   // Runsheet 542: in Cards a step is stored at once. Offline it would wait and then go without a press.
-  const stepsWait = offline && !tableDraft;
+  const stepsWait = (offline && !tableDraft) || resetPage.running;
   const steps = useBulkUndo(history, bulk ? tools : null, historyShown, report, {
     page: !bulk,
     draft: tableDraft ? draft.steps : null,
@@ -2001,7 +2016,14 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
           onSelect: prep.press,
         }
       : null;
-  const menuBase = (props.moreItems ?? []).flatMap((item) => (item.id === 'duplicate' && startItem ? [item, startItem] : [item]));
+  const withStartTime = (props.moreItems ?? []).flatMap((item) => (item.id === 'duplicate' && startItem ? [item, startItem] : [item]));
+  // Offline it is not known whether there is a template to go back to: the line says why it waits.
+  const resettable = canEdit && resetPage.reset && !reorder.active && !comparing && !live?.schedule.template && (resetPage.offered ?? offline);
+  const menuBase = resettable
+    ? withReset(withStartTime, startBlocked, () => {
+        if (!draft.elsewhere()) draft.ask(() => void resetPage.reset?.ask());
+      })
+    : withStartTime;
   const pdfAt = menuBase.findIndex((item) => item.id === 'pdf');
   // Issue 670: in the Table Compare is here, with the day's other services to choose from.
   const compareItem: MenuItem | null = menuCompare
