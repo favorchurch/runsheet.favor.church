@@ -14,7 +14,9 @@ import { rockSearchSongs } from '@/server-actions/rockSearchSongs';
 import { v3GetChangeLog } from '@/server-actions/v3/store/changeLog';
 import * as channelAccess from '@/server-actions/v3/internal/channelAccess';
 import * as pastMidnight from '@/server-actions/v3/internal/runningPastMidnight';
+import * as liveNavigation from '@/server-actions/v3/shell/readLiveNavigation';
 import { getServicePlan } from '@/server-actions/v3/plan/getServicePlan';
+import * as rosterActions from '@/server-actions/v3/roster/rosterActions';
 import { getMyAssignments } from '@/server-actions/v3/roster/rosterActions';
 import { searchRockPeople } from '@/server-actions/searchRockPeople';
 import { peopleSearchScope } from '@/lib/peopleSearchScope';
@@ -683,11 +685,37 @@ redisSuite('the tools, role by role', () => {
       const ask = await connected('campus-viewer');
       const spy = jest.spyOn(pastMidnight, 'markRunningPastMidnight').mockResolvedValue(true);
       const NOT_KNOWN = 'whether a service of the day before still runs';
-      const nothing = await ask('runsheet_services', { when: 'now', query: 'no such service' });
-      expect([nothing.body.result?.isError, said(nothing)]).toEqual([true, expect.stringContaining(NOT_KNOWN)]);
-      expect(said(await ask('runsheet_services', {}))).toContain('Whether a service of the day before still runs could not be read');
+      // What is live is read apart from the list, so nothing live is certain then.
+      const live = jest.spyOn(liveNavigation, 'readLiveNavigation').mockResolvedValue([]);
+      const nothing = await ask('runsheet_services', { when: 'now' });
+      expect([nothing.body.result?.isError ?? false, said(nothing)]).toEqual([false, 'Nothing is live now.']);
+      // One is live that the list left out.
+      live.mockResolvedValue([{ id: 999, name: 'Made-up', dateKey: '2026-12-26', timeZone: 'Asia/Manila', window: { start: 0, end: 1_440 } }] as never);
+      const missing = await ask('runsheet_services', { when: 'now' });
+      expect([missing.body.result?.isError, said(missing)]).toEqual([true, expect.stringContaining(NOT_KNOWN)]);
+      live.mockRestore();
+      const all = await ask('runsheet_services', {});
+      expect(said(all)).toContain('Whether a service of the day before still runs could not be read');
+      expect(dataOf(all).runningUnread).toBe(true);
       expect(said(await ask('runsheet_services', { when: 'week' }))).not.toContain('day before');
       spy.mockRestore();
+    });
+
+    it('an unread access, where the runsheet of an assignment is not known', async () => {
+      const whole = await (await connected('rostered-viewer'))('runsheet_my_roster', {});
+      expect(dataOf(whole).runsheetsUnread).toBe(false);
+      await clearSessionCache(PEOPLE['campus-viewer'].id, idsOf('campus-viewer'));
+      rock.broken.add('/Attendances');
+      const ask = await connected('campus-viewer');
+      await ask('runsheet_me', {});
+      const read = jest.spyOn(rosterActions, 'getMyAssignments').mockResolvedValue({
+        success: true,
+        assignments: [{ attendanceId: 1, date: '2027-01-03', service: 'Made-up', team: 'Made-up', role: 'Made-up', status: 'confirmed', declineReasons: [] }],
+      } as never);
+      const answer = await ask('runsheet_my_roster', {});
+      expect(dataOf(answer).runsheetsUnread).toBe(true);
+      expect(said(answer)).toContain('the serviceId of some may be missing');
+      read.mockRestore();
     });
 
     it('an unread access, where the person is told who they are or searches people', async () => {
