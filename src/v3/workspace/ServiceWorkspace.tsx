@@ -1104,6 +1104,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const steps = useBulkUndo(history, bulk ? tools : null, historyShown, report, {
     page: !bulk,
     draft: tableDraft ? draft.steps : null,
+    // The draft is another tab's: a step would change nothing here, and the person is told so.
+    refused: () => tableDraft !== undefined && draft.elsewhere(),
     // Inside a draft editor the keys undo typing only (D2).
     blocked: () => stepsWait || editorIsSheet() || Boolean(applyDay?.isOpen()) || Boolean(document.activeElement?.closest('.v3-ed')),
   });
@@ -1163,7 +1165,11 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   };
   openTableRef.current = () => {
     // Compare stands in place of the Table, and of its bar.
-    if (comparing) compare?.clear();
+    if (comparing) {
+      // Also where the Table lies under Compare: leaving Compare for the draft is not asked about.
+      keepDraft();
+      compare?.clear();
+    }
     showDraftView('bulk');
   };
   openCardsRef.current = () => showDraftView('timeline');
@@ -1523,7 +1529,12 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       return at < 0 ? [] : [{ ...change, at }];
     });
     // The lowest first: the top one comes back first, so each finds the rows that were above it.
-    for (const { itemId, restore, at } of gone.sort((a, b) => b.at - a.at)) {
+    for (const { itemId, restore: answered, at } of gone.sort((a, b) => b.at - a.at)) {
+      const { siblingKey } = held[at]!;
+      // A delete found stored by a second send is told from the draft, which does not hold the row's link to the
+      // day's other services.
+      const linked = !siblingKey || answered.attributeValues[SIBLINGKEY_ATTRIBUTE_KEY];
+      const restore = linked ? answered : { ...answered, attributeValues: { ...answered.attributeValues, [SIBLINGKEY_ATTRIBUTE_KEY]: siblingKey } };
       keepRemoved(restore, held[at]!);
       commands?.removed(itemId, restore);
     }
