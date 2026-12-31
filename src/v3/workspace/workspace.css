@@ -1390,7 +1390,8 @@
   font-weight: 700;
 }
 .v3 .v3-day-tab[aria-disabled] {
-  opacity: 0.55;
+  /* still 4.5:1 on the dark header */
+  opacity: 0.75;
   cursor: not-allowed;
 }
 .v3 .v3-day-tab:focus-visible {
@@ -1576,9 +1577,6 @@ html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
   }
   .v3 .v3-ws:not(:has(> .v3-ws-top .v3-wsbar)) {
     --ws-head: calc(var(--ws-bar1-h) + var(--ws-hair) + var(--ws-apply));
-  }
-  .v3 .v3-ws-top {
-    --cmp-chip-bar-h: var(--ws-chip-h);
   }
   .v3 .v3-wsbar-gap {
     display: block;
