@@ -114,10 +114,9 @@ function seed(): Seed {
       const back = Math.floor(next() * 96); // weeks back from today
       const date = new Date(Date.UTC(2026, 11, 27) - back * 7 * 864e5).toISOString().slice(0, 10);
       const campus: RunsheetCampusCode = next() < 0.62 ? 'MNL' : next() < 0.6 ? 'BNE' : 'SEL';
-      // The mock then picks a service time and a key: the draws are kept so the same songs come out.
+      // The mock then draws a key and a service time: the draws are kept so the same songs come out.
       next();
-      if (back < 6) next();
-      else next();
+      next();
       uses.push({ songId: song.id, date, campus });
     }
     // A few songs are already planned.
