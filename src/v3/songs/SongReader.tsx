@@ -4,6 +4,7 @@ import { ChevronDownIcon, ChevronRightIcon, DocumentTextIcon, PlayCircleIcon } f
 import { Fragment, useId, useRef, useState, type RefObject } from 'react';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { safeHref } from '@/lib/safeHref';
+import { SIGNED_OUT_MESSAGE } from '@/lib/signedOut';
 import type { SongAnswer, SongHistoryAnswer, SongPage, SongService } from '@/lib/v3/songs/types';
 import { isIsoDate } from '@/lib/v3/schedule/scheduleRule';
 import { CAMPUS_NAMES, formatDayMonth } from '@/v3/services/model';
@@ -212,9 +213,13 @@ function SongReaderBody({
       body = (
         <div role="alert" className="v3-svcs-err">
           <Note tone="bad">
-            <span>
-              <b>Could not load this song.</b> Check your connection and try again.
-            </span>
+            {songAnswer?.error === SIGNED_OUT_MESSAGE ? (
+              <span>{songAnswer.error}</span>
+            ) : (
+              <span>
+                <b>Could not load this song.</b> Check your connection and try again.
+              </span>
+            )}
           </Note>
           <Button onClick={() => setSongAttempt((n) => n + 1)}>Try again</Button>
         </div>
@@ -349,9 +354,13 @@ function SongReaderBody({
               {historyAnswer !== undefined && !history ? (
                 <div role="alert" className="v3-svcs-err">
                   <Note tone="bad">
-                    <span>
-                      <b>Could not load where this song was sung.</b> Check your connection and try again.
-                    </span>
+                    {historyAnswer && !historyAnswer.ok && historyAnswer.error === SIGNED_OUT_MESSAGE ? (
+                      <span>{historyAnswer.error}</span>
+                    ) : (
+                      <span>
+                        <b>Could not load where this song was sung.</b> Check your connection and try again.
+                      </span>
+                    )}
                   </Note>
                   <Button onClick={() => setHistoryAttempt((n) => n + 1)}>Try again</Button>
                 </div>

@@ -4,6 +4,7 @@
 import '@testing-library/jest-dom';
 import { StrictMode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { SIGNED_OUT_MESSAGE } from '@/lib/signedOut';
 import type { SongAnswer, SongHistory, SongHistoryAnswer, SongPage, SongUsageAnswer } from '@/lib/v3/songs/types';
 import { FIXTURE_NOW, fixtureHistory, fixtureLibrary, fixtureSong, fixtureUsage, fixtureWords } from '../fixtures/data';
 import { SongsScreen, type SongsLoaders } from '../SongsScreen';
@@ -152,6 +153,24 @@ describe('one song reader', () => {
 
     // Last line shows added and changed dates (no author).
     expect(body.querySelector('.sg-foot')).toHaveTextContent('In the library since 1 Jan 2024. Changed 1 Dec 2026.');
+  });
+
+  it('says that the sign-in ended, for the song and for the Sung list, instead of blaming the connection', async () => {
+    window.history.replaceState(null, '', '/songs?song=1001');
+    const signedOut = async () => ({ ok: false as const, error: SIGNED_OUT_MESSAGE });
+    render(<SongsScreen loaders={makeLoaders(true, { song: signedOut })} now={FIXTURE_NOW} />);
+    const songAlert = await screen.findByRole('alert');
+    expect(songAlert).toHaveTextContent(SIGNED_OUT_MESSAGE);
+    expect(songAlert).not.toHaveTextContent('Check your connection');
+    cleanup();
+
+    const song = async () => ({ ok: true as const, canEdit: true, song: SAMPLE_SONG });
+    render(<SongsScreen loaders={makeLoaders(true, { song, history: signedOut })} now={FIXTURE_NOW} />);
+    const pane = await screen.findByRole('complementary', { name: 'All My Days' });
+    fireEvent.click(await within(pane).findByRole('button', { name: /Sung/ }));
+    const sungAlert = await screen.findByRole('alert');
+    expect(sungAlert).toHaveTextContent(SIGNED_OUT_MESSAGE);
+    expect(sungAlert).not.toHaveTextContent('Check your connection');
   });
 
   it('calls readSongHistory only on first open, shows retry on failure, and filters/paginates Past', async () => {
