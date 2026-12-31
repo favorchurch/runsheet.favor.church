@@ -1,3 +1,4 @@
+import path from 'path';
 import { expect, test, type Page } from 'playwright/test';
 import { LINK_PLACEHOLDER } from '../../src/v3/bulk/links/linkModel';
 
@@ -105,3 +106,22 @@ test('adds a link to the selected words the same way, and the cell keeps the foc
   await expect(editor(page).locator('a')).toHaveAttribute('href', /favor\.church/);
   expect(await page.evaluate(() => document.documentElement.scrollLeft)).toBe(0);
 });
+
+/**
+ * The four pictures of the phone's tools, each with the keyboard up. WORDS_SHOTS names a folder for a picture of each scene.
+ */
+const PICTURES: Record<string, (page: Page) => Promise<void>> = {
+  'S671-phone': async (page) => expect(page.getByRole('button', { name: 'Next cell' })).toBeVisible(),
+  'S671-phone-words': async (page) => expect(page.locator('.v3-cb-scroll')).toBeVisible(),
+  'S671-phone-colour': async (page) => expect(page.getByRole('dialog', { name: 'Text colour' })).toBeVisible(),
+  'S671-phone-link': async (page) => expect(page.getByPlaceholder(LINK_PLACEHOLDER)).toBeVisible(),
+};
+for (const [scene, ready] of Object.entries(PICTURES)) {
+  test(`the picture ${scene} stands with the keyboard up`, async ({ page }) => {
+    await page.goto(`/dev/v3/${scene}`);
+    await expect(page.locator('.v3-cb')).toBeVisible();
+    await ready(page);
+    const folder = process.env.WORDS_SHOTS;
+    if (folder) await page.screenshot({ path: path.join(folder, `${test.info().project.name}-${scene}.png`) });
+  });
+}
