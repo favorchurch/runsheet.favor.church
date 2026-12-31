@@ -29,6 +29,7 @@ export async function loadTeamStructure(team: LeaderTeam, notices: LookupNotice[
       $top: 500,
     },
     true,
+    { mustBeList: true },
   )) || []) as any[];
 
   const scheduleIdsByLocation = new Map<number, Set<number>>();

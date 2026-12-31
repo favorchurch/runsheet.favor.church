@@ -163,6 +163,17 @@ describe('listApplyTargets', () => {
     expect(result.success && result.targets.map((t) => t.channelId)).toEqual([ELEVEN, FOUR]);
   });
 
+  it('marks the list when a service could not be read', async () => {
+    expect(await list()).not.toHaveProperty('incomplete');
+    fakeRock.get = jest.fn(async (url: string, ...rest: any[]) => {
+      if (url === `/ContentChannels/${FOUR}`) throw new Error('Rock API error: 500');
+      return (originals.get as any)(url, ...rest);
+    }) as any;
+    const result = await list();
+    expect(result).toMatchObject({ success: true, incomplete: true });
+    expect(result.success && result.targets.map((t) => t.channelId)).toEqual([ELEVEN]);
+  });
+
   it.each([['a viewer', viewerSession()], ['another campus', editorSession('BNE')]])('refuses %s', async (_label, session) => {
     mockSession.mockResolvedValue(session);
     expect(await list()).toMatchObject({ success: false });

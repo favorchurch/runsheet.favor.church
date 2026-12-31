@@ -30,18 +30,20 @@ function mayStillRun(row: ServiceRow, now: Date): boolean {
   });
 }
 
-/** Whether the service runs now by its planned end. One that cannot be read is left where its date puts it. */
-async function runsNow(row: ServiceRow, now: Date): Promise<boolean> {
+/** Whether the service runs now by its planned end. Null: it could not be read, so its date puts it in its place. */
+async function runsNow(row: ServiceRow, now: Date): Promise<boolean | null> {
   try {
     const access = await requireV3ChannelViewAccess(row.id, POLL_ACCESS);
-    if (!access.allowed || access.channelName !== row.title.trim()) return false;
+    if (!access.allowed) return access.notFound ? false : null;
+    if (access.channelName !== row.title.trim()) return false;
     const campus = extractRunsheetCampus(access.channelName);
-    const window = row.global ? await readGlobalLiveWindow(row.id, access) : campus ? await readLiveWindow(row.id, campus, access) : null;
-    if (!window) return false;
+    if (!row.global && !campus) return false;
+    const window = row.global ? await readGlobalLiveWindow(row.id, access) : await readLiveWindow(row.id, campus!, access);
+    if (!window) return null;
     const { dateKey, timeZone } = serviceSchedule(access.channelName);
     return servicePhase(dateKey, window, readCampusClock(now, timeZone)) === 'running';
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -56,18 +58,24 @@ function markRunning(row: ServiceRow): void {
 /**
  * Marks the services that run past midnight (issue 561): they stay under Today until their planned end.
  * With `campus`, only what that campus lists is read. The list does not wait for a slow Rock: what is not
- * known within the limit goes by its date.
+ * known within the limit goes by its date. Gives whether anything was not known.
  */
-export async function markRunningPastMidnight(rows: readonly ServiceRow[], now: Date, campus: RunsheetCampusCode | null = null): Promise<void> {
+export async function markRunningPastMidnight(rows: readonly ServiceRow[], now: Date, campus: RunsheetCampusCode | null = null): Promise<boolean> {
   const candidates = rows.filter((row) => (!campus || !row.campus || row.campus === campus) && mayStillRun(row, now));
-  if (candidates.length === 0) return;
+  if (candidates.length === 0) return false;
   let waiting = true;
+  let unread = 0;
+  let asked = 0;
   const read = async () => {
     for (let i = 0; waiting && i < candidates.length; i += CONCURRENT_WINDOWS) {
       await Promise.all(
         candidates.slice(i, i + CONCURRENT_WINDOWS).map(async (row) => {
+          const runs = await runsNow(row, now);
           // An answer after the limit changes nothing: the list has been built by then.
-          if ((await runsNow(row, now)) && waiting) markRunning(row);
+          if (!waiting) return;
+          asked += 1;
+          if (runs) markRunning(row);
+          else if (runs === null) unread += 1;
         }),
       );
     }
@@ -76,4 +84,5 @@ export async function markRunningPastMidnight(rows: readonly ServiceRow[], now: 
   await Promise.race([read(), new Promise<void>((resolve) => (timer = setTimeout(resolve, WAIT_MS)))]);
   waiting = false;
   clearTimeout(timer);
+  return unread > 0 || asked < candidates.length;
 }

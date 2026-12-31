@@ -118,6 +118,7 @@ describe('a service running past midnight', () => {
     await jest.advanceTimersByTimeAsync(100);
     const result = await listing;
     expect(groups(result)).toEqual([['today', [3]], ['archived', [1]]]);
+    expect(result).toHaveProperty('runningUnread', true);
     const before = JSON.stringify(result);
     answer(WINDOWS[1]);
     await jest.advanceTimersByTimeAsync(0);
@@ -125,14 +126,17 @@ describe('a service running past midnight', () => {
   });
 
   it.each([
-    ['its times cannot be read', () => window.mockRejectedValue(new Error('Rock is down'))],
-    ['its times are gone', () => window.mockResolvedValue(null)],
-    ['it may no longer be seen', () => access.mockResolvedValue({ allowed: false, error: 'No access' } as never)],
-    ['it was renamed meanwhile', () => access.mockResolvedValue({ allowed: true, channelName: 'MNL Other // December 12, 2026 // 11PM' } as never)],
-  ])('goes by its date when %s, and the list still loads', async (_what, given) => {
+    ['its times cannot be read', true, () => window.mockRejectedValue(new Error('Rock is down'))],
+    ['its times are gone', true, () => window.mockResolvedValue(null)],
+    ['its access cannot be read', true, () => access.mockResolvedValue({ allowed: false, error: 'Try again' } as never)],
+    ['it may no longer be seen', false, () => access.mockResolvedValue({ allowed: false, error: 'No access', notFound: true } as never)],
+    ['it was renamed meanwhile', false, () => access.mockResolvedValue({ allowed: true, channelName: 'MNL Other // December 12, 2026 // 11PM' } as never)],
+  ])('goes by its date when %s, and the list still loads and says what it could not read', async (_what, unread, given) => {
     given();
     manila('2026-12-13T00:15:00');
-    expect(groups(await listServices())).toEqual([['today', [3]]]);
+    const result = await listServices();
+    expect(groups(result)).toEqual([['today', [3]]]);
+    expect('runningUnread' in result).toBe(unread);
   });
 });
 
