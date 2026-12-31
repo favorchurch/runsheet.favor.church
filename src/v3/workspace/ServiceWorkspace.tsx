@@ -339,8 +339,8 @@ function toggled<T>(set: ReadonlySet<T>, key: T): Set<T> {
 }
 
 /**
- * A title whose song key reads as a small outlined badge after it (Dec 2026 prototype). The brackets
- * stay in the text for screen readers and copy, only hidden from sight.
+ * A title whose song key reads as a small outlined badge after it (Dec 2026 prototype). The typed
+ * key prefix and suffix remain in the text for screen readers and copy, hidden from sight.
  */
 function TitleWithKey({ title }: { title: string }) {
   const parts = titleKeys(title);
@@ -349,9 +349,9 @@ function TitleWithKey({ title }: { title: string }) {
     <>
       {parts.name}{' '}
       <span className="v3-act-key">
-        <span className="v3-vh">(</span>
+        <span className="v3-vh">{parts.lead}</span>
         {parts.text}
-        <span className="v3-vh">)</span>
+        <span className="v3-vh">{parts.tail}</span>
       </span>
     </>
   );

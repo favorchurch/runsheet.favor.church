@@ -112,6 +112,14 @@ describe('read-only table for view-only people (#305)', () => {
 });
 
 describe('timeline content', () => {
+  it('shows a badge for a key typed after a dash while retaining its wording', () => {
+    const plan = fixturePlan({ canEdit: true });
+    const title = 'Alleluia - Key C#';
+    setup({ plan: { ...plan, activities: plan.activities.map((a, i) => i === 0 ? { ...a, title, titleText: title } : a) } });
+    const heading = flow().querySelector('.v3-act-title')!;
+    expect(heading).toHaveTextContent(title);
+    expect(heading.querySelector('.v3-act-key')).toHaveTextContent('- Key C#');
+  });
   it('shows start, duration, title, people and one line under each collapsed activity', () => {
     setup();
     const huddle = rowButton('Runsheet Huddle');
@@ -131,7 +139,7 @@ describe('timeline content', () => {
     expect(rowButton('MC1')).toHaveAttribute('aria-expanded', 'true');
     expect(rowButton('Doors Open')).toHaveAttribute('aria-expanded', 'false');
     const fast = rowButton('Fast Songs').closest('li')!;
-    expect(within(fast).getByText('Key G · 128 BPM')).toBeInTheDocument();
+    expect(within(fast).getByText('Original key G · 128 BPM')).toBeInTheDocument();
     expect(within(fast).getByText('Main instrument').closest('div')).toHaveTextContent('Electric guitar lead, full band');
     fireEvent.click(rowButton('Fast Songs'));
     expect(rowButton('Fast Songs')).toHaveAttribute('aria-expanded', 'false');
