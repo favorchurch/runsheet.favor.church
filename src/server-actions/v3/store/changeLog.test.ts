@@ -77,6 +77,8 @@ function rockItem(id: number, title: string, values: Record<string, string> = {}
   };
 }
 
+const PERSON = '0f8fad5b-d9cb-469f-a165-70867728950e';
+
 /** What Rock returns for the channel's items. */
 let rockItems: unknown[] = [];
 
@@ -246,7 +248,7 @@ describe('V3 store change log and version history server actions', () => {
       });
 
       rockItems = [
-        rockItem(10, 'Opening Welcome', { Duration: '5' }, 0),
+        rockItem(10, 'Opening Welcome', { Duration: '5', Platform: PERSON }, 0),
         rockItem(11, 'Worship', { Notes: 'Bring acoustic guitar' }, 1),
       ];
 
@@ -302,6 +304,11 @@ describe('V3 store change log and version history server actions', () => {
       expect(historyRes.currentRevision).toBe(2);
       expect(historyRes.snapshots?.map((s) => s.revision)).toEqual([2, 1]);
       expect(historyRes.snapshots?.every((s) => Object.keys(s.snapshot).length > 0)).toBe(true);
+      // The raw key of the person on Platform goes to an editor, and not to a viewer (issue 497).
+      expect(JSON.stringify(historyRes)).not.toContain(PERSON);
+      expect(JSON.stringify(historyRes)).toContain('Unknown person');
+      mockGetRockSession.mockResolvedValue(makeSession({ campus: 'MNL', editor: true }));
+      expect(JSON.stringify(await v3GetVersionHistory(42))).toContain(PERSON);
     });
   });
 

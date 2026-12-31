@@ -3,7 +3,7 @@
  */
 import '@testing-library/jest-dom';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { dayTabs, pressCompare } from '@/v3/actions/__fixtures__/compareMenu';
+import { dayBar, pressCompare } from '@/v3/actions/__fixtures__/compareMenu';
 import { FIXTURE_NOW, fixtureServiceApi, sourcePlan } from '@/v3/actions/fixtures/data';
 import { useCompareSet } from '@/v3/actions/useCompareSet';
 import type { ServicePlan } from '@/lib/v3/plan/types';
@@ -101,7 +101,7 @@ describe('the right column collapse (issue 330)', () => {
     bulk.unmount();
 
     setup({}, sourcePlan(true));
-    await dayTabs();
+    await dayBar();
     pressCompare('11:00 AM');
     await screen.findByRole('table');
     expect(screen.queryByRole('button', { name: /Key roles and Preacher notes/ })).not.toBeInTheDocument();

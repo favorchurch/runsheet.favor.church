@@ -3,7 +3,7 @@
  */
 import '@testing-library/jest-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { dayTabs } from '@/v3/actions/__fixtures__/compareMenu';
+import { dayBar } from '@/v3/actions/__fixtures__/compareMenu';
 import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import { FIXTURE_NOW, fixtureServiceApi, sourcePlan } from '@/v3/actions/fixtures/data';
 import { useCompareSet } from '@/v3/actions/useCompareSet';
@@ -715,7 +715,7 @@ describe('Cancel, Saving and what did not save', () => {
     render(<WithCompare />);
     fireEvent.click(screen.getByRole('button', { name: 'Table' }));
     typeMinutes('All-In Huddle', '20');
-    await dayTabs();
+    await dayBar();
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Compare' }));
     const question = screen.getByRole('dialog', { name: 'Save 1 change?' });

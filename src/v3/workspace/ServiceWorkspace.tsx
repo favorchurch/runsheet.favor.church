@@ -204,7 +204,7 @@ export interface ServiceWorkspaceProps {
   /** The Timeline / Bulk edit switch. Without it the bar has no switch. */
   onLayoutChange?: (layout: WorkspaceLayout) => void;
   /**
-   * Issue 303: compare, opened from the More menu (issue 670). It shows the compare table in place of the
+   * Issue 303: compare, opened from the toggles in Cards and from the More menu in the Table (issue 670). It shows the compare table in place of the
    * timeline or the grid, under the same header. Its service list also names the day's tabs.
    */
   compare?: CompareSet;
@@ -524,6 +524,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     apply: (target) => {
       if (target.view === 'compare') {
         compare?.apply(target.with);
+        // An address names Compare and not the view under it. That is Cards, as on a reload.
+        if (bulk) onLayoutChange?.('timeline');
         return;
       }
       compare?.clear();
@@ -1902,21 +1904,24 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const day = props.saved ? [] : (listed ?? dayOf(channelId));
   const keptMarks = useKeptMarks();
   const unsavedServices = draft.count > 0 && draft.dirty ? new Set([...keptMarks, channelId]) : keptMarks;
+  // In the Table alone (Rico, 31 Dec): Cards has the compare toggles in that place.
   const tabs =
-    day.length > 1 ? (
+    bulk && day.length > 1 ? (
       <ServiceTabs
         services={day}
         openId={channelId}
         unsaved={unsavedServices}
-        hrefOf={(id) => withViewOf(serviceAddress(id), bulk)}
-        onOpenPressed={() => comparing && changeLayout(bulk ? 'bulk' : 'timeline')}
+        hrefOf={(id) => withViewOf(serviceAddress(id), true)}
+        onOpenPressed={() => comparing && changeLayout('bulk')}
         onSwitch={props.flushSaves}
         preload={props.preload}
         readAt={plan.loadedAt}
         offline={offline}
       />
     ) : undefined;
-  const canCompare = Boolean(compare && compare.toggles.length > 0) && !readFirst && !reorder.active;
+  const compareToggles = !bulk && Boolean(compare && compare.toggles.length > 0);
+  /** In the Table Compare is in the More menu. */
+  const menuCompare = bulk && Boolean(compare && compare.toggles.length > 0);
   // Issue 330: the right column's details toggle ends the second bar from 1180, while the column is there to
   // hide: not in compare, Bulk edit or while the activity editor holds that column (an empty runsheet keeps it).
   const filledRoles = plan.keyRoles.filter(isRoleFilled).length;
@@ -1924,7 +1929,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     !comparing && !bulk && !editing ? (
       <DetailsToggle collapsed={sideCollapsed} filled={filledRoles} total={plan.keyRoles.length} onToggle={() => setSideCollapsed(!sideCollapsed)} />
     ) : undefined;
-  const barState: WorkspaceBarState | null = !planner ? (viewerSwitch || tabs || details ? 'view' : null) : readFirst ? 'read' : reorder.active ? 'reorder' : 'edit';
+  const barState: WorkspaceBarState | null = !planner ? (viewerSwitch || compareToggles || tabs || details ? 'view' : null) : readFirst ? 'read' : reorder.active ? 'reorder' : 'edit';
   const reorderBar: ReorderBarProps | undefined = reorder.active
     ? {
         moved: draft.movedCount,
@@ -1949,7 +1954,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const readingBelow = viewport.narrow !== false && !viewport.landscape;
   const readingInHeader = viewport.narrow !== true || viewport.landscape;
   const readingRow =
-    barState === 'read' && readingBelow ? <ReadingRow presence={props.presence} onEdit={startEditing} toggleRef={readingToggleRef} tabs={tabs} /> : null;
+    barState === 'read' && readingBelow ? <ReadingRow presence={props.presence} onEdit={startEditing} toggleRef={readingToggleRef} /> : null;
   const layoutSwitch = props.renderBulk && props.onLayoutChange ? changeLayout : undefined;
   const bar = props.saved ? (
     // Issue 624: the saved copy's second bar holds the line on what is being done, and the details toggle
@@ -1964,7 +1969,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
         </>
       ) : null}
     </div>
-  ) : barState && (barState !== 'edit' || layoutSwitch || props.presence || tabs || details || historyShown) && (barState !== 'read' || readingInHeader) ? (
+  ) : barState && (barState !== 'edit' || layoutSwitch || props.presence || compareToggles || tabs || details || historyShown) && (barState !== 'read' || readingInHeader) ? (
     <WorkspaceBar
       state={barState}
       reorder={reorderBar}
@@ -1991,8 +1996,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       : null;
   const menuBase = props.moreItems ?? [];
   const pdfAt = menuBase.findIndex((item) => item.id === 'pdf');
-  // Issue 670: Compare is here, with the day's other services to choose from.
-  const compareItem: MenuItem | null = canCompare
+  // Issue 670: in the Table Compare is here, with the day's other services to choose from.
+  const compareItem: MenuItem | null = menuCompare
     ? { id: 'compare', label: 'Compare', icon: <ViewColumnsIcon aria-hidden="true" className="v3-ic" />, onSelect: () => draft.ask(() => setCompareOpen(true)) }
     : null;
   const added = [compareItem, reorderItem].filter((item): item is MenuItem => item !== null);
@@ -2048,7 +2053,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
         </div>
       ) : null}
       {planner || historyShown ? <LiveRegion>{announcement}</LiveRegion> : null}
-      {compareOpen && compare && canCompare
+      {compareOpen && compare && menuCompare
         ? createPortal(
             <CompareSheet
               set={compare}
