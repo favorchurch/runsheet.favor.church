@@ -3,6 +3,7 @@ import 'server-only';
 import type { CallerSession } from '@/auth0-hooks/server/callerSession';
 import packageJson from '../../package.json';
 import { appMcpOpen } from './enabled';
+import { GUIDES } from './guides';
 import { createAppMcp, type AppMcp, type McpTool } from './kernel/app-mcp';
 import { runsheetPorts } from './ports';
 import { testPerson } from './testPerson';
@@ -36,6 +37,7 @@ export const appMcp = (): AppMcp =>
   (made ??= createAppMcp({
     ports: runsheetPorts(),
     tools: TOOLS,
+    guides: GUIDES,
     notFound: 'That service was not found, or you cannot see it.',
     instructions: INSTRUCTIONS,
     version: packageJson.version,
