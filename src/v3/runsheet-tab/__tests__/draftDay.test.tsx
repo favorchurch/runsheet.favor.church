@@ -12,7 +12,7 @@ import { fixturePlan } from '@/v3/workspace/fixtures/data';
 
 const mockReplace = jest.fn();
 const mockRefresh = jest.fn();
-jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mockRefresh, replace: mockReplace, push: jest.fn() }), usePathname: () => '/runsheet' }));
+jest.mock('next/navigation', () => ({ useRouter: () => ({ prefetch: jest.fn(), refresh: mockRefresh, replace: mockReplace, push: jest.fn() }), usePathname: () => '/runsheet' }));
 jest.mock('@/v3/editor/styles', () => ({}));
 jest.mock('@/v3/draft/ui/styles', () => ({}));
 jest.mock('@/v3/apply/styles', () => ({}));

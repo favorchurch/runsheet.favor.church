@@ -175,10 +175,12 @@ export async function getPreacherNotesAttributeValue(channelId: number): Promise
     `/ContentChannels/${channelId}`,
     { loadAttributes: 'simple' },
     true,
-  )) as { AttributeValues?: Record<string, { Value?: string }> } | null;
+  )) as { AttributeValues?: Record<string, { Value?: string }> };
+  // An empty answer is a failed read: taken as "no notes", the next write would drop the notes that are there.
+  if (!channel || typeof channel !== 'object') throw new Error(`Invalid Rock response: /ContentChannels/${channelId}`);
   assertAskedChannel(channel, channelId);
 
-  const rawValue = channel?.AttributeValues?.[PREACHER_NOTES_ATTRIBUTE_KEY]?.Value;
+  const rawValue = channel.AttributeValues?.[PREACHER_NOTES_ATTRIBUTE_KEY]?.Value;
   if (!rawValue) return [];
 
   return parsePreacherNotes(rawValue);

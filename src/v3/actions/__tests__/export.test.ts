@@ -86,6 +86,14 @@ describe('export payload (never preacher notes)', () => {
 });
 
 describe('export model', () => {
+  it('keeps the typed song keys in the PDF row without appending a library key', () => {
+    const title = "I've Got Joy (Bb-B)";
+    // Song metadata belongs to the library, not the plan export contract.
+    const activity = { ...plan.activities[0], title, titleText: title, songItemId: 123, song: { title: 'Made up song', key: 'Ab' } };
+    const model = payloadToExportModel(buildExportPayload({ ...plan, activities: [activity] }, { view: 'all', includeKeyRoles: false }));
+    expect(model.rows[0].activityTitle).toBe(title);
+    expect(JSON.stringify(model.rows[0])).not.toContain('Key Ab');
+  });
   it('carries the title, date, time, scope, rows and clock the PDF reads', () => {
     const model = payloadToExportModel(buildExportPayload(plan, { view: 'all', includeKeyRoles: true }));
     expect(model).toMatchObject({ channelId: 2291, title: 'MNL Sunday Service // December 13, 2026 // 9AM', campus: 'MNL', time: '9AM', totalDuration: '166 min' });

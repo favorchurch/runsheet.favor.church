@@ -53,7 +53,7 @@ jest.mock('@/v3/editor/styles', () => ({}));
 jest.mock('@/v3/draft/ui/styles', () => ({}));
 jest.mock('@/v3/apply/styles', () => ({}));
 jest.mock('@/v3/offline/styles', () => ({}));
-jest.mock('next/navigation', () => ({ usePathname: () => '/services/2291', useRouter: () => ({ refresh: jest.fn(), push: jest.fn(), replace: jest.fn() }) }));
+jest.mock('next/navigation', () => ({ usePathname: () => '/services/2291', useRouter: () => ({ prefetch: jest.fn(), refresh: jest.fn(), push: jest.fn(), replace: jest.fn() }) }));
 
 const RINA = { contact: { id: 4021, campusId: 1 }, rolesMap: {}, access: { runsheetCampuses: ['MNL'] } } as unknown as AuthUser;
 const STAMP = viewerStamp(RINA)!;

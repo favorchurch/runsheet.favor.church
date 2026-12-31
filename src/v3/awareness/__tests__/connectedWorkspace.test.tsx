@@ -18,7 +18,7 @@ jest.mock('@/server-actions/v3/plan/activities', () => ({
   restoreActivity: jest.fn(),
 }));
 jest.mock('next/navigation', () => ({
-  useRouter: () => ({ refresh: jest.fn(), push: jest.fn(), replace: jest.fn() }),
+  useRouter: () => ({ prefetch: jest.fn(), refresh: jest.fn(), push: jest.fn(), replace: jest.fn() }),
   usePathname: () => '/services/2291',
 }));
 jest.mock('@/v3/awareness/client', () => {

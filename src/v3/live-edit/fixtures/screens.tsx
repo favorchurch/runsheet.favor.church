@@ -165,6 +165,7 @@ const QUEUE = [
 type Role = 'planner' | 'volunteer' | 'brisbane';
 
 export interface R6Options {
+  songKeys?: boolean;
   role?: Role;
   entry?: 'tab' | 'link';
   service?: ServiceId;
@@ -233,6 +234,8 @@ export interface R6Options {
   rowMenu?: number;
   /** Runsheet 542: whose draft the workspace keeps and how it is saved. */
   draft?: DraftHost;
+  /** Issue 670: the day's tabs open these addresses. */
+  tabs?: { href: (channelId: number) => string; navigate: (href: string) => void };
   /** Told of every write the scene asks for at once: a field save or a row action. */
   onWrite?: (what: string) => void;
   /** Issue 543: the prep start line, and its sheet as it opens. `personId`: the device keeps what is typed. */
@@ -348,6 +351,7 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
 
   const planned = useMemo(() => {
     const base = fixturePlan({ canEdit, startMinutes: service.start, channelId: service.id, roles: service.roles, entitled: canEdit && Boolean(service.busy) });
+    if (options.songKeys) return { ...base, activities: base.activities.map((a) => a.id === ACT.fastSongs ? { ...a, title: 'A Long Made Up Song Title For The Service (Bb-B-C-D)', titleText: 'A Long Made Up Song Title For The Service (Bb-B-C-D)' } : a) };
     if (options.empty) return { ...base, activities: [] };
     if (options.sections) {
       const sameDay = SAME_DAY[service.id];
@@ -506,6 +510,8 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
             }}
             motionPreference={options.motion}
             draft={options.draft}
+            serviceHref={options.tabs?.href}
+            navigate={options.tabs?.navigate}
             prep={prep}
           />
         )}

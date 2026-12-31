@@ -14,7 +14,7 @@ jest.mock('@/v3/editor/editor.css', () => ({}));
 jest.mock('@/v3/shell/shell.css', () => ({}));
 jest.mock('@/v3/sync/sync.css', () => ({}));
 jest.mock('@/v3/workspace/workspace.css', () => ({}));
-jest.mock('next/navigation', () => ({ usePathname: () => '/', useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }) }));
+jest.mock('next/navigation', () => ({ usePathname: () => '/', useRouter: () => ({ prefetch: jest.fn(), push: jest.fn(), refresh: jest.fn() }) }));
 
 beforeEach(() => {
   window.history.replaceState(null, '', '/');

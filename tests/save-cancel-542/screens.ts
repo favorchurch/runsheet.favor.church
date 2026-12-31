@@ -130,6 +130,9 @@ export const tableBar = (page: Page) => page.locator('.v3-dbar');
 export const reorderBar = (page: Page) => page.locator('.v3-wsbar[data-state="reorder"]');
 export const view = (page: Page, name: 'Cards' | 'Table') => page.getByRole('group', { name: 'View' }).getByRole('button', { name, exact: true });
 
+/** Puts the day's other service beside this one, from Cards. */
+export const compare = (page: Page) => page.getByRole('button', { name: /^Compare with / }).first().click();
+
 export async function expand(page: Page, title: string) {
   const header = row(page, title).locator('.v3-act-h');
   if ((await header.getAttribute('aria-expanded')) !== 'true') await header.click();
