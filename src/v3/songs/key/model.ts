@@ -81,7 +81,7 @@ export function keyEditWrites(
   const current = currentServiceKeys(activity);
   const writes: Array<[string, string]> = [[SONG_KEYS_FIELD_KEY, nextKeys]];
   if (current.source === 'title') {
-    const storedTitle = activity.fields?.[TITLE_FIELD_KEY] ?? activity.title ?? activity.titleText;
+    const storedTitle = activity.title ?? activity.fields?.[TITLE_FIELD_KEY] ?? activity.titleText;
     const stripped = stripTitleKey(storedTitle, activity.titleText);
     if (stripped !== null && stripped !== storedTitle) {
       writes.push([TITLE_FIELD_KEY, stripped]);

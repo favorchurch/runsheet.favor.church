@@ -703,7 +703,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
 
   // Runsheet 542: the draft lives here, above the view switch, so every way out can ask.
   const reorderHandle = useRef<ReorderHandle | null>(null);
-  const storedRef = useRef<(before: RunsheetDraft, result: StoredResult) => void>(() => undefined);
+  const storedRef = useRef<(before: RunsheetDraft, result: StoredResult, snapshot?: FieldSyncSnapshot) => void>(() => undefined);
   const openTableRef = useRef<() => void>(() => undefined);
   const openCardsRef = useRef<() => void>(() => undefined);
   const draft = useCardsDraft({
@@ -718,7 +718,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     setEditingId,
     busyRef,
     setBusy,
-    onStored: (before, result) => storedRef.current(before, result),
+    onStored: (before, result, seen) => storedRef.current(before, result, seen),
     reorder: reorderHandle,
     openTable: () => openTableRef.current(),
     openCards: () => openCardsRef.current(),
@@ -1518,11 +1518,11 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   };
 
   // A draft's Save stored something: the rows take it, and Undo can step back what was saved.
-  storedRef.current = (before, result) => {
+  storedRef.current = (before, result, seen) => {
     const held = rowsRef.current;
     const merged = takeAnswer({ ...plan, activities: held }, before, result).plan.activities;
     const { fieldSync } = cells.current;
-    const snapshot = fieldSync?.getSnapshot() ?? NO_EDITS;
+    const snapshot = seen ?? fieldSync?.getSnapshot() ?? NO_EDITS;
     apply(() => merged);
     // A Save that stored nothing leaves the step only lent: a Cancel then gives it back (issue 543).
     if (result.changes.length > 0 || Object.keys(result.newIds).length > 0 || result.items.some((item) => item.state !== 'not-stored' && item.state !== 'review')) history.keepLent();

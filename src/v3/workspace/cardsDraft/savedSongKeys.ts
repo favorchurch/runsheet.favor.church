@@ -221,8 +221,17 @@ function recordTitleKeyStep(params: {
     const toTitle = way === 'undo' ? pair.beforeTitle : pair.afterTitle;
     const fromKey = way === 'undo' ? pair.afterKey : pair.beforeKey;
     const toKey = way === 'undo' ? pair.beforeKey : pair.afterKey;
-    if (!titleDone[way] && !sameFor(now, TITLE_FIELD_KEY)(storedValue(row, TITLE_FIELD_KEY, detailKey), fromTitle)) return 'changed';
-    if (storedValue(row, SONG_KEYS_FIELD_KEY, detailKey) !== fromKey) return 'changed';
+    const snapshot = now.fieldSync.getSnapshot();
+    const currentTitle = cellValue(row, TITLE_FIELD_KEY, { snapshot, columns: now.columns });
+    const currentKey = cellValue(row, SONG_KEYS_FIELD_KEY, { snapshot, columns: now.columns });
+    if (
+      !titleDone[way] &&
+      !sameFor(now, TITLE_FIELD_KEY)(currentTitle, fromTitle) &&
+      !sameFor(now, TITLE_FIELD_KEY)(storedValue(row, TITLE_FIELD_KEY, detailKey), fromTitle)
+    ) {
+      return 'changed';
+    }
+    if (currentKey !== fromKey && storedValue(row, SONG_KEYS_FIELD_KEY, detailKey) !== fromKey) return 'changed';
 
     if (now.inTableDraft) {
       return now.draftWriteBatch([
@@ -292,6 +301,7 @@ export function recordSavedFieldChanges(params: {
 
   const songKeyPairs: SongKeyPair[] = [];
   const handled = new Set<string>();
+  const source = { snapshot, columns, songs };
 
   for (const [itemId, changes] of byItem) {
     const beforeRow = held.find((one) => one.id === itemId);
@@ -300,9 +310,9 @@ export function recordSavedFieldChanges(params: {
     const songChange = changes.find((c) => c.field === SONG_FIELD_KEY);
     const keyChange = changes.find((c) => c.field === SONG_KEYS_FIELD_KEY);
     const titleChange = changes.find((c) => c.field === TITLE_FIELD_KEY);
-    const beforeSong = songOf(beforeRow);
+    const beforeSong = cellValue(beforeRow, SONG_FIELD_KEY, source);
     const afterSong = songChange ? songChange.after : songOf(afterRow);
-    const beforeKey = keyOf(beforeRow);
+    const beforeKey = cellValue(beforeRow, SONG_KEYS_FIELD_KEY, source);
     const afterKey = keyChange ? keyChange.after : keyOf(afterRow);
 
     if (songChange && (keyChange || beforeKey !== afterKey)) {
@@ -314,7 +324,7 @@ export function recordSavedFieldChanges(params: {
         history,
         pair: {
           itemId,
-          beforeTitle: beforeRow.fields[TITLE_FIELD_KEY] ?? beforeRow.title,
+          beforeTitle: cellValue(beforeRow, TITLE_FIELD_KEY, source),
           afterTitle: titleChange.after,
           beforeKey,
           afterKey,

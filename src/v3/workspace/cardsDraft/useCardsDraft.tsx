@@ -40,7 +40,7 @@ import { NEW_SECTION_TITLE } from '@/v3/sections/sheet/model';
 import { titleToStored } from '@/v3/sync/values';
 import type { OfflineIdentity } from '@/v3/offline/types';
 import { sameFor, type CellSync } from '@/v3/sync/fieldCells';
-import { fieldKey, type FieldEntry } from '@/v3/sync/fieldSync';
+import { fieldKey, type FieldEntry, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
 import { applyLocalEdits, detailColumnKey, storedValue } from '@/v3/sync/overlay';
 import { SyncChip, type DraftChipState } from '@/v3/sync/SyncChip';
 import { retime } from '../model';
@@ -112,8 +112,8 @@ export interface CardsDraftOptions {
   /** The workspace's one-write-at-a-time guard. */
   busyRef: MutableRefObject<boolean>;
   setBusy: (busy: boolean) => void;
-  /** A Save stored something: `before` is the draft it was made from. */
-  onStored: (before: RunsheetDraft, result: StoredResult) => void;
+  /** A Save stored something: `before` is the draft it was made from, `snapshot` the fieldSync values on screen when the Save began. */
+  onStored: (before: RunsheetDraft, result: StoredResult, snapshot?: FieldSyncSnapshot) => void;
   reorder: MutableRefObject<ReorderHandle | null>;
   openTable: () => void;
   openCards: () => void;
@@ -362,6 +362,7 @@ export function useCardsDraft(options: CardsDraftOptions) {
     setBusy(true);
     state = controller.getSnapshot();
     const before = state.draft;
+    const seen = latest.current.fieldSync?.getSnapshot();
     let result: SaveDraftResult | null = null;
     try {
       result = await controller.save((answer, publish) => {
@@ -370,7 +371,7 @@ export function useCardsDraft(options: CardsDraftOptions) {
         // Drawn in one go: a new activity is never for a moment in neither the draft nor the rows.
         flushSync(() => {
           publish();
-          memo.screen?.onStored(before, answer);
+          memo.screen?.onStored(before, answer, seen);
           memo.screen?.setEditingId((current) => (current === null ? null : resolve(current)));
         });
       });
