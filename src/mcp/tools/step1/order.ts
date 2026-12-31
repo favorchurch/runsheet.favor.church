@@ -5,9 +5,8 @@ import type { CallerSession } from '@/auth0-hooks/server/callerSession';
 import type { McpTool } from '../../kernel/app-mcp';
 import { ORDER_TOOL, planOrderAnswer } from '../../order';
 import { readPlan } from '../plan';
-import { appOrigin, parsed, written } from '../words';
+import { appOrigin, id, parsed, written } from '../words';
 
-export const id = z.number().int().positive().max(2_147_483_647);
 const input = z.object({ serviceId: id, segmentId: id.optional() }).strict();
 type Input = z.infer<typeof input>;
 

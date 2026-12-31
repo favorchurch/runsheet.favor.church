@@ -4,24 +4,16 @@ import { z } from 'zod';
 import type { CallerSession } from '@/auth0-hooks/server/callerSession';
 import { extractChannelTitleDisplay } from '@/lib/runsheetDate';
 import { formatDuration } from '@/lib/v3/plan/duration';
-import { rockGetSongDetails } from '@/server-actions/rockGetSongDetails';
 import { buildExportPayload } from '@/v3/actions/exportPayload';
 import { formatClock, TEAM_VIEWS, type TeamViewId } from '@/v3/workspace/model';
 import { PAGE_DEFAULT, type McpTool } from '../../kernel/app-mcp';
 import { when } from '../../order';
-import { readPlan } from '../plan';
-import { appOrigin, cellText, oneLine, parsed, written } from '../words';
-import { id } from './order';
+import { readPlan, songTitles } from '../plan';
+import { appOrigin, cellText, id, oneLine, parsed, written } from '../words';
 
 const VIEWS = TEAM_VIEWS.map((view) => view.id) as [TeamViewId, ...TeamViewId[]];
 const input = z.object({ serviceId: id, view: z.enum(VIEWS).optional() }).strict();
 type Input = z.infer<typeof input>;
-
-/** The titles of these songs. One that cannot be read is left out, and its id still stands in the answer. */
-async function songTitles(ids: number[]): Promise<Map<number, string>> {
-  const found = await Promise.all([...new Set(ids)].map(async (songId) => ({ songId, read: await rockGetSongDetails({ songId }) })));
-  return new Map(found.flatMap(({ songId, read }) => (read.song ? [[songId, oneLine(read.song.title)] as const] : [])));
-}
 
 export const serviceDetails: McpTool<CallerSession, Input> = {
   name: 'runsheet_service_details',

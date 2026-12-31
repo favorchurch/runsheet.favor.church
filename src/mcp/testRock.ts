@@ -155,7 +155,7 @@ export function roleRock(options: { items?: unknown[] } = {}) {
       case '/Attributes':
         return ATTRIBUTES;
       case '/ContentChannelItems':
-        return asked('ContentChannelId').includes(SONG_CHANNEL) ? SONGS.filter((one) => asked('Id').includes(one.Id)) : options.items ?? ITEMS;
+        return asked('ContentChannelId').includes(SONG_CHANNEL) ? SONGS.filter((one) => !asked('Id').length || asked('Id').includes(one.Id)) : options.items ?? ITEMS;
       case '/GroupLocations':
       case '/AttributeValues':
         return [];
