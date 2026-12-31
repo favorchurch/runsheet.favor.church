@@ -107,10 +107,15 @@ function useScene(state: S671State) {
         const head = (key: string) => wrap.querySelector<HTMLElement>('thead th[data-key="' + key + '"]');
         if (scene.left === 'end') wrap.scrollLeft = wrap.scrollWidth;
         else wrap.scrollLeft = scene.left ? (head('DESCRIPTION')?.offsetLeft ?? 0) - (head('ACTIVITYTITLE')?.offsetWidth ?? 0) : 0;
-        wrap.scrollTop = scene.top ?? 0;
+        // Only the desktop pictures have the header scrolled off a little.
+        wrap.scrollTop = window.innerWidth >= 1200 ? (scene.top ?? 0) : 0;
       },
       () => {
         if (scene.menu) mouse(scene.menu, 'contextmenu');
+      },
+      () => {
+        // Opened by script, the menu's first row would show the focus ring a pointer never draws.
+        if (scene.menu) (document.activeElement as HTMLElement | null)?.blur();
       },
     ];
     let timer = 0;

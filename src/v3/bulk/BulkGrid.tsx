@@ -1101,6 +1101,8 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     if (selectionMove(event) || event.key === 'F2' || typedCharacter(event)) cellBlock.end();
     // Someone who may only read moves the selection with the arrows; Tab leaves the table and nothing opens.
     if (readOnly) {
+      // Taken although nothing happens: WebKit goes back a page on a Backspace that nothing takes.
+      if (event.key === 'Delete' || event.key === 'Backspace') event.preventDefault();
       const to = event.key.startsWith('Arrow') ? selectionMove(event) : null;
       if (!to) return;
       event.preventDefault();

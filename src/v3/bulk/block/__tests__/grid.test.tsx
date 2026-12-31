@@ -318,6 +318,8 @@ describe('view only', () => {
     select('5:3');
     const before = grid().innerHTML;
     for (const [k, init] of [['v', { ctrlKey: true }], ['x', { metaKey: true }], ['Delete'], ['b', { ctrlKey: true }], ['q'], ['Enter'], ['F2']] as const) key('5:3', k, init);
+    // A Backspace nothing takes goes back a page in WebKit.
+    for (const k of ['Delete', 'Backspace']) expect(fireEvent.keyDown(cell('5:3'), { key: k })).toBe(false);
     fireEvent.doubleClick(cell('5:3'));
     fireEvent.click(cell('5:3'), { detail: 2 });
     expect(grid().innerHTML).toBe(before);

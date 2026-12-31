@@ -7,11 +7,15 @@ import { expect, test, type Browser, type BrowserContext, type Page } from 'play
  */
 
 const HERE = '/dev/v3/S671-table';
-/** The room for the table today, at rest (HANDOFF AC2): px under the headings and whole activities. */
+/**
+ * The room for the table at rest (HANDOFF AC2): px under the headings and whole activities. `whole` is today's
+ * count and `drawn` the design's. They differ at 820, where issue 251's "Original key" came after the pictures and
+ * wraps the song line: the grid without the block measures 10 as well.
+ */
 const ROOMS = {
-  390: { height: 844, room: 573, whole: 7 },
-  820: { height: 1180, room: 909, whole: 11 },
-  1440: { height: 900, room: 625, whole: 8 },
+  390: { height: 844, room: 573, whole: 7, drawn: 7 },
+  820: { height: 1180, room: 909, whole: 10, drawn: 11 },
+  1440: { height: 900, room: 625, whole: 8, drawn: 8 },
 } as const;
 type Width = keyof typeof ROOMS;
 const WIDTHS: Width[] = [390, 820, 1440];
@@ -122,7 +126,7 @@ const edge = (page: Page, at: string) =>
 for (const width of WIDTHS) {
   test(`${width}: the table has today's room, and the page never scrolls sideways, with and without a block`, async ({ browser, baseURL }) => {
     const page = await table(browser, baseURL, width, { touch: width < 900 });
-    const { room: px, whole } = ROOMS[width];
+    const { room: px, whole, drawn } = ROOMS[width];
     expect(await room(page)).toEqual({ room: px, whole });
     expect(await sideways(page)).toBeLessThanOrEqual(0);
     await press(page, '0:3');
@@ -132,6 +136,9 @@ for (const width of WIDTHS) {
     // A block takes nothing from the room.
     await page.locator('.v3-bk-wrap').evaluate((el) => el.scrollTo(0, 0));
     expect(await room(page)).toEqual({ room: px, whole });
+    // With the words of the pictures on the song line, it is what the design measured.
+    await page.evaluate(() => document.querySelectorAll('.v3-bk-song-k').forEach((el) => (el.textContent = el.textContent!.replace('Original key', 'Key'))));
+    await expect.poll(() => room(page)).toEqual({ room: px, whole: drawn });
   });
 
   test(`${width}: a drag and the keys make a block, and Escape ends it`, async ({ browser, baseURL }) => {
