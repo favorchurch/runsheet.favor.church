@@ -25,7 +25,8 @@ export interface PasteTarget {
   table: readonly TableColumn[];
   /** The selected cell: the paste starts here. */
   at: CellAt;
-  valueOf: (activity: PlanActivity, key: string) => string;
+  /** What a field holds, as the grid shows it. */
+  value: (activity: PlanActivity, key: string) => string;
   /** A deleted row takes nothing. */
   deleted: (activity: PlanActivity) => boolean;
   /** A heading only the draft holds: it takes its title and nothing else yet. */
@@ -52,8 +53,8 @@ export interface PastePlan {
   writes: CellWrite[];
   /** The songs written, so that their names show before the runsheet is read again. */
   songs: Array<{ id: number; title: string }>;
-  /** The pasted area, or null when no column of the block is in the table. */
-  area: BlockRect | null;
+  /** The pasted area: the block's first column is always in the table, so there is one. */
+  area: BlockRect;
   leftOut: LeftOut;
 }
 
@@ -130,10 +131,7 @@ export function planPaste(block: ClipBlock, target: PasteTarget): PastePlan {
   const plan: PastePlan = {
     writes: [],
     songs: [],
-    area:
-      landing.length > 0
-        ? { r0: at.row, r1: Math.min(rows.length, at.row + block.rows.length) - 1, c0: Math.min(...landing), c1: Math.max(...landing) }
-        : null,
+    area: { r0: at.row, r1: Math.min(rows.length, at.row + block.rows.length) - 1, c0: Math.min(...landing), c1: Math.max(...landing) },
     leftOut: {
       columns: byKey ? block.columns.filter((_, i) => cols[i] < 0).map((column) => column.label) : [],
       narrow: byKey ? 0 : cols.length - landing.length,

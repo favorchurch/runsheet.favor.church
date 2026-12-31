@@ -35,7 +35,7 @@ const paste = (from: ClipBlock, over: Partial<PasteTarget> = {}) =>
     rows: ROWS,
     table: TABLE,
     at: { row: 0, col: 0 },
-    valueOf: () => '',
+    value: () => '',
     deleted: () => false,
     unsaved: () => false,
     songKeys: true,
@@ -64,14 +64,6 @@ describe('where the columns land', () => {
     ]);
     expect(planned.leftOut).toEqual({ ...nothing, narrow: 1 });
     expect(planned.area).toEqual({ r0: 0, r1: 0, c0: 4, c1: 5 });
-  });
-
-  it('has no area when no column of the block is in the table', () => {
-    const planned = paste(block([BAND], [rich('<p>b</p>')]), { table: [BAND], at: { row: 0, col: 0 } });
-    expect(planned.area).not.toBeNull();
-    const none = paste(block([column('GONE', 'rich'), BAND], [rich('<p>x</p>'), rich('<p>y</p>')]), { table: [column('GONE2', 'rich')], at: { row: 0, col: 0 } });
-    expect(none.writes).toEqual([[1, 'GONE2', '<p>x</p>']]);
-    expect(none.leftOut.narrow).toBe(1);
   });
 
   it('counts the rows below the last activity, and makes none', () => {
@@ -136,6 +128,13 @@ describe('what a cell takes', () => {
     expect(paste(block([TITLE], [title('Fast', { id: 1, title: 'Mercies', key: 'G' })]), { at: { row: 0, col: 3 } }).writes).toEqual([
       [1, 'DESCRIPTION', '<p>Fast</p><p>Mercies (G)</p>'],
     ]);
+  });
+
+  it("keeps a cell's link on a text cell, and takes its words alone into another kind", () => {
+    const link = '<a href="https://example.org/x" data-cell-url="https://example.org/x" class="runsheet-cell-link">https://example.org/x</a>';
+    const linked = rich('<p>Run sheet</p>' + link);
+    expect(paste(block([DETAIL], [linked]), { at: { row: 0, col: 3 } }).writes).toEqual([[1, 'DESCRIPTION', '<p>Run sheet</p>' + link]]);
+    expect(paste(block([DETAIL], [linked]), { at: { row: 0, col: 0 } }).writes).toEqual([[1, 'ACTIVITYTITLE', 'Run sheet']]);
   });
 
   it('gives each person column its own names, and the others in order', () => {

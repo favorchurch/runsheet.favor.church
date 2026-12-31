@@ -69,7 +69,7 @@ import { CellMenu, type RowAction } from './menu/CellMenu';
 import type { ClipAction } from './menu/MenuStrip';
 import { NOTHING_TO_PASTE, clipboardShortcut, pasteInto, shortcutLetter } from './menu/clipboard';
 import { pasteNote, planPaste } from './paste/plan';
-import { keepCopy, pasteSource, readClipboard, type ClipForms, type PasteSource } from './paste/source';
+import { keepCopy, pasteKeyWait, pasteSource, readClipboard, type ClipForms, type PasteSource } from './paste/source';
 import { useLongPress } from './menu/useLongPress';
 import { dropEdge } from './rows/drag';
 import { PinToggle } from './zoom/PinToggle';
@@ -980,13 +980,12 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
 
   /** Words from another app go into the one cell, as one step for Undo; what does not fit says why on it. */
   const pasteWords = (at: At, activity: PlanActivity, words: string) => {
-    const { kind } = table[at.col];
-    const hint = !activity.section ? null : kind === 'minutes' ? SET_TIME_HINT : kind !== 'title' && draft?.newHeading(activity.id) ? UNSAVED_HEADING_HINT : null;
-    const result = hint ? { problem: hint } : pasteInto(table[at.col], words);
+    const result = pasteInto(table[at.col], words);
     if ('problem' in result) {
       setNotice({ id: activity.id, col: at.col, text: result.problem });
       return;
     }
+    setNotice(null);
     setValues(activity, result.writes);
     setCopied(null);
     cellBlock.end();
@@ -1005,24 +1004,33 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
       setNotice({ ...start, text: NOTHING_TO_PASTE });
       return;
     }
+    const activity = rows[row];
+    const { kind } = table[at.col];
+    // One cell's worth pasted on a heading's cell that cannot take it says why on the cell; a block counts it.
+    const hint = !activity.section ? null : kind === 'minutes' ? SET_TIME_HINT : kind !== 'title' && now.newHeading(activity.id) ? UNSAVED_HEADING_HINT : null;
+    if (hint && ('text' in source || (source.block.rows.length === 1 && source.block.columns.length === 1))) {
+      setNotice({ ...start, text: hint });
+      return;
+    }
     if ('text' in source) {
-      pasteWords(at, rows[row], source.text);
+      pasteWords(at, activity, source.text);
       return;
     }
     const pasted = planPaste(source.block, {
       rows,
       table,
       at,
-      valueOf,
+      value: valueOf,
       deleted: isDeleted,
-      unsaved: (activity) => now.newHeading(activity.id),
+      unsaved: (heading) => now.newHeading(heading.id),
       songKeys: (plan as ServicePlan & { songKeysEnabled?: true }).songKeysEnabled === true,
     });
     for (const song of pasted.songs) now.onSongPicked({ id: String(song.id), title: song.title });
     if (pasted.writes.length > 0) now.setCells(pasted.writes);
     setNotice(null);
     setCopied(null);
-    if (pasted.area) {
+    // Someone who has moved on while the clipboard was read stays where they are.
+    if (!editing && selAt?.row === at.row && selAt.col === at.col) {
       const { r1, c0, c1 } = pasted.area;
       // A column can sit left of the selected cell in this service: the block then starts from there.
       const first = { row, col: c0 };
@@ -1035,21 +1043,26 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
   const applyPasteRef = useRef(applyPaste);
   applyPasteRef.current = applyPaste;
 
-  /** Pastes what a paste event carried; without one, what the browser lets be read, else the last copy here. */
-  const pasteAt = async (at: At, carried?: ClipForms) => {
+  /** The wait of a paste key for the browser's own paste event, and which key that is: the event ends both. */
+  const keyPaste = useRef<number | undefined>(undefined);
+  const keyAsked = useRef(0);
+  /**
+   * Pastes what a paste event carried; without one, what the browser lets be read, else the last copy here. A read
+   * a key `asked` for is dropped once its paste event has come.
+   */
+  const pasteAt = async (at: At, carried?: ClipForms, asked?: number) => {
     const activity = rows[at.row];
     if (!activity || readOnly) return;
     const start = { id: activity.id, col: at.col };
     const clip = carried ?? (await readClipboard());
+    if (asked !== undefined && asked !== keyAsked.current) return;
     // Read at the time: the rows can have changed while the clipboard was read.
     applyPasteRef.current(start, pasteSource(clip));
   };
   /** A paste starts at the selected cell, also when a block's menu was opened on another of its cells. */
   const pasteStart = (at: At) => (cellBlock.rect && selAt ? selAt : at);
-  const pasteRef = useRef((at: At, carried?: ClipForms) => void pasteAt(at, carried));
-  pasteRef.current = (at, carried) => void pasteAt(pasteStart(at), carried);
-  /** The read a paste key waits with, dropped when the browser's own paste event comes. */
-  const keyPaste = useRef<number | undefined>(undefined);
+  const pasteRef = useRef((at: At, carried?: ClipForms, asked?: number) => void pasteAt(at, carried, asked));
+  pasteRef.current = (at, carried, asked) => void pasteAt(pasteStart(at), carried, asked);
   // The browser's paste event carries both forms without asking for a permission.
   useEffect(() => {
     const onPaste = (event: ClipboardEvent) => {
@@ -1059,8 +1072,14 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
       const at = parseCell(el);
       if (!at) return;
       window.clearTimeout(keyPaste.current);
+      keyAsked.current += 1;
       event.preventDefault();
-      pasteRef.current(at, { html: event.clipboardData.getData('text/html'), text: event.clipboardData.getData('text/plain') });
+      const { clipboardData } = event;
+      pasteRef.current(at, {
+        html: clipboardData.getData('text/html'),
+        text: clipboardData.getData('text/plain'),
+        ...(clipboardData.types?.includes('Files') ? { other: true as const } : {}),
+      });
     };
     document.addEventListener('paste', onPaste, true);
     return () => {
@@ -1178,9 +1197,15 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     }
     const clipKey = clipboardShortcut(event);
     if (clipKey === 'paste' && !readOnly) {
-      // Not prevented, so that the browser's own paste event follows. Where none comes, the clipboard is read.
       window.clearTimeout(keyPaste.current);
-      keyPaste.current = window.setTimeout(() => pasteRef.current(at), 0);
+      const asked = ++keyAsked.current;
+      const wait = pasteKeyWait({ isTrusted: event.nativeEvent.isTrusted, metaKey: event.metaKey });
+      if (wait === null) {
+        event.preventDefault();
+        pasteRef.current(at, undefined, asked);
+      }
+      // Not prevented, so that the browser's own paste event follows. Where none comes, the clipboard is read.
+      else keyPaste.current = window.setTimeout(() => pasteRef.current(at, undefined, asked), wait);
       return;
     }
     if (clipKey) {

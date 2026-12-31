@@ -5,9 +5,11 @@ import '@testing-library/jest-dom';
 import { act, cleanup, configure, fireEvent, render, screen, within } from '@testing-library/react';
 import type { SaveDraftInput } from '@/lib/v3/plan/draft/types';
 import type { PlanActivity, ServicePlan } from '@/lib/v3/plan/types';
+import { sectionPlan } from '@/v3/sections/fixtures/rows';
 import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
+import type { WorkspaceSong } from '@/v3/workspace/types';
 import { Harness, barText, draftSend, pressSave } from '../../__fixtures__/harness';
-import { forgetCopy } from '../source';
+import { PASTE_EVENT_MS, forgetCopy, pasteKeyWait } from '../source';
 
 /*
  * Issue 671 D on the real workspace and grid: a block copied in one service and pasted in another, through the keys,
@@ -17,6 +19,12 @@ import { forgetCopy } from '../source';
 configure({ asyncUtilTimeout: 4000 });
 jest.mock('@/v3/editor/styles', () => ({}));
 jest.mock('@/v3/draft/ui/styles', () => ({}));
+// A test's keys are made by a script, which no paste event follows. A test of that event says how long the key waits.
+jest.mock('../source', () => {
+  const actual = jest.requireActual<typeof import('../source')>('../source');
+  return { ...actual, pasteKeyWait: jest.fn(actual.pasteKeyWait) };
+});
+const realKey = (wait: number) => jest.mocked(pasteKeyWait).mockReturnValueOnce(wait);
 
 const BASE = fixturePlan({ canEdit: true });
 const SONGS = { [ACT.fastSongs]: [{ id: 911, title: 'Morning Mercies', key: 'E' }], [ACT.slowSongs]: [{ id: 912, title: 'Steadfast', key: 'D' }] };
@@ -57,7 +65,7 @@ const key = (at: string, k: string, init: KeyboardEventInit = {}) => fireEvent.k
 const marked = (attr = 'data-rg') => Array.from(grid().querySelectorAll('[' + attr + ']'), (el) => el.getAttribute('data-cell'));
 const said = () => document.querySelector('[data-block-note]')?.textContent ?? '';
 const undoButton = () => screen.getByRole('button', { name: 'Undo' });
-const settle = () => act(async () => void (await new Promise((done) => setTimeout(done, 0))));
+const settle = (ms = 0) => act(async () => void (await new Promise((done) => setTimeout(done, ms))));
 
 /** Fast Songs to MC2, Activity to Main instrument. */
 function copyBlock() {
@@ -157,7 +165,9 @@ describe('a block copied in one service and pasted in another', () => {
   it('counts nothing when what is pasted is what the cells hold', async () => {
     render(<Harness plan={NINE} songs={SONGS} />);
     copyBlock();
-    await pasteAt('5:0');
+    // The block's first cell is the selected one still.
+    key('5:0', 'v', { ctrlKey: true });
+    await settle();
     expect(barText()).toBe('');
     expect(undoButton()).toBeDisabled();
     expect(marked('data-cp')).toEqual([]);
@@ -172,7 +182,8 @@ describe("the browser's paste event", () => {
     key('8:3', 'c', { ctrlKey: true });
     select('3:3');
     act(() => cell('3:3').focus());
-    key('3:3', 'v', { ctrlKey: true });
+    realKey(0);
+    expect(key('3:3', 'v', { ctrlKey: true })).toBe(true);
     const event = pasteEvent({ 'text/plain': 'From elsewhere' });
     expect(event.defaultPrevented).toBe(true);
     await settle();
@@ -202,9 +213,59 @@ describe("the browser's paste event", () => {
     render(<Harness />);
     select('3:3');
     act(() => cell('3:3').focus());
-    pasteEvent({ 'text/html': mc1, 'text/plain': 'Welcome and invite for prayer.' });
+    // The words beside the block are unrelated: what lands is the block's.
+    pasteEvent({ 'text/html': mc1, 'text/plain': 'Only the words' });
     expect(cell('3:3')).toHaveTextContent('Welcome and invite for prayer.');
+    expect(cell('3:3')).not.toHaveTextContent('Only the words');
     delete (document as { execCommand?: unknown }).execCommand;
+  });
+
+  it('is the only paste when macOS hands it over after the Cmd key', async () => {
+    const read = jest.fn(async () => 'read by the key');
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText: read } });
+    render(<Harness />);
+    select('3:3');
+    act(() => cell('3:3').focus());
+    realKey(PASTE_EVENT_MS);
+    key('3:3', 'v', { metaKey: true });
+    await settle(30);
+    pasteEvent({ 'text/plain': 'From elsewhere' });
+    await settle(PASTE_EVENT_MS + 100);
+    expect(cell('3:3')).toHaveTextContent('From elsewhere');
+    expect(read).not.toHaveBeenCalled();
+    delete (navigator as { clipboard?: unknown }).clipboard;
+  });
+
+  it("drops the key's read when its paste event comes while the read is pending", async () => {
+    let answer: (text: string) => void = () => undefined;
+    const readText = jest.fn(() => new Promise<string>((done) => (answer = done)));
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText } });
+    render(<Harness />);
+    select('3:3');
+    act(() => cell('3:3').focus());
+    realKey(0);
+    key('3:3', 'v', { ctrlKey: true });
+    await settle(10);
+    expect(readText).toHaveBeenCalled();
+    pasteEvent({ 'text/plain': 'From the event' });
+    await act(async () => answer('From the late read'));
+    expect(cell('3:3')).toHaveTextContent('From the event');
+    delete (navigator as { clipboard?: unknown }).clipboard;
+  });
+
+  it('says there is nothing to paste for a picture, and keeps the cells', () => {
+    render(<Harness />);
+    select('8:3');
+    key('8:3', 'c', { ctrlKey: true });
+    select('3:3');
+    act(() => cell('3:3').focus());
+    const before = cell('3:3').textContent;
+    const event = new Event('paste', { bubbles: true, cancelable: true }) as Event & { clipboardData: unknown };
+    event.clipboardData = { getData: () => '', types: ['Files'] };
+    act(() => void cell('3:3').dispatchEvent(event));
+    expect(within(cell('3:3')).getByRole('alert')).toHaveTextContent('Nothing to paste.');
+    expect(cell('3:3').textContent).toContain(before!);
+    expect(barText()).toBe('');
   });
 
   it('is left to an open cell, and to someone who may only read', () => {
@@ -236,5 +297,103 @@ describe("the block menu's Paste", () => {
     await settle();
     expect(cell('2:3')).toHaveTextContent('Tithes and offerings');
     expect(cell('3:3')).not.toHaveTextContent('Tithes and offerings');
+  });
+});
+
+describe('where a paste lands', () => {
+  it('leaves a deleted row as it was, says so, and saves nothing into it', async () => {
+    const send = draftSend();
+    render(<Harness send={send} />);
+    select('8:3');
+    key('8:3', 'c', { ctrlKey: true });
+    fireEvent.contextMenu(cell('6:3'));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete activity' }));
+    const before = cell('6:3').textContent;
+    await pasteAt('6:3');
+    expect(cell('6:3').textContent).toBe(before);
+    expect(said()).toBe('1 cell takes no paste. Left as it was.');
+    await pressSave();
+    expect((send.mock.calls[0][0] as SaveDraftInput).fields).toEqual([]);
+  });
+
+  it('starts the block left of the selected cell where this service has that column before it', async () => {
+    const first = render(<Harness />);
+    // Main instrument and LED of MC2.
+    select('8:4');
+    key('8:4', 'ArrowRight', { shiftKey: true });
+    key('8:4', 'c', { ctrlKey: true });
+    first.unmount();
+    const columns = [...BASE.columns];
+    const band = columns.findIndex((column) => column.key === 'MAININSTRUMENT');
+    [columns[band], columns[band + 1]] = [columns[band + 1], columns[band]];
+    render(<Harness plan={{ ...BASE, columns }} />);
+    await pasteAt('3:5');
+    expect(marked()).toEqual(['3:4', '3:5']);
+    expect(cell('3:4')).toHaveAttribute('data-selected');
+  });
+
+  it('keeps to its row when rows change, and leaves the selection where the person has gone, while the clipboard is read', async () => {
+    let answer: (items: unknown[]) => void = () => undefined;
+    render(<Harness />);
+    select('8:3');
+    key('8:3', 'c', { ctrlKey: true });
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { read: () => new Promise<unknown[]>((done) => (answer = done)) } });
+    await pasteAt('3:3');
+    // A row goes in above, and the person selects another cell.
+    fireEvent.contextMenu(cell('1:3'));
+    fireEvent.click(screen.getByRole('button', { name: 'Insert above' }));
+    await act(async () => {});
+    fireEvent.keyDown(within(cell('1:0')).getByRole('textbox'), { key: 'Escape' });
+    select('6:3');
+    await act(async () => answer([]));
+    expect(cell('4:3')).toHaveTextContent('Tithes and offerings');
+    expect(cell('3:3')).not.toHaveTextContent('Tithes and offerings');
+    expect(cell('6:3')).toHaveAttribute('data-selected');
+    delete (navigator as { clipboard?: unknown }).clipboard;
+  });
+
+  it('keeps the library key of a song picked in this service when its copy is pasted', async () => {
+    const found: WorkspaceSong = { id: '3', title: 'Even Here', key: 'C' };
+    render(<Harness services={{ searchSongs: async () => [found] }} />);
+    fireEvent.contextMenu(cell('2:0'));
+    fireEvent.click(within(await screen.findByRole('group', { name: /row actions for/ })).getByRole('button', { name: 'Add song' }));
+    const dialog = await screen.findByRole('dialog', { name: /^Song, / });
+    fireEvent.change(within(dialog).getByPlaceholderText('Search by title'), { target: { value: 'Even' } });
+    fireEvent.click(await within(dialog).findByRole('button', { name: /Even Here/ }));
+    select('2:0');
+    key('2:0', 'c', { ctrlKey: true });
+    await pasteAt('3:0');
+    expect(cell('3:0')).toHaveTextContent('Even Here Original key C');
+    expect(cell('2:0')).toHaveTextContent('Even Here Original key C');
+  });
+});
+
+describe("a heading's cell that takes no paste", () => {
+  it('says why on the cell for words copied elsewhere and for one copied cell', async () => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText: async () => '5' } });
+    render(<Harness plan={sectionPlan('sections', { canEdit: true, startMinutes: 8 * 60 })} />);
+    const heading = () => grid().querySelector<HTMLElement>('tr.v3-bk-sec [data-cell$=":1"]')!;
+    const at = heading().getAttribute('data-cell')!;
+    const before = heading().textContent;
+    await pasteAt(at);
+    expect(within(heading()).getByRole('alert')).toHaveTextContent('A section takes no minutes. Set its time in Section timing.');
+    expect(heading().textContent).toContain(before!);
+    expect(barText()).toBe('');
+    delete (navigator as { clipboard?: unknown }).clipboard;
+  });
+});
+
+describe('a refusal of words', () => {
+  it('leaves the cell once a later paste there goes in', async () => {
+    let held = 'soon';
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText: async () => held } });
+    render(<Harness />);
+    await pasteAt('3:1');
+    expect(within(cell('3:1')).getByRole('alert')).toHaveTextContent('Use 2, 2:30 or 1:02:30.');
+    held = '7';
+    key('3:1', 'v', { ctrlKey: true });
+    await settle();
+    expect(within(cell('3:1')).queryByRole('alert')).toBeNull();
+    delete (navigator as { clipboard?: unknown }).clipboard;
   });
 });

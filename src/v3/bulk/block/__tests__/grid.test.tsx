@@ -169,9 +169,7 @@ describe('selecting a block', () => {
     select('6:3');
     key('6:3', 'ArrowDown', { shiftKey: true });
     const below = cell('7:3').textContent;
-    // Not prevented: the browser's own paste event follows where there is one.
-    expect(fireEvent.keyDown(cell('6:3'), { key: 'v', metaKey: true })).toBe(true);
-    await act(async () => void (await new Promise((done) => setTimeout(done, 0))));
+    await act(async () => void key('6:3', 'v', { metaKey: true }));
     expect(cell('6:3')).toHaveTextContent('Tithes and offerings');
     expect(cell('7:3').textContent).toBe(below);
     expect(marked()).toEqual([]);

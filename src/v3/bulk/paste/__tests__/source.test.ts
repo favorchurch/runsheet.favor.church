@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import { blockHtml, type ClipBlock } from '../../block/format';
-import { forgetCopy, keepCopy, pasteSource, readClipboard } from '../source';
+import { PASTE_EVENT_MS, forgetCopy, keepCopy, pasteKeyWait, pasteSource, readClipboard } from '../source';
 
 /* Issue 671 D: what a paste puts in, from the clipboard or from the last copy here. */
 
@@ -33,6 +33,12 @@ describe('pasteSource', () => {
     expect(pasteSource({ html: '', text: 'a\r\nb' })).toEqual({ block: MINE });
   });
 
+  it('pastes no old copy over a picture, a file or markup without words', () => {
+    keepCopy(MINE, 'mine');
+    expect(pasteSource({ html: '', text: '', other: true })).toBeNull();
+    expect(pasteSource({ html: '<img src="x.png">', text: '' })).toBeNull();
+  });
+
   it('takes the last copy here when the browser gives nothing, and nothing with no copy', () => {
     expect(pasteSource(null)).toBeNull();
     expect(pasteSource({ html: '', text: '' })).toBeNull();
@@ -41,12 +47,23 @@ describe('pasteSource', () => {
   });
 });
 
+it('waits for the paste event only after a real key, and longer for Cmd', () => {
+  expect(pasteKeyWait({ isTrusted: true, metaKey: true })).toBe(PASTE_EVENT_MS);
+  expect(pasteKeyWait({ isTrusted: true, metaKey: false })).toBe(0);
+  expect(pasteKeyWait({ isTrusted: false, metaKey: true })).toBeNull();
+});
+
 describe('readClipboard', () => {
   const item = (forms: Record<string, string>) => ({ types: Object.keys(forms), getType: async (type: string) => ({ text: async () => forms[type] }) });
 
   it('reads both forms', async () => {
     clipboard({ read: async () => [item({ 'text/plain': 'a', 'text/html': '<b>a</b>' })] });
     await expect(readClipboard()).resolves.toEqual({ html: '<b>a</b>', text: 'a' });
+  });
+
+  it('says when the clipboard also holds something that is no text', async () => {
+    clipboard({ read: async () => [item({ 'image/png': '' })] });
+    await expect(readClipboard()).resolves.toEqual({ html: '', text: '', other: true });
   });
 
   it('reads the words alone where both forms are refused', async () => {

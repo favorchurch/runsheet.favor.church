@@ -1,4 +1,4 @@
-import { embedCellUrl, extractCellUrl } from '@/lib/richText';
+import { embedCellUrl, extractCellUrl, legacyValueToHtml } from '@/lib/richText';
 import { sanitizeRichText } from '@/lib/sanitizeRichText';
 import { DURATION_FIELD_KEY, TITLE_FIELD_KEY } from '@/lib/v3/plan/types';
 import { titleKeys } from '@/lib/v3/songs/titleKey';
@@ -54,9 +54,11 @@ function song(value: unknown): ClipSong {
 
 function richText(value: unknown): string {
   const { contentHtml, url } = extractCellUrl(text(value));
-  const clean = sanitizeRichText(contentHtml) ?? refuse();
-  // The link is checked as the link field checks it, and written back into an attribute: no quote may end it.
-  const href = url ? safeLinkHref(url) : null;
+  // Words from before the editor hold no tags: sanitised as they are, a "<" among them would be escaped twice.
+  const clean = sanitizeRichText(/<[a-z/!]/i.test(contentHtml) ? contentHtml : legacyValueToHtml(contentHtml)) ?? refuse();
+  // The link is checked as the link field checks it, and written back into an attribute: no quote may end it. An
+  // apostrophe is a part of many addresses, and is kept encoded.
+  const href = url ? safeLinkHref(url)?.replace(/'/g, '%27') : null;
   return embedCellUrl(clean, href && !/["'<>]/.test(href) ? href : null);
 }
 
