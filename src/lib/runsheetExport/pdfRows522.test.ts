@@ -108,6 +108,16 @@ describe('runsheet 522: activities in the PDF', () => {
     }
   }, 60_000);
 
+  it('still ends when a section heading has a very long title or long notes', async () => {
+    for (const [title, notes] of [['Songs of thanksgiving '.repeat(120), ''], ['WWWW MMMM '.repeat(90), 'cue'], ['Songs', 'word '.repeat(1500)], ['Songs of praise '.repeat(60), 'word '.repeat(400)]]) {
+      const heading = activity(2, title.trim(), notes.trim());
+      heading.attributeValues.SECTION = 'none';
+      const laid = await pages(details([activity(1, 'Opening', 'cue'), heading, activity(3, 'Dismissal', 'cue')]));
+      expect(plain(laid.flat().map((row) => row.cells.join('')).join(''))).toContain('Dismissal');
+      expect(laid.flat().every((row) => row.fits)).toBe(true);
+    }
+  }, 60_000);
+
   it.each([
     ['wide capitals', 'WWWW MMMMM '],
     ['Korean', '찬양과 기도 시간입니다 '],
