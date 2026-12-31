@@ -8,7 +8,7 @@ const pictures = path.resolve('docs/v3/251-song-key-build/add-song');
 fs.mkdirSync(artifacts, { recursive: true });
 fs.mkdirSync(pictures, { recursive: true });
 // A row with no song: the Add song line is on it after the change, and its title is selected for the picture.
-const songless = (page) => page.locator('tbody tr').filter({ hasNot: page.locator('.v3-bk-song-t') }).first();
+const songless = (page) => page.locator('tbody tr').filter({ hasNot: page.locator('.v3-bk-song-t') }).filter({ hasNot: page.locator('.v3-prep-pencil-tbl') }).first();
 (async () => {
   for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
     const browser = await browserType.launch();
@@ -18,7 +18,7 @@ const songless = (page) => page.locator('tbody tr').filter({ hasNot: page.locato
       const row = songless(page);
       await row.waitFor({ timeout: 240000 });
       await page.waitForTimeout(500);
-      await row.locator('th').first().click({ position: { x: 4, y: 4 } });
+      await row.locator('th').first().click();
       await page.mouse.move(1, 1);
       await page.waitForTimeout(300);
       const rowHeights = await page.locator('tbody tr').evaluateAll((els) => els.map((el) => ({ title: (el.querySelector('textarea') || {}).value || '', songs: el.querySelectorAll('.v3-bk-song-t').length, height: el.getBoundingClientRect().height })));
