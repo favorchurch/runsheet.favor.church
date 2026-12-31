@@ -1,4 +1,19 @@
-import { expect, test, type Page } from 'playwright/test';
+import { expect, test as base, type Page } from 'playwright/test';
+
+/**
+ * Each WebKit test gets a browser of its own. In a WebKit that has served other tests, the first page load of a
+ * new session sometimes never starts: a trace shows no request sent at all, so no page code had run (issue 535,
+ * point 5, has the same on older screens). The cause is NOT proven: this avoids the hang, it does not fix it.
+ */
+const test = base.extend({
+  context: async ({ browser, browserName, playwright }, run) => {
+    const own = browserName === 'webkit' ? await playwright.webkit.launch() : null;
+    const context = await (own ?? browser).newContext();
+    await run(context);
+    await context.close();
+    await own?.close();
+  },
+});
 
 /**
  * Issue 669, part 1: the checks of gold-stamp/tools/checks.mjs that belong to the navigation, the roles,
