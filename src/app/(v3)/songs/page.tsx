@@ -1,7 +1,6 @@
 import type { Metadata } from 'next';
 import '@/v3/roster/roster.css';
 import '@/v3/services/services.css';
-import '@/v3/ui/mini-loading.css';
 import '@/v3/songs/library.css';
 import { requireV3User } from '@/v3/signin/gate';
 import { SongsPageClient } from '@/v3/songs/SongsPageClient';

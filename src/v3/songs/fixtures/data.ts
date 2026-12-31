@@ -161,6 +161,14 @@ export function manySongs(count: number): LibrarySong[] {
   });
 }
 
+/** The numbers of `manySongs`: each copy was sung as often as the song it is a copy of. */
+export function manyUsage(count: number): Record<number, SongUsageSummary> {
+  const usage = fixtureUsage();
+  return Object.fromEntries(
+    Array.from({ length: count }, (_, i) => [5000 + i, usage[SEED.songs[i % SEED.songs.length].id]] as const).filter(([, summary]) => summary),
+  );
+}
+
 export function fixtureWords(): Record<number, string> {
   return Object.fromEntries([...SEED.sections].map(([id, sections]) => [id, lyricWords(sections)]).filter(([, words]) => words));
 }

@@ -6,6 +6,8 @@ const screens = () => import('./screens');
 
 /** Songs, the library (issue 669), at /dev/v3/S669-*. Made-up songs; nothing reads Rock. */
 export const songsFixtures: Record<string, ComponentType> = {
+  'S669-service': dynamic(() => screens().then((m) => m.ServiceOpen)),
+  'S669-service-live': dynamic(() => screens().then((m) => m.ServiceOpenLive)),
   'S669-library': dynamic(() => screens().then((m) => m.Library)),
   'S669-library-editor': dynamic(() => screens().then((m) => m.LibraryEditor)),
   'S669-library-reader': dynamic(() => screens().then((m) => m.LibraryReader)),

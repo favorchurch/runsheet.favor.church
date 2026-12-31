@@ -1,16 +1,18 @@
 'use client';
 
+import { usePathname } from 'next/navigation';
 import { useLayoutEffect } from 'react';
 import { AppShell } from '@/v3/shell/AppShell';
+import { PageHeader } from '@/v3/shell/PageHeader';
+import { useShellLiveNavScope } from '@/v3/shell/ShellContext';
 import type { ReadLiveNav } from '@/v3/shell/liveNavigation';
 import type { ShellUser } from '@/v3/shell/shellUser';
 import { SongsScreen, type SongsLoaders } from '../SongsScreen';
-import { FIXTURE_NOW, fixtureLibrary, fixtureUsage, fixtureWords, manySongs } from './data';
+import { FIXTURE_NOW, fixtureLibrary, fixtureUsage, fixtureWords, manySongs, manyUsage } from './data';
 import '@/v3/shell/shell.css';
 import '@/v3/workspace/workspace.css';
 import '@/v3/roster/roster.css';
 import '@/v3/services/services.css';
-import '@/v3/ui/mini-loading.css';
 import '../library.css';
 
 const ADMIN: ShellUser = { name: 'Mara Santos', initials: 'MS', campus: 'Manila' };
@@ -35,7 +37,10 @@ const FAILED = loaders(true, { library: async () => ({ ok: false, error: 'Could 
 const EMPTY = loaders(true, { library: async () => ({ ok: true, canEdit: true, songs: [] }) });
 const USAGE_LOADING = loaders(true, { usage: never });
 const USAGE_FAILED = loaders(true, { usage: async () => ({ ok: false, error: 'Could not load songs from Rock. Try again.' }) });
-const FIVE_HUNDRED = loaders(true, { library: async () => ({ ok: true, canEdit: true, songs: fixtureLibrary(true, manySongs(500)) }) });
+const FIVE_HUNDRED = loaders(true, {
+  library: async () => ({ ok: true, canEdit: true, songs: fixtureLibrary(true, manySongs(500)) }),
+  usage: async () => ({ ok: true, usage: manyUsage(500) }),
+});
 
 /** A service running all of today, so the live Runsheet tab shows on Songs as on every screen. */
 const runningService: ReadLiveNav = async () => [
@@ -71,6 +76,23 @@ function Scene({ user = ADMIN, data = EDITS, view, online, live = false }: Scene
   );
 }
 
+/** What the real service route does: the open service names itself to the shell. */
+function NamesService({ id }: { id: number }) {
+  useShellLiveNavScope(usePathname() ?? '', 'MNL', id);
+  return <PageHeader title="Sunday Service" sub="MNL 10 AM" />;
+}
+
+/** An open service, for the five tabs with Runsheet last and marked. Running when `live`. */
+function OpenService({ live = false }: { live?: boolean }) {
+  return (
+    <AppShell user={ADMIN} rosterCount={1} readLiveNav={live ? runningService : async () => []}>
+      <NamesService id={5101} />
+    </AppShell>
+  );
+}
+
+export const ServiceOpen = () => <OpenService />;
+export const ServiceOpenLive = () => <OpenService live />;
 export const Library = () => <Scene />;
 export const LibraryEditor = () => <Scene user={EDITOR} />;
 export const LibraryReader = () => <Scene user={READER} data={READS} />;

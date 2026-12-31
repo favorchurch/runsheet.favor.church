@@ -12,6 +12,12 @@
 .v3 .sg-themes { display: flex; flex-wrap: wrap; gap: var(--s1); }
 .v3 .sg-themes .v3-pill { margin-right: 0; }
 .v3 .sg-note { margin-top: var(--s3); }
+/*
+ * The stamped loading line is running text with the spinner before it. The mock drew MiniLoading without
+ * its stylesheet, which another screen may have left loaded here, so its rules are undone.
+ */
+.v3 .sg-page .v3-mini { display: block; min-height: 0; padding: 0; color: inherit; font-size: inherit; }
+.v3 .sg-page .v3-mini .v3-spin { display: inline; }
 
 /* ---------- two-line rows, under 600 ---------- */
 .v3 .sg-rows { margin-top: var(--s3); }
