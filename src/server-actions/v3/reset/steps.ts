@@ -6,7 +6,7 @@ import { acquireFieldLock, type FieldLock } from '@/lib/v3/fieldLock';
 import { resolveFieldKind } from '@/lib/v3/plan';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY } from '@/lib/v3/plan/types';
 import { SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
-import { activityRows, differingKeys, nameOf, sameContent, savedRow } from '@/lib/v3/reset/model';
+import { activityRows, differingKeys, nameOf, sameContent, savedRow, stableText } from '@/lib/v3/reset/model';
 import type { ResetRecord, RowContent, SavedRow, StepResetResult, WantedRow } from '@/lib/v3/reset/types';
 import { RUNSHEET_CONTENT_CHANNEL_TYPE_ID } from '@/lib/v3/templates/model';
 import { rockDelete, rockGet, rockPatch, rockPost } from '@/server-actions/internal/rockFetch';
@@ -210,7 +210,8 @@ class RowWriter {
   /** Takes out a saved row, only while it still reads as it was saved. */
   async remove(saved: SavedRow): Promise<void> {
     await this.guarded(saved.id, saved, async (row) => {
-      if (!sameContent(savedRow(row), saved) || (row.Order ?? 0) !== saved.order) throw edited(saved);
+      const now = savedRow(row);
+      if (!sameContent(now, saved) || stableText(now.item) !== stableText(saved.item) || now.order !== saved.order) throw edited(saved);
       this.sent = true;
       await rockDelete(`/ContentChannelItems/${saved.id}`);
     });

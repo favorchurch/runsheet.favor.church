@@ -182,9 +182,9 @@ async function readFacts(caller: Caller): Promise<Read | null> {
   const writable = new Set([DURATION_FIELD_KEY, ...columns.flatMap(({ id, key }) => (id ? [key] : []))]);
   const source = activityRows(templateRows);
   const made = source.map((row): RowContent => {
-    const { title, values } = savedRow(row);
+    const { title, values, item } = savedRow(row);
     const { [SIBLINGKEY_ATTRIBUTE_KEY]: _lineage, ...own } = values;
-    return { title: title || 'New Segment', values: own };
+    return { title: title || 'New Segment', values: own, ...(item ? { item } : {}) };
   });
   const saved = presentRows(rows);
   const updated = [template.modifiedDateTime, ...templateRows.map((row) => (row as { ModifiedDateTime?: string | null }).ModifiedDateTime)];

@@ -59,6 +59,9 @@ function stopAfterDeletes(count: number) {
   };
 }
 
+/** What Rock holds on a row beside its title and values. */
+const ITEM_FIELDS = { Status: 1, StartDateTime: '2027-01-10T10:20:00', ExpireDateTime: '2027-02-10T00:00:00', Content: '<p>Notes</p>', Priority: 3 };
+
 describe('readReset', () => {
   it('names the template and counts both sides, writing nothing', async () => {
     expect(await readReset({ channelId: SHEET })).toMatchObject({
@@ -114,6 +117,7 @@ describe('startReset refuses before any write', () => {
     ['the runsheet', () => fakeRock.setValue(203, 'DURATION', '6')],
     ['the order of the runsheet', () => { fakeRock.items.get(206)!.Order = 0; }],
     ['the template', () => fakeRock.setValue(304, 'DURATION', '45')],
+    ...Object.entries(ITEM_FIELDS).map(([key, value]): [string, () => void] => [`${key} of a template row`, () => { Object.assign(fakeRock.items.get(304)!, { [key]: value }); }]),
   ])('when %s changed since the sheet opened', async (_what, change) => {
     const seen = await seenNow();
     change();
@@ -406,6 +410,19 @@ describe('the reset', () => {
     change();
     expect(await run(revision)).toMatchObject({ status: 'stopped', reason: 'edited', activity });
     expect(fakeRock.items.has(206)).toBe(true);
+  });
+
+  it('makes a template row with the item fields it holds in the template', async () => {
+    Object.assign(fakeRock.items.get(304)!, ITEM_FIELDS);
+    await reset();
+    expect(fakeRock.writes.find((w: any) => w.method === 'POST' && w.body?.Title === 'Sermon')!.body).toMatchObject({ ContentChannelId: SHEET, ...ITEM_FIELDS });
+  });
+
+  it('stops at a saved row whose item fields were changed in Rock since', async () => {
+    const revision = await begin();
+    Object.assign(fakeRock.items.get(204)!, { Content: '<p>Written in Rock</p>' });
+    expect(await run(revision)).toMatchObject({ status: 'stopped', reason: 'edited', activity: 'Song two' });
+    expect(fakeRock.items.get(204)).toMatchObject({ Content: '<p>Written in Rock</p>' });
   });
 
   it('stops at a saved row that no longer reads as saved, and names it', async () => {
