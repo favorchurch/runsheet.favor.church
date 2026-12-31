@@ -512,6 +512,10 @@ redisSuite('the tools, role by role', () => {
     const viewer = dataOf(await (await connected('campus-viewer'))('runsheet_compare', { serviceId: 101 }));
     expect(viewer.services.map(({ serviceId }: { serviceId: number }) => serviceId)).toEqual([101]);
     expect(viewer.canTakeChanges).toEqual([]);
+
+    const itself = await (await connected('campus-editor'))('runsheet_compare', { serviceId: 101, with: [101] });
+    expect(itself.body.result?.isError).toBe(true);
+    expect(said(itself)).toBe('with: name a service other than serviceId.');
   });
 
   it('says a failed read of songs, templates or times is one, and never "none"', async () => {

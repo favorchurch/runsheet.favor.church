@@ -7,7 +7,7 @@ import { rockGetAvailableRunsheetChannels } from '@/server-actions/rockGetAvaila
 import { listApplyTargets } from '@/server-actions/v3/apply/listApplyTargets';
 import { buildComparison, compactName, type CompareService } from '@/v3/actions/compareModel';
 import { copyTargets, serviceParts } from '@/v3/actions/services';
-import { PAGE_DEFAULT, type McpTool } from '../../kernel/app-mcp';
+import { PAGE_DEFAULT, ToolInputError, type McpTool } from '../../kernel/app-mcp';
 import { readPlan, songTitles } from '../plan';
 import { id, oneLine, parsed, written } from '../words';
 
@@ -46,7 +46,11 @@ export const compare: McpTool<CallerSession, Input> = {
     additionalProperties: false,
   },
   visibleTo: () => true,
-  parse: (raw) => parsed(input, raw),
+  parse: (raw) => {
+    const asked = parsed(input, raw);
+    if (asked.with?.every((other) => other === asked.serviceId)) throw new ToolInputError('with: name a service other than serviceId.');
+    return asked;
+  },
   run: async ({ serviceId, with: asked }, { session, page }) => {
     const { plan } = await readPlan(serviceId, session);
     let others = [...new Set(asked)].filter((other) => other !== serviceId);
