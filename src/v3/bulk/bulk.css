@@ -1247,7 +1247,7 @@
 .v3 .v3-bk-grid .v3-bk-song-add-t {
   color: var(--ink);
 }
-.v3 .v3-bk-grid .v3-bk-song-add-note {
+.v3 .v3-bk-grid button.v3-bk-song-add .v3-bk-song-add-note {
   display: none;
 }
 .v3 .v3-bk-grid tr:has([data-selected]) button.v3-bk-song-add {

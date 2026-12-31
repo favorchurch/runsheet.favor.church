@@ -954,7 +954,6 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
       openTiming(at);
       return;
     }
-    // The Add song button after a selected title is the next tab stop: Tab goes to it, not to the next cell.
     const addButton = el.querySelector<HTMLElement>('.v3-bk-song-add');
     // Tab goes to Add song when it is laid out: the prep pencil comes before the title, so the browser would stop there first.
     if (addButton && event.key === 'Tab' && !event.shiftKey && at.col === titleCol && !offline && songAddable(rows[at.row]) && addButton.getClientRects().length > 0) {
