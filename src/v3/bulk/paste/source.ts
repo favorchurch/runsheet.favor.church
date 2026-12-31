@@ -1,4 +1,5 @@
 import type { ClipBlock } from '../block/format';
+import { blockHtml } from '../block/format';
 import { readBlock } from '../block/read';
 
 /** What a paste puts in (issue 671 D): a block Runsheet copied, or the words of any other copy. */
@@ -23,6 +24,9 @@ export const PASTE_EVENT_MS = 400;
  * no browser pastes for a key a script made, so no event follows it.
  */
 export const pasteKeyWait = (key: { isTrusted: boolean; metaKey: boolean }): number | null => (!key.isTrusted ? null : key.metaKey ? PASTE_EVENT_MS : 0);
+
+/** What a block holds, told the same way whether it was read from the clipboard or is the copy kept here. */
+export const blockContent = (block: ClipBlock): string => JSON.stringify(readBlock(blockHtml(block)) ?? block);
 
 /** Windows hands line breaks back as two characters. */
 const lines = (text: string) => text.replace(/\r\n/g, '\n');

@@ -69,7 +69,7 @@ import { CellMenu, type RowAction } from './menu/CellMenu';
 import type { ClipAction } from './menu/MenuStrip';
 import { NOTHING_TO_PASTE, clipboardShortcut, pasteInto, shortcutLetter } from './menu/clipboard';
 import { pasteNote, planPaste } from './paste/plan';
-import { keepCopy, pasteKeyWait, pasteSource, readClipboard, type ClipForms, type PasteSource } from './paste/source';
+import { blockContent, keepCopy, pasteKeyWait, pasteSource, readClipboard, type ClipForms, type PasteSource } from './paste/source';
 import { useLongPress } from './menu/useLongPress';
 import { dropEdge } from './rows/drag';
 import { PinToggle } from './zoom/PinToggle';
@@ -978,6 +978,24 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     else if (!rows[at.row].section) say(namesStay(1));
   };
 
+  /**
+   * The block a paste by column name has just selected, where it starts left of the column pasted from: this service
+   * has its columns in another order. The same content pasted on that block again is that paste again, not a paste
+   * started in another column.
+   */
+  const repeatable = useRef<{ block: string; content: string; from: number } | null>(null);
+  /** A block as it stands: its service and columns, its first cell and far corner, and its height. */
+  const blockSign = (first: CellRef, corner: CellRef, height: number) =>
+    JSON.stringify([plan.channelId, table.map((column) => column.key), first.id, first.col, corner.id, corner.col, height]);
+  const standing =
+    selAt && cellBlock.rect && cellBlock.corner
+      ? blockSign({ id: rows[selAt.row].id, col: selAt.col }, { id: rows[cellBlock.corner.row].id, col: cellBlock.corner.col }, cellBlock.rect.r1 - cellBlock.rect.r0)
+      : null;
+  // Any other selection, service or column order forgets it, also for someone who then comes back.
+  useEffect(() => {
+    if (repeatable.current && repeatable.current.block !== standing) repeatable.current = null;
+  });
+
   /** Words from another app go into the one cell, as one step for Undo; what does not fit says why on it. */
   const pasteWords = (at: At, activity: PlanActivity, words: string) => {
     const result = pasteInto(table[at.col], words);
@@ -995,16 +1013,18 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
    * A paste from the selected cell on (issue 671 D), as one step of the draft. The pasted area becomes the block,
    * the copied mark goes, and a note says what was left out.
    */
-  const applyPaste = (start: CellRef, source: PasteSource | null) => {
+  const applyPaste = (start: CellRef, source: PasteSource | null, held: typeof repeatable.current) => {
     const now = changing();
     const row = rows.findIndex((activity) => activity.id === start.id);
     if (!now || row < 0) return;
-    const at = { row, col: start.col };
+    repeatable.current = null;
     if (!source) {
       setNotice({ ...start, text: NOTHING_TO_PASTE });
       return;
     }
     const activity = rows[row];
+    const content = 'block' in source ? blockContent(source.block) : null;
+    const at = { row, col: held && held.content === content ? held.from : start.col };
     const { kind } = table[at.col];
     // One cell's worth pasted on a heading's cell that cannot take it says why on the cell; a block counts it.
     const hint = !activity.section ? null : kind === 'minutes' ? SET_TIME_HINT : kind !== 'title' && now.newHeading(activity.id) ? UNSAVED_HEADING_HINT : null;
@@ -1030,12 +1050,15 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     setNotice(null);
     setCopied(null);
     // Someone who has moved on while the clipboard was read stays where they are.
-    if (!editing && selAt?.row === at.row && selAt.col === at.col) {
+    if (!editing && selAt?.row === row && selAt.col === start.col) {
       const { r1, c0, c1 } = pasted.area;
       // A column can sit left of the selected cell in this service: the block then starts from there.
       const first = { row, col: c0 };
       anchorAt(first);
       cellBlock.span(cellKeyAt(first, rows, table), { row: r1, col: c1 });
+      if (content !== null && c0 < at.col) {
+        repeatable.current = { block: blockSign({ id: start.id, col: c0 }, { id: rows[r1].id, col: c1 }, r1 - row), content, from: at.col };
+      }
     }
     const said = pasteNote(pasted.leftOut);
     if (said) say(said);
@@ -1054,10 +1077,12 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     const activity = rows[at.row];
     if (!activity || readOnly) return;
     const start = { id: activity.id, col: at.col };
+    // Taken before the clipboard is read: the person may move on meanwhile.
+    const held = repeatable.current?.block === standing ? repeatable.current : null;
     const clip = carried ?? (await readClipboard());
     if (asked !== undefined && asked !== keyAsked.current) return;
     // Read at the time: the rows can have changed while the clipboard was read.
-    applyPasteRef.current(start, pasteSource(clip));
+    applyPasteRef.current(start, pasteSource(clip), held);
   };
   /** A paste starts at the selected cell, also when a block's menu was opened on another of its cells. */
   const pasteStart = (at: At) => (cellBlock.rect && selAt ? selAt : at);

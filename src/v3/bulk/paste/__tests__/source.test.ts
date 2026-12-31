@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import { blockHtml, type ClipBlock } from '../../block/format';
-import { PASTE_EVENT_MS, forgetCopy, keepCopy, pasteKeyWait, pasteSource, readClipboard } from '../source';
+import { PASTE_EVENT_MS, blockContent, forgetCopy, keepCopy, pasteKeyWait, pasteSource, readClipboard } from '../source';
 
 /* Issue 671 D: what a paste puts in, from the clipboard or from the last copy here. */
 
@@ -45,6 +45,15 @@ describe('pasteSource', () => {
     keepCopy(MINE, 'mine');
     expect(pasteSource(null)).toEqual({ block: MINE });
   });
+});
+
+it('tells a copy kept here and the same block read from the clipboard as one content', () => {
+  // A value from before the editor: the reader turns it into the editor's own form.
+  const kept = block('a <band b');
+  const read = pasteSource({ html: blockHtml(kept), text: '' });
+  expect(read).not.toEqual({ block: kept });
+  expect(blockContent((read as { block: ClipBlock }).block)).toBe(blockContent(kept));
+  expect(blockContent(kept)).not.toBe(blockContent(MINE));
 });
 
 it('waits for the paste event only after a real key, and longer for Cmd', () => {

@@ -111,6 +111,12 @@ describe('readBlock', () => {
     expect(rich('Stage < 5 mins')).toBe('<p>Stage &lt; 5 mins</p>');
   });
 
+  it('keeps every word after a "<" that opens no whole tag, and leaves a tag a tag', () => {
+    expect(rich('a <band b')).toBe('<p>a &lt;band b</p>');
+    expect(rich('2 < 3')).toBe('<p>2 &lt; 3</p>');
+    expect(rich('<p><strong>Wide</strong> shot</p>')).toBe('<p><strong>Wide</strong> shot</p>');
+  });
+
   it('runs nothing and loads nothing while reading', () => {
     const spy = jest.fn();
     (window as unknown as { pwned: () => void }).pwned = spy;

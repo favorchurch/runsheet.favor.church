@@ -54,8 +54,9 @@ function song(value: unknown): ClipSong {
 
 function richText(value: unknown): string {
   const { contentHtml, url } = extractCellUrl(text(value));
-  // Words from before the editor hold no tags: sanitised as they are, a "<" among them would be escaped twice.
-  const clean = sanitizeRichText(/<[a-z/!]/i.test(contentHtml) ? contentHtml : legacyValueToHtml(contentHtml)) ?? refuse();
+  // Words from before the editor hold no whole tag, as the grid itself tells them apart. Sanitised as they are, a "<"
+  // among them would be escaped twice, and an unclosed one such as "<band" would be dropped with all that follows.
+  const clean = sanitizeRichText(/<\/?[a-z][^>]*>/i.test(contentHtml) ? contentHtml : legacyValueToHtml(contentHtml)) ?? refuse();
   // The link is checked as the link field checks it, and written back into an attribute: no quote may end it. An
   // apostrophe is a part of many addresses, and is kept encoded.
   const href = url ? safeLinkHref(url)?.replace(/'/g, '%27') : null;

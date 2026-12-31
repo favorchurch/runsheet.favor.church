@@ -2,10 +2,11 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { act, cleanup, configure, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import type { PlanActivity, ServicePlan } from '@/lib/v3/plan/types';
 import { sectionPlan } from '@/v3/sections/fixtures/rows';
+import { blockHtml, type ClipBlock } from '../../block/format';
 import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
 import type { WorkspaceSong } from '@/v3/workspace/types';
 import { Harness, barText, draftSend, pressSave } from '../../__fixtures__/harness';
@@ -115,6 +116,9 @@ beforeEach(() => {
 afterEach(async () => {
   cleanup();
   delete (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo;
+  // A test's stand-in clipboard goes with it, also where the test failed.
+  delete (navigator as { clipboard?: unknown }).clipboard;
+  delete (document as { execCommand?: unknown }).execCommand;
   jest.restoreAllMocks();
 });
 
@@ -233,7 +237,6 @@ describe("the browser's paste event", () => {
     pasteEvent({ 'text/html': mc1, 'text/plain': 'Only the words' });
     expect(cell('3:3')).toHaveTextContent('Welcome and invite for prayer.');
     expect(cell('3:3')).not.toHaveTextContent('Only the words');
-    delete (document as { execCommand?: unknown }).execCommand;
   });
 
   it('is the only paste when macOS hands it over after the Cmd key', async () => {
@@ -249,7 +252,6 @@ describe("the browser's paste event", () => {
     await settle(source().PASTE_EVENT_MS + 100);
     expect(cell('3:3')).toHaveTextContent('From elsewhere');
     expect(read).not.toHaveBeenCalled();
-    delete (navigator as { clipboard?: unknown }).clipboard;
   });
 
   it("drops the key's read when its paste event comes while the read is pending", async () => {
@@ -266,7 +268,6 @@ describe("the browser's paste event", () => {
     pasteEvent({ 'text/plain': 'From the event' });
     await act(async () => answer('From the late read'));
     expect(cell('3:3')).toHaveTextContent('From the event');
-    delete (navigator as { clipboard?: unknown }).clipboard;
   });
 
   it('says there is nothing to paste for a picture, and keeps the cells', () => {
@@ -365,7 +366,6 @@ describe('where a paste lands', () => {
     expect(cell('4:3')).toHaveTextContent('Tithes and offerings');
     expect(cell('3:3')).not.toHaveTextContent('Tithes and offerings');
     expect(cell('6:3')).toHaveAttribute('data-selected');
-    delete (navigator as { clipboard?: unknown }).clipboard;
   });
 
   it('keeps the library key of a song picked in this service when its copy is pasted', async () => {
@@ -411,7 +411,122 @@ describe('a paste while a Save is on its way', () => {
     expect(marked()).toEqual([]);
     pasteEvent({ 'text/plain': 'From elsewhere' });
     expect(cell('3:3').textContent).toBe(before);
-    delete (navigator as { clipboard?: unknown }).clipboard;
+  });
+});
+
+describe('the same content pasted again on the block a paste made', () => {
+  const reordered = (): ServicePlan => {
+    const columns = [...BASE.columns];
+    const band = columns.findIndex((column) => column.key === 'MAININSTRUMENT');
+    [columns[band], columns[band + 1]] = [columns[band + 1], columns[band]];
+    return { ...BASE, columns };
+  };
+  const held = () => [cell('3:4').textContent, cell('3:5').textContent];
+
+  /**
+   * Main instrument and LED of MC2, pasted into a service that has them the other way round: the block starts left of
+   * the column it was pasted from. Gives what the two cells then hold, each in its own column.
+   */
+  async function pastedByName() {
+    const first = render(<Harness />);
+    select('8:4');
+    key('8:4', 'ArrowRight', { shiftKey: true });
+    key('8:4', 'c', { ctrlKey: true });
+    first.unmount();
+    const view = render(<Harness plan={reordered()} />);
+    await pasteAt('3:5');
+    const byName = held();
+    expect(byName[0]).not.toBe(byName[1]);
+    return { view, byName };
+  }
+  const pasteAgain = async () => {
+    key('3:4', 'v', { ctrlKey: true });
+    await settle();
+  };
+
+  it('repeats that paste: every column lands by name again, and the block stays where it is', async () => {
+    const { byName } = await pastedByName();
+    for (let i = 0; i < 2; i += 1) {
+      await pasteAgain();
+      expect(held()).toEqual(byName);
+      expect(marked()).toEqual(['3:4', '3:5']);
+      expect(cell('3:4')).toHaveAttribute('data-selected');
+    }
+  });
+
+  it('holds where React schedules the draws itself, as it does in a browser', async () => {
+    const source_ = render(<Harness />);
+    select('8:4');
+    key('8:4', 'ArrowRight', { shiftKey: true });
+    key('8:4', 'c', { ctrlKey: true });
+    source_.unmount();
+    render(<Harness plan={reordered()} />);
+    select('3:5');
+    // Outside act: the memory must outlast every draw between the paste and the block it selects.
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    env.IS_REACT_ACT_ENVIRONMENT = false;
+    cell('3:5').dispatchEvent(new KeyboardEvent('keydown', { key: 'v', ctrlKey: true, bubbles: true, cancelable: true }));
+    env.IS_REACT_ACT_ENVIRONMENT = true;
+    await waitFor(() => expect(marked()).toEqual(['3:4', '3:5']));
+    const byName = held();
+    await pasteAgain();
+    expect(held()).toEqual(byName);
+  });
+
+  it('still repeats it for a person who moves on while the clipboard is read', async () => {
+    const { byName } = await pastedByName();
+    let answer: (items: unknown[]) => void = () => undefined;
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { read: () => new Promise<unknown[]>((done) => (answer = done)) } });
+    await pasteAgain();
+    key('3:4', 'ArrowDown');
+    await act(async () => answer([]));
+    expect(held()).toEqual(byName);
+  });
+
+  it('goes by the normal rule once the columns are in another order', async () => {
+    const { view, byName } = await pastedByName();
+    const next = reordered();
+    const last = next.columns.length - 1;
+    [next.columns[last - 1], next.columns[last]] = [next.columns[last], next.columns[last - 1]];
+    view.rerender(<Harness plan={next} />);
+    expect(marked()).toEqual(['3:4', '3:5']);
+    await pasteAgain();
+    expect(held()).toEqual([byName[1], byName[0]]);
+  });
+
+  it('goes by the normal rule with other content', async () => {
+    await pastedByName();
+    const other: ClipBlock = {
+      v: 1,
+      columns: [
+        { key: 'MAININSTRUMENT', label: 'Main instrument', kind: 'rich' },
+        { key: 'LED', label: 'LED', kind: 'rich' },
+      ],
+      rows: [{ cells: [{ kind: 'rich', html: '<p>Strings</p>' }, { kind: 'rich', html: '<p>Countdown</p>' }] }],
+    };
+    act(() => cell('3:4').focus());
+    pasteEvent({ 'text/html': blockHtml(other), 'text/plain': 'Strings\tCountdown' });
+    // Started in another column than these came from: by position.
+    expect(cell('3:4')).toHaveTextContent('Strings');
+    expect(cell('3:5')).toHaveTextContent('Countdown');
+  });
+
+  it('goes by the normal rule once the selection has been elsewhere, also back on the first cell', async () => {
+    const { byName } = await pastedByName();
+    key('3:4', 'ArrowDown');
+    select('3:4');
+    // The same two cells by hand are no block a paste has just made.
+    key('3:4', 'ArrowRight', { shiftKey: true });
+    await pasteAgain();
+    expect(held()).toEqual([byName[1], byName[0]]);
+  });
+
+  it('goes by the normal rule in another service', async () => {
+    const { view, byName } = await pastedByName();
+    view.rerender(<Harness plan={{ ...reordered(), channelId: 2292 }} />);
+    expect(marked()).toEqual(['3:4', '3:5']);
+    await pasteAgain();
+    expect(held()).toEqual([byName[1], byName[0]]);
   });
 });
 
@@ -469,6 +584,5 @@ describe('a refusal of words', () => {
     key('3:1', 'v', { ctrlKey: true });
     await settle();
     expect(within(cell('3:1')).queryByRole('alert')).toBeNull();
-    delete (navigator as { clipboard?: unknown }).clipboard;
   });
 });
