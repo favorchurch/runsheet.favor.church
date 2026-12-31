@@ -158,6 +158,17 @@ describe('Bulk edit Add song line (issue 251, add-song)', () => {
     expect(cell).not.toHaveAttribute('data-editing');
   });
 
+  it('leaves Alt and Cmd with an arrow to the browser, with the selection unchanged', () => {
+    render(<Harness services={{ searchSongs }} />);
+    const cell = activityCell(3);
+    selectCell(cell);
+    const add = within(cell).getByLabelText('Add song to ' + NAME);
+    expect(fireEvent.keyDown(add, { key: 'ArrowLeft', altKey: true })).toBe(true);
+    expect(fireEvent.keyDown(add, { key: 'ArrowLeft', metaKey: true })).toBe(true);
+    expect(cell).toHaveAttribute('data-selected');
+    expect(activityCell(3).nextElementSibling).not.toHaveAttribute('data-selected');
+  });
+
   it('keeps Tab for the grid on a row that already has a song', () => {
     render(<Harness songs={{ [SONG_ROW.id]: [LIBRARY[0]] }} services={{ searchSongs }} />);
     const cell = activityCell(6);

@@ -850,6 +850,8 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
 
   /** Keys on the Add song button: Tab and the arrows move the selection as from the cell, Shift+Tab goes back to it, typing starts the title. Enter and Space press it. */
   const onSongAddKey = (event: ReactKeyboardEvent, at: At) => {
+    // Ctrl, Cmd and Alt belong to the browser, as they do on the cell.
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
     const move = selectionMove(event);
     if (move && move !== 'Enter' && move !== 'ShiftEnter') {
       event.preventDefault();

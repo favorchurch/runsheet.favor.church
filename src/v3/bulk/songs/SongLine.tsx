@@ -104,7 +104,7 @@ function AddSong({ activityTitle, selected, offline, onAdd, onKey }: SongAddProp
   return (
     <button
       type="button"
-      className="v3-bk-song v3-bk-song-add"
+      className="v3-bk-song-add"
       tabIndex={selected ? 0 : -1}
       aria-hidden={selected ? undefined : true}
       aria-label={'Add song to ' + (activityTitle || 'Untitled activity')}

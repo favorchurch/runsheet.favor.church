@@ -53,7 +53,7 @@ const MADE_UP_SONGS: typeof FIXTURE_SONGS = {
     { id: 'm3', title: 'Cedar Field Morning', key: 'B', bpm: 132 },
   ],
   [ACT.slowSongs]: [
-    { id: 'm4', title: 'Glass River Hymn', key: 'D', bpm: 68 },
+    { id: 'm4', title: 'Glass River Hymn Through The Long Quiet Evening Service', key: 'G', bpm: 68 },
     { id: 'm5', title: 'Lantern Tide', key: 'E', bpm: 72 },
     { id: 'm6', title: 'Quiet Orchard Hymn', key: 'C', bpm: 64 },
   ],
