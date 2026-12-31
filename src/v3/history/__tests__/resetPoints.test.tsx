@@ -128,6 +128,27 @@ it.each<[string, PutBackEnd, string]>([
   expect(screen.getByRole('status', { name: 'Restore result' })).not.toHaveTextContent('It is saved as a new version');
 });
 
+it('after a reset to an empty template the runsheet is still put back whole', async () => {
+  const { putBack, ask, confirm, press } = await open([point(3), audio(2, 'a', 'b')], { ...PREVIEW, back: 14, go: 0 });
+  await ask(0);
+  expect(confirm()).toHaveTextContent('All 14 activities come back as they were, with their people, songs and notes. This is saved');
+  await press();
+  expect(putBack.restore).toHaveBeenCalledTimes(1);
+});
+
+it('cannot be closed while it puts the runsheet back', async () => {
+  const { putBack, ask, confirm, press } = await open([point(3), audio(2, 'a', 'b')]);
+  let done: (end: PutBackEnd) => void = () => undefined;
+  putBack.restore.mockReturnValue(new Promise((resolve) => (done = resolve)));
+  await ask(0);
+  await press();
+  for (const sheet of [confirm(), screen.getByRole('dialog', { name: 'Version history' })]) expect(within(sheet).getByRole('button', { name: 'Close' })).toBeDisabled();
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+  expect(confirm()).toBeInTheDocument();
+  await act(async () => done({ how: 'done' }));
+  expect(within(screen.getByRole('dialog', { name: 'Version history' })).getByRole('button', { name: 'Close' })).toBeEnabled();
+});
+
 it('leaves a stopped put back to its own sheet', async () => {
   const { ask, press } = await open([point(3), audio(2, 'a', 'b')], PREVIEW, { how: 'stopped' });
   await ask(0);

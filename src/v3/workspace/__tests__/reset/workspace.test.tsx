@@ -8,8 +8,9 @@ import { dayBar, pressCompare } from '@/v3/actions/__fixtures__/compareMenu';
 import { FIXTURE_NOW, fixtureServiceApi } from '@/v3/actions/fixtures/data';
 import { useCompareSet } from '@/v3/actions/useCompareSet';
 import { clearMedia, DURING, MANILA, mockMedia } from '@/v3/bulk/__fixtures__/harness';
+import { keepEditing } from '@/v3/draft/leave/guard';
 import { fakeResetServer, type FakeResetOptions } from '@/v3/reset/fixtures/fakeServer';
-import { sectionTemplateRows, templateRows } from '@/v3/reset/fixtures/rows';
+import { readAt, sectionTemplateRows, templateRows } from '@/v3/reset/fixtures/rows';
 import { ResetSheet } from '@/v3/reset/ResetSheet';
 import { ResetContext, useReset } from '@/v3/reset/useReset';
 import type { MenuItem } from '@/v3/ui';
@@ -39,11 +40,11 @@ interface Options extends ScreenProps {
 }
 
 function Page({ w, server, isTemplate = false, withCompare = false, running = false, offline = false, ...props }: Omit<Options, 'server'> & { w: ReturnType<typeof world>; server: ReturnType<typeof fakeResetServer> }) {
-  const [rows, setRows] = useState(() => server.rows());
-  const plan = useMemo(() => ({ ...w.plan, name: 'MNL Sunday Service // December 13, 2026 // 9AM', sectionsEnabled: true as const, activities: retime(rows, w.plan.serviceStartMinutes) }), [w, rows]);
+  const [{ rows, reads }, setRead] = useState(() => ({ rows: server.rows(), reads: 0 }));
+  const plan = useMemo(() => ({ ...w.plan, name: 'MNL Sunday Service // December 13, 2026 // 9AM', sectionsEnabled: true as const, loadedAt: readAt(w.plan.loadedAt, reads), activities: retime(rows, w.plan.serviceStartMinutes) }), [w, rows, reads]);
   const [unsaved, setUnsaved] = useState(false);
   const compare = useCompareSet({ plan, api: useMemo(() => fixtureServiceApi(), []), now: FIXTURE_NOW, offline: false });
-  const { reset } = useReset({ channelId: plan.channelId, connect: () => server.client, enabled: plan.canEdit && !isTemplate, offline, unsaved, onChanged: () => setRows(server.rows()) });
+  const { reset } = useReset({ channelId: plan.channelId, connect: () => server.client, enabled: plan.canEdit && !isTemplate, offline, unsaved, onChanged: () => setRead((was) => ({ rows: server.rows(), reads: was.reads + 1 })) });
   return (
     <ResetContext.Provider value={reset}>
       <Screen world={w} plan={plan} moreItems={MENU} offline={offline} onDraftChange={setUnsaved} compare={withCompare ? compare : undefined} {...props} />
@@ -87,6 +88,16 @@ const pressUndo = async () => {
   fireEvent.click(within(toast()!).getByRole('button', { name: 'Undo' }));
 };
 const toast = () => document.querySelector<HTMLElement>('.v3-toast');
+
+/** A Save that stored its fields, so that Undo has a step for each. */
+const saved: ReturnType<typeof world>['host']['send'] = async (input) => ({
+  status: 'saved',
+  items: input.fields.map((f) => ({ target: { kind: 'field', itemId: f.itemId, field: f.field }, state: 'stored' })),
+  conflicts: [],
+  newIds: {},
+  changes: input.fields.map((f) => ({ kind: 'field', itemId: f.itemId, field: f.field, fieldKind: 'title', before: f.baseValue ?? '', after: f.value, title: '' })),
+  history: { recorded: true },
+});
 
 beforeAll(() => {
   Range.prototype.getClientRects = () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as unknown as DOMRectList;
@@ -156,14 +167,7 @@ it('cannot be closed while it works, then shows the template’s rows with Undo'
 
 it('the page’s Undo forgets the steps on rows that are gone', async () => {
   const { w } = show();
-  w.send.mockImplementation(async (input) => ({
-    status: 'saved',
-    items: input.fields.map((f) => ({ target: { kind: 'field', itemId: f.itemId, field: f.field }, state: 'stored' })),
-    conflicts: [],
-    newIds: {},
-    changes: input.fields.map((f) => ({ kind: 'field', itemId: f.itemId, field: f.field, fieldKind: 'title', before: f.baseValue ?? '', after: f.value, title: '' })),
-    history: { recorded: true },
-  }) as never);
+  w.send.mockImplementation(saved);
   openEditorOn('MC1');
   typeInEditor('Title', 'MC1 and welcome');
   await act(async () => press('Save'));
@@ -214,6 +218,68 @@ it('Undo after a change shows it, and puts back only once confirmed', async () =
   expect(server.rows()).toHaveLength(18);
   fireEvent.click(button(sheet, 'Put it back'));
   await waitFor(() => expect(titles()).toHaveLength(13));
+});
+
+it('waits for a save on its way, and holds Undo and new saves back until it is over', async () => {
+  const { w, server } = show({ server: { delayMs: 60 } });
+  w.send.mockImplementation(saved);
+  openEditorOn('MC1');
+  typeInEditor('Title', 'MC1 and welcome');
+  await act(async () => press('Save'));
+  const undo = () => within(document.querySelector<HTMLElement>('.v3-wsbar')!).getByRole<HTMLButtonElement>('button', { name: 'Undo' });
+  const off = () => undo().disabled || undo().getAttribute('aria-disabled') === 'true';
+  await waitFor(() => expect(off()).toBe(false));
+  let answer: () => void = () => undefined;
+  w.fieldSave.mockImplementation((r) => new Promise((resolve) => (answer = () => resolve({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: { recorded: false } }))));
+  await act(async () => fireEvent.click(undo()));
+  const start = jest.spyOn(server.client, 'start');
+  await resetNow();
+  await act(() => new Promise<void>((resolve) => setTimeout(resolve, 300)));
+  expect(w.fieldSave).toHaveBeenCalledTimes(1);
+  expect(start).not.toHaveBeenCalled();
+  expect(off()).toBe(true);
+  await act(async () => answer());
+  await waitFor(() => expect(start).toHaveBeenCalled());
+  fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true, shiftKey: true });
+  await waitFor(() => expect(toast()).toHaveTextContent('Reset to Sunday Service.'));
+  expect(w.fieldSave).toHaveBeenCalledTimes(1);
+});
+
+it('Undo in the message asks about unsaved changes first', async () => {
+  const { server } = show();
+  await resetNow();
+  await waitFor(() => expect(toast()).toHaveTextContent('Reset to Sunday Service.'));
+  openEditorOn('MC1');
+  typeInEditor('Title', 'MC1 and welcome');
+  const back = jest.spyOn(server.client, 'previewPutBack');
+  await pressUndo();
+  expect(await dialog(/Save changes to MC1/)).toBeInTheDocument();
+  expect(screen.queryByRole('dialog', { name: 'Put the runsheet back?' })).toBeNull();
+  expect(back).not.toHaveBeenCalled();
+  expect(server.rows()).toHaveLength(18);
+  act(() => keepEditing());
+});
+
+it('activities that are not as they were saved are named, and it is no success', async () => {
+  const { server } = show();
+  await resetNow();
+  await waitFor(() => expect(toast()).toHaveTextContent('Reset to Sunday Service.'));
+  server.setNext('differ');
+  await pressUndo();
+  const sheet = await dialog('Not everything is as it was');
+  expect(within(within(sheet).getByRole('list', { name: 'Not as they were saved' })).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Runsheet Huddle']);
+  expect(document.body).not.toHaveTextContent('Your runsheet is back as it was.');
+});
+
+it('Undo while someone is editing says what they can lose', async () => {
+  const { server } = show();
+  await resetNow();
+  await waitFor(() => expect(toast()).toHaveTextContent('Reset to Sunday Service.'));
+  server.setEditing({ name: 'Paolo Reyes', activity: 'Sermon' });
+  await pressUndo();
+  const sheet = await dialog('Put the runsheet back?');
+  await waitFor(() => expect(sheet).toHaveTextContent('Paolo Reyes is editing Sermon. What they save can be lost.'));
+  expect(server.rows()).toHaveLength(18);
 });
 
 it('section ends and the start time read as the template’s rows and the start give them', async () => {

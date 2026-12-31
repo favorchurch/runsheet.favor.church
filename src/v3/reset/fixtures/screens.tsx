@@ -25,7 +25,7 @@ import '@/v3/workspace/workspace.css';
 import { ResetSheet } from '../ResetSheet';
 import { ResetContext, useReset } from '../useReset';
 import { fakeResetServer, type FakeResetOptions, type FakeResetServer } from './fakeServer';
-import { sectionTemplateRows, templateRows } from './rows';
+import { readAt, sectionTemplateRows, templateRows } from './rows';
 
 /**
  * Issue 309 renders for /dev/v3/R309-reset*: Sunday 9:00 AM over a made-up Rock that lives in this tab, so a reset
@@ -75,8 +75,11 @@ function Workspace({ scene }: { scene: ResetScene }) {
     window.resetServer = server;
   }, [server]);
 
-  const [rows, setRows] = useState(() => server.rows());
-  const plan = useMemo(() => ({ ...base, sectionsEnabled: true as const, activities: retime(rows, base.serviceStartMinutes) }), [base, rows]);
+  const [{ rows, reads }, setRead] = useState(() => ({ rows: server.rows(), reads: 0 }));
+  const plan = useMemo(
+    () => ({ ...base, sectionsEnabled: true as const, loadedAt: readAt(base.loadedAt, reads), activities: retime(rows, base.serviceStartMinutes) }),
+    [base, rows, reads],
+  );
   const songs = useMemo(() => Object.fromEntries(rows.map(({ id }) => [id, FIXTURE_SONGS[server.standsFor(id)] ?? []])), [rows, server]);
   const offline = Boolean(scene.offline);
   const actions = useMemo(() => (plan.canEdit ? fixtureActions(plan) : undefined), [plan]);
@@ -103,7 +106,7 @@ function Workspace({ scene }: { scene: ResetScene }) {
     enabled: plan.canEdit && !scene.isTemplate,
     offline,
     unsaved,
-    onChanged: () => setRows(server.rows()),
+    onChanged: () => setRead((was) => ({ rows: server.rows(), reads: was.reads + 1 })),
   });
   // An open sheet is a history entry: it waits until the app router has marked the one it stands on.
   useEffect(() => {

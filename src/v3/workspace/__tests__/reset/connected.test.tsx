@@ -9,7 +9,7 @@ import { awarenessClient } from '@/v3/awareness/client';
 import { historyClient } from '@/v3/history/client';
 import { connectReset } from '@/v3/reset/client';
 import { fakeResetServer, type FakeResetOptions } from '@/v3/reset/fixtures/fakeServer';
-import { templateRows } from '@/v3/reset/fixtures/rows';
+import { readAt, templateRows } from '@/v3/reset/fixtures/rows';
 import { OVERLAY_KEY } from '@/v3/ui/overlayHistory';
 import { ConnectedWorkspace } from '@/v3/workspace/ConnectedWorkspace';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
@@ -28,6 +28,9 @@ jest.mock('@/v3/apply/client', () => ({ serverApplyClient: { list: jest.fn(), re
 jest.mock('@/v3/history/client', () => ({ historyClient: { listChanges: jest.fn(), saveField: jest.fn() } }));
 jest.mock('@/v3/actions/connected', () => ({ connectServiceActions: () => ({}) }));
 jest.mock('@/server-actions/v3/plan/activities', () => ({}));
+jest.mock('@/server-actions/v3/plan/saveDraft', () => ({
+  saveDraft: jest.fn(async (input) => jest.requireActual('@/v3/bulk/__fixtures__/harness').storedChanges(input)),
+}));
 const mockRefresh = jest.fn();
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ prefetch: jest.fn(), refresh: mockRefresh, push: jest.fn(), replace: jest.fn() }),
@@ -56,11 +59,15 @@ function show({ canEdit = true, template = false, identity = false, ...options }
   jest.mocked(historyClient.listChanges).mockImplementation(async () => ({ success: true, available: true, currentRevision: 9, entries: [...server.entries(), OLDER] }));
   const schedule = template ? { ...SCHEDULE, dateKey: null, template: true } : SCHEDULE;
   const person = { personId: 7, campus: 'Manila' };
+  let reads = 0;
   const page = () => (
-    <ConnectedWorkspace plan={{ ...plan, activities: server.rows() }} title="Sunday Service" sub="Manila" songs={{}} schedule={schedule} clock={{ dateKey: '2026-12-13', minutes: 587 }} identity={identity ? (person as never) : undefined} />
+    <ConnectedWorkspace plan={{ ...plan, loadedAt: readAt(plan.loadedAt, reads), activities: server.rows() }} title="Sunday Service" sub="Manila" songs={{}} schedule={schedule} clock={{ dateKey: '2026-12-13', minutes: 587 }} identity={identity ? (person as never) : undefined} />
   );
   const view = render(page());
-  mockRefresh.mockImplementation(() => view.rerender(page()));
+  mockRefresh.mockImplementation(() => {
+    reads += 1;
+    view.rerender(page());
+  });
   return { server, view, page };
 }
 const OLDER: V3ChangeLogEntry = { id: 1, channelId: 2291, revision: 5, entryIndex: 0, actorPersonId: 1, actorDisplayName: 'Paolo Reyes', changedAt: '2026-12-12T23:48:00.000Z', itemId: null, fieldKey: 'activity', beforeValue: null, afterValue: null, summary: 'Created from template.' };
@@ -103,6 +110,22 @@ it.each([
   expect(serverApplyClient.list).not.toHaveBeenCalled();
 });
 
+it('takes away what the Apply line still offered, as it names activities that are gone', async () => {
+  jest.mocked(serverApplyClient.list).mockResolvedValue({ success: true, targets: [{ channelId: 2292, name: 'S // 11AM', time: '11AM' }] });
+  show();
+  const flow = screen.getByRole('list', { name: 'Service flow' });
+  fireEvent.click(within(flow).getByRole('button', { name: /Sermon/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  const editor = screen.getByRole('region', { name: 'Edit activity' });
+  fireEvent.change(within(editor).getByLabelText('Title'), { target: { value: 'Sermon part 3' } });
+  await act(async () => void fireEvent.click(within(editor).getByRole('button', { name: 'Save' })));
+  const line = () => document.querySelector('.v3-ap-line');
+  await waitFor(() => expect(line()).toHaveTextContent('to the 11AM service'));
+  await reset();
+  await screen.findByText('Reset to Sunday Service.');
+  await waitFor(() => expect(line()).toBeNull());
+});
+
 it('Restore on the version before the reset puts the runsheet back', async () => {
   const { server } = show();
   await reset();
@@ -134,14 +157,18 @@ it('opens on a reset that stopped on another device', async () => {
   expect(await screen.findByRole('dialog', { name: 'Reset stopped part way' })).toHaveTextContent('Rock stopped answering.');
 });
 
-it('looks again when someone else changed the runsheet', async () => {
+it('follows a reset someone else has only just begun, and reads the runsheet again when it was a short one', async () => {
   const { server } = show();
   await pause(1200);
-  const look = jest.spyOn(server.client, 'readOpen');
+  // Nothing is written yet at the first look, and all is over by the second.
+  const look = jest.spyOn(server.client, 'readOpen').mockResolvedValue({ status: 'none' });
   const theirs: V3ChangeLogEntry = { ...OLDER, id: 2, revision: 6, actorPersonId: 2, fieldKey: 'reset-point', summary: 'Reset to template "Sunday Service".' };
   jest.mocked(awarenessClient.getChanges).mockResolvedValue({ success: true, available: true, currentRevision: 6, entries: [theirs] });
   act(() => void document.dispatchEvent(new Event('visibilitychange')));
-  await waitFor(() => expect(look).toHaveBeenCalled());
+  await waitFor(() => expect(look).toHaveBeenCalledTimes(1));
+  const refreshed = mockRefresh.mock.calls.length;
+  await waitFor(() => expect(look).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(mockRefresh.mock.calls.length).toBeGreaterThan(refreshed));
 });
 
 it.each([

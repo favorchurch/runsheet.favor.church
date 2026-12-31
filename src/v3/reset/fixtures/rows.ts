@@ -22,6 +22,9 @@ const ROWS: Array<[title: string, minutes: number, detail?: string]> = [
   ['Pack Down', 15],
 ];
 
+/** When the `reads`th read of a made-up plan was made: each is newer than the last, as on the real route. */
+export const readAt = (loadedAt: string, reads: number) => new Date(Date.parse(loadedAt) + reads * 1000).toISOString();
+
 /** The made-up "Sunday Service" template of the stamped design, 18 activities. */
 export const templateRows = (like: PlanActivity): PlanActivity[] =>
   ROWS.map(([title, durationMinutes, detail = ''], order) => ({
