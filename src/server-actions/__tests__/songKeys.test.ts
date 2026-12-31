@@ -338,7 +338,7 @@ describe('a song change', () => {
 
   it('stores keys before changing any titles when a save runs out of time', async () => {
     const keyValue = fakeRock.values.find((one) => one.EntityId === 2 && one.AttributeId === KEYS_ID)!.Id;
-    const oldTitle = fakeRock.value(2, 'ACTIVITYTITLE');
+    const oldTitle = fakeRock.value(2, 'ACTIVITYTITLE')!;
     const real = Date.now.bind(Date);
     let skew = 0;
     jest.spyOn(Date, 'now').mockImplementation(() => real() + skew);
@@ -359,7 +359,7 @@ describe('a song change', () => {
       if (url === `/AttributeValues/${id}` && body.Value === 'E') throw new Error('Rock API error: 500');
       return originals.patch(url, body);
     };
-    const oldTitle = fakeRock.value(2, 'ACTIVITYTITLE');
+    const oldTitle = fakeRock.value(2, 'ACTIVITYTITLE')!;
     const result = await saveDraft(draft({ fields: [field(2, 'ACTIVITYTITLE', oldTitle, 'Changed'), field(2, 'SONGKEYS', 'Bb-B', 'E')] }));
     expect(result).toMatchObject({ status: 'partial' });
     expect(fakeRock.value(2, 'ACTIVITYTITLE')).toBe(oldTitle);
@@ -375,7 +375,7 @@ describe('a song change', () => {
   });
 
   it('saves a title when Rock already holds the requested key', async () => {
-    const oldTitle = fakeRock.value(2, 'ACTIVITYTITLE');
+    const oldTitle = fakeRock.value(2, 'ACTIVITYTITLE')!;
     const fields = [field(2, 'ACTIVITYTITLE', oldTitle, 'Changed'), field(2, 'SONGKEYS', '', 'Bb-B')];
     expect(await saveDraft(draft({ fields }))).toMatchObject({ status: 'saved' });
     expect(fakeRock.value(2, 'ACTIVITYTITLE')).toBe('Changed');

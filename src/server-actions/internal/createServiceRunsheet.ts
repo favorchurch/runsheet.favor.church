@@ -45,7 +45,7 @@ async function loadCampusTemplateItems(
   return details.data.items
     .filter((row) => !(row.title && row.title.startsWith('Roster:')))
     .map((row, idx) => {
-      const attributeValues = { ...row.attributeValues, [SIBLINGKEY_ATTRIBUTE_KEY]: '' };
+      const attributeValues: Record<string, string> = { ...row.attributeValues, [SIBLINGKEY_ATTRIBUTE_KEY]: '' };
       const key = attributeValues[SONG_KEYS_FIELD_KEY];
       if (key !== undefined && (typeof key !== 'string' || !isStoredSongKeys(key))) {
         console.warn(`Skipping invalid song key on template activity ${row.title || row.id}`);
