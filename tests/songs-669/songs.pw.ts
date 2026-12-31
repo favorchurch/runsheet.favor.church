@@ -499,6 +499,43 @@ test.describe('one song', () => {
     await expect(firstRow).toBeFocused();
   });
 
+  test('from 1180, heading, sub line, Find and table share one left edge with and without an open song', async ({ page }) => {
+    const leftEdges = async () =>
+      page.evaluate(() => {
+        const left = (selector: string) => document.querySelector(selector)!.getBoundingClientRect().left;
+        const topRight = document.querySelector('.v3-top')!.getBoundingClientRect().right;
+        const pane = document.querySelector('.sg-pane')?.getBoundingClientRect() ?? null;
+        return {
+          title: left('.v3-top .v3-page-title'),
+          sub: left('.v3-top .v3-top-sub'),
+          find: left('.v3-fl-in'),
+          table: left('.sg-tbl-wrap'),
+          topRight,
+          paneLeft: pane?.left ?? null,
+        };
+      });
+
+    for (const size of [
+      { width: 1180, height: 800 },
+      DESKTOP,
+      { width: 1920, height: 1080 },
+    ]) {
+      for (const state of ['closed', 'open'] as const) {
+        await open(page, state === 'open' ? 'song' : 'library', size);
+        await ready(page);
+        if (state === 'open') await expect(page.locator('.sg-facts')).toBeVisible();
+        const edges = await leftEdges();
+        expect(Math.abs(edges.title - edges.sub), `${state} title/sub at ${size.width}`).toBeLessThanOrEqual(1);
+        expect(Math.abs(edges.title - edges.find), `${state} title/find at ${size.width}`).toBeLessThanOrEqual(1);
+        expect(Math.abs(edges.title - edges.table), `${state} title/table at ${size.width}`).toBeLessThanOrEqual(1);
+        if (state === 'open') {
+          expect(Math.abs(edges.topRight - edges.paneLeft!), `top meets pane at ${size.width}`).toBeLessThanOrEqual(1);
+        }
+        expect(await sideways(page), `${state} sideways at ${size.width}`).toBeLessThanOrEqual(0);
+      }
+    }
+  });
+
   test('service song sheet gains Open in Songs and Archived in Songs', async ({ page }) => {
     await open(page, 'song-sheet', DESKTOP);
     const dialog = page.getByRole('dialog', { name: 'All My Days' });

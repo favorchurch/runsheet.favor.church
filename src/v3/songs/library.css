@@ -145,7 +145,7 @@
   .v3 .sg-pane .v3-svc-top :focus-visible { outline-color: var(--focus-on-dark); }
 }
 @media (min-width: 1180px) {
-  .v3 .v3-main:has(> .sg-pane) > :not(.sg-pane) { margin-right: var(--side); }
+  .v3 .v3-main:has(> .sg-pane) { padding-right: var(--side); }
   .v3 .sg-pane { position: fixed; top: 0; right: 0; bottom: 0; width: var(--side); min-height: 0; display: flex; flex-direction: column; background: var(--surface); border-left: var(--hair) solid var(--rule-2); z-index: var(--z-fab); }
   .v3 .sg-pane .v3-svc-top { position: static; }
   .v3 .sg-bar .sg-back { display: none; }
