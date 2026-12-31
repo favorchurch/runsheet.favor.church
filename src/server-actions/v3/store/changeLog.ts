@@ -28,7 +28,7 @@ import {
   fetchLatestRecordedFieldValues,
 } from '@/server-actions/v3/internal/storeRepository';
 import { withSectionSummaries } from '@/server-actions/v3/plan/sectionSummaries';
-import { isRestrictedChangeFieldKey } from '@/lib/v3/store/redaction';
+import { entriesForReader, isRestrictedChangeFieldKey } from '@/lib/v3/store/redaction';
 
 const log = serverLog('v3ChangeLog');
 
@@ -240,7 +240,7 @@ export async function v3GetChangeLog(
       success: true,
       available: true,
       currentRevision,
-      entries,
+      entries: entriesForReader(entries, access.canEdit),
     };
   } catch (error) {
     log.error('Failed to fetch V3 change log:', error instanceof Error ? error.message : error);

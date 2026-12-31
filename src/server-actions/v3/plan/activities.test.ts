@@ -709,6 +709,16 @@ describe('activity actions', () => {
     expect(store.appended).toHaveLength(1);
   });
 
+  it('makes one activity when the same request is sent twice at the same moment (issue 467)', async () => {
+    const deleted = await deleteActivity({ channelId: MNL_CHANNEL, itemId: 2 });
+    const snapshot = (deleted as any).restore;
+    const send = () => restoreActivity({ channelId: MNL_CHANNEL, snapshot, requestKey: 'both-at-once' });
+    const [one, two] = await Promise.all([send(), send()]);
+    expect(one).toMatchObject({ status: 'saved' });
+    expect(two).toMatchObject({ status: 'saved', itemId: (one as { itemId: number }).itemId });
+    expect(titles()).toEqual(['Welcome', 'Worship', 'Sermon']);
+  });
+
   it('makes the activity on a repeated restore when the first one wrote nothing', async () => {
     const deleted = await deleteActivity({ channelId: MNL_CHANNEL, itemId: 2 });
     const snapshot = (deleted as any).restore;

@@ -2,6 +2,7 @@ import { describe, expect, it } from '@jest/globals';
 import { PREACHER_NOTES_ATTRIBUTE_GUID, PREACHER_NOTES_ATTRIBUTE_KEY } from '@/lib/preacherNotes';
 import {
   buildChangeSummary,
+  entriesForReader,
   isRestrictedPreacherNoteField,
   PREACHER_NOTES_CHANGE_SUMMARY,
   sanitizeChangeEntry,
@@ -9,6 +10,7 @@ import {
   sanitizeSnapshotSummary,
   sanitizeSnapshotWithRedactions,
 } from './redaction';
+import type { V3ChangeLogEntry } from './types';
 
 describe('V3 store preacher-note redaction and summaries', () => {
   it('recognizes all preacher-note field key variants and attribute GUID', () => {
@@ -228,6 +230,17 @@ describe('V3 store preacher-note redaction and summaries', () => {
     expect(JSON.stringify(clean)).not.toContain('do not persist');
   });
 
+  it('keeps an object or list that sits in two places in both, and still ends a cycle (issue 535)', () => {
+    const timing = { endsAt: 555 };
+    const people = ['Jo'];
+    const loop: Record<string, unknown> = { name: 'loop' };
+    loop.self = loop;
+    expect(sanitizeSnapshotForStorage({ rows: [{ timing, people }, { timing, people }], loop })).toEqual({
+      rows: [{ timing: { endsAt: 555 }, people: ['Jo'] }, { timing: { endsAt: 555 }, people: ['Jo'] }],
+      loop: { name: 'loop', self: null },
+    });
+  });
+
   it('strips restricted entries matched by fieldKey, attributeKey, guid, or attributeGuid even when key is present, and preserves Date values and circular objects safely', () => {
     const circular: Record<string, unknown> = {
       updatedAt: new Date('2026-10-11T00:00:00.000Z'),
@@ -248,5 +261,25 @@ describe('V3 store preacher-note redaction and summaries', () => {
       self: null,
     });
     expect(JSON.stringify(clean)).not.toContain('Secret');
+  });
+});
+
+describe('entriesForReader (issue 497)', () => {
+  const KEY = '0f8fad5b-d9cb-469f-a165-70867728950e';
+  const entry = (beforeValue: string | null, afterValue: string | null) => ({ itemId: 1, fieldKey: 'PLATFORM', beforeValue, afterValue }) as V3ChangeLogEntry;
+
+  it('gives a viewer no raw person key, and leaves every other value as it is', () => {
+    const entries = [entry(KEY, 'Sam Giver'), entry(null, KEY.toUpperCase()), entry('Two songs', '12'), entry(`Ask ${KEY}`, '')];
+    expect(entriesForReader(entries, false).map((e) => [e.beforeValue, e.afterValue])).toEqual([
+      ['', 'Sam Giver'],
+      [null, ''],
+      ['Two songs', '12'],
+      [`Ask ${KEY}`, ''],
+    ]);
+  });
+
+  it('leaves the key to someone who may edit: their restore puts that person back with it', () => {
+    const entries = [entry(KEY, 'Sam Giver')];
+    expect(entriesForReader(entries, true)).toEqual(entries);
   });
 });
