@@ -3,6 +3,7 @@
  */
 import '@testing-library/jest-dom';
 import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import { SONG_FIELD_KEY } from '@/lib/v3/plan/types';
 import { SongLine } from '@/v3/bulk/songs/SongLine';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
