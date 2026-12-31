@@ -24,7 +24,7 @@ touches:
 ## Decided
 - A song key belongs to one song on one activity, so the server clears the stored key in every save that changes or removes the song. Older open tabs send whole rows with the key they loaded, so a whole-row save never writes a key onto an existing row. Only a save that names the key does.
 - The old key is cleared before the new song is written, and put back if Rock refuses the song. Rock has no transactions, and a missing key is safer on a Sunday than a key on the wrong song.
-- Anything that writes fields one at a time (version restore, Undo of a copy, offline restore, apply) writes the song first and the key after it, and leaves the key when the song was not written.
+- Anything that writes fields one at a time (version restore, Undo of a copy, apply) writes the song first and the key after it, and leaves the key when the song was not written.
 
 In the code: rockBulkSaveRunsheetItems and writeCopiedField are the two places that write a song. SONGKEYS is hidden like SECTION, so no column list names it. src/server-actions/__tests__/songKeys.test.ts.
 

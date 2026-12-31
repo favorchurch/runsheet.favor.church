@@ -224,34 +224,6 @@ function movedCard(
   };
 }
 
-const isKey = (field: Pick<DraftField, 'field'>) => field.field === SONG_KEYS_FIELD_KEY;
-
-const songOf = (fields: readonly DraftField[], itemId: number) => fields.find((f) => f.itemId === itemId && f.field === SONG_FIELD_KEY);
-
-/** The rows a review card asks a song about. */
-const songCards = (cards: readonly ConflictCard[]) => cards.flatMap((card) => (card.kind === 'field' && card.field === SONG_FIELD_KEY ? [card] : []));
-
-function fieldOp(field: DraftField, prepare: PrepareValue): OfflineOp {
-  return { opId: field.opId, kind: 'saveField', itemId: field.itemId, field: field.field, baseValue: field.base, value: prepare(field.field, field.value) };
-}
-
-/**
- * Sends keys whose song has just been stored. Storing the song cleared the key in Rock, so each goes
- * over the empty one, unless Rock still holds the key it was typed on. `sent` carries the bases used;
- * a key with no result was not answered.
- */
-async function sendKeys(keys: readonly DraftField[], transport: OfflineTransport, prepare: PrepareValue) {
-  if (keys.length === 0) return { sent: [] as DraftField[], results: new Map<string, Result>() };
-  const loaded = await transport.loadPlan().catch(() => null);
-  const activities = loaded ? toCachedServicePlan(loaded).activities : [];
-  const sent = keys.map((key) => {
-    const held = activities.find((a) => a.id === key.itemId)?.fields[SONG_KEYS_FIELD_KEY] ?? '';
-    return held === (key.base ?? '') ? key : { ...key, base: '' };
-  });
-  const res = await sendOps(transport, sent.map((key) => fieldOp(key, prepare))).catch(() => null);
-  return { sent, results: new Map(res && res !== 'gate' ? res.results.map((r) => [r.opId, r.result]) : []) };
-}
-
 function emptyReview(): OfflineReview {
   return { synced: 0, others: 0, othersBy: [], cards: [], decisions: {}, applied: [] };
 }
@@ -277,14 +249,17 @@ export async function syncDraft(
   const invalid = draft.fields.filter(isInvalid);
   const sendable = draft.fields.filter((f) => !isInvalid(f));
   const review = draft.review ?? emptyReview();
-  // A key follows its song: with a song change it waits for that song to be stored, and while a card
-  // asks about the song it waits for the answer.
-  const asked = new Set(songCards(review.cards).map((card) => card.itemId));
-  const held = sendable.filter((f) => isKey(f) && asked.has(f.itemId));
-  const waiting = sendable.filter((f) => isKey(f) && !asked.has(f.itemId) && songOf(sendable, f.itemId));
-  const first = sendable.filter((f) => !held.includes(f) && !waiting.includes(f));
   const ops: OfflineOp[] = [
-    ...first.map((f) => fieldOp(f, prepare)),
+    ...sendable.map(
+      (f): OfflineOp => ({
+        opId: f.opId,
+        kind: 'saveField',
+        itemId: f.itemId,
+        field: f.field,
+        baseValue: f.base,
+        value: prepare(f.field, f.value),
+      }),
+    ),
     ...draft.moves.map(
       (m): OfflineOp => ({ opId: m.opId, kind: 'move', itemId: m.itemId, direction: m.direction, baseAfterItemId: m.baseAfterItemId }),
     ),
@@ -292,7 +267,7 @@ export async function syncDraft(
 
   if (ops.length === 0) {
     if (review.cards.length > 0)
-      return outcome('review', settle(draft, { status: 'review', failedStage: undefined, fields: held }), { leftovers: invalid });
+      return outcome('review', settle(draft, { status: 'review', failedStage: undefined, fields: [] }), { leftovers: invalid });
     return outcome('synced', null, { leftovers: invalid });
   }
 
@@ -315,21 +290,14 @@ export async function syncDraft(
   const deleted = new Map<number, DraftField[]>();
   let synced = 0;
 
-  const songResult = (itemId: number) => byOp.get(songOf(first, itemId)!.opId);
-  const after = await sendKeys(waiting.filter((f) => songResult(f.itemId)?.status === 'saved'), transport, prepare);
-  for (const field of [...first, ...waiting]) {
-    const follows = waiting.includes(field);
-    const key = after.sent.find((one) => one.opId === field.opId);
-    // A key that was not sent goes where its song went.
-    const result = key ? after.results.get(key.opId) : follows ? songResult(field.itemId) : byOp.get(field.opId);
+  for (const field of sendable) {
+    const result = byOp.get(field.opId);
     if (result?.status === 'saved') synced += 1;
-    else if (result?.status === 'conflict') {
-      if (follows && !key) held.push(field);
-      else cards.push(fieldCard(key ?? field, result, draft.base));
-    } else if (result?.status === 'failed' && result.reason === 'not-found')
+    else if (result?.status === 'conflict') cards.push(fieldCard(field, result, draft.base));
+    else if (result?.status === 'failed' && result.reason === 'not-found')
       deleted.set(field.itemId, [...(deleted.get(field.itemId) ?? []), field]);
     else if (isPermanent(result)) rejected.push(field);
-    else keepFields.push(key ?? field);
+    else keepFields.push(field);
   }
 
   const myOrder = orderAfterMoves(orderOf(draft.base), draft.moves);
@@ -371,7 +339,7 @@ export async function syncDraft(
         status: 'failed',
         failedStage: 'sync',
         base,
-        fields: [...keepFields, ...held, ...invalid],
+        fields: [...keepFields, ...invalid],
         moves: keepMoves,
         review: nextReview,
       }),
@@ -382,7 +350,7 @@ export async function syncDraft(
     );
   }
   if (nextReview.cards.length > 0) {
-    return outcome('review', settle(draft, { status: 'review', failedStage: undefined, base, fields: held, moves: [], review: nextReview }), {
+    return outcome('review', settle(draft, { status: 'review', failedStage: undefined, base, fields: [], moves: [], review: nextReview }), {
       synced,
       leftovers: invalid,
       rejected,
@@ -623,12 +591,8 @@ export async function applyDecisions(
     if (card.kind === 'field') {
       if (!freshIds.has(card.itemId)) {
         // Deleted since the card was made: ask again, as edited here and deleted by someone else.
-        const its = card.field === SONG_FIELD_KEY ? current.fields.filter((f) => isKey(f) && f.itemId === card.itemId) : [];
-        const again = deletedCard(card.itemId, [{ opId: card.id, field: card.field, value: card.mine }, ...its], draft.base);
-        if (again) {
-          newCards.push({ ...again, by: undefined });
-          current = settle(current, { fields: current.fields.filter((f) => !its.includes(f)) });
-        }
+        const again = deletedCard(card.itemId, [{ opId: card.id, field: card.field, value: card.mine }], draft.base);
+        if (again) newCards.push({ ...again, by: undefined });
         continue;
       }
       const opId = `${card.id}-a`.slice(0, 64);
@@ -706,35 +670,12 @@ export async function applyDecisions(
     }
     for (const card of mineCards) if (failedCards.has(card.id)) keepCards.push(card);
     synced += [...pendingCards].filter((id) => !settled.has(id)).length;
-
-    // The keys held for a song card: sent once it is stored, gone with a song that cannot be.
-    const songs = songCards(mineCards).filter((card) => pendingCards.has(card.id));
-    const keysOf = (cards: typeof songs) => current.fields.filter((f) => isKey(f) && cards.some((card) => card.itemId === f.itemId));
-    const refused = keysOf(songs.filter((card) => isPermanent(byOp.get(`${card.id}-a`.slice(0, 64)))));
-    rejected.push(...refused);
-    const after = await sendKeys(keysOf(songs.filter((card) => !settled.has(card.id))), transport, prepare);
-    const done = new Set(refused.map((f) => f.opId));
-    for (const key of after.sent) {
-      const result = after.results.get(key.opId);
-      if (result?.status === 'saved') synced += 1;
-      else if (result?.status === 'conflict') newCards.push(fieldCard(key, result, latest));
-      else if (isPermanent(result)) rejected.push(key);
-      else if (!(result?.status === 'failed' && result.reason === 'not-found')) continue;
-      done.add(key.opId);
-    }
-    current = settle(current, {
-      // One not answered stays, over the value it was sent against.
-      fields: current.fields.filter((f) => !done.has(f.opId)).map((f) => after.sent.find((key) => key.opId === f.opId) ?? f),
-    });
   }
 
   if (keepCards.length > 0) {
     const decisions = Object.fromEntries(keepCards.map((card) => [card.id, review.decisions[card.id]]));
     return { ...failedApply(current, { ...progress(), cards: [...keepCards, ...newCards], decisions }), rejected };
   }
-  // A key held for a song this person gave up goes with it.
-  const givenUp = new Set(songCards(review.cards).flatMap((card) => (review.decisions[card.id] === 'mine' ? [] : [card.itemId])));
-  if (givenUp.size > 0) current = settle(current, { fields: current.fields.filter((f) => !(isKey(f) && givenUp.has(f.itemId))) });
   if (newCards.length > 0) {
     return outcome(
       'review',

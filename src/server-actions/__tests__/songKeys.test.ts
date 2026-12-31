@@ -4,9 +4,6 @@ import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import * as fieldLock from '@/lib/v3/fieldLock';
 import { acquireFieldLock } from '@/lib/v3/fieldLock';
 import { canRecreate } from '../v3/apply/restorable';
-import { createDraft, recordField } from '@/v3/offline/draft';
-import { applyDecisions, syncDraft } from '@/v3/offline/reconcile';
-import { applyOfflineBatch } from '../v3/plan/applyOfflineBatch';
 import { fakeRedis } from '../v3/services/testRock';
 import { isRedisEnabled, redisCommand } from '@/server-actions/internal/redisClient';
 import { rockCreateServiceRunsheet } from '@/server-actions/rockCreateServiceRunsheet';
@@ -389,94 +386,6 @@ it('putting a version back brings the song and its key back together', async () 
 
   expect([fakeRock.value(2, 'SONGITEMID'), fakeRock.value(2, 'SONGKEYS')]).toEqual(['555', 'Bb-B']);
   libraryUntouched();
-});
-
-describe('offline changes, synced', () => {
-  const transport = {
-    applyBatch: (ops: Parameters<typeof applyOfflineBatch>[0]['ops']) => applyOfflineBatch({ channelId: TEN, ops }),
-    loadPlan: async () => plan(),
-  };
-  const typed = async (...edits: Array<[string, string, string]>) =>
-    edits.reduce(
-      (kept, [key, value, loaded]) => recordField(kept, { itemId: 2, field: key, value, loaded }),
-      createDraft({ personId: 505, campus: 'MNL' }, TEN, await plan()),
-    );
-  const held = () => [fakeRock.value(2, 'SONGITEMID'), fakeRock.value(2, 'SONGKEYS')];
-  const KEY = (value: string, loaded = 'Bb-B'): [string, string, string] => ['SONGKEYS', value, loaded];
-  const SONG: [string, string, string] = ['SONGITEMID', '556', '555'];
-
-  it('end with the song and the key typed after it, the one typed before it gone', async () => {
-    const kept = await typed(KEY('E'), SONG, KEY('G', ''));
-    expect(kept.fields.map((f) => [f.field, f.value])).toEqual([['SONGITEMID', '556'], ['SONGKEYS', 'G']]);
-    expect(await syncDraft(kept, transport)).toMatchObject({ kind: 'synced', synced: 2, draft: null });
-    expect(held()).toEqual(['556', 'G']);
-    libraryUntouched();
-  });
-
-  it('drop a key edit when the song is changed after it', async () => {
-    expect((await typed(KEY('E'), SONG)).fields.map((f) => f.field)).toEqual(['SONGITEMID']);
-  });
-
-  it('keep the loaded key named beside a new song, also when the song is typed back and forth', async () => {
-    const kept = await typed(SONG, KEY('Bb-B'));
-    expect(kept.fields.map((f) => f.field)).toEqual(['SONGITEMID', 'SONGKEYS']);
-    await syncDraft(kept, transport);
-    expect(held()).toEqual(['556', 'Bb-B']);
-  });
-
-  it('send the key after its song whatever order the device kept them in', async () => {
-    const kept = await typed(SONG, KEY('G'));
-    await syncDraft({ ...kept, fields: [...kept.fields].reverse() }, transport);
-    expect(held()).toEqual(['556', 'G']);
-  });
-
-  it('do not send the key when the song is not stored, and send it over the empty one once the card is applied', async () => {
-    const kept = await typed(SONG, KEY('G'));
-    fakeRock.setValue(2, 'SONGITEMID', '557');
-    fakeRock.setValue(2, 'SONGKEYS', 'A');
-    const first = await syncDraft(kept, transport);
-    expect(first).toMatchObject({ kind: 'review', draft: { fields: [{ field: 'SONGKEYS', value: 'G' }] } });
-    expect(first.draft!.review!.cards).toEqual([expect.objectContaining({ field: 'SONGITEMID' })]);
-    expect(held()).toEqual(['557', 'A']);
-
-    // Synced again before the card is answered: still not sent.
-    expect(await syncDraft(first.draft!, transport)).toMatchObject({ kind: 'review', draft: { fields: [{ field: 'SONGKEYS' }] } });
-    expect(held()).toEqual(['557', 'A']);
-
-    const card = first.draft!.review!.cards[0].id;
-    const decide = (pick: 'mine' | 'theirs') => ({ ...first.draft!, review: { ...first.draft!.review!, decisions: { [card]: pick } } });
-    expect(await applyDecisions(decide('theirs'), transport)).toMatchObject({ kind: 'synced', draft: null });
-    expect(held()).toEqual(['557', 'A']);
-    expect(await applyDecisions(decide('mine'), transport)).toMatchObject({ kind: 'synced', draft: null });
-    expect(held()).toEqual(['556', 'G']);
-  });
-
-  it('keep the key for the next send when Rock refuses its song', async () => {
-    const songValue = fakeRock.values.find((value) => value.EntityId === 2 && value.AttributeId === SONG_ID)!.Id;
-    fakeRock.patch = async (url, body) => {
-      if (url === `/AttributeValues/${songValue}`) throw new Error('Rock API error: 500');
-      return originals.patch(url, body);
-    };
-    const failed = await syncDraft(await typed(SONG, KEY('G')), transport);
-    expect(failed).toMatchObject({ kind: 'failed', draft: { fields: [{ field: 'SONGITEMID' }, { field: 'SONGKEYS', value: 'G' }] } });
-    expect(held()).toEqual(['555', 'Bb-B']);
-    fakeRock.patch = originals.patch;
-    await syncDraft(failed.draft!, transport);
-    expect(held()).toEqual(['556', 'G']);
-  });
-
-  it('send a key left after its stored song over the empty value', async () => {
-    const keyValue = fakeRock.values.find((value) => value.EntityId === 2 && value.AttributeId === KEYS_ID)!.Id;
-    fakeRock.patch = async (url, body) => {
-      if (url === `/AttributeValues/${keyValue}` && body.Value) throw new Error('Rock API error: 500');
-      return originals.patch(url, body);
-    };
-    const failed = await syncDraft(await typed(SONG, KEY('G')), transport);
-    expect(failed.draft!.fields.map((f) => [f.field, f.base, f.value])).toEqual([['SONGKEYS', '', 'G']]);
-    fakeRock.patch = originals.patch;
-    expect(await syncDraft(failed.draft!, transport)).toMatchObject({ kind: 'synced' });
-    expect(held()).toEqual(['556', 'G']);
-  });
 });
 
 it('a key and title change in one draft are one Save and one version, which the answer can undo', async () => {
