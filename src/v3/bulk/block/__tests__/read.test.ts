@@ -80,7 +80,7 @@ describe('readBlock', () => {
     ['a song id below one', (b) => (b.rows[0].cells[0].song.id = -1)],
     ['a song id with a fraction', (b) => (b.rows[0].cells[0].song.id = 1.5)],
     ['a key that is no key', (b) => (b.rows[0].cells[0].song.key = 'G) <b>')],
-    ['a title too long', (b) => (b.rows[0].cells[0].title = 'x'.repeat(20_001))],
+    ['a title too long', (b) => (b.rows[0].cells[0].title = 'x'.repeat(100_001))],
   ])('refuses %s', (_, change) => {
     expect(readBlock(bent(change))).toBeNull();
   });

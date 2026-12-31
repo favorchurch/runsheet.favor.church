@@ -1,10 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type { PlanActivity } from '@/lib/v3/plan/types';
 import type { CellAt } from '../cells';
 import type { TableColumn } from '../layout';
-import { blockRect, cellKeyAt, findCell, isOneCell, type CellBlock } from './model';
+import { blockRect, cellKeyAt, findCell, isOneCell, type CellBlock, type CellKey } from './model';
 
 /** A press on these leaves a block as it is: they act on it, or only move the table. */
 const KEEPS_BLOCK = '.v3-bk-menu, .v3-bk-dot, .v3-bk-more, .tc-pop';
@@ -30,10 +30,13 @@ export function useCellBlock({ rows, table, sel, editing, tableRef, wrapRef }: C
   const corner: CellAt | null = live && block ? findCell(block.corner, rows, table) : null;
 
   const end = useCallback(() => setBlock(null), []);
-  const span = useCallback(
-    (from: CellAt, to: CellAt) => setBlock({ anchor: cellKeyAt(from, rows, table), corner: cellKeyAt(to, rows, table) }),
-    [rows, table],
-  );
+  // A drag holds on to `span` from the press: the rows are read as they are when it calls.
+  const latest = useRef({ rows, table });
+  latest.current = { rows, table };
+  const span = useCallback((from: CellKey, to: CellAt) => {
+    const { rows, table } = latest.current;
+    if (rows[to.row] && table[to.col]) setBlock({ anchor: from, corner: cellKeyAt(to, rows, table) });
+  }, []);
 
   // A press anywhere but a cell ends the block; a press on a cell is that cell's own business.
   const shown = rect !== null;

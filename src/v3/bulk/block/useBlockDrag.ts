@@ -7,15 +7,15 @@ import { stickyBottom } from '../stickyTop';
 /** How near an edge of the table's room the pointer moves the table on, and how fast at most, in px a frame. */
 export const SCROLL_ZONE = 36;
 const SCROLL_STEP = 24;
-/** A wobble smaller than this is no move towards an edge. */
-const SLOP = 4;
+/** A wobble smaller than this is no move towards an edge: a click near one scrolls nothing. */
+const SLOP = 12;
 
 export interface BlockDrag {
   /** Where the pointer was as the drag began. */
   x: number;
   y: number;
-  /** A held dot (pointer events); else the mouse. */
-  pointer?: boolean;
+  /** The pointer that holds a dot, heard alone; without it the drag is the mouse's. */
+  pointer?: { id: number };
   /** From the pointer to the point whose cell is taken: a finger on a dot is held off its corner. */
   offset?: { x: number; y: number };
   /** The cell under the pointer now. */
@@ -96,29 +96,37 @@ export function useBlockDrag({ wrapRef, tableRef, pinnedWidth, bottomEdge }: Blo
       frame = window.requestAnimationFrame(scroll);
     };
 
+    const dot = drag.pointer !== undefined;
+    /** A second finger on the screen is not this drag's. */
+    const other = (event: Event) => dot && (event as PointerEvent).pointerId !== drag.pointer!.id;
+
     const move = (event: MouseEvent) => {
+      if (other(event)) return;
       // Let go outside the window: no release was heard.
-      if (!drag.pointer && event.buttons === 0) return finish();
+      if (!dot && event.buttons === 0) return finish();
       [x, y] = [event.clientX, event.clientY];
       [left, right, top, bottom] = [Math.min(left, x), Math.max(right, x), Math.min(top, y), Math.max(bottom, y)];
       target = event.target as Element | null;
       under();
     };
     const hold = (event: Event) => event.preventDefault();
-    const moves = drag.pointer ? 'pointermove' : 'mousemove';
-    const ends = drag.pointer ? ['pointerup', 'pointercancel'] : ['mouseup'];
+    const moves = dot ? 'pointermove' : 'mousemove';
+    const ends = dot ? ['pointerup', 'pointercancel'] : ['mouseup'];
+    const release = (event: Event) => {
+      if (!other(event)) finish();
+    };
     const finish = () => {
       stop.current = null;
       window.cancelAnimationFrame(frame);
       document.removeEventListener(moves, move as EventListener, true);
-      for (const name of ends) document.removeEventListener(name, finish, true);
+      for (const name of ends) document.removeEventListener(name, release, true);
       for (const name of ['selectstart', 'dragstart']) document.removeEventListener(name, hold, true);
       window.removeEventListener('blur', finish);
       drag.onEnd?.();
     };
 
     document.addEventListener(moves, move as EventListener, true);
-    for (const name of ends) document.addEventListener(name, finish, true);
+    for (const name of ends) document.addEventListener(name, release, true);
     for (const name of ['selectstart', 'dragstart']) document.addEventListener(name, hold, true);
     window.addEventListener('blur', finish);
     frame = window.requestAnimationFrame(scroll);

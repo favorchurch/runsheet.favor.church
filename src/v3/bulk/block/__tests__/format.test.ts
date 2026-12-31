@@ -61,6 +61,15 @@ describe('the plain text of a block', () => {
     expect(blockText(one)).toBe('Say "Amen"');
   });
 
+  it('copies a value from before the editor as the cell shows it, in both forms', () => {
+    const old = takeBlock({ r0: 0, r1: 0, c0: 3, c1: 3 }, sources([activity(1)], { value: () => '**Sermon**\nNotes' }));
+    expect(blockText(old)).toBe('Sermon\nNotes');
+    const [td] = cells(blockHtml(old));
+    expect(td.querySelector('strong')?.textContent).toBe('Sermon');
+    expect(td.querySelectorAll('br')).toHaveLength(1);
+    expect(td.textContent).not.toContain('**');
+  });
+
   it('keeps a cell link on a line of its own', () => {
     expect(cellText(block.rows[0].cells[4])).toBe('a < b & c\nhttps://example.org/plan');
   });

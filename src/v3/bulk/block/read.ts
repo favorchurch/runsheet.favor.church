@@ -11,7 +11,7 @@ import { BLOCK_ATTR, type ClipBlock, type ClipCell, type ClipColumn, type ClipKi
  * through the link field's rule. Anything off makes the whole block no block, and the paste reads the plain text.
  */
 
-const LIMITS = { html: 4_000_000, columns: 40, rows: 500, cells: 8_000, text: 20_000, name: 500, key: 100, people: 40 };
+const LIMITS = { html: 4_000_000, columns: 40, rows: 500, cells: 8_000, text: 100_000, name: 500, key: 100, people: 40 };
 const KINDS: readonly ClipKind[] = ['title', 'minutes', 'people', 'rich'];
 /** Names an object answers to by itself, which must never be read as a column. */
 const RESERVED = new Set(['__proto__', 'constructor', 'prototype']);
@@ -108,4 +108,17 @@ export function readBlock(html: string): ClipBlock | null {
     // Not encoded, not JSON, or not a block.
     return null;
   }
+}
+
+/**
+ * The activity name of one Activity cell Runsheet copied, or null. Its plain text also holds the song's line,
+ * which a paste into an Activity cell must not join to the name.
+ */
+export async function copiedTitle(): Promise<string | null> {
+  const items = (await navigator.clipboard?.read?.().catch(() => [])) ?? [];
+  const item = items.find((one) => one.types.includes('text/html'));
+  if (!item) return null;
+  const block = readBlock(await (await item.getType('text/html')).text());
+  const cell = block?.rows.length === 1 && block.columns.length === 1 ? block.rows[0].cells[0] : null;
+  return cell?.kind === 'title' ? cell.title : null;
 }

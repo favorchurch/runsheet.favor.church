@@ -1,4 +1,4 @@
-import { extractCellUrl, htmlToPlainText } from '@/lib/richText';
+import { extractCellUrl, htmlToPlainText, legacyValueToHtml } from '@/lib/richText';
 import { sanitizeRichText } from '@/lib/sanitizeRichText';
 import { durationInputText } from '@/lib/v3/plan/duration';
 import type { PlanActivity } from '@/lib/v3/plan/types';
@@ -117,7 +117,8 @@ export function cellText(cell: ClipCell): string {
       return peopleCellText(cell.values.map((entry) => entry.value));
     case 'rich': {
       const { contentHtml, url } = extractCellUrl(cell.html);
-      return [htmlToPlainText(contentHtml), url].filter(Boolean).join('\n');
+      // A value from before the editor (**bold**, raw line breaks) copies as the cell shows it.
+      return [htmlToPlainText(legacyValueToHtml(contentHtml)), url].filter(Boolean).join('\n');
     }
   }
 }
@@ -176,7 +177,7 @@ function cellHtml(cell: ClipCell): string {
   const plain = () => escapeHtml(cellText(cell)).replace(/\n/g, BREAK);
   if (cell.kind !== 'rich') return plain();
   const { contentHtml, url } = extractCellUrl(cell.html);
-  const clean = sanitizeRichText(contentHtml);
+  const clean = sanitizeRichText(legacyValueToHtml(contentHtml));
   if (clean === null) return plain();
   const body = linesOf(new DOMParser().parseFromString(clean, 'text/html').body, 0);
   const href = url ? safeLinkHref(url) : null;

@@ -55,6 +55,7 @@ import { locateLeft, moreColumnsStep, scrollState, tableColumns, teamEmphasis, t
 import { BlockHandles, type BlockEnd } from './block/BlockHandles';
 import { BlockMenu } from './block/BlockMenu';
 import { clipData, takeBlock } from './block/format';
+import { copiedTitle } from './block/read';
 import { cellCount, cellKeyAt, edgesOf, findCell, grownCorner, holdsCell, isOneCell, rectBetween, spokenBlock, type BlockRect } from './block/model';
 import { revealCell } from './block/reveal';
 import { useBlockDrag } from './block/useBlockDrag';
@@ -843,7 +844,8 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
   const closeMenu = (refocus: boolean) => {
     setMenu(null);
     seal();
-    if (refocus && selAt) focusCell(selAt);
+    // The block's menu can be far from the cell the block starts from: the table stays where it is.
+    if (refocus && selAt) focusCell(selAt, menu?.block ? { preventScroll: true } : undefined);
   };
   const longPress = useLongPress((target) => {
     const at = parseCell(target);
@@ -855,7 +857,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
   /** Makes the block from the selected cell to `to` and brings that end into view. */
   const growTo = (to: At) => {
     if (!selAt) return;
-    cellBlock.span(selAt, to);
+    cellBlock.span(cellKeyAt(selAt, rows, table), to);
     const el = cells.current.get(cellId(to.row, to.col));
     if (el) reveal(el);
   };
@@ -865,7 +867,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     // The whole table is taken where it is scrolled: the first cell's own scroll would leave it.
     if (selKey !== cellId(first.row, first.col)) stays.current = cellId(first.row, first.col);
     select(first, { preventScroll: true });
-    cellBlock.span(first, last);
+    cellBlock.span(cellKeyAt(first, rows, table), last);
   };
 
   const blockDrag = useBlockDrag({ wrapRef, tableRef, pinnedWidth: stickyWidth, bottomEdge: roomEdge });
@@ -889,6 +891,8 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
       return;
     }
     let drawn = false;
+    // By activity and column from the start: a reload under the drag can move the rows.
+    const from = cellKeyAt(at, rows, table);
     blockDrag({
       x: event.clientX,
       y: event.clientY,
@@ -900,7 +904,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
           dragging(true);
           window.getSelection()?.removeAllRanges();
         }
-        cellBlock.span(at, to);
+        cellBlock.span(from, to);
       },
       onEnd: () => {
         if (!drawn) return;
@@ -917,15 +921,16 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     const fixed = end === 'end' ? { row: rect.r0, col: rect.c0 } : { row: rect.r1, col: rect.c1 };
     const moving = end === 'end' ? { row: rect.r1, col: rect.c1 } : { row: rect.r0, col: rect.c0 };
     anchorAt(fixed);
-    cellBlock.span(fixed, moving);
+    const from = cellKeyAt(fixed, rows, table);
+    cellBlock.span(from, moving);
     // Just inside the block from its corner, so that nothing changes before the finger moves.
     const into = end === 'end' ? -4 : 4;
     blockDrag({
       x: event.clientX,
       y: event.clientY,
-      pointer: true,
+      pointer: { id: event.pointerId },
       offset: { x: corner.x + into - event.clientX, y: corner.y + into - event.clientY },
-      onCell: (to) => cellBlock.span(fixed, to),
+      onCell: (to) => cellBlock.span(from, to),
     });
   };
 
@@ -949,8 +954,13 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     const id = rows[at.row]?.id;
     let taken = clip.current;
     // Text copied in another app since, when the browser lets it be read (HANDOFF L4), wins over the last copy here.
-    const text = await navigator.clipboard?.readText?.().catch(() => '');
-    if (text && text !== clipText.current) taken = { kind: 'text', text };
+    // Windows hands its line breaks back as two characters.
+    const text = (await navigator.clipboard?.readText?.().catch(() => ''))?.replace(/\r\n/g, '\n');
+    if (text && text !== clipText.current) {
+      // An Activity cell copied in a grid since gone (another service's tab, a reload) gives its name alone.
+      const name = table[at.col].kind === 'title' && text.includes('\n') ? await copiedTitle() : null;
+      taken = { kind: 'text', text: name ?? text };
+    }
     const activity = rowsNow.current.find((current) => current.id === id);
     if (!activity) return;
     const { kind } = table[at.col];

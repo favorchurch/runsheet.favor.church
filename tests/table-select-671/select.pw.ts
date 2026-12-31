@@ -37,8 +37,9 @@ interface Look {
   path?: string;
 }
 
-async function open(browser: Browser, baseURL: string | undefined, width: Width, { touch = false, path = HERE }: Look = {}): Promise<Page> {
-  const context = await browser.newContext({ baseURL, viewport: { width, height: ROOMS[width].height }, hasTouch: touch, isMobile: touch && width < 600 });
+async function open(browser: Browser, baseURL: string | undefined, width: number, { touch = false, path = HERE }: Look = {}): Promise<Page> {
+  const height = (ROOMS as Record<number, { height: number }>)[width]?.height ?? 700;
+  const context = await browser.newContext({ baseURL, viewport: { width, height }, hasTouch: touch, isMobile: touch && width < 600 });
   contexts.push(context);
   const page = await context.newPage();
   page.on('pageerror', (error) => errors.push(error.message));
@@ -47,7 +48,7 @@ async function open(browser: Browser, baseURL: string | undefined, width: Width,
   return page;
 }
 
-async function table(browser: Browser, baseURL: string | undefined, width: Width, look: Look = {}) {
+async function table(browser: Browser, baseURL: string | undefined, width: number, look: Look = {}) {
   const page = await open(browser, baseURL, width, look);
   await expect(cell(page, '0:0')).toBeVisible();
   // The block's stylesheet is in, and the fonts that size the rows.
@@ -128,6 +129,9 @@ for (const width of WIDTHS) {
     await page.keyboard.press('Shift+ArrowDown');
     await expect(marked(page)).toHaveCount(2);
     expect(await sideways(page)).toBeLessThanOrEqual(0);
+    // A block takes nothing from the room.
+    await page.locator('.v3-bk-wrap').evaluate((el) => el.scrollTo(0, 0));
+    expect(await room(page)).toEqual({ room: px, whole });
   });
 
   test(`${width}: a drag and the keys make a block, and Escape ends it`, async ({ browser, baseURL }) => {
@@ -196,7 +200,8 @@ for (const width of WIDTHS) {
 test('390: a finger that pans still scrolls the table and selects nothing', async ({ browser, baseURL, browserName }) => {
   test.skip(browserName !== 'chromium', 'Only Chromium can be sent a real touch.');
   const page = await table(browser, baseURL, 390, { touch: true });
-  const from = await centre(page, '4:3');
+  // A cell that is on the screen at this width: Duration, beside Activity.
+  const from = await centre(page, '4:1');
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Input.synthesizeScrollGesture', { x: from.x, y: from.y, yDistance: -250, gestureSourceType: 'touch' });
   await expect.poll(async () => (await scrolled(page)).top).toBeGreaterThan(100);
@@ -232,8 +237,17 @@ test('1440: a copy puts tabbed text and a table on the clipboard, from the keys 
   // A song is a second line of its cell, quoted, and without the library's key.
   expect(keys.text.split('\t')[0]).toBe('"Fast Songs\nMorning Mercies"');
   expect(keys.text).toContain('\t15\tAna Lopez, Carlo Mendoza');
-  expect(keys.html).toContain('data-runsheet=');
-  expect(keys.html).toContain('<table');
+  // The browser hands the table on whole: its cells, and the block Runsheet reads back.
+  const table_ = await page.evaluate((html) => {
+    const found = new DOMParser().parseFromString(html, 'text/html').querySelector('table[data-runsheet]')!;
+    const block = JSON.parse(decodeURIComponent(found.getAttribute('data-runsheet')!)) as { columns: { key: string }[]; rows: unknown[] };
+    return {
+      cells: [...found.querySelectorAll('tr')].map((row) => row.querySelectorAll('td').length),
+      columns: block.columns.map((column) => column.key),
+      rows: block.rows.length,
+    };
+  }, keys.html);
+  expect(table_).toEqual({ cells: [3, 3], columns: ['ACTIVITYTITLE', 'DURATION', 'PEOPLE'], rows: 2 });
 
   await press(page, '5:3');
   await press(page, '5:3');
@@ -273,10 +287,11 @@ async function zoomTo(page: Page, scale: number) {
   expect(await now()).toBeCloseTo(scale, 1);
 }
 
-for (const scale of [1, 0.6, 2]) {
+// At 60% the whole table fits a wide screen: a narrower one still has columns to scroll to.
+for (const [width, scale] of [[1440, 1], [1000, 0.6], [1440, 2]] as const) {
   for (const pinned of [true, false]) {
-    test(`1440: a drag held at an edge scrolls the table on, zoom ${scale * 100}%, Activity ${pinned ? 'pinned' : 'not pinned'}`, async ({ browser, baseURL }) => {
-      const page = await table(browser, baseURL, 1440);
+    test(`${width}: a drag held at an edge scrolls the table on, zoom ${scale * 100}%, Activity ${pinned ? 'pinned' : 'not pinned'}`, async ({ browser, baseURL }) => {
+      const page = await table(browser, baseURL, width);
       if (!pinned) await page.getByRole('button', { name: 'Pin the Activity column' }).click();
       if (scale !== 1) await zoomTo(page, scale);
       await page.locator('.v3-bk-wrap').evaluate((el) => el.scrollTo(0, 0));
@@ -288,6 +303,9 @@ for (const scale of [1, 0.6, 2]) {
       await page.mouse.down();
       await page.mouse.move(wrap.x + wrap.width - 4, low, { steps: 8 });
       const most = () => page.locator('.v3-bk-wrap').evaluate((el) => ({ left: el.scrollWidth - el.clientWidth, top: el.scrollHeight - el.clientHeight }));
+      // There is somewhere to scroll to, both ways.
+      expect((await most()).left).toBeGreaterThan(50);
+      expect((await most()).top).toBeGreaterThan(100);
       // It goes on while the pointer is still.
       await expect.poll(async () => (await scrolled(page)).left).toBeGreaterThanOrEqual((await most()).left - 1);
       await expect.poll(async () => (await scrolled(page)).top).toBeGreaterThan(100);

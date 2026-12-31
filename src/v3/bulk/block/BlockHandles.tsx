@@ -81,9 +81,10 @@ function Dots({ rect, cell, wrapRef, zoom, pinnedWidth, bottomEdge, onGrab }: Bl
       window.cancelAnimationFrame(frame);
       frame = window.requestAnimationFrame(locate);
     };
-    const table = wrapRef.current?.querySelector('table');
-    const observer = typeof ResizeObserver === 'function' && table ? new ResizeObserver(later) : null;
-    if (table) observer?.observe(table);
+    // The table, and what lies above it: a notice strip pushes the table down without a scroll.
+    const parts = Array.from(wrapRef.current?.children ?? []);
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(later) : null;
+    for (const part of parts) observer?.observe(part);
     const unsubscribe = zoom.subscribe(later);
     document.addEventListener('scroll', locate, true);
     window.addEventListener('resize', later);
