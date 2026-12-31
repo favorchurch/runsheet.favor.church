@@ -3,7 +3,7 @@
  */
 import '@testing-library/jest-dom';
 import { act, cleanup, configure, fireEvent, render, screen, within } from '@testing-library/react';
-import type { SaveDraftInput } from '@/lib/v3/plan/draft/types';
+import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import type { PlanActivity, ServicePlan } from '@/lib/v3/plan/types';
 import { sectionPlan } from '@/v3/sections/fixtures/rows';
 import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
@@ -381,6 +381,37 @@ describe('where a paste lands', () => {
     await pasteAt('3:0');
     expect(cell('3:0')).toHaveTextContent('Even Here Original key C');
     expect(cell('2:0')).toHaveTextContent('Even Here Original key C');
+  });
+});
+
+describe('a paste while a Save is on its way', () => {
+  it('changes no cell, neither by a read that was pending nor by the paste event', async () => {
+    let answer: (items: unknown[]) => void = () => undefined;
+    const send = jest.fn(() => new Promise<SaveDraftResult>(() => undefined));
+    render(<Harness send={send} />);
+    // Two cells, so that a paste would leave a block behind it.
+    select('8:3');
+    key('8:3', 'ArrowRight', { shiftKey: true });
+    key('8:3', 'c', { ctrlKey: true });
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { read: () => new Promise<unknown[]>((done) => (answer = done)) } });
+    await pasteAt('3:3');
+    // Something to save, and the Save that never answers.
+    select('7:1');
+    key('7:1', 'F2');
+    fireEvent.change(within(cell('7:1')).getByRole('textbox'), { target: { value: '9' } });
+    fireEvent.keyDown(within(cell('7:1')).getByRole('textbox'), { key: 'Enter' });
+    await pressSave();
+    expect(send).toHaveBeenCalled();
+    select('3:3');
+    act(() => cell('3:3').focus());
+    const before = cell('3:3').textContent;
+    await act(async () => answer([]));
+    expect(cell('3:3').textContent).toBe(before);
+    // The draft engine keeps the cells by itself: only the missing block tells that the grid took no paste at all.
+    expect(marked()).toEqual([]);
+    pasteEvent({ 'text/plain': 'From elsewhere' });
+    expect(cell('3:3').textContent).toBe(before);
+    delete (navigator as { clipboard?: unknown }).clipboard;
   });
 });
 
