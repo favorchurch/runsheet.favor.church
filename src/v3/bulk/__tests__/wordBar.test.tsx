@@ -174,6 +174,16 @@ describe('the small bar beside the selected words (issue 671)', () => {
     expect(tool('Attach link')).toHaveAttribute('aria-pressed', 'true');
   });
 
+  it('gives the words the focus back as Attach link shuts the field, not a frame later', async () => {
+    render(<Harness />);
+    const { cell, editor } = await openWithWords();
+    await act(async () => void fireEvent.click(tool('Attach link')));
+    expect(within(cell).getByPlaceholderText(LINK_PLACEHOLDER)).toHaveFocus();
+    fireEvent.click(tool('Attach link'));
+    expect(editor.view.dom).toHaveFocus();
+    expect(words(editor)).toBe('Final');
+  });
+
   it('is hidden while the mouse still drags over the words', async () => {
     render(<Harness />);
     const { editor } = await openWithWords();
