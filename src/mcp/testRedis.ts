@@ -1,5 +1,5 @@
 /** A real redis-server for the tests, started on a free loopback port and stopped afterwards. */
-import { afterAll, beforeAll, describe, it } from '@jest/globals';
+import { afterAll, beforeAll, describe, it, jest } from '@jest/globals';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
@@ -41,6 +41,15 @@ export async function startRedis(): Promise<{ url: string; stop(): Promise<void>
       rmSync(dir, { recursive: true, force: true });
     },
   };
+}
+
+/** Empties the Redis of a running suite, so that a test does not start with the message counts of the ones before it. */
+export async function emptyRedis(): Promise<void> {
+  // The real module: a client made through the kept one would be closed a second time at the end.
+  const client = jest.requireActual<typeof import('redis')>('redis').createClient({ url: process.env.TEST_REDIS_URL });
+  await client.connect();
+  await client.flushDb();
+  client.destroy();
 }
 
 type Client = { destroy(): void };
