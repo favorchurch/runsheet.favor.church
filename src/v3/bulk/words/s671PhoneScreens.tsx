@@ -78,11 +78,41 @@ function usePhoneSteps(scene: PhoneScene) {
   }, [scene]);
 }
 
+/** The letter rows of the keyboard the pictures were taken with; the last row is the space row. */
+const KEY_ROWS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
+
+/** The keyboard of the pictures, drawn at the foot of the screen under the cell bar. A test aid, not design. */
+function PictureKeyboard() {
+  return (
+    <div className="v3-pk" aria-hidden="true">
+      {KEY_ROWS.map((letters, row) => (
+        <div key={letters} className="v3-pk-row">
+          {row === 2 && <span className="v3-pk-key v3-pk-fn">⇧</span>}
+          {letters.split('').map((letter) => (
+            <span key={letter} className="v3-pk-key">{letter}</span>
+          ))}
+          {row === 2 && <span className="v3-pk-key v3-pk-fn">⌫</span>}
+        </div>
+      ))}
+      <div className="v3-pk-row">
+        <span className="v3-pk-key v3-pk-fn v3-pk-wide">123</span>
+        <span className="v3-pk-key v3-pk-space">space</span>
+        <span className="v3-pk-key v3-pk-fn v3-pk-wide">return</span>
+      </div>
+    </div>
+  );
+}
+
 /** The 9:00 AM service of Sun 13 December in the table, on a phone with the keyboard of the pictures up. */
 export function S671PhoneScreen({ scene }: { scene: PhoneScene }) {
   const draft = useMemo<DraftHost>(() => ({ identity: null, tabs: null, send: stored }), []);
   const tabs = useMemo(() => ({ href: (id: number) => '?service=' + id, navigate: () => undefined }), []);
   usePictureKeyboard();
   usePhoneSteps(scene);
-  return <R6Screen service="sun9" editing bulk clock="before" compare draft={draft} tabs={tabs} />;
+  return (
+    <>
+      <R6Screen service="sun9" editing bulk clock="before" compare draft={draft} tabs={tabs} />
+      <PictureKeyboard />
+    </>
+  );
 }

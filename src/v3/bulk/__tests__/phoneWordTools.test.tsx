@@ -74,6 +74,19 @@ describe('the tools for selected words in the phone cell bar (issue 671 G and H)
     expect(within(bar()!).getByRole('button', { name: 'Next cell' })).toBeInTheDocument();
   });
 
+  it('stand a thin line between Attach link and Italic, as in the pictures, and between no other tools', async () => {
+    mockMedia({ touch: true });
+    render(<Harness />);
+    const editor = await openCell();
+    await select(editor, 1, 6);
+    await waitFor(() => expect(tools()).toBeInTheDocument());
+
+    const line = tool('Attach link').nextElementSibling;
+    expect(line).toHaveClass('v3-wb-sep');
+    expect(line!.nextElementSibling).toBe(tool('Italic'));
+    expect(tool('Bold').nextElementSibling).toBe(tool('Text colour'));
+  });
+
   it('press on a tap of the finger, keep the cell focused, and do not run again for the click the browser sends after', async () => {
     mockMedia({ touch: true });
     render(<Harness />);

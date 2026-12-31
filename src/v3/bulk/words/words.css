@@ -69,13 +69,15 @@
 
 /* Issue 671 G and H: on a phone the tools for the selected words take the place of the cell's name and arrows in the cell
    bar above the keyboard (52px). Done stays. The buttons are 44px with 20px icons; the row scrolls sideways, first tools
-   first, without moving the page or the table, and ends softly before Done while more tools are to the right. */
+   first, without moving the page or the table, and ends softly before Done while more tools are to the right. As in the
+   pictures, the row starts 4px from the edge and its buttons stand 2px apart. */
 .v3 .v3-cb > .v3-cb-tools {
   display: flex;
   flex: 1 1 0;
   align-items: center;
   min-width: 0;
   height: var(--touch);
+  margin-left: calc(var(--s1) - var(--s4));
 }
 .v3 .v3-cb-scroll {
   display: flex;
@@ -87,6 +89,7 @@
   overscroll-behavior: contain;
   touch-action: pan-x;
   scrollbar-width: none;
+  gap: 2px;
 }
 .v3 .v3-cb-scroll::-webkit-scrollbar {
   display: none;
@@ -126,4 +129,53 @@
   position: fixed;
   padding: var(--s2);
   min-width: 0;
+}
+
+/* Issue 671, the phone pictures: the keyboard they were taken with, drawn at the foot of the screen (291px, the height
+   of PICTURE_KEYBOARD). A test aid, not design. */
+.v3 .v3-pk {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 40;
+  height: 291px;
+  padding: 8px 3px 0;
+  background: #d1d3d9;
+  pointer-events: none;
+}
+.v3 .v3-pk-row {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin-bottom: 11px;
+}
+.v3 .v3-pk-row:nth-child(2) {
+  padding: 0 17px;
+}
+.v3 .v3-pk-key {
+  flex: 1 1 0;
+  max-width: 40px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  background: #fff;
+  box-shadow: 0 1px 0 #8a8c92;
+  color: #000;
+  font: 400 22px/1 -apple-system, system-ui, sans-serif;
+}
+.v3 .v3-pk-fn {
+  flex: 1.4 1 0;
+  background: #adb2bb;
+  font-size: 17px;
+}
+.v3 .v3-pk-wide {
+  flex: 2.4 1 0;
+  font-size: 16px;
+}
+.v3 .v3-pk-space {
+  flex: 5.5 1 0;
+  max-width: none;
+  font-size: 16px;
 }

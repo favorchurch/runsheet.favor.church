@@ -3,7 +3,7 @@
 import type { Editor } from '@tiptap/react';
 import { useEffect, useRef, useState } from 'react';
 import { keepFocus, usePress } from '@/v3/cell-bar/press';
-import { FormatToolButton } from '@/v3/editor/BulkFormatBar';
+import { FormatToolButton, type FormatTool } from '@/v3/editor/BulkFormatBar';
 import { useWordTools, WORD_TOOLS_NAME, type WordLink } from './useWordTools';
 
 /** Whether a row of tools has more of them off its right edge. */
@@ -17,6 +17,7 @@ const overflows = (row: HTMLElement) => row.scrollLeft + row.clientWidth < row.s
 export function PhoneWordTools({ editor, link }: { editor: Editor; link: WordLink }) {
   const { first, rest, swatches, dismiss } = useWordTools(editor, link, { side: 'up', touch: true });
   const press = usePress();
+  const toolButton = (tool: FormatTool) => <FormatToolButton key={tool.label} tool={tool} tabIndex={-1} press={press} />;
   const row = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState(false);
   useEffect(() => {
@@ -45,9 +46,10 @@ export function PhoneWordTools({ editor, link }: { editor: Editor; link: WordLin
           setMore(overflows(event.currentTarget));
         }}
       >
-        {[...first, ...rest].map((tool) => (
-          <FormatToolButton key={tool.label} tool={tool} tabIndex={-1} press={press} />
-        ))}
+        {first.map(toolButton)}
+        {/* A thin line between Attach link and Italic, as in the pictures. */}
+        <i className="v3-wb-sep" aria-hidden="true" />
+        {rest.map(toolButton)}
       </div>
       {swatches}
     </div>
