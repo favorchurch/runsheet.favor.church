@@ -12,7 +12,7 @@ export interface BlockHandlesProps {
   /** The block, or the selected cell alone. */
   rect: BlockRect;
   cell: (row: number, col: number) => HTMLElement | undefined;
-  wrapRef: RefObject<HTMLDivElement>;
+  wrapRef: RefObject<HTMLDivElement | null>;
   zoom: ZoomStore;
   pinnedWidth: () => number;
   bottomEdge: (wrap: HTMLElement) => number;

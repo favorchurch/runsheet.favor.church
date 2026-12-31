@@ -15,8 +15,8 @@ export interface CellBlockOptions {
   /** The selected cell: a block is one only while it starts from it. */
   sel: { id: number; col: number } | null;
   editing: boolean;
-  tableRef: RefObject<HTMLTableElement>;
-  wrapRef: RefObject<HTMLDivElement>;
+  tableRef: RefObject<HTMLTableElement | null>;
+  wrapRef: RefObject<HTMLDivElement | null>;
 }
 
 /** The block of cells and the copied mark of the grid (issue 671 A), both held by activity and column key. */

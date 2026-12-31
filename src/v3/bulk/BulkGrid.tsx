@@ -934,7 +934,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     // A set time is no duration to paste on another row.
     if (!cellBlock.rect && (isSetTime(at) || !rows[at.row])) return;
     const rect = cellBlock.rect ?? oneCell(at);
-    const data = clipData(takeBlock(rect, { rows, columns: table, valueOf, songs, readOnly }));
+    const data = clipData(takeBlock(rect, { rows, columns: table, value: valueOf, songs, readOnly }));
     // One cell also keeps what a paste here puts back (M5).
     clip.current = isOneCell(rect) ? copyCell(table[at.col], rows[at.row], valueOf) : null;
     clipText.current = clip.current ? data.text : null;

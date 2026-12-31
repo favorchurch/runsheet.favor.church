@@ -22,7 +22,7 @@ const status = (page: Page) => page.locator('.v3-bk [aria-live="polite"][aria-at
 const dot = (page: Page, end: 'start' | 'end') => page.locator('.v3-bk-dot[data-end="' + end + '"]');
 const blockMenu = (page: Page) => page.getByRole('group', { name: /selected cells$/i });
 
-let contexts: BrowserContext[] = [];
+const contexts: BrowserContext[] = [];
 let errors: string[] = [];
 test.beforeEach(() => {
   errors = [];

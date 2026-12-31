@@ -35,7 +35,7 @@ const VALUES: Record<string, string> = {
 const sources = (rows: PlanActivity[], over: Partial<BlockSources> = {}): BlockSources => ({
   rows,
   columns: COLUMNS,
-  valueOf: (_, key) => VALUES[key] ?? '',
+  value: (_, key) => VALUES[key] ?? '',
   readOnly: false,
   ...over,
 });
@@ -72,7 +72,7 @@ describe('the plain text of a block', () => {
   });
 
   it('copies people as the plan names them for someone who may only read', () => {
-    const block = takeBlock({ r0: 0, r1: 0, c0: 2, c1: 2 }, sources([activity(1)], { readOnly: true, valueOf: () => '' }));
+    const block = takeBlock({ r0: 0, r1: 0, c0: 2, c1: 2 }, sources([activity(1)], { readOnly: true, value: () => '' }));
     expect(blockText(block)).toBe('Ana Lopez, Sam Tan (guest)');
   });
 });
@@ -99,7 +99,7 @@ describe('the table of a block', () => {
 
   it('numbers a numbered list, nested ones indented', () => {
     const value = '<ol><li><p>One</p><ul><li><p>Under</p></li></ul></li><li><p>Two</p></li></ol>';
-    const html = blockHtml(takeBlock({ r0: 0, r1: 0, c0: 3, c1: 3 }, sources([activity(1)], { valueOf: () => value })));
+    const html = blockHtml(takeBlock({ r0: 0, r1: 0, c0: 3, c1: 3 }, sources([activity(1)], { value: () => value })));
     expect(cells(html)[0].textContent).toBe('1. One\xa0\xa0• Under2. Two');
     expect(cells(html)[0].querySelectorAll('br')).toHaveLength(2);
   });
@@ -107,7 +107,7 @@ describe('the table of a block', () => {
   it('carries a safe cell link, and drops one that is not', () => {
     expect(cells(html)[4].querySelector('a')?.getAttribute('href')).toBe('https://example.org/plan');
     const bad = '<p>x</p><a data-cell-url="javascript:alert(1)" href="javascript:alert(1)">y</a>';
-    const hostile = blockHtml(takeBlock({ r0: 0, r1: 0, c0: 3, c1: 3 }, sources([activity(1)], { valueOf: () => bad })));
+    const hostile = blockHtml(takeBlock({ r0: 0, r1: 0, c0: 3, c1: 3 }, sources([activity(1)], { value: () => bad })));
     expect(cells(hostile)[0].querySelector('a')).toBeNull();
     expect(cells(hostile)[0].innerHTML).not.toContain('javascript');
   });

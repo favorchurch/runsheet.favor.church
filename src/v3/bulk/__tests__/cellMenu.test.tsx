@@ -142,12 +142,14 @@ describe('M1 right-click, press and hold, or Shift+F10 opens the menu of a close
     expect(cell).not.toHaveAttribute('data-editing');
   });
 
-  it('gives viewers no menu: the browser keeps its own', () => {
+  // Issue 671 I: someone who may only read selects a cell and copies it.
+  it('gives viewers a menu of Copy alone, and no row grip', () => {
     render(<Harness plan={fixturePlan({ canEdit: false })} />);
     const table = screen.getByRole('table', { name: 'Runsheet table' });
     const cell = within(table).getByText('MC1').closest('th')!;
-    expect(fireEvent.contextMenu(cell)).toBe(true);
+    expect(fireEvent.contextMenu(cell)).toBe(false);
     expect(menu()).toBeNull();
+    expect(within(screen.getByRole('group', { name: 'Selected cells' })).getAllByRole('button').map((b) => b.textContent)).toEqual(['Copy']);
     expect(table.querySelector('.v3-bk-grip')).toBeNull();
   });
 });

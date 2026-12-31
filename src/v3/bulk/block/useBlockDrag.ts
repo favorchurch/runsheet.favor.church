@@ -24,8 +24,8 @@ export interface BlockDrag {
 }
 
 export interface BlockDragRoom {
-  wrapRef: RefObject<HTMLDivElement>;
-  tableRef: RefObject<HTMLTableElement>;
+  wrapRef: RefObject<HTMLDivElement | null>;
+  tableRef: RefObject<HTMLTableElement | null>;
   /** What the pinned Activity column covers of the room: nothing once it is not pinned. */
   pinnedWidth: () => number;
   /** Where the table's room ends at the bottom. */

@@ -56,7 +56,8 @@ export const BLOCK_ATTR = 'data-runsheet';
 export interface BlockSources {
   rows: readonly PlanActivity[];
   columns: readonly TableColumn[];
-  valueOf: (activity: PlanActivity, key: string) => string;
+  /** What a field holds, as the grid shows it. */
+  value: (activity: PlanActivity, key: string) => string;
   songs?: Readonly<Record<number, readonly WorkspaceSong[]>>;
   /** Someone who may only read sees people as the plan names them. */
   readOnly: boolean;
@@ -72,7 +73,7 @@ function songOf(activity: PlanActivity, songs: BlockSources['songs']): ClipSong 
   return { ...(Number.isSafeInteger(id) && id > 0 ? { id } : {}), title: shown.title, ...(key ? { key } : {}) };
 }
 
-function cellOf(column: TableColumn, activity: PlanActivity, { valueOf, songs, readOnly }: BlockSources): ClipCell {
+function cellOf(column: TableColumn, activity: PlanActivity, { value, songs, readOnly }: BlockSources): ClipCell {
   switch (column.kind) {
     case 'title': {
       const song = songOf(activity, songs);
@@ -84,10 +85,10 @@ function cellOf(column: TableColumn, activity: PlanActivity, { valueOf, songs, r
     case 'people':
       return {
         kind: 'people',
-        values: activity.people.map((cell) => ({ key: cell.key, value: readOnly ? peopleNames({ people: [cell] }).join(', ') : valueOf(activity, cell.key) })),
+        values: activity.people.map((cell) => ({ key: cell.key, value: readOnly ? peopleNames({ people: [cell] }).join(', ') : value(activity, cell.key) })),
       };
     default:
-      return { kind: 'rich', html: valueOf(activity, column.key) };
+      return { kind: 'rich', html: value(activity, column.key) };
   }
 }
 
@@ -135,7 +136,7 @@ const escapeHtml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '
 /** A line break that stays inside its cell: Excel starts a new row at any other, and at a paragraph or list. */
 const BREAK = '<br style="mso-data-placement:same-cell">';
 
-const isList = (node: Node): node is Element => node.nodeName === 'UL' || node.nodeName === 'OL';
+const isList = (node: Node) => node.nodeName === 'UL' || node.nodeName === 'OL';
 
 /** Stored rich text as one cell's worth of inline HTML: paragraphs and list items become lines, bold stays bold. */
 function inlineHtml(node: Node, depth: number): string {
