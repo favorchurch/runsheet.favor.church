@@ -1,6 +1,7 @@
 import { htmlToPlainText } from '@/lib/richText';
 import { readableValue } from '@/lib/v3/apply/fit';
 import { APPLY_DELETE_FIELD_KEY } from '@/lib/v3/apply/types';
+import { RESET_MARK_FIELD_KEY, RESET_POINT_FIELD_KEY } from '@/lib/v3/reset/types';
 import { canonicalFieldKey, fieldValuesEqual, resolveFieldKind, validateFieldValue } from '@/lib/v3/plan/fields';
 import { parseSection, SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
 import { sectionSummary } from '@/lib/v3/sections/change/words';
@@ -92,6 +93,35 @@ function saidByConvert(entry: V3ChangeLogEntry, version: readonly V3ChangeLogEnt
   );
 }
 
+/** The resets and put backs that were given up before they wrote anything: they are no versions. */
+function givenUp(entries: readonly V3ChangeLogEntry[]): Set<number> {
+  return new Set(entries.flatMap((e) => (e.fieldKey === RESET_MARK_FIELD_KEY && e.beforeValue === 'void' ? [Number(e.afterValue)] : [])));
+}
+
+/** The resets and put backs that saved the whole runsheet, oldest first. */
+export function resetPoints(entries: readonly V3ChangeLogEntry[]): number[] {
+  const gone = givenUp(entries);
+  return entries
+    .filter((e) => e.fieldKey === RESET_POINT_FIELD_KEY && !gone.has(e.revision))
+    .map((e) => e.revision)
+    .sort((a, b) => a - b);
+}
+
+/** Whether a restore to `revision` still has something to take back that was changed before the reset `point`. */
+export function changedBefore(entries: readonly V3ChangeLogEntry[], revision: number, point: number): boolean {
+  const gone = givenUp(entries);
+  return entries.some((e) => e.revision > revision && e.revision < point && !gone.has(e.revision) && !isApplyRecord(e) && e.fieldKey !== PREP_START_FIELD_KEY);
+}
+
+/**
+ * The log for a restore, once the runsheet is back as it was before the reset `point`: what was changed between that
+ * reset and the last put back is undone already, on activities that are gone.
+ */
+export function withoutUndone(entries: readonly V3ChangeLogEntry[], point: number): V3ChangeLogEntry[] {
+  const last = resetPoints(entries).at(-1) ?? point;
+  return entries.filter((e) => e.revision < point || e.revision > last || isApplyRecord(e) || e.fieldKey === PREP_START_FIELD_KEY);
+}
+
 /**
  * Groups the change log into versions, newest first, one summary line per version. Neighbouring
  * versions by the same person within two minutes with the same line (one editing burst, saved as
@@ -99,7 +129,9 @@ function saidByConvert(entry: V3ChangeLogEntry, version: readonly V3ChangeLogEnt
  */
 export function groupVersions(entries: readonly V3ChangeLogEntry[], plan?: PlanLike): HistoryVersion[] {
   const byRevision = new Map<number, V3ChangeLogEntry[]>();
+  const gone = givenUp(entries);
   for (const entry of entries) {
+    if (entry.fieldKey === RESET_MARK_FIELD_KEY || gone.has(entry.revision)) continue;
     const list = byRevision.get(entry.revision);
     if (list) list.push(entry);
     else byRevision.set(entry.revision, [entry]);
@@ -248,7 +280,7 @@ export function planRestore(
   let blankKept = 0;
   let prepKept = false;
   for (const entry of changesAfter(entries, revision)) {
-    if (isApplyRecord(entry)) continue;
+    if (isApplyRecord(entry) || entry.fieldKey === RESET_POINT_FIELD_KEY) continue;
     if (entry.fieldKey === PREP_START_FIELD_KEY) {
       prepKept = true;
       continue;

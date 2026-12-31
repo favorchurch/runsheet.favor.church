@@ -5,9 +5,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { APPLY_POINT_FIELD_KEY } from '@/lib/v3/apply/types';
 import { prepareSaveFieldInput } from '@/lib/v3/plan/clientSave';
 import { SONG_FIELD_KEY, type SaveFieldInput, type ServicePlan } from '@/lib/v3/plan/types';
+import type { PutBackPreview } from '@/lib/v3/reset/types';
 import type { V3ChangeLogEntry } from '@/lib/v3/store/types';
+import type { ResetController } from '@/v3/reset/controller';
+import { SinceList } from '@/v3/reset/SinceList';
+import { isUntouched, putBackLine } from '@/v3/reset/words';
 import { Button, Dialog, Note, Spinner, VisuallyHidden } from '@/v3/ui';
-import { fieldLabel, formatVersionTime, groupVersions, planRestore, type HistoryVersion } from './model';
+import { changedBefore, fieldLabel, formatVersionTime, groupVersions, planRestore, resetPoints, withoutUndone, type HistoryVersion } from './model';
 import { deletedActivities, reportOf, runWrites, type ActivitiesRun, type RestoreReport } from './restore';
 import type { AppliedDeletes, HistoryClient } from './types';
 
@@ -18,7 +22,13 @@ type Load =
   | { status: 'error' };
 
 /** What the version being confirmed would recreate. */
-type Preview = { status: 'loading' } | { status: 'ready'; deletes: AppliedDeletes } | { status: 'error' };
+type Preview =
+  | { status: 'loading' }
+  /** `undone`: the reset after the version, which the runsheet was put back from already. */
+  | { status: 'ready'; deletes: AppliedDeletes; undone?: number }
+  /** A reset came after the version: the whole runsheet saved with it comes back. */
+  | { status: 'whole'; point: number; preview: PutBackPreview; again?: boolean }
+  | { status: 'error' };
 
 const NO_DELETES: AppliedDeletes = { comingBack: [], back: {} };
 
@@ -33,6 +43,8 @@ export interface VersionHistoryProps {
   onRestored?: () => void;
   /** T21: a planner reading a running service sees the versions without Restore (SPEC 13.4, R4). */
   readFirst?: boolean;
+  /** Issue 309: brings the whole runsheet back from before a reset. Without it a reset is not undone from here. */
+  putBack?: ResetController['history'];
   /** Fixtures and tests: a fixed clock and time zone for the version times. */
   now?: Date;
   timeZone?: string;
@@ -45,6 +57,9 @@ const CARD = { padding: 0, overflow: 'hidden' } as const;
 /** Long activity titles wrap inside the result instead of widening the sheet. */
 const RESULT = { overflowWrap: 'anywhere' } as const;
 const RESULT_LIST = { marginTop: 'var(--s2)' } as const;
+
+/** What the client answers, or a failure it did not say. */
+const answered = <T,>(work: Promise<T>): Promise<T | null> => work.catch(() => null);
 
 /** True when an apply may have deleted something after `revision`: only then is the server asked. */
 function mayHaveAppliedDeletes(entries: readonly V3ChangeLogEntry[], revision: number): boolean {
@@ -81,7 +96,7 @@ function RestoreResult({ report }: { report: RestoreReport }) {
  * and recreates what an apply deleted, so the restore itself is a new version on top and nothing is
  * erased. Viewers see the list only.
  */
-export function VersionHistory({ open, onClose, plan, client, offline = false, onRestored, readFirst = false, now, timeZone }: VersionHistoryProps) {
+export function VersionHistory({ open, onClose, plan, client, offline = false, onRestored, readFirst = false, putBack, now, timeZone }: VersionHistoryProps) {
   const canRestore = plan.canEdit && !readFirst;
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [confirm, setConfirm] = useState<HistoryVersion | null>(null);
@@ -120,14 +135,20 @@ export function VersionHistory({ open, onClose, plan, client, offline = false, o
   const clock = now ?? new Date();
   const when = (version: HistoryVersion) => formatVersionTime(version.at, clock, timeZone);
   const deletes = preview.status === 'ready' ? preview.deletes : null;
+  const undone = preview.status === 'ready' ? preview.undone : undefined;
+  const whole = preview.status === 'whole' ? preview : null;
   // The classic editor's changes are not logged, so a conflict is how the sheet learns that music was
   // switched off since a logged "0". It is left that time; the next restore sends the right base.
   const notMusic = useRef(new Set<number>());
   const pending = useMemo(
-    () => (confirm && deletes ? planRestore(entries, confirm.revision, plan, deletes, notMusic.current) : null),
-    [confirm, deletes, entries, plan],
+    () => (confirm && deletes ? planRestore(undone === undefined ? entries : withoutUndone(entries, undone), confirm.revision, plan, deletes, notMusic.current) : null),
+    [confirm, deletes, undone, entries, plan],
   );
   const comingBack = deletes?.comingBack.length ?? 0;
+
+  /** The first reset or put back after a version: the runsheet saved with it is the nearest to that version. */
+  const resetPointAfter = (version: HistoryVersion) => (putBack ? resetPoints(entries).find((revision) => revision > version.revision) : undefined);
+  const resetAfter = confirm !== null && resetPointAfter(confirm) !== undefined;
 
   // Only the answer for the version now being confirmed counts.
   const previewSeq = useRef(0);
@@ -137,17 +158,22 @@ export function VersionHistory({ open, onClose, plan, client, offline = false, o
       if (seq === previewSeq.current) setPreview(next);
     };
     setConfirm(version);
-    if (!client.previewAppliedDeletes || !mayHaveAppliedDeletes(entries, version.revision)) {
-      answer({ status: 'ready', deletes: NO_DELETES });
+    const point = resetPointAfter(version);
+    let undone: number | undefined;
+    if (point !== undefined) {
+      answer({ status: 'loading' });
+      const found = await answered(putBack!.preview(point));
+      if (found?.status !== 'ready') return answer({ status: 'error' });
+      if (found.go > 0 || !isUntouched(found)) return answer({ status: 'whole', point, preview: found });
+      undone = point;
+    }
+    if (!client.previewAppliedDeletes || (undone === undefined && !mayHaveAppliedDeletes(entries, version.revision))) {
+      answer({ status: 'ready', deletes: NO_DELETES, undone });
       return;
     }
     answer({ status: 'loading' });
-    try {
-      const result = await client.previewAppliedDeletes(channelId, version.revision);
-      answer(result.success ? { status: 'ready', deletes: result } : { status: 'error' });
-    } catch {
-      answer({ status: 'error' });
-    }
+    const result = await answered(client.previewAppliedDeletes(channelId, version.revision));
+    answer(result?.success ? { status: 'ready', deletes: result, undone } : { status: 'error' });
   };
 
   /** The title each activity had when the apply deleted it, for one the server says nothing about. */
@@ -178,7 +204,33 @@ export function VersionHistory({ open, onClose, plan, client, offline = false, o
     return result;
   };
 
+  /** Only the state right before the reset is saved whole: what an older version had besides takes a second restore. */
+  const older = Boolean(whole && confirm && changedBefore(entries, confirm.revision, whole.point));
+  const restoreWhole = async (version: HistoryVersion, { point, preview: shown }: { point: number; preview: PutBackPreview }) => {
+    if (restoring) return;
+    setRestoring(true);
+    setReport(null);
+    const end = await putBack!.restore(point, shown);
+    setRestoring(false);
+    if (end.how === 'changed') return setPreview({ status: 'whole', point, preview: end.preview, again: true });
+    setConfirm(null);
+    if (end.how === 'unchanged') {
+      return setReport({ tone: 'bad', text: `Could not restore. ${end.error ? `${end.error} ` : ''}Nothing was changed. Try again.`, lists: [] });
+    }
+    void reload();
+    // The reset's own sheet says what stands and how to go on.
+    if (end.how === 'stopped') return;
+    const differs = end.how === 'differs' ? [{ title: 'Not as they were saved', items: end.activities }] : [];
+    const text = older
+      ? `The runsheet is back as it was right before the reset. Restore the version from ${when(version)} again to take back what was changed before that.`
+      : differs.length > 0
+        ? `Restored the version from ${when(version)}, but not every activity is as it was.`
+        : `Restored the version from ${when(version)}. It is saved as a new version on top.`;
+    setReport({ tone: older || differs.length > 0 ? 'warn' : 'ok', text, lists: differs });
+  };
+
   const restore = async (version: HistoryVersion) => {
+    if (whole) return restoreWhole(version, whole);
     if (!pending || restoring) return;
     setRestoring(true);
     setReport(null);
@@ -248,7 +300,7 @@ export function VersionHistory({ open, onClose, plan, client, offline = false, o
 
   return (
     <>
-      <Dialog open={open} onClose={onClose} title="Version history" size="wide">
+      <Dialog open={open} onClose={onClose} title="Version history" size="wide" canClose={!restoring}>
         <p className="v3-muted">
           Every saved change is a version. Restoring adds a new version on top. Nothing is erased.
           {plan.canEdit && readFirst ? ' Turn on Edit to restore a version.' : ''}
@@ -264,6 +316,7 @@ export function VersionHistory({ open, onClose, plan, client, offline = false, o
         onClose={() => !restoring && setConfirm(null)}
         title="Restore this version?"
         closeOnScrim={!restoring}
+        canClose={!restoring}
         footer={
           <>
             <Button onClick={() => setConfirm(null)} disabled={restoring}>
@@ -274,7 +327,7 @@ export function VersionHistory({ open, onClose, plan, client, offline = false, o
               icon={<ArrowUturnLeftIcon aria-hidden="true" className="v3-ic" />}
               busy={restoring}
               busyLabel="Restoring"
-              disabled={!pending || (pending.writes.length === 0 && comingBack === 0)}
+              disabled={!whole && (!pending || (pending.writes.length === 0 && comingBack === 0))}
               onClick={() => confirm && void restore(confirm)}
             >
               Restore version
@@ -292,16 +345,27 @@ export function VersionHistory({ open, onClose, plan, client, offline = false, o
             </p>
             {preview.status === 'loading' ? (
               <p className="v3-muted" role="status">
-                <Spinner /> Checking for deleted activities
+                <Spinner /> {resetAfter ? 'Checking what comes back' : 'Checking for deleted activities'}
               </p>
             ) : null}
             {preview.status === 'error' ? (
               <Note tone="bad">
-                Could not check for deleted activities.{' '}
+                {resetAfter ? 'Could not check what comes back.' : 'Could not check for deleted activities.'}{' '}
                 <Button variant="quiet" onClick={() => void askToRestore(confirm)}>
                   Try again
                 </Button>
               </Note>
+            ) : null}
+            {whole ? (
+              <>
+                {whole.again ? <Note tone="warn">The runsheet changed again. Check and restore again.</Note> : null}
+                <SinceList preview={whole.preview} />
+                <p className="v3-muted">
+                  {putBackLine(whole.preview)}
+                  {older ? ' That is how it was right before the reset. Restore this version again after that to take back what was changed earlier.' : ''} This is saved as a new version on top, so you
+                  can undo it from here.
+                </p>
+              </>
             ) : null}
             {!pending ? null : pending.writes.length === 0 && comingBack === 0 ? (
               pending.blankKept || pending.prepKept ? null : <p className="v3-muted">The runsheet already matches this version. There is nothing to restore.</p>

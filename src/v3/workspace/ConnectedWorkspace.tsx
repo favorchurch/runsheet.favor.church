@@ -56,6 +56,11 @@ import { Toast, type MenuItem } from '@/v3/ui';
 import { ApplySheet } from '@/v3/apply/ApplySheet';
 import { serverApplyClient } from '@/v3/apply/client';
 import { ApplyContext, useApplyController } from '@/v3/apply/useApply';
+// Issue 309: reset to the default template, and putting the runsheet back.
+import { connectReset } from '@/v3/reset/client';
+import { ResetSheet } from '@/v3/reset/ResetSheet';
+import { ResetContext, useReset } from '@/v3/reset/useReset';
+import { useOnline } from './useOnline';
 
 /** "9:46 AM" in the viewer's own clock. Read after mount so the server and first paint agree. */
 function useLocalTime(iso: string): string | undefined {
@@ -339,15 +344,33 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
     [channelId, columns],
   );
 
-  // T12: poll for others' changes and presence while open; a landed change reloads the plan.
+  // Issue 309: nothing of a reset joins the Apply list, and what it still offers names activities that are gone.
+  const onReset = useCallback(() => {
+    apply.dismiss();
+    reload();
+  }, [apply, reload]);
+  const online = useOnline();
   const [editingItemId, setEditingItemId] = useState<number | null>(null);
+  const { reset, lookAgain } = useReset({
+    channelId,
+    connect: connectReset,
+    enabled: plan.canEdit && !held && !schedule.template,
+    offline: !online,
+    unsaved: hasDraft || editingItemId !== null,
+    onChanged: onReset,
+  });
+
+  // T12: poll for others' changes and presence while open; a landed change reloads the plan.
   // SPEC 14.9: while the order is being rearranged the toast for someone else's change waits for Done.
   const [reordering, setReordering] = useState(false);
   const awareness = useServiceUpdates({
     channelId,
     activities: plan.activities,
     client: held ? HELD_AWARENESS : awarenessClient,
-    onRemoteChange: reload,
+    onRemoteChange: () => {
+      reload();
+      lookAgain();
+    },
     editingItemId,
     loadedAt: plan.loadedAt,
     hold: reordering,
@@ -401,6 +424,7 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
   return (
     <PersonContext.Provider value={identity?.personId}>
     <ApplyContext.Provider value={apply}>
+    <ResetContext.Provider value={reset}>
     <ReorderingContext.Provider value={setReordering}>
     <KeyRoleSourceContext.Provider value={roleSource}>
       <ServiceActionsHost
@@ -480,11 +504,14 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
         client={history}
         onRestored={reload}
         readFirst={live.readFirst}
+        putBack={reset?.history}
       />
       {/* end T12 */}
+      {reset ? <ResetSheet reset={reset} live={live.phase === 'running'} /> : null}
       <ApplySheet apply={apply} />
     </KeyRoleSourceContext.Provider>
     </ReorderingContext.Provider>
+    </ResetContext.Provider>
     </ApplyContext.Provider>
     </PersonContext.Provider>
   );
