@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Asks the preview deployment, role by role, whether a pass for a test person opens `/mcp`, and how many tools it lists.
+ * Asks the preview deployment, role by role, whether a pass for a test person opens `/mcp`, how many tools it lists, and
+ * how much each reading tool gives. Compare the counts with what the same person sees when signed in to the preview.
  *
  *   CRON_SECRET=… node scripts/mcp-role-proof.mjs https://preview.runsheet.favor.church campus-editor=123 no-role=456
  *
@@ -10,6 +11,19 @@
  */
 const PREVIEW_HOST = 'preview.runsheet.favor.church';
 const TIMEOUT_MS = 30_000;
+/** What each reading tool is asked, and the list in its answer that is counted. `service`: the first service listed. */
+const QUESTIONS = [
+  { tool: 'runsheet_me', count: 'tools' },
+  { tool: 'runsheet_services', args: { limit: 100 }, count: 'services' },
+  { tool: 'runsheet_order', service: true, count: 'segments' },
+  { tool: 'runsheet_service_details', service: true, args: { limit: 100 }, count: 'activities' },
+  { tool: 'runsheet_changes', service: true, count: 'changes' },
+  { tool: 'runsheet_compare', service: true, count: 'services' },
+  { tool: 'runsheet_songs', count: 'songs' },
+  { tool: 'runsheet_planning_options', args: { about: 'templates' }, count: 'templates' },
+  { tool: 'runsheet_my_roster', count: 'assignments' },
+  { tool: 'runsheet_team_roster', args: { limit: 100 }, count: 'teams' },
+];
 const USAGE = `Usage: node scripts/mcp-role-proof.mjs https://${PREVIEW_HOST} <role>=<person id> [<role>=<person id> …]`;
 
 /** Ends with a message of this script's own. Nothing that arrived from outside is ever part of it. */
@@ -69,17 +83,33 @@ async function prove(personId) {
   const pass = (await asked.json()).access_token;
   if (typeof pass !== 'string' || !pass) return { kind: 'failed', says: 'no pass in the answer' };
 
-  try {
-    const listed = await post(
+  const ask = async (method, params) => {
+    const answered = await post(
       '/mcp',
       { authorization: `Bearer ${pass}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
-      JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+      JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
     );
-    const answer = await listed.json().catch(() => null);
-    if (listed.status === 403 && answer?.error === 'access_ended') return { kind: 'without access', says: 'pass, no access' };
+    return { status: answered.status, answer: await answered.json().catch(() => null) };
+  };
+  try {
+    const { status, answer } = await ask('tools/list');
+    if (status === 403 && answer?.error === 'access_ended') return { kind: 'without access', says: 'pass, no access' };
     const tools = answer?.result?.tools;
-    if (listed.status !== 200 || !Array.isArray(tools)) return { kind: 'failed', says: `pass, /mcp answered ${listed.status}` };
-    return { kind: 'answered', says: `pass, ${tools.length} tools` };
+    if (status !== 200 || !Array.isArray(tools)) return { kind: 'failed', says: `pass, /mcp answered ${status}` };
+
+    const names = new Set(tools.map(({ name }) => name));
+    const found = [];
+    let failed = false;
+    let serviceId;
+    for (const { tool, args, service, count } of QUESTIONS) {
+      if (!names.has(tool) || (service && !serviceId)) continue;
+      const { answer: given } = await ask('tools/call', { name: tool, arguments: { ...args, ...(service ? { serviceId } : {}) } });
+      const list = given?.result?.isError ? null : given?.result?.structuredContent?.[count];
+      if (!Array.isArray(list)) failed = true;
+      else if (tool === 'runsheet_services') serviceId = list[0]?.serviceId;
+      found.push(`${tool.replace('runsheet_', '')} ${Array.isArray(list) ? list.length : 'FAILED'}`);
+    }
+    return { kind: failed ? 'failed' : 'answered', says: [`pass, ${tools.length} tools`, ...found].join(', ') };
   } finally {
     const ended = await post(
       '/api/mcp-auth/revoke',

@@ -33,7 +33,7 @@ let other = '';
 
 /**
  * Person 1 has a tool, 2 has no access, 3 is no test person, 4 breaks `/mcp`, 5 gets an answer that is not JSON, 6 has the
- * connection to `/mcp` cut, and at `/mcp` 7 is sent on to another server.
+ * connection to `/mcp` cut, and at `/mcp` 7 is sent on to another server. 8 and 9 have three reading tools, and for 9 one fails.
  */
 beforeAll(async () => {
   elsewhere = createServer((request, response) => {
@@ -57,7 +57,16 @@ beforeAll(async () => {
       if (bearer === `Bearer ${passOf(4)}`) return answer(500, { error: passOf(4) });
       if (bearer === `Bearer ${passOf(6)}`) return request.socket.destroy();
       if (bearer === `Bearer ${passOf(7)}`) return response.writeHead(307, { location: `${other}/mcp` }).end();
-      return answer(200, { jsonrpc: '2.0', id: 1, result: { tools: [{ name: 'runsheet_made_up' }] } });
+      const { method, params } = JSON.parse(body) as { method: string; params?: { name: string; arguments: { serviceId?: number } } };
+      const result = (json: object) => answer(200, { jsonrpc: '2.0', id: 1, result: json });
+      const reads = bearer === `Bearer ${passOf(8)}` || bearer === `Bearer ${passOf(9)}`;
+      if (method === 'tools/list') {
+        return result({ tools: (reads ? ['runsheet_order', 'runsheet_services', 'runsheet_songs'] : ['runsheet_made_up']).map((name) => ({ name })) });
+      }
+      if (params?.name === 'runsheet_services') return result({ structuredContent: { services: [{ serviceId: 5, name: 'Made-up name' }, { serviceId: 6 }] } });
+      if (params?.name === 'runsheet_order' && params.arguments.serviceId === 5) return result({ structuredContent: { segments: [1, 2, 3] } });
+      if (params?.name === 'runsheet_songs' && bearer === `Bearer ${passOf(8)}`) return result({ structuredContent: { songs: [] } });
+      return result({ isError: true, content: [{ type: 'text', text: 'Made-up reason' }] });
     }
     return answer(200, {});
   });
@@ -112,6 +121,17 @@ describe('mcp-role-proof', () => {
     expect(seen.filter(({ authorization }) => authorization === `Bearer ${SECRET}`).map(({ url }) => url)).toEqual(
       Array(2).fill('/api/mcp-auth/test-pass'),
     );
+  });
+
+  it('counts what each reading tool gives, and fails when one does not answer, without printing what it said', async () => {
+    const { code, out, err } = await run([PREVIEW, 'campus-editor=8', 'campus-viewer=9']);
+    expect(out).toBe(
+      'campus-editor: pass, 3 tools, services 2, order 3, songs 0\n' +
+        'campus-viewer: pass, 3 tools, services 2, order 3, songs FAILED\n' +
+        '2 roles: 1 answered, 0 without access, 1 failed\n',
+    );
+    expect(code).toBe(1);
+    expect(out + err).not.toMatch(/Made-up (?:name|reason)/);
   });
 
   it('fails, without repeating what the server said, when a role gets no pass or no answer', async () => {
