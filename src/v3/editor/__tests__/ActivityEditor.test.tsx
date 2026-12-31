@@ -14,6 +14,9 @@ import { stored } from '@/v3/workspace/__fixtures__/cardsDraft';
 import type { DraftHost } from '@/v3/workspace/cardsDraft/useCardsDraft';
 import { ServiceWorkspace } from '@/v3/workspace/ServiceWorkspace';
 import { ACT, FIXTURE_SONGS, fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
+import { MotionProvider } from '@/v3/motion';
+import { ActivityEditor } from '../ActivityEditor';
+import { EditorDraftContext, type EditorDraft } from '../draftContext';
 import { useActivityEditing, type UseActivityEditingOptions } from '../useActivityEditing';
 
 // A loaded runner can take past the 1 s default for debounced saves and searches (250 ms) to settle.
@@ -449,5 +452,58 @@ describe('activity editor', () => {
     fireEvent.keyDown(within(editor()).getByLabelText('Title'), { key: 'Escape' });
     expect(screen.queryByRole('region', { name: 'Edit activity' })).not.toBeInTheDocument();
     expect(row('Sermon')).toHaveFocus();
+  });
+
+  it('G4: resets the other-service key offer when the open editor switches to another row with the same song', async () => {
+    const plan = fixturePlan({ canEdit: true });
+    const base = plan.activities[0];
+    const rowA = { ...base, id: 101, title: '<p>Opening Song</p>', titleText: 'Opening Song', songItemId: 555, songKeys: 'Bb', fields: { ...base.fields, ACTIVITYTITLE: '<p>Opening Song</p>', SONGITEMID: '555', SONGKEYS: 'Bb' } };
+    const rowB = { ...base, id: 102, title: '<p>Closing Song</p>', titleText: 'Closing Song', songItemId: 555, songKeys: 'Bb', fields: { ...base.fields, ACTIVITYTITLE: '<p>Closing Song</p>', SONGITEMID: '555', SONGKEYS: 'Bb' } };
+    const target = { channelId: 2293, time: '4PM', itemId: 901, songItemId: 555, currentKeys: 'G' };
+    const makeDraft = (rows: ServicePlan['activities']): EditorDraft => ({
+      rows,
+      songs: { 555: [{ id: 555, title: 'Paper Lantern Road', key: 'G' }] },
+      songKeysEnabled: true,
+      isNew: false,
+      ready: true,
+      dirty: false,
+      saving: false,
+      blocked: false,
+      offline: false,
+      kept: false,
+      failure: null,
+      review: null,
+      set: () => undefined,
+      changed: () => false,
+      notSaved: () => false,
+      invalid: () => undefined,
+      conflict: () => null,
+      onSongPicked: () => undefined,
+      otherServiceKeyTargets: () => [target],
+      applyKeyToOtherService: jest.fn(async () => ({ ok: true as const })),
+      save: async () => true,
+      cancel: () => undefined,
+      ask: (go) => go(),
+    });
+
+    const { rerender } = render(
+      <MotionProvider>
+        <EditorDraftContext.Provider value={makeDraft([rowA, rowB])}>
+          <ActivityEditor activity={rowA} plan={plan} pose="open" onClose={() => undefined} />
+        </EditorDraftContext.Provider>
+      </MotionProvider>,
+    );
+    fireEvent.click(within(editor()).getByRole('button', { name: 'Also set for 4PM, now G' }));
+    await waitFor(() => expect(within(editor()).getByRole('status')).toHaveTextContent('Set for 4PM'));
+
+    rerender(
+      <MotionProvider>
+        <EditorDraftContext.Provider value={makeDraft([rowA, rowB])}>
+          <ActivityEditor activity={rowB} plan={plan} pose="open" onClose={() => undefined} />
+        </EditorDraftContext.Provider>
+      </MotionProvider>,
+    );
+    expect(within(editor()).queryByRole('status')).not.toBeInTheDocument();
+    expect(within(editor()).getByRole('button', { name: 'Also set for 4PM, now G' })).toBeInTheDocument();
   });
 });

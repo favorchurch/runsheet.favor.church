@@ -245,6 +245,7 @@ function DraftedEditor({ activity, plan, services, onSongPicked, onClose, pose, 
           {holds(SONG_FIELD_KEY) ? (
             <div className="v3-field" data-ed-field={SONG_FIELD_KEY}>
               <SongField
+                key={activity.id}
                 activity={activity}
                 songs={songs}
                 songItemId={activity.songItemId}

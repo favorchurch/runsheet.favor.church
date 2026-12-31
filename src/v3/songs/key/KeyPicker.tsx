@@ -185,6 +185,29 @@ export function KeyPicker({
       event.preventDefault();
       event.stopPropagation();
       close(true);
+      return;
+    }
+    if (event.key === 'Tab') {
+      const panel = panelRef.current;
+      if (!panel) return;
+      const focusable = Array.from(
+        panel.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((el) => el.tabIndex >= 0);
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+      if (event.shiftKey) {
+        if (!active || !panel.contains(active) || active === first) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (!active || !panel.contains(active) || active === last) {
+        event.preventDefault();
+        first.focus();
+      }
     }
   };
 

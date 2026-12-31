@@ -7,7 +7,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState, type Mut
 import type { CampusClock } from '@/lib/runsheetLiveProgress';
 import { prepareSaveFieldInput } from '@/lib/v3/plan/clientSave';
 import { htmlToPlainText } from '@/lib/richText';
-import type { PlanKeyRole, ServicePlan } from '@/lib/v3/plan/types';
+import type { PlanActivity, PlanKeyRole, ServicePlan } from '@/lib/v3/plan/types';
 import { TITLE_FIELD_KEY } from '@/lib/v3/plan/types';
 import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
 import { currentServiceKeys, keyEditWrites, type OtherServiceKeyResult, type OtherServiceKeyTarget } from '@/v3/songs/key';
@@ -304,7 +304,7 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
   const otherPlansRef = useRef(otherServicePlans);
   otherPlansRef.current = otherServicePlans;
   const otherLoadStarted = useRef<number | null>(null);
-  const pendingOtherTitlesRef = useRef<Map<string, string>>(new Map());
+  const pendingOtherTitlesRef = useRef<Map<string, { base: string; value: string }>>(new Map());
   useEffect(() => {
     otherLoadStarted.current = null;
     pendingOtherTitlesRef.current.clear();
@@ -383,14 +383,56 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
       const activity = other?.plan.activities.find((a) => a.id === target.itemId);
       if (!other || !activity) return { ok: false, error: `Could not find that song in ${target.time}.` };
       const pendingKey = `${target.channelId}|${target.itemId}`;
-      const writes = keyEditWrites(activity, keys);
-      if (!writes.some(([field]) => field === TITLE_FIELD_KEY)) {
-        const rememberedTitle = pendingOtherTitlesRef.current.get(pendingKey);
-        if (rememberedTitle !== undefined) {
-          const currentTitle = activity.fields[TITLE_FIELD_KEY] ?? activity.title;
-          if (currentTitle === rememberedTitle) pendingOtherTitlesRef.current.delete(pendingKey);
-          else writes.push([TITLE_FIELD_KEY, rememberedTitle]);
+      const currentTitle = activity.fields[TITLE_FIELD_KEY] ?? activity.title;
+      // G1: drop a remembered title if the local row's title no longer equals its original base.
+      let rememberedTitle = pendingOtherTitlesRef.current.get(pendingKey);
+      if (rememberedTitle !== undefined && currentTitle !== rememberedTitle.base) {
+        pendingOtherTitlesRef.current.delete(pendingKey);
+        rememberedTitle = undefined;
+      }
+      // G2: on a retry with a remembered title, re-read this one service before writing so an
+      // unchanged key value cannot falsely report "stored" when someone else changed Rock.
+      if (rememberedTitle !== undefined) {
+        let freshActivity: PlanActivity | undefined;
+        try {
+          const { getServicePlan } = await import('@/server-actions/v3/plan/getServicePlan');
+          const read = await getServicePlan(target.channelId);
+          if (!read.success) return { ok: false, error: `Could not save key for ${target.time}.` };
+          freshActivity = read.plan.activities.find((a) => a.id === target.itemId);
+        } catch {
+          return { ok: false, error: `Could not save key for ${target.time}.` };
         }
+        if (!freshActivity) return { ok: false, error: `Could not save key for ${target.time}.` };
+        const freshRow = freshActivity;
+        const rawKey = (a: PlanActivity) => a.fields[SONG_KEYS_FIELD_KEY] ?? a.songKeys ?? '';
+        const rawTitle = (a: PlanActivity) => a.fields[TITLE_FIELD_KEY] ?? a.title;
+        const keyChanged = rawKey(freshRow) !== rawKey(activity);
+        const titleChanged = rawTitle(freshRow) !== rawTitle(activity);
+        const songChanged = (freshRow.songItemId ?? null) !== (activity.songItemId ?? null);
+        if (keyChanged || titleChanged || songChanged) {
+          setOtherServicePlans((prev) =>
+            prev.map((entry) =>
+              entry.channelId !== target.channelId
+                ? entry
+                : {
+                    ...entry,
+                    plan: {
+                      ...entry.plan,
+                      activities: entry.plan.activities.map((a) => (a.id === target.itemId ? freshRow : a)),
+                    },
+                  },
+            ),
+          );
+          if (titleChanged || songChanged) pendingOtherTitlesRef.current.delete(pendingKey);
+          const what =
+            titleChanged && keyChanged ? 'Title and key' : titleChanged ? 'Title' : keyChanged ? 'Key' : 'Song';
+          return { ok: false, error: `${what} changed in ${target.time} by someone else.` };
+        }
+      }
+      const writes = keyEditWrites(activity, keys);
+      if (rememberedTitle !== undefined && !writes.some(([field]) => field === TITLE_FIELD_KEY)) {
+        if (currentTitle === rememberedTitle.value) pendingOtherTitlesRef.current.delete(pendingKey);
+        else writes.push([TITLE_FIELD_KEY, rememberedTitle.value]);
       }
       const { saveDraft } = await import('@/server-actions/v3/plan/saveDraft');
       const result = await saveDraft(
@@ -488,7 +530,7 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
           if (titleItem?.state === 'stored' || titleItem?.state === 'review') {
             pendingOtherTitlesRef.current.delete(pendingKey);
           } else {
-            pendingOtherTitlesRef.current.set(pendingKey, titleWrite[1]);
+            pendingOtherTitlesRef.current.set(pendingKey, { base: currentTitle, value: titleWrite[1] });
           }
         }
         patchActivity(storedUpdates);

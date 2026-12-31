@@ -1025,6 +1025,19 @@ describe('Review round 1: F1, F2, F4', () => {
       expect(within(tableRowNamed(table, 'Morning Praise')).getByRole('button', { name: 'Change key Bb-B for Paper Lantern Road' })).toBeInTheDocument();
     });
     expect(fieldSave).not.toHaveBeenCalled();
+
+    // G5: Save the pair in Table, then Undo reverts the Table Save to Cedar Field Morning in one step.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    });
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    });
+    await waitFor(() => {
+      expect(within(tableRowNamed(table, 'Morning Praise')).getByRole('button', { name: 'Set key for Cedar Field Morning' })).toBeInTheDocument();
+    });
+    expect(fieldSave).not.toHaveBeenCalled();
   });
 
   it('F1: title+key saved in Cards -> switch to Table -> Undo and Redo update Table draft in one step each', async () => {

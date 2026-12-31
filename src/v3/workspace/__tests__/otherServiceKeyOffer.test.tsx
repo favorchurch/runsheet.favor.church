@@ -210,7 +210,16 @@ it('K1: moves a title key out in ONE saveDraft call for the other service while 
   });
   expect(res).toEqual({ ok: false, error: 'Title locked in 4PM.' });
 
-  // Clean save succeeds when both items are stored.
+  // Clean save succeeds when both items are stored (Rock holds E from the partial save above).
+  mockGetServicePlan.mockImplementationOnce(async () => ({
+    success: true,
+    plan: {
+      ...target4pm,
+      activities: target4pm.activities.map((a) =>
+        a.id === 901 ? { ...a, songKeys: 'E', fields: { ...a.fields, SONGKEYS: 'E' } } : a,
+      ),
+    },
+  }));
   mockSaveDraft.mockResolvedValueOnce({
     status: 'saved',
     items: [
@@ -465,7 +474,25 @@ it('R1: partial failure (key stored, title refused) keeps error visible as "Also
   const retryBtn = screen.getByRole('button', { name: 'Also set for 4PM' });
   expect(retryBtn).toBeInTheDocument();
 
-  // Retry sends the remembered title write with its current base value.
+  // Retry sends the remembered title write with its current base value (Rock holds Bb from the partial save).
+  mockGetServicePlan.mockResolvedValueOnce({
+    success: true,
+    plan: makePlan(2293, {
+      songKeysEnabled: true,
+      activities: [
+        {
+          ...baseRow,
+          id: 901,
+          title: '<p>Song (G)</p>',
+          titleText: 'Song (G)',
+          songItemId: 555,
+          songKeys: 'Bb',
+          siblingKey: 'sib-1',
+          fields: { ...baseRow.fields, ACTIVITYTITLE: '<p>Song (G)</p>', SONGITEMID: '555', SONGKEYS: 'Bb' },
+        },
+      ],
+    }),
+  });
   fireEvent.click(retryBtn);
   await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Set for 4PM'));
   expect(mockSaveDraft).toHaveBeenCalledTimes(2);
@@ -474,4 +501,279 @@ it('R1: partial failure (key stored, title refused) keeps error visible as "Also
       expect.objectContaining({ itemId: 901, field: TITLE_FIELD_KEY, baseValue: '<p>Song (G)</p>', value: '<p>Song</p>' }),
     ]),
   );
+});
+
+it('G1: partial save, then their title changed and plans reloaded, drops the remembered title instead of overwriting theirs', async () => {
+  offerKeys = 'Bb';
+  const source = makePlan(2291, {
+    songKeysEnabled: true,
+    activities: fixturePlan({ canEdit: true }).activities.map((a) =>
+      a.id === ACT.fastSongs ? { ...a, songItemId: 555, siblingKey: 'sib-1' } : a,
+    ),
+  });
+  const baseRow = source.activities[0];
+  let rock4pmTitle = '<p>Song (G)</p>';
+  let rock4pmKeys = '';
+  const plan4pm = () =>
+    makePlan(2293, {
+      songKeysEnabled: true,
+      activities: [
+        {
+          ...baseRow,
+          id: 901,
+          title: rock4pmTitle,
+          titleText: rock4pmTitle.replace(/<\/?p>/g, ''),
+          songItemId: 555,
+          songKeys: rock4pmKeys || undefined,
+          siblingKey: 'sib-1',
+          fields: { ...baseRow.fields, ACTIVITYTITLE: rock4pmTitle, SONGITEMID: '555', SONGKEYS: rock4pmKeys },
+        },
+      ],
+    });
+
+  // Second service always fails to load so anyFailed keeps onKeySet reloading plans.
+  mockListApplyTargets.mockResolvedValue({
+    success: true,
+    targets: [
+      { channelId: 2293, name: 'MNL Sunday // Dec 13 // 4PM', time: '4PM' },
+      { channelId: 2294, name: 'MNL Sunday // Dec 13 // 6PM', time: '6PM' },
+    ],
+  });
+  mockGetServicePlan.mockImplementation(async (id: number) =>
+    id === 2293 ? { success: true, plan: plan4pm() } : { success: false, error: '6PM down.' },
+  );
+
+  // 1st tap: key Bb stored, title write refused (remembered).
+  mockSaveDraft.mockResolvedValueOnce({
+    status: 'partial',
+    items: [
+      { target: { kind: 'field', itemId: 901, field: SONG_KEYS_FIELD_KEY }, state: 'stored' },
+      { target: { kind: 'field', itemId: 901, field: TITLE_FIELD_KEY }, state: 'not-stored', error: 'Title locked.' },
+    ],
+    newIds: {},
+    changes: [],
+    conflicts: [],
+    history: { recorded: false, reason: 'unchanged' },
+  });
+  mockSaveDraft.mockResolvedValueOnce({
+    status: 'saved',
+    items: [{ target: { kind: 'field', itemId: 901, field: SONG_KEYS_FIELD_KEY }, state: 'stored' }],
+    newIds: {},
+    changes: [],
+    conflicts: [],
+    history: { recorded: false, reason: 'unchanged' },
+  });
+
+  renderWorkspace(source);
+  act(() => {
+    capturedDraft?.onKeySet?.();
+  });
+  const firstBtn = await screen.findByRole('button', { name: 'Also set for 4PM, now G' });
+  fireEvent.click(firstBtn);
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Title locked.'));
+
+  // Someone else retitles 4PM and a reload brings their title into the local copy.
+  rock4pmKeys = 'Bb';
+  rock4pmTitle = '<p>Song - acoustic (G)</p>';
+  const readsBeforeReload = mockGetServicePlan.mock.calls.length;
+  act(() => {
+    capturedDraft?.onKeySet?.();
+  });
+  await waitFor(() => expect(mockGetServicePlan.mock.calls.length).toBeGreaterThan(readsBeforeReload));
+  await act(async () => {
+    await Promise.resolve();
+  });
+
+  // 2nd tap must NOT send the stale remembered title over their new title.
+  const retryBtn = screen.getByRole('button', { name: 'Also set for 4PM' });
+  fireEvent.click(retryBtn);
+  await waitFor(() => expect(mockSaveDraft).toHaveBeenCalledTimes(2));
+  const retryFields = mockSaveDraft.mock.calls[1][0].fields as Array<{ field: string; baseValue: string; value: string }>;
+  expect(retryFields.find((f) => f.field === TITLE_FIELD_KEY)).toBeUndefined();
+});
+
+it('G2: partial save, then their key changed to C: tap reads 4PM, calls no saveDraft, shows conflict and "now C"; tap again stores key and title', async () => {
+  offerKeys = 'Bb';
+  const source = makePlan(2291, {
+    songKeysEnabled: true,
+    activities: fixturePlan({ canEdit: true }).activities.map((a) =>
+      a.id === ACT.fastSongs ? { ...a, songItemId: 555, siblingKey: 'sib-1' } : a,
+    ),
+  });
+  const baseRow = source.activities[0];
+  let rock4pmKeys = '';
+  let rock4pmTitle = '<p>Song (G)</p>';
+  mockListApplyTargets.mockResolvedValue({
+    success: true,
+    targets: [{ channelId: 2293, name: 'MNL Sunday // Dec 13 // 4PM', time: '4PM' }],
+  });
+  mockGetServicePlan.mockImplementation(async () => ({
+    success: true,
+    plan: makePlan(2293, {
+      songKeysEnabled: true,
+      activities: [
+        {
+          ...baseRow,
+          id: 901,
+          title: rock4pmTitle,
+          titleText: rock4pmTitle.replace(/<\/?p>/g, ''),
+          songItemId: 555,
+          songKeys: rock4pmKeys || undefined,
+          siblingKey: 'sib-1',
+          fields: { ...baseRow.fields, ACTIVITYTITLE: rock4pmTitle, SONGITEMID: '555', SONGKEYS: rock4pmKeys },
+        },
+      ],
+    }),
+  }));
+
+  // 1st tap: key Bb stored, title refused. Normal first tap must make NO extra getServicePlan read.
+  mockSaveDraft.mockResolvedValueOnce({
+    status: 'partial',
+    items: [
+      { target: { kind: 'field', itemId: 901, field: SONG_KEYS_FIELD_KEY }, state: 'stored' },
+      { target: { kind: 'field', itemId: 901, field: TITLE_FIELD_KEY }, state: 'not-stored', error: 'Title locked.' },
+    ],
+    newIds: {},
+    changes: [],
+    conflicts: [],
+    history: { recorded: false, reason: 'unchanged' },
+  });
+
+  renderWorkspace(source);
+  act(() => {
+    capturedDraft?.onKeySet?.();
+  });
+  const firstBtn = await screen.findByRole('button', { name: 'Also set for 4PM, now G' });
+  expect(mockGetServicePlan).toHaveBeenCalledTimes(1);
+  fireEvent.click(firstBtn);
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Title locked.'));
+  expect(mockGetServicePlan).toHaveBeenCalledTimes(1);
+  expect(mockSaveDraft).toHaveBeenCalledTimes(1);
+
+  // Someone else in 4PM changes the key to C.
+  rock4pmKeys = 'C';
+  fireEvent.click(screen.getByRole('button', { name: 'Also set for 4PM' }));
+
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Key changed in 4PM by someone else.'));
+  expect(mockGetServicePlan).toHaveBeenCalledTimes(2);
+  expect(mockSaveDraft).toHaveBeenCalledTimes(1);
+  const afterConflictBtn = screen.getByRole('button', { name: 'Also set for 4PM, now C' });
+  expect(afterConflictBtn).toBeInTheDocument();
+
+  // Tap again: Rock still holds C (matches updated local copy), so saveDraft stores both key and remembered title.
+  mockSaveDraft.mockResolvedValueOnce({
+    status: 'saved',
+    items: [
+      { target: { kind: 'field', itemId: 901, field: SONG_KEYS_FIELD_KEY }, state: 'stored' },
+      { target: { kind: 'field', itemId: 901, field: TITLE_FIELD_KEY }, state: 'stored' },
+    ],
+    newIds: {},
+    changes: [],
+    conflicts: [],
+    history: { recorded: false, reason: 'unchanged' },
+  });
+  fireEvent.click(afterConflictBtn);
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Set for 4PM'));
+  expect(mockGetServicePlan).toHaveBeenCalledTimes(3);
+  expect(mockSaveDraft).toHaveBeenCalledTimes(2);
+  expect(mockSaveDraft.mock.calls[1][0].fields).toEqual([
+    expect.objectContaining({ itemId: 901, field: SONG_KEYS_FIELD_KEY, baseValue: 'C', value: 'Bb', songItemId: 555 }),
+    expect.objectContaining({ itemId: 901, field: TITLE_FIELD_KEY, baseValue: '<p>Song (G)</p>', value: '<p>Song</p>' }),
+  ]);
+});
+
+it('G2: retry drops remembered title when title or song changed, and writes nothing when getServicePlan fails or row is gone', async () => {
+  offerKeys = 'Bb';
+  const source = makePlan(2291, {
+    songKeysEnabled: true,
+    activities: fixturePlan({ canEdit: true }).activities.map((a) =>
+      a.id === ACT.fastSongs ? { ...a, songItemId: 555, siblingKey: 'sib-1' } : a,
+    ),
+  });
+  const baseRow = source.activities[0];
+  const make4pm = (overrides?: Partial<ServicePlan['activities'][number]>) =>
+    makePlan(2293, {
+      songKeysEnabled: true,
+      activities: [
+        {
+          ...baseRow,
+          id: 901,
+          title: '<p>Song (G)</p>',
+          titleText: 'Song (G)',
+          songItemId: 555,
+          songKeys: undefined,
+          siblingKey: 'sib-1',
+          fields: { ...baseRow.fields, ACTIVITYTITLE: '<p>Song (G)</p>', SONGITEMID: '555', SONGKEYS: '' },
+          ...overrides,
+        },
+      ],
+    });
+  mockListApplyTargets.mockResolvedValue({
+    success: true,
+    targets: [{ channelId: 2293, name: 'MNL Sunday // Dec 13 // 4PM', time: '4PM' }],
+  });
+  mockGetServicePlan.mockResolvedValueOnce({ success: true, plan: make4pm() });
+
+  mockSaveDraft.mockResolvedValueOnce({
+    status: 'partial',
+    items: [
+      { target: { kind: 'field', itemId: 901, field: SONG_KEYS_FIELD_KEY }, state: 'stored' },
+      { target: { kind: 'field', itemId: 901, field: TITLE_FIELD_KEY }, state: 'not-stored', error: 'Title locked.' },
+    ],
+    newIds: {},
+    changes: [],
+    conflicts: [],
+    history: { recorded: false, reason: 'unchanged' },
+  });
+
+  renderWorkspace(source);
+  act(() => {
+    capturedDraft?.onKeySet?.();
+  });
+  fireEvent.click(await screen.findByRole('button', { name: 'Also set for 4PM, now G' }));
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Title locked.'));
+
+  // Re-read fails: writes nothing, says it could not be saved.
+  mockGetServicePlan.mockResolvedValueOnce({ success: false, error: 'Read failed.' });
+  fireEvent.click(screen.getByRole('button', { name: 'Also set for 4PM' }));
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Could not save key for 4PM.'));
+  expect(mockSaveDraft).toHaveBeenCalledTimes(1);
+
+  // Row is gone in fresh read: writes nothing, says it could not be saved.
+  mockGetServicePlan.mockResolvedValueOnce({ success: true, plan: makePlan(2293, { songKeysEnabled: true, activities: [] }) });
+  fireEvent.click(screen.getByRole('button', { name: 'Also set for 4PM' }));
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Could not save key for 4PM.'));
+  expect(mockSaveDraft).toHaveBeenCalledTimes(1);
+
+  // Both title and key changed: writes nothing, names both, drops remembered title (so next tap does no extra read).
+  mockGetServicePlan.mockResolvedValueOnce({
+    success: true,
+    plan: make4pm({
+      title: '<p>New Title (D)</p>',
+      titleText: 'New Title (D)',
+      songKeys: 'C',
+      fields: { ...baseRow.fields, ACTIVITYTITLE: '<p>New Title (D)</p>', SONGITEMID: '555', SONGKEYS: 'C' },
+    }),
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Also set for 4PM' }));
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Title and key changed in 4PM by someone else.'));
+  expect(mockSaveDraft).toHaveBeenCalledTimes(1);
+
+  // Remembered title was dropped, so tapping again makes no extra getServicePlan read and sends only the key.
+  mockSaveDraft.mockResolvedValueOnce({
+    status: 'saved',
+    items: [{ target: { kind: 'field', itemId: 901, field: SONG_KEYS_FIELD_KEY }, state: 'stored' }],
+    newIds: {},
+    changes: [],
+    conflicts: [],
+    history: { recorded: false, reason: 'unchanged' },
+  });
+  const readsBefore = mockGetServicePlan.mock.calls.length;
+  fireEvent.click(screen.getByRole('button', { name: 'Also set for 4PM, now C' }));
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Set for 4PM'));
+  expect(mockGetServicePlan).toHaveBeenCalledTimes(readsBefore);
+  expect(mockSaveDraft).toHaveBeenCalledTimes(2);
+  expect(mockSaveDraft.mock.calls[1][0].fields).toEqual([
+    expect.objectContaining({ itemId: 901, field: SONG_KEYS_FIELD_KEY, baseValue: 'C', value: 'Bb', songItemId: 555 }),
+  ]);
 });

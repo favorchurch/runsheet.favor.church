@@ -306,6 +306,33 @@ describe('KeyPicker', () => {
     expect(trigger).toHaveFocus();
   });
 
+  it('G6: keeps Tab and Shift+Tab inside the open key list so Escape still closes it', () => {
+    render(
+      <>
+        <button type="button">Outside before</button>
+        <KeyPicker songKeys="D" activityTitle="Song" onChange={jest.fn()} />
+        <button type="button">Outside after</button>
+      </>,
+    );
+    const trigger = screen.getByRole('button', { name: 'Change key D' });
+    fireEvent.click(trigger);
+    const dialog = screen.getByRole('dialog');
+    const buttons = within(dialog).getAllByRole('button');
+    const first = buttons[0];
+    const last = buttons[buttons.length - 1];
+
+    last.focus();
+    fireEvent.keyDown(last, { key: 'Tab' });
+    expect(first).toHaveFocus();
+
+    fireEvent.keyDown(first, { key: 'Tab', shiftKey: true });
+    expect(last).toHaveFocus();
+
+    fireEvent.keyDown(last, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
   it('closes when disabled flips true and blocks clicks while disabled', () => {
     const onChange = jest.fn();
     const { rerender } = render(<KeyPicker songKeys="D" activityTitle="Song" onChange={onChange} />);
@@ -365,7 +392,7 @@ describe('OtherServiceKeyOffer', () => {
     expect(screen.getByRole('button', { name: 'Also set for 4PM, now C' })).toBeInTheDocument();
   });
 
-  it('R3: button stays disabled while saving even when key changes, and an older answer never replaces a newer state', async () => {
+  it('R3: button stays disabled while saving even when key changes, and shows the error after the save fails', async () => {
     const target = { channelId: 2293, time: '4PM', itemId: 901, songItemId: 55, currentKeys: 'G' };
     let resolveFirst!: (r: { ok: true } | { ok: false; error: string }) => void;
     const onApply = jest.fn(
