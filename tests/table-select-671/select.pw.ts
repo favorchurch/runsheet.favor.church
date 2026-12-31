@@ -240,8 +240,10 @@ test('1440: a copy puts tabbed text and a table on the clipboard, from the keys 
   await page.keyboard.press('Escape');
   await press(page, '8:3');
   await press(page, '8:4', { modifiers: ['Shift'] });
-  await cell(page, '8:3').click({ button: 'right', position: { x: 8, y: 8 } });
+  // Right-clicked on the far cell: the block and the cell it starts from stay.
+  await cell(page, '8:4').click({ button: 'right', position: { x: 8, y: 8 } });
   await expect(blockMenu(page)).toHaveAccessibleName('2 selected cells');
+  await expect(cell(page, '8:3')).toHaveAttribute('data-selected', '');
   await blockMenu(page).getByRole('button', { name: 'Copy' }).click();
   const menu = await pasted(page);
   expect(menu.text).toContain('Pray out of worship');

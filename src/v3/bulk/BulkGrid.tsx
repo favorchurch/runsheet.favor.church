@@ -1261,7 +1261,10 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
 
   /** A press on another cell keeps focus in an open Duration that cannot be left; else it may start a block. */
   const onCellMouseDown = (at: At) => (event: ReactMouseEvent) => {
-    if (!isHere(at.row, at.col) && heldByDuration()) event.preventDefault();
+    // A press that asks for the block's menu (the other button, Ctrl on a Mac, the end of a held finger) takes no
+    // focus: the block would go with the cell it starts from.
+    const asks = event.button !== 0 || event.ctrlKey || longPress.swallow();
+    if ((asks && cellBlock.rect && holdsCell(cellBlock.rect, at)) || (!isHere(at.row, at.col) && heldByDuration())) event.preventDefault();
     else startBlock(at, event);
   };
 
@@ -1343,6 +1346,8 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     onFocus: onCellFocus(at),
   });
 
+  /** What the corner dots stand on: the block, else the selected cell. */
+  const handleRect = cellBlock.rect ?? (selAt ? oneCell(selAt) : null);
   /** Where the picker, the cell menu and Delete's question are drawn: inside the app's own styles, outside the table. */
   const host = peopleOpen || songOpen || menu || sheet ? (frameRef.current?.closest<HTMLElement>('.v3') ?? document.body) : null;
   const peopleHost = peopleOpen ? host : null;
@@ -1914,15 +1919,15 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
       <div className="v3-vh" aria-live="polite" aria-atomic="true">
         {cellBlock.rect ? spokenBlock(cellBlock.rect, rows, table) : ''}
       </div>
-      {selAt && !editing && !menu && !sheet && songFor === null ? (
+      {handleRect && !editing && !menu && !sheet && songFor === null ? (
         <BlockHandles
-          rect={cellBlock.rect ?? oneCell(selAt)}
+          rect={handleRect}
           cell={(row, col) => cells.current.get(cellId(row, col))}
           wrapRef={wrapRef}
           zoom={zoomStore}
           pinnedWidth={stickyWidth}
           bottomEdge={roomEdge}
-          onGrab={(end, corner, event) => grabDot(cellBlock.rect ?? oneCell(selAt), end, corner, event)}
+          onGrab={(end, corner, event) => grabDot(handleRect, end, corner, event)}
         />
       ) : null}
       {menu && menuAt && host && (menu.block || readOnly) ? (

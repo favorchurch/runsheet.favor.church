@@ -209,6 +209,17 @@ describe('copying a block', () => {
     expect(copies[0]['text/plain'].split('\n').length).toBeGreaterThanOrEqual(4);
   });
 
+  it('keeps the focus where the block starts on a press that asks for its menu', () => {
+    render(<Harness />);
+    select('5:2');
+    fireEvent.mouseDown(cell('6:3'), { shiftKey: true, button: 0 });
+    // Not taken as given: a browser would focus the pressed cell, and the block would go with its first one.
+    expect(fireEvent.mouseDown(cell('6:3'), { button: 2 })).toBe(false);
+    expect(fireEvent.mouseDown(cell('6:2'), { button: 0, ctrlKey: true })).toBe(false);
+    expect(fireEvent.mouseDown(cell('8:3'), { button: 2 })).toBe(true);
+    expect(marked()).toHaveLength(4);
+  });
+
   it('opens the menu from the keyboard, and a press outside the block opens that cell own menu', () => {
     render(<Harness />);
     select('5:2');
