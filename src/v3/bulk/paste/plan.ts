@@ -1,4 +1,4 @@
-import { extractCellUrl, htmlToPlainText, legacyValueToHtml } from '@/lib/richText';
+import { htmlToPlainText, legacyValueToHtml } from '@/lib/richText';
 import { durationToStored } from '@/lib/v3/plan/duration';
 import { SONG_FIELD_KEY, type PlanActivity } from '@/lib/v3/plan/types';
 import { titleToStored } from '@/v3/sync/values';
@@ -58,9 +58,8 @@ export interface PastePlan {
   leftOut: LeftOut;
 }
 
-/** What a cell reads as when it goes into a column of another kind: its words, without a link's address. */
-const words = (cell: ClipCell) =>
-  cell.kind === 'rich' ? htmlToPlainText(legacyValueToHtml(extractCellUrl(cell.html).contentHtml)) : cell.kind === 'title' ? cell.title : cellText(cell);
+/** What a cell reads as when it goes into a column of another kind: its words, which leave out a link's address. */
+const words = (cell: ClipCell) => (cell.kind === 'rich' ? htmlToPlainText(legacyValueToHtml(cell.html)) : cell.kind === 'title' ? cell.title : cellText(cell));
 
 /** Each person column takes its own; the others take, in order, the names no column matched. Null when a name has no column. */
 function peopleWrites(activity: PlanActivity, values: ReadonlyArray<{ key: string; value: string }>): Array<[string, string]> | null {

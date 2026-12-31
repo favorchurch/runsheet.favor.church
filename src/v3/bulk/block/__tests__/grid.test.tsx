@@ -162,6 +162,17 @@ describe('selecting a block', () => {
     expect(cell('5:4')).toHaveAttribute('data-editing');
   });
 
+  it('clears every cell of a block on Delete, not its first cell alone', () => {
+    render(<Harness />);
+    // MC1's Detail, which has words, and the cell under it.
+    select('6:4');
+    key('6:4', 'ArrowDown', { shiftKey: true });
+    expect(cell('7:4').textContent).toContain('Keys lead');
+    key('6:4', 'Delete');
+    expect(cell('6:4')).not.toHaveTextContent('Keys pad');
+    expect(cell('7:4')).not.toHaveTextContent('Keys lead');
+  });
+
   it('pastes from the selected cell of a block, and the pasted cell is all that stays selected', async () => {
     render(<Harness />);
     select('8:3');
