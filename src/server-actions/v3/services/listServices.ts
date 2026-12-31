@@ -51,6 +51,8 @@ export type ListServicesResult =
       awaiting?: ServiceRow[];
       /** Those events could not be read, so `awaiting` is empty for that reason alone. */
       awaitingUnread?: true;
+      /** Whether a service of the day before still runs could not be read, so one may be missing under Today. */
+      runningUnread?: true;
       /** Campuses with services or planning rights; the switcher shows when there are several. */
       campuses: RunsheetCampusCode[];
       /** Show New service and Templates. */
@@ -103,7 +105,7 @@ async function loadServices(input: ListServicesInput): Promise<ListServicesResul
         clockCampus,
       }));
     }
-    await markRunningPastMidnight(viewable, now, asked);
+    const runningUnread = await markRunningPastMidnight(viewable, now, asked);
     // Finished services are listed only when asked for, and only to people who may edit them.
     const rows = viewable.filter((row) => row.group !== 'archived' || (input.archived && row.canEdit));
 
@@ -151,6 +153,7 @@ async function loadServices(input: ListServicesInput): Promise<ListServicesResul
       groups: grouped,
       ...(awaitingScope ? { awaiting: upcoming.filter((row) => matchesServiceFilter(row, filter)) } : {}),
       ...(awaitingSchedules?.unread ? { awaitingUnread: true as const } : {}),
+      ...(runningUnread ? { runningUnread: true as const } : {}),
       campuses,
       canPlan: planning.length > 0,
     };

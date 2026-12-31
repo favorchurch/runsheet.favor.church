@@ -45,6 +45,8 @@ export type V3ChannelAccessResult =
       allowed: false;
       error: string;
       notFound?: boolean;
+      /** Rock could not be read, so this refusal does not say that the caller may not. */
+      lookupFailed?: true;
     };
 
 type ChannelLookup =
@@ -248,6 +250,7 @@ export async function requireV3ChannelEditAccess(channelId: number): Promise<V3C
       allowed: false,
       error: editDecision.error ?? 'Unauthorized: Only runsheet editors can perform this action.',
       notFound: editDecision.notFound,
+      ...(editDecision.lookupFailed ? { lookupFailed: true as const } : {}),
     };
   }
 

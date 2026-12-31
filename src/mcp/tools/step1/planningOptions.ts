@@ -12,7 +12,7 @@ import { getScheduleChoices } from '@/server-actions/v3/services/getScheduleChoi
 import { getServicePlanningOptions } from '@/server-actions/v3/services/planningOptions';
 import { listTemplates } from '@/server-actions/v3/templates/templateActions';
 import { ToolInputError, ToolRefusal, type McpTool } from '../../kernel/app-mcp';
-import { day, oneLine, parsed, refuseUnread, written } from '../words';
+import { ACCESS_INCOMPLETE, accessIncomplete, day, oneLine, parsed, refuseUnread, written } from '../words';
 
 const ABOUT = ['new_service', 'templates', 'times', 'events', 'suggestions'] as const;
 const input = z
@@ -147,7 +147,12 @@ export const planningOptions: McpTool<CallerSession, Input> = {
   run: async (asked, { session }) => {
     const { lines, data, none } = await ANSWERS[asked.about](asked, session);
     // Times and suggestions do not depend on who asks once they are given at all. The others may leave something out.
-    if (!lines.length && asked.about !== 'times' && asked.about !== 'suggestions') refuseUnread(session);
-    return { text: (lines.length ? written(lines) : [none]).join('\n'), data: { about: asked.about, ...data }, screen: {} };
+    const incomplete = asked.about !== 'times' && asked.about !== 'suggestions' && accessIncomplete(session);
+    if (!lines.length && incomplete) refuseUnread(session);
+    return {
+      text: [...(lines.length ? written(lines) : [none]), ...(incomplete ? [ACCESS_INCOMPLETE] : [])].join('\n'),
+      data: { about: asked.about, ...data, accessIncomplete: incomplete },
+      screen: {},
+    };
   },
 };

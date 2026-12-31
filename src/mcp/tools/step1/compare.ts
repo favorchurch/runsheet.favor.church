@@ -97,6 +97,7 @@ export const compare: McpTool<CallerSession, Input> = {
     const services = ready.map((service) => ({ serviceId: service.channelId, name: service.title, day: service.day, time: service.time }));
     const labels = new Map(ready.map((service) => [service.channelId, label(service)]));
     const canTake = targets === null ? [] : targets.success ? targets.targets.map(({ channelId, name }) => ({ serviceId: channelId, name: oneLine(name) })) : null;
+    const canTakeUnread = targets !== null && (!targets.success || Boolean(targets.incomplete));
     const body = differences.flatMap((row) => [
       `- ${row.title}: ${row.tags.join(', ')}`,
       ...row.services.flatMap((one) => {
@@ -115,12 +116,12 @@ export const compare: McpTool<CallerSession, Input> = {
         ]),
         ...(!body.length ? [none] : []),
         ...(notCompared ? [`${notCompared} more services of that day were not compared. Name them in "with".`] : []),
-        ...(canTake === null ? ['Which services can take changes could not be read just now.'] : []),
+        ...(canTakeUnread ? [canTake?.length ? 'More services may take changes: one could not be read just now.' : 'Which services can take changes could not be read just now.'] : []),
         ...(accessIncomplete(session) ? [ACCESS_INCOMPLETE] : []),
         ...(left ? [`${left} more differences on the next page.`] : []),
       ].join('\n'),
       // Null: it could not be read.
-      data: { services, differences, notCompared, canTakeChanges: canTake, left },
+      data: { services, differences, notCompared, canTakeChanges: canTake?.length || !canTakeUnread ? canTake : null, canTakeChangesIncomplete: canTakeUnread, left },
       screen: {
         title: 'Compare services',
         line: services.map(({ name, day, time }) => `${name}, ${day} ${time}`).join('\n'),

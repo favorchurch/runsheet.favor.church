@@ -13,6 +13,7 @@ import { rockGetSongDetails } from '@/server-actions/rockGetSongDetails';
 import { rockSearchSongs } from '@/server-actions/rockSearchSongs';
 import { v3GetChangeLog } from '@/server-actions/v3/store/changeLog';
 import * as channelAccess from '@/server-actions/v3/internal/channelAccess';
+import * as pastMidnight from '@/server-actions/v3/internal/runningPastMidnight';
 import { getServicePlan } from '@/server-actions/v3/plan/getServicePlan';
 import { getMyAssignments } from '@/server-actions/v3/roster/rosterActions';
 import { searchRockPeople } from '@/server-actions/searchRockPeople';
@@ -600,6 +601,8 @@ redisSuite('the tools, role by role', () => {
       ] as const) {
         expect([tool, args, (await ask(tool, args)).body.result?.isError ?? false]).toEqual([tool, args, false]);
       }
+      expect(dataOf(await ask('runsheet_planning_options', { about: 'new_service' })).accessIncomplete).toBe(true);
+      expect(dataOf(await ask('runsheet_planning_options', TIMES)).accessIncomplete).toBe(false);
       for (const tool of ['runsheet_service_details', 'runsheet_changes']) {
         expect([tool, said(await ask(tool, { serviceId: 101 }))]).toEqual([tool, expect.not.stringMatching('rights of yours')]);
       }
@@ -659,6 +662,32 @@ redisSuite('the tools, role by role', () => {
         expect(said(answer)).toMatch(/Rock|could not|failed/i);
         expect(said(answer)).not.toMatch(/not found|not there|No event fits|Rock has no time/);
       }
+    });
+
+    it('preacher notes that come back empty, and a service that may take changes', async () => {
+      const editor = await connected('campus-editor');
+      const whole = dataOf(await editor('runsheet_compare', { serviceId: 101 }));
+      expect(whole.canTakeChangesIncomplete).toBe(false);
+      rock.blank.add('notes');
+      const details = await editor('runsheet_service_details', { serviceId: 101 });
+      expect(dataOf(details).preacherNotes).toBeNull();
+      expect(said(details)).toContain('The preacher notes could not be read');
+      rock.blank.clear();
+      rock.broken.add('/ContentChannels/103');
+      const compared = await editor('runsheet_compare', { serviceId: 101, with: [105] });
+      expect(dataOf(compared)).toMatchObject({ canTakeChanges: null, canTakeChangesIncomplete: true });
+      expect(said(compared)).toContain('Which services can take changes could not be read just now.');
+    });
+
+    it('whether a service of the day before still runs', async () => {
+      const ask = await connected('campus-viewer');
+      const spy = jest.spyOn(pastMidnight, 'markRunningPastMidnight').mockResolvedValue(true);
+      const NOT_KNOWN = 'whether a service of the day before still runs';
+      const nothing = await ask('runsheet_services', { when: 'now', query: 'no such service' });
+      expect([nothing.body.result?.isError, said(nothing)]).toEqual([true, expect.stringContaining(NOT_KNOWN)]);
+      expect(said(await ask('runsheet_services', {}))).toContain('Whether a service of the day before still runs could not be read');
+      expect(said(await ask('runsheet_services', { when: 'week' }))).not.toContain('day before');
+      spy.mockRestore();
     });
 
     it('an unread access, where the person is told who they are or searches people', async () => {

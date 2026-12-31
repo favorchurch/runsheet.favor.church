@@ -226,7 +226,7 @@ export function roleRock(options: { items?: unknown[] } = {}) {
     reads.push(path);
     const withNotes = url.searchParams.get('loadAttributes') && path.startsWith('/ContentChannels/');
     if (broken.has(path) || (withNotes && broken.has('notes'))) return new Response('down', { status: 500 });
-    if (blank.has(path)) return new Response('');
+    if (blank.has(path) || (withNotes && blank.has('notes'))) return new Response('');
     const one = /^\/ContentChannels\/(\d+)$/.exec(path);
     const found = one
       ? Object.values(ROLE_RUNSHEETS).find(({ Id }) => Id === Number(one[1]))

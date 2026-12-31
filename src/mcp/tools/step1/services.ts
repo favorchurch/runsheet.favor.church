@@ -93,6 +93,9 @@ export const services: McpTool<CallerSession, Input> = {
     if (!list.ok) throw new Error('The services could not be read');
     if (list.awaitingUnread) throw new ToolRefusal('The events without a runsheet could not be read just now. Try again in a moment.');
 
+    // Earlier services and events without a runsheet do not depend on what still runs.
+    const runningUnread = Boolean(list.runningUnread) && !withoutRunsheet && (!when || when === 'now' || when === 'today');
+
     const wanted = when && GROUP_OF[when];
     const fits = (key: ServiceGroupKey) => (wanted ? key === wanted : key !== 'archived');
     let rows: { row: ServiceRow; group: ServiceGroup }[];
@@ -113,6 +116,7 @@ export const services: McpTool<CallerSession, Input> = {
         rows = rows.filter(({ row }) => live.has(row.id));
       }
     }
+    if (runningUnread && !rows.length) throw new ToolRefusal('Runsheet could not tell just now whether a service of the day before still runs. Try again in a moment.');
     rows = rows.map(({ row, group }) => ({ row: { ...row, name: oneLine(row.name) }, group }));
 
     const from = Number(page?.after ?? 0);
@@ -146,6 +150,7 @@ export const services: McpTool<CallerSession, Input> = {
           ? written(labels.flatMap((label) => [`${label}:`, ...shown.filter(({ group }) => group.label === label).map(({ row }) => line(row))]))
           : [none]),
         ...(left ? [`${left} more on the next page.`] : []),
+        ...(runningUnread ? ['Whether a service of the day before still runs could not be read just now, so one may be missing.'] : []),
         ...(incomplete && shown.length ? [ACCESS_INCOMPLETE] : []),
       ].join('\n'),
       data: {
