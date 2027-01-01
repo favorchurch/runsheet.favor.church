@@ -8,6 +8,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import type { SongChanges } from '@/lib/v3/songs/edit';
 import type { SongFormAnswer, SongSaveAnswer } from '@/lib/v3/songs/types';
 import { fixtureEditing, fixtureForm, fixtureHistory, fixtureLibrary, fixtureSong, fixtureUsage, fixtureWords, FIXTURE_NOW } from '../fixtures/data';
+import { stepped } from '../fixtures/steps';
 import { SongsScreen, type SongsLoaders, type SongsScreenProps } from '../SongsScreen';
 
 jest.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(window.location.search) }));
@@ -50,12 +51,6 @@ const facts = () => document.querySelector('.sg-facts')?.textContent;
 const titles = () => Array.from(document.querySelectorAll('.sg-tbl .sg-t'), (el) => el.textContent);
 const paste = (el: HTMLElement, text: string) => fireEvent.paste(el, { clipboardData: { getData: () => text } });
 
-/** A step of the history, with the one the guard may take back. Its popstate is not heard here, so this waits. */
-const stepped = (action: () => void) =>
-  act(async () => {
-    action();
-    await new Promise((resolve) => setTimeout(resolve, 80));
-  });
 const goBack = () => stepped(() => window.history.back());
 
 beforeEach(() => {

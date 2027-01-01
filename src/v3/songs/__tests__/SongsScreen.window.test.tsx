@@ -7,6 +7,7 @@ import '@testing-library/jest-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { fixtureEditing, fixtureHistory, fixtureLibrary, fixtureSong, fixtureUsage, fixtureWords, FIXTURE_NOW } from '../fixtures/data';
+import { stepped } from '../fixtures/steps';
 import { windowOfWidth } from '../fixtures/width';
 import { SongsScreen, type SongsLoaders } from '../SongsScreen';
 
@@ -38,12 +39,6 @@ const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const listed = () => waitFor(() => expect(document.querySelector('.sg-t')).not.toBeNull());
 const songWindow = (name = 'Anchor Deep') => screen.findByRole('dialog', { name });
 const question = () => screen.queryByRole('dialog', { name: 'Leave without saving?' });
-/** Lets a step of the history land, with any that a guard takes back. */
-const stepped = (action: () => void) =>
-  act(async () => {
-    action();
-    await new Promise((resolve) => setTimeout(resolve, 80));
-  });
 
 const WAYS: Array<[string, () => void]> = [
   ['Escape', () => void fireEvent.keyDown(document, { key: 'Escape' })],
