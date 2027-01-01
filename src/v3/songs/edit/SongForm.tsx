@@ -389,6 +389,11 @@ function Fields({ song, editing, songs, online, takeFocus, dirty, onLeave, onOpe
         className="sg-body sg-form"
         noValidate
         onSubmit={(event) => event.preventDefault()}
+        onFocus={({ target }) => {
+          // The browser brings only the caret in sight, not clear of the bars. Long lyrics stay where they were pressed.
+          const isField = target.matches('input, select, textarea') && target.offsetHeight < window.innerHeight / 2;
+          if (isField) target.scrollIntoView?.({ block: 'nearest' });
+        }}
       >
         <TextField {...text('title')} autoFocus={isNew} />
         {twin ? (
