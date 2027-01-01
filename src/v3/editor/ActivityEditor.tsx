@@ -2,6 +2,7 @@
 
 import { MinusIcon, MusicalNoteIcon, PencilSquareIcon, PlusIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import { useContext, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { songDetailsName, useSongDetails } from '@/v3/actions/songDetails';
 import { isRichTextEmpty } from '@/lib/richText';
 import { durationInputText } from '@/lib/v3/plan/duration';
 import { MAX_DURATION_MINUTES } from '@/lib/v3/plan/fields';
@@ -551,27 +552,23 @@ function SongField({
   const [open, setOpen] = useState(false);
   const addRef = useRef<HTMLButtonElement>(null);
   const editRef = useRef<HTMLButtonElement>(null);
-  /** The pencil opened the search, so focus goes back to the pencil and not to the name. */
-  const fromPencil = useRef(false);
+  const openSong = useSongDetails();
+  const ids = useId();
   const found = useRef(new Map<string, WorkspaceSong>());
-  const toggle = (pencil: boolean) => {
-    fromPencil.current = pencil;
-    setOpen((v) => !v);
-  };
+  const toggle = () => setOpen((v) => !v);
   const close = () => {
     setOpen(false);
-    ((fromPencil.current ? editRef.current : null) ?? addRef.current)?.focus();
+    (editRef.current ?? addRef.current)?.focus();
   };
   /** A song the library no longer names still shows as a card, so it can be removed. */
   const shown: readonly Pick<WorkspaceSong, 'id' | 'title' | 'key'>[] =
     songs.length > 0 ? songs : songItemId !== null ? [{ id: songItemId, title: 'Song from the library' }] : [];
-  const canChange = Boolean(search) && online;
   const line = (song: (typeof shown)[number]) => (
     <>
       <MusicalNoteIcon aria-hidden="true" className="v3-ic" />
       <span className="v3-ed-song-txt">
         <span className="v3-ws-trunc">{song.title}</span>
-        {song.key ? <span className="v3-ws-meta">Original key {song.key}</span> : null}
+        {song.key ? <span id={`${ids}-${song.id}`} className="v3-ws-meta">Original key {song.key}</span> : null}
       </span>
     </>
   );
@@ -600,13 +597,13 @@ function SongField({
         <ul className="v3-ws-songs v3-ed-songs v3-ed-songs-act">
           {shown.map((song) => (
             <li key={song.id}>
-              {canChange ? (
+              {openSong ? (
                 <button
-                  ref={addRef}
                   type="button"
-                  className="v3-ws-song v3-ed-song-btn"
-                  aria-expanded={open}
-                  onClick={() => toggle(false)}
+                  className="v3-ws-song v3-ws-song-btn"
+                  aria-label={songDetailsName(song.title)}
+                  aria-describedby={song.key ? `${ids}-${song.id}` : undefined}
+                  onClick={() => openSong({ ...song, activityTitle: activity.titleText, songKeys: activity.songKeys })}
                 >
                   {line(song)}
                 </button>
@@ -633,7 +630,7 @@ function SongField({
                     className="v3-btn-quiet"
                     aria-expanded={open}
                     disabled={!online}
-                    onClick={() => toggle(true)}
+                    onClick={toggle}
                   />
                 ) : null}
                 <IconButton label={`Remove ${song.title}`} icon={<XMarkIcon aria-hidden="true" className="v3-ic" />} className="v3-btn-quiet" disabled={!online} onClick={onRemove} />
@@ -651,7 +648,7 @@ function SongField({
               aria-expanded={open}
               disabled={!online}
               disabledReason="Songs need a connection."
-              onClick={() => toggle(false)}
+              onClick={toggle}
             >
               Add song
             </Button>

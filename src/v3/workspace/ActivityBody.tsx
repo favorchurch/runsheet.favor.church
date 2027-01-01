@@ -14,10 +14,11 @@ import {
   PlusIcon,
   TrashIcon,
 } from '@heroicons/react/24/outline';
+import { songDetailsName, useSongDetails } from '@/v3/actions/songDetails';
 import { RichTextContent } from '@/components/runsheet/RichTextContent';
 import { currentServiceKeys, KeyPicker } from '@/v3/songs/key';
 import { isRichTextEmpty } from '@/lib/richText';
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import type { PlanActivity } from '@/lib/v3/plan/types';
 import { Button, cx, Menu, type MenuItem } from '@/v3/ui';
 import { matchesTeamView, MC_TALKING_POINTS, type TeamView } from './model';
@@ -89,6 +90,8 @@ export function ActivityBody({
   edit?: ActivityEditControls;
   keyControl?: ActivityBodyKeyControl;
 }) {
+  const openSong = useSongDetails();
+  const ids = useId();
   const notes = activity.teamNotes.filter((note) => !isRichTextEmpty(note.value));
   const hasDetail = !isRichTextEmpty(activity.detail || '');
   const title = activity.titleText || 'Untitled activity';
@@ -131,12 +134,27 @@ export function ActivityBody({
                 showOriginal ? `Original key ${song.key}` : '',
                 song.bpm ? `${song.bpm} BPM` : '',
               ].filter(Boolean).join(' · ');
+              const metaLine = meta ? <span id={`${ids}-${song.id}`} className="v3-ws-meta">{meta}</span> : null;
               return (
                 <li key={song.id}>
-                  <span className="v3-ws-song">
-                    <MusicalNoteIcon aria-hidden="true" className="v3-ic" />
-                    <span className="v3-ws-trunc">{song.title}</span>
-                  </span>
+                  {openSong ? (
+                    <button
+                      type="button"
+                      className="v3-ws-song v3-ws-song-btn"
+                      aria-label={songDetailsName(song.title)}
+                      aria-describedby={meta ? `${ids}-${song.id}` : undefined}
+                      onClick={() => openSong({ ...song, activityTitle: activity.titleText, songKeys: activity.songKeys })}
+                    >
+                      <MusicalNoteIcon aria-hidden="true" className="v3-ic" />
+                      <span className="v3-ws-trunc">{song.title}</span>
+                      {metaLine}
+                    </button>
+                  ) : (
+                    <span className="v3-ws-song">
+                      <MusicalNoteIcon aria-hidden="true" className="v3-ic" />
+                      <span className="v3-ws-trunc">{song.title}</span>
+                    </span>
+                  )}
                   {showKeyControl && keyControl ? (
                     <KeyPicker
                       songKeys={activity.songKeys}
@@ -148,7 +166,7 @@ export function ActivityBody({
                       after={keyControl.otherServiceOffer}
                     />
                   ) : null}
-                  {meta ? <span className="v3-ws-meta">{meta}</span> : null}
+                  {openSong ? null : metaLine}
                 </li>
               );
             })}

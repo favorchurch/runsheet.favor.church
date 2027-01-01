@@ -531,3 +531,16 @@ describe('lines the form has to tell apart', () => {
     expect(parsed(content).sheets).toEqual(files);
   });
 });
+
+describe('the version note under a fact', () => {
+  it.each(FACT_DETAILS)('stays when the %s is cleared and added again', (detail) => {
+    const note = '(based on the recording by Quiet Harbor)';
+    const versionNote = (text: string) => parseRockSongContent({ Id: 1, Title: 'Lantern', Content: text }).versionNote;
+    const noted = USUAL.replace(FACTS.ccli, `${FACTS.ccli}\n${note}`);
+    const song = read(noted);
+    const none = { [detail]: detail === 'themes' ? [] : '' };
+    const cleared = applySongEdit(noted, song, none);
+    const back = applySongEdit(cleared, none, { [detail]: song[detail] });
+    expect([noted, cleared, back].map(versionNote)).toEqual([note, note, note]);
+  });
+});

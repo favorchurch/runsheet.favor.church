@@ -279,6 +279,34 @@
   gap: var(--s2);
   min-width: 0;
 }
+/* A song's name opens its details: the whole line is the button, underlined as the key roles' names are. */
+.v3 button.v3-ws-song-btn {
+  flex: 1 1 auto;
+  min-height: var(--touch);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.v3 button.v3-ws-song-btn .v3-ws-trunc {
+  text-decoration: underline;
+  text-underline-offset: var(--mark);
+}
+.v3 button.v3-ws-song-btn:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+  border-radius: var(--r1);
+}
+.v3 .v3-act-b .v3-ws-songs li > button.v3-ws-song-btn {
+  grid-column: 1 / -1;
+}
+.v3 .v3-act-b button.v3-ws-song-btn .v3-ws-meta {
+  margin-left: auto;
+}
 .v3 .v3-ws-meta {
   color: var(--muted);
   font-size: var(--t-s);

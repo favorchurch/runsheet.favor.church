@@ -2,8 +2,9 @@
 /**
  * Asks the preview deployment, role by role, whether a pass for a test person opens `/mcp`, how many tools it lists, and
  * how much each reading tool gives. A person with no service is asked about one that is not there, which each tool must
- * refuse. Finding people and the guides are not asked here: check those by hand. Compare the counts with what the same
- * person sees when signed in to the preview.
+ * refuse. Someone who may not start new services is refused the templates. Finding people and the guides are not asked
+ * here: check those by hand. Compare the counts with what the same person sees when signed in to the preview. Songs stop
+ * at 50.
  *
  *   CRON_SECRET=… node scripts/mcp-role-proof.mjs https://preview.runsheet.favor.church campus-editor=123 no-role=456
  *
@@ -13,9 +14,12 @@
  */
 const PREVIEW_HOST = 'preview.runsheet.favor.church';
 const TIMEOUT_MS = 30_000;
+/** What `src/mcp/tools/step1/planningOptions.ts` answers about templates to someone who may not start new services. */
+const NO_TEMPLATES = 'Only people who may start new services can see the templates.';
 /**
  * What each reading tool is asked, and the list in its answer that is counted. `service`: the first service listed.
- * `someRoles`: not every role is offered it. Any other that is not offered is a failure.
+ * `someRoles`: not every role is offered it. Any other that is not offered is a failure. `refusal`: the one refusal that
+ * is a right answer.
  */
 const QUESTIONS = [
   { tool: 'runsheet_me', count: 'tools' },
@@ -25,7 +29,7 @@ const QUESTIONS = [
   { tool: 'runsheet_changes', service: true, count: 'changes' },
   { tool: 'runsheet_compare', service: true, count: 'services' },
   { tool: 'runsheet_songs', count: 'songs' },
-  { tool: 'runsheet_planning_options', someRoles: true, args: { about: 'templates' }, count: 'templates' },
+  { tool: 'runsheet_planning_options', someRoles: true, args: { about: 'templates' }, count: 'templates', refusal: NO_TEMPLATES },
   { tool: 'runsheet_my_roster', count: 'assignments' },
   { tool: 'runsheet_team_roster', args: { limit: 100 }, count: 'teams' },
 ];
@@ -33,6 +37,8 @@ const QUESTIONS = [
 const NO_SERVICE = 2_147_483_647;
 /** What `src/mcp/appMcp.ts` answers about it. Any other error says nothing about access, such as a read that failed. */
 const NOT_FOUND = 'That service was not found, or you cannot see it.';
+/** Whether a tool refused in exactly these words. */
+const refusedWith = (said, given, words) => said === 200 && given?.result?.isError === true && given.result.content?.[0]?.text === words;
 const USAGE = `Usage: node scripts/mcp-role-proof.mjs https://${PREVIEW_HOST} <role>=<person id> [<role>=<person id> …]`;
 
 /** Ends with a message of this script's own. Nothing that arrived from outside is ever part of it. */
@@ -110,7 +116,7 @@ async function prove(personId) {
     const found = [];
     let failed = false;
     let serviceId;
-    for (const { tool, args, service, someRoles, count } of QUESTIONS) {
+    for (const { tool, args, service, someRoles, count, refusal } of QUESTIONS) {
       const short = tool.replace('runsheet_', '');
       if (!names.has(tool)) {
         if (!someRoles) failed = true;
@@ -120,9 +126,13 @@ async function prove(personId) {
       const { status: said, answer: given } = await ask('tools/call', { name: tool, arguments: { ...args, ...(service ? { serviceId: serviceId ?? NO_SERVICE } : {}) } });
       if (service && !serviceId) {
         // This person has no service, so there is none to count. The tool must then refuse one that is not there.
-        const refused = said === 200 && given?.result?.isError === true && given.result.content?.[0]?.text === NOT_FOUND;
+        const refused = refusedWith(said, given, NOT_FOUND);
         if (!refused) failed = true;
         found.push(`${short} ${refused ? 'refused' : 'FAILED'}`);
+        continue;
+      }
+      if (refusal && refusedWith(said, given, refusal)) {
+        found.push(`${short} refused`);
         continue;
       }
       const list = said !== 200 || given?.result?.isError ? null : given?.result?.structuredContent?.[count];
