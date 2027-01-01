@@ -160,7 +160,7 @@ test.describe('S251-edit song key controls', () => {
       await page.getByRole('region', { name: 'Unsaved changes' }).getByRole('button', { name: 'Save' }).click();
       await expect(page.getByRole('region', { name: 'Unsaved changes' })).toBeHidden();
       await page.locator('.v3-act:has(button[aria-label^="Change key E-B for "])').first().getByRole('button', { name: 'Edit' }).click();
-      const changeSongBtn = page.locator('.v3-ed-song-btn').first();
+      const changeSongBtn = page.locator('.v3-ed-songs .v3-ws-song-btn').first();
       await expect(changeSongBtn).toBeVisible();
       const songBtnBox = (await changeSongBtn.boundingBox())!;
       expect(songBtnBox.height, `${browserName} ${phone.width} Change song button height`).toBeGreaterThanOrEqual(44);
