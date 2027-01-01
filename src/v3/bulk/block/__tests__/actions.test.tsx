@@ -507,7 +507,11 @@ describe('while a Save is on its way', () => {
     expect(marked()).toBe(8);
     const all = cellsOf([5, 6], [0, 1, 2, 3]);
     const before = snapshot(all);
-    for (const [k, init] of [['Delete'], ['x', { ctrlKey: true }], ['b', { ctrlKey: true }], ['c', { ctrlKey: true }]] as const) key('5:0', k, init);
+    for (const [k, init] of [['Delete'], ['x', { ctrlKey: true }], ['b', { ctrlKey: true }], ['c', { ctrlKey: true }]] as const) {
+      key('5:0', k, init);
+      // Looked at after each key: the next one takes a note away.
+      expect(said()).toBe('');
+    }
     fireEvent.contextMenu(cell('6:3'));
     expect(blockMenu()).not.toBeInTheDocument();
     expect(snapshot(all)).toEqual(before);
