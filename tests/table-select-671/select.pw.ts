@@ -1,4 +1,5 @@
-import { expect, test, type Browser, type BrowserContext, type Page } from 'playwright/test';
+import { expect, test, type Page } from 'playwright/test';
+import { blockMenu, cell, centre, dot, dragDot, hold, holds, marked, note, press, ready, room, saveBar, scrolled, sideways, status, toService, useCleanPages, zoomTo } from './helpers';
 
 /**
  * Issue 671: a block of cells selected by mouse, keys and touch, copied, cleared, cut and formatted. Over /dev/v3/S671-table (three
@@ -6,64 +7,20 @@ import { expect, test, type Browser, type BrowserContext, type Page } from 'play
  * MC2; columns 0 Activity, 1 Duration, 2 People, 3 Detail, 4 Main instrument.
  */
 
-const HERE = '/dev/v3/S671-table';
 /**
  * The room for the table at rest (HANDOFF AC2): px under the headings and whole activities. `whole` is today's
  * count and `drawn` the design's. They differ at 820, where issue 251's "Original key" came after the pictures and
  * wraps the song line: the grid without the block measures 10 as well.
  */
 const ROOMS = {
-  390: { height: 844, room: 573, whole: 7, drawn: 7 },
-  820: { height: 1180, room: 909, whole: 10, drawn: 11 },
-  1440: { height: 900, room: 625, whole: 8, drawn: 8 },
+  390: { room: 573, whole: 7, drawn: 7 },
+  820: { room: 909, whole: 10, drawn: 11 },
+  1440: { room: 625, whole: 8, drawn: 8 },
 } as const;
 type Width = keyof typeof ROOMS;
 const WIDTHS: Width[] = [390, 820, 1440];
 
-const cell = (page: Page, at: string) => page.locator('.v3-bk-grid [data-cell="' + at + '"]');
-const marked = (page: Page) => page.locator('.v3-bk-grid [data-rg]');
-const status = (page: Page) => page.locator('.v3-bk [aria-live="polite"][aria-atomic="true"]');
-const dot = (page: Page, end: 'start' | 'end') => page.locator('.v3-bk-dot[data-end="' + end + '"]');
-const blockMenu = (page: Page) => page.getByRole('group', { name: /selected cells$/i });
-
-const contexts: BrowserContext[] = [];
-let errors: string[] = [];
-test.beforeEach(() => {
-  errors = [];
-});
-test.afterEach(async () => {
-  for (const context of contexts.splice(0)) await context.close();
-  expect(errors).toEqual([]);
-});
-
-interface Look {
-  touch?: boolean;
-  path?: string;
-}
-
-async function open(browser: Browser, baseURL: string | undefined, width: number, { touch = false, path = HERE }: Look = {}): Promise<Page> {
-  const height = (ROOMS as Record<number, { height: number }>)[width]?.height ?? 700;
-  const context = await browser.newContext({ baseURL, viewport: { width, height }, hasTouch: touch, isMobile: touch && width < 600 });
-  contexts.push(context);
-  const page = await context.newPage();
-  page.on('pageerror', (error) => errors.push(error.message));
-  await page.goto(path);
-  await expect(page.locator('.v3-bk-wrap, .v3-ws-top').first()).toBeVisible();
-  return page;
-}
-
-async function table(browser: Browser, baseURL: string | undefined, width: number, look: Look = {}) {
-  const page = await open(browser, baseURL, width, look);
-  await expect(cell(page, '0:0')).toBeVisible();
-  // The block's stylesheet is in, and the fonts that size the rows.
-  await page.evaluate(() => document.fonts.ready);
-  return page;
-}
-
-const centre = async (page: Page, at: string) => {
-  const box = (await cell(page, at).boundingBox())!;
-  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-};
+const { open, table } = useCleanPages();
 
 async function drag(page: Page, from: string, to: string) {
   await cell(page, from).scrollIntoViewIfNeeded();
@@ -74,9 +31,6 @@ async function drag(page: Page, from: string, to: string) {
   await page.mouse.move(end.x, end.y, { steps: 8 });
   await page.mouse.up();
 }
-
-/** A press of a cell that is in view, on its own ground: the middle of an Activity cell can hold a song button. */
-const press = (page: Page, at: string, init: Parameters<ReturnType<typeof cell>['click']>[0] = {}) => cell(page, at).click({ position: { x: 8, y: 8 }, ...init });
 
 /** What is on the clipboard, read as a paste would: both forms. */
 async function pasted(page: Page): Promise<{ text: string; html: string }> {
@@ -101,22 +55,6 @@ async function pasted(page: Page): Promise<{ text: string; html: string }> {
   return value;
 }
 
-/** The px of table under the headings and the whole activities in it, as the design measured them. */
-const room = (page: Page) =>
-  page.evaluate(() => {
-    const wrap = document.querySelector('.v3-bk-wrap')!;
-    const box = wrap.getBoundingClientRect();
-    const head = wrap.querySelector('.v3-bk-grid thead th')!.getBoundingClientRect();
-    const over = [...document.querySelectorAll('.v3-dbar, .v3-bk-foot, .v3-cb-layer, .v3-tabbar')]
-      .map((el) => el.getBoundingClientRect())
-      .filter((r) => r.height > 0 && r.top > innerHeight / 2 && r.top < box.bottom);
-    const floor = Math.min(box.bottom, ...over.map((r) => r.top));
-    const rows = [...wrap.querySelectorAll('tbody tr[data-row]')].map((r) => r.getBoundingClientRect());
-    return { room: Math.round(floor - Math.max(head.bottom, box.top)), whole: rows.filter((r) => r.top >= head.bottom - 0.5 && r.bottom <= floor + 0.5).length };
-  });
-
-const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-const scrolled = (page: Page) => page.locator('.v3-bk-wrap').evaluate((el) => ({ left: el.scrollLeft, top: el.scrollTop, pageY: window.scrollY }));
 const edge = (page: Page, at: string) =>
   cell(page, at).evaluate((el) => {
     const style = getComputedStyle(el, '::before');
@@ -171,32 +109,10 @@ for (const width of WIDTHS) {
     const middle = { x: circle.x + 7, y: circle.y + 7 };
     expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.getAttribute('data-end'), { x: middle.x, y: middle.y + 20 })).toBe('end');
 
-    const to = (await cell(page, '2:3').boundingBox())!;
-    const target = { x: to.x + to.width / 2, y: to.y + to.height / 2 };
-    if (browserName === 'chromium') {
-      // A finger: touch events, from which the browser makes the pointer events.
-      const cdp = await page.context().newCDPSession(page);
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [middle] });
-      for (let i = 1; i <= 8; i++) {
-        const at = { x: middle.x + ((target.x - middle.x) * i) / 8, y: middle.y + ((target.y - middle.y) * i) / 8 };
-        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [at] });
-      }
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    } else {
-      await page.mouse.move(middle.x, middle.y);
-      await page.mouse.down();
-      await page.mouse.move(target.x, target.y, { steps: 8 });
-      await page.mouse.up();
-    }
+    await dragDot(page, browserName, 'end', '2:3');
     await expect(marked(page)).toHaveCount(3);
 
-    if (browserName === 'chromium') {
-      const cdp = await page.context().newCDPSession(page);
-      const held = (await cell(page, '1:3').boundingBox())!;
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: held.x + 30, y: held.y + 20 }] });
-      await page.waitForTimeout(700);
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    } else await cell(page, '1:3').dispatchEvent('contextmenu');
+    await hold(page, browserName, '1:3');
     await expect(blockMenu(page)).toBeVisible();
     await expect(blockMenu(page)).toHaveAccessibleName('3 selected cells');
     await expect(marked(page)).toHaveCount(3);
@@ -282,18 +198,6 @@ test('1440: one cell copies as it did, with a table beside its text', async ({ b
   expect(clip.html).toContain('data-runsheet=');
 });
 
-/** Sets the table's zoom as a Ctrl+scroll does, until it is at or past `scale`. */
-async function zoomTo(page: Page, scale: number) {
-  const now = () => page.locator('.v3-bk-grid').evaluate((el) => Number((el as HTMLElement).style.zoom || 1));
-  for (let i = 0; i < 80; i++) {
-    const at = await now();
-    if (Math.abs(at - scale) < 0.03) return;
-    await page.locator('.v3-bk-wrap').dispatchEvent('wheel', { deltaY: at > scale ? 8 : -8, ctrlKey: true, clientX: 700, clientY: 500 });
-    await page.waitForTimeout(30);
-  }
-  expect(await now()).toBeCloseTo(scale, 1);
-}
-
 // At 60% the whole table fits a wide screen: a narrower one still has columns to scroll to.
 for (const [width, scale] of [[1440, 1], [1000, 0.6], [1440, 2]] as const) {
   for (const pinned of [true, false]) {
@@ -366,9 +270,6 @@ const reads = (page: Page, cells: readonly string[]) =>
 const drawn = (page: Page) => expect(cell(page, '8:3').locator('li').first()).toBeVisible();
 /** Fast Songs to MC2 across Activity, Duration, People, Detail and Main instrument. */
 const BLOCK = [5, 6, 7, 8].flatMap((row) => [0, 1, 2, 3, 4].map((col) => row + ':' + col));
-const note = (page: Page) => page.locator('.v3-bk-said');
-const saveBar = (page: Page) => page.locator('.v3-dbar-msg');
-
 async function blockOf(page: Page, from: string, to: string) {
   await press(page, from);
   await press(page, to, { modifiers: ['Shift'] });
@@ -473,19 +374,6 @@ test('the scenes open in the state of their picture', async ({ browser, baseURL 
   await expect(saveBar(page)).toContainText('10 changes');
   await expect(marked(page)).toHaveCount(12);
 });
-
-/** What a cell reads: the title box of an Activity cell, then its song line or other words. */
-const holds = (page: Page, at: string) => cell(page, at).evaluate((el) => (el.querySelector<HTMLTextAreaElement>('textarea')?.value ?? '') + ' ' + el.textContent);
-/** The table takes changes once the draft kept on the device has been read. */
-const ready = (page: Page) => expect(page.getByRole('button', { name: /^Add (activity|row)$/ })).toBeEnabled();
-/** Another service of the day, by its tab, once its table is up. */
-async function toService(page: Page, name: '9AM' | '11AM' | '4PM') {
-  const tab = page.locator('.v3-day-tab', { hasText: name });
-  await tab.click();
-  await expect(tab).toHaveAttribute('aria-current', 'page');
-  await expect(cell(page, '8:4')).toBeVisible();
-  await ready(page);
-}
 
 test('1440: a block copied in 9AM pastes into 11AM with people and songs with key, one Undo takes it all back, and 4PM names the missing column', async ({ browser, baseURL }) => {
   const page = await table(browser, baseURL, 1440);

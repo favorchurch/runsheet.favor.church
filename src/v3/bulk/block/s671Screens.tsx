@@ -16,7 +16,7 @@ import { emptyDevice } from '@/v3/workspace/fixtures/saveCancel/screens';
  * tests use real presses, not these.
  */
 
-export type S671State = 'table' | 'block' | 'copied' | 'scrolled' | 'viewer' | 'menu' | 'cleared' | 'bold' | 'pasted' | 'missing';
+export type S671State = 'table' | 'block' | 'copied' | 'scrolled' | 'viewer' | 'menu' | 'cleared' | 'bold' | 'pasted' | 'missing' | 'sections';
 
 const DAY: Record<string, NonNullable<R6Options['service']>> = { '2291': 'sun9', '2292': 'sun11', '2293': 'sun16' };
 const PERSON = { personId: 9, campus: 'MNL' } as const;
@@ -76,10 +76,11 @@ interface Scene {
 }
 
 /** The states of the design's pictures: from 700 px wide the desktop one, else the phone's. */
-function sceneOf(state: Exclude<S671State, 'table'>, wide: boolean, desktop: boolean): Scene {
+function sceneOf(state: Exclude<S671State, 'table' | 'sections'>, wide: boolean, desktop: boolean): Scene {
   const key = state === 'cleared' ? 'Delete' : state === 'bold' ? 'b' : undefined;
   const into = state === 'pasted' ? '11AM' : state === 'missing' ? '4PM' : undefined;
-  if (!wide) return { from: '0:3', to: into ? '2:4' : '2:3', left: 'detail', copy: state === 'copied' || into !== undefined || undefined, into, menu: state === 'viewer' || state === 'menu' ? '1:3' : undefined, key };
+  // The phone's cleared block starts at the Activity column: a name is kept, so the note is said.
+  if (!wide) return { from: state === 'cleared' ? '0:0' : '0:3', to: into ? '2:4' : '2:3', left: 'detail', copy: state === 'copied' || into !== undefined || undefined, into, menu: state === 'viewer' || state === 'menu' ? '1:3' : undefined, key };
   switch (state) {
     case 'menu':
       return desktop ? { from: '5:3', to: '8:5', menu: '6:4', top: 16 } : { from: '5:3', to: '8:4', menu: '6:3' };
@@ -109,7 +110,7 @@ const GIVE_UP_MS = 20_000;
 /** Presses the grid into a scene's state, each press as soon as what it needs is on the page. */
 function useScene(state: S671State) {
   useEffect(() => {
-    if (state === 'table') return;
+    if (state === 'table' || state === 'sections') return;
     const desktop = window.innerWidth >= 1200;
     const scene = sceneOf(state, window.innerWidth >= 700, desktop);
     const cell = (at: string) => document.querySelector<HTMLElement>('.v3-bk-grid [data-cell="' + at + '"]');
@@ -221,6 +222,8 @@ export function S671Screen({ state }: { state: S671State }) {
       quiet
       reshape={id === '2292' ? fromTemplate : id === '2293' ? withKids : undefined}
       songs={id === '2292' ? NO_SONGS : SONGS}
+      // The section headings of issue 255, for a block that passes over them.
+      sections={state === 'sections' ? 'sections' : undefined}
       editing={!viewer}
       draft={viewer ? undefined : draft}
       tabs={{ href, navigate: (to) => router.push(to, { scroll: false }) }}
