@@ -127,7 +127,7 @@ test('leave with changes: Save there saves and goes on; off for a wrong value; a
     // Under the lyrics: it has to come into sight, and stay there.
     await page.waitForTimeout(600);
     await expect(page.locator('.sg-outcome .v3-note')).toBeInViewport({ ratio: 1 });
-    await expect(field(page, 'BPM')).toHaveValue('90');
+    await expect(page.getByRole('textbox', { name: 'BPM', exact: true })).toHaveValue('90');
     if (scene === 'edit-conflict') await expect(page.getByRole('radio', { name: 'Someone else, 2 min ago' })).toBeInViewport();
   }
 });

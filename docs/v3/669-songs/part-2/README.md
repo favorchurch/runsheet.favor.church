@@ -16,7 +16,7 @@ SONGS_STAMPED=<design checkout>/gold-stamp/evidence \
 | `edit-and-add--check-before-saving` | `S669-edit-check` | 0.83 / 0.28 / 0.27% |
 | `edit-and-add--not-saved-press-save` | `S669-edit-not-saved` | 0.00 / 0.00 / 0.06% |
 | `edit-and-add--someone-else-changed-it-press-save` | `S669-edit-conflict` | 0.00 / 0.00 / 0.06% |
-| `step--leave-with-changes` | `S669-edit`, then a change and Cancel (`S669-edit-leave` opens with the change typed) | 0.00 / 0.00 / 0.04% |
+| `step--leave-with-changes` | `S669-edit`, then a change and Cancel (`S669-edit-leave` opens with the change typed) | 1.93 / 0.28 / 0.25%: Save is on, see Q8 |
 | `pressed--not-saved`, `pressed--someone-else-changed-it` | the two above, after Save | no stamped picture: the stamped ones were taken before Save |
 | `edit-offline` | `S669-edit-offline` | no stamped picture |
 
