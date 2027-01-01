@@ -1,5 +1,5 @@
 import { expect, test, type Page } from 'playwright/test';
-import { blockMenu, cell, centre, dot, dragDot, edge, hold, holds, marked, note, pasted, press, ready, room, saveBar, scrolled, sideways, status, toService, useCleanPages, zoomTo } from './helpers';
+import { blockMenu, cell, centre, dot, dragDot, edge, hold, holds, marked, note, pasted, playedKey, press, ready, room, saveBar, scrolled, sideways, status, toService, useCleanPages, zoomTo } from './helpers';
 
 /**
  * Issue 671: a block of cells selected by mouse, keys and touch, copied, cleared, cut and formatted. Over /dev/v3/S671-table (three
@@ -128,8 +128,8 @@ test('1440: a copy puts tabbed text and a table on the clipboard, from the keys 
   await expect(page.locator('.v3-bk-grid [data-cp]')).toHaveCount(6);
   expect((await edge(page, '5:0')).top).toBe('2px dashed');
   const keys = await pasted(page);
-  // A song is a second line of its cell, quoted, and without the library's key.
-  expect(keys.text.split('\t')[0]).toBe('"Fast Songs\nMorning Mercies"');
+  // A song is a second line of its cell, quoted, with the key it is played in.
+  expect(keys.text.split('\t')[0]).toBe('"Fast Songs\nMorning Mercies (G)"');
   expect(keys.text).toContain('\t15\tAna Lopez, Carlo Mendoza');
   // The browser hands the table on whole: its cells, and the block Runsheet reads back.
   const table_ = await page.evaluate((html) => {
@@ -350,14 +350,14 @@ test('the scenes open in the state of their picture', async ({ browser, baseURL 
 
 test('1440: a block copied in 9AM pastes into 11AM with people and songs with key, one Undo takes it all back, and 4PM names the missing column', async ({ browser, baseURL }) => {
   const page = await table(browser, baseURL, 1440);
-  // A key typed for 9 AM, as the runsheet holds a played key today.
+  // 9 AM gets a change of its own first.
   await ready(page);
   await press(page, '5:0');
   await page.keyboard.press('F2');
   await page.keyboard.press('End');
-  await page.keyboard.type(' (G)');
+  await page.keyboard.type(' warm-up');
   await page.keyboard.press('Enter');
-  await expect.poll(() => holds(page, '5:0')).toContain('Fast Songs (G)');
+  await expect.poll(() => holds(page, '5:0')).toContain('Fast Songs warm-up');
   // Back up by key: a second click on the cell this soon would be a double tap, which opens it.
   await page.keyboard.press('ArrowUp');
   await press(page, '8:4', { modifiers: ['Shift'] });
@@ -372,8 +372,10 @@ test('1440: a block copied in 9AM pastes into 11AM with people and songs with ke
   await press(page, '5:0');
   await page.keyboard.press('ControlOrMeta+v');
   await expect.poll(() => holds(page, '5:0')).toContain('Morning Mercies');
-  expect(await holds(page, '5:0')).toContain('Fast Songs (G)');
+  expect(await holds(page, '5:0')).toContain('Fast Songs warm-up');
   expect(await holds(page, '7:0')).toContain('Steadfast');
+  await expect(playedKey(page, '5:0')).toHaveText('G');
+  await expect(playedKey(page, '7:0')).toHaveText('D');
   await expect(cell(page, '5:2')).toContainText('Ana Lopez, Carlo Mendoza');
   await expect(cell(page, '6:3')).toContainText('Welcome and invite for prayer.');
   await expect(marked(page)).toHaveCount(20);
@@ -387,7 +389,7 @@ test('1440: a block copied in 9AM pastes into 11AM with people and songs with ke
 
   // 9 AM kept its own change, and its own Undo.
   await toService(page, '9AM');
-  await expect.poll(() => holds(page, '5:0')).toContain('Fast Songs (G)');
+  await expect.poll(() => holds(page, '5:0')).toContain('Fast Songs warm-up');
   await expect(saveBar(page)).toContainText('1 change not saved');
 
   // 4 PM has no Main instrument: the rest lands by name, and the column is named. The menu's Paste, this time.

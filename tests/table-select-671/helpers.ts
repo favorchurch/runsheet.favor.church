@@ -138,6 +138,8 @@ export async function zoomTo(page: Page, scale: number) {
 /** What a cell reads: the box of an Activity or Duration cell, then its song line or other words. */
 export const holds = (page: Page, at: string) =>
   cell(page, at).evaluate((el) => (el.querySelector<HTMLTextAreaElement | HTMLInputElement>('textarea, input')?.value ?? '') + ' ' + el.textContent);
+/** The key a song line shows as the one it is played in (issue 251). */
+export const playedKey = (page: Page, at: string) => cell(page, at).locator('.v3-sk-pill');
 /** The table takes changes once the draft kept on the device has been read. */
 export const ready = (page: Page) => expect(page.getByRole('button', { name: /^Add (activity|row)$/ })).toBeEnabled();
 /** Another service of the day, by its tab, once its table is up. */

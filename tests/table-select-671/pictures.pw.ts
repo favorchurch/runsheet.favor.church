@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'fs';
 import path from 'path';
 import { chromium, expect, test, type Browser, type Page } from 'playwright/test';
-import { HEIGHTS, blockMenu, cell, centre, dot, dragDot, edge, hold, holds, marked, note, pasted, press, ready, room, saveBar, scrolled, sideways, toService, useCleanPages, zoomOf, zoomTo } from './helpers';
+import { HEIGHTS, blockMenu, cell, centre, dot, dragDot, edge, hold, holds, marked, note, pasted, playedKey, press, ready, room, saveBar, scrolled, sideways, toService, useCleanPages, zoomOf, zoomTo } from './helpers';
 
 /**
  * Issue 671: the pictures of the states the scripted scenes do not show, each made with real presses and checked
@@ -368,7 +368,7 @@ test('U10 820: a block, its menu and the cleared state on a tablet', async ({ br
 
 /**
  * The editor's Table both before and after this change has: the three services of the same day (issue 670). `before`
- * is what it measured at the merge base with main, e21c5f65, and `now` on this branch. ROOM_BEFORE_URL, a server of
+ * is what it measured at the merge base with main, ccf08c70, and `now` on this branch. ROOM_BEFORE_URL, a server of
  * that commit, measures `before` again and draws the two side by side.
  */
 const NUMBERS = path.resolve(__dirname, '../..', '.scratch/table-select-671');
@@ -407,7 +407,7 @@ test('U29 U10 room: the table has no less room than before this change at 390, 8
     if (beforeUrl) {
       const old = await tableAt(browser, beforeUrl, width, ROOM_SCENE);
       before = await room(old);
-      shots.push([size + ', BEFORE (merge base e21c5f65): ' + words(before) + '.', await shot(old)]);
+      shots.push([size + ', BEFORE (merge base ccf08c70): ' + words(before) + '.', await shot(old)]);
     }
     const page = await tableAt(browser, baseURL, width, ROOM_SCENE);
     const now = await room(page);
@@ -425,23 +425,40 @@ test('U29 U10 room: the table has no less room than before this change at 390, 8
   if (process.env.ROOM_BEFORE_URL) await sheet(browserName, 'U29-U10-room', shots);
 });
 
-test('U6 U17 U25 1440: the song line is the one the merge base draws', async ({ browser, baseURL, browserName }) => {
-  const beforeUrl = process.env.ROOM_BEFORE_URL;
-  test.skip(!beforeUrl, 'Needs ROOM_BEFORE_URL, a server of the merge base.');
-  const line = async (url: string | undefined) => {
-    const page = await tableAt(browser, url, 1440, ROOM_SCENE);
-    const first = page.locator('.v3-bk-song-k').first();
-    await expect(first).toContainText('Original key');
-    await expect(first).toBeInViewport({ ratio: 1 });
-    return { words: (await first.locator('xpath=..').innerText()).replace(/\s+/g, ' '), png: await shot(page) };
-  };
-  const before = await line(beforeUrl);
-  const now = await line(baseURL);
-  expect(now.words).toBe(before.words);
-  await sheet(browserName, 'U6-U17-U25-song-line', [
-    ['1440x900, merge base e21c5f65, without this change. The song line reads "' + before.words + '": "Original key" is the base\'s own.', before.png],
-    ['1440x900, this branch. The same line: "' + now.words + '". The played "Key" of the pictures follows issue 251 (HANDOFF section 13).', now.png],
-  ]);
+test('U6 U17 U25: a song shows the key it is played in, in its own service and pasted into another', async ({ browser, baseURL, browserName }) => {
+  const shots: Shot[] = [];
+  for (const width of [390, 820, 1440]) {
+    const size = width + 'x' + HEIGHTS[width];
+    const page = await table(browser, baseURL, width);
+    await ready(page);
+    const keys = async () => {
+      await expect(playedKey(page, '5:0')).toHaveText('G');
+      await expect(playedKey(page, '7:0')).toHaveText('D');
+      await expect(cell(page, '5:0').getByRole('button', { name: 'Change key G for Morning Mercies' })).toBeVisible();
+    };
+    /** Fast Songs to Slow Songs under the headings, from the Activity column. */
+    const framed = async () => {
+      await toTop(page, 5);
+      await page.locator('.v3-bk-wrap').evaluate((el) => (el.scrollLeft = 0));
+      await expect(cell(page, '7:0')).toBeInViewport({ ratio: 1 });
+      return shot(page);
+    };
+    await keys();
+    const source = await framed();
+    await press(page, '5:0');
+    await times(page, 'Shift+ArrowDown', 2);
+    await page.keyboard.press('ControlOrMeta+c');
+    await expect(page.locator('.v3-bk-grid [data-cp]')).toHaveCount(3);
+    await toService(page, '11AM');
+    await expect(playedKey(page, '5:0')).toHaveCount(0);
+    await press(page, '5:0');
+    await page.keyboard.press('ControlOrMeta+v');
+    await keys();
+    await expect(saveBar(page)).toContainText('changes');
+    shots.push([size + ', 9AM: the source. The song line shows the key it is played in, read out as "Key G".', source]);
+    shots.push([size + ', 11AM: pasted. Rule: each song comes with the key it was played in.', await framed()]);
+  }
+  await sheet(browserName, 'U6-U17-U25-song-line', shots);
 });
 
 const actions = (page: Page) => page.getByRole('group', { name: / cell and row actions for / });
@@ -547,10 +564,11 @@ test('U12 390: a block with people and a song pastes into another service', asyn
   await page.keyboard.press('ControlOrMeta+v');
   await expect(cell(page, '5:2')).toContainText('Ana Lopez');
   await expect.poll(() => holds(page, '5:0')).toContain('Morning Mercies');
+  await expect(playedKey(page, '5:0')).toHaveText('G');
   await expect(marked(page)).toHaveCount(9);
   await expect(saveBar(page)).toContainText('changes');
   await page.locator('.v3-bk-wrap').evaluate((el) => (el.scrollLeft = 0));
-  shots.push(['390x844, 11AM: pasted. Rule: people and songs come back. No played key: SONGKEYS is not in this base.', await shot(page)]);
+  shots.push(['390x844, 11AM: pasted. Rule: people, songs and the keys they are played in come back.', await shot(page)]);
   await sheet(browserName, 'U12-paste-390', shots);
 });
 

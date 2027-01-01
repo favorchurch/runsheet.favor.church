@@ -6,7 +6,7 @@ import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types'
 import type { ServicePlan } from '@/lib/v3/plan/types';
 import { R6Screen, type R6Options } from '@/v3/live-edit/fixtures/screens';
 import type { DraftHost } from '@/v3/workspace/cardsDraft/useCardsDraft';
-import { FIXTURE_SONGS } from '@/v3/workspace/fixtures/data';
+import { ACT, FIXTURE_SONGS } from '@/v3/workspace/fixtures/data';
 import { emptyDevice } from '@/v3/workspace/fixtures/saveCancel/screens';
 
 /**
@@ -26,10 +26,25 @@ const SONGS = Object.fromEntries(
   Object.entries(FIXTURE_SONGS).map(([id, songs]) => [id, songs.map((song) => ({ ...song, id: 910 + Number(String(song.id).replace(/\D/g, '')) }))]),
 );
 const NO_SONGS = {};
+/** The keys the songs are played in, stored for the service (issue 251), as in the design's pictures. */
+const PLAYED: Record<string, string> = { [ACT.fastSongs]: 'G', [ACT.slowSongs]: 'D' };
+
+/** Song keys are on, and every activity with a song holds it and the key it is played in. */
+const keyed = (plan: ServicePlan): ServicePlan => ({
+  ...plan,
+  songKeysEnabled: true,
+  activities: plan.activities.map((activity) => {
+    const song = SONGS[activity.id]?.[0];
+    if (!song) return activity;
+    const key = PLAYED[activity.id] ?? '';
+    return { ...activity, songItemId: song.id, songKeys: key, fields: { ...activity.fields, SONGITEMID: String(song.id), SONGKEYS: key } };
+  }),
+});
 
 /** 11 AM: activity names and lengths only. */
 const fromTemplate = (plan: ServicePlan): ServicePlan => ({
   ...plan,
+  songKeysEnabled: true,
   activities: plan.activities.map((activity) => ({
     ...activity,
     detail: '',
@@ -59,6 +74,9 @@ const reordered = (plan: ServicePlan): ServicePlan => ({
     teamNotes: activity.teamNotes.map((note) => ({ ...note, value: '4 PM ' + note.label })),
   })),
 });
+
+const fourPm = (plan: ServicePlan) => withKids(keyed(plan));
+const fourPmReordered = (plan: ServicePlan) => reordered(keyed(plan));
 
 const stored = (input: SaveDraftInput): SaveDraftResult =>
   ({
@@ -233,7 +251,8 @@ export function S671Screen({ state }: { state: S671State }) {
       bulk
       compare
       quiet
-      reshape={id === '2292' ? fromTemplate : id === '2293' ? (state === 'reordered' ? reordered : withKids) : undefined}
+      // The section scene has no songs.
+      reshape={id === '2292' ? fromTemplate : id === '2293' ? (state === 'reordered' ? fourPmReordered : fourPm) : state === 'sections' ? undefined : keyed}
       songs={id === '2292' ? NO_SONGS : SONGS}
       // The section headings of issue 255, for a block that passes over them.
       sections={state === 'sections' ? 'sections' : undefined}
