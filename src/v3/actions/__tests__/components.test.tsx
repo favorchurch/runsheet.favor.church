@@ -334,6 +334,18 @@ describe('SongSheet (M37)', () => {
     expect(screen.queryByRole('link', { name: 'Watch on YouTube' })).not.toBeInTheDocument();
   });
 
+  it('keeps song text offline and mounts the video after reconnecting', async () => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+    const song = { ...STEADFAST, youtubeUrl: 'https://www.youtube.com/watch?v=Ij-OyBWfwpQ' };
+    const { unmount } = render(<SongSheet songId={4} title="Steadfast" api={api({ loadSong: async () => ({ success: true, song }) })} onClose={() => undefined} />);
+    await screen.findByText('When the night is long and I cannot see');
+    expect(screen.queryByTitle('Steadfast on YouTube')).toBeNull();
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
+    fireEvent(window, new Event('online'));
+    expect(await screen.findByTitle('Steadfast on YouTube')).toBeInTheDocument();
+    unmount();
+  });
+
   it('only opens web links', async () => {
     expect(safeHref('javascript:alert(1)')).toBeNull();
     expect(safeHref('not a url')).toBeNull();
