@@ -551,6 +551,43 @@ test.describe('one song', () => {
     }
   });
 
+  test('a long chart name stays inside its button, in Songs and in the song sheet, and a short one keeps its height', async ({ page }) => {
+    const LONG = 'Little Drummer Boy (For King And Country Version) - Chord Chart (D)';
+    for (const [scene, files] of [
+      ['song', '.sg-files'],
+      ['song-sheet', '.v3-act-files'],
+    ]) {
+      for (const size of [SMALL, PHONE, DESKTOP]) {
+        await open(page, scene, size);
+        const chart = page.locator(`${files} .v3-btn`, { hasText: 'Chord chart' }).first();
+        await expect(chart).toBeVisible();
+        expect((await chart.boundingBox())!.height, `${scene} short at ${size.width}`).toBe(44);
+        const spill = await chart.evaluate((button, label) => {
+          const text = [...button.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE && node.textContent!.trim()).pop()!;
+          text.textContent = label;
+          const range = document.createRange();
+          range.selectNodeContents(text);
+          const [words, own, row] = [range.getBoundingClientRect(), button.getBoundingClientRect(), button.parentElement!.getBoundingClientRect()];
+          const icon = button.querySelector('svg')!.getBoundingClientRect();
+          return Math.max(own.left - icon.left, icon.right - words.left, words.right - own.right, own.top - words.top, words.bottom - own.bottom, own.right - row.right);
+        }, LONG);
+        expect(spill, `${scene} long at ${size.width}`).toBeLessThanOrEqual(0.5);
+      }
+    }
+  });
+
+  test('a filter in use stays readable under the mouse', async ({ page }) => {
+    await open(page, 'library', DESKTOP, 'key=G');
+    await ready(page);
+    const chip = page.locator('.sg-chip-on');
+    await expect(chip).toHaveText(/Original G/);
+    const colours = () => chip.evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).color]);
+    const rest = await colours();
+    await chip.hover();
+    await page.waitForTimeout(400);
+    expect(await colours()).toEqual(rest);
+  });
+
   test('service song sheet gains Open in Songs and Archived in Songs', async ({ page }) => {
     await open(page, 'song-sheet', DESKTOP);
     const dialog = page.getByRole('dialog', { name: 'All My Days' });
