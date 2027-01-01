@@ -8,6 +8,7 @@ import { FormatToolButton, SHARED_BAR_ATTR } from '@/v3/editor/BulkFormatBar';
 import { placeWordBar, wordRoom, type Box, type WordPlace } from './placeWordBar';
 import { useSelectedWords } from './useSelectedWords';
 import { useWordTools, WORD_TOOLS_NAME, type WordLink } from './useWordTools';
+import './styles';
 
 interface WordBarProps {
   /** The open text cell's editor; null where there is no small bar (no text cell open, or a touch keyboard). */
@@ -21,10 +22,6 @@ interface WordBarProps {
 /** The small formatting bar beside the selected words (issue 671, F), for a mouse and a hardware keyboard. */
 export function WordBar({ editor, wrapRef, edge, link }: WordBarProps) {
   const selected = useSelectedWords(editor);
-  // Fetched with the grid, well before any words are selected.
-  useEffect(() => {
-    import('./styles').catch(() => undefined);
-  }, []);
   const wrap = wrapRef.current;
   if (!selected || !editor || !wrap) return null;
   return createPortal(<Bar editor={editor} wrap={wrap} edge={edge} link={link} />, wrap.closest<HTMLElement>('.v3') ?? document.body);
