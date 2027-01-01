@@ -20,12 +20,16 @@ function takeStepBack(href: string | null): boolean {
  * Back takes it and `close` runs. Closing a cell any other way takes the step back with history.back(),
  * which lands later: that popstate is ours and closes nothing, so a cell opened again at once (Escape, then
  * F2) is kept and gets its own step once the first has gone (S4).
+ *
+ * Returns a runner for what opens over the table with a step of its own (the song's details): it runs at once with no
+ * step of ours about, and otherwise when the closed cell's step has gone, which would take the new one with it.
  */
-export function useCellHistory(open: boolean, close: () => void): void {
+export function useCellHistory(open: boolean, close: () => void): (run: () => void) => void {
   const state = useRef({ entry: false, skip: 0, open, href: null as string | null });
   const closeRef = useRef(close);
   closeRef.current = close;
   state.current.open = open;
+  const waiting = useRef<(() => void) | null>(null);
 
   const push = () => {
     window.history.pushState({ ...(window.history.state ?? {}), [ENTRY]: true }, '');
@@ -41,6 +45,7 @@ export function useCellHistory(open: boolean, close: () => void): void {
     } else if (now.entry) {
       now.entry = false;
       if (takeStepBack(now.href)) now.skip += 1;
+      else waiting.current = null;
     }
   }, [open]);
 
@@ -49,7 +54,11 @@ export function useCellHistory(open: boolean, close: () => void): void {
       const now = state.current;
       if (now.skip > 0) {
         now.skip -= 1;
-        if (now.skip === 0 && now.open && !now.entry) push();
+        if (now.skip > 0) return;
+        const run = waiting.current;
+        waiting.current = null;
+        if (now.open && !now.entry) push();
+        else run?.();
         return;
       }
       if (!now.entry) return;
@@ -73,4 +82,10 @@ export function useCellHistory(open: boolean, close: () => void): void {
     },
     [],
   );
+
+  return (run) => {
+    const now = state.current;
+    if (now.entry || now.skip > 0) waiting.current = run;
+    else run();
+  };
 }

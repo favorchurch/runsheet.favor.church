@@ -173,6 +173,8 @@ export function SongLine({
                 onDoubleClick={stop}
                 onClick={(event) => {
                   event.stopPropagation();
+                  // Safari gives a pressed button no focus: the details give it back to what had it.
+                  event.currentTarget.focus({ preventScroll: true });
                   details({ ...song, activityTitle, songKeys });
                 }}
               >

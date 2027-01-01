@@ -123,6 +123,30 @@ it('Table, editing: the small button opens the details over the draft and saves 
   expect(fieldSave).not.toHaveBeenCalled();
 });
 
+it('Table, editing: with a cell open for typing the details open and stay, the text is kept, and Back closes only them', async () => {
+  render(<Runsheet canEdit />);
+  fireEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: /Table/ }));
+  const grid = screen.getByRole('table', { name: 'Table grid' });
+  const title = within(grid).getByDisplayValue('Opening');
+  fireEvent.doubleClick(title);
+  await waitFor(() => expect(title).not.toHaveAttribute('readonly'));
+  fireEvent.change(title, { target: { value: 'Opening set' } });
+  const small = nameOf(LANTERN, grid);
+  fireEvent.click(small);
+  expect(await screen.findByRole('dialog', { name: LANTERN.title })).toBeInTheDocument();
+  // Past every history step: the closed cell's must not take the details' with it.
+  await act(async () => new Promise((done) => setTimeout(done, 300)));
+  expect(sheet(LANTERN)).toBeInTheDocument();
+  expect(title).toHaveAttribute('readonly');
+  expect(title).toHaveValue('Opening set');
+
+  await back();
+  await waitFor(() => expect(sheet(LANTERN)).not.toBeInTheDocument());
+  expect(small).toHaveFocus();
+  expect(title).toHaveValue('Opening set');
+  expect(send).not.toHaveBeenCalled();
+});
+
 it('Table, editing: the song keeps opening its picker, not the details', () => {
   render(<Runsheet canEdit />);
   fireEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: /Table/ }));

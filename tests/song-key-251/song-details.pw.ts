@@ -61,10 +61,10 @@ for (const width of [360, 390, 1440]) {
   });
 }
 
-for (const width of [340, 390, 600, 899, 900, 1440]) {
-  test(`Table for editors: the small button opens the details and no row grows, ${width}`, async ({ browser }) => {
+for (const [width, touch] of [[340, true], [390, true], [600, false], [820, true], [899, false], [900, false], [1180, true], [1440, false]] as const) {
+  test(`Table for editors: the small button opens the details and no row grows, ${width}${touch ? ' touch' : ''}`, async ({ browser }) => {
     const phone = width < 600;
-    const context = await browser.newContext({ viewport: { width, height: phone ? 844 : 900 }, hasTouch: phone });
+    const context = await browser.newContext({ viewport: { width, height: phone ? 844 : 900 }, hasTouch: touch });
     const page = await context.newPage();
     await page.goto('/dev/v3/S251-edit', { waitUntil: 'networkidle' });
     await page.getByRole('group', { name: 'View' }).getByRole('button', { name: /Table/ }).click();
@@ -108,6 +108,9 @@ for (const width of [340, 390, 600, 899, 900, 1440]) {
         expect(line.w).toBeGreaterThanOrEqual(44);
         expect(line.h).toBeGreaterThanOrEqual(44);
         expect(line.left).toBe(true);
+      } else if (touch) {
+        expect(line.w).toBeGreaterThanOrEqual(24);
+        expect(line.h).toBeGreaterThanOrEqual(44);
       }
     }
 
@@ -126,6 +129,17 @@ for (const width of [340, 390, 600, 899, 900, 1440]) {
     await expect(sheet(page)).toBeHidden();
     await expect(button).toBeFocused();
     await expect(page.getByRole('region', { name: 'Unsaved changes' })).toBeHidden();
+    // With a cell open for typing the details open and stay: its history step goes first.
+    const title = page.locator('.v3-bk-grid th:has(.v3-bk-song-i)').first().locator('input, textarea').first();
+    await title.dblclick();
+    await expect(title).toBeEditable();
+    await button.click();
+    await expect(sheet(page)).toBeVisible();
+    await page.waitForTimeout(500);
+    await expect(sheet(page)).toBeVisible();
+    await page.goBack();
+    await expect(sheet(page)).toBeHidden();
+    await expect(page.locator('.v3-bk-grid')).toBeVisible();
     // The name still changes the song.
     await page.locator('.v3-bk-grid').getByRole('button', { name: 'Change or remove song ' + SONG }).click();
     await expect(page.locator('.v3-bk-song-pop')).toBeVisible();

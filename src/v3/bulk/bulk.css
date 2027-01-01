@@ -1253,6 +1253,15 @@
     color: var(--ink);
   }
 }
+/* Touch from 600px: as tall as the song's line there, and a little wider than its margin; the icon stays where it is. */
+@media (hover: none) and (min-width: 600px) {
+  .v3 .v3-bk-grid button.v3-bk-song-i {
+    justify-content: end;
+    width: var(--s5);
+    height: var(--touch);
+    padding-right: var(--v3-bk-nudge);
+  }
+}
 /* A phone: on the key's line, which is 44px tall already. It takes the room of its icon and the cell's margin; the 44px by 44px it is pressed in reaches left of that. */
 @media (max-width: 599px) {
   .v3 .v3-bk-song-row-i {
