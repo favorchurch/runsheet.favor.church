@@ -17,7 +17,7 @@ const SECTIONS = '/dev/v3/S671-sections';
 const { open, table } = useCleanPages();
 
 type Shot = [label: string, png: Buffer];
-const IN_BOTH = ['U9-', 'U18-', 'U21-', 'U23-'];
+const IN_BOTH = ['U18-', 'U21-', 'U23-'];
 /** The app alone: the dev server's own button is no part of it. */
 const shot = (page: Page) => page.screenshot({ style: 'nextjs-portal { display: none !important }' });
 

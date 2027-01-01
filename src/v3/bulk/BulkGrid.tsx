@@ -1231,6 +1231,8 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
   const onCellContextMenu = (at: At) => (event: ReactMouseEvent) => {
     if ((editing && isHere(at.row, at.col)) || (event.target as Element).closest?.('a')) return;
     event.preventDefault();
+    // A phone can ask before the grid's own half second is over: the lift is the end of a hold then too.
+    longPress.take();
     // A held finger opened it already.
     if (menuAt && menuAt.row === at.row && menuAt.col === at.col) return;
     openMenu(at);
@@ -1487,10 +1489,11 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
 
   /** A press on another cell keeps focus in an open Duration that cannot be left; else it may start a block. */
   const onCellMouseDown = (at: At) => (event: ReactMouseEvent) => {
-    // A press that asks for the block's menu (the other button, Ctrl on a Mac, the end of a held finger) takes no
-    // focus: the block would go with the cell it starts from.
-    const asks = event.button !== 0 || event.ctrlKey || longPress.swallow();
-    if ((asks && cellBlock.rect && holdsCell(cellBlock.rect, at)) || (!isHere(at.row, at.col) && heldByDuration())) event.preventDefault();
+    // The end of a held finger is no press: it takes no focus, or the menu it opened would close.
+    // A press that asks for the block's menu (the other button, Ctrl on a Mac) takes none either: the block would go
+    // with the cell it starts from.
+    const asks = event.button !== 0 || event.ctrlKey;
+    if (longPress.swallow() || (asks && cellBlock.rect && holdsCell(cellBlock.rect, at)) || (!isHere(at.row, at.col) && heldByDuration())) event.preventDefault();
     else startBlock(at, event);
   };
 
@@ -1514,6 +1517,8 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     }
     const row = rows[at.row];
     if (editing || !row || event.target !== event.currentTarget) return;
+    // Focus a held finger puts on a cell of the block moves no selection: the block goes with the cell it starts from.
+    if (longPress.holds() && cellBlock.rect && holdsCell(cellBlock.rect, at)) return;
     setSel((prev) => (prev && prev.id === row.id && prev.col === at.col ? prev : { id: row.id, col: at.col }));
   };
 
