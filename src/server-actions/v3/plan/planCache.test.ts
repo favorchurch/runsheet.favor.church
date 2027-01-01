@@ -17,14 +17,14 @@ jest.mock('next/cache', () => jest.requireActual<any>('./__fixtures__/fakeDataCa
 jest.mock('@/server-actions/internal/rockFetch', () => jest.requireActual<any>('./__fixtures__/fakeRock').rockFetchMock);
 jest.mock('@/server-actions/internal/rockGrowSchedules', () => ({ fetchGrowSchedules: jest.fn(async () => []) }));
 jest.mock('@/server-actions/internal/rockPreacherNotesAttribute', () => ({ getPreacherNotesAttributeValue: jest.fn() }));
-jest.mock('@/server-actions/rockGetRosterAssignments', () => ({ rockGetRosterAssignments: jest.fn() }));
+jest.mock('@/server-actions/v3/internal/rosterCache', () => ({ readSharedRosterAssignments: jest.fn() }));
 jest.mock('@/constants/server', () => ({
   ...jest.requireActual<any>('@/constants/server'),
   ROCK_API_URL: 'https://rock-preview.favor.church/api',
 }));
 
 import { getPreacherNotesAttributeValue } from '@/server-actions/internal/rockPreacherNotesAttribute';
-import { rockGetRosterAssignments } from '@/server-actions/rockGetRosterAssignments';
+import { readSharedRosterAssignments } from '@/server-actions/v3/internal/rosterCache';
 import { PLAN_CACHE_REVALIDATE_SECONDS, planCacheTag } from '@/server-actions/v3/internal/planCache';
 import { addActivity, deleteActivity, moveActivity } from './activities';
 import { applyOfflineBatch } from './applyOfflineBatch';
@@ -33,7 +33,7 @@ import { saveField } from './saveField';
 
 const mockSession = jest.mocked(getRockSession);
 const mockNotes = jest.mocked(getPreacherNotesAttributeValue);
-const mockRoster = jest.mocked(rockGetRosterAssignments);
+const mockRoster = jest.mocked(readSharedRosterAssignments);
 const NOTES = [{ name: 'Secret sermon.pdf', path: 'BinaryFile/0b9c3f5e-0000-4000-8000-0000000000aa' }];
 const originalFetch = global.fetch;
 
