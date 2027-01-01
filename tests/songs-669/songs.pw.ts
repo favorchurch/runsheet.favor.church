@@ -776,6 +776,30 @@ test.describe('one song', () => {
   });
 });
 
+test('a playing video goes on when a large phone is turned on its side and back', async ({ page }) => {
+  let loads = 0;
+  await page.route('https://www.youtube-nocookie.com/**', (route) => {
+    loads += 1;
+    return route.fulfill({ status: 200, contentType: 'text/html', body: '<html></html>' });
+  });
+  await open(page, 'library', { width: 430, height: 932 }, 'song=1001');
+  const frame = page.locator('.sg-pane iframe');
+  // The frame is lazy: it loads once it is near.
+  await frame.scrollIntoViewIfNeeded();
+  await expect.poll(() => loads).toBe(1);
+  await frame.evaluate((el) => el.setAttribute('data-first', ''));
+  for (const [width, height, role] of [[932, 430, 'dialog'], [430, 932, 'complementary']] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(page.getByRole(role, { name: 'All My Days' })).toBeVisible();
+    await frame.scrollIntoViewIfNeeded();
+    // Time for a second load to start.
+    await page.waitForTimeout(500);
+    await expect(frame).toHaveCount(1);
+    await expect(frame).toHaveAttribute('data-first', '');
+    expect(loads).toBe(1);
+  }
+});
+
 test('video frames fit song windows on phones', async ({ page }) => {
   await page.route('https://www.youtube-nocookie.com/**', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<html></html>' }));
   for (const size of [SMALL, PHONE]) {

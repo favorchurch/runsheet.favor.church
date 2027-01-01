@@ -429,23 +429,17 @@ function SongReaderBody({
           </p>
         ) : null}
 
-        {inWindow ? (
-          <div className="sg-cols">
-            <div>{lyrics}</div>
-            <div>
-              {charts}
-              {video}
-              {sung}
-            </div>
-          </div>
-        ) : (
-          <>
+        {/* The video keeps its place and its parents at every width: mounted again or moved, a playing frame starts over. */}
+        <div className="sg-cols">
+          {inWindow ? <div>{lyrics}</div> : null}
+          <div>
             {charts}
-            {sung}
-            {lyrics}
+            {inWindow ? null : sung}
+            {inWindow ? null : lyrics}
             {video}
-          </>
-        )}
+            {inWindow ? sung : null}
+          </div>
+        </div>
 
         {footParts.length > 0 ? <p className="sg-foot v3-muted">{footParts.join('. ')}.</p> : null}
       </>

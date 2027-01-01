@@ -137,6 +137,38 @@ describe('the window', () => {
     expect(last).toHaveFocus();
   });
 
+  it.each([
+    ['page to window and back', [430, 932, 430]],
+    ['window to page and back', [932, 430, 932]],
+  ])('keeps the frame of a playing video, and the order of each width, from %s', async (_name, widths) => {
+    resize(widths[0]);
+    mount('?song=1001');
+    const frame = await screen.findByTitle('All My Days on YouTube');
+    // A frame that leaves the page, or is put in again at another place, loads again.
+    const parents: Node[] = [];
+    for (let node = frame.parentNode; node; node = node.parentNode) parents.push(node);
+    const moved: Node[] = [];
+    const watch = new MutationObserver((records) => {
+      for (const { addedNodes, removedNodes } of records) moved.push(...Array.from(addedNodes), ...Array.from(removedNodes));
+    });
+    watch.observe(document.body, { childList: true, subtree: true });
+    fireEvent.click(document.querySelector('.sg-sung-b')!);
+    const inWindow = ['.sg-lyrics', '.sg-files', '.song-video', '.sg-sung-b'];
+    const onPage = ['.sg-files', '.sg-sung-b', '.sg-lyrics', '.song-video'];
+    for (const width of widths) {
+      await act(async () => resize(width));
+      expect(screen.getByRole(width >= 900 ? 'dialog' : 'complementary', { name: 'All My Days' })).toBeInTheDocument();
+      const parts = (width >= 900 ? inWindow : onPage).map((part) => document.querySelector('.sg-pane ' + part)!);
+      parts.slice(1).forEach((part, index) => expect(parts[index].compareDocumentPosition(part)).toBe(Node.DOCUMENT_POSITION_FOLLOWING));
+      expect(screen.getByTitle('All My Days on YouTube')).toBe(frame);
+      expect(document.querySelector('.sg-sung-b')).toHaveAttribute('aria-expanded', 'true');
+    }
+    moved.push(...watch.takeRecords().flatMap(({ addedNodes, removedNodes }) => [...Array.from(addedNodes), ...Array.from(removedNodes)]));
+    watch.disconnect();
+    expect(moved.length).toBeGreaterThan(0);
+    for (const node of [frame, ...parents]) expect(moved).not.toContain(node);
+  });
+
   it('puts the list back at its place when a page is made wide enough to be a window over it', async () => {
     resize(820);
     mount();
