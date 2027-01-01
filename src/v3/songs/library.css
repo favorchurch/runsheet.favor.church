@@ -5,7 +5,8 @@
 .v3 .sg-page { padding-top: 0; }
 .v3 .sg-n { font-weight: 400; opacity: 0.75; margin-left: var(--s1); font-variant-numeric: tabular-nums; }
 .v3 .sg-chev { width: var(--s3); height: var(--s3); margin-left: var(--s1); vertical-align: calc(var(--hair) * -1); stroke-width: 2.5; }
-.v3 .sg-chip-on { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+/* also under the mouse: the Services hover ground would hide the light words */
+.v3 .sg-chip-on, .v3 .v3-fl-chip.sg-chip-on:hover:not([aria-pressed='true']) { background: var(--ink); border-color: var(--ink); color: var(--bg); }
 .v3 .v3-fl-strip .sg-chip { display: inline-flex; align-items: center; }
 .v3 .v3-pop .sg-n { margin-left: var(--s2); }
 .v3 .sg-mark { display: inline-block; margin-left: var(--s2); padding: 0 var(--s1); border: var(--hair) solid var(--rule-2); border-radius: var(--tip-r); color: var(--muted); font-size: var(--t-badge); font-weight: 400; line-height: 1.45; vertical-align: 1px; white-space: nowrap; }
@@ -80,6 +81,9 @@
 .v3 .sg-fact dd { margin: 0; font-weight: 700; }
 .v3 .sg-gap { margin-top: var(--s3); }
 .v3 .sg-files { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s4); }
+/* a long chart name wraps inside its button, so the key at its end stays readable (issue 724) */
+.v3 .sg-files .v3-btn { max-width: 100%; padding-block: var(--s2); white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.v3 .sg-files .v3-ic { flex-shrink: 0; }
 .v3 .sg-sec { margin-top: var(--s5); padding-top: var(--s4); border-top: var(--hair) solid var(--rule); }
 .v3 .sg-h { font-size: var(--t-b); font-weight: 700; }
 .v3 .sg-h3 { margin: var(--s4) 0 var(--s1); font-size: var(--t-xs); font-weight: 700; color: var(--muted); }
