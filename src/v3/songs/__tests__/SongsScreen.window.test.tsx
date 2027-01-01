@@ -89,6 +89,82 @@ describe('the window', () => {
     expect(address()).toBe(before);
   });
 
+  it.each(['list', 'form'])('leaves no dead step after the app router dropped the marks of the entry, over a %s', async (over) => {
+    /** As its HistoryUpdater writes the entry after a refresh: its own marks and nothing else but the step. */
+    const refresh = () => window.history.replaceState({ __NA: true, __PRIVATE_NEXTJS_INTERNALS_TREE: [] }, '', address());
+    mount();
+    await listed();
+    fireEvent.click(button('Anchor Deep'));
+    await songWindow();
+    act(refresh);
+    if (over === 'form') {
+      fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+      await screen.findByLabelText('Artist');
+      act(refresh);
+      await stepped(() => void fireEvent.click(button('Close')));
+      expect(address()).toBe('/songs?song=1002');
+      act(refresh);
+    }
+    await stepped(() => void fireEvent.click(button('Close')));
+    expect(address()).toBe('/songs');
+    await stepped(() => window.history.back());
+    expect(address()).toBe(before);
+  });
+
+  it('stays open when the press that opened it was the first of a double click', async () => {
+    mount();
+    await listed();
+    fireEvent.click(button('Anchor Deep'), { detail: 1 });
+    await songWindow();
+    await stepped(() => void fireEvent.click(document.querySelector('.v3-scrim')!, { detail: 2 }));
+    expect(await songWindow()).toBeInTheDocument();
+  });
+
+  it('keeps Tab inside', async () => {
+    mount('?song=1002&edit=1');
+    fireEvent.change(await screen.findByLabelText('Artist'), { target: { value: 'Someone' } });
+    const [first, last] = [button('Close'), button('Save')];
+    last.focus();
+    fireEvent.keyDown(last, { key: 'Tab' });
+    expect(first).toHaveFocus();
+    fireEvent.keyDown(first, { key: 'Tab', shiftKey: true });
+    expect(last).toHaveFocus();
+  });
+
+  it('puts the list back at its place when a page is made wide enough to be a window over it', async () => {
+    resize(820);
+    mount();
+    await listed();
+    const page = { scrollY: 500, scrollHeight: 5000 };
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: page.scrollY });
+    Object.defineProperty(document.documentElement, 'scrollHeight', { configurable: true, value: page.scrollHeight });
+    try {
+      fireEvent.click(button('Anchor Deep'));
+      expect(window.scrollTo).toHaveBeenLastCalledWith(0, 0);
+      act(() => resize(1440));
+      expect(window.scrollTo).toHaveBeenLastCalledWith(0, 500);
+      // And a window made a page gives the place back once it closes.
+      act(() => resize(820));
+      expect(window.scrollTo).toHaveBeenLastCalledWith(0, 0);
+      await stepped(() => void fireEvent.click(button('Back to Songs')));
+      expect(window.scrollTo).toHaveBeenLastCalledWith(0, 500);
+    } finally {
+      Object.defineProperty(window, 'scrollY', { configurable: true, value: 0 });
+      Reflect.deleteProperty(document.documentElement, 'scrollHeight');
+    }
+  });
+
+  it('gives the focus to New song when the saved song is not in the filtered list', async () => {
+    mount('?key=D');
+    await listed();
+    fireEvent.click(button('New song'));
+    fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Brand New Song' } });
+    await stepped(() => void fireEvent.click(button('Save')));
+    await songWindow('Brand New Song');
+    await stepped(() => void fireEvent.click(button('Close')));
+    expect(button('New song')).toHaveFocus();
+  });
+
   it('takes two quick presses for one', async () => {
     mount();
     await listed();

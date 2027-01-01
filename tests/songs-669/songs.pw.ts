@@ -135,8 +135,10 @@ test('nothing scrolls sideways at 360, 390, 820 or 1440, on any scene, or with a
     for (const size of [SMALL, PHONE, TABLET, DESKTOP]) {
       await open(page, scene, size);
       await expect(page.locator('.v3-top')).toBeVisible();
-      if (await filters(page).isEnabled()) {
+      if (!/loading$|error$/.test(scene) || scene.startsWith('library-usage')) {
+        await expect(filters(page)).toBeEnabled();
         await filters(page).click();
+        await expect(page.getByRole('group', { name: 'Show only' })).toBeVisible();
         expect(await sideways(page), `${scene} with its filters at ${size.width}`).toBeLessThanOrEqual(0);
       }
       expect(await sideways(page), `${scene} at ${size.width}`).toBeLessThanOrEqual(0);
@@ -530,9 +532,34 @@ test.describe('closing a song', () => {
     }
   }
 
+  test('a double click on a row opens its song and leaves it open', async ({ page }) => {
+    await open(page, 'library', DESKTOP);
+    await ready(page);
+    await page.locator('.sg-t').first().dblclick();
+    await page.waitForTimeout(600);
+    await expect(page.locator('.sg-facts')).toBeVisible();
+  });
+
+  test('a resize past 900 with a song open keeps the place in the list', async ({ page }) => {
+    await open(page, 'library', TABLET);
+    await ready(page);
+    await page.evaluate(() => {
+      window.scrollTo(0, 300);
+      document.querySelectorAll<HTMLElement>('.sg-t')[14].click();
+    });
+    await expect(page.locator('.sg-facts')).toBeVisible();
+    await page.setViewportSize({ width: 1180, height: 800 });
+    await expect.poll(() => scrolled(page)).toBe(300);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.sg-pane:not([inert])')).toHaveCount(0);
+    expect(await scrolled(page)).toBe(300);
+  });
+
   test('the list does not scroll under the window, and the head stays while the song scrolls', async ({ page }) => {
     await open(page, 'song-history-open', DESKTOP);
     await expect(page.locator('.sg-uses').first()).toBeVisible();
+    // After it has scaled up.
+    await page.locator('.sg-pane').evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
     await page.mouse.move(20, 450);
     await page.mouse.wheel(0, 400);
     const head = await box(page, '.sg-bar');

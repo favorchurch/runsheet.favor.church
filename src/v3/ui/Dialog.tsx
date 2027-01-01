@@ -1,7 +1,7 @@
 'use client';
 
 import { XMarkIcon } from '@heroicons/react/24/outline';
-import { useEffect, useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { IconButton } from './Button';
 import { useOverlayHistory } from './overlayHistory';
 import { cx } from './cx';
@@ -106,6 +106,10 @@ export function Dialog({
     if (canCloseRef.current) onClose();
   };
   const close = () => onCloseRef.current();
+  // The second press of a double click on a row lands on the scrim of the song the first one opened.
+  const onScrimClick = (event: MouseEvent) => {
+    if (size !== 'song' || event.detail <= 1) close();
+  };
   // Read at close time, so a target that mounts after open is still honoured.
   const returnFocusTarget = useRef(returnFocusRef);
   returnFocusTarget.current = returnFocusRef;
@@ -215,7 +219,7 @@ export function Dialog({
 
   return (
     <>
-      {page ? null : <div ref={scrimRef} className="v3-scrim" aria-hidden="true" onClick={closeOnScrim ? close : undefined} />}
+      {page ? null : <div ref={scrimRef} className="v3-scrim" aria-hidden="true" onClick={closeOnScrim ? onScrimClick : undefined} />}
       <div
         ref={panelRef}
         role={page ? 'complementary' : 'dialog'}

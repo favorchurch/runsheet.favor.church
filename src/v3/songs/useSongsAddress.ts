@@ -2,6 +2,7 @@
 
 import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { STEP_KEY } from '@/v3/draft/leave/guard';
 import { ownState } from '@/v3/services/filter/FilterLine';
 import { isOverlayStep, withoutOverlay } from '@/v3/ui/overlayHistory';
 import { EMPTY_ADDRESS, readSongsAddress, sameAddress, writeSongsAddress, type SongsAddress } from './view';
@@ -20,9 +21,24 @@ const STEP_BACK_MS = 500;
 const isOpen = (address: SongsAddress) => address.song !== null || address.form === 'new';
 const samePlace = (a: SongsAddress, b: SongsAddress) => a.song === b.song && a.form === b.form;
 
+/**
+ * The marks as they were written, by the number of their step. The app router drops them from the entry on screen
+ * when it reads the page again, and a song without its mark looks opened by its link.
+ */
+const written = new Map<unknown, { href: string; marks: Record<string, unknown> }>();
+
+/** The current entry's state, with its marks. */
+function entryState(): Record<string, unknown> {
+  const state = ownState();
+  const kept = written.get(state[STEP_KEY]);
+  return kept?.href === window.location.href ? { ...kept.marks, ...state } : state;
+}
+
 function write(method: 'pushState' | 'replaceState', address: SongsAddress, state: Record<string, unknown>): void {
   try {
     window.history[method](state, '', writeSongsAddress(window.location.href, address));
+    const marks = { ...(state[OPENED] ? { [OPENED]: true } : {}), ...(state[EDITING] ? { [EDITING]: true } : {}) };
+    written.set(window.history.state?.[STEP_KEY], { href: window.location.href, marks });
   } catch {
     // The list follows without the address.
   }
@@ -66,7 +82,7 @@ export function useSongsAddress(): SongsAddressApi {
   const flush = useCallback(() => {
     const waiting = pending.current;
     drop();
-    if (waiting && waiting.from === window.location.href) write('replaceState', waiting.next, ownState());
+    if (waiting && waiting.from === window.location.href) write('replaceState', waiting.next, entryState());
   }, [drop]);
 
   /** Takes what the address says, when that is not what is shown already. */
@@ -87,7 +103,7 @@ export function useSongsAddress(): SongsAddressApi {
       // Out of a form, the list keeps the filters it got while the form was open.
       if (was.form && !next.form) next = { ...was, song: next.song, form: '' };
       next = { ...next, ...patch };
-      if (!sameAddress(next, current())) write('replaceState', next, ownState());
+      if (!sameAddress(next, current())) write('replaceState', next, entryState());
       sync();
     };
     window.addEventListener('popstate', onPop);
@@ -101,6 +117,9 @@ export function useSongsAddress(): SongsAddressApi {
       window.removeEventListener('pagehide', flush);
     };
   }, [sync, flush, current]);
+
+  // Once Songs is left, another page may take a step of the same number.
+  useEffect(() => () => written.clear(), []);
 
   // A link to /songs pressed on a filtered /songs keeps the screen mounted and fires no popstate.
   const query = useSearchParams()?.toString();
@@ -125,13 +144,13 @@ export function useSongsAddress(): SongsAddressApi {
         const wait = lastWrite.current + TYPING_WRITE_MS - Date.now();
         const now = () => {
           lastWrite.current = Date.now();
-          write('replaceState', next, ownState());
+          write('replaceState', next, entryState());
         };
         if (!next.find || wait <= 0) now();
         else pending.current = { from: window.location.href, next, timer: window.setTimeout(flush, wait) };
       } else {
         flush();
-        const state = withoutOverlay(ownState());
+        const state = withoutOverlay(entryState());
         if (was.form && samePlace(was, next)) {
           // A filter beside an open form is no step of its own, so that Back leaves the form for good.
           write('replaceState', next, state);
@@ -162,12 +181,12 @@ export function useSongsAddress(): SongsAddressApi {
 
   const closeSong = useCallback(() => {
     flush();
-    if (window.history.state?.[OPENED]) {
+    if (entryState()[OPENED]) {
       stepBack();
       return;
     }
     const next: SongsAddress = { ...current(), song: null, form: '' };
-    write('replaceState', next, ownState());
+    write('replaceState', next, entryState());
     setAddress(next);
   }, [current, flush, stepBack]);
 
@@ -178,12 +197,12 @@ export function useSongsAddress(): SongsAddressApi {
       return;
     }
     flush();
-    if (window.history.state?.[EDITING]) {
+    if (entryState()[EDITING]) {
       stepBack();
       return;
     }
     const next: SongsAddress = { ...was, form: '' };
-    write('replaceState', next, ownState());
+    write('replaceState', next, entryState());
     setAddress(next);
   }, [current, flush, closeSong, stepBack]);
 
@@ -191,7 +210,7 @@ export function useSongsAddress(): SongsAddressApi {
     flush();
     const now = current();
     // With the app router's own marks: an entry without them makes it load the page again on the way back.
-    const state: Record<string, unknown> = { ...window.history.state };
+    const state: Record<string, unknown> = { ...window.history.state, ...entryState() };
     if (!isOpen(now) || state[OPENED] || state[EDITING]) return;
     write('replaceState', { ...now, song: null, form: '' }, state);
     write('pushState', now, { ...state, [OPENED]: true });

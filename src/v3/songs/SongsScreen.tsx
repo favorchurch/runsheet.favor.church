@@ -332,7 +332,8 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
       returnToId.current = null;
       const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-song-id]'));
       const from = id === 'new' ? newRef.current : buttons.find((button) => button.dataset.songId === id);
-      from?.focus({ preventScroll: true });
+      // A row that the filters now leave out is not there to take it.
+      (from ?? newRef.current)?.focus({ preventScroll: true });
     }
   }, [place, address.song, focusSongPane]);
 

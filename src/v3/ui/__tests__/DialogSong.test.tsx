@@ -35,6 +35,8 @@ it('as a part of the page has no trap, no scrim and no Escape, and keeps its con
   field.focus();
   fireEvent.keyDown(document, { key: 'Escape' });
   expect(onClose).not.toHaveBeenCalled();
+  // Not prevented: Tab goes on to the rest of the page.
+  expect(fireEvent.keyDown(field, { key: 'Tab' })).toBe(true);
   expect(screen.getByRole('complementary', { name: 'A song' })).not.toHaveAttribute('aria-modal');
   expect(document.querySelector('.v3-scrim')).toBeNull();
   expect(window.history.length).toBe(steps);
