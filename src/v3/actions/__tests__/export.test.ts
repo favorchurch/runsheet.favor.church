@@ -86,6 +86,13 @@ describe('export payload (never preacher notes)', () => {
 });
 
 describe('export model', () => {
+  it('prints the stored key once, ahead of a key typed in the title', () => {
+    for (const title of ['Made up song', 'Made up song (E)']) {
+      const activity = { ...plan.activities[0], section: undefined, title, titleText: title, songKeys: 'Bb-B' };
+      const model = payloadToExportModel(buildExportPayload({ ...plan, activities: [activity] }, { view: 'all', includeKeyRoles: false }));
+      expect(model.rows[0].activityTitle).toBe('Made up song (Bb-B)');
+    }
+  });
   it('keeps the typed song keys in the PDF row without appending a library key', () => {
     const title = "I've Got Joy (Bb-B)";
     // Song metadata belongs to the library, not the plan export contract.

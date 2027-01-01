@@ -5,6 +5,8 @@ import type { RunsheetExportColumn, RunsheetExportModel, RunsheetExportRow } fro
 import { formatDuration } from '@/lib/v3/plan/duration';
 import { setTimeText } from '@/v3/sections/read/classicTimes';
 import { formatClock, teamView } from '@/v3/workspace/model';
+import { currentServiceKeys } from '@/v3/songs/key/model';
+import { titleKeys } from '@/lib/v3/songs/titleKey';
 import { DETAIL_KEYS, plainText } from './fieldModel';
 import type { ExportPayload } from './exportPayload';
 
@@ -21,7 +23,9 @@ export function payloadToExportModel(payload: ExportPayload): RunsheetExportMode
   }));
 
   const rows: RunsheetExportRow[] = plan.activities.map((activity, index) => {
-    const title = sanitizeTextForFont(activity.titleText || plainText(activity.title));
+    const originalTitle = activity.titleText || plainText(activity.title);
+    const key = activity.section ? '' : currentServiceKeys(activity).text;
+    const title = sanitizeTextForFont(key ? `${titleKeys(originalTitle)?.name ?? originalTitle} (${key})` : originalTitle);
     const values: Record<string, string> = {};
     for (const col of plan.columns) {
       let text = '';
