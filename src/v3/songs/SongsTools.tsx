@@ -132,9 +132,15 @@ function Filters({ address, onChange, facets, canEdit, waiting }: Required<Pick<
       setOpen(false);
       button.current?.focus();
     };
+    const onFocusIn = ({ target }: FocusEvent) => {
+      // Safari gives a pressed button no focus: it goes to the page's main, around the box. That is not leaving it.
+      if (!isOurs(target) && !(target as Node).contains(wrap.current)) setOpen(false);
+    };
+    document.addEventListener('focusin', onFocusIn);
     document.addEventListener('mousedown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
     return () => {
+      document.removeEventListener('focusin', onFocusIn);
       document.removeEventListener('mousedown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
@@ -148,14 +154,7 @@ function Filters({ address, onChange, facets, canEdit, waiting }: Required<Pick<
   });
 
   return (
-    <div
-      className="sg-filters"
-      ref={wrap}
-      onBlur={({ relatedTarget }) => {
-        // Safari gives a pressed button no focus: it goes to the page's main, around the box. That is not leaving it.
-        if (relatedTarget && !isOurs(relatedTarget) && !relatedTarget.contains(wrap.current)) setOpen(false);
-      }}
-    >
+    <div className="sg-filters" ref={wrap}>
       <Button
         ref={button}
         className="sg-tool"

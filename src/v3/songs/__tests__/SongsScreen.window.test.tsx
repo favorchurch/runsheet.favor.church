@@ -366,6 +366,14 @@ describe('the header row', () => {
     expect(box()).not.toBeNull();
     act(() => button('New song').focus());
     expect(box()).toBeNull();
+    // Also from the page around it, where Safari puts the focus of a press.
+    const page = document.querySelector<HTMLElement>('.v3')!;
+    page.tabIndex = -1;
+    fireEvent.click(button('Filters'));
+    act(() => page.focus());
+    expect(box()).not.toBeNull();
+    act(() => button('New song').focus());
+    expect(box()).toBeNull();
   });
 
   it('opens Find over the row and closes it, and its icon says what is still searched', async () => {
