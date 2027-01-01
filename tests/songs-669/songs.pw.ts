@@ -552,7 +552,7 @@ test.describe('one song', () => {
   });
 
   test('a long chart name stays inside its button, in Songs and in the song sheet, and a short one keeps its height', async ({ page }) => {
-    const LONG = 'Little Drummer Boy (For King And Country Version) - Chord Chart (D)';
+    const LONG = 'Little Drummer Boy (For King And Country Version) - Chord Chart With Vocal Parts And Band Notes, Second Arrangement (D)';
     for (const [scene, files] of [
       ['song', '.sg-files'],
       ['song-sheet', '.v3-act-files'],
@@ -561,7 +561,8 @@ test.describe('one song', () => {
         await open(page, scene, size);
         const chart = page.locator(`${files} .v3-btn`, { hasText: 'Chord chart' }).first();
         await expect(chart).toBeVisible();
-        expect((await chart.boundingBox())!.height, `${scene} short at ${size.width}`).toBe(44);
+        // offsetHeight, not boundingBox: the song sheet is still scaling up when it first shows.
+        expect(await chart.evaluate((el) => (el as HTMLElement).offsetHeight), `${scene} short at ${size.width}`).toBe(44);
         const spill = await chart.evaluate((button, label) => {
           const text = [...button.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE && node.textContent!.trim()).pop()!;
           text.textContent = label;
