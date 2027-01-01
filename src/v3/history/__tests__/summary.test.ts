@@ -41,7 +41,7 @@ it('reads the same on a card, in Recent changes, in Version history and on Home'
   expect(toWorkspaceChanges([change], plan, NOW.getTime())?.items[0]).toMatchObject({ itemId: ACT.sermon, text: words });
   expect(groupVersions([change], plan)[0].summary).toBe(words);
   // Home holds no plan, so no column names: still no markup and no database key.
-  expect(changeSummary([change], NOW)).toBe('Set Maininstrument on "Sermon" to "Keys". Paolo Reyes, 5 hr ago.');
+  expect(changeSummary([change], NOW)).toBe('Set Main Instrument on "Sermon" to "Keys". Paolo Reyes, 5 hr ago.');
 });
 
 it('reads entities as the characters they stand for', () => {
@@ -91,6 +91,13 @@ it('keeps a real "<" in the words', () => {
 it('uses the name a team column has now, and readable words for a deleted one', () => {
   expect(line('LED WALL', null, '<p>Lyrics</p>')).toBe('Set LED / Live screens on "Sermon" to "Lyrics"');
   expect(line('STAGE_PLOT', null, '<p>Centre</p>')).toBe('Set Stage plot on "Sermon" to "Centre"');
+});
+
+it('names a standard team column as people see it when no plan is at hand', () => {
+  const line = (fieldKey: string) => readableSummary({ fieldKey, itemId: 1, beforeValue: null, afterValue: '<p>Keys</p>', summary: `Set ${fieldKey} on "MC1" to "<p>Keys</p>"` } as V3ChangeLogEntry);
+  expect(line('MAININSTRUMENT')).toBe('Set Main Instrument on "MC1" to "Keys"');
+  expect(line('DETIAL')).toBe('Set Detail on "MC1" to "Keys"');
+  expect(line('ANCHORPREACHER')).toBe('Set Anchor / Preacher on "MC1" to "Keys"');
 });
 
 it('names a song as its card does, without the key typed in its title', () => {

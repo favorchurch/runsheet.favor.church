@@ -1,3 +1,4 @@
+import { FALLBACK_RUNSHEET_COLUMNS, LEGACY_FIELD_BY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
 import { htmlToPlainText, isRichTextEmpty } from '@/lib/richText';
 import { canonicalFieldKey } from '@/lib/v3/plan/fields';
 import { SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
@@ -31,6 +32,12 @@ function preview(text: string): string {
   return text.length <= PREVIEW_LENGTH ? text : `${text.slice(0, PREVIEW_LENGTH - 1)}…`;
 }
 
+/** The name a standard team column goes by, for a line read without the runsheet's own columns (Home). */
+function standardName(key: string): string | undefined {
+  const field = LEGACY_FIELD_BY_ATTRIBUTE_KEY[key];
+  return field && FALLBACK_RUNSHEET_COLUMNS.find((col) => LEGACY_FIELD_BY_ATTRIBUTE_KEY[col.key] === field)?.name;
+}
+
 /** "ACTIVITYTITLE" is the database key; people see "Title". Team columns use their own names. */
 export function fieldLabel(fieldKey: string, plan: PlanLike | undefined): string {
   const key = canonicalFieldKey(fieldKey);
@@ -40,7 +47,8 @@ export function fieldLabel(fieldKey: string, plan: PlanLike | undefined): string
   if (key === SONG_KEYS_FIELD_KEY) return 'Song key';
   if (key === SECTION_FIELD_KEY) return 'Section time';
   const column = plan?.columns.find((col) => col.key === key);
-  if (column?.name) return column.name;
+  const name = column?.name || standardName(key);
+  if (name) return name;
   const words = key.replace(/[_-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').trim().toLowerCase();
   return words ? words[0].toUpperCase() + words.slice(1) : 'Field';
 }
