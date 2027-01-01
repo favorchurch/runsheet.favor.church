@@ -88,8 +88,16 @@ for (const width of [340, 390, 600, 899, 900, 1440]) {
         return {
           clear: others.every((o) => i.x >= o.r || i.r <= o.x || i.y >= o.b || i.b <= o.y),
           inside: whole.x >= cell.x && whole.r <= cell.r + 1 && whole.b <= cell.b + 1,
-          w: whole.r - whole.x,
+          // On a phone the pressable box is the button's ::before, wider than the room the button takes on the line.
+          w: Math.max(whole.r - whole.x, parseFloat(getComputedStyle(info, '::before').width) || 0),
           h: whole.b - whole.y,
+          // The left end of the 44px answers as the button too.
+          left: (() => {
+            row.scrollIntoView({ block: 'center' });
+            const at = info.getBoundingClientRect();
+            const hit = document.elementFromPoint(at.right - 42, at.y + at.height / 2);
+            return info.contains(hit);
+          })(),
         };
       }),
     );
@@ -99,6 +107,7 @@ for (const width of [340, 390, 600, 899, 900, 1440]) {
       if (phone) {
         expect(line.w).toBeGreaterThanOrEqual(44);
         expect(line.h).toBeGreaterThanOrEqual(44);
+        expect(line.left).toBe(true);
       }
     }
 

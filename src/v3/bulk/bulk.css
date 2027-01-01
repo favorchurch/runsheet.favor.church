@@ -1253,17 +1253,25 @@
     color: var(--ink);
   }
 }
-/* A phone: 44px by 44px on the key's line, which is that tall already. */
+/* A phone: on the key's line, which is 44px tall already. It takes the room of its icon and the cell's margin; the 44px by 44px it is pressed in reaches left of that. */
 @media (max-width: 599px) {
   .v3 .v3-bk-song-row-i {
-    column-gap: var(--s2);
     padding-right: var(--s3);
   }
   .v3 .v3-bk-grid button.v3-bk-song-i {
-    position: static;
-    width: var(--touch);
+    position: relative;
+    justify-content: start;
+    width: calc((var(--touch) + var(--ic)) / 2);
     height: var(--touch);
     margin: 0 calc(var(--s3) * -1) 0 auto;
+  }
+  .v3 .v3-bk-grid button.v3-bk-song-i::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: var(--touch);
+    height: var(--touch);
   }
   .v3 .v3-bk-grid button.v3-bk-song-i svg {
     width: var(--ic);
