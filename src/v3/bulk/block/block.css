@@ -1,0 +1,91 @@
+/*
+ * Issue 671, a block of cells (design R2, HANDOFF section 6). Drawn on each cell with ::before, so the pinned
+ * Activity column carries its own part and nothing floats over the table. No z-index: a cell scrolled under the
+ * pinned column stays under it. ::after is the draft's mark.
+ */
+.v3 .v3-bk .v3-bk-grid [data-rg]::before,
+.v3 .v3-bk .v3-bk-grid [data-cp]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: auto;
+  border: 0 solid var(--focus);
+  pointer-events: none;
+}
+.v3 .v3-bk .v3-bk-grid [data-rg]::before {
+  background: color-mix(in srgb, var(--focus) 11%, transparent);
+}
+/* A changed cell keeps its own ground, and the cell the block started from stays white with today's outline. */
+.v3 .v3-bk .v3-bk-grid :is(.v3-dm-changed, .v3-dm-review, .v3-dm-bad)[data-rg]::before,
+.v3 .v3-bk .v3-bk-grid [data-rg][data-selected]::before {
+  background: transparent;
+}
+/* The draft's edge of a new, moved or deleted row is drawn in the same place: it stays. */
+.v3 .v3-bk .v3-bk-grid :is(.v3-dm-new, .v3-dm-moved, .v3-dm-deleted) > :first-child:is([data-rg], [data-cp]):not(.v3-dm-review, .v3-dm-bad)::before {
+  box-shadow: inset var(--mark) 0 0 var(--accent);
+}
+
+.v3 .v3-bk .v3-bk-grid :is([data-rg~='t'], [data-cp~='t'])::before { border-top-width: 2px; }
+.v3 .v3-bk .v3-bk-grid :is([data-rg~='r'], [data-cp~='r'])::before { border-right-width: 2px; }
+.v3 .v3-bk .v3-bk-grid :is([data-rg~='b'], [data-cp~='b'])::before { border-bottom-width: 2px; }
+.v3 .v3-bk .v3-bk-grid :is([data-rg~='l'], [data-cp~='l'])::before { border-left-width: 2px; }
+/* The edges of a copied block are dashed until something is pasted or Escape. */
+.v3 .v3-bk .v3-bk-grid [data-cp~='t']::before { border-top-style: dashed; }
+.v3 .v3-bk .v3-bk-grid [data-cp~='r']::before { border-right-style: dashed; }
+.v3 .v3-bk .v3-bk-grid [data-cp~='b']::before { border-bottom-style: dashed; }
+.v3 .v3-bk .v3-bk-grid [data-cp~='l']::before { border-left-style: dashed; }
+
+/* While a block is dragged nothing is selected as text. */
+.v3 .v3-bk[data-block-drag],
+.v3 .v3-bk[data-block-drag] * {
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: cell;
+}
+
+/* Touch: a round dot at two corners of the block. 14px, with a 44px target. */
+.v3 .v3-bk-dot {
+  position: fixed;
+  z-index: 15;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  padding: 0;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--focus);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--ink) 35%, transparent);
+  touch-action: none;
+}
+.v3 .v3-bk-dot::after {
+  content: '';
+  position: absolute;
+  inset: -17px;
+}
+
+/* What a block action left as it was, said at the block (HANDOFF section 6): the toast's own ground and ink. */
+.v3 .v3-bk-said {
+  position: fixed;
+  z-index: var(--z-pop);
+  max-width: 320px;
+  padding: var(--s2) var(--s3);
+  border-radius: var(--r1);
+  background: var(--ink);
+  color: var(--bg);
+  box-shadow: var(--shadow);
+  font-family: var(--font-inter), Arial, sans-serif;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+/* A menu row with its icon. */
+.v3 .v3-bk-mi.v3-bk-mi-ic {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+.v3 .v3-bk-mi-ic svg {
+  width: var(--ic-s);
+  height: var(--ic-s);
+}

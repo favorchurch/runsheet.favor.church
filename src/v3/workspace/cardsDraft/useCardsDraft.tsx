@@ -20,7 +20,7 @@ import type { DraftDevice, DraftView } from '@/v3/draft/device/store';
 import { getPending, holdScroll, keepEditing } from '@/v3/draft/leave/guard';
 import { useLeaveGuard } from '@/v3/draft/leave/useLeaveGuard';
 import type { ReadLegacy } from '@/v3/draft/legacy';
-import { conflictKey, draftCellMarks, draftConflicts, draftCount, draftErrors, draftPlan, type DraftOp, type RunsheetDraft, type TypedOver } from '@/v3/draft/model';
+import { conflictKey, draftCellMarks, draftConflicts, draftCount, draftErrors, draftPlan, type DraftOp, type DraftWrite, type RunsheetDraft, type TypedOver } from '@/v3/draft/model';
 import { reviewCards } from '@/v3/draft/review';
 import type { DraftTabs } from '@/v3/draft/tabs';
 import { DiscardedToast } from '@/v3/draft/ui/DiscardedToast';
@@ -550,11 +550,10 @@ export function useCardsDraft(options: CardsDraftOptions) {
 
   // ---- one field ----------------------------------------------------------------------------
 
-  /** A value as typed into a field of a stored or new row, `step` naming the run of changes Undo takes back. */
-  const setField = (id: number, field: string, typed: string, step: string) => {
+  /** A value typed into a field of a stored row (`row`) or a new one (no `row`), as the draft takes it. */
+  const typedWrite = (row: PlanActivity | undefined, id: number, field: string, typed: string): DraftWrite => {
     const key = canonicalFieldKey(field);
     let value = typed;
-    const row = controller.getSnapshot().plan.activities.find((one) => one.id === id);
     if (row) {
       // A rich text value the editor reads alike is not a change.
       const was = storedValue(row, key, detailColumnKey(base.columns));
@@ -563,7 +562,19 @@ export function useCardsDraft(options: CardsDraftOptions) {
       // An emptied box of a new row is refused, not sent as no length.
       value = ' ';
     }
-    controller.apply({ kind: 'set', id: resolve(id), field: key, value }, { step });
+    return { id: resolve(id), field: key, value };
+  };
+  /** One field as typed, `step` naming the run of changes Undo takes back. */
+  const setField = (id: number, field: string, typed: string, step: string) => {
+    const row = controller.getSnapshot().plan.activities.find((one) => one.id === id);
+    controller.apply({ kind: 'set', ...typedWrite(row, id, field, typed) }, { step });
+  };
+  /** Cells of any activities as one change and one step, which the typing before and after never joins. */
+  const setCells = (writes: ReadonlyArray<readonly [itemId: number, field: string, value: string]>) => {
+    const stored = new Map(controller.getSnapshot().plan.activities.map((row) => [row.id, row]));
+    sealed.current += 1;
+    controller.apply({ kind: 'cells', writes: writes.map(([id, field, value]) => typedWrite(stored.get(id), id, field, value)) }, { step: `bk:${sealed.current}:cells` });
+    sealed.current += 1;
   };
 
   /** The song a row holds, by the name this visit knows it by. */
@@ -634,12 +645,8 @@ export function useCardsDraft(options: CardsDraftOptions) {
         return clash && clash.kind === 'value' ? { name: clash.by?.displayName ?? '', value: show(field, clash.theirs) } : null;
       },
       set: (itemId, field, value) => setField(itemId, field, value, `bk:${sealed.current}:${itemId}:${field}`),
-      setMany: (itemId, writes) => {
-        sealed.current += 1;
-        const step = `bk:${sealed.current}:${itemId}`;
-        for (const [field, value] of writes) setField(itemId, field, value, step);
-        sealed.current += 1;
-      },
+      setMany: (itemId, writes) => setCells(writes.map(([field, value]) => [itemId, field, value])),
+      setCells,
       seal: () => {
         sealed.current += 1;
       },
@@ -663,7 +670,8 @@ export function useCardsDraft(options: CardsDraftOptions) {
       toActivity: (itemId) => apply(sectionOp(asActivity(itemId), resolve)),
       newHeading: (itemId) => draft.edits.groups.some((group) => group.id === itemId && group.insert !== undefined),
       songs: Object.fromEntries(shownInTable.map((row) => [row.id, songList(row)])),
-      onSongPicked: (song) => known.set(Number(song.id), song),
+      // A pasted song brings its name alone: what is already known of it stays.
+      onSongPicked: (song) => known.set(Number(song.id), { ...known.get(Number(song.id)), ...song }),
       invalid,
       bar: {
         state,
