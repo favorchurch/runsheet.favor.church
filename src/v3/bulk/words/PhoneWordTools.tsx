@@ -32,6 +32,19 @@ export function PhoneWordTools({ editor, link }: { editor: Editor; link: WordLin
   const { first, rest, swatches, dismiss } = useWordTools(editor, link, { side: 'up', touch: true, onPlace: (swatch) => clearSwatches(editor, swatch) });
   const press = usePress();
   const toolButton = (tool: FormatTool) => <FormatToolButton key={tool.label} tool={tool} tabIndex={-1} press={press} />;
+  // With a hardware keyboard, Escape shuts the swatches. Ahead of the cell, whose Escape closes it.
+  const open = swatches !== null;
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || !editor.view.dom.contains(event.target as Node)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      dismiss();
+    };
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
+  }, [editor, open, dismiss]);
   const row = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState(false);
   useEffect(() => {

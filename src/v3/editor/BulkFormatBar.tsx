@@ -54,19 +54,19 @@ export interface SwatchOptions {
  * button's side of them; with no room there, on the other side of the words, past their far edge, `clear`; with no
  * room on either, on the side that has more.
  */
-export function swatchTop(button: { top: number; bottom: number }, height: number, side?: SwatchSide, clear?: number): number {
+export function swatchTop(button: { top: number; bottom: number }, height: number, side?: SwatchSide, clear?: number, floor = window.innerHeight): number {
   const under = button.bottom + 4;
   if (!side) return under;
   const over = button.top - 4 - height;
   const above = side === 'up' || clear === undefined ? over : clear - 4 - height;
   const below = side === 'down' || clear === undefined ? under : Math.max(under, clear + 4);
   const fitsAbove = above >= 8;
-  const fitsBelow = below + height <= window.innerHeight - 8;
+  const fitsBelow = below + height <= floor - 8;
   if (side === 'up' ? fitsAbove : !fitsBelow && fitsAbove) return above;
   if (fitsBelow) return below;
   if (fitsAbove) return above;
   const roomAbove = above + height;
-  const roomBelow = window.innerHeight - below;
+  const roomBelow = floor - below;
   return roomAbove > roomBelow ? Math.max(8, above) : below;
 }
 
@@ -113,10 +113,12 @@ function SwatchPicker({
     const r = anchor.getBoundingClientRect();
     const width = popRef.current?.offsetWidth ?? 0;
     const height = popRef.current?.offsetHeight ?? 0;
-    const top = swatchTop(r, height, side, clear);
+    // An on-screen keyboard covers the page under the visual viewport.
+    const seen = touch ? window.visualViewport : null;
+    const top = swatchTop(r, height, side, clear, seen ? seen.offsetTop + seen.height : window.innerHeight);
     setPos({ top, left: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)) });
     placed.current?.({ top, bottom: top + height });
-  }, [anchor, side, clear]);
+  }, [anchor, side, clear, touch]);
 
   // A touch keyboard stays up: the swatches take no focus from the cell.
   useEffect(() => {

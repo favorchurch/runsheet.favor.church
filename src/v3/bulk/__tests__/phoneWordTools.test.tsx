@@ -173,6 +173,45 @@ describe('the tools for selected words in the phone cell bar (issue 671 G and H)
     expect(words(editor)).toBe('Final');
   });
 
+  it('shut the swatches on Escape from a hardware keyboard, and keep the cell open', async () => {
+    mockMedia({ touch: true });
+    render(<Harness />);
+    const cell = cellOf();
+    const editor = await openCell();
+    await select(editor, 1, 6);
+    await waitFor(() => expect(tools()).toBeInTheDocument());
+
+    tap(tool('Text colour'));
+    expect(screen.getByRole('dialog', { name: 'Text colour' })).toBeInTheDocument();
+    await act(async () => void fireEvent.keyDown(editor.view.dom, { key: 'Escape' }));
+    expect(screen.queryByRole('dialog', { name: 'Text colour' })).toBeNull();
+    expect(cell.querySelector('.ProseMirror')).toHaveFocus();
+    expect(words(editor)).toBe('Final');
+  });
+
+  it('open the swatches where they can be seen when there is no room above and the keyboard covers what is below', async () => {
+    mockMedia({ touch: true });
+    render(<Harness />);
+    const editor = await openCell();
+    await select(editor, 1, 6);
+    await waitFor(() => expect(tools()).toBeInTheDocument());
+
+    // A phone on its side: 200px left above the keyboard, the tool 130px down, the swatches 160px high.
+    const real = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: Object.assign(new EventTarget(), { height: 200, width: 844, offsetTop: 0, offsetLeft: 0, scale: 1 }) });
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get(this: HTMLElement) { return this.classList.contains('tc-pop') ? 160 : 0; } });
+    jest.spyOn(tool('Text colour'), 'getBoundingClientRect').mockReturnValue({ top: 130, bottom: 174, left: 20, right: 64 } as DOMRect);
+    try {
+      tap(tool('Text colour'));
+      const top = parseFloat(screen.getByRole('dialog', { name: 'Text colour' }).style.top);
+      expect(top + 160).toBeLessThanOrEqual(200);
+    } finally {
+      delete (window as { visualViewport?: unknown }).visualViewport;
+      if (real) Object.defineProperty(HTMLElement.prototype, 'offsetHeight', real);
+      else delete (HTMLElement.prototype as unknown as Record<string, unknown>).offsetHeight;
+    }
+  });
+
   it('stay away while the key list of a song is open', async () => {
     mockMedia({ touch: true });
     render(<Harness plan={songKeyPlan(fixturePlan({ canEdit: true }))} />);
