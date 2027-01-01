@@ -185,6 +185,8 @@ Where the values come from:
 
 Two tests keep the code honest: [src/v3/ui/\_\_tests\_\_/tokens.test.ts](src/v3/ui/__tests__/tokens.test.ts) fails when a V3 stylesheet holds a raw colour or an off-scale length, and [src/v3/motion/\_\_tests\_\_/cssTokens.test.ts](src/v3/motion/__tests__/cssTokens.test.ts) fails when the motion values drift.
 
+A code comment that cites a bare "DESIGN.md A1" or "DESIGN.md B2" means that feature's own design record (for sections, [docs/v3/255-sections/DESIGN.md](docs/v3/255-sections/DESIGN.md)), not this file.
+
 ## Overview
 
 Runsheet Studio is a working tool for the people who plan and run a church service: a timeline of activities with times, people and notes, used on a phone backstage and on a laptop while planning. It reads as Favor but has its own scheme, so it is not mistaken for another Favor app. Rico, 13 December 2026: "Cream still feels generic ... i need a different branding scheme for runsheets" and "dark green looks like the best one. lock that in".
@@ -220,9 +222,9 @@ Both looks keep the orange accent, the status colours, the compare highlight and
 - **Favor Sans** 400 and 700 is the interface font and the default in the Cards view.
 - **Inter** (Medium as regular, Bold as bold) is the default in the Table, the compare table and the activity editor, tracked at `--tc-track`. Rico, 20 December 2026: "Can you kern letter-spacing of runsheet on inter so that it follows how favor.church/mnl website inter is kerned?"
 - Numbers are tabular everywhere (`font-variant-numeric: tabular-nums` on the root).
-- Sizes come from the scale `--t-2xs` to `--t-3xl`. No other font size.
+- Sizes come from the scale `--t-2xs` to `--t-3xl`. The one exception is Home: its date and its card time grow with the screen (`--home-date-size`, 36 to 58 px, and `--home-time-size`, 28 to 40 px).
 - **Runsheet text size.** The Aa sheet scales the runsheet content (all of the Cards timeline and all of the Table) in seven steps: 0.625, 0.75, 0.875, 1, 1.125, 1.25, 1.5. Row padding steps with it. Chrome and the service header keep the fixed scale. Rico, 20 December 2026: "allow 2 more levels of smaller font please than the smallest one in design" and "Pls affect everything in timeline and bulk edit." A new piece of runsheet content must use the scale tokens so it follows the size; check it at the smallest and the largest step.
-- One Font button in the Aa sheet switches the content between Inter and Favorvetica, saved per device.
+- The Aa sheet has two Font buttons, Inter and Favorvetica, saved per device. The Favorvetica choice sets the content in Favor Sans.
 
 ## Layout and breakpoints
 
@@ -232,7 +234,7 @@ Media queries may use only the widths listed in tokens.test.ts. The main ones:
 |---|---|
 | under 600 | Phone. 16 px gutters. Dialogs are bottom sheets with a grabber. Page title 28 px. |
 | 600 and up | Dialogs are centred cards. Page title 36 px. |
-| under 900 | Bottom tab bar, 60 px plus the safe area, four tabs. Page bars are deep green, edge to edge. |
+| under 900 | Bottom tab bar, 60 px plus the safe area: four tabs, and a fifth, Runsheet, while a service is open or running. Page bars are deep green, edge to edge. |
 | 900 and up | Left rail, 240 px, collapsing to 72 px. Page bars sit on the sage ground with a rule under them. The service header is two dark bars, 60 and 48 px. |
 | 1180 and up | The service workspace gets a right column, 320 px wide. |
 | 1440 and up | The right column is 400 px. |
@@ -265,19 +267,19 @@ Shared pieces are in [src/v3/ui](src/v3/ui). Use them before writing a new one.
 | Primary `.v3-btn-primary` | Ink fill, page-ground text | Hover: `--p-hover` |
 | Quiet `.v3-btn-quiet` | No border, underlined link colour, regular weight | |
 | Danger `.v3-btn-danger` | Red border and text, no fill | |
-| Icon button `.v3-btn-icon` | 44 by 44, no border | Needs an accessible name |
+| Icon button `.v3-btn-icon` | 44 by 44, no border. 40 by 40 in the second service bar from 900. | Needs an accessible name |
 | Segmented switch `.v3-seg` | Ink border, 44 px parts | Pressed: sunk fill, bold, 3 px ink line at the bottom |
 | Input `.v3-inp` | White, `--rule-2` border, 16 px text, 44 px high | Focus: blue border and ring. Invalid: 2 px red border with the error text under it. |
 | Tag `.v3-tag` | 13 px bold coloured text, no fill | ok, warn, bad, quiet |
 | Note `.v3-note` | Sunk box, 6 px radius | warn, bad, ok tints |
-| Avatar | 44 px circle with initials, 24 px small | A photo fades in over the initials |
+| Avatar | 44 px circle with initials, 24 px small | A photo covers the initials once it has loaded |
 | Popover and menu | White, ink border, 12 px radius, shadow, options 44 px high | Checked option is bold. Danger option is red. |
 | Dialog | Under 600 a bottom sheet, up to 92 % of the height, with a grabber. From 600 a centred card with an ink border. A full sheet is a right side panel from 600. | Footer buttons fill the width on a phone and sit right from 600 |
 | Toast | Ink fill, bottom right, above the tab bar under 900 | Its action keeps a 44 px target |
 | List row | 64 px minimum, divided by rules, optional date tile | Hover: sunk |
-| Activity row | Time column 92 px, bold start time, muted length, title, people | Past: sunk ground and muted text. Open: chevron turns. |
+| Activity row | Time column 92 px at the default text size (80 px under 600), bold start time, muted length, title, people | Past: sunk ground and muted text. Open: chevron turns. |
 | Section heading | Page ground under an ink rule, 18 px title, its time at the right | Activities under it stay white |
-| Nav item | Muted light text on deep green | Current: lighter green fill, bold, a 3 px orange mark that slides between items |
+| Nav item | Muted light text on deep green | Current: bold, with a 3 px orange mark that slides between items. In the rail it also gets a lighter green fill; in the phone tab bar it does not. |
 | Count badge | 18 px orange pill, dark ink text | |
 | Venue pill | Round, 12 px bold, one of eight tones | As a filter chip, pressed swaps tint and text |
 | Home card | White, 16 px radius, rule border | Hover: darker border, deeper shadow |
@@ -312,7 +314,7 @@ The mark is a light green rounded diamond with a white three-line sheet and oran
 
 ## Motion
 
-- Press, hover and disclosure: 100 to 240 ms on `--ease`.
+- Hover and disclosure: 100 to 240 ms on `--ease`. A button press springs back on `--m-spatial-fast`. The rail collapses over 240 ms.
 - Movement uses the spring tokens `--m-spatial-*`. Fades use `--m-effects-*`. Things leaving use `--m-exit`, 200 ms. Only transform, translate, scale, rotate, clip-path and opacity may be animated with them.
 - The bars are static: the page bar, the tab bar and the rail never slide, fade or recolour. Only the current-item mark moves. The page body fades through on navigation.
 - Three modes, set as `data-motion`: expressive, calm (no overshoot) and reduced (no movement, 100 ms fades). `prefers-reduced-motion` stops every transition and animation.
@@ -323,7 +325,7 @@ There is none. The root sets `color-scheme: light`. The choice people have is th
 
 ## Words and labels
 
-- The product is "Runsheet Studio". The nav reads Home, Roster, Services, Songs. Plain job nouns: Rico, 13 December 2026: "Calendar change it to Roster. Live change it to Runsheet".
+- The product is "Runsheet Studio". The nav reads Home, Roster, Services, Songs. The rail also has a Runsheet link, and the phone tab bar shows it while a service is open or running. While a service runs, that link is marked live in orange. Plain job nouns: Rico, 13 December 2026: "Calendar change it to Roster. Live change it to Runsheet".
 - The views are Cards and Table. The looks are Rosemary and Classic. "Green" is only the stored value. Rico, 25 December 2026: "rosemary is the green (yes rename it)" and, on 21 December, "Don't call it plain: call it classic."
 - Times follow Favor style: no space before the meridian (6AM), campus shortcodes (MNL), and the Manila reference time in orange. Rico, 20 December 2026: "use shortcode like MNL and times ... (no space between time and meridian 6AM)". Roster and Global times are written this way; activity times are not yet (see Known differences).
 - Live and Ended are bold words in the text colour.
@@ -340,9 +342,9 @@ Where the app shows something other than the rule above. Listed, not fixed here.
 | Where | What it shows | The rule |
 |---|---|---|
 | PDF export ([src/lib/runsheetExport/pdfDocument.tsx](src/lib/runsheetExport/pdfDocument.tsx)) | Slate greys and Noto Sans on white | Its own print style. Screen tokens do not apply to it. |
-| Toasts from the classic event forms ([AppToaster.tsx](src/components/providers/AppToaster.tsx)) | Slate fill `#0f172a`, 8 px radius, 13 px | The V3 toast: ink fill, 6 px radius, 15 px |
+| Toasts from the classic event forms, and a Roster save that failed after the person left Roster ([AppToaster.tsx](src/components/providers/AppToaster.tsx)) | Slate fill `#0f172a`, 8 px radius, 13 px | The V3 toast: ink fill, 6 px radius, 15 px |
 | Link chip in read-only rich text ([RichTextContent.tsx](src/components/runsheet/RichTextContent.tsx)) | Tailwind blue chip | Links are `--link` |
-| Root `html, body` in [globals.css](src/app/globals.css), and the PDF screen | Slate ground `#f8fafc`, system font, on a page with no V3 root | Sage ground, Favor Sans |
+| Root `html, body` in [globals.css](src/app/globals.css) | Slate ground `#f8fafc`, system font, on a page with no V3 root | Sage ground, Favor Sans |
 | [tailwind.config.js](tailwind.config.js) legacy palette | Indigo, Manrope, "Alte Haas Grotesk" from the classic app | Only the `v3` keys, which point at tokens.css |
 | Activity times in the workspace (`formatClock` in [src/v3/workspace/model.ts](src/v3/workspace/model.ts)) | "8:00 AM", with a space | "8AM", "8:30AM" as in Roster and Global ([src/lib/v3/global/time.ts](src/lib/v3/global/time.ts)) |
 | Home cards | 16 px radius and a soft shadow | Newer than the 12 px ruled surface (Home R1, December 2026). Both stay: 16 px is for Home cards only. |
@@ -373,4 +375,4 @@ Don't:
 - Exact pixel sizes of dialogs (built with `calc()` from spacing tokens in v3.css) were not measured.
 - The Songs pages and the Table are being changed in open pull requests. This file covers them only through the shared tokens and components.
 - The contrast ratios named in code comments were not re-measured.
-- Two of Rico's rules were not confirmed in the code: that Undo and Redo are hidden when empty (component rule 1), and that every create action is a whole row with a plus (rule 2).
+- One of Rico's rules is not met everywhere in the code: not every create action is a whole row with a plus (component rule 2). "New template", for one, is a normal button.
