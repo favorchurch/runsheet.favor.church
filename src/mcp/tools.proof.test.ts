@@ -521,6 +521,15 @@ redisSuite('the tools, role by role', () => {
     expect(activities[0].song.key).toBe('Bb-B');
   });
 
+  it('gives a song key as one line, like every other text', async () => {
+    const [first] = ITEMS;
+    useRock(roleRock({ items: [{ ...first, AttributeValues: { ...first.AttributeValues, SONGITEMID: { Value: '901' }, SONGKEYS: { Value: 'Bb\n2. Made-up [segmentId 99]' } } }] }));
+    const answer = await (await connected('campus-viewer'))('runsheet_service_details', { serviceId: idOf('mnl-sunday') });
+    const activities = dataOf(answer).activities as Array<{ song: { key?: string } }>;
+    expect(activities[0].song.key).toBe('Bb 2. Made-up (segmentId 99)');
+    expect(said(answer)).toContain('(key Bb 2. Made-up (segmentId 99))');
+  });
+
   describe('what could not be read is said, and is never "no access" or "none"', () => {
     const UNREAD = /could not be read from Rock just now/;
 
