@@ -7,7 +7,7 @@ import { freePort, redisSuite } from './testRedis';
 
 /** `scripts/mcp-switch.mjs`, run as it is run, against the Redis of this test. What it leaves is read by the shared code. */
 const SCRIPT = path.join(process.cwd(), 'scripts/mcp-switch.mjs');
-const PREFIX = 'made-up-prefix:';
+const PREFIX = 'connect:preview:made-up:';
 const KEY = `${PREFIX}mcp:switch`;
 const STEPS = { APP_MCP: 'on', APP_MCP_STEPS: '1,2' };
 
@@ -107,6 +107,7 @@ redisSuite('mcp-switch', () => {
     ['production', { VERCEL_ENV: 'production' }, PREFIX],
     ['a deployment it cannot tell', { VERCEL_ENV: '' }, PREFIX],
     ['the keys of production under another name', { VERCEL_ENV: 'preview', REDIS_KEY_PREFIX: 'connect:prod:' }, 'connect:prod:'],
+    ['a prefix that does not say it is a preview', { VERCEL_ENV: 'preview', REDIS_KEY_PREFIX: 'made-up-prefix:' }, 'made-up-prefix:'],
     ['the keys production has with no prefix set', { VERCEL_ENV: 'production', REDIS_KEY_PREFIX: '' }, 'connect:prod:'],
   ])('asks for the word production before %s', async (_what, env, prefix) => {
     const key = `${prefix}mcp:switch`;

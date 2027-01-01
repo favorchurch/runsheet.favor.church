@@ -21,6 +21,7 @@ import { createClient } from 'redis';
 
 const TIMEOUT_MS = 10_000;
 const PRODUCTION_PREFIX = 'connect:prod:';
+const PREVIEW_PREFIX = 'connect:preview:';
 const USAGE = `Usage: node scripts/mcp-switch.mjs show
        node scripts/mcp-switch.mjs close all
        node scripts/mcp-switch.mjs close step <number>
@@ -51,7 +52,7 @@ function prefixOf(env) {
   if (env.VERCEL_ENV === 'production') return PRODUCTION_PREFIX;
   if (env.VERCEL_ENV !== 'preview') return stop('Set REDIS_KEY_PREFIX as the deployment has it, or VERCEL_ENV.');
   const branch = env.VERCEL_GIT_COMMIT_REF?.replace(/[^a-z0-9-]/gi, '-').toLowerCase();
-  return branch ? `connect:preview:${branch}:` : stop('Set VERCEL_GIT_COMMIT_REF to the branch of the preview, or REDIS_KEY_PREFIX.');
+  return branch ? `${PREVIEW_PREFIX}${branch}:` : stop('Set VERCEL_GIT_COMMIT_REF to the branch of the preview, or REDIS_KEY_PREFIX.');
 }
 
 let lines;
@@ -127,7 +128,7 @@ const url = process.env.REDIS_URL;
 if (!url) stop('Set REDIS_URL as the deployment has it.');
 const prefix = prefixOf(process.env);
 const key = `${prefix}mcp:switch`;
-if (process.env.VERCEL_ENV !== 'preview' || prefix === PRODUCTION_PREFIX) {
+if (process.env.VERCEL_ENV !== 'preview' || !prefix.startsWith(PREVIEW_PREFIX)) {
   await askFor('production', 'This is production, or cannot be told from it.');
 }
 
