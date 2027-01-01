@@ -9,12 +9,13 @@ import {
   UsersIcon,
 } from '@heroicons/react/24/outline';
 import type { PlanKeyRole } from '@/lib/v3/plan/types';
-import { cx, Note } from '@/v3/ui';
+import { cx, Note, Spinner } from '@/v3/ui';
 import { Disclosure } from './Disclosure';
 import { isRoleFilled, rosterLink } from './model';
 import { RoleNames } from './RoleNames';
 import { RolePicker } from './RolePicker';
 import type { OnRoleSaved } from './rolePicker/useRolePicker';
+import { rosterMarkText, useRosterMark } from './useCurrentRoster';
 
 export interface KeyRolesProps {
   roles: readonly PlanKeyRole[];
@@ -45,6 +46,18 @@ export function filledSummary(roles: readonly PlanKeyRole[], besideLink: boolean
       {filledLabel(roles).replace(/ filled$/, '')}
       <span className="v3-door-filled"> filled</span>
     </>
+  );
+}
+
+/** Names over 30 seconds old at opening: when they are from, in the words of a saved copy. */
+export function RosterMarkLine() {
+  const mark = useRosterMark();
+  if (!mark) return null;
+  return (
+    <p className="v3-ws-link" role="status">
+      {mark.failed ? null : <Spinner />}
+      {rosterMarkText(mark)}
+    </p>
   );
 }
 
@@ -91,10 +104,12 @@ function LinkTag({ link, rosterUrl }: { link: ReturnType<typeof rosterLink>; ros
 
 function RolesBody({ roles, canEdit, offline, campus, rosterUrl, onChangeRole, roleOptions }: KeyRolesProps) {
   const link = rosterLink(roles);
-  const editable = canEdit && !offline && link !== 'unavailable';
+  const mark = useRosterMark();
+  const editable = canEdit && !offline && link !== 'unavailable' && (!mark || mark.failed);
 
   return (
     <>
+      <RosterMarkLine />
       <LinkTag link={link} rosterUrl={rosterUrl} />
       {link === 'not-linked' ? (
         <div className="v3-ws-note">
@@ -145,10 +160,11 @@ function RolesBody({ roles, canEdit, offline, campus, rosterUrl, onChangeRole, r
 
 /** Key roles as the 1180+ context column section. */
 export function KeyRolesSection(props: KeyRolesProps) {
+  const mark = useRosterMark();
   return (
     <section className="v3-ctx" aria-label="Key roles">
       <h2>
-        Key roles <span className="v3-n">{filledLabel(props.roles)}</span>
+        Key roles {mark ? null : <span className="v3-n">{filledLabel(props.roles)}</span>}
       </h2>
       <RolesBody {...props} />
     </section>
@@ -158,11 +174,12 @@ export function KeyRolesSection(props: KeyRolesProps) {
 /** Key roles as a disclosure above the timeline, under 1180. */
 export function KeyRolesDisclosure(props: KeyRolesProps & { open: boolean; onToggle: () => void; aside?: ReactNode }) {
   const { open, onToggle, aside, ...rest } = props;
+  const mark = useRosterMark();
   return (
     <Disclosure
       icon={<UsersIcon aria-hidden="true" className="v3-ic" />}
       title="Key roles"
-      summary={filledSummary(rest.roles, Boolean(aside))}
+      summary={mark ? rosterMarkText(mark) : filledSummary(rest.roles, Boolean(aside))}
       open={open}
       onToggle={onToggle}
       aside={aside}

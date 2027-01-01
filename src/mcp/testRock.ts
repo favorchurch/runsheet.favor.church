@@ -34,6 +34,7 @@ export const ATTRIBUTES = [
   attribute(3, 'LIGHTING', 'Lighting'),
   attribute(4, 'PREACHERNOTES', 'Preacher notes'),
   attribute(5, 'PLATFORM', 'Platform'),
+  attribute(6, 'SONGKEYS', 'Song keys'),
 ];
 
 const item = (Id: number, Order: number, title: string, minutes: string) => ({

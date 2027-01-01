@@ -1,6 +1,10 @@
 'use client';
 
+import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
 import { titleKeys } from '@/lib/v3/songs/titleKey';
+import { currentServiceKeys, keyEditWrites, OtherServiceKeyOffer } from '@/v3/songs/key';
+import { SaveBar } from '@/v3/draft/ui/SaveBar';
+import { recordSavedFieldChanges } from './cardsDraft/savedSongKeys';
 
 import {
   ArrowsRightLeftIcon,
@@ -48,7 +52,7 @@ import { SectionEditorContext } from '@/v3/sections/sheet/editorContext';
 import { removalMoves, rowsUnder } from '@/v3/sections/sheet/model';
 import { useSectionChanges, type SectionSheetAsk } from '@/v3/sections/sheet/useSectionChanges';
 import { foldedHeadingIndex, headingTimes } from '@/v3/sections/timeline/heading';
-import { cellValue, cellWriter, fieldName, readsAsOneOf, recordCellChange, sameFor, type CellSync, type RefusedStep } from '@/v3/sync/fieldCells';
+import { cellValue, cellWriter, fieldName, readsAsOneOf, sameFor, type CellSync, type RefusedStep } from '@/v3/sync/fieldCells';
 import { fieldKey, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
 import { detailColumnKey, storedValue } from '@/v3/sync/overlay';
 import { newOpId } from '@/v3/offline/draft';
@@ -80,6 +84,7 @@ import { formatFavorMinutes, type GlobalViewerTime } from './globalTime';
 import { GlobalMark } from '@/v3/global-mark/GlobalMark';
 import { KeyRolesDisclosure, KeyRolesSection } from './KeyRoles';
 import { KeyRolesStrip } from './KeyRolesStrip';
+import { useRosterMark } from './useCurrentRoster';
 import { runsheetRsvpHref } from '@/lib/v3/bridge/rsvpLink';
 import { RsvpCheckInLink } from '@/v3/bridge/RsvpCheckInLink';
 import { useRsvpLink } from '@/v3/bridge/RsvpLinkContext';
@@ -357,22 +362,35 @@ function toggled<T>(set: ReadonlySet<T>, key: T): Set<T> {
 }
 
 /**
- * A title whose song key reads as a small outlined badge after it (Dec 2026 prototype). The typed
- * key prefix and suffix remain in the text for screen readers and copy, hidden from sight.
+ * A title whose played song key reads as a small outlined badge after it (final review H2):
+ * reads the stored SONGKEYS value first, and the title only when none is stored.
  */
-function TitleWithKey({ title }: { title: string }) {
-  const parts = titleKeys(title);
-  if (!parts) return <>{title}</>;
-  return (
-    <>
-      {parts.name}{' '}
-      <span className="v3-act-key">
-        <span className="v3-vh">{parts.lead}</span>
-        {parts.text}
-        <span className="v3-vh">{parts.tail}</span>
-      </span>
-    </>
-  );
+function TitleWithKey({ activity }: { activity: Pick<PlanActivity, 'titleText' | 'songKeys' | 'fields'> }) {
+  const current = currentServiceKeys(activity);
+  if (current.source === 'stored') {
+    return (
+      <>
+        {activity.titleText}{' '}
+        <span className="v3-act-key">{current.text}</span>
+      </>
+    );
+  }
+  if (current.source === 'title') {
+    const parts = titleKeys(activity.titleText);
+    if (parts) {
+      return (
+        <>
+          {parts.name}{' '}
+          <span className="v3-act-key">
+            <span className="v3-vh">{parts.lead}</span>
+            {parts.text}
+            <span className="v3-vh">{parts.tail}</span>
+          </span>
+        </>
+      );
+    }
+  }
+  return <>{activity.titleText}</>;
 }
 
 /**
@@ -662,8 +680,13 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const cells = useRef({ fieldSync: props.fieldSync, columns: plan.columns, songs });
   cells.current = { fieldSync: props.fieldSync, columns: plan.columns, songs };
   /** A step's cell on the Table's draft. Assigned below, once the draft is there. */
-  const draftStep = useRef<{ write: (id: number, key: string, value: string) => boolean; holds: (id: number, key: string, expected: string) => StepResult }>({
+  const draftStep = useRef<{
+    write: (id: number, key: string, value: string) => boolean;
+    writeBatch: (writes: ReadonlyArray<readonly [number, string, string]>) => boolean;
+    holds: (id: number, key: string, expected: string) => StepResult;
+  }>({
     write: () => false,
+    writeBatch: () => false,
     holds: () => 'later',
   });
   const writesFields = props.fieldSync !== undefined;
@@ -688,7 +711,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
 
   // Runsheet 542: the draft lives here, above the view switch, so every way out can ask.
   const reorderHandle = useRef<ReorderHandle | null>(null);
-  const storedRef = useRef<(before: RunsheetDraft, result: StoredResult) => void>(() => undefined);
+  const storedRef = useRef<(before: RunsheetDraft, result: StoredResult, snapshot?: FieldSyncSnapshot) => void>(() => undefined);
   const openTableRef = useRef<() => void>(() => undefined);
   const openCardsRef = useRef<() => void>(() => undefined);
   const draft = useCardsDraft({
@@ -703,7 +726,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     setEditingId,
     busyRef,
     setBusy,
-    onStored: (before, result) => storedRef.current(before, result),
+    onStored: (before, result, seen) => storedRef.current(before, result, seen),
     reorder: reorderHandle,
     openTable: () => openTableRef.current(),
     openCards: () => openCardsRef.current(),
@@ -1334,7 +1357,14 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   /** Every value of a row, as it reads over `snapshot`. */
   const valuesOf = (row: PlanActivity, snapshot: FieldSyncSnapshot): Record<string, string> => {
     const source = { snapshot, columns: plan.columns, songs: cells.current.songs };
-    const keys = [TITLE_FIELD_KEY, DURATION_FIELD_KEY, SONG_FIELD_KEY, ...plan.columns.map((column) => column.key), ...(row.section ? [SECTION_FIELD_KEY] : [])];
+    const keys = [
+      TITLE_FIELD_KEY,
+      DURATION_FIELD_KEY,
+      SONG_FIELD_KEY,
+      ...(plan.songKeysEnabled ? [SONG_KEYS_FIELD_KEY] : []),
+      ...plan.columns.map((column) => column.key),
+      ...(row.section ? [SECTION_FIELD_KEY] : []),
+    ];
     return Object.fromEntries(keys.map((key) => [key, cellValue(row, key, source)]));
   };
 
@@ -1513,11 +1543,11 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   };
 
   // A draft's Save stored something: the rows take it, and Undo can step back what was saved.
-  storedRef.current = (before, result) => {
+  storedRef.current = (before, result, seen) => {
     const held = rowsRef.current;
     const merged = takeAnswer({ ...plan, activities: held }, before, result).plan.activities;
     const { fieldSync } = cells.current;
-    const snapshot = fieldSync?.getSnapshot() ?? NO_EDITS;
+    const snapshot = seen ?? fieldSync?.getSnapshot() ?? NO_EDITS;
     apply(() => merged);
     // A Save that stored nothing leaves the step only lent: a Cancel then gives it back (issue 543).
     if (result.changes.length > 0 || Object.keys(result.newIds).length > 0 || result.items.some((item) => item.state !== 'not-stored' && item.state !== 'review')) history.keepLent();
@@ -1528,12 +1558,25 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     const headingIds = new Set(changed.flatMap((one) => one.headingId ?? []));
     // Undo takes the newest step first, and each needs the rows as the steps recorded after it leave them: typed
     // values are recorded first, then the section changes, the rows taken out, the moves, and the rows made last.
-    for (const change of result.changes) {
-      if (change.kind !== 'field' || !fieldSync || inSection.has(fieldKey(change.itemId, change.field))) continue;
-      const row = held.find((one) => one.id === change.itemId);
-      if (!row) continue;
-      recordCellChange(history, row, change.field, change.after, { snapshot, columns: plan.columns, songs });
-      history.seal();
+    if (fieldSync) {
+      recordSavedFieldChanges({
+        history,
+        result,
+        held,
+        merged,
+        inSection,
+        snapshot,
+        columns: plan.columns,
+        songs,
+        read: () => ({
+          rows: rowsRef.current,
+          columns: plan.columns,
+          fieldSync,
+          inTableDraft: inTableDraft.current,
+          draftWriteBatch: (writes) => draftStep.current.writeBatch(writes),
+        }),
+        refused: (step) => refusedRef.current(step),
+      });
     }
     for (const one of changed) sections.record(one.id, one.forward, one.back, one.headingId);
     const gone = result.changes.flatMap((change) => {
@@ -1579,6 +1622,11 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       tableDraft.seal();
       tableDraft.set(id, key, value);
       tableDraft.seal();
+      return true;
+    },
+    writeBatch: (writes) => {
+      if (!tableDraft || writes.some(([id]) => !rowNow(id))) return false;
+      draft.setBatch(writes);
       return true;
     },
     holds: (id, key, expected) => {
@@ -1781,6 +1829,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const plannedEnd = walkRows(shownRows, plan.serviceStartMinutes).plannedEndMinutes;
   const entitledNotes = notes;
   const noteProps = { channelId: plan.channelId, canEdit, offline, onNotesChange: setNotes };
+  const rosterMark = useRosterMark();
   const roleProps = {
     roles: plan.keyRoles,
     // T21: key roles are plain text while reading a running service.
@@ -1938,7 +1987,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const filledRoles = plan.keyRoles.filter(isRoleFilled).length;
   const details =
     !comparing && !bulk && !editing ? (
-      <DetailsToggle collapsed={sideCollapsed} filled={filledRoles} total={plan.keyRoles.length} onToggle={() => setSideCollapsed(!sideCollapsed)} />
+      <DetailsToggle collapsed={sideCollapsed} filled={filledRoles} total={rosterMark ? 0 : plan.keyRoles.length} onToggle={() => setSideCollapsed(!sideCollapsed)} />
     ) : undefined;
   const barState: WorkspaceBarState | null = !planner ? (viewerSwitch || compareToggles || tabs || details ? 'view' : null) : readFirst ? 'read' : reorder.active ? 'reorder' : 'edit';
   const reorderBar: ReorderBarProps | undefined = reorder.active
@@ -2005,7 +2054,27 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     canEdit && !bulk && !comparing && !reorder.active && draftRows.length > 1
       ? { id: 'reorder', label: 'Reorder activities', icon: <ArrowsUpDownIcon aria-hidden="true" className="v3-ic" />, onSelect: () => draft.ask(() => reorderHandle.current?.start()) }
       : null;
-  const menuBase = props.moreItems ?? [];
+  // Issue 309: the prep sheet from the menu too, after Duplicate, for whoever could press its pencil. Where the
+  // pencil hides for a reason that passes, the line stays and says the reason. Not on a template, and not in
+  // compare, which has no prep sheet.
+  const startBlocked = offline ? 'Needs a connection' : bulk && draft.dirty ? 'Save first' : null;
+  const startItem: MenuItem | null =
+    canEdit && props.prep?.client && !reorder.active && !comparing && !live?.schedule.template
+      ? {
+          id: 'start-time',
+          label: startBlocked ? (
+            <>
+              Change start time <span className="v3-act-small v3-muted">{startBlocked}</span>
+            </>
+          ) : (
+            'Change start time'
+          ),
+          icon: <PencilSquareIcon aria-hidden="true" className="v3-ic" />,
+          disabled: startBlocked !== null,
+          onSelect: prep.press,
+        }
+      : null;
+  const menuBase = (props.moreItems ?? []).flatMap((item) => (item.id === 'duplicate' && startItem ? [item, startItem] : [item]));
   const pdfAt = menuBase.findIndex((item) => item.id === 'pdf');
   // Issue 670: in the Table Compare is here, with the day's other services to choose from.
   const compareItem: MenuItem | null = menuCompare
@@ -2013,7 +2082,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     : null;
   const added = [compareItem, reorderItem].filter((item): item is MenuItem => item !== null);
   const withReorder: MenuItem[] | undefined =
-    added.length > 0 ? [...menuBase.slice(0, pdfAt + 1), ...added, ...menuBase.slice(pdfAt + 1)] : props.moreItems;
+    added.length > 0 ? [...menuBase.slice(0, pdfAt + 1), ...added, ...menuBase.slice(pdfAt + 1)] : props.moreItems && menuBase;
   const moreItems: MenuItem[] | undefined =
     readFirst && withReorder && withReorder.length > 0
       ? [{ id: 'edit', label: 'Edit', icon: <PencilSquareIcon aria-hidden="true" className="v3-ic" />, onSelect: startEditing }, ...withReorder]
@@ -2154,7 +2223,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
           </aside>
         ) : null}
         {sectionSheet}
-        {draft.elements}
+      {draft.elements}
       </div>
     );
   }
@@ -2200,7 +2269,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
         <TypeControls surface="grid" />
         {toastEl}
         {prep.elements}
-        {draft.elements}
+      {draft.elements}
       </div>
     );
   }
@@ -2282,7 +2351,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
         {props.saved?.note('float')}
         {toastEl}
         {prep.elements}
-        {draft.elements}
+      {draft.elements}
       </div>
     );
   }
@@ -2318,7 +2387,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     if (past && line?.kind === 'detail') line = null;
     const change = changeByItem.get(activity.id);
     const names = peopleNames(activity);
-    const plainTitle = activity.titleText ? <TitleWithKey title={activity.titleText} /> : <span className="v3-muted">Untitled activity</span>;
+    const plainTitle = activity.titleText ? <TitleWithKey activity={activity} /> : <span className="v3-muted">Untitled activity</span>;
     // T12: "<name> is editing" beside the title of an activity someone else has open.
     const editor = editingBy?.[activity.id];
     const title = isDraft ? (
@@ -2433,6 +2502,28 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
           view={view}
           songs={activitySongs}
           change={change}
+          keyControl={
+            canEdit && plan.songKeysEnabled && activity.songItemId !== null
+              ? {
+                  songKeysEnabled: true,
+                  offline,
+                  onKeyChange: (nextKeys) => {
+                    const writes = keyEditWrites(activity, nextKeys);
+                    draft.onKeySet(activity.id, activity.songItemId, nextKeys);
+                    draft.setMany(activity.id, writes);
+                  },
+                  otherServiceOffer:
+                    activity.songKeys && draft.applyKeyToOtherService ? (
+                      <OtherServiceKeyOffer
+                        targets={draft.otherServiceKeyTargets(activity.songItemId, activity.id, activity.songKeys)}
+                        keys={activity.songKeys}
+                        disabled={offline}
+                        onApply={draft.applyKeyToOtherService}
+                      />
+                    ) : undefined,
+                }
+              : undefined
+          }
           edit={
             canEdit
               ? {
@@ -2644,6 +2735,24 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       {toastEl}
       {sectionSheet}
       {prep.elements}
+      {!bulk && editingId === null && !reorder.active && draft.dirty ? (
+        <SaveBar
+          state={
+            draft.saving
+              ? { kind: 'saving', count: draft.count }
+              : draft.conflictCount > 0
+                ? { kind: 'review', review: draft.conflictCount, count: draft.count }
+                : draft.failed
+                  ? { kind: 'failed', count: draft.count }
+                  : offline
+                    ? { kind: 'offline', count: draft.count }
+                    : { kind: 'changed', count: draft.count }
+          }
+          onCancel={() => draft.cancelTable()}
+          onSave={() => void draft.save()}
+          onReview={() => draft.openReview()}
+        />
+      ) : null}
       {draft.elements}
     </div>
   );

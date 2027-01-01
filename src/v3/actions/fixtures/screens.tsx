@@ -11,6 +11,7 @@ import { ServiceActionsHost, type ActionSheet, type SongRef } from '../ServiceAc
 import { useCompareSet } from '../useCompareSet';
 import { diffServiceApi, diffSourcePlan, DIFF_SERVICES, type DiffColumns } from './compareDiff';
 import { copySongApi, copySongSourcePlan, FIXTURE_NOW, fixtureServiceApi, sourcePlan } from './data';
+import type { ServicePlan } from '@/lib/v3/plan/types';
 
 const MARA = { name: 'Mara Santos', initials: 'MS', campus: 'Manila', email: 'mara.santos@example.org' };
 const JUN = { name: 'Jun Dela Cruz', initials: 'JD', campus: 'Manila', email: 'jun.delacruz@example.org' };
@@ -125,19 +126,33 @@ export function D11WorkspaceCompare() {
     failed: idsOf((query.get('failed') ?? '').split(',')),
     long: query.get('notes') === 'long',
   };
-  return <WorkspaceCompareScreen ids={idsOf(letters)} columns={columns} canEdit={query.get('view') !== '1'} />;
+  return <WorkspaceCompareScreen ids={idsOf(letters)} columns={columns} canEdit={query.get('view') !== '1'} songKeys={query.get('songKeys') === '1'} />;
 }
 
-function WorkspaceCompareScreen({ ids, columns, canEdit }: { ids: number[]; columns: DiffColumns; canEdit: boolean }) {
-  const plan = useMemo(() => ({ ...diffSourcePlan(columns.long), canEdit }), [columns.long, canEdit]);
+const madeUpNames = ['Dancing in Daylight', 'Morning Lantern', 'Open Skies', 'Quiet River'];
+function madeUpSongs(plan: ServicePlan): ServicePlan {
+  const names = ['Joy to the World', 'Manger Throne', 'O Come All Ye Faithful', 'Silent Night'];
+  return { ...plan, activities: plan.activities.map((activity) => {
+    const index = names.findIndex((name) => activity.titleText.startsWith(name));
+    if (index < 0) return activity;
+    const key = activity.titleText.match(/\(([^)]+)\)$/)?.[1] ?? '';
+    return { ...activity, title: madeUpNames[index], titleText: madeUpNames[index], songItemId: index + 1, songKeys: key, fields: { ...activity.fields, SONGITEMID: String(index + 1), SONGKEYS: key } };
+  }) };
+}
+
+function WorkspaceCompareScreen({ ids, columns, canEdit, songKeys = false }: { ids: number[]; columns: DiffColumns; canEdit: boolean; songKeys?: boolean }) {
+  const plan = useMemo(() => ({ ...(songKeys ? madeUpSongs(diffSourcePlan(columns.long)) : diffSourcePlan(columns.long)), canEdit }), [columns.long, canEdit, songKeys]);
   // The query is read once, so the columns never change under the api.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const api = useMemo(() => diffServiceApi('', undefined, columns), []);
+  const api = useMemo(() => {
+    const base = diffServiceApi('', undefined, columns);
+    return songKeys ? { ...base, loadPlan: async (id: number) => { const result = await base.loadPlan(id); return result.success ? { ...result, plan: madeUpSongs(result.plan) } : result; } } : base;
+  }, []);
   const actions = useMemo(() => (canEdit ? fixtureActions(plan) : undefined), [canEdit, plan]);
   const compare = useCompareSet({ plan, api, now: FIXTURE_NOW, offline: false, initial: ids });
   return (
     <AppShell user={canEdit ? MARA : JUN} rosterCount={1} current="services">
-      <ServiceWorkspace compare={compare} plan={plan} {...HEADING} savedAt="9:46 AM" actions={actions} offline={false} navigate={noNavigation} />
+      <ServiceWorkspace compare={songKeys ? { ...compare, songTitle: (id) => madeUpNames[id - 1] ?? '' } : compare} plan={plan} {...HEADING} savedAt="9:46 AM" actions={actions} offline={false} navigate={noNavigation} />
     </AppShell>
   );
 }

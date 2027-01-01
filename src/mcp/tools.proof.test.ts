@@ -512,6 +512,15 @@ redisSuite('the tools, role by role', () => {
     }
   });
 
+  it('gives a song its service key without changing its activity title', async () => {
+    const [first] = ITEMS;
+    useRock(roleRock({ items: [{ ...first, AttributeValues: { ...first.AttributeValues, ACTIVITYTITLE: { Value: 'Made-up song (E)' }, SONGITEMID: { Value: '901' }, SONGKEYS: { Value: 'Bb-B' } } }] }));
+    const answer = await (await connected('campus-viewer'))('runsheet_service_details', { serviceId: idOf('mnl-sunday') });
+    const activities = dataOf(answer).activities as Array<{ title: string; song: { key?: string } }>;
+    expect(activities[0].title).toBe('Made-up song (E)');
+    expect(activities[0].song.key).toBe('Bb-B');
+  });
+
   describe('what could not be read is said, and is never "no access" or "none"', () => {
     const UNREAD = /could not be read from Rock just now/;
 
