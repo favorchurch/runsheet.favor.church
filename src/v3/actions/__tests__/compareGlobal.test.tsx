@@ -5,6 +5,7 @@ import { MASTER_TEMPLATE_SUFFIX } from '@/lib/runsheetTemplate';
 import { isApplyPair } from '@/lib/v3/apply/targets';
 import { diffServiceApi, diffSourcePlan } from '../fixtures/compareDiff';
 import { CompareSheet } from '../CompareSheet';
+import { CompareToggles } from '../CompareToggles';
 import { compareOffers, copyTargets } from '../services';
 import type { ServiceOption } from '../types';
 import { useCompareSet } from '../useCompareSet';
@@ -70,6 +71,10 @@ it('names each service in the Compare list with its campus or day, and puts the 
   const { result } = renderHook(() => useCompareSet({ plan, api, now: NOW, offline: false }));
   await waitFor(() => expect(result.current.listing).toBe('ready'));
   expect(result.current.toggles.map((toggle) => toggle.text)).toEqual(['BNE 9AM', 'MNL 10AM', 'MNL 4PM', '6PM', '7PM Sun 20 Dec', '9AM Fri 5 Mar']);
+
+  const bar = render(<CompareToggles set={result.current} />);
+  expect(screen.getByRole('group', { name: 'Services and events to compare with' })).toHaveTextContent('7PM Sun 20 Dec');
+  bar.unmount();
 
   const onCompare = jest.fn();
   render(<CompareSheet set={result.current} onCompare={onCompare} onClose={jest.fn()} />);
