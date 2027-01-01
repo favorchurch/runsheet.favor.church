@@ -348,6 +348,115 @@ test.describe('pages', () => {
   }
 });
 
+/** One width of each table layout: from 600, from 900 beside the side menu, and from 1180 with every column. */
+const TABLES = [TABLET, { width: 1000, height: 900 }, DESKTOP];
+
+test.describe('the table', () => {
+  const headers = (page: Page) =>
+    page.locator('.sg-tbl thead th').evaluateAll((all) =>
+      all
+        .filter((th) => getComputedStyle(th).display !== 'none')
+        .map((th) => {
+          const { left, width } = th.getBoundingClientRect();
+          return { name: th.textContent!.trim(), left, width };
+        }),
+    );
+  const sameColumns = (now: Awaited<ReturnType<typeof headers>>, first: typeof now, where: string) => {
+    expect(now.map((column) => column.name), where).toEqual(first.map((column) => column.name));
+    now.forEach((column, i) => {
+      expect(Math.abs(column.left - first[i].left), `${column.name} left, ${where}`).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(column.width - first[i].width), `${column.name} width, ${where}`).toBeLessThanOrEqual(0.5);
+    });
+  };
+  const counted = (page: Page) => expect(page.locator('.sg-tbl tbody .sg-num').first()).not.toBeEmpty();
+  /** The texts, icons and pills that leave their cell, and the pills that cut their word off. */
+  const spills = (page: Page) =>
+    page.evaluate(() => {
+      const found: string[] = [];
+      for (const cell of document.querySelectorAll<HTMLElement>('.sg-tbl th, .sg-tbl td')) {
+        const box = cell.getBoundingClientRect();
+        if (!box.width) continue;
+        const outside = (r: DOMRect) => r.left < box.left - 0.5 || r.right > box.right + 0.5;
+        const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+        const range = document.createRange();
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          // Words for a screen reader alone are not drawn.
+          if (node.parentElement!.closest('.v3-vh')) continue;
+          range.selectNodeContents(node);
+          if ([...range.getClientRects()].some(outside)) found.push(node.textContent!);
+        }
+        for (const el of cell.querySelectorAll<HTMLElement>('svg, .v3-pill, .sg-mark')) {
+          const cut = el instanceof HTMLElement && el.scrollWidth > el.clientWidth + 1;
+          if (cut || outside(el.getBoundingClientRect())) found.push(el.textContent || el.tagName);
+        }
+      }
+      return found;
+    });
+
+  for (const size of TABLES) {
+    test(`at ${size.width}: the columns are the same on every page, with one result and with the longest contents`, async ({ page }) => {
+      await open(page, 'library-pages', size);
+      await expect(rows(page)).toHaveCount(50);
+      await counted(page);
+      const first = await headers(page);
+      expect(await spills(page)).toEqual([]);
+      for (const range of ['51–100 of 120', '101–120 of 120']) {
+        await button(page, 'Next page').click();
+        await expect(page.locator('.sg-pages-of')).toHaveText(range);
+        sameColumns(await headers(page), first, range);
+        expect(await spills(page), range).toEqual([]);
+      }
+      await find(page).fill('zion');
+      await expect(rows(page)).toHaveCount(1);
+      sameColumns(await headers(page), first, 'one result');
+
+      // The Sung header also carries the sort's arrow.
+      await find(page).fill('');
+      await expect(rows(page)).toHaveCount(50);
+      await page.locator('.sg-tbl thead').getByRole('button', { name: 'Sung', exact: true }).click();
+      await expect(page.locator('.sg-tbl thead [aria-sort]')).toHaveText('Sung');
+      sameColumns(await headers(page), first, 'sorted by Sung');
+      await page.locator('.sg-tbl tbody tr').first().evaluate((row) => {
+        const long = 'Averyveryverylongwordwithoutasinglespaceinit'.repeat(2);
+        row.querySelector('.sg-t')!.textContent = long;
+        row.querySelector('.sg-under')!.textContent = long;
+        row.querySelector('.sg-c-artist')!.textContent = long;
+        row.querySelector('.sg-themes')!.innerHTML = ['Thanksgiving', 'Invitation', long]
+          .map((theme) => `<span class="v3-pill v3-tone-1">${theme}</span>`)
+          .join('');
+        row.querySelector('.sg-last')!.textContent = '30 Sep 2025 · MNL';
+      });
+      sameColumns(await headers(page), first, 'long contents');
+      expect(await spills(page), 'long contents').toEqual([]);
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+
+      await open(page, 'library-usage-loading', size);
+      await ready(page);
+      sameColumns(await headers(page), first, 'while the numbers load');
+    });
+
+    test(`at ${size.width}: a mark on a line of its own starts where its title does`, async ({ page }) => {
+      await open(page, 'library-pages', size, 'page=2');
+      const row = page.locator('.sg-tbl tbody tr', { hasText: 'Morning By Morning (Live) 2' });
+      await expect(row.locator('.sg-mark')).toBeVisible();
+      const { beside, under } = await row.evaluate((tr) => {
+        const title = tr.querySelector('.sg-t')!;
+        const edges = (words: string) => {
+          title.textContent = words;
+          const [a, b] = [title.getBoundingClientRect(), tr.querySelector('.sg-mark')!.getBoundingClientRect()];
+          return { title: a.left, mark: b.left, gap: b.left - a.right, wrapped: b.top >= a.bottom - 1 };
+        };
+        return { beside: edges('Short'), under: edges('A title long enough to run over more than one line of its column, at every width of the table') };
+      });
+      // Beside its title the mark keeps its gap.
+      expect(beside.wrapped).toBe(false);
+      expect(Math.abs(beside.gap - 8)).toBeLessThanOrEqual(0.5);
+      expect(under.wrapped).toBe(true);
+      expect(Math.abs(under.mark - under.title)).toBeLessThanOrEqual(0.5);
+    });
+  }
+});
+
 test.describe('the address and Back', () => {
   test('a filter is in the address and Back clears it', async ({ page }) => {
     await open(page, 'library', PHONE);

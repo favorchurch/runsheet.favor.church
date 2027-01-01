@@ -77,7 +77,8 @@
 
 /* ---------- the table, from 600 ---------- */
 .v3 .sg-tbl-wrap { margin-top: var(--s3); border: var(--hair) solid var(--rule); border-radius: var(--r2); background: var(--surface); }
-.v3 .sg-tbl { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--t-s); line-height: 1.35; }
+/* fixed: the columns take their widths from the header cells alone, so they are the same on every page */
+.v3 .sg-tbl { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: var(--t-s); line-height: 1.35; }
 .v3 .sg-tbl th, .v3 .sg-tbl td { padding: var(--s2) var(--s3); text-align: left; vertical-align: middle; border-bottom: var(--hair) solid var(--rule); font-weight: 400; }
 .v3 .sg-tbl tbody tr:last-child > * { border-bottom: 0; }
 .v3 .sg-tbl tbody tr:last-child > :first-child { border-bottom-left-radius: var(--r2); }
@@ -92,13 +93,24 @@
 .v3 .sg-tbl thead button { display: inline-flex; align-items: center; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .v3 .sg-tbl thead [aria-sort] { color: var(--ink); }
 .v3 .sg-tbl tbody tr { cursor: pointer; height: var(--cell); }
-.v3 .sg-tbl tbody th { width: 34%; }
+/* Title, Original key, BPM, Last sung and Sung; from 600 to 1179 the other three are not there */
+.v3 .sg-tbl thead th:nth-child(1) { width: 34%; }
+.v3 .sg-tbl thead th:nth-child(3) { width: 17%; }
+.v3 .sg-tbl thead th:nth-child(4) { width: 11%; }
+.v3 .sg-tbl thead th:nth-child(7) { width: 25%; }
+.v3 .sg-tbl thead th:nth-child(8) { width: 13%; }
+/* what is longer than its column wraps in it */
+.v3 .sg-tbl tbody > tr > * { overflow-wrap: anywhere; }
+.v3 .sg-tbl .sg-themes .v3-pill { white-space: normal; }
+/* The gap before a mark belongs to the title, so that a mark on a line of its own starts where the title does. */
+.v3 .sg-tbl .sg-t:has(+ .sg-mark) { margin-right: var(--s2); }
+.v3 .sg-tbl .sg-mark { margin-left: 0; }
 .v3 .sg-t { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; font-size: var(--t-m); text-align: left; cursor: pointer; }
 .v3 .sg-t:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: var(--ring-offset); border-radius: var(--tip-r); }
 .v3 .sg-under { display: none; color: var(--muted); font-size: var(--t-xs); }
 .v3 .sg-tbl .sg-num { text-align: right; }
-.v3 .sg-tbl td { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.v3 .sg-tbl td.sg-c-artist { white-space: normal; color: var(--muted); }
+.v3 .sg-tbl td { font-variant-numeric: tabular-nums; }
+.v3 .sg-tbl td.sg-c-artist { color: var(--muted); }
 .v3 .sg-tbl .sg-c-x { display: none; }
 .v3 .sg-tbl tr[aria-selected] > * { background: var(--sunk); }
 .v3 .sg-tbl tr[aria-selected] > :first-child { box-shadow: inset var(--mark) 0 0 var(--accent); }
@@ -111,8 +123,12 @@
 }
 @media (min-width: 1180px) {
   .v3 .sg-tbl .sg-c-x { display: table-cell; }
-  .v3 .sg-tbl tbody th { width: 24%; }
-  .v3 .sg-tbl td.sg-c-x { white-space: normal; }
+  /* Artist and Themes share what the others leave */
+  .v3 .sg-tbl thead th:nth-child(1) { width: 24%; }
+  .v3 .sg-tbl thead th:nth-child(3) { width: calc(var(--s7) * 2 - var(--s1)); }
+  .v3 .sg-tbl thead th:is(:nth-child(4), :nth-child(5)) { width: calc(var(--s7) + var(--s1)); }
+  .v3 .sg-tbl thead th:nth-child(7) { width: calc(var(--s7) * 3); }
+  .v3 .sg-tbl thead th:nth-child(8) { width: calc(var(--s7) + var(--s5)); }
 }
 
 /* ---------- the open song: a page under 900, a window over the list from 900 (the Dialog's song size) ---------- */
