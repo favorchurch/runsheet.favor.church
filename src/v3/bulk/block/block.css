@@ -45,12 +45,13 @@
 
 /* Touch: a round dot at two corners of the block. 14px, with a 44px target. */
 .v3 .v3-bk-dot {
+  --dot: calc(var(--s3) + var(--nudge));
   position: fixed;
   z-index: 15;
   box-sizing: border-box;
-  width: 14px;
-  height: 14px;
-  margin: -7px 0 0 -7px;
+  width: var(--dot);
+  height: var(--dot);
+  margin: calc(var(--dot) / -2) 0 0 calc(var(--dot) / -2);
   padding: 0;
   border: 2px solid var(--surface);
   border-radius: 50%;
@@ -61,21 +62,22 @@
 .v3 .v3-bk-dot::after {
   content: '';
   position: absolute;
-  inset: -17px;
+  /* Out from inside the 2px border to the touch size. */
+  inset: calc((var(--dot) - 2 * var(--nudge) - var(--touch)) / 2);
 }
 
 /* What a block action left as it was, said at the block (HANDOFF section 6): the toast's own ground and ink. */
 .v3 .v3-bk-said {
   position: fixed;
   z-index: var(--z-pop);
-  max-width: 320px;
+  max-width: var(--ws-side-mid);
   padding: var(--s2) var(--s3);
   border-radius: var(--r1);
   background: var(--ink);
   color: var(--bg);
   box-shadow: var(--shadow);
   font-family: var(--font-inter), Arial, sans-serif;
-  font-size: 13px;
+  font-size: var(--t-s);
   line-height: 1.35;
 }
 
