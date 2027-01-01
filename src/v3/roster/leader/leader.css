@@ -112,6 +112,13 @@
   .v3 .v3-lr-cal .v3-month {
     margin-top: 0;
   }
+  /* hidden by its toggle: the column takes no width and the grid fills it */
+  .v3 .v3-lr-layout[data-calendar='hidden'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .v3 .v3-lr-layout[data-calendar='hidden'] > .v3-lr-cal {
+    display: none;
+  }
 }
 
 /* ---------- team, date, Past, Edit ---------- */

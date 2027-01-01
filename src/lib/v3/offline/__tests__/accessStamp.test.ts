@@ -26,8 +26,14 @@ const withAccess = (over: Partial<AuthAccess>) => user({ access: { ...access, ..
 describe('viewerStamp', () => {
   it('is a digest that shows nothing of the access behind it', () => {
     const stamp = viewerStamp(user())!;
-    expect(stamp).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(stamp).toMatch(/^[A-Za-z0-9_-]{10}\.[A-Za-z0-9_-]{43}$/);
     expect(viewerStamp(user())).toBe(stamp);
+  });
+
+  it('starts with a part that only another person changes', () => {
+    const person = (who: AuthUser) => viewerStamp(who)!.split('.')[0];
+    expect(person(withAccess({ runsheetCampuses: [] }))).toBe(person(user()));
+    expect(person(user({ contact: { id: 4022, campusId: 1 } }))).not.toBe(person(user()));
   });
 
   it('does not depend on the order of keys or lists, or on profile details', () => {

@@ -343,6 +343,17 @@ describe('compare on a phone (actions.css)', () => {
     for (const declaration of ['display: block;', 'position: sticky;', 'left: var(--s2);']) expect(wide).toContain(declaration);
   });
 
+  it('puts an activity\'s rows on the row ground, and keeps section headings, column headings and the repeated names on theirs', () => {
+    const table = '.v3 .v3-cmp-t .v3-cmp-tb ';
+    expect(rule(rest, table + 'tr.v3-cmp-band th')).toContain('background: var(--cmp-row-bg);');
+    expect(rule(rest, table + 'tr.v3-cmp-when td')).toContain('background: var(--cmp-row-bg);');
+    expect(rule(phone, table + 'tbody tr.v3-cmp-when')).toContain('background: var(--cmp-row-bg);');
+    expect(rule(rest, table + 'tr.v3-cmp-band.v3-cmp-sec th')).toContain('background: var(--sunk);');
+    expect(rule(rest, table + 'tr.v3-cmp-secat td')).toContain('background: var(--sunk);');
+    expect(rule(rest, table + 'thead th')).toContain('background: var(--bg);');
+    expect(rule(phone, '.v3 .v3-cmp-t .v3-cmp-pin-r')).toContain('background: var(--bg);');
+  });
+
   it('shows the repeated names on phones only, and only once the headings have gone', () => {
     expect(rule(rest, '.v3 .v3-cmp-pin')).toContain('display: none;');
     expect(rule(rest, '.v3 .v3-cmp-wide')).toContain('display: contents;');
@@ -423,6 +434,16 @@ describe('section headings in the compare table (issue 255)', () => {
     expect(strip()).toHaveTextContent('No activities differ. Section headings do.');
     expect(strip()).not.toHaveTextContent('No differences');
     expect(strip()).toHaveTextContent('Highlighted = different in 11AM');
+  });
+
+  it('keeps the "Paired by its place" note green under a heading, and not under an activity', () => {
+    const second = eleven();
+    const renamed: Record<string, string> = { 'Slow Songs': 'Slow Worship', 'Runsheet Huddle': 'Runsheet Briefing' };
+    table(nine(), { ...second, activities: second.activities.map((a) => (renamed[a.titleText] ? { ...a, title: renamed[a.titleText], titleText: renamed[a.titleText] } : a)) });
+    const note = (title: string) => activityRows(title).find((tr) => tr.textContent?.startsWith('Paired by its place'));
+    expect(note('Slow Songs')).toHaveClass('v3-cmp-secnote');
+    expect(note('Runsheet Huddle')).toHaveClass('v3-cmp-when');
+    expect(note('Runsheet Huddle')).not.toHaveClass('v3-cmp-secnote');
   });
 
   it('says a heading a service does not have is not in it', () => {

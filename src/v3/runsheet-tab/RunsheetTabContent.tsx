@@ -31,17 +31,21 @@ export interface RunsheetTabSearchParams {
  * the page.
  */
 export async function RunsheetTabContent({
+  readAt = new Date().toISOString(),
   user,
   searchParams,
 }: {
+  /** ISO time from before the session was read. */
+  readAt?: string;
   user: AuthUser | null | undefined;
   searchParams: Promise<RunsheetTabSearchParams>;
 }) {
   const { service: requested, autoService } = await searchParams;
 
+  const read = { stamp: viewerStamp(user), readAt };
   // Issue 624: whatever is shown takes the place of the saved copy; a failed read may leave it up.
   const failed = (
-    <RunsheetReadFailed>
+    <RunsheetReadFailed {...read}>
       <RunsheetTabError />
     </RunsheetReadFailed>
   );
@@ -54,7 +58,7 @@ export async function RunsheetTabContent({
   const candidates = [...today, ...servicesNear(list.channels, now, campus)];
   const listed = list.channels.map((channel) => channel.id);
   const noService = (refusedIds?: readonly number[]) => (
-    <RunsheetArrived refused={refusedIds} listed={listed}>
+    <RunsheetArrived {...read} refused={refusedIds} listed={listed}>
       <NoServiceToday next={nextService(list.channels, now, campus)} />
     </RunsheetArrived>
   );
@@ -85,7 +89,7 @@ export async function RunsheetTabContent({
     // With nothing dated today, a neighbouring read that failed may be a service still running.
     if (today.length === 0) return loaded.every((read) => read.result?.success || refused(read)) ? noService(gone) : failed;
     return loaded.filter(({ service }) => today.includes(service)).every(refused) ? (
-      <RunsheetArrived refused={gone} listed={listed}>
+      <RunsheetArrived {...read} refused={gone} listed={listed}>
         <WorkspaceNoAccess />
       </RunsheetArrived>
     ) : (
@@ -102,7 +106,7 @@ export async function RunsheetTabContent({
   const heading = workspaceHeading(plan.name, plan.subtitle, schedule);
   return (
     <RunsheetArrived
-      stamp={viewerStamp(user)}
+      {...read}
       // The tab has no offline workspace to keep a copy, so what it opened is kept for its next open.
       keep={
         typeof personId === 'number' && draftCampus

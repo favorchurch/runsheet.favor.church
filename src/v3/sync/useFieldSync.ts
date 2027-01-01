@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { sendAsMine } from '@/v3/offline/deviceTurn';
 import { createFieldSync, summarize, type FieldSaveTransport, type FieldSync, type FieldSyncSnapshot } from './fieldSync';
 import { validateLocalField } from './values';
 
@@ -20,7 +21,7 @@ export function useFieldSync({ save, online, debounceMs }: UseFieldSyncOptions):
   const syncRef = useRef<FieldSync | null>(null);
   if (!syncRef.current) {
     syncRef.current = createFieldSync({
-      save: (request) => saveRef.current(request),
+      save: (request) => sendAsMine(() => saveRef.current(request)),
       online,
       debounceMs,
       validate: validateLocalField,

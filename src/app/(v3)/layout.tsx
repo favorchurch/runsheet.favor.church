@@ -27,6 +27,8 @@ import { SignInScreen } from '@/v3/signin/SignInScreen';
 export const dynamic = 'force-dynamic';
 
 interface AdmittedProps {
+  /** Before the session was read: a read that starts later has a later time, however long each takes. */
+  readAt: string;
   gate: V3Gate | Promise<V3Gate>;
   requestPath: string;
   collapsed: boolean;
@@ -34,7 +36,7 @@ interface AdmittedProps {
 }
 
 /** What the gate's answer gives: the shell with the page in it, or the sign-in state in place of both. */
-async function Admitted({ gate: answer, requestPath, collapsed, children }: AdmittedProps) {
+async function Admitted({ readAt, gate: answer, requestPath, collapsed, children }: AdmittedProps) {
   const gate = await answer;
   if (gate.state === 'signedOut') redirect(signInHref(requestPath));
   if (gate.state !== 'allowed') return <SignInScreen state={gate.state} email={gate.email} returnTo={requestPath} />;
@@ -48,6 +50,7 @@ async function Admitted({ gate: answer, requestPath, collapsed, children }: Admi
     <AppShell
       user={toShellUser(gate.user)}
       confirmed={person && { ...person, accessStamp: viewerStamp(gate.user) }}
+      readAt={readAt}
       initialCollapsed={collapsed}
       homeCampus={runsheetHomeCampus(gate.user)}
       readLiveNav={readLiveNavigation}
@@ -78,6 +81,7 @@ async function Admitted({ gate: answer, requestPath, collapsed, children }: Admi
  * in only once the gate let the person in.
  */
 export default async function V3Layout({ children }: { children: ReactNode }) {
+  const readAt = new Date().toISOString();
   const requestPath = safeReturnTo((await headers()).get(REQUEST_PATH_HEADER));
   let onSignedIn = () => {};
   const signedIn = new Promise<null>((resolve) => {
@@ -89,11 +93,11 @@ export default async function V3Layout({ children }: { children: ReactNode }) {
   if (answer?.state === 'signedOut') redirect(signInHref(requestPath));
 
   const collapsed = isRailCollapsed((await cookies()).get(RAIL_COOKIE)?.value);
-  if (answer) return <V3Root>{await Admitted({ gate: answer, requestPath, collapsed, children })}</V3Root>;
+  if (answer) return <V3Root>{await Admitted({ readAt, gate: answer, requestPath, collapsed, children })}</V3Root>;
   return (
     <V3Root>
       <Suspense fallback={<ArrivalShell initialCollapsed={collapsed} asked={requestPath} />}>
-        <Admitted gate={gate} requestPath={requestPath} collapsed={collapsed}>
+        <Admitted readAt={readAt} gate={gate} requestPath={requestPath} collapsed={collapsed}>
           {children}
         </Admitted>
       </Suspense>

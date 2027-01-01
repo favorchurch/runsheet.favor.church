@@ -45,6 +45,7 @@ export interface Place {
   position: string;
   scheduleId: number;
   service: string;
+  setUp?: string;
   startTime: string | null;
   /** Campus-local `YYYY-MM-DD`. */
   date: string;

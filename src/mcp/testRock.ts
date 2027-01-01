@@ -56,6 +56,10 @@ export const ITEMS = [
   item(14, 4, 'Roster: Worship leader', '0'),
 ];
 
+/** The rows Rock gives for a read of groups by id (`Id eq 1 or Id eq 2`): every one exists and is active. */
+export const groupsAsked = (filter: string) =>
+  [...filter.matchAll(/\bId eq (\d+)/g)].map(([, id]) => ({ Id: Number(id), CampusId: 1, IsActive: true }));
+
 export type RockRequest = { method: string; path: string; bearer: string | null; key: string | null };
 
 /** `people` maps a bearer token to the Rock person it belongs to. */
