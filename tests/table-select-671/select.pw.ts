@@ -220,6 +220,8 @@ for (const [width, scale] of [[1440, 1], [1000, 0.6], [1440, 2]] as const) {
       // It goes on while the pointer is still.
       await expect.poll(async () => (await scrolled(page)).left).toBeGreaterThanOrEqual((await most()).left - 1);
       await expect.poll(async () => (await scrolled(page)).top).toBeGreaterThan(100);
+      // The block has followed to the table's last column, not stopped where the pointer was before the scroll.
+      await expect.poll(() => page.locator('.v3-bk-grid [data-rg~="r"]').first().getAttribute('data-cell')).toMatch(/:8$/);
       const far = await marked(page).count();
       expect(far).toBeGreaterThan(8);
       // And back: up and to the left of where the pointer has been.

@@ -64,6 +64,8 @@ export const press = (page: Page, at: string, init: Parameters<ReturnType<typeof
 
 /** A finger on a corner dot, drawn to a cell. Only Chromium takes real touch events; elsewhere the pointer is the mouse's. */
 export async function dragDot(page: Page, browserName: string, end: 'start' | 'end', to: string) {
+  // The dot is placed a draw after the selection.
+  await expect(dot(page, end)).toBeVisible();
   const circle = (await dot(page, end).boundingBox())!;
   const from = { x: circle.x + 7, y: circle.y + 7 };
   const target = await centre(page, to);

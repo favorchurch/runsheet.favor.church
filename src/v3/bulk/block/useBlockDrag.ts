@@ -7,6 +7,8 @@ import { stickyBottom } from '../stickyTop';
 /** How near an edge of the table's room the pointer moves the table on, and how fast at most, in px a frame. */
 export const SCROLL_ZONE = 36;
 const SCROLL_STEP = 24;
+/** What a scrollbar can take from the cells at the right and the bottom of the room. */
+const SCROLLBAR = 18;
 /** A wobble smaller than this is no move towards an edge: a click near one scrolls nothing. */
 const SLOP = 12;
 
@@ -69,14 +71,19 @@ export function useBlockDrag({ wrapRef, tableRef, pinnedWidth, bottomEdge }: Blo
       const box = wrap.getBoundingClientRect();
       const px = clamp(x + (drag.offset?.x ?? 0), box.left + 1, box.right - 1);
       const py = clamp(y + (drag.offset?.y ?? 0), stickyBottom(wrap) + 1, room.current.bottomEdge(wrap) - 1);
+      // At the very edge a scrollbar can stand between the point and its cell (WebKit): the point just inside it then.
+      const cell = cellAt(px, py) ?? cellAt(Math.min(px, box.right - SCROLLBAR - 1), Math.min(py, box.bottom - SCROLLBAR - 1));
+      if (!cell) return;
+      const [row, col] = cell.getAttribute('data-cell')!.split(':').map(Number);
+      drag.onCell({ row, col });
+    };
+
+    const cellAt = (x: number, y: number) => {
       // All that is there: a dot, a menu or the headings can lie over the cell.
-      const there = typeof document.elementsFromPoint === 'function' ? document.elementsFromPoint(px, py) : target ? [target] : [];
+      const there = typeof document.elementsFromPoint === 'function' ? document.elementsFromPoint(x, y) : target ? [target] : [];
       for (const el of there) {
         const cell = el.closest('[data-cell]');
-        if (!cell || !tableRef.current?.contains(cell)) continue;
-        const [row, col] = cell.getAttribute('data-cell')!.split(':').map(Number);
-        drag.onCell({ row, col });
-        return;
+        if (cell && tableRef.current?.contains(cell)) return cell;
       }
     };
 

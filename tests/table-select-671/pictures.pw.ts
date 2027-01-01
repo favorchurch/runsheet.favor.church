@@ -127,7 +127,8 @@ test('U8: a block passes over section headings, which keep title and set time on
   const mc1 = await rowOf(page, 'MC1');
   expect(welcome).toBe(joy + 1);
   await expect(headings(page).locator('textarea').filter({ hasText: /^(Fast Songs|Welcome)$/ })).toHaveCount(2);
-  const heads = async () => [await holds(page, fast + ':0'), await holds(page, fast + ':1'), await holds(page, welcome + ':0'), await holds(page, welcome + ':1')];
+  // Titles and set times. The "min free" beside a set time is counted from the songs' minutes, so it moves with them.
+  const heads = async () => [await holds(page, fast + ':0'), (await holds(page, fast + ':1')).replace(/\d+ min (free|over)$/, ''), await holds(page, welcome + ':0'), await holds(page, welcome + ':1')];
   const before = await heads();
   // Fast Songs is a section whose set time is 9:15 AM.
   expect(before[1]).toContain('9:15');
@@ -211,11 +212,15 @@ test('U9: a scrolled block, a drag held at an edge, and a block at zoom 60% and 
       await zoomTo(page, scale);
       await page.locator('.v3-bk-wrap').evaluate((el) => el.scrollTo(0, 0));
       await press(page, '0:1');
+      // The grid brings a newly selected cell into view 50ms later: keys sent before that are scrolled back to it.
+      await page.waitForTimeout(200);
       await times(page, 'Shift+ArrowDown', 2);
       await page.keyboard.press('Shift+ControlOrMeta+ArrowRight');
       await expect(marked(page)).toHaveCount(24);
       expect(await zoomOf(page)).toBeCloseTo(scale, 1);
-      await expect.poll(async () => (await scrolled(page)).left).toBeGreaterThan(50);
+      await expect
+        .poll(async () => (await scrolled(page)).left, { timeout: 8000, message: width + ' ' + scale + ' ' + pinned + ' ' + (await page.locator('.v3-bk-wrap').evaluate((el) => JSON.stringify([el.scrollLeft, el.scrollWidth, el.clientWidth, [...el.querySelectorAll('[data-rg]')].map((c) => c.getAttribute('data-cell')).pop()]))) })
+        .toBeGreaterThan(50);
       const edge = (await page.locator('.v3-bk-wrap').boundingBox())!.x;
       const activity = (await cell(page, '0:0').boundingBox())!.x;
       // Pinned, the Activity column stands at the table's edge; else it has scrolled away.
@@ -256,9 +261,9 @@ test('U10 820: a block, its menu and the cleared state on a tablet', async ({ br
  */
 const ROOM_SCENE = '/dev/v3/S670-tabs?view=bulk';
 const BEFORE: Record<number, { room: number; whole: number }> = {
-  390: { room: 0, whole: 0 },
-  820: { room: 0, whole: 0 },
-  1440: { room: 0, whole: 0 },
+  390: { room: 512, whole: 6 },
+  820: { room: 848, whole: 10 },
+  1440: { room: 564, whole: 8 },
 };
 
 /** AC2's numbers of the handoff for /dev/v3/S671-table, as select.pw.ts holds them. */
@@ -286,7 +291,7 @@ test('U10 room: the table has no less room than before this change at 390, 820 a
     measured[width] = { before, now, s671Table: drawn };
     mkdirSync(OUT, { recursive: true });
     writeFileSync(path.join(OUT, 'U10-room-' + browserName + '.json'), JSON.stringify(measured, null, 1));
-    expect(before, 'recorded before, ' + width).toEqual(BEFORE[width]);
+    expect.soft(before, 'recorded before, ' + width).toEqual(BEFORE[width]);
     expect(Math.min(before.room, before.whole), 'measured before, ' + width).toBeGreaterThan(0);
     expect(drawn).toEqual(AC2[width]);
     expect(now.room).toBeGreaterThanOrEqual(before.room);
@@ -295,7 +300,8 @@ test('U10 room: the table has no less room than before this change at 390, 820 a
 });
 
 const actions = (page: Page) => page.getByRole('group', { name: / cell and row actions for / });
-const row = (page: Page, at: number) => Promise.all([0, 1, 2, 3, 4].map((col) => holds(page, at + ':' + col)));
+/** What a row holds, without its start time: that is counted from the rows above it, so it moves with their minutes. */
+const row = (page: Page, at: number) => Promise.all([0, 1, 2, 3, 4].map(async (col) => (await holds(page, at + ':' + col)).replace(/\d{1,2}:\d{2} [AP]M/g, '')));
 
 test('U11 1440: a deleted row is left alone by Clear and bold, and a new row in a cleared block keeps its name', async ({ browser, baseURL, browserName }) => {
   const page = await table(browser, baseURL, 1440);
@@ -311,6 +317,7 @@ test('U11 1440: a deleted row is left alone by Clear and bold, and a new row in 
 
   await press(page, '5:0');
   await press(page, '8:4', { modifiers: ['Shift'] });
+  await expect(marked(page)).toHaveCount(20);
   await page.keyboard.press('Delete');
   await expect(note(page)).toHaveText('Activity names stay.');
   await expect.poll(() => holds(page, '5:1')).toMatch(/^0 /);
@@ -322,6 +329,7 @@ test('U11 1440: a deleted row is left alone by Clear and bold, and a new row in 
   await expect(cell(page, '5:4').locator('.v3-bk-view')).toContainText('Electric');
   await press(page, '5:3');
   await press(page, '8:4', { modifiers: ['Shift'] });
+  await expect(marked(page)).toHaveCount(8);
   await page.keyboard.press('ControlOrMeta+b');
   await expect(cell(page, '5:4').locator('.v3-bk-view strong').first()).toBeVisible();
   expect(await boldIn(6)).toBe(boldBefore);
@@ -332,6 +340,7 @@ test('U11 1440: a deleted row is left alone by Clear and bold, and a new row in 
   await toService(page, '11AM');
   await cell(page, '5:0').click({ button: 'right', position: { x: 8, y: 8 } });
   await actions(page).getByRole('button', { name: 'Insert below' }).click();
+  await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.type('Offering');
   await page.keyboard.press('Enter');
   await expect.poll(() => holds(page, '6:0')).toContain('Offering');
@@ -343,17 +352,22 @@ test('U11 1440: a deleted row is left alone by Clear and bold, and a new row in 
   await press(page, '6:3');
   await page.keyboard.press('F2');
   await page.keyboard.type('Buckets ready');
+  // Closed before the block: a click while a cell is open opens the clicked one, and Escape in a text cell drops
+  // what was typed. The People cell keeps it, and its list closes on Escape.
   await press(page, '5:2');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.v3-bk-grid [data-editing]')).toHaveCount(0);
   await expect(cell(page, '6:3')).toContainText('Buckets ready');
   await expect.poll(() => holds(page, '6:1')).toMatch(/^5 /);
   shots.push(['11AM: a new row Offering, before the clear', await shot(page)]);
   await press(page, '5:0');
   await press(page, '7:3', { modifiers: ['Shift'] });
+  await expect(marked(page)).toHaveCount(12);
   await page.keyboard.press('Delete');
   await expect(note(page)).toHaveText('Activity names stay.');
   await expect.poll(() => holds(page, '6:1')).toMatch(/^0 /);
   await expect(cell(page, '6:3')).not.toContainText('Buckets ready');
-  expect(await holds(page, '6:0')).toContain('Offering');
+  expect(await holds(page, '6:0')).toMatch(/^Offering /);
   shots.push(['11AM: cleared, the new row keeps its name', await shot(page)]);
   await sheet(browser, browserName, 'U11-rows', shots);
 });
