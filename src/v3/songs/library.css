@@ -38,7 +38,7 @@
 .v3 .sg-tbl tbody tr:last-child > :first-child { border-bottom-left-radius: var(--r2); }
 .v3 .sg-tbl tbody tr:last-child > :last-child { border-bottom-right-radius: var(--r2); }
 /* only the column header stays while scrolling */
-.v3 .sg-tbl thead th { position: sticky; top: var(--bar-h); z-index: 2; background: var(--cmp-lab-bg); color: var(--muted); font-size: var(--t-xs); font-weight: 700; white-space: nowrap; border-bottom-color: var(--rule-2); }
+.v3 .sg-tbl thead th { position: sticky; top: var(--bar-h); z-index: 2; background: var(--sg-head-bg); color: var(--muted); font-size: var(--t-xs); font-weight: 700; white-space: nowrap; border-bottom-color: var(--rule-2); }
 .v3 .sg-tbl thead th:first-child { border-top-left-radius: var(--r2); }
 .v3 .sg-tbl thead th:last-child { border-top-right-radius: var(--r2); }
 .v3 .sg-tbl thead button { display: inline-flex; align-items: center; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }

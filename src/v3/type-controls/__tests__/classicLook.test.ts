@@ -84,6 +84,12 @@ describe('Classic look tokens (issue 302, B4)', () => {
     expect(classic['--cmp-lab-bg']).toBe('#f4f4f2');
   });
 
+  it('keeps the stamped ground of the Songs table head in both looks, apart from the Compare labels (issue 669)', () => {
+    expect(green['--sg-head-bg']).toBe('#f1f5ef');
+    expect(classic['--sg-head-bg']).toBe('#f4f4f2');
+    expect(read('src/v3/songs/library.css')).toMatch(/\.sg-tbl thead th \{[^}]*background: var\(--sg-head-bg\);/);
+  });
+
   it('is the last colour rule for those tokens, so it wins over :root by order and specificity', () => {
     expect(tokensCss.indexOf("html[data-look='classic'] {")).toBeGreaterThan(tokensCss.indexOf(':root {'));
     expect(tokensCss.match(/data-look='classic'\] \{/g)).toHaveLength(1);
