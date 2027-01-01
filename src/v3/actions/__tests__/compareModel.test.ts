@@ -96,11 +96,11 @@ describe('pairing near-same activities (issue 323 C1)', () => {
     const same = compare(other).rows[0];
     expect(same.titleDiffers).toBe(false);
     expect(same.same.song).toBe(true);
-    expect(same.present.map((cell) => cell.values.song)).toEqual(['(Bb-B)', '(Bb-B)']);
+    expect(same.present.map((cell) => cell.values.song)).toEqual(['Bb-B', 'Bb-B']);
     const changed = compare({ ...other, songKeys: 'E' }).rows[0];
     expect(changed.titleDiffers).toBe(false);
     expect(changed.same.song).toBe(false);
-    expect(changed.present[1].values.song).toBe('(E)');
+    expect(changed.present[1].values.song).toBe('E');
   });
 
   it('keeps ordinary activity titles intact when neither row is a song', () => {
@@ -120,14 +120,14 @@ describe('pairing near-same activities (issue 323 C1)', () => {
     const row = buildComparison([ready(svc(1, '9AM'), { ...plan, activities: [unlinked] }), ready(svc(2, '11AM'), { ...plan, activities: [linked] })], 'all', () => '').rows[0];
     expect(row.titleDiffers).toBe(false);
     expect(row.same.song).toBe(true);
-    expect(row.present.map((cell) => cell.values.song)).toEqual(['(E)', '(E)']);
+    expect(row.present.map((cell) => cell.values.song)).toEqual(['E', 'E']);
     const three = buildComparison([ready(svc(1, '9AM'), { ...plan, activities: [unlinked] }), ready(svc(2, '11AM'), { ...plan, activities: [linked] }), ready(svc(3, '4PM'), { ...plan, activities: [unlinked] })], 'all', () => '').rows[0];
-    expect(three.present[2].title).toBe('Made-up song (E)');
-    expect(three.present[2].values.song).toBe('');
+    expect(three.present.map((cell) => cell.title)).toEqual(['Made-up song', 'Made-up song', 'Made-up song']);
+    expect(three.present.map((cell) => cell.values.song)).toEqual(['E', 'E', 'E']);
     expect(three.present[2].titleDiff?.changed).toBe(false);
     expect(three.present[2].differs.song).toBe(false);
-    expect(three.same.song).toBe(false);
-    expect(three.titleDisplayDiffers).toBe(true);
+    expect(three.same.song).toBe(true);
+    expect(three.titleDiffers).toBe(false);
     expect(three.differs).toBe(false);
   });
 

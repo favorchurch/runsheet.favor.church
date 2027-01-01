@@ -64,7 +64,6 @@ export interface CompareRow {
   /** Paired by its place in the order with only partly the same title (design C7). */
   uncertain: boolean;
   titleDiffers: boolean;
-  titleDisplayDiffers: boolean;
   /** Fields in display order: the core ones, then team notes. */
   fields: CompareField[];
   /** Keys of the team-note fields (not duration, people, song or detail). */
@@ -359,7 +358,6 @@ export function buildComparison(
     const found = slots.map((slot) => ({ slot, entry: slot.status === 'ready' ? aligned.entries.get(slot.service.channelId) : undefined }));
     const withActivity = found.filter((f) => f.entry);
     const songRow = withActivity.some(({ entry }) => isSong(entry!.activity));
-    const referenceActivity = withActivity[0]?.entry?.activity;
     const notes = new Map(withActivity.map((f) => [f.slot.service.channelId, teamNotes(f.entry!.activity)]));
 
     let fields: CompareField[];
@@ -376,13 +374,13 @@ export function buildComparison(
     // A heading takes no time of its own: its set time stands where an activity has a length.
     if (heading) fields = fields.filter((field) => field.key !== 'duration');
 
-    const rawOf = (channelId: number, activity: PlanActivity, field: string, readKey: boolean): string => {
+    const rawOf = (channelId: number, activity: PlanActivity, field: string): string => {
       if (field === 'duration') return formatDuration(activity.durationMinutes);
       if (field === 'people') return peopleNames(activity).join(', ');
       if (field === 'song') {
         const song = activity.songItemId === null ? '' : songTitle(activity.songItemId);
-        const key = readKey && !activity.section ? currentServiceKeys(activity).text : '';
-        return [song, key ? `(${key})` : ''].filter(Boolean).join(' ');
+        const key = songRow && !activity.section ? currentServiceKeys(activity).text : '';
+        return song && key ? `${song} (${key})` : song || key;
       }
       if (field === 'detail') return activity.detail;
       if (field === 'team') return activity.teamNotes.find((n) => matchesTeamView(n.key, view))?.value ?? '';
@@ -390,6 +388,7 @@ export function buildComparison(
     };
 
     let refToks: Record<string, Tok[]> = {};
+    let refTitle: Tok[] = [];
     let refSetTime = '';
     const present: OkCell[] = [];
     const cells = found.map(({ slot, entry }): CompareCell => {
@@ -397,19 +396,15 @@ export function buildComparison(
       if (!entry) return { service: slot.service, status: 'missing' };
       const { activity } = entry;
       const isRef = present.length === 0;
-      const readKey = isRef ? songRow : Boolean(referenceActivity && (isSong(referenceActivity) || isSong(activity)));
       const values: Record<string, string> = {};
       const toks: Record<string, Tok[]> = {};
       const diffs: Record<string, TokDiff | null> = {};
       const differs: Record<string, boolean> = {};
       for (const field of fields) {
-        const raw = rawOf(slot.service.channelId, activity, field.key, readKey);
+        const raw = rawOf(slot.service.channelId, activity, field.key);
         toks[field.key] = RICH(field.key) ? richTokens(raw) : textTokens(raw);
         values[field.key] = RICH(field.key) ? plainText(raw) : raw;
-        const referenceTokens = field.key === 'song' && referenceActivity
-          ? textTokens(rawOf(withActivity[0].slot.service.channelId, referenceActivity, field.key, readKey))
-          : (refToks[field.key] ?? []);
-        diffs[field.key] = isRef ? null : diffTokens(referenceTokens, toks[field.key]);
+        diffs[field.key] = isRef ? null : diffTokens(refToks[field.key] ?? [], toks[field.key]);
         differs[field.key] = Boolean(diffs[field.key]?.changed);
       }
       if (activity.section) {
@@ -419,10 +414,11 @@ export function buildComparison(
         values.setTime = setTimeText(activity.section, slot.plan.serviceStartMinutes);
         differs.setTime = stored !== refSetTime;
       }
-      const title = titleOf(activity, readKey);
+      const title = titleOf(activity, songRow);
       const titleToks = textTokens(title);
       if (isRef) {
         refToks = toks;
+        refTitle = titleToks;
       }
       const cell: OkCell = {
         service: slot.service,
@@ -430,7 +426,7 @@ export function buildComparison(
         activityId: activity.id,
         start: formatClock(activity.plannedStartMinutes),
         title,
-        titleDiff: isRef ? null : diffTokens(textTokens(titleOf(referenceActivity!, readKey)), titleToks),
+        titleDiff: isRef ? null : diffTokens(refTitle, titleToks),
         moved: entry.moved,
         values,
         toks,
@@ -443,7 +439,6 @@ export function buildComparison(
 
     const same: Record<string, boolean> = {};
     for (const field of fields) same[field.key] = !present.some((cell) => cell.differs[field.key]);
-    if (present.some((cell) => cell.values.song !== present[0]?.values.song)) same.song = false;
     if (heading) same.setTime = !present.some((cell) => cell.differs.setTime);
     const titleDiffers = present.some((cell) => cell.titleDiff?.changed);
     const uncertain = withActivity.some((f) => f.entry!.confidence === 'likely');
@@ -469,7 +464,6 @@ export function buildComparison(
       differs: tags.length > 0,
       uncertain,
       titleDiffers,
-      titleDisplayDiffers: present.some((cell) => cell.title !== present[0]?.title),
       fields,
       extraKeys,
       same,

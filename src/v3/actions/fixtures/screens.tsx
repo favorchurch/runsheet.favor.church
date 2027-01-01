@@ -129,13 +129,14 @@ export function D11WorkspaceCompare() {
   return <WorkspaceCompareScreen ids={idsOf(letters)} columns={columns} canEdit={query.get('view') !== '1'} songKeys={query.get('songKeys') === '1'} />;
 }
 
+const madeUpNames = ['Dancing in Daylight', 'Morning Lantern', 'Open Skies', 'Quiet River'];
 function madeUpSongs(plan: ServicePlan): ServicePlan {
-  const names: Record<string, string> = { 'Joy to the World': 'Dancing in Daylight', 'Manger Throne': 'Morning Lantern', 'O Come All Ye Faithful': 'Open Skies', 'Silent Night': 'Quiet River' };
+  const names = ['Joy to the World', 'Manger Throne', 'O Come All Ye Faithful', 'Silent Night'];
   return { ...plan, activities: plan.activities.map((activity) => {
-    const found = Object.entries(names).find(([name]) => activity.titleText.startsWith(name));
-    if (!found) return activity;
+    const index = names.findIndex((name) => activity.titleText.startsWith(name));
+    if (index < 0) return activity;
     const key = activity.titleText.match(/\(([^)]+)\)$/)?.[1] ?? '';
-    return { ...activity, title: found[1], titleText: found[1], songKeys: key, fields: { ...activity.fields, SONGKEYS: key } };
+    return { ...activity, title: madeUpNames[index], titleText: madeUpNames[index], songItemId: index + 1, songKeys: key, fields: { ...activity.fields, SONGITEMID: String(index + 1), SONGKEYS: key } };
   }) };
 }
 
@@ -151,7 +152,7 @@ function WorkspaceCompareScreen({ ids, columns, canEdit, songKeys = false }: { i
   const compare = useCompareSet({ plan, api, now: FIXTURE_NOW, offline: false, initial: ids });
   return (
     <AppShell user={canEdit ? MARA : JUN} rosterCount={1} current="services">
-      <ServiceWorkspace compare={compare} plan={plan} {...HEADING} savedAt="9:46 AM" actions={actions} offline={false} navigate={noNavigation} />
+      <ServiceWorkspace compare={songKeys ? { ...compare, songTitle: (id) => madeUpNames[id - 1] ?? '' } : compare} plan={plan} {...HEADING} savedAt="9:46 AM" actions={actions} offline={false} navigate={noNavigation} />
     </AppShell>
   );
 }
