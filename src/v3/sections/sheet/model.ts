@@ -328,11 +328,12 @@ export function evaluate(rows: readonly Row[], id: number, mode: SheetMode, serv
   };
 }
 
-/** What moves when the row is taken out, as a sentence, else nothing. */
-export function removalMoves(rows: readonly Row[], id: number, serviceStart: number): string {
+/** What moves when the row, or the rows, are taken out, as a sentence, else nothing. */
+export function removalMoves(rows: readonly Row[], ids: number | readonly number[], serviceStart: number): string {
+  const gone = new Set(typeof ids === 'number' ? [ids] : ids);
   return movesText(
     rows,
-    rows.filter((row) => row.id !== id),
+    rows.filter((row) => !gone.has(row.id)),
     serviceStart,
     new Set(),
   );

@@ -159,12 +159,12 @@ describe('M1 right-click, press and hold, or Shift+F10 opens the menu of a close
 });
 
 describe('M2 a 228px floating menu: a row of icons, then the row actions', () => {
-  it('has Cut, Copy, Paste, then the format tools on a text cell, then the six row actions', async () => {
+  it('has Cut, Copy, Paste, then the format tools on a text cell, then the row actions', async () => {
     render(<Harness />);
     await openMenu(detail('MC1'));
     expect(strip()).toEqual(['Cut', 'Copy', 'Paste', 'Bold', 'Italic', 'Underline', 'Strikethrough', 'Text colour', 'Highlight', 'Bulleted list', 'Numbered list', 'Align left', 'Align centre', 'Align right', 'Clear formatting']);
     expect(within(menu()!).getByRole('toolbar', { name: 'Detail cell' })).toBeInTheDocument();
-    expect(items()).toEqual(['Insert above', 'Insert below', 'Move up', 'Move down', 'Add song', 'Delete activity']);
+    expect(items()).toEqual(['Insert above', 'Insert below', 'Move up', 'Move down', 'Add song', 'Clear contents', 'Delete row']);
     // A floating panel, not a dialog or a sheet.
     expect(menu()).toHaveClass('v3-bk-menu');
     expect(menu()).not.toHaveAttribute('aria-modal');
@@ -530,8 +530,9 @@ describe('M5 cut, copy and paste act on the selected cell', () => {
   });
 });
 
-describe('M6 Delete activity asks nothing and stays in place until Save', () => {
+describe('M6 Delete row asks first and stays in place until Save', () => {
   const struck = (row: number) => activityCell(row).closest('tr')!.classList.contains('v3-dm-deleted');
+  const answerDelete = () => fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete row' }));
 
   it('strikes the row through with Restore, selects the next one, sends nothing, and Undo takes it back', async () => {
     const actions = spied();
@@ -539,8 +540,9 @@ describe('M6 Delete activity asks nothing and stays in place until Save', () => 
     render(<Harness actions={actions} send={send} />);
     const before = titles();
     await openMenu(activityCell(7));
-    fireEvent.click(inMenu('Delete activity'));
-    expect(screen.queryByRole('alertdialog')).toBeNull();
+    fireEvent.click(inMenu('Delete row'));
+    answerDelete();
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(struck(7)).toBe(true);
     expect(within(activityCell(7)).getByRole('button', { name: 'Restore' })).toBeInTheDocument();
     expect(titles()).toEqual(before);
@@ -556,7 +558,8 @@ describe('M6 Delete activity asks nothing and stays in place until Save', () => 
     const send = draftSend();
     render(<Harness actions={actions} send={send} />);
     await openMenu(activityCell(7));
-    fireEvent.click(inMenu('Delete activity'));
+    fireEvent.click(inMenu('Delete row'));
+    answerDelete();
     await pressSave();
     expect(send.mock.calls[0][0].deletes).toEqual([expect.objectContaining({ itemId: PLAN.activities[6].id })]);
     expect(actions.deleteActivity).not.toHaveBeenCalled();
@@ -579,11 +582,11 @@ describe('M7 keys in the menu', () => {
     key('ArrowDown');
     expect(inMenu('Insert above')).toHaveFocus();
     key('End');
-    expect(inMenu('Delete activity')).toHaveFocus();
+    expect(inMenu('Delete row')).toHaveFocus();
     key('ArrowDown');
     expect(inMenu('Cut')).toHaveFocus();
     key('ArrowUp');
-    expect(inMenu('Delete activity')).toHaveFocus();
+    expect(inMenu('Delete row')).toHaveFocus();
     key('Escape');
     expect(menu()).toBeNull();
     expect(detail('MC1')).toHaveFocus();

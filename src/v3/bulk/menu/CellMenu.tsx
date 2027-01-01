@@ -9,7 +9,7 @@ import { cx } from '@/v3/ui';
 import { MenuStrip, menuArrows, type ClipAction } from './MenuStrip';
 import { useMenuPanel } from './useMenuPanel';
 
-export type RowAction = 'insert-above' | 'insert-below' | 'insert-section' | 'move-up' | 'move-down' | 'song' | 'convert' | 'timing' | 'to-activity' | 'delete';
+export type RowAction = 'insert-above' | 'insert-below' | 'insert-section' | 'move-up' | 'move-down' | 'song' | 'convert' | 'timing' | 'to-activity' | 'clear' | 'delete';
 
 export interface CellMenuProps {
   /** The column as people read it ("Detail", "Duration") and the activity's name. */
@@ -17,6 +17,8 @@ export interface CellMenuProps {
   activity: string;
   /** The cell the menu belongs to: it is never covered. */
   cell: () => HTMLElement | null;
+  /** Where the table's room ends at the bottom: the menu goes no lower. */
+  bottomEdge: (wrap: HTMLElement) => number;
   /** Where it is drawn: inside the app's own styles, outside the table. */
   host: HTMLElement;
   /** A text cell: the format tools, applied to the whole cell. */
@@ -25,6 +27,8 @@ export interface CellMenuProps {
   songLabel: string | null;
   /** What the row is, where the runsheet can hold sections (runsheet 255). Without it there are no section entries. */
   section?: 'activity' | 'heading';
+  /** "Delete row" or "Delete section". */
+  deleteLabel: string;
   /** The row actions that can run now. */
   can: Record<RowAction, boolean>;
   onClip: (action: ClipAction) => void;
@@ -36,11 +40,11 @@ export interface CellMenuProps {
 /**
  * The cell menu of Bulk edit (issue 351 M1 to M7, C22, C23): a 228px panel floating beside a closed cell at every
  * size. One row of icons that scrolls sideways (Cut, Copy, Paste, then on a text cell the workspace bar's format
- * tools), then the row actions. Formatting applies to the whole cell without opening it, and the menu stays open
- * for more. Arrow keys move through it; it opens with focus on Cut.
+ * tools), then the row actions, Clear contents and, under a line, the delete entry. Formatting applies to the whole
+ * cell without opening it, and the menu stays open for more. Arrow keys move through it; it opens with focus on Cut.
  */
-export function CellMenu({ column, activity, cell, host, format, songLabel, section, can, onClip, onRow, onClose }: CellMenuProps) {
-  const { panel, style } = useMenuPanel(cell, onClose);
+export function CellMenu({ column, activity, cell, bottomEdge, host, format, songLabel, section, deleteLabel, can, onClip, onRow, onClose }: CellMenuProps) {
+  const { panel, style } = useMenuPanel(cell, onClose, bottomEdge);
   const [source, setSource] = useState<Editor | null>(null);
 
   // Formatting from the menu acts on a copy of the cell that takes no typing (no keyboard comes up), all of it selected.
@@ -97,8 +101,8 @@ export function CellMenu({ column, activity, cell, host, format, songLabel, sect
       {section === 'activity' ? row('convert', 'Convert to section') : null}
       {section === 'heading' ? row('timing', 'Section timing') : null}
       {section === 'heading' ? row('to-activity', 'Convert to activity') : null}
-      {/* A draft delete asks nothing: nothing is stored until Save (runsheet 542), so there are no dots. */}
-      {row('delete', section === 'heading' ? 'Delete section' : 'Delete activity')}
+      {row('clear', 'Clear contents')}
+      {row('delete', deleteLabel)}
     </section>,
     host,
   );

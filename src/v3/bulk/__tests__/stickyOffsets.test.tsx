@@ -207,7 +207,8 @@ describe('what keeps clear of the top of the table counts all that sticks there 
     render(<Harness />);
     fireEvent.contextMenu(grid().querySelector('tbody tr[data-row] td')!);
     await settle();
-    // Above the cell it would start at 34, over the headings: it goes beside the cell instead.
-    expect((screen.getByRole('group', { name: / cell and row actions for / }) as HTMLElement).style.top).toBe('340px');
+    // Above the cell it would start at 34, over the headings: it goes beside the cell instead, and up to end 8px
+    // above the frame's foot at 600 (runsheet 756).
+    expect((screen.getByRole('group', { name: / cell and row actions for / }) as HTMLElement).style.top).toBe('292px');
   });
 });
