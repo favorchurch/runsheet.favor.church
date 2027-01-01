@@ -124,6 +124,35 @@ describe('the tools for selected words in the phone cell bar (issue 671 G and H)
     expect(words(editor)).toBe('Final');
   });
 
+  it('shut the swatches on a press outside them, and leave the focus in the cell', async () => {
+    mockMedia({ touch: true });
+    render(<Harness />);
+    const editor = await openCell();
+    await select(editor, 1, 6);
+    await waitFor(() => expect(tools()).toBeInTheDocument());
+
+    tap(tool('Text colour'));
+    expect(screen.getByRole('dialog', { name: 'Text colour' })).toBeInTheDocument();
+    pointer(editor.view.dom, 'pointerdown', 'touch');
+    expect(screen.queryByRole('dialog', { name: 'Text colour' })).toBeNull();
+    expect(editor.view.dom).toHaveFocus();
+    expect(words(editor)).toBe('Final');
+  });
+
+  it('shut the swatches when the row of tools scrolls, as the tool they hang from has moved', async () => {
+    mockMedia({ touch: true });
+    render(<Harness />);
+    const editor = await openCell();
+    await select(editor, 1, 6);
+    await waitFor(() => expect(tools()).toBeInTheDocument());
+
+    tap(tool('Highlight'));
+    expect(screen.getByRole('dialog', { name: 'Highlight' })).toBeInTheDocument();
+    fireEvent.scroll(tools()!.querySelector('.v3-cb-scroll')!);
+    expect(screen.queryByRole('dialog', { name: 'Highlight' })).toBeNull();
+    expect(editor.view.dom).toHaveFocus();
+  });
+
   it('attach a link to the cell the same way as the small bar: the link field opens, and the cell keeps the focus', async () => {
     mockMedia({ touch: true });
     render(<Harness />);
