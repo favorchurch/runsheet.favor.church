@@ -442,25 +442,27 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
         else writes.push([TITLE_FIELD_KEY, rememberedTitle.value]);
       }
       const { saveDraft } = await import('@/server-actions/v3/plan/saveDraft');
-      const result = await saveDraft(
-        prepareDraftInput(
-          { columns: other.plan.columns },
-          {
-            channelId: target.channelId,
-            saveKey: newOpId(),
-            baseOrder: other.plan.activities.map((a) => a.id),
-            fields: writes.map(([field, value]) => ({
-              itemId: target.itemId,
-              field,
-              baseValue: field === SONG_KEYS_FIELD_KEY ? (activity.fields[SONG_KEYS_FIELD_KEY] ?? activity.songKeys ?? '') : (activity.fields[field] ?? activity.title),
-              value,
-              ...(field === SONG_KEYS_FIELD_KEY ? { songItemId: target.songItemId } : {}),
-            })),
-            newRows: [],
-            groups: [],
-            moves: [],
-            deletes: [],
-          },
+      const result = await sendAsMine(() =>
+        saveDraft(
+          prepareDraftInput(
+            { columns: other.plan.columns },
+            {
+              channelId: target.channelId,
+              saveKey: newOpId(),
+              baseOrder: other.plan.activities.map((a) => a.id),
+              fields: writes.map(([field, value]) => ({
+                itemId: target.itemId,
+                field,
+                baseValue: field === SONG_KEYS_FIELD_KEY ? (activity.fields[SONG_KEYS_FIELD_KEY] ?? activity.songKeys ?? '') : (activity.fields[field] ?? activity.title),
+                value,
+                ...(field === SONG_KEYS_FIELD_KEY ? { songItemId: target.songItemId } : {}),
+              })),
+              newRows: [],
+              groups: [],
+              moves: [],
+              deletes: [],
+            },
+          ),
         ),
       );
 

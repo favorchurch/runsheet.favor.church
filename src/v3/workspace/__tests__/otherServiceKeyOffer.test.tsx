@@ -5,6 +5,7 @@ import { DRAFT_ID_PATTERN } from '@/lib/v3/plan/draft/types';
 import type { ServicePlan } from '@/lib/v3/plan/types';
 import { TITLE_FIELD_KEY } from '@/lib/v3/plan/types';
 import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
+import { DEVICE_TURN_KEY, holdDevice } from '@/v3/offline/deviceTurn';
 import { OtherServiceKeyOffer } from '@/v3/songs/key/OtherServiceKeyOffer';
 import type { DraftHost } from '../cardsDraft/useCardsDraft';
 import { ConnectedWorkspace } from '../ConnectedWorkspace';
@@ -920,4 +921,78 @@ it('H1 (b): after a reload brought their title in and dropped the remembered tit
   await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Key changed in 4PM by someone else.'));
   expect(mockSaveDraft).toHaveBeenCalledTimes(1);
   expect(screen.getByRole('button', { name: 'Also set for 4PM, now C' })).toBeInTheDocument();
+});
+
+it('F1: sends nothing to the other service once another person is signed in on this device, also when that happens while it is read', async () => {
+  const source = makePlan(2291, {
+    songKeysEnabled: true,
+    activities: fixturePlan({ canEdit: true }).activities.map((a) =>
+      a.id === ACT.fastSongs ? { ...a, songItemId: 555, siblingKey: 'sib-1' } : a,
+    ),
+  });
+  const baseRow = source.activities[0];
+  const read = {
+    success: true,
+    plan: makePlan(2293, {
+      songKeysEnabled: true,
+      activities: [
+        {
+          ...baseRow,
+          id: 901,
+          title: '<p>Song</p>',
+          titleText: 'Song',
+          songItemId: 555,
+          songKeys: 'G',
+          siblingKey: 'sib-1',
+          fields: { ...baseRow.fields, ACTIVITYTITLE: '<p>Song</p>', SONGITEMID: '555', SONGKEYS: 'G' },
+        },
+      ],
+    }),
+  };
+  mockListApplyTargets.mockResolvedValue({ success: true, targets: [{ channelId: 2293, name: 'MNL Sunday // Dec 13 // 4PM', time: '4PM' }] });
+  mockGetServicePlan.mockResolvedValue(read);
+  mockSaveDraft.mockResolvedValue({
+    status: 'saved',
+    items: [{ target: { kind: 'field', itemId: 901, field: SONG_KEYS_FIELD_KEY }, state: 'stored' }],
+    newIds: {},
+    changes: [],
+    conflicts: [],
+    history: { recorded: false, reason: 'unchanged' },
+  });
+
+  expect(holdDevice()).toBe(true);
+  const mine = localStorage.getItem(DEVICE_TURN_KEY)!;
+  try {
+    renderWorkspace(source);
+    act(() => {
+      capturedDraft?.onKeySet?.();
+    });
+    await waitFor(() => expect(capturedDraft?.otherServiceKeyTargets?.(555, ACT.fastSongs)).toHaveLength(1));
+    const [target] = capturedDraft!.otherServiceKeyTargets!(555, ACT.fastSongs);
+
+    // The key is the one 4PM has, so 4PM is read again first. Meanwhile another person signs in in another tab.
+    mockGetServicePlan.mockImplementationOnce(async () => {
+      localStorage.setItem(DEVICE_TURN_KEY, 'another-turn');
+      return read;
+    });
+    const answered = jest.fn();
+    await act(async () => {
+      void capturedDraft!.applyKeyToOtherService!(target, 'G').then(answered);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(mockGetServicePlan).toHaveBeenCalledTimes(2);
+    expect(mockSaveDraft).not.toHaveBeenCalled();
+    expect(answered).not.toHaveBeenCalled();
+
+    // The same tap is sent when the device is still this person's.
+    localStorage.setItem(DEVICE_TURN_KEY, mine);
+    let res;
+    await act(async () => {
+      res = await capturedDraft!.applyKeyToOtherService!(target, 'G');
+    });
+    expect(res).toEqual({ ok: true });
+    expect(mockSaveDraft).toHaveBeenCalledTimes(1);
+  } finally {
+    localStorage.setItem(DEVICE_TURN_KEY, mine);
+  }
 });
