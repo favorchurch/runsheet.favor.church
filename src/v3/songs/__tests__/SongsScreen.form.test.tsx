@@ -583,6 +583,26 @@ describe('the fields', () => {
     });
   });
 
+  it('saves a renamed section that has no words, and not one that was only offered', async () => {
+    const song = { ...fixtureForm(1002)!, sections: [{ title: 'Instrumental', content: '' }] };
+    const { editing } = mount('?song=1002&edit=1', { over: { form: async () => ({ ok: true, form: song }) } });
+    type(await field('Name of section 1'), 'Interlude');
+    fireEvent.click(button('Add a section'));
+    await save();
+    expect(editing.save.mock.calls[0][2]).toEqual({ sections: [{ title: 'Interlude', content: '' }] });
+  });
+
+  it('does not save a link that is in the list already', async () => {
+    const { editing } = mount('?song=1001&edit=1');
+    await field('Title');
+    fireEvent.click(button('Add a link'));
+    type(await field('Name of link 3'), 'Copy');
+    type(await field('Address of link 3'), 'https://files.example/chart-0.pdf');
+    await save();
+    expect(await field('Address of link 3')).toHaveAccessibleDescription('This link is already in the list.');
+    expect(editing.save).not.toHaveBeenCalled();
+  });
+
   it('says a song that could not be read, and reads it again', async () => {
     const answers: SongFormAnswer[] = [{ ok: false, error: 'no' }, { ok: true, form: fixtureForm(1002)! }];
     mount('?song=1002&edit=1', { over: { form: async () => answers.shift()! } });
