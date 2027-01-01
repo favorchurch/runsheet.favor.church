@@ -284,7 +284,7 @@ Shared pieces are in [src/v3/ui](src/v3/ui). Use them before writing a new one.
 | Venue pill | Round, 12 px bold, one of eight tones | As a filter chip, pressed swaps tint and text |
 | Home card | White, 16 px radius, rule border | Hover: darker border, deeper shadow |
 | Live badge | Soft orange pill, uppercase, with a pulsing orange dot | Reduced motion: the dot is steady |
-| Loading | Grey shapes in the page's own boxes, then the last saved screen, with small spinners | Nothing animates but the spinner |
+| Loading | Grey shapes in the page's own boxes, then the last saved screen, with small spinners | Only the spinner animates, except in Compare, where the grey shapes pulse |
 
 Rules that shape the components:
 
@@ -301,7 +301,7 @@ Rules that shape the components:
 
 ### Rules kept from built feature designs
 
-The design records of issues 307, 308 and 335 are archived in [docs/history.jsonl](docs/history.jsonl). What still holds from them and from the welcome design:
+Most of the design records of issues 308 and 335 are archived in [docs/history.jsonl](docs/history.jsonl). What still holds from them and from the undo and welcome designs:
 
 - **Apply to other services (issue 308).** After a save, one line under the service header: 44 px high, sunk ground, 13 px text, with an underlined Review link ([apply.css](src/v3/apply/apply.css)).
 - **Undo toasts** stay 10 seconds.
@@ -346,7 +346,7 @@ Where the app shows something other than the rule above. Listed, not fixed here.
 | Link chip in read-only rich text ([RichTextContent.tsx](src/components/runsheet/RichTextContent.tsx)) | Tailwind blue chip | Links are `--link` |
 | Root `html, body` in [globals.css](src/app/globals.css) | Slate ground `#f8fafc`, system font, on a page with no V3 root | Sage ground, Favor Sans |
 | [tailwind.config.js](tailwind.config.js) legacy palette | Indigo, Manrope, "Alte Haas Grotesk" from the classic app | Only the `v3` keys, which point at tokens.css |
-| Activity times in the workspace (`formatClock` in [src/v3/workspace/model.ts](src/v3/workspace/model.ts)), and the saved time (`formatSavedTime` in [src/v3/sync/SyncChip.tsx](src/v3/sync/SyncChip.tsx)) | "8:00 AM", with a space | "8AM", "8:30AM" as in Roster and Global ([src/lib/v3/global/time.ts](src/lib/v3/global/time.ts)) |
+| Activity times in the workspace (`formatClock` in [src/v3/workspace/model.ts](src/v3/workspace/model.ts)), the saved time (`formatSavedTime` in [src/v3/sync/SyncChip.tsx](src/v3/sync/SyncChip.tsx)) and version history times (`formatVersionTime` in [src/v3/history/model.ts](src/v3/history/model.ts)) | "8:00 AM", with a space | "8AM", "8:30AM" as in Roster and Global ([src/lib/v3/global/time.ts](src/lib/v3/global/time.ts)) |
 | Home cards | 16 px radius and a soft shadow | Newer than the 12 px ruled surface (Home R1, December 2026). Both stay: 16 px is for Home cards only. |
 | Cards view and Table | Favor Sans in Cards, Inter in the Table, by default | On purpose (issue 331). The Font choice sets one font for both. |
 
