@@ -30,7 +30,8 @@ test('Table: a cell that ends with a list opens, and takes typing', async ({ pag
   await expect(detail(page, 'MC2')).toBeFocused();
   await expect(page.locator('.v3-dbar-msg').filter({ hasText: 'change' })).toHaveCount(0);
   await page.keyboard.type('Kept');
-  await expect(detail(page, 'MC2')).toContainText('Kept');
+  // At the end of the last item, not on a line of its own after the list.
+  await expect(detail(page, 'MC2').locator('li').last()).toContainText(/Kept$/);
   await expect(detail(page, 'MC2').locator('li')).toHaveCount(3);
   await expect(page.locator('.v3-dbar-msg')).toContainText('1 change');
 });
