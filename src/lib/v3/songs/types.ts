@@ -4,6 +4,7 @@
  */
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import type { SheetMusicLink, SongSection } from '@/types/Song';
+import type { SongFacets, SongSort, SongsAddress } from '@/v3/songs/view';
 import type { EditableSong, SongChanges, SongErrors } from './edit';
 
 export type MissingDetail = 'artist' | 'original key' | 'BPM' | 'time' | 'CCLI' | 'themes' | 'lyrics';
@@ -45,6 +46,39 @@ export interface SongRefusal {
 }
 
 export type LibraryAnswer = { ok: true; songs: LibrarySong[]; canEdit: boolean } | SongRefusal;
+
+/** What the Songs list asks the server for: the list part of its address, and which page. */
+export type SongsQuery = Partial<Pick<SongsAddress, 'find' | 'key' | 'tempo' | 'theme' | 'sort' | 'missing' | 'archived'>> & {
+  /** From 1. Past the end gives the last page. */
+  page?: number;
+};
+
+/** One page of the library, searched, filtered and sorted over all of it. */
+export type SongsPageAnswer =
+  | {
+      ok: true;
+      canEdit: boolean;
+      /** The rows of this page, at most 50. They carry no lyrics. */
+      songs: LibrarySong[];
+      /** How many songs fit the query. */
+      total: number;
+      page: number;
+      /** At least 1. */
+      pages: number;
+      /** How many songs are in use, whatever is asked for. */
+      songCount: number;
+      /** The counts in the menus, over the whole library. */
+      facets: SongFacets;
+      /** The order the rows are in: A to Z when usage was needed and could not be read. */
+      sort: SongSort;
+      /** Of the songs of this page, when the list is sorted by usage. Otherwise ask `readPageUsage`. */
+      usage?: Record<number, SongUsageSummary>;
+      usageFailed?: true;
+    }
+  | SongRefusal;
+
+/** The song in use that already has this title, when there is one. */
+export type SongTitleAnswer = { ok: true; twin?: Pick<LibrarySong, 'id' | 'title' | 'artist' | 'key'> } | SongRefusal;
 
 /** The words of each song's lyrics, in lower case, by song id. A song with no lyrics is not in it. */
 export type LibraryWordsAnswer = { ok: true; words: Record<number, string> } | SongRefusal;

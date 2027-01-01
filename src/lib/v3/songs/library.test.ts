@@ -2,6 +2,7 @@ import { describe, expect, it } from '@jest/globals';
 import {
   doubleIds,
   lyricWords,
+  parseLibrary,
   searchText,
   songsFor,
   tempoOf,
@@ -179,5 +180,21 @@ describe('Find', () => {
       expect(text).toContain(query);
     }
     expect(searchText(song)).not.toContain('harbour wall');
+  });
+});
+
+describe('parseLibrary', () => {
+  const items = [item(), item({ Id: 2, Title: 'All My Days (Live)', Status: 1, Content: '' })];
+  const parsed = parseLibrary(items);
+
+  it('gives every song its row, with what it lacks and no lyrics or marks', () => {
+    expect(parsed.songs).toEqual(songsFor(items, true).map(({ double: _double, ...song }) => toLibrarySong(song)));
+    expect(parsed.songs[1]).toMatchObject({ archived: true });
+    expect(parsed.songs[1].missing).toContain('lyrics');
+    expect(JSON.stringify(parsed.songs)).not.toContain('harbour wall');
+  });
+
+  it('gives the words of the lyrics by song, and no entry for a song without', () => {
+    expect(parsed.words).toEqual({ 1: lyricWords(toSongPage(item()).sections) });
   });
 });
