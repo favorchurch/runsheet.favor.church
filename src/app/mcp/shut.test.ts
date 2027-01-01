@@ -22,6 +22,7 @@ const ADDRESSES: [address: string, route: string][] = [
   ['/api/mcp-auth/revoke', '@/app/api/mcp-auth/revoke/route'],
   ['/api/mcp-auth/test-pass', '@/app/api/mcp-auth/test-pass/route'],
   ['/connect-ai/allow', '@/app/connect-ai/allow/route'],
+  [`/connect-ai/confirm/${'a'.repeat(32)}`, '@/app/connect-ai/confirm/[id]/route'],
 ];
 
 const originalEnv = { ...process.env };

@@ -258,9 +258,11 @@ describe('middleware legacy channel links', () => {
   );
 });
 
-describe('middleware on the consent page', () => {
+describe.each([
+  ['consent', '/connect-ai/allow?request=abc123&back=1'],
+  ['confirm', '/connect-ai/confirm/abc123?back=1'],
+])('middleware on the %s page', (_name, AT) => {
   const BASE = 'https://runsheet.example.test';
-  const AT = '/connect-ai/allow?request=abc123&back=1';
   const stale = { cookie: `${APP_MAJOR_VERSION_COOKIE}=0` };
   const facebook = { 'user-agent': 'Mozilla/5.0 [FBAN/FBIOS;FBAV/1.0]' };
   const call = (url: string, method: 'GET' | 'POST', headers: Record<string, string> = {}) =>
@@ -300,8 +302,13 @@ describe('middleware on the consent page', () => {
     expect(loginHref(AT)).toBe(`/api/auth/login?returnTo=${encodeURIComponent(AT)}`);
   });
 
-  it('keeps the version check for every other page', () => {
-    const res = call(`${BASE}/connect-ai/allowed`, 'GET', stale);
+  it.each([
+    '/connect-ai/allowed',
+    '/connect-ai/confirm',
+    '/connect-ai/confirms/abc123',
+    '/connect-ai/confirm/abc123/more',
+  ])('keeps the version check for every other page (%s)', (path) => {
+    const res = call(`${BASE}${path}`, 'GET', stale);
     expect(new URL(res.headers.get('location')!).pathname).toBe('/api/auth/logout');
   });
 });

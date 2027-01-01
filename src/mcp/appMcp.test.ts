@@ -10,6 +10,7 @@ import * as revoke from '@/app/api/mcp-auth/revoke/route';
 import * as testPass from '@/app/api/mcp-auth/test-pass/route';
 import * as token from '@/app/api/mcp-auth/token/route';
 import * as consent from '@/app/connect-ai/allow/route';
+import * as confirm from '@/app/connect-ai/confirm/[id]/route';
 import * as mcp from '@/app/mcp/route';
 import { ROCK_PERSON_FOUND_CLAIM, ROCK_PERSON_ID_CLAIM, ROCK_PERSON_IDS_CLAIM } from '@/auth0-hooks/server/claims';
 import { formOf } from './kernel/app-mcp-proof';
@@ -142,11 +143,11 @@ describe('the lanes of POST /mcp', () => {
     }
   });
 
-  it('keeps each route dynamic on Node, with 60 seconds for /mcp', () => {
-    for (const route of [mcp, resourceMetadata, resourceMetadataForMcp, serverMetadata, authorize, token, register, revoke, testPass, consent]) {
+  it('keeps each route dynamic on Node, with 60 seconds for /mcp and the confirm page', () => {
+    for (const route of [mcp, resourceMetadata, resourceMetadataForMcp, serverMetadata, authorize, token, register, revoke, testPass, consent, confirm]) {
       expect([route.runtime, route.dynamic]).toEqual(['nodejs', 'force-dynamic']);
     }
-    expect(mcp.maxDuration).toBe(60);
+    expect([mcp.maxDuration, confirm.maxDuration]).toEqual([60, 60]);
   });
 });
 
@@ -160,13 +161,13 @@ describe('site-wide headers', () => {
       .flatMap(({ headers }) => headers.map(({ key }) => key));
   };
 
-  it.each(['/connect-ai/allow', '/api/mcp-auth/authorize'])('leave %s its own policy, framing and referrer headers', async (at) => {
+  it.each(['/connect-ai/allow', '/connect-ai/confirm/abc_123-X', '/api/mcp-auth/authorize'])('leave %s its own policy, framing and referrer headers', async (at) => {
     const keys = await keysFor(at);
     expect(keys.filter((key) => OWN.includes(key))).toEqual([]);
     expect(keys).toEqual(expect.arrayContaining(['Strict-Transport-Security', 'X-Content-Type-Options', 'X-Robots-Tag']));
   });
 
-  it.each(['/', '/services/101', '/mcp', '/api/mcp-auth/token', '/connect-ai/allowed', '/connect-ai/allow/more'])(
+  it.each(['/', '/services/101', '/mcp', '/api/mcp-auth/token', '/connect-ai/allowed', '/connect-ai/allow/more', '/connect-ai/confirm', '/connect-ai/confirms/abc', '/connect-ai/confirm/abc/more'])(
     'are all still set on %s, once each',
     async (at) => {
       const keys = await keysFor(at);
