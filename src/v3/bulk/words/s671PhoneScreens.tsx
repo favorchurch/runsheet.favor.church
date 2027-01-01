@@ -173,7 +173,7 @@ const KEY_ROWS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
 /** The keyboard of the pictures, drawn at the foot of the screen under the cell bar. A test aid, not design. */
 function PictureKeyboard() {
   return (
-    <div className="v3-pk" aria-hidden="true">
+    <div className="v3-pk" aria-hidden="true" style={{ height: PICTURE_KEYBOARD }}>
       {KEY_ROWS.map((letters, row) => (
         <div key={letters} className="v3-pk-row">
           {row === 2 && <span className="v3-pk-key v3-pk-fn">⇧</span>}

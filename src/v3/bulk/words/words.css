@@ -95,8 +95,8 @@
   display: none;
 }
 .v3 .v3-cb-tools[data-more] .v3-cb-scroll {
-  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - var(--s6)), transparent);
-  mask-image: linear-gradient(to right, #000 calc(100% - var(--s6)), transparent);
+  -webkit-mask-image: linear-gradient(to right, var(--ink) calc(100% - var(--s6)), transparent);
+  mask-image: linear-gradient(to right, var(--ink) calc(100% - var(--s6)), transparent);
 }
 .v3 .v3-cb-scroll > button {
   flex: none;
@@ -115,8 +115,8 @@
   line-height: 1;
 }
 .v3 .v3-cb-scroll > button > svg {
-  width: 20px;
-  height: 20px;
+  width: var(--ic);
+  height: var(--ic);
 }
 .v3 .v3-cb-scroll > button:is([aria-pressed='true'], [aria-expanded='true']) {
   background: var(--sunk);
@@ -132,52 +132,51 @@
   min-width: 0;
 }
 
-/* Issue 671, the phone pictures: the keyboard they were taken with, drawn at the foot of the screen (291px, the height
-   of PICTURE_KEYBOARD). A test aid, not design. */
+/* Issue 671, the phone pictures: a plain keyboard drawn at the foot of the screen, as high as the one they were taken
+   with (the fixture sets the height). A test aid, not design. */
 .v3 .v3-pk {
   position: fixed;
   left: 0;
   right: 0;
   bottom: 0;
-  z-index: 40;
-  height: 291px;
-  padding: 8px 3px 0;
-  background: #d1d3d9;
+  z-index: var(--z-scrim);
+  padding: var(--s2) var(--s1) 0;
+  background: var(--rule);
   pointer-events: none;
 }
 .v3 .v3-pk-row {
   display: flex;
   justify-content: center;
-  gap: 6px;
-  margin-bottom: 11px;
+  gap: var(--tc-gap);
+  margin-bottom: var(--s3);
 }
 .v3 .v3-pk-row:nth-child(2) {
-  padding: 0 17px;
+  padding: 0 var(--s4);
 }
 .v3 .v3-pk-key {
   flex: 1 1 0;
-  max-width: 40px;
-  height: 42px;
+  max-width: var(--cell);
+  height: var(--cell);
   display: grid;
   place-items: center;
-  border-radius: 6px;
-  background: #fff;
-  box-shadow: 0 1px 0 #8a8c92;
-  color: #000;
-  font: 400 22px/1 -apple-system, system-ui, sans-serif;
+  border-radius: var(--r1);
+  background: var(--surface);
+  box-shadow: 0 1px 0 var(--rule-2);
+  color: var(--ink);
+  font: 400 var(--t-xl) / 1 var(--f-ui);
 }
 .v3 .v3-pk-fn {
   flex: 1.4 1 0;
-  background: #adb2bb;
-  font-size: 17px;
+  background: var(--rule-2);
+  font-size: var(--t-b);
 }
 .v3 .v3-pk-wide {
   flex: 2.4 1 0;
   max-width: none;
-  font-size: 16px;
+  font-size: var(--t-b);
 }
 .v3 .v3-pk-space {
   flex: 5.5 1 0;
   max-width: none;
-  font-size: 16px;
+  font-size: var(--t-b);
 }
