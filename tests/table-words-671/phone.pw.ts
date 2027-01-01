@@ -16,7 +16,7 @@ const TABLE = '/dev/v3/S670-tabs?view=bulk';
 const DETAIL = 3;
 const LAST_ROW = 12;
 
-test.use({ viewport: PHONE });
+test.use({ hasTouch: true, viewport: PHONE });
 
 let errors: string[] = [];
 test.beforeEach(({ page }) => {
@@ -82,7 +82,6 @@ async function selectWords(page: Page, count: number): Promise<string> {
 }
 
 test.describe('a finger on the tools', () => {
-  test.use({ hasTouch: true });
   test.beforeEach(({ page }) => raiseKeyboard(page));
 
   test('makes two words of the last row bold above the keyboard, without scrolling', async ({ page }) => {
@@ -132,19 +131,18 @@ const room = (page: Page) =>
     return { height: Math.round(floor - top), whole: rows.filter((r) => r.top >= top - 0.5 && r.bottom <= floor + 0.5).length };
   });
 
-/** Add activity and the foot stand above the cell bar. */
-async function expectFootAboveBar(page: Page) {
+/** The boxes of what the foot holds. Its own box runs on to the table's end with blank padding. */
+const footParts = (page: Page) =>
+  page.locator('.v3-bk-foot > *').evaluateAll((parts) => parts.map((part) => part.getBoundingClientRect()).filter((r) => r.height > 0).map((r) => ({ top: r.top, bottom: r.bottom })));
+
+/** The table is at its end, with Add activity and the foot above the cell bar. */
+async function expectAtEnd(page: Page) {
+  await expect.poll(() => page.locator('.v3-bk-wrap').evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1);
   const bar = (await cellBar(page).boundingBox())!;
   for (const part of [page.getByRole('button', { name: 'Add activity' }), page.locator('.v3-bk-foot')]) {
     const box = (await part.boundingBox())!;
     expect(box.y + box.height).toBeLessThanOrEqual(bar.y + 0.5);
   }
-}
-
-/** The table is at its end, with Add activity and the foot above the cell bar. */
-async function expectAtEnd(page: Page) {
-  await expect.poll(() => page.locator('.v3-bk-wrap').evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1);
-  await expectFootAboveBar(page);
 }
 
 /** The last row stands whole under the headings and just above the cell bar, with Add activity and the foot out of view. */
@@ -158,10 +156,9 @@ async function expectLastRowAtBar(page: Page) {
   expect((await last.boundingBox())!.y).toBeGreaterThanOrEqual(headings.y + headings.height - 0.5);
   const bar = (await cellBar(page).boundingBox())!;
   expect((await page.getByRole('button', { name: 'Add activity' }).boundingBox())!.y).toBeGreaterThanOrEqual(bar.y - 0.5);
-  // The foot's own box starts at the last row with blank padding, so what it holds is measured.
-  const foot = await page.locator('.v3-bk-foot > *').evaluateAll((parts) => parts.map((part) => part.getBoundingClientRect()).filter((r) => r.height > 0).map((r) => r.top));
+  const foot = await footParts(page);
   expect(foot.length).toBeGreaterThan(0);
-  expect(Math.min(...foot)).toBeGreaterThanOrEqual(bar.y - 0.5);
+  expect(Math.min(...foot.map((part) => part.top))).toBeGreaterThanOrEqual(bar.y - 0.5);
 }
 
 /** The tool row: whether tools are off its right edge, and whether its soft end is drawn. */
@@ -215,8 +212,13 @@ const PICTURES: Record<string, (page: Page) => Promise<void>> = {
   'S671-phone-colour': async (page) => {
     const swatches = page.getByRole('dialog', { name: 'Text colour' });
     await expect(swatches).toBeVisible();
-    // Not at the table's end, as the stamped 390-09-words-colour stands (swatches.pw.ts).
-    await expectFootAboveBar(page);
+    // Short of the table's end, as the stamped 390-09-words-colour stands (swatches.pw.ts).
+    const bar = (await cellBar(page).boundingBox())!;
+    const add = (await page.getByRole('button', { name: 'Add activity' }).boundingBox())!;
+    expect(add.y + add.height).toBeLessThanOrEqual(bar.y + 0.5);
+    const foot = await footParts(page);
+    expect(foot.length).toBeGreaterThan(0);
+    expect(Math.max(...foot.map((part) => part.bottom))).toBeLessThanOrEqual(bar.y + 0.5);
     // The open swatches leave the words in view.
     await expectWordsInView(page);
     const words = await page.evaluate(() => window.getSelection()!.getRangeAt(0).getBoundingClientRect().bottom);
