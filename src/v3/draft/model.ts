@@ -97,8 +97,18 @@ export interface RunsheetDraft {
   planAt: string;
 }
 
+/** One value written into one cell of a stored or new row. */
+export interface DraftWrite {
+  id: number;
+  field: string;
+  value: string;
+  restoring?: boolean;
+}
+
 export type DraftOp =
-  | { kind: 'set'; id: number; field: string; value: string; restoring?: boolean }
+  | ({ kind: 'set' } & DraftWrite)
+  /** Many cells of many activities as one change (issue 671): a block that is cleared, cut, formatted or pasted. */
+  | { kind: 'cells'; writes: readonly DraftWrite[] }
   /** The new row takes `draft.nextId`. */
   | { kind: 'add'; after: number | null; values: Record<string, string> }
   | { kind: 'move'; id: number; after: number | null }
@@ -390,54 +400,76 @@ function nextCell(plan: Plan, existing: DraftCell | undefined, row: PlanActivity
 }
 
 /** Whether the row is a section heading as the draft has it. */
-function isSectionRow(plan: Plan, edits: DraftEdits, id: number): boolean {
+function isSectionRow(edits: DraftEdits, id: number, row: PlanActivity | undefined): boolean {
   const held =
     edits.groups.flatMap((g) => g.fields).find((c) => c.itemId === id && c.field === SECTION_FIELD_KEY)?.value ??
     edits.cells[fieldKey(id, SECTION_FIELD_KEY)]?.value ??
     edits.added[id]?.[SECTION_FIELD_KEY];
   if (held !== undefined) return parseSection(held) !== undefined;
-  return plan.activities.find((a) => a.id === id)?.section !== undefined;
+  return row?.section !== undefined;
 }
 
-function setValue(plan: Plan, edits: DraftEdits, op: Extract<DraftOp, { kind: 'set' }>): DraftEdits {
-  const field = canonicalFieldKey(op.field);
-  const { id, value } = op;
-  if (isRestrictedPreacherNoteField(field) || removedIds(edits).has(id)) return edits;
-  // A heading takes no time: a cell, a paste or a step of Undo never puts minutes on one.
-  if (field === DURATION_FIELD_KEY && value !== '0' && isSectionRow(plan, edits, id)) return edits;
+/**
+ * The edits after writing `writes` in order, unchanged when none applies. One pass: the rows are indexed once and
+ * the changed cells and new rows are copied once, so the time grows with the writes and not with their square.
+ */
+function setValues(plan: Plan, edits: DraftEdits, writes: readonly DraftWrite[]): DraftEdits {
+  const rows = new Map(plan.activities.map((a) => [a.id, a]));
+  const removed = removedIds(edits);
+  let next = edits;
+  let cells: DraftEdits['cells'] | undefined;
+  let added: DraftEdits['added'] | undefined;
+  /** This call's own copy of the edits, its cells or new rows: made at the first write into them. */
+  const ownCells = () => {
+    if (!cells) next = { ...next, cells: (cells = { ...next.cells }) };
+    return cells;
+  };
+  const ownAdded = () => {
+    if (!added) next = { ...next, added: (added = { ...next.added }) };
+    return added;
+  };
 
-  if (isHeading(edits, id)) {
-    const section = field === SECTION_FIELD_KEY ? parseSection(value) : undefined;
-    if (field !== TITLE_FIELD_KEY && !section) return edits;
-    const patch = section ? { section } : { title: value };
-    return { ...edits, groups: edits.groups.map((g) => (g.id === id && g.insert ? { ...g, insert: { ...g.insert, ...patch } } : g)) };
+  for (const { id, value, restoring, field: typed } of writes) {
+    const field = canonicalFieldKey(typed);
+    if (isRestrictedPreacherNoteField(field) || removed.has(id)) continue;
+    // A heading takes no time: a cell, a paste or a step of Undo never puts minutes on one.
+    if (field === DURATION_FIELD_KEY && value !== '0' && isSectionRow(next, id, rows.get(id))) continue;
+
+    if (isHeading(next, id)) {
+      const section = field === SECTION_FIELD_KEY ? parseSection(value) : undefined;
+      if (field !== TITLE_FIELD_KEY && !section) continue;
+      const patch = section ? { section } : { title: value };
+      next = { ...next, groups: next.groups.map((g) => (g.id === id && g.insert ? { ...g, insert: { ...g.insert, ...patch } } : g)) };
+      continue;
+    }
+    // A cell a section group writes stays part of that group, also on a new row: the group writes last.
+    if (next.groups.some((g) => g.fields.some((c) => c.itemId === id && c.field === field))) {
+      const groups = next.groups.map((g) => ({ ...g, fields: g.fields.map((c) => (c.itemId === id && c.field === field ? { ...c, value } : c)) }));
+      next = { ...next, groups };
+      continue;
+    }
+    if (id < 0) {
+      if (Object.hasOwn(next.added, id)) ownAdded()[id] = newRowValues(next.added[id], field, value);
+      continue;
+    }
+    const key = fieldKey(id, field);
+    const row = rows.get(id);
+    const held = next.cells[key];
+    let cell = nextCell(plan, held, row, id, field, value, restoring);
+    if (cell === undefined) continue;
+    // Also the key the row had: named beside a new song, it is what keeps the server from clearing it.
+    if (cell === null && field === SONG_KEYS_FIELD_KEY && next.cells[fieldKey(id, SONG_FIELD_KEY)]) {
+      cell = { itemId: id, field, base: held ? held.base : currentValue(plan, row!, field), value };
+    }
+    if (cell) ownCells()[key] = cell;
+    else if (key in next.cells) delete ownCells()[key];
+    // A key set for the song before does not move to the new one.
+    const keys = fieldKey(id, SONG_KEYS_FIELD_KEY);
+    if (field === SONG_FIELD_KEY && keys in next.cells && !sameValue(plan, field, value, held ? held.value : row && currentValue(plan, row, field))) {
+      delete ownCells()[keys];
+    }
   }
-  // A cell a section group writes stays part of that group, also on a new row: the group writes last.
-  if (edits.groups.some((g) => g.fields.some((c) => c.itemId === id && c.field === field))) {
-    const groups = edits.groups.map((g) => ({ ...g, fields: g.fields.map((c) => (c.itemId === id && c.field === field ? { ...c, value } : c)) }));
-    return { ...edits, groups };
-  }
-  if (id < 0) {
-    if (!Object.hasOwn(edits.added, id)) return edits;
-    return { ...edits, added: { ...edits.added, [id]: newRowValues(edits.added[id], field, value) } };
-  }
-  const key = fieldKey(id, field);
-  const row = plan.activities.find((a) => a.id === id);
-  const held = edits.cells[key];
-  let cell = nextCell(plan, held, row, id, field, value, op.restoring);
-  if (cell === undefined) return edits;
-  // Also the key the row had: named beside a new song, it is what keeps the server from clearing it.
-  if (cell === null && field === SONG_KEYS_FIELD_KEY && edits.cells[fieldKey(id, SONG_FIELD_KEY)]) {
-    cell = { itemId: id, field, base: held ? held.base : currentValue(plan, row!, field), value };
-  }
-  const cells = { ...edits.cells };
-  if (cell) cells[key] = cell;
-  else delete cells[key];
-  // A key set for the song before does not move to the new one.
-  if (field === SONG_FIELD_KEY && !sameValue(plan, field, value, held ? held.value : row && currentValue(plan, row, field))) {
-    delete cells[fieldKey(id, SONG_KEYS_FIELD_KEY)];
-  }
-  return { ...edits, cells };
+  return next;
 }
 
 function sectionChange(plan: Plan, edits: DraftEdits, id: number, op: Extract<DraftOp, { kind: 'section' }>): DraftEdits {
@@ -447,7 +479,7 @@ function sectionChange(plan: Plan, edits: DraftEdits, id: number, op: Extract<Dr
     const field = canonicalFieldKey(change.field);
     // Held by an earlier group, or the heading of one: changed there.
     if (isHeading(next, change.id) || next.groups.some((g) => g.fields.some((c) => c.itemId === change.id && c.field === field))) {
-      next = setValue(plan, next, { kind: 'set', id: change.id, field, value: change.value });
+      next = setValues(plan, next, [{ id: change.id, field, value: change.value }]);
     } else if (change.id < 0) {
       if (!Object.hasOwn(next.added, change.id)) continue;
       const { [field]: held, ...others } = next.added[change.id];
@@ -495,7 +527,9 @@ function reduce(plan: Plan, draft: RunsheetDraft, op: DraftOp): DraftEdits {
   const row = plan.activities.find((a) => a.id === opId);
   switch (op.kind) {
     case 'set':
-      return setValue(plan, edits, op);
+      return setValues(plan, edits, [op]);
+    case 'cells':
+      return setValues(plan, edits, op.writes);
     case 'add': {
       const id = draft.nextId;
       const next = { ...edits, added: { ...edits.added, [id]: cleanValues(op.values) } };
