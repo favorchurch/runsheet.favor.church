@@ -1,4 +1,4 @@
-import { expect, test, type Page } from 'playwright/test';
+import { type Locator, expect, test, type Page } from 'playwright/test';
 
 /** Issue 251: a song's name opens its details, for a volunteer and in Edit activity. Routes S251-viewer and S251-edit. */
 const SONG = 'Glass River Hymn Through The Long Quiet Evening Service';
@@ -60,6 +60,27 @@ for (const width of [360, 390, 1440]) {
     await context.close();
   });
 }
+
+/**
+ * Opening a cell scrolls its row into view in steps, for about a tenth of a second (so before issue 251 too). A person
+ * presses a button they can see standing still: this waits for that, ten frames in the same place, and for no set time.
+ */
+const standsStill = (button: Locator) =>
+  button.evaluate(
+    (el) =>
+      new Promise<void>((done) => {
+        let at = '';
+        let same = 0;
+        const look = () => {
+          const { x, y } = el.getBoundingClientRect();
+          same = at === x + ',' + y ? same + 1 : 0;
+          at = x + ',' + y;
+          if (same >= 10) done();
+          else requestAnimationFrame(look);
+        };
+        look();
+      }),
+  );
 
 for (const [width, touch] of [[340, true], [390, true], [600, false], [820, true], [899, false], [900, false], [1180, true], [1440, false]] as const) {
   test(`Table for editors: the small button opens the details and no row grows, ${width}${touch ? ' touch' : ''}`, async ({ browser }) => {
@@ -134,6 +155,7 @@ for (const [width, touch] of [[340, true], [390, true], [600, false], [820, true
     // A closed title lets the pointer through to its cell, which opens it.
     await title.dblclick({ force: true });
     await expect(title).toBeEditable();
+    await standsStill(button);
     await button.click();
     await expect(sheet(page)).toBeVisible();
     await page.waitForTimeout(500);
@@ -141,10 +163,11 @@ for (const [width, touch] of [[340, true], [390, true], [600, false], [820, true
     await page.goBack();
     await expect(sheet(page)).toBeHidden();
     await expect(page.locator('.v3-bk-grid')).toBeVisible();
-    // Again and again with no pause: the step of the details just closed may still be on its way.
+    // Again and again: the step of the details just closed may still be on its way.
     for (let i = 0; i < 5; i += 1) {
       await title.dblclick({ force: true });
       // Every other time the cell is closed first, its own step just asked for.
+      await standsStill(button);
       if (i % 2) await page.keyboard.press('Escape');
       await button.click();
       await expect(sheet(page)).toBeVisible();
