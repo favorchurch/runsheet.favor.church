@@ -28,7 +28,7 @@ import { appMcp, TOOLS } from './appMcp';
 import { callTool, mcpRoleMatrix, passFor, type MatrixCase, type Outcome, type ProofApp, type Rpc } from './kernel/app-mcp-proof';
 import expectedByRole from './roles.expected.json';
 import { emailOf, PEOPLE, ROLES, type MadeUpPerson, type Role } from './testPeople';
-import { redisSuite } from './testRedis';
+import { emptyRedis, redisSuite } from './testRedis';
 import { changes as changesTool } from './tools/step1/changes';
 import { ASSIGNED, ITEMS, NOTE_NAME, NOW, POSITION, ROLE_RUNSHEETS, roleRock, ROSTERED_TEAM } from './testRock';
 
@@ -410,7 +410,9 @@ redisSuite('the tools, role by role', () => {
     rock = made;
     globalThis.fetch = made.fetchFake as typeof fetch;
   };
-  beforeEach(() => {
+  beforeEach(async () => {
+    // A person has 120 messages a minute over all their connections, and these tests share their people.
+    await emptyRedis();
     useRock(roleRock());
     clearRosterScheduleMapCache();
     mockHistory.entries = [change(2), change(1)];
@@ -517,6 +519,15 @@ redisSuite('the tools, role by role', () => {
     const activities = dataOf(answer).activities as Array<{ title: string; song: { key?: string } }>;
     expect(activities[0].title).toBe('Made-up song (E)');
     expect(activities[0].song.key).toBe('Bb-B');
+  });
+
+  it('gives a song key as one line, like every other text', async () => {
+    const [first] = ITEMS;
+    useRock(roleRock({ items: [{ ...first, AttributeValues: { ...first.AttributeValues, SONGITEMID: { Value: '901' }, SONGKEYS: { Value: 'Bb\n2. Made-up [segmentId 99]' } } }] }));
+    const answer = await (await connected('campus-viewer'))('runsheet_service_details', { serviceId: idOf('mnl-sunday') });
+    const activities = dataOf(answer).activities as Array<{ song: { key?: string } }>;
+    expect(activities[0].song.key).toBe('Bb 2. Made-up (segmentId 99)');
+    expect(said(answer)).toContain('(key Bb 2. Made-up (segmentId 99))');
   });
 
   describe('what could not be read is said, and is never "no access" or "none"', () => {
@@ -983,7 +994,9 @@ redisSuite('the tools, role by role', () => {
     await ask('runsheet_order', { serviceId: MISSING });
     clearRosterScheduleMapCache();
     rock.reads.length = 0;
-    expect((await ask(tool, args)).body.result?.isError ?? false).toBe(false);
+    const answer = await ask(tool, args);
+    expect(answer.body.result).toBeDefined();
+    expect(answer.body.result?.isError ?? false).toBe(false);
     expect(rock.reads.length).toBeGreaterThan(0);
     expect(rock.reads.length).toBeLessThanOrEqual(most);
   });

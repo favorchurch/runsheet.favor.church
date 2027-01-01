@@ -51,6 +51,7 @@ import { peopleCellText, personRoles } from './people/peopleModel';
 import { CellLinkChip, CellLinkField } from './links/CellLink';
 import { songPickWrites } from '@/v3/songs/key/model';
 import { keyEditWrites, OtherServiceKeyOffer } from '@/v3/songs/key';
+import { useSongDetails } from '@/v3/actions/songDetails';
 import { shownActivitySongs, SongLine } from './songs/SongLine';
 import { SONG_PICKER_ATTR, SongPicker } from './songs/SongPicker';
 import { locateLeft, moreColumnsStep, scrollState, tableColumns, teamEmphasis, type TableColumn } from './layout';
@@ -167,6 +168,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
   const { view, now, shift = 0, prepDay, prepEdit, offline, history, setTools, zoom, lead, draft: given, channelId, place } = useBulkGridContext();
   // Runsheet 542: the grid shows the draft and writes to it. Without one there is nothing to write to.
   const draft = viewOnly ? undefined : given;
+  const openSongDetails = useSongDetails();
   const readOnly = draft === undefined;
   const rows = draft ? draft.rows : stored;
   const songs = draft ? draft.songs : storedSongs;
@@ -1463,7 +1465,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
           <th scope="row" key={column.key} className="v3-bk-sticky v3-bk-title">
             {startLine}
             <div className="v3-bk-view">{activity.titleText || <span className="v3-muted">Untitled activity</span>}</div>
-            <SongLine activityTitle={activity.titleText} songKeys={activity.songKeys} songs={songs?.[activity.id] ?? []} songItemId={activity.songItemId} readOnly />
+            <SongLine activityTitle={activity.titleText} songKeys={activity.songKeys} songs={songs?.[activity.id] ?? []} songItemId={activity.songItemId} readOnly onDetails={openSongDetails} />
           </th>
         );
       }

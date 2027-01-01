@@ -11,6 +11,7 @@ import { ExportSheet } from '../ExportSheet';
 import { ShareSheet } from '../ShareSheet';
 import { SongSheet } from '../SongSheet';
 import { safeHref } from '@/lib/safeHref';
+import { parseRockSongContent } from '@/lib/songParser';
 import { sectionPlan } from '@/v3/sections/fixtures/rows';
 import { copySongApi, copySongSourcePlan, FIXTURE_NOW, STEADFAST, fixtureServiceApi, SERVICES, sourcePlan } from '../fixtures/data';
 import type { ServiceActionsApi } from '../types';
@@ -280,6 +281,30 @@ describe('DeleteServiceSheet', () => {
 });
 
 describe('SongSheet (M37)', () => {
+  const NOTE = '(based on the recording by Harbor Street)';
+  it.each([
+    ['the note alone', `**Key:** A\n${NOTE}\n---\n## Chorus\nSing`, ['Sing']],
+    ['lyrics, then a heading', `**Key:** A\n${NOTE}\n---\nVerse one\n## Chorus\nSing`, ['Verse one', 'Sing']],
+    ['no heading at all', `**Key:** A\n${NOTE}\n\n---\n\nVerse one`, ['Verse one']],
+    ['a line before the facts', `Intro\n**Key:** A\n${NOTE}\n---\nVerse one`, ['Intro\nVerse one']],
+  ])('shows the version note once and keeps every lyric: %s', async (_what, Content, lyrics) => {
+    const song = parseRockSongContent({ Id: 4, Title: 'Steadfast', Content });
+    render(<SongSheet songId={4} title="Steadfast" api={api({ loadSong: async () => ({ success: true, song }) })} onClose={() => undefined} />);
+    expect(await screen.findAllByText(/based on the recording by Harbor Street/)).toHaveLength(1);
+    expect([...document.querySelectorAll('.v3-act-lyrics')].map((p) => p.textContent)).toEqual(lyrics);
+  });
+
+  it.each([
+    ['**Version:** Live\n---\nLive in me', 'Live', 'Live in me'],
+    ['**Arrangement:** A\n---\n## Verse 1\nAmazing grace', 'A', 'Amazing grace'],
+    ['**Version:** Live\n---\nLive', 'Live', 'Live'],
+  ])('a version fact never cuts the lyrics: %j', async (Content, version, lyrics) => {
+    const song = parseRockSongContent({ Id: 4, Title: 'Steadfast', Content });
+    render(<SongSheet songId={4} title="Steadfast" api={api({ loadSong: async () => ({ success: true, song }) })} onClose={() => undefined} />);
+    expect((await screen.findAllByText(version))[0]).toHaveClass('v3-muted');
+    expect([...document.querySelectorAll('.v3-act-lyrics')].map((p) => p.textContent)).toEqual([lyrics]);
+  });
+
   it('shows the facts, the files and the lyrics', async () => {
     render(<SongSheet songId={4} title="Steadfast" api={api()} onClose={() => undefined} />);
     expect(await screen.findByRole('dialog', { name: 'Steadfast' })).toBeInTheDocument();

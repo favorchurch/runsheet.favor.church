@@ -1,7 +1,9 @@
 'use client';
 
 import { MusicalNoteIcon, PlusIcon } from '@heroicons/react/24/outline';
-import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
+import { useId, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { songDetailsName } from '@/v3/actions/songDetails';
+import type { SongRef } from '@/v3/actions/ServiceActions';
 import { currentServiceKeys, KeyPicker } from '@/v3/songs/key';
 import type { WorkspaceSong } from '@/v3/workspace/types';
 
@@ -28,6 +30,8 @@ export interface SongLineProps {
   readOnly: boolean;
   offline?: boolean;
   onOpen?: () => void;
+  /** Reading the Table: a press on the song opens its details. */
+  onDetails?: ((song: SongRef) => void) | null;
   onKeyChange?: (nextKeys: string) => void;
   /** Optional "Also set for 4PM" control rendered right after the key picker. */
   afterKey?: ReactNode;
@@ -52,7 +56,7 @@ const stop = (event: ReactMouseEvent) => event.stopPropagation();
 
 /**
  * Song line under an activity name (issue 351 R2, S3): shows the title and key with a music note.
- * Editors tap it to change or remove the song; viewers see it as plain text. An activity with no song
+ * Editors tap it to change or remove the song; in the Table as it is read a tap opens its details. An activity with no song
  * gets the Add song button, which opens the same picker.
  * When songKeysEnabled is on, editors also get the key control beside the song (runsheet 251).
  */
@@ -65,10 +69,12 @@ export function SongLine({
   readOnly,
   offline = false,
   onOpen,
+  onDetails,
   onKeyChange,
   afterKey,
   add,
 }: SongLineProps) {
+  const ids = useId();
   const shown = shownActivitySongs(songs, songItemId);
   if (shown.length === 0) {
     return readOnly || !add ? null : <AddSong activityTitle={activityTitle} {...add} />;
@@ -89,21 +95,38 @@ export function SongLine({
             {showOriginal ? (
               <>
                 {' '}
-                <span className="v3-bk-song-k">Original key {song.key}</span>
+                <span id={`${ids}-original`} className="v3-bk-song-k">Original key {song.key}</span>
               </>
             ) : null}
           </>
         );
-        const songNode = readOnly || !onOpen ? (
-          <div className="v3-bk-song">
+        const read = (
+          <>
             {content}
             {!showKeyControl && current.source === 'stored' ? (
               <>
                 {' '}
-                <span className="v3-act-key">{current.text}</span>
+                <span id={`${ids}-key`} className="v3-act-key">
+                  <span className="v3-vh">Key </span>
+                  {current.text}
+                </span>
               </>
             ) : null}
-          </div>
+          </>
+        );
+        const described = showOriginal ? `${ids}-original` : current.source === 'stored' ? `${ids}-key` : undefined;
+        const songNode = readOnly && onDetails ? (
+          <button
+            type="button"
+            className="v3-bk-song v3-bk-song-info"
+            aria-label={songDetailsName(song.title)}
+            aria-describedby={described}
+            onClick={() => onDetails({ ...song, activityTitle, songKeys })}
+          >
+            {read}
+          </button>
+        ) : readOnly || !onOpen ? (
+          <div className="v3-bk-song">{read}</div>
         ) : (
           <button
             type="button"

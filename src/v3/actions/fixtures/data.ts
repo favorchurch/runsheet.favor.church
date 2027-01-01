@@ -153,6 +153,6 @@ export function fixtureServiceApi(): ServiceActionsApi {
     exportPdf: async () => ({ success: true, filename: 'sunday-service.pdf', base64: '' }),
     duplicateService: async () => ({ success: true, channelId: 2300 }),
     deleteService: async () => ({ success: true }),
-    loadSong: async () => ({ success: true, song: STEADFAST }),
+    loadSong: async ({ title }) => ({ success: true, song: title ? { ...STEADFAST, title, cleanTitle: title } : STEADFAST }),
   };
 }

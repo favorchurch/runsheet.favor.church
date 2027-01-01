@@ -1198,6 +1198,11 @@
     text-decoration: underline;
   }
 }
+/* Reading the Table: the song opens its details, and its name says so. */
+.v3 button.v3-bk-song-info .v3-bk-song-t {
+  text-decoration: underline;
+  text-underline-offset: var(--mark);
+}
 .v3 .v3-bk-song-row {
   display: flex;
   flex-wrap: wrap;

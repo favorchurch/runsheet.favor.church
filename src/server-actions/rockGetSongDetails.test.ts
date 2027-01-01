@@ -75,4 +75,11 @@ describe('rockGetSongDetails', () => {
     expect(res.song?.id).toBe(456);
     expect(res.song?.cleanTitle).toBe('Build My Life');
   });
+
+  // The details open from a song's name on the runsheet, for people who may only view it.
+  it.each(['viewer', 'rosteredViewer', 'growViewer'])('answers a person whose only role is %s', async (role) => {
+    mockGetRockSession.mockResolvedValueOnce({ rolesMap: { [role]: ['7001'] }, access: { runsheetCampuses: [] } } as any);
+    mockRockGet.mockResolvedValueOnce([{ Id: 123, Title: 'Lantern', Content: '**Key:** E' }] as any);
+    await expect(rockGetSongDetails({ songId: 123 })).resolves.toMatchObject({ success: true, song: { title: 'Lantern', key: 'E' } });
+  });
 });

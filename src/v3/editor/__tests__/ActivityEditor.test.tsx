@@ -14,6 +14,7 @@ import { stored } from '@/v3/workspace/__fixtures__/cardsDraft';
 import type { DraftHost } from '@/v3/workspace/cardsDraft/useCardsDraft';
 import { ServiceWorkspace } from '@/v3/workspace/ServiceWorkspace';
 import { ACT, FIXTURE_SONGS, fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
+import { SongDetailsContext } from '@/v3/actions/songDetails';
 import { MotionProvider } from '@/v3/motion';
 import { ActivityEditor } from '../ActivityEditor';
 import { EditorDraftContext, type EditorDraft } from '../draftContext';
@@ -524,6 +525,7 @@ describe('Issue 251: the song line shows the key and a visible edit button', () 
     };
     const set = jest.fn();
     const setMany = jest.fn();
+    const openSong = jest.fn();
     const searchSongs = jest.fn(async () => [{ id: pickedId, title: 'Cedar Field Morning', key: 'C' }]);
     const draft: EditorDraft = {
       rows: [activity],
@@ -551,16 +553,18 @@ describe('Issue 251: the song line shows the key and a visible edit button', () 
     };
     render(
       <MotionProvider>
-        <EditorDraftContext.Provider value={draft}>
-          <ActivityEditor activity={activity} plan={plan} services={search ? { ...SERVICES, searchSongs } : undefined} onClose={() => undefined} />
-        </EditorDraftContext.Provider>
+        <SongDetailsContext.Provider value={openSong}>
+          <EditorDraftContext.Provider value={draft}>
+            <ActivityEditor activity={activity} plan={plan} services={search ? { ...SERVICES, searchSongs } : undefined} onClose={() => undefined} />
+          </EditorDraftContext.Provider>
+        </SongDetailsContext.Provider>
       </MotionProvider>,
     );
-    return { set, setMany, searchSongs };
+    return { set, setMany, searchSongs, openSong };
   }
   const line = () => editor().querySelector<HTMLElement>('.v3-ed-songs li')!;
   const pencil = () => within(line()).getByRole('button', { name: `Change song ${LONG}` });
-  const nameButton = () => within(line()).getByRole('button', { name: `${LONG} Original key G` });
+  const nameButton = () => within(line()).getByRole('button', { name: `Song details ${LONG}` });
   const searchBox = () => within(editor()).queryByRole('searchbox', { name: 'Search the song library' });
   const tap = (el: HTMLElement) => {
     fireEvent.mouseDown(el);
@@ -570,7 +574,9 @@ describe('Issue 251: the song line shows the key and a visible edit button', () 
   it('reads name, original key, key selector, edit, cross, with the keys of the title on the selector', () => {
     open({ titleText: 'I Found Joy (Bb-B)' });
     const names = within(line()).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent);
-    expect(names).toEqual([`${LONG}Original key G`, `Change key Bb-B for ${LONG}`, `Change song ${LONG}`, `Remove ${LONG}`]);
+    expect(nameButton()).toHaveTextContent(`${LONG}Original key G`);
+    expect(nameButton()).toHaveAccessibleDescription('Original key G');
+    expect(names).toEqual([`Song details ${LONG}`, `Change key Bb-B for ${LONG}`, `Change song ${LONG}`, `Remove ${LONG}`]);
     expect(within(line()).getByRole('button', { name: `Change key Bb-B for ${LONG}` })).toHaveTextContent('Bb-B');
   });
 
@@ -580,8 +586,8 @@ describe('Issue 251: the song line shows the key and a visible edit button', () 
     expect(pencil()).toBeEnabled();
   });
 
-  it('opens the song search from the edit button, picks a song, and the name still opens the same search', async () => {
-    const { set } = open({ titleText: 'I Found Joy' });
+  it('opens the song search from the edit button, picks a song, and the name opens the details instead', async () => {
+    const { set, setMany, openSong } = open({ titleText: 'I Found Joy', songKeys: 'Bb-B' });
     tap(pencil());
     expect(pencil()).toHaveAttribute('aria-expanded', 'true');
     expect(searchBox()).toBeInTheDocument();
@@ -589,8 +595,13 @@ describe('Issue 251: the song line shows the key and a visible edit button', () 
     expect(searchBox()).not.toBeInTheDocument();
     expect(set.mock.calls.some((call) => JSON.stringify(call).includes('12'))).toBe(true);
 
+    set.mockClear();
+    setMany.mockClear();
     tap(nameButton());
-    expect(searchBox()).toBeInTheDocument();
+    expect(searchBox()).not.toBeInTheDocument();
+    expect(openSong).toHaveBeenCalledWith({ id: 555, title: LONG, key: 'G', activityTitle: 'I Found Joy', songKeys: 'Bb-B' });
+    expect(set).not.toHaveBeenCalled();
+    expect(setMany).not.toHaveBeenCalled();
   });
 
   it('picking a different song groups the song with removal of its old title key', async () => {
@@ -622,26 +633,20 @@ describe('Issue 251: the song line shows the key and a visible edit button', () 
     expect(setMany).not.toHaveBeenCalled();
   });
 
-  it('closes on a second press of either button, and Escape gives the focus back to the one that opened it', () => {
+  it('closes on a second press of the edit button, and Escape gives it the focus back', () => {
     open({ titleText: 'I Found Joy' });
     tap(pencil());
     tap(pencil());
     expect(searchBox()).not.toBeInTheDocument();
-    tap(nameButton());
-    tap(pencil());
-    expect(searchBox()).not.toBeInTheDocument();
-
     tap(pencil());
     fireEvent.keyDown(searchBox()!, { key: 'Escape' });
     expect(pencil()).toHaveFocus();
-    tap(nameButton());
-    fireEvent.keyDown(searchBox()!, { key: 'Escape' });
-    expect(nameButton()).toHaveFocus();
   });
 
   it('offline the edit button is off like the cross, and without a song search there is none', () => {
     open({ titleText: 'I Found Joy', offline: true });
     expect(pencil()).toBeDisabled();
+    expect(nameButton()).toBeEnabled();
     expect(within(line()).getByRole('button', { name: `Remove ${LONG}` })).toBeDisabled();
   });
 
