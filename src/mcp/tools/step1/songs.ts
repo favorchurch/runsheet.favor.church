@@ -2,17 +2,21 @@ import 'server-only';
 
 import { z } from 'zod';
 import type { CallerSession } from '@/auth0-hooks/server/callerSession';
-import { canUserEditRunsheet } from '@/lib/permissions';
 import { rockGetSongDetails } from '@/server-actions/rockGetSongDetails';
-import { rockSearchSongs } from '@/server-actions/rockSearchSongs';
+import { readLibrary } from '@/server-actions/v3/songs/readLibrary';
+import { EMPTY_ADDRESS, searchIndex, visibleSongs } from '@/v3/songs/view';
 import { ToolInputError, ToolRefusal, type McpTool } from '../../kernel/app-mcp';
-import { id, oneLine, parsed, refuseUnread, written } from '../words';
+import { ACCESS_INCOMPLETE, accessIncomplete, id, oneLine, parsed, refuseUnread, written } from '../words';
 
 const input = z.object({ query: z.string().trim().min(1).max(100).optional(), songId: id.optional() }).strict();
 type Input = z.infer<typeof input>;
 
 const UNREAD = 'The songs could not be read from Rock just now. Try again in a moment.';
 
+/** The most songs one search gives. */
+const MOST = 50;
+
+/** From the read of the song sheet: the Songs page leaves out the parts that hold only links, and this names every part. */
 async function oneSong(songId: number) {
   const { success, song } = await rockGetSongDetails({ songId });
   if (!success) throw new ToolRefusal(UNREAD);
@@ -49,17 +53,49 @@ async function oneSong(songId: number) {
   return { text: [...written(lines), 'The lyrics are on the song sheet in Runsheet.'].join('\n'), data: { song: facts }, screen: {} };
 }
 
+/** The list of the Songs page, by its own read and its own Find. Lyrics are not searched. For editors the archived songs come last. */
+async function search(query: string | undefined, session: CallerSession) {
+  const read = await readLibrary();
+  if (!read.ok) {
+    refuseUnread(session);
+    throw new ToolRefusal(oneLine(read.error) || UNREAD);
+  }
+  const index = searchIndex(read.songs);
+  const listed = (archived: boolean) => visibleSongs(read.songs, { ...EMPTY_ADDRESS, find: query ?? '', archived }, index, undefined);
+  const fitting = [...listed(false), ...(read.canEdit ? listed(true) : [])];
+  // Only the right to edit adds songs, so an unread access takes nothing from someone who has it.
+  const incomplete = !read.canEdit && accessIncomplete(session);
+  if (!fitting.length && incomplete) refuseUnread(session);
+  const found = fitting.slice(0, MOST).map((song) => ({
+    songId: song.id,
+    title: oneLine(song.title),
+    artist: oneLine(song.artist) || null,
+    ...(song.archived ? { archived: true } : {}),
+  }));
+  const left = fitting.length - found.length;
+  const lines = found.map((song) => `- ${[song.title, song.artist, song.archived && 'archived'].filter(Boolean).join(', ')} [songId ${song.songId}]`);
+  return {
+    text: [
+      ...(lines.length ? written(lines) : ['No song fits. Lyrics are not searched here.']),
+      ...(left ? [`${left} more fit and are not shown. Give more words.`] : []),
+      ...(incomplete ? [ACCESS_INCOMPLETE] : []),
+    ].join('\n'),
+    data: { songs: found, notShown: left, accessIncomplete: incomplete },
+    screen: {},
+  };
+}
+
 export const songs: McpTool<CallerSession, Input> = {
   name: 'runsheet_songs',
   title: 'Songs',
   description:
-    'Finds songs of the church song library by words in the title, for people who may edit runsheets, or gives anyone one song by songId: artist, library key, tempo, themes, its parts, sheet music and video links. It does not give lyrics, and it does not say when a song is sung: use runsheet_service_details for the songs of a service.',
+    'Finds songs of the church song library by words in the title, artist, themes or CCLI number, at most 50, or gives one song by songId: artist, library key, tempo, themes, its parts, sheet music and video links. It does not give lyrics, and it does not say when a song is sung: use runsheet_service_details for the songs of a service.',
   step: 1,
   class: 'read',
   inputSchema: {
     type: 'object',
     properties: {
-      query: { type: 'string', maxLength: 100, description: 'Words from the title. Left out with no songId: the first songs by title.' },
+      query: { type: 'string', maxLength: 100, description: 'Words as they stand in the title, artist, themes or CCLI number. Left out with no songId: the first songs by title.' },
       songId: { type: 'integer', minimum: 1, description: 'One song, from an earlier answer or from runsheet_service_details.' },
     },
     additionalProperties: false,
@@ -70,20 +106,5 @@ export const songs: McpTool<CallerSession, Input> = {
     if (asked.query && asked.songId) throw new ToolInputError('songId: give words or a songId, not both.');
     return asked;
   },
-  run: async ({ query, songId }, { session }) => {
-    if (songId) return oneSong(songId);
-    // The page has the song search in the activity editor. The sheet of a song in a service opens for viewers too.
-    if (!canUserEditRunsheet(session)) {
-      refuseUnread(session);
-      throw new ToolRefusal('Only runsheet editors can search the songs. Take a songId from runsheet_service_details.');
-    }
-    const read = await rockSearchSongs(query);
-    if (!read.success) throw new ToolRefusal(UNREAD);
-    const found = read.songs.map((song) => ({ songId: song.id, title: oneLine(song.cleanTitle) }));
-    return {
-      text: (found.length ? written(found.map((song) => `- ${song.title} [songId ${song.songId}]`)) : ['No song fits.']).join('\n'),
-      data: { songs: found },
-      screen: {},
-    };
-  },
+  run: async ({ query, songId }, { session }) => (songId ? oneSong(songId) : search(query, session)),
 };
