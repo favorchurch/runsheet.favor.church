@@ -17,7 +17,9 @@ import { CallerRefused } from '@/auth0-hooks/server/callerSession';
 import { acquireFieldLock, type FieldLock } from '@/lib/v3/fieldLock';
 import { canonicalFieldKey, fieldValuesEqual } from '@/lib/v3/plan/fields';
 import { parseSection, SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
-import { DURATION_FIELD_KEY } from '@/lib/v3/plan/types';
+import { DURATION_FIELD_KEY, SONG_FIELD_KEY } from '@/lib/v3/plan/types';
+import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
+import { songNumber } from '@/server-actions/v3/internal/songKeys';
 import type { DeleteActivityResult, SaveFieldResult } from '@/lib/v3/plan/types';
 import type { V3ApplyPointSnapshot } from '@/lib/v3/store/types';
 import { getV3StoreConfig } from '@/server-actions/v3/internal/postgrestClient';
@@ -33,7 +35,7 @@ import {
   snapshotOf,
   type PlanWriteContext,
 } from '@/server-actions/v3/plan/operations';
-import { fingerprintOf, gateApplyPair, NOT_A_TARGET, parseDeleteSeen, readLiveTarget, readPair, refusal, type LiveActivity, type LiveCell } from './liveService';
+import { fingerprintOf, gateApplyPair, NOT_A_TARGET, parseDeleteSeen, readLiveTarget, readPair, refusal, type LiveActivity, type LiveCell, type SourceRow } from './liveService';
 import { canPutBack, canRecreate, restoredFrom } from './restorable';
 import { ApplyToTargetSchema } from './schemas';
 
@@ -48,6 +50,12 @@ interface Run {
   time: string;
   /** The target's start, for a section's end as its own clock time. */
   startMinutes: number;
+  /** The song this run has stored on a target activity. Storing it cleared that activity's key. */
+  songs: Map<number, number>;
+  /** The source activities as they are now, by id: whose song a key belongs to. */
+  source: ReadonlyMap<number, SourceRow>;
+  songKeysEnabled: boolean;
+  changes: readonly ApplyChange[];
   /** Records the way back before the first write: its revision, or null, and then nothing is written. */
   ensurePoint: () => Promise<number | null>;
 }
@@ -143,12 +151,37 @@ async function confirmField(run: Run, activity: LiveActivity, key: string, befor
   return { status: 'saved' };
 }
 
+/** The source's key goes with a song that was applied, when the changes name no key of their own. */
+async function carryKey(run: Run, change: FieldChange, activity: LiveActivity): Promise<Result> {
+  const source = run.source.get(change.itemId);
+  const named = run.changes.some(
+    (other) => other.kind === 'field' && other.itemId === change.itemId && canonicalFieldKey(other.field) === SONG_KEYS_FIELD_KEY,
+  );
+  if (named || !run.songKeysEnabled || !source?.songKeys || songNumber(change.after) !== songNumber(String(source.songItemId ?? ''))) {
+    return { status: 'saved' };
+  }
+  const saved = await runSaveField(run.ctx, { itemId: activity.id, field: SONG_KEYS_FIELD_KEY, baseValue: '', value: source.songKeys }).catch((error) => {
+    log.warn('Applying a song key did not answer:', reasonOf(error));
+    return null;
+  });
+  return saved?.status === 'saved' ? { status: 'saved' } : left(`The song was applied in ${run.time}, but its key was not.`);
+}
+
 async function writeField(run: Run, change: FieldChange, selection: ApplySelection, activity: LiveActivity): Promise<Result> {
   const key = canonicalFieldKey(change.field);
-  const cell = activity.cells.get(key);
-  if (!cell) return left(`No matching activity in ${run.time}.`);
-  if (fieldValuesEqual(cell.kind, cell.value, change.after)) return { status: 'same' };
-  if (!fieldValuesEqual(cell.kind, cell.seen, selection.seen)) return changed(run, readableValue(cell.kind, cell.value, run.startMinutes));
+  const held = activity.cells.get(key);
+  if (!held) return left(`No matching activity in ${run.time}.`);
+  // This run's own song write cleared the key, so it is written over an empty one, whatever the sheet showed.
+  const cleared = key === SONG_KEYS_FIELD_KEY && run.songs.has(activity.id);
+  const cell: LiveCell = cleared ? { kind: 'songKeys', value: '', stored: '', seen: '' } : held;
+  if (fieldValuesEqual(cell.kind, cell.value, change.after)) return { status: cleared ? 'saved' : 'same' };
+  if (key === SONG_KEYS_FIELD_KEY) {
+    // A key is never set or taken off on another song than the one it belongs to.
+    const source = run.source.get(change.itemId);
+    const song = run.songs.get(activity.id) ?? songNumber(activity.cells.get(SONG_FIELD_KEY)?.value);
+    if (source && song !== songNumber(String(source.songItemId ?? ''))) return left(`This activity has another song in ${run.time}.`);
+  }
+  if (!cleared && !fieldValuesEqual(cell.kind, cell.seen, selection.seen)) return changed(run, readableValue(cell.kind, cell.value, run.startMinutes));
   // The stored value is what the change log records as "before".
   if (!canPutBack(cell.kind, cell.stored)) return left(`What ${run.time} holds now could not be brought back. Change it there.`);
 
@@ -163,7 +196,7 @@ async function writeField(run: Run, change: FieldChange, selection: ApplySelecti
   let saved: SaveFieldResult | null = null;
   try {
     // A name does not identify a person, so their cell is saved against what Rock stored.
-    const baseValue = cell.raw ?? selection.seen;
+    const baseValue = cell.raw ?? (cleared ? '' : selection.seen);
     saved = await runSaveField(run.ctx, { itemId: activity.id, field: key, baseValue, value: change.after }, undefined, undefined, {
       rawPersonBase: true,
       // Someone may have opened it while the way back was being recorded.
@@ -172,7 +205,13 @@ async function writeField(run: Run, change: FieldChange, selection: ApplySelecti
   } catch (error) {
     log.warn('Applying a field did not answer:', reasonOf(error));
   }
-  if (saved?.status === 'saved') return { status: saved.history.reason === 'unchanged' ? 'same' : 'saved' };
+  /** A song this run stored cleared the key there, so the source's goes with it. */
+  const stored = async (result: Result): Promise<Result> => {
+    if (key !== SONG_FIELD_KEY || result.status !== 'saved') return result;
+    run.songs.set(activity.id, songNumber(change.after));
+    return carryKey(run, change, activity);
+  };
+  if (saved?.status === 'saved') return saved.history.reason === 'unchanged' ? { status: 'same' } : stored({ status: 'saved' });
   if (saved?.status === 'conflict') {
     const theirs = cell.kind === 'person' ? (await liveCell(run, activity, key).catch(() => undefined))?.value : undefined;
     return changed(run, readableValue(cell.kind, theirs ?? saved.theirs, run.startMinutes));
@@ -180,7 +219,7 @@ async function writeField(run: Run, change: FieldChange, selection: ApplySelecti
   if (saved && saved.reason !== 'rock-error') {
     return left(saved.reason === 'not-found' ? `This activity was deleted in ${run.time}.` : saved.error);
   }
-  return confirmField(run, activity, key, cell, change.after, saved?.error === FIELD_BUSY_ERROR);
+  return stored(await confirmField(run, activity, key, cell, change.after, saved?.error === FIELD_BUSY_ERROR));
 }
 
 /** Deletes under the locks already held. An answer that does not confirm it is checked against Rock. */
@@ -318,13 +357,19 @@ export async function applyToTarget(input: ApplyToTargetInput): Promise<ApplyToT
       ctx: pair.ctx,
       time,
       startMinutes: target.startMinutes,
+      songs: new Map(),
+      source: new Map(sourceRows.map((row) => [row.id, row])),
+      songKeysEnabled: target.songKeysEnabled,
+      changes,
       ensurePoint: () => (point ??= recordApplyPoint(pair.ctx, sourceTime, snapshot, deletable.map((item) => item.activity))),
     };
     const converting = new Set(changes.filter(isConvert).map((change) => change.itemId));
     const headingMinutes = (change: ApplyChange) => isHeadingDuration(change) && converting.has(change.itemId);
-    /** Other minutes first, so a set end is checked against the times it will have; a heading's own 0 last. */
-    const rank = (change: ApplyChange) =>
-      change.kind === 'field' && canonicalFieldKey(change.field) === SECTION_FIELD_KEY ? 1 : headingMinutes(change) ? 2 : 0;
+    /** A key after its song, which clears the one there; minutes before a set end, checked against them; a heading's own 0 last. */
+    const rank = (change: ApplyChange) => {
+      const key = change.kind === 'field' ? canonicalFieldKey(change.field) : '';
+      return key === SECTION_FIELD_KEY ? 2 : headingMinutes(change) ? 3 : key === SONG_KEYS_FIELD_KEY ? 1 : 0;
+    };
     const fields = ready.filter((item) => item.change.kind === 'field').sort((a, b) => rank(a.change) - rank(b.change));
     const became = (itemId: number) => selected.some((selection, index) => {
       const change = byId.get(selection.id)!;

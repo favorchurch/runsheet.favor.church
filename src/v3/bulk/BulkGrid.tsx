@@ -49,6 +49,7 @@ import { useDurationDraft } from './useDurationDraft';
 import { PEOPLE_PICKER_ATTR, PeoplePicker } from './people/PeoplePicker';
 import { peopleCellText, personRoles } from './people/peopleModel';
 import { CellLinkChip, CellLinkField } from './links/CellLink';
+import { keyEditWrites, OtherServiceKeyOffer } from '@/v3/songs/key';
 import { shownActivitySongs, SongLine } from './songs/SongLine';
 import { SONG_PICKER_ATTR, SongPicker } from './songs/SongPicker';
 import { locateLeft, moreColumnsStep, scrollState, tableColumns, teamEmphasis, type TableColumn } from './layout';
@@ -79,7 +80,7 @@ function setStyle(el: HTMLElement, name: string, value: string) {
 export interface BulkGridProps {
   /** Every activity as shown. With the workspace's draft the grid shows the draft's rows instead. */
   rows: readonly PlanActivity[];
-  plan: Pick<ServicePlan, 'columns' | 'serviceStartMinutes' | 'sectionsEnabled'>;
+  plan: Pick<ServicePlan, 'columns' | 'serviceStartMinutes' | 'sectionsEnabled' | 'songKeysEnabled'>;
   /** #305: view-only people. Every cell is plain text: nothing to type in, no Add activity. A grid without a draft is the same. */
   readOnly?: boolean;
   /** Rock people search for the People cell (the editor's own service); without it people can be removed but not added. */
@@ -249,6 +250,16 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
   const touch = useTouchKeyboard();
   const selKind = (sel && table[sel.col]?.kind) || undefined;
   const peopleOpen = editing && selKind === 'people';
+  const applySongKey = (activity: PlanActivity, nextKeys: string) => {
+    const writes = keyEditWrites(activity, nextKeys);
+    draft?.onKeySet?.(activity.id, activity.songItemId, nextKeys);
+    if (draft?.setMany) draft.setMany(activity.id, writes);
+    else {
+      seal();
+      for (const [field, value] of writes) edit(activity, field, value);
+      seal();
+    }
+  };
   const songOpen = !readOnly && songFor !== null;
   // People has its own sheet: the cell bar is for the cells that take the keyboard.
   const keyboard = touch && editing && sel !== null && !peopleOpen && !songOpen;
@@ -1451,7 +1462,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
           <th scope="row" key={column.key} className="v3-bk-sticky v3-bk-title">
             {startLine}
             <div className="v3-bk-view">{activity.titleText || <span className="v3-muted">Untitled activity</span>}</div>
-            <SongLine activityTitle={activity.titleText} songs={songs?.[activity.id] ?? []} songItemId={activity.songItemId} readOnly />
+            <SongLine activityTitle={activity.titleText} songKeys={activity.songKeys} songs={songs?.[activity.id] ?? []} songItemId={activity.songItemId} readOnly />
           </th>
         );
       }
@@ -1504,10 +1515,24 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
           />
           <SongLine
             activityTitle={activity.titleText}
+            songKeys={activity.songKeys}
+            songKeysEnabled={Boolean(plan.songKeysEnabled)}
             songs={songs?.[activity.id] ?? []}
             songItemId={activity.songItemId}
             readOnly={isDeleted(activity)}
+            offline={offline}
             onOpen={() => openSongFor(activity, rowIndex)}
+            onKeyChange={(nextKeys) => applySongKey(activity, nextKeys)}
+            afterKey={
+              activity.songKeys && activity.songItemId !== null && draft?.otherServiceKeyTargets && draft?.applyKeyToOtherService ? (
+                <OtherServiceKeyOffer
+                  targets={draft.otherServiceKeyTargets(activity.songItemId, activity.id, activity.songKeys)}
+                  keys={activity.songKeys}
+                  disabled={offline}
+                  onApply={draft.applyKeyToOtherService}
+                />
+              ) : undefined
+            }
             add={
               songAddable(activity)
                 ? { selected: isHere(rowIndex, colIndex), offline, onAdd: () => openSongFor(activity, rowIndex), onKey: (event) => onSongAddKey(event, at) }
@@ -1866,6 +1891,19 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
           activityName={songActivity.titleText || 'Untitled activity'}
           songs={songs?.[songActivity.id] ?? []}
           songItemId={songActivity.songItemId}
+          songKeys={songActivity.songKeys}
+          songKeysEnabled={Boolean(plan.songKeysEnabled)}
+          onKeyChange={(nextKeys) => applySongKey(songActivity, nextKeys)}
+          afterKey={
+            songActivity.songKeys && songActivity.songItemId !== null && draft?.otherServiceKeyTargets && draft?.applyKeyToOtherService ? (
+              <OtherServiceKeyOffer
+                targets={draft.otherServiceKeyTargets(songActivity.songItemId, songActivity.id, songActivity.songKeys)}
+                keys={songActivity.songKeys}
+                disabled={offline}
+                onApply={draft.applyKeyToOtherService}
+              />
+            ) : undefined
+          }
           search={searchSongs}
           offline={offline}
           cell={() => cells.current.get(cellId(songRowIndex, titleCol)) ?? null}

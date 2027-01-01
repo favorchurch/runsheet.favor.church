@@ -10,6 +10,7 @@ import {
 import { normalizeFieldValue } from '@/lib/v3/plan/fields';
 import { SECTION_FIELD_KEY, sectionToStored } from '@/lib/v3/plan/sections';
 import { sectionWords } from '@/lib/v3/sections/change/words';
+import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
 import { formatDuration } from '@/v3/workspace/model';
 
 /** Rock attribute keys that hold an activity's free-text detail (planModel reads the same two). */
@@ -53,6 +54,9 @@ export function planFieldValues(plan: Pick<ServicePlan, 'columns'>, activity: Pl
     },
     { key: SONG_FIELD_KEY, label: 'Song', kind: 'song', raw: songRaw, text: songId ? `Song #${songId}` : '' },
   ];
+  // Only where a key is stored, so activities without one read as before. After the song, which is written first.
+  const songKeys = fields[SONG_KEYS_FIELD_KEY] ?? activity.songKeys ?? '';
+  if (songKeys) out.push({ key: SONG_KEYS_FIELD_KEY, label: 'Song key', kind: 'songKeys', raw: songKeys, text: songKeys });
   const detailKey = plan.columns.find((col) => DETAIL_KEYS.includes(col.key))?.key;
   const personColumns = plan.columns.filter((col) => col.kind === 'person');
   for (const col of plan.columns) {
