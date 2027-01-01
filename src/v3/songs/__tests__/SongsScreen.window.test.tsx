@@ -13,9 +13,9 @@ import { SongsScreen, type SongsLoaders } from '../SongsScreen';
 jest.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(window.location.search) }));
 
 const before = '/songs?from=elsewhere';
-function mount(search = '', { online = true, canEdit = true } = {}) {
+function mount(search = '', { online = true, canEdit = true, state = {} } = {}) {
   window.history.pushState({}, '', before);
-  window.history.pushState({}, '', '/songs' + search);
+  window.history.pushState(state, '', '/songs' + search);
   const loaders: SongsLoaders = {
     library: async () => ({ ok: true, canEdit, songs: fixtureLibrary(canEdit) }),
     words: async () => ({ ok: true, words: fixtureWords() }),
@@ -69,6 +69,8 @@ describe('the window', () => {
     const steps = window.history.length;
     fireEvent.click(button('Anchor Deep'));
     expect(await songWindow()).toHaveAttribute('aria-modal', 'true');
+    // The part that library.css makes green.
+    expect(document.querySelector('.sg-pane .v3-sheet-h')).toContainElement(button('Close'));
     expect(window.history.length).toBe(steps + 1);
     await stepped(close);
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -80,11 +82,15 @@ describe('the window', () => {
   });
 
   it.each(WAYS)('%s closes a song opened by its link, and the next Back leaves', async (_way, close) => {
-    mount('?key=D&song=1002');
+    const router = { __NA: true, __PRIVATE_NEXTJS_INTERNALS_TREE: ['songs'] };
+    mount('?key=D&song=1002', { state: router });
     expect(await songWindow()).toContainElement(document.activeElement as HTMLElement);
     await stepped(close);
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(address()).toBe('/songs?key=D');
+    expect(button('Anchor Deep')).toHaveFocus();
+    // Without the app router's marks it would load the whole page again here.
+    expect(window.history.state).toMatchObject(router);
     await stepped(() => window.history.back());
     expect(address()).toBe(before);
   });
@@ -129,6 +135,38 @@ describe('the window', () => {
     expect(first).toHaveFocus();
     fireEvent.keyDown(first, { key: 'Tab', shiftKey: true });
     expect(last).toHaveFocus();
+  });
+
+  it.each([
+    ['page to window and back', [430, 932, 430]],
+    ['window to page and back', [932, 430, 932]],
+  ])('keeps the frame of a playing video, and the order of each width, from %s', async (_name, widths) => {
+    resize(widths[0]);
+    mount('?song=1001');
+    const frame = await screen.findByTitle('All My Days on YouTube');
+    // A frame that leaves the page, or is put in again at another place, loads again.
+    const parents: Node[] = [];
+    for (let node = frame.parentNode; node; node = node.parentNode) parents.push(node);
+    const moved: Node[] = [];
+    const watch = new MutationObserver((records) => {
+      for (const { addedNodes, removedNodes } of records) moved.push(...Array.from(addedNodes), ...Array.from(removedNodes));
+    });
+    watch.observe(document.body, { childList: true, subtree: true });
+    fireEvent.click(document.querySelector('.sg-sung-b')!);
+    const inWindow = ['.sg-lyrics', '.sg-files', '.song-video', '.sg-sung-b'];
+    const onPage = ['.sg-files', '.sg-sung-b', '.sg-lyrics', '.song-video'];
+    for (const width of widths) {
+      await act(async () => resize(width));
+      expect(screen.getByRole(width >= 900 ? 'dialog' : 'complementary', { name: 'All My Days' })).toBeInTheDocument();
+      const parts = (width >= 900 ? inWindow : onPage).map((part) => document.querySelector('.sg-pane ' + part)!);
+      parts.slice(1).forEach((part, index) => expect(parts[index].compareDocumentPosition(part)).toBe(Node.DOCUMENT_POSITION_FOLLOWING));
+      expect(screen.getByTitle('All My Days on YouTube')).toBe(frame);
+      expect(document.querySelector('.sg-sung-b')).toHaveAttribute('aria-expanded', 'true');
+    }
+    moved.push(...watch.takeRecords().flatMap(({ addedNodes, removedNodes }) => [...Array.from(addedNodes), ...Array.from(removedNodes)]));
+    watch.disconnect();
+    expect(moved.length).toBeGreaterThan(0);
+    for (const node of [frame, ...parents]) expect(moved).not.toContain(node);
   });
 
   it('puts the list back at its place when a page is made wide enough to be a window over it', async () => {

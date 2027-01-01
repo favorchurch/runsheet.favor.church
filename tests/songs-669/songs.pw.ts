@@ -605,6 +605,8 @@ test.describe('one song', () => {
       await open(page, 'song', size);
       await expect(page.getByRole('dialog', { name: 'All My Days' })).toBeVisible();
       await expect(page.locator('.sg-facts')).toBeVisible();
+      await expect(page.locator('.sg-bar')).toHaveCSS('background-color', 'rgb(24, 41, 31)');
+      await expect(page.locator('.sg-bar h2')).toHaveCSS('color', 'rgb(238, 243, 234)');
       // After it has scaled up.
       await expect.poll(async () => (await box(page, '.sg-pane')).width).toBe(Math.min(896, size.width - 48));
       const pane = await box(page, '.sg-pane');
@@ -772,6 +774,30 @@ test.describe('one song', () => {
     await expect(archivedDialog.getByText('Archived in Songs')).toBeVisible();
     await expect(archivedDialog.getByRole('link', { name: 'Open in Songs' })).toHaveAttribute('href', '/songs?song=1004');
   });
+});
+
+test('a playing video goes on when a large phone is turned on its side and back', async ({ page }) => {
+  let loads = 0;
+  await page.route('https://www.youtube-nocookie.com/**', (route) => {
+    loads += 1;
+    return route.fulfill({ status: 200, contentType: 'text/html', body: '<html></html>' });
+  });
+  await open(page, 'library', { width: 430, height: 932 }, 'song=1001');
+  const frame = page.locator('.sg-pane iframe');
+  // The frame is lazy: it loads once it is near.
+  await frame.scrollIntoViewIfNeeded();
+  await expect.poll(() => loads).toBe(1);
+  await frame.evaluate((el) => el.setAttribute('data-first', ''));
+  for (const [width, height, role] of [[932, 430, 'dialog'], [430, 932, 'complementary']] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(page.getByRole(role, { name: 'All My Days' })).toBeVisible();
+    await frame.scrollIntoViewIfNeeded();
+    // Time for a second load to start.
+    await page.waitForTimeout(500);
+    await expect(frame).toHaveCount(1);
+    await expect(frame).toHaveAttribute('data-first', '');
+    expect(loads).toBe(1);
+  }
 });
 
 test('video frames fit song windows on phones', async ({ page }) => {
