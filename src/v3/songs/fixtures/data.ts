@@ -3,7 +3,9 @@
  * The generator is the mock's own, so built and stamped pictures hold the same rows. Nothing here is
  * real, and nothing reads Rock.
  */
+import { changedDetails, emptySong, sameDetail, type EditableSong, type SongChanges } from '@/lib/v3/songs/edit';
 import { doubleIds, lyricWords } from '@/lib/v3/songs/library';
+import type { SongEditing } from '../edit/SongForm';
 import type { LibrarySong, MissingDetail, SongHistory, SongPage, SongUsageSummary } from '@/lib/v3/songs/types';
 import { historyOf, type SongUse } from '@/lib/v3/songs/usage';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
@@ -223,6 +225,101 @@ export function fixtureSong(songId: number, canEdit: boolean): SongPage | undefi
     sections: SEED.sections.get(base.id) ?? [],
     sheets: SEED.sheets.get(base.id) ?? [],
     ...(SEED.youtube.get(base.id) ? { youtubeUrl: SEED.youtube.get(base.id) } : {}),
+  };
+}
+
+/** One song as its form holds it (`readSongForm`). */
+export function fixtureForm(songId: number): EditableSong | undefined {
+  const page = fixtureSong(songId, true);
+  if (!page) return undefined;
+  const { title, artist = '', key = '', bpm = '', time = '', ccli = '', themes, sections, youtubeUrl = '', sheets } = page;
+  return { title, artist, key, bpm, time, ccli, themes, sections, youtubeUrl, sheets };
+}
+
+function pageOf(id: number, form: EditableSong): SongPage {
+  const filled = (value: string) => value || undefined;
+  const song: SongPage = {
+    id,
+    title: form.title,
+    artist: filled(form.artist),
+    key: filled(form.key),
+    bpm: filled(form.bpm),
+    time: filled(form.time),
+    ccli: filled(form.ccli),
+    themes: form.themes,
+    added: fixtureSong(id, true)?.added ?? FIXTURE_TODAY,
+    changed: FIXTURE_TODAY,
+    archived: false,
+    sections: form.sections,
+    sheets: form.sheets,
+    youtubeUrl: filled(form.youtubeUrl),
+  };
+  const lacks: Array<[MissingDetail, unknown]> = [
+    ['artist', song.artist],
+    ['original key', song.key],
+    ['BPM', song.bpm],
+    ['time', song.time],
+    ['CCLI', song.ccli],
+    ['themes', song.themes.length],
+    ['lyrics', song.sections.length],
+  ];
+  return { ...song, missing: lacks.filter(([, value]) => !value).map(([name]) => name) };
+}
+
+/** A stand-in for Rock that answers as `saveSong` and `addSong` do, and forgets everything on a reload. */
+export function fixtureEditing({
+  lost = 0,
+  other,
+  ms = 0,
+}: {
+  /** So many saves get no answer first. */
+  lost?: number;
+  /** What someone else changes once the form is open. */
+  other?: SongChanges;
+  /** How long an answer takes. */
+  ms?: number;
+} = {}): SongEditing {
+  const stored = new Map<number, EditableSong>();
+  const added = new Map<string, number>();
+  let left = lost;
+  const held = (songId: number) => stored.get(songId) ?? fixtureForm(songId);
+  const wait = () => new Promise((resolve) => setTimeout(resolve, ms));
+  const store = (songId: number, form: EditableSong) => {
+    stored.set(songId, form);
+    return { ok: true as const, song: pageOf(songId, form), form };
+  };
+  return {
+    form: async (songId) => {
+      const form = held(songId);
+      if (!form) return { ok: false, error: 'This song is not in the library.', notFound: true };
+      if (other) stored.set(songId, { ...form, ...other });
+      return { ok: true, form };
+    },
+    save: async (songId, base, next) => {
+      await wait();
+      if (left > 0) {
+        left -= 1;
+        throw new Error('No answer');
+      }
+      const now = held(songId) ?? emptySong();
+      const changed = changedDetails(base, next).filter((detail) => !sameDetail(detail, next, now));
+      const conflicts = changed.filter((detail) => !sameDetail(detail, base, now));
+      if (conflicts.length) {
+        return { ok: false, error: 'Someone else changed this song.', conflict: Object.fromEntries(conflicts.map((detail) => [detail, now[detail]])) };
+      }
+      return store(songId, { ...now, ...next });
+    },
+    add: async (guid, song) => {
+      await wait();
+      if (left > 0) {
+        left -= 1;
+        throw new Error('No answer');
+      }
+      const id = added.get(guid) ?? 2001 + added.size;
+      if (added.has(guid)) return store(id, stored.get(id)!);
+      added.set(guid, id);
+      return store(id, { ...emptySong(), ...song });
+    },
   };
 }
 

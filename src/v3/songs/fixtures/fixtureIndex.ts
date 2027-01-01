@@ -37,6 +37,14 @@ export const songsFixtures: Record<string, ComponentType> = {
   'S669-song-history-loading': dynamic(() => screens().then((m) => m.SongHistoryLoading)),
   'S669-song-history-error': dynamic(() => screens().then((m) => m.SongHistoryError)),
   'S669-song-error': dynamic(() => screens().then((m) => m.SongError)),
+  'S669-edit': dynamic(() => screens().then((m) => m.Edit)),
+  // The same form: its question needs a change first, which the address cannot hold.
+  'S669-edit-leave': dynamic(() => screens().then((m) => m.EditLeave)),
+  'S669-edit-check': dynamic(() => screens().then((m) => m.EditCheck)),
+  'S669-edit-not-saved': dynamic(() => screens().then((m) => m.EditNotSaved)),
+  'S669-edit-conflict': dynamic(() => screens().then((m) => m.EditConflict)),
+  'S669-edit-offline': dynamic(() => screens().then((m) => m.EditOffline)),
+  'S669-new': dynamic(() => screens().then((m) => m.NewSong)),
   'S669-song-sheet': dynamic(() => screens().then((m) => m.ServiceSongSheet)),
   'S669-song-sheet-archived': dynamic(() => screens().then((m) => m.ServiceSongSheetArchived)),
 };

@@ -1,9 +1,9 @@
 'use client';
 
-import { ChevronDownIcon, MagnifyingGlassIcon, XMarkIcon } from '@heroicons/react/24/outline';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { cx, Menu, type MenuItem } from '@/v3/ui';
-import { GAPS, NO_KEY, SORTS, TEMPOS, type SongFacets, type SongsAddress } from './view';
+import { ChevronDownIcon, MagnifyingGlassIcon, PlusIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { Button, cx, Menu, type MenuItem } from '@/v3/ui';
+import { GAPS, NO_KEY, OFFLINE_NOTE, SORTS, TEMPOS, type SongFacets, type SongsAddress } from './view';
 
 export interface SongsToolsProps {
   address: SongsAddress;
@@ -12,6 +12,10 @@ export interface SongsToolsProps {
   canEdit: boolean;
   /** The library is being read: the box keeps its place and the words wait. */
   waiting?: boolean;
+  /** New song, for a person who can add one. */
+  onNew?: () => void;
+  newRef?: RefObject<HTMLButtonElement | null>;
+  online?: boolean;
 }
 
 /** The strip fades at an edge that has more, as the Services filter line does. */
@@ -66,8 +70,8 @@ function Chip({ word, shown, items }: { word: string; shown?: string; items: Men
   );
 }
 
-/** The one tools line: Find, then Key, Tempo, Theme, Sort, and for editors Missing and Archived. */
-export function SongsTools({ address, onChange, facets, canEdit, waiting = false }: SongsToolsProps) {
+/** The one tools line: Find, then Key, Tempo, Theme, Sort, and for editors Missing, Archived and New song. */
+export function SongsTools({ address, onChange, facets, canEdit, waiting = false, onNew, newRef, online = true }: SongsToolsProps) {
   const input = useRef<HTMLInputElement>(null);
   const { find, key, tempo, theme, sort, missing, archived } = address;
   const strip = useStripEdges([key, tempo, theme, missing, archived, waiting].join('|'));
@@ -161,6 +165,21 @@ export function SongsTools({ address, onChange, facets, canEdit, waiting = false
           </div>
         )}
       </div>
+      {onNew ? (
+        <div className="v3-svcs-acts">
+          <Button
+            ref={newRef}
+            variant="primary"
+            className="v3-svcs-new"
+            icon={<PlusIcon aria-hidden="true" className="v3-ic" />}
+            disabled={waiting || !online}
+            disabledReason={online ? undefined : OFFLINE_NOTE}
+            onClick={onNew}
+          >
+            New song
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }

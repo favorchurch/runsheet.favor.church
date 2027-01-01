@@ -10,6 +10,12 @@ import { EMPTY_ADDRESS, readSongsAddress, sameAddress, writeSongsAddress, type S
 const TYPING_WRITE_MS = 400;
 /** Marks the history step that opened a song, so closing it is the same as Back. */
 const OPENED = 'songsOpened';
+/** Marks the history step that opened the edit form of the song under it. */
+const EDITING = 'songsEditing';
+
+/** Something is in the open song's place. */
+const isOpen = (address: SongsAddress) => address.song !== null || address.form === 'new';
+const samePlace = (a: SongsAddress, b: SongsAddress) => a.song === b.song && a.form === b.form;
 
 function write(method: 'pushState' | 'replaceState', address: SongsAddress, state: Record<string, unknown>): void {
   try {
@@ -23,15 +29,20 @@ export interface SongsAddressApi {
   address: SongsAddress;
   /** Typing in Find rewrites the current history step. Anything else adds one, for Back. */
   change: (patch: Partial<SongsAddress>) => void;
+  /** Closes the open song, or the form of a new one. */
   closeSong: () => void;
+  /** Out of the form, to the song or the list it was opened from. */
+  closeForm: () => void;
 }
 
-/** The view is in the address (issue 669): filters, sort and the open song. */
+/** The view is in the address (issue 669): filters, sort, the open song and its form. */
 export function useSongsAddress(): SongsAddressApi {
   const [address, setAddress] = useState(EMPTY_ADDRESS);
   /** Typed text that is not in the address yet. */
   const pending = useRef<{ from: string; next: SongsAddress; timer: number } | null>(null);
   const lastWrite = useRef(0);
+  /** What takes the song's place once the step back out of its form has landed. */
+  const afterBack = useRef<Partial<SongsAddress> | null>(null);
 
   const current = useCallback(
     () => (pending.current?.from === window.location.href ? pending.current.next : readSongsAddress(window.location.search)),
@@ -58,7 +69,11 @@ export function useSongsAddress(): SongsAddressApi {
   useEffect(() => {
     sync();
     const onPop = () => {
-      if (!isOverlayStep()) sync();
+      if (isOverlayStep()) return;
+      const patch = afterBack.current;
+      afterBack.current = null;
+      if (patch) write('replaceState', { ...current(), ...patch }, ownState());
+      sync();
     };
     window.addEventListener('popstate', onPop);
     // A press may leave the page, so the address is complete before anything handles it.
@@ -70,7 +85,7 @@ export function useSongsAddress(): SongsAddressApi {
       window.removeEventListener('click', flush, true);
       window.removeEventListener('pagehide', flush);
     };
-  }, [sync, flush]);
+  }, [sync, flush, current]);
 
   // A link to /songs pressed on a filtered /songs keeps the screen mounted and fires no popstate.
   const query = useSearchParams()?.toString();
@@ -95,12 +110,20 @@ export function useSongsAddress(): SongsAddressApi {
       } else {
         flush();
         const state = withoutOverlay(ownState());
-        if (was.song !== null && next.song !== null && was.song !== next.song) {
-          // Another song beside the list takes the open one's place, so Back closes the song.
+        if (isOpen(was) && isOpen(next) && !samePlace(was, next) && next.form !== 'edit') {
+          // Another song takes the open one's place, so Back closes it. From a form opened over a song, that
+          // place is one step back.
+          if (state[EDITING]) {
+            afterBack.current = { song: next.song, form: next.form };
+            window.history.back();
+            return;
+          }
           write('replaceState', next, state);
         } else {
           delete state[OPENED];
-          if (was.song === null && next.song !== null) state[OPENED] = true;
+          delete state[EDITING];
+          if (!isOpen(was) && isOpen(next)) state[OPENED] = true;
+          if (was.form !== 'edit' && next.form === 'edit') state[EDITING] = true;
           write('pushState', next, state);
         }
       }
@@ -115,10 +138,26 @@ export function useSongsAddress(): SongsAddressApi {
       window.history.back();
       return;
     }
-    const next = { ...current(), song: null };
+    const next: SongsAddress = { ...current(), song: null, form: '' };
     write('replaceState', next, ownState());
     setAddress(next);
   }, [current, flush]);
 
-  return { address, change, closeSong };
+  const closeForm = useCallback(() => {
+    const was = current();
+    if (was.form === 'new') {
+      closeSong();
+      return;
+    }
+    flush();
+    if (window.history.state?.[EDITING]) {
+      window.history.back();
+      return;
+    }
+    const next: SongsAddress = { ...was, form: '' };
+    write('replaceState', next, ownState());
+    setAddress(next);
+  }, [current, flush, closeSong]);
+
+  return { address, change, closeSong, closeForm };
 }
