@@ -72,7 +72,9 @@ export function useBlockDrag({ wrapRef, tableRef, pinnedWidth, bottomEdge }: Blo
       const px = clamp(x + (drag.offset?.x ?? 0), box.left + 1, box.right - 1);
       const py = clamp(y + (drag.offset?.y ?? 0), stickyBottom(wrap) + 1, room.current.bottomEdge(wrap) - 1);
       // At the very edge a scrollbar can stand between the point and its cell (WebKit): the point just inside it then.
-      const cell = cellAt(px, py) ?? cellAt(Math.min(px, box.right - SCROLLBAR - 1), Math.min(py, box.bottom - SCROLLBAR - 1));
+      const inside = { x: Math.min(px, box.right - SCROLLBAR - 1), y: Math.min(py, box.bottom - SCROLLBAR - 1) };
+      // And under the rows, once the last one has come up, the last row is the nearest.
+      const cell = cellAt(px, py) ?? cellAt(inside.x, inside.y) ?? cellAt(inside.x, Math.min(inside.y, rowsEnd() - 1));
       if (!cell) return;
       const [row, col] = cell.getAttribute('data-cell')!.split(':').map(Number);
       drag.onCell({ row, col });
@@ -85,6 +87,12 @@ export function useBlockDrag({ wrapRef, tableRef, pinnedWidth, bottomEdge }: Blo
         const cell = el.closest('[data-cell]');
         if (cell && tableRef.current?.contains(cell)) return cell;
       }
+    };
+
+    /** Where the table's last row ends. */
+    const rowsEnd = () => {
+      const cells = tableRef.current?.querySelectorAll('[data-cell]');
+      return cells?.length ? cells[cells.length - 1].getBoundingClientRect().bottom : Infinity;
     };
 
     const scroll = () => {
