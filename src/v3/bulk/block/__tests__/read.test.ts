@@ -85,6 +85,18 @@ describe('readBlock', () => {
     expect(readBlock(bent(change))).toBeNull();
   });
 
+  it.each<[string, unknown]>([
+    ['"yes"', 'yes'],
+    ['false', false],
+    ['1', 1],
+    ['null', null],
+    ['{}', {}],
+  ])('refuses the whole block for a row whose section is %s', (_, section) => {
+    expect(readBlock(bent((b) => (b.rows[0].section = section)))).toBeNull();
+    // Also on the row that is a heading: one bad row is enough.
+    expect(readBlock(bent((b) => (b.rows[1].section = section)))).toBeNull();
+  });
+
   it('puts rich text through the sanitiser', () => {
     const read = readBlock(bent((b) => (b.rows[0].cells[3].html = '<p onclick="alert(1)">Hi<img src=x onerror="alert(1)"><script>alert(1)</script></p><iframe src="https://evil.example"></iframe>')));
     expect(read?.rows[0].cells[3]).toEqual({ kind: 'rich', html: '<p>Hi</p>' });

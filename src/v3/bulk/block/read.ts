@@ -93,8 +93,10 @@ function block(value: unknown): ClipBlock {
   if (lines.length * columns.length > LIMITS.cells) refuse();
   const rows = lines.map((line): ClipRow => {
     const row = object(line);
+    // Present but not true is no heading and no activity: a plain row must not be made of it.
+    if (row.section !== undefined && row.section !== true) refuse();
     const cells = list(row.cells, columns.length, columns.length).map((one, i) => cell(one, columns[i].kind));
-    return { ...(row.section === true ? { section: true as const } : {}), cells };
+    return { ...(row.section ? { section: true as const } : {}), cells };
   });
   return { v: 1, columns, rows };
 }
