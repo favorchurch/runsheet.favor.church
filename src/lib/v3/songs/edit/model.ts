@@ -5,7 +5,7 @@
 import { META_LABELS } from '@/lib/songParser';
 import { themeList, type RockSongItem } from '@/lib/v3/songs/library';
 import type { SheetMusicLink } from '@/types/Song';
-import { analyze, effectiveFact, sheetOccurrences, splitLines, videoLine } from './document';
+import { analyze, effectiveFact, holdsAddress, sheetOccurrences, splitLines, videoLine } from './document';
 
 export interface EditableSection {
   /** Empty for lyrics with no heading, which only the first section may be. */
@@ -59,18 +59,19 @@ export function editableSong(item: Pick<RockSongItem, 'Title' | 'Content'>): Edi
     ccli: fact(META_LABELS.ccli),
     themes: themeList(fact(META_LABELS.themes)),
     sections: doc.blocks.filter((block) => block.kind === 'lyrics').map(({ title, words }) => ({ title, content: words })),
-    youtubeUrl: fact(META_LABELS.youtubeUrl) || (videoLine(doc)?.address ?? ''),
+    youtubeUrl: effectiveFact(doc, META_LABELS.youtubeUrl, holdsAddress)?.value ?? videoLine(doc)?.address ?? '',
     sheets,
   }) as EditableSong;
 }
 
-const words = (text: string) => text.replace(/\r\n?|[\u{2028}\u{2029}]/gu, '\n').trim();
+/** Lyrics as they are compared and written: one kind of line end, no outer space. */
+export const normalizeWords = (text: string) => text.replace(/\r\n?|[\u{2028}\u{2029}]/gu, '\n').trim();
 
 const NORMALIZE: { [K in SongDetail]?: (value: EditableSong[K]) => EditableSong[K] } = {
   themes: (themes) => themeList(themes.join(',')),
   sections: (sections) =>
     sections
-      .map((section) => ({ title: section.title.trim(), content: words(section.content) }))
+      .map((section) => ({ title: section.title.trim(), content: normalizeWords(section.content) }))
       .filter((section) => section.title || section.content),
   sheets: (sheets) => {
     const links = sheets.map((sheet) => ({ label: sheet.label.trim(), url: sheet.url.trim() }));

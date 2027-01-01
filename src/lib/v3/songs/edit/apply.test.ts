@@ -1,8 +1,100 @@
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it, jest } from '@jest/globals';
 import { parseRockSongContent } from '@/lib/songParser';
 import { themeList } from '@/lib/v3/songs/library';
-import { CHART, CHORUS, FACTS, LEAD, lineDiff, SHAPES, USUAL, VERSE, VIDEO } from './fixtures.testkit';
-import { applySongEdit, editableSong, emptySong, type EditableSong, type SongChanges, type SongDetail } from './index';
+
+/* The edit model is loaded inside the tests, so that without it they fail one by one. */
+interface EditableSong {
+  title: string;
+  artist: string;
+  key: string;
+  bpm: string;
+  time: string;
+  ccli: string;
+  themes: string[];
+  sections: Array<{ title: string; content: string }>;
+  youtubeUrl: string;
+  sheets: Array<{ label: string; url: string }>;
+}
+type SongDetail = keyof EditableSong;
+type SongChanges = Partial<EditableSong>;
+
+const model = () => jest.requireActual<Record<string, (...args: any[]) => any>>('./index');
+const applySongEdit = (content: string, base: SongChanges, next: SongChanges): string => model().applySongEdit(content, base, next);
+const editableSong = (item: { Title: string; Content: string }): EditableSong => model().editableSong(item);
+const emptySong = (): EditableSong => model().emptySong();
+
+/* Made-up songs in every shape the library holds. */
+const FACTS = {
+  artist: '**Artist:** Quiet Harbor',
+  ccli: '**CCLI:** 1234567',
+  key: '**Key:** G',
+  themes: '**Themes:** Trust, Rest',
+  bpm: '**BPM:** 72',
+  time: '**Time Signature:** 4/4',
+};
+const facts = Object.values(FACTS).join('\n');
+const VERSE = 'Paper lanterns over water\nSmall lights along the way';
+const CHORUS = 'Carry the morning in\nCarry it in';
+const lyrics = `## Verse 1\n${VERSE}\n\n## Chorus\n${CHORUS}\n`;
+const VIDEO = 'https://youtu.be/madeUpVid01';
+const CHART = { label: 'Chord Chart (A)', url: 'https://files.example/chart-a.pdf' };
+const LEAD = { label: 'Lead Sheet', url: 'https://files.example/lead' };
+const files = `- [${CHART.label}](${CHART.url})\n- [${LEAD.label}](${LEAD.url})\n`;
+const video = `## YouTube\n${VIDEO}\n`;
+const sheets = `## Sheet Music\n${files}`;
+
+const USUAL = `${facts}\n---\n${lyrics}\n---\n${video}\n${sheets}`;
+
+const SHAPES: Record<string, string> = {
+  'the usual layout': USUAL,
+  'no trailing line end': USUAL.trimEnd(),
+  'Windows line ends': USUAL.replace(/\n/g, '\r\n'),
+  'no divider at all': `${facts}\n${lyrics}\n${video}\n${sheets}`,
+  'one divider, after the facts': `${facts}\n---\n${lyrics}\n${video}\n${sheets}`,
+  'one divider, before the video': `${facts}\n${lyrics}\n---\n${video}\n${sheets}`,
+  'three dividers': `${facts}\n---\n${lyrics}\n---\n${video}\n---\n${sheets}`,
+  'lyrics with no heading': `${facts}\n---\n${VERSE}\n\n---\n${video}\n${sheets}`,
+  'lyrics with no heading and no divider': `${facts}\n\n${VERSE}\n\n${video}\n${sheets}`,
+  'a free line between the facts': USUAL.replace(FACTS.ccli, `${FACTS.ccli}\n(based on the recording by Quiet Harbor)`),
+  'headings in capitals': USUAL.replace('## Verse 1', '## VERSE 1')
+    .replace('## Chorus', '## CHORUS')
+    .replace('## YouTube', '## YOUTUBE')
+    .replace('## Sheet Music', '## SHEET MUSIC'),
+  'a BPM with a point': USUAL.replace(FACTS.bpm, '**BPM:** 77.5'),
+  'a BPM that is a time': USUAL.replace(FACTS.bpm, '**BPM:** 4/4'),
+  'a time that is a number': USUAL.replace(FACTS.time, '**Time Signature:** 144'),
+  'other labels': USUAL.replace('**Key:**', '**Original Key:**').replace('**BPM:**', '**Tempo:**').replace('**Time Signature:**', '**Time:**'),
+};
+
+/** Lines with their endings. */
+const linesOf = (text: string) => text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+
+/** The lines one text has and the other has not, in order: everything else is byte for byte the same. */
+function lineDiff(before: string, after: string): { removed: string[]; added: string[] } {
+  const a = linesOf(before);
+  const b = linesOf(after);
+  const bare = (line: string) => line.replace(/\r?\n$/, '');
+  // A last line that gains its ending because something now follows, or loses it, is the same line.
+  const same = (x: string, y: string) => x === y || ((!x.endsWith('\n') || !y.endsWith('\n')) && bare(x) === bare(y));
+  const length = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) {
+      length[i][j] = same(a[i], b[j]) ? length[i + 1][j + 1] + 1 : Math.max(length[i + 1][j], length[i][j + 1]);
+    }
+  }
+  const removed: string[] = [];
+  const added: string[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && same(a[i], b[j])) {
+      i++;
+      j++;
+    } else if (j >= b.length || (i < a.length && length[i + 1][j] >= length[i][j + 1])) removed.push(bare(a[i++]));
+    else added.push(bare(b[j++]));
+  }
+  return { removed, added };
+}
 
 const read = (content: string) => editableSong({ Title: 'Harbor Light', Content: content });
 
@@ -284,5 +376,158 @@ describe('a song with only part of the layout', () => {
     const content = `${FACTS.key}\n**Original Key:** A\n---\n`;
     expect(change(content, 'key', 'D')).toBe('**Key:** D\n**Original Key:** A\n---\n');
     expect(change(content, 'key', '')).toBe('---\n');
+  });
+});
+
+describe('the video and what stands around it', () => {
+  const VIDEO_HEAD = `**Key:** G\n---\n## Verse 1\n${VERSE}\n\n---\n## YouTube\n`;
+
+  it('is cleared without the chart link of its section', () => {
+    const content = `${VIDEO_HEAD}${VIDEO}\n[${CHART.label}](${CHART.url})\n`;
+    const result = change(content, 'youtubeUrl', '');
+    expect(result).toBe(content.replace(`${VIDEO}\n`, ''));
+    expect(parsed(result).sheets).toEqual([CHART]);
+    expect(read(result)).toEqual({ ...read(content), youtubeUrl: '' });
+  });
+
+  it('is cleared without the note of its section, which becomes no lyrics', () => {
+    const content = `${VIDEO_HEAD}${VIDEO}\nStart at 1:00\n`;
+    const result = change(content, 'youtubeUrl', '');
+    expect(result).toBe(content.replace(`${VIDEO}\n`, ''));
+    expect(read(result).sections).toEqual(read(content).sections);
+    expect(change(result, 'youtubeUrl', VIDEO)).toContain(`## YouTube\n${VIDEO}\nStart at 1:00\n`);
+  });
+
+  it('is read from its link line, and only the address there changes', () => {
+    const content = `${VIDEO_HEAD}acoustic version\nOur version: ${VIDEO}\n`;
+    expect(read(content).youtubeUrl).toBe(VIDEO);
+    const url = 'https://youtu.be/madeUpVid02';
+    expect(change(content, 'youtubeUrl', url)).toBe(content.replace(VIDEO, url));
+  });
+
+  it('is found when written without https, and replaced where it stands', () => {
+    const content = `${VIDEO_HEAD}youtu.be/madeUpVid01\n`;
+    expect(read(content).youtubeUrl).toBe('youtu.be/madeUpVid01');
+    const url = 'https://youtu.be/madeUpVid02';
+    const result = change(content, 'youtubeUrl', url);
+    expect(result).toBe(content.replace('youtu.be/madeUpVid01', url));
+    expect(parsed(result).youtubeUrl).toBe(url);
+  });
+
+  it('is not a reference that holds no address', () => {
+    const content = `**Key:** G\n**Reference:** Psalm 23\n---\n## YouTube\n${VIDEO}\n`;
+    expect(read(content).youtubeUrl).toBe(VIDEO);
+    const url = 'https://youtu.be/madeUpVid02';
+    expect(change(content, 'youtubeUrl', url)).toBe(content.replace(VIDEO, url));
+    expect(change(content, 'youtubeUrl', '')).toBe('**Key:** G\n**Reference:** Psalm 23\n---\n');
+  });
+
+  it.each(['YouTube', 'You Tube', 'YouTube link', 'Video', 'Reference', 'Reference Video:'])('is read under the heading %s', (heading) => {
+    const content = `## Verse 1\nla\n## ${heading}\n${VIDEO}\n`;
+    expect(read(content)).toMatchObject({ youtubeUrl: VIDEO, sections: [{ title: 'Verse 1', content: 'la' }] });
+    expect(parsed(content).youtubeUrl).toBe(VIDEO);
+  });
+
+  it.each(['YouTube', 'Video', 'YouTube URL', 'Reference Video', 'Reference'])('is read from the fact %s, before a pasted link', (label) => {
+    const content = `**${label}:** ${VIDEO}\n---\n## Verse 1\nhttps://youtu.be/pastedVid01\n`;
+    expect(read(content).youtubeUrl).toBe(VIDEO);
+    expect(parsed(content).youtubeUrl).toBe(VIDEO);
+  });
+
+  it('keeps lyrics under a video heading that holds no address', () => {
+    expect(read('## Video\nla la\n').sections).toEqual([{ title: 'Video', content: 'la la' }]);
+  });
+});
+
+describe('lines among the lyrics that are not lyrics', () => {
+  const NOTE = '**Note:** softly';
+  const content = `## Verse 1\nla\n${FACTS.key}\n${NOTE}\nle\n## Chorus\nho\n`;
+
+  it('keeps the fact lines when their section changes, moves or goes', () => {
+    const [verse, chorus] = read(content).sections;
+    expect(verse.content).toBe('la\nle');
+    for (const next of [[{ ...verse, content: 'la\nlo' }, chorus], [chorus], [chorus, verse], [{ ...verse, title: 'Intro' }, chorus]]) {
+      const result = change(content, 'sections', next);
+      expect(read(result)).toMatchObject({ key: 'G', sections: next });
+      expect(result.split('\n').filter((line) => line === NOTE)).toHaveLength(1);
+      expect(result.split('\n').filter((line) => line === FACTS.key)).toHaveLength(1);
+    }
+  });
+
+  const LINK = `[${CHART.label}](${CHART.url})`;
+  const charted = `**Key:** G\n---\n## Chorus\nho\n\n${LINK}\n---\n## YouTube\n${VIDEO}\n`;
+
+  it('shows a chart link among the lyrics as a file, as the page does', () => {
+    expect(read(charted)).toMatchObject({ sheets: [CHART], sections: [{ title: 'Chorus', content: 'ho' }] });
+    expect(parsed(charted).sheets).toEqual([CHART]);
+  });
+
+  it('renames and removes it where it stands', () => {
+    const renamed = { ...CHART, label: 'Chord Chart (C)' };
+    expect(change(charted, 'sheets', [renamed])).toBe(charted.replace(CHART.label, renamed.label));
+    const removed = change(charted, 'sheets', []);
+    expect(removed).toBe(charted.replace(`${LINK}\n`, ''));
+    expect(parsed(removed).sheets).toEqual([]);
+  });
+
+  it('keeps it when the words change or the section goes', () => {
+    for (const next of [[{ title: 'Chorus', content: 'hey' }], []]) {
+      const result = change(charted, 'sections', next);
+      expect(read(result)).toMatchObject({ sheets: [CHART], sections: next });
+    }
+  });
+
+  it('keeps a verse whose words start with a bracket and end with a link', () => {
+    const verse = { title: 'Verse 1', content: '[x2] Paper lanterns [listen](https://files.example/l)' };
+    const result = change('**Key:** G\n---\n', 'sections', [verse]);
+    expect(read(result).sections).toEqual([verse]);
+    const page = jest.requireActual<Record<string, (item: object) => { sections: unknown[] }>>('../library').toSongPage({ Id: 1, Content: result });
+    expect(page.sections).toHaveLength(1);
+  });
+
+  it('leaves a section with an odd line end as it is when another changes', () => {
+    const odd = `## Verse 1\nla\u{2028}le\n## Chorus\nho\n`;
+    const next = read(odd).sections.with(1, { title: 'Chorus', content: 'hey' });
+    expect(change(odd, 'sections', next)).toBe(odd.replace('ho\n', 'hey\n'));
+  });
+});
+
+describe('lyrics with no heading behind the video', () => {
+  it.each([
+    ['a video section', `**Key:** G\n---\n## YouTube\n${VIDEO}\n\n## Verse 1\nla\n`],
+    ['a files section', `**Key:** G\n---\n## Sheet Music\n- [${LEAD.label}](${LEAD.url})\n\n## Verse 1\nla\n`],
+  ])('go before %s that comes first, and stay lyrics', (_name, content) => {
+    const next = [{ title: '', content: 'intro words' }, ...read(content).sections];
+    const result = change(content, 'sections', next);
+    expect(read(result)).toEqual({ ...read(content), sections: next });
+    expect(lineDiff(content, result).removed).toEqual([]);
+  });
+});
+
+describe('lines the form has to tell apart', () => {
+  it('changes and removes two files on one line', () => {
+    const content = '## Sheet Music\n[A](https://f.example/1) | [Bass](https://f.example/2)\n';
+    const a = { label: 'A longer name', url: 'https://f.example/1' };
+    const bass = { label: 'Bass guitar part', url: 'https://f.example/2' };
+    expect(change(content, 'sheets', [a, bass])).toBe(
+      '## Sheet Music\n[A longer name](https://f.example/1) | [Bass guitar part](https://f.example/2)\n',
+    );
+    expect(parsed(change(content, 'sheets', [bass])).sheets).toEqual([bass]);
+  });
+
+  it.each([
+    ['one label twice', '**Key:** G\n**Key:** A\n---\n', 'A', '**Key:** G\n**Key:** D\n---\n'],
+    ['an empty label before its alias', '**Key:**\n**Original Key:** A\n---\n', 'A', '**Key:**\n**Original Key:** D\n---\n'],
+  ])('reads and writes the Key line the page reads: %s', (_name, content, key, written) => {
+    expect(read(content).key).toBe(key);
+    expect(parsed(content).key).toBe(key);
+    expect(change(content, 'key', 'D')).toBe(written);
+  });
+
+  it.each(['Sheet', 'Chord', 'Chart', 'Lead', 'Vocal'])('takes a %s link outside the files section for a file', (word) => {
+    const content = `**Key:** G\n[${word} part](https://files.example/x)\n---\n## Verse 1\nla\n`;
+    const files = [{ label: `${word} part`, url: 'https://files.example/x' }];
+    expect(read(content).sheets).toEqual(files);
+    expect(parsed(content).sheets).toEqual(files);
   });
 });

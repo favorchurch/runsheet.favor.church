@@ -5,6 +5,7 @@
  */
 import { findYouTubeVideo, isSheetHeading, isSheetLink, isVideoHeading, MARKDOWN_LINK, readMetaLine } from '@/lib/songParser';
 import { safeHref } from '@/lib/safeHref';
+import { hasWords } from '@/lib/v3/songs/library';
 
 export interface Line {
   text: string;
@@ -24,10 +25,12 @@ export interface Block {
   heading: number | null;
   title: string;
   start: number;
-  /** After the last line with words. What follows, to `end`, is blank lines and dividers. */
+  /** After the last line with words. What follows, to `end`, is blank lines, dividers, facts and file links. */
   wordsEnd: number;
   end: number;
   words: string;
+  /** Lines among the words that are not words: facts and file links. They stay when the words change. */
+  asides: number[];
 }
 
 export interface SongDocument {
@@ -45,10 +48,25 @@ export const newLine = (text: string): Line => ({ text, eol: '' });
 export const isBlank = (line: Line) => !line.text.trim();
 export const isDivider = (line: Line) => line.text.trim() === '---';
 
-/** Whether a text says something besides links. */
-export function hasWords(text: string): boolean {
-  return /[\p{L}\p{N}]/u.test(text.replace(MARKDOWN_LINK, '').replace(/https?:\/\/\S+/g, ''));
+export const BULLET = /^\s*(?:[-*+]\s+)?/;
+/** Whether nothing but a bullet and separators is left of a line. */
+export const isEmptied = (text: string) => !text.replace(BULLET, '').replace(/^[\s|,;/·•-]+$/, '').trim();
+
+/** A line that is only chart links: files of the song, not words, also among the lyrics. */
+export function isFileLine(text: string): boolean {
+  const links = [...text.matchAll(MARKDOWN_LINK)];
+  return (
+    links.length > 0 &&
+    isEmptied(text.replace(MARKDOWN_LINK, '')) &&
+    links.every((link) => {
+      const href = safeHref(link[2].trim());
+      return href !== null && isSheetLink(link[1].trim(), href);
+    })
+  );
 }
+
+/** Whether a fact value or a line can be a video: it holds a web or YouTube address. */
+export const holdsAddress = (text: string) => /https?:\/\/|youtu\.?be/i.test(text);
 
 export function splitLines(content: string): Line[] {
   return (content.match(/[^\n]*\n|[^\n]+$/g) ?? []).map((raw) => {
@@ -87,33 +105,46 @@ export function analyze(lines: Line[]): SongDocument {
     const head = isHeading(start) ? start : null;
     const title = head === null ? '' : titleOf(head);
     const inside = lines.map((_, i) => i).slice(head === null ? start : start + 1, end);
-    const words = inside.filter((i) => !factAt[i] && !isDivider(lines[i])).map((i) => lines[i].text).join('\n').trim();
-    const wordsEnd = (inside.filter(isWords).at(-1) ?? (head ?? start - 1)) + 1;
+    const media = head !== null && (isSheetHeading(title) || isVideoHeading(title));
+    const isAside = (i: number) => Boolean(factAt[i]) || (!media && isFileLine(lines[i].text));
+    const text = inside.filter((i) => !isAside(i) && !isDivider(lines[i]));
+    const words = text.map((i) => lines[i].text).join('\n').trim();
+    const wordsEnd = (text.filter((i) => !isBlank(lines[i])).at(-1) ?? (head ?? start - 1)) + 1;
+    const asides = inside.filter((i) => i < wordsEnd && isAside(i));
     let kind: Block['kind'] = 'lyrics';
     if (head === null) kind = hasWords(words) ? 'lyrics' : 'other';
     else if (isSheetHeading(title)) kind = 'sheets';
-    else if (isVideoHeading(title) && (WEB_ADDRESS.test(words) || !hasWords(words))) kind = 'video';
-    return { kind, heading: head, title, start, wordsEnd, end, words };
+    // Under "YouTube" there are no lyrics. Another video heading may name a section of them.
+    else if (isVideoHeading(title) && (/^you ?tube/i.test(title) || holdsAddress(words) || !hasWords(words))) kind = 'video';
+    return { kind, heading: head, title, start, wordsEnd, end, words, asides };
   });
 
   return { lines, facts, hasDivider: divider >= 0, bodyStart, blocks };
 }
 
-/** The fact line that counts for a detail: of the first label with a value, its last line. */
-export function effectiveFact(doc: SongDocument, labels: readonly string[]): Fact | undefined {
+/** The fact line that counts for a detail: of the first label with a usable value, its last line. */
+export function effectiveFact(doc: SongDocument, labels: readonly string[], usable: (value: string) => boolean = Boolean): Fact | undefined {
   for (const label of labels) {
     const last = doc.facts.filter((fact) => fact.label === label).at(-1);
-    if (last?.value) return last;
+    if (last?.value && usable(last.value)) return last;
   }
   return undefined;
 }
 
-/** The line of the video section that holds the address, and the address. */
-export function videoLine(doc: SongDocument): { index: number; address: string } | undefined {
-  const inside = doc.blocks
+/** The lines of the video sections that hold an address which is no chart. */
+export function videoSectionLines(doc: SongDocument): number[] {
+  return doc.blocks
     .filter((block) => block.kind === 'video')
     .flatMap((block) => doc.lines.map((_, i) => i).slice(block.heading! + 1, block.wordsEnd))
-    .filter((i) => !isBlank(doc.lines[i]) && !isDivider(doc.lines[i]));
+    .filter((i) => {
+      const { text } = doc.lines[i];
+      return holdsAddress(text) && (Boolean(findYouTubeVideo(text)) || !isFileLine(text));
+    });
+}
+
+/** The line of the video section that holds the video, and its address. */
+export function videoLine(doc: SongDocument): { index: number; address: string } | undefined {
+  const inside = videoSectionLines(doc);
   const index = inside.find((i) => findYouTubeVideo(doc.lines[i].text)) ?? inside[0];
   if (index === undefined) return undefined;
   const text = doc.lines[index].text;
@@ -135,7 +166,7 @@ export function sheetOccurrences(doc: SongDocument): SheetOccurrence[] {
   const kindAt = (i: number) => doc.blocks.find((block) => i >= block.start && i < block.end)?.kind;
   const found = doc.lines.flatMap((line, i) => {
     const kind = kindAt(i);
-    if (kind === 'lyrics') return [];
+    if (kind === 'lyrics' && !isFileLine(line.text)) return [];
     return [...line.text.matchAll(MARKDOWN_LINK)].flatMap((match): SheetOccurrence[] => {
       const label = match[1].trim();
       const url = match[2].trim();

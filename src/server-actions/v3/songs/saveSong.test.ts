@@ -3,18 +3,30 @@
  * No call leaves the test.
  */
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { inspect } from 'util';
 import { runAsCaller } from '@/auth0-hooks/server/callerSession';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { SignedOutError } from '@/lib/signedOut';
 import { editorOf, viewerOf } from '@/lib/v3/services/testSessions';
 import { acquireFieldLock } from '@/lib/v3/fieldLock';
-import { emptySong, type SongChanges } from '@/lib/v3/songs/edit';
 import { rockGet, rockPatch, rockPost } from '@/server-actions/internal/rockFetch';
-import { readSongForm } from './readSongForm';
-import { addSong, saveSong } from './saveSong';
 
 jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn() }));
 jest.mock('@/server-actions/internal/rockFetch', () => ({ rockGet: jest.fn(), rockPatch: jest.fn(), rockPost: jest.fn() }));
+jest.mock('@/lib/v3/fieldLock', () => ({ acquireFieldLock: jest.fn() }));
+
+/* The actions are loaded inside the tests, so that without them they fail one by one. */
+type Answer = Record<string, any>;
+type SongChanges = Record<string, unknown>;
+const action =
+  (file: string, name: string) =>
+  (...args: unknown[]): Promise<Answer> =>
+    jest.requireActual<Record<string, (...a: unknown[]) => Promise<Answer>>>(file)[name](...args);
+const saveSong = action('./saveSong', 'saveSong');
+const addSong = action('./saveSong', 'addSong');
+const readSongForm = action('./readSongForm', 'readSongForm');
+const emptySong = () => jest.requireActual<{ emptySong: () => Answer }>('@/lib/v3/songs/edit').emptySong();
+const { acquireFieldLock: realLock } = jest.requireActual<{ acquireFieldLock: typeof acquireFieldLock }>('@/lib/v3/fieldLock');
 
 const session = jest.mocked(getRockSession);
 
@@ -52,6 +64,7 @@ function rock(method: 'GET' | 'PATCH' | 'POST', act: () => unknown): unknown {
 
 beforeEach(() => {
   jest.resetAllMocks();
+  jest.mocked(acquireFieldLock).mockImplementation(realLock);
   items = [{ Id: 1, ContentChannelId: 18, Title: 'Harbor Light', Content: CONTENT, Status: 2, Guid: 'a' }];
   calls = [];
   faults = {};
@@ -85,7 +98,11 @@ afterEach(() => {
 const NOT_ALLOWED = { ok: false, error: 'Songs cannot be saved yet. Rock does not let Runsheet change them.' };
 const NOT_REACHED = { ok: false, error: 'Could not reach Rock. Nothing was saved. Try again.' };
 const NOT_SAVED = { ok: false, error: 'Rock did not save the song. Try again.' };
-const noLyricsLogged = () => expect(JSON.stringify(logged.mock.calls)).not.toContain('lanterns');
+/** Something was logged, and nothing of the song: an Error would show its message here. */
+const noLyricsLogged = () => {
+  expect(logged).toHaveBeenCalled();
+  expect(inspect(logged.mock.calls, { depth: 10 })).not.toContain('lanterns');
+};
 
 const toD = () => saveSong(1, { key: 'G' }, { key: 'D' });
 const NEW_SONG: SongChanges = { title: 'Morning Tide', key: 'A', sections: [{ title: 'Verse 1', content: 'Carry it in' }] };
@@ -186,7 +203,7 @@ describe('saveSong', () => {
     ['a value of the wrong type', [1, { bpm: '4/4' }, { bpm: 90 }]],
     ['no values', [1, null, null]],
   ])('refuses %s without a Rock call', async (_name, args) => {
-    expect((await (saveSong as (...a: unknown[]) => Promise<{ ok: boolean }>)(...args)).ok).toBe(false);
+    expect((await saveSong(...args)).ok).toBe(false);
     expect(calls).toEqual([]);
   });
 
@@ -346,5 +363,65 @@ describe('readSongForm', () => {
     faults = { GET: [500] };
     expect(await readSongForm(1)).toEqual({ ok: false, error: 'Could not load songs from Rock. Try again.' });
     expect(logged.mock.calls).toEqual([['[v3/songs] song form failed', 'Rock answered 500']]);
+  });
+});
+
+describe('every detail is compared and saved', () => {
+  const STORED = `**Key:** G\n---\n## Verse 1\nla\n\n---\n## YouTube\nhttps://youtu.be/madeUpVid01\n\n## Sheet Music\n- [Chart](https://files.example/a)\n`;
+  beforeEach(() => {
+    items[0].Content = STORED;
+  });
+
+  const verse = (content: string) => [{ title: 'Verse 1', content }];
+  const chart = (label: string) => [{ label, url: 'https://files.example/a' }];
+
+  it.each<[string, unknown, unknown, unknown]>([
+    ['title', 'Old Title', 'My Title', 'Harbor Light'],
+    ['sections', verse('what I was shown'), verse('mine'), verse('la')],
+    ['sheets', chart('Shown'), chart('Mine'), chart('Chart')],
+    ['youtubeUrl', 'https://youtu.be/shownVideo1', 'https://youtu.be/madeUpVid02', 'https://youtu.be/madeUpVid01'],
+  ])('writes nothing over someone else\'s %s', async (detail, base, next, theirs) => {
+    expect(await saveSong(1, { [detail]: base }, { [detail]: next })).toEqual({
+      ok: false,
+      error: 'Someone else changed this song. Nothing was saved.',
+      conflict: { [detail]: theirs },
+    });
+    expect(calls).toEqual(['GET']);
+  });
+
+  it('saves lyrics, files and the video in one write', async () => {
+    const base = { sections: verse('la'), sheets: chart('Chart'), youtubeUrl: 'https://youtu.be/madeUpVid01' };
+    const next = { sections: verse('lo'), sheets: chart('Chart (A)'), youtubeUrl: 'https://youtu.be/madeUpVid02' };
+    expect(await saveSong(1, base, next)).toMatchObject({ ok: true, form: next });
+    expect(calls).toEqual(['GET', 'PATCH', 'GET']);
+    expect(items[0].Content).toBe(STORED.replace('\nla\n', '\nlo\n').replace('[Chart]', '[Chart (A)]').replace('Vid01', 'Vid02'));
+  });
+});
+
+describe('a lock that ran out', () => {
+  beforeEach(() => {
+    jest.mocked(acquireFieldLock).mockResolvedValue(Object.assign(async () => undefined, { renew: async () => false }));
+  });
+
+  it.each([
+    ['save', () => toD()],
+    ['add', () => addSong(GUID, NEW_SONG)],
+  ])('stops the %s before anything is written', async (_name, act) => {
+    expect(await act()).toEqual({ ok: false, error: 'Someone else is saving this song. Try again.' });
+    expect(calls).toEqual(['GET']);
+  });
+});
+
+describe('answers that name no new song', () => {
+  it('gives nothing of an item of another channel that holds the Guid', async () => {
+    items.push({ Id: 9, ContentChannelId: 13, Title: 'Not a song', Content: 'private row', Status: 2, Guid: GUID });
+    const answer = await addSong(GUID, NEW_SONG);
+    expect(answer).toEqual({ ok: false, error: 'This song could not be read from the form. Reload and try again.' });
+    expect(calls).toEqual(['GET']);
+  });
+
+  it('says not saved when Rock answers no id and holds no song', async () => {
+    jest.mocked(rockPost).mockResolvedValue(null as never);
+    expect(await addSong(GUID, NEW_SONG)).toEqual(NOT_SAVED);
   });
 });

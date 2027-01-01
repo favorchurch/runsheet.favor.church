@@ -38,8 +38,8 @@ export function extractYouTubeUrl(urlOrText: string): string | null {
   return address ? trimAddress(address) : null;
 }
 
-/** A markdown link. Its address may hold one pair of brackets. */
-export const MARKDOWN_LINK = /\[([^\n]*?)\]\(((?:[^()\n]|\([^()\n]*\))*)\)/g;
+/** A markdown link. Its name and its address may each hold one pair of brackets. */
+export const MARKDOWN_LINK = /\[((?:[^[\]\n]|\[[^[\]\n]*\])*)\]\(((?:[^()\n]|\([^()\n]*\))*)\)/g;
 
 /** The labels one detail of a song is stored under. The first one with a value counts. */
 export const META_LABELS = {
@@ -173,7 +173,7 @@ export function parseRockSongContent(item: {
 
   // The video named among the facts, else the one of the video section, else the first one anywhere.
   const videoSource =
-    factOf(META_LABELS.youtubeUrl) ||
+    META_LABELS.youtubeUrl.map((label) => meta[label]).find((value) => value && findYouTubeVideo(value)) ||
     sections.find((s) => isVideoHeading(s.title) && findYouTubeVideo(s.content))?.content ||
     rawContent;
   const video = findYouTubeVideo(videoSource);

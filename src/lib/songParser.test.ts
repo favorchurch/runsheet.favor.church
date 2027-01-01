@@ -160,6 +160,14 @@ describe('the one rule for a video', () => {
     expect(song.youtubeUrl).toBeUndefined();
   });
 
+  it.each([
+    ['youtube.com/watch?v=madeUpVid01', 'https://www.youtube.com/watch?v=madeUpVid01'],
+    ['see https://youtu.be/madeUpVid01.', 'https://youtu.be/madeUpVid01'],
+    ['https://www.youtube.com/watch/?v=madeUpVid01', 'https://www.youtube.com/watch/?v=madeUpVid01'],
+  ])('gives an https address for %s', (text, url) => {
+    expect(parseRockSongContent({ Id: 1, Title: 'x', Content: `## YouTube\n${text}` }).youtubeUrl).toBe(url);
+  });
+
   it('passes over a channel to the video after it', () => {
     const content = '## YouTube\nhttps://www.youtube.com/@somechannel\nhttps://youtu.be/madeUpVid01';
     expect(parseRockSongContent({ Id: 1, Title: 'x', Content: content }).youtubeUrl).toBe('https://youtu.be/madeUpVid01');

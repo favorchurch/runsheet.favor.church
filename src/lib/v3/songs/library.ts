@@ -55,10 +55,12 @@ export function searchText(song: Pick<LibrarySong, 'title' | 'artist' | 'ccli' |
 const BARE_URL = /https?:\/\/\S+/g;
 
 const withoutLinks = (text: string) => text.replace(MARKDOWN_LINK, '').replace(BARE_URL, '');
+/** Whether a text says something besides links. */
+export const hasWords = (text: string) => /[\p{L}\p{N}]/u.test(withoutLinks(text));
 
 /** The sections that hold words: not one that is only chart or video links. */
 function lyricSections(sections: SongSection[]): SongSection[] {
-  return sections.filter((section) => /[\p{L}\p{N}]/u.test(withoutLinks(section.content)));
+  return sections.filter((section) => hasWords(section.content));
 }
 
 export function themeList(themes: string | undefined): string[] {

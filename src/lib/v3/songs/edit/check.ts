@@ -4,8 +4,9 @@
  */
 import { findYouTubeVideo, isSheetHeading, isVideoHeading, MARKDOWN_LINK } from '@/lib/songParser';
 import { MAJOR_KEYS, MINOR_KEYS } from '@/lib/v3/songs/serviceKey';
+import { hasWords } from '@/lib/v3/songs/library';
 import type { SheetMusicLink } from '@/types/Song';
-import { hasWords } from './document';
+import { isFileLine } from './document';
 import { normalizeSong, sameDetail, SONG_DETAILS, type EditableSection, type SongChanges, type SongDetail } from './model';
 
 export type SongErrors = Partial<Record<SongDetail, string>>;
@@ -48,6 +49,7 @@ function checkSections(sections: EditableSection[], stored: EditableSection[]): 
     if (READ_AS_LAYOUT.test(content)) {
       return 'A line of lyrics cannot start with "##", "---" or "**Name:**". Change that line.';
     }
+    if (content.split('\n').some(isFileLine)) return 'Put chart links with the files, not in the lyrics.';
     if (!title && !hasWords(content)) return 'Give this section a name or some words.';
   }
   return undefined;

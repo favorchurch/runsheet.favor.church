@@ -1,6 +1,22 @@
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it, jest } from '@jest/globals';
 import { MAJOR_KEYS, MINOR_KEYS } from '@/lib/v3/songs/serviceKey';
-import { applySongEdit, asSongChanges, checkSong, editableSong, emptySong, type EditableSong, type SongChanges } from './index';
+
+/* The edit model is loaded inside the tests, so that without it they fail one by one. */
+interface EditableSong {
+  title: string;
+  sections: Array<{ title: string; content: string }>;
+  sheets: Array<{ label: string; url: string }>;
+  [detail: string]: unknown;
+}
+type SongChanges = Record<string, unknown>;
+
+const model = () => jest.requireActual<Record<string, (...args: any[]) => any>>('./index');
+const applySongEdit = (...args: unknown[]): string => model().applySongEdit(...args);
+const asSongChanges = (value: unknown) => model().asSongChanges(value);
+const checkSong = (next: SongChanges, base?: SongChanges) => model().checkSong(next, base);
+const editableSong = (item: object): EditableSong => model().editableSong(item);
+const emptySong = (): EditableSong => model().emptySong();
+const normalizeSong = (song: SongChanges) => model().normalizeSong(song);
 
 const LINK = 'Start the link with https://';
 const song = (over: SongChanges = {}): EditableSong => ({ ...emptySong(), title: 'Harbor Light', ...over });
@@ -95,6 +111,29 @@ describe('checkSong', () => {
       bpm: 'A number from 30 to 300.',
       sections: expect.stringContaining('cannot start with'),
     });
+  });
+
+  it('refuses a chart link typed as a lyric line, which would be read as a file', () => {
+    const sections = [{ title: 'Verse 1', content: 'la\n- [Chord chart](https://files.example/a)' }];
+    expect(checkSong(song({ sections }))).toEqual({ sections: 'Put chart links with the files, not in the lyrics.' });
+  });
+
+  it('checks a stored file again when only its name changes', () => {
+    const stored = song({ sheets: [{ label: 'Chart', url: 'https://files.example/a' }] });
+    expect(checkSong({ sheets: [{ label: 'Chart [A]', url: 'https://files.example/a' }] }, stored)).toEqual({
+      sheets: 'A file name cannot hold [ or ].',
+    });
+  });
+
+  it('checks every theme', () => {
+    expect(checkSong(song({ themes: ['Joy', 'Hope\n## X'] }))).toEqual({ themes: 'Keep this on one line.' });
+  });
+
+  it('drops a repeated file address and an empty section before they are written', () => {
+    const file = { label: 'Chart', url: 'https://files.example/a' };
+    expect(
+      normalizeSong({ sheets: [file, { ...file, label: 'Again' }], sections: [{ title: 'V', content: 'a' }, { title: ' ', content: '\n' }] }),
+    ).toEqual({ sheets: [file], sections: [{ title: 'V', content: 'a' }] });
   });
 
   it('refuses a new section put before lyrics that have no heading', () => {
