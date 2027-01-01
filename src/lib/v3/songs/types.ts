@@ -4,6 +4,7 @@
  */
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import type { SheetMusicLink, SongSection } from '@/types/Song';
+import type { EditableSong, SongChanges, SongErrors } from './edit';
 
 export type MissingDetail = 'artist' | 'original key' | 'BPM' | 'time' | 'CCLI' | 'themes' | 'lyrics';
 
@@ -49,6 +50,21 @@ export type LibraryAnswer = { ok: true; songs: LibrarySong[]; canEdit: boolean }
 export type LibraryWordsAnswer = { ok: true; words: Record<number, string> } | SongRefusal;
 
 export type SongAnswer = { ok: true; song: SongPage; canEdit: boolean } | SongRefusal;
+
+export type SongFormAnswer = { ok: true; form: EditableSong } | SongRefusal;
+
+/** A save or an add that was not done. */
+export interface SongSaveRefusal extends SongRefusal {
+  /** What is wrong, by detail. */
+  fields?: SongErrors;
+  /** What Rock holds now, for the details someone else changed. */
+  conflict?: SongChanges;
+  /** With `conflict`: how long ago the song was last changed, as "2 min ago". Rock does not say by whom. */
+  when?: string;
+}
+
+/** The saved song: as its page shows it and as its form holds it. */
+export type SongSaveAnswer = { ok: true; song: SongPage; form: EditableSong } | SongSaveRefusal;
 
 /** How often one song was sung, counting only services the person may see. */
 export interface SongUsageSummary {

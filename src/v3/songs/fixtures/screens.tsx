@@ -8,9 +8,10 @@ import { PageHeader } from '@/v3/shell/PageHeader';
 import { useShellLiveNavScope } from '@/v3/shell/ShellContext';
 import type { ReadLiveNav } from '@/v3/shell/liveNavigation';
 import type { ShellUser } from '@/v3/shell/shellUser';
-import { SongsScreen, type SongsLoaders } from '../SongsScreen';
+import { SongsScreen, type SongsLoaders, type SongsScreenProps } from '../SongsScreen';
 import {
   FIXTURE_NOW,
+  fixtureEditing,
   fixtureHistory,
   fixtureLibrary,
   fixtureSong,
@@ -31,6 +32,9 @@ const ADMIN: ShellUser = { name: 'Mara Santos', initials: 'MS', campus: 'Manila'
 const EDITOR: ShellUser = { name: 'Jo Reyes', initials: 'JR', campus: 'Manila' };
 const READER: ShellUser = { name: 'Bea Villanueva', initials: 'BV', campus: 'Manila' };
 
+/** A save takes a moment, so that Saving is seen. */
+const SAVE_MS = 400;
+
 const never = () => new Promise<never>(() => undefined);
 
 function loaders(canEdit: boolean, over: Partial<SongsLoaders> = {}): SongsLoaders {
@@ -46,6 +50,7 @@ function loaders(canEdit: boolean, over: Partial<SongsLoaders> = {}): SongsLoade
       const history = fixtureHistory(songId);
       return history ? { ok: true, history } : { ok: false, error: 'Not found.', notFound: true };
     },
+    ...(canEdit ? { editing: fixtureEditing({ ms: SAVE_MS }) } : {}),
     ...over,
   };
 }
@@ -66,6 +71,9 @@ const FIVE_HUNDRED = loaders(true, {
   library: async () => ({ ok: true, canEdit: true, songs: fixtureLibrary(true, manySongs(500)) }),
   usage: async () => ({ ok: true, usage: manyUsage(500) }),
 });
+
+const NOT_SAVED = loaders(true, { editing: fixtureEditing({ lost: 1, ms: SAVE_MS }) });
+const CHANGED_MEANWHILE = loaders(true, { editing: fixtureEditing({ other: { key: 'A', bpm: '96' }, ms: SAVE_MS }) });
 
 /** A service running all of today, so the live Runsheet tab shows on Songs as on every screen. */
 const runningService: ReadLiveNav = async () => [
@@ -88,16 +96,17 @@ interface SceneProps {
   online?: boolean;
   live?: boolean;
   initialSungOpen?: boolean;
+  typed?: SongsScreenProps['typed'];
 }
 
-function Scene({ user = ADMIN, data = EDITS, view, online, live = false, initialSungOpen = false }: SceneProps) {
+function Scene({ user = ADMIN, data = EDITS, view, online, live = false, initialSungOpen = false, typed }: SceneProps) {
   // Before the screen reads its address, which it does in an effect.
   useLayoutEffect(() => {
     if (view && !window.location.search) window.history.replaceState(window.history.state, '', `${window.location.pathname}?${view}`);
   }, [view]);
   return (
     <AppShell user={user} rosterCount={1} current="songs" readLiveNav={live ? runningService : undefined} homeCampus={live ? 'MNL' : null}>
-      <SongsScreen loaders={data} online={online} now={FIXTURE_NOW} initialSungOpen={initialSungOpen} />
+      <SongsScreen loaders={data} online={online} now={FIXTURE_NOW} initialSungOpen={initialSungOpen} typed={typed} />
     </AppShell>
   );
 }
@@ -168,5 +177,13 @@ export const SongHistoryOpen = () => <Scene view="song=1001" initialSungOpen />;
 export const SongHistoryLoading = () => <Scene data={HISTORY_LOADING} view="song=1001" initialSungOpen />;
 export const SongHistoryError = () => <Scene data={HISTORY_FAILED} view="song=1001" initialSungOpen />;
 export const SongError = () => <Scene data={SONG_FAILED} view="song=1001" />;
+export const Edit = () => <Scene view="song=1002&edit=1" />;
+/** With a change typed already: Cancel, Back or a tab asks. */
+export const EditLeave = () => <Scene view="song=1002&edit=1" typed={{ title: 'Anchor Deep x' }} />;
+export const EditCheck = () => <Scene view="song=1001&edit=1" typed={{ title: '', bpm: '7200', youtubeUrl: 'youtube.example/watch' }} />;
+export const EditNotSaved = () => <Scene data={NOT_SAVED} view="song=1002&edit=1" />;
+export const EditConflict = () => <Scene data={CHANGED_MEANWHILE} view="song=1002&edit=1" />;
+export const EditOffline = () => <Scene view="song=1002&edit=1" online={false} />;
+export const NewSong = () => <Scene view="new=1" />;
 export const ServiceSongSheet = () => <ServiceSongSheetScene songId={1001} />;
 export const ServiceSongSheetArchived = () => <ServiceSongSheetScene songId={1004} archived />;

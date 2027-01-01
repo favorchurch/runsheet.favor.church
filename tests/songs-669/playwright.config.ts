@@ -4,7 +4,7 @@ import { defineConfig } from 'playwright/test';
 import { devServerCommand } from '../../scripts/v3-visual/r7Server';
 
 /**
- * Issue 669, part 1: Songs in the navigation and the library, over the fixtures (/dev/v3/S669-*), in
+ * Issue 669: Songs in the navigation, the library and the edit form, over the fixtures (/dev/v3/S669-*), in
  * Chromium and WebKit.
  *
  *   pnpm exec playwright test -c tests/songs-669/playwright.config.ts

@@ -6,10 +6,12 @@ import {
   EMPTY_ADDRESS,
   emptyMessage,
   facetsOf,
+  forEveryone,
   isFiltering,
   readSongsAddress,
   searchIndex,
   visibleSongs,
+  withSaved,
   writeSongsAddress,
   type SongsAddress,
   type SongUsage,
@@ -84,6 +86,44 @@ describe('which songs show', () => {
   });
 });
 
+describe('songs saved since the library was read', () => {
+  const song = (id: number, title: string, over: Partial<LibrarySong> = {}): LibrarySong => ({ id, title, themes: [], archived: false, ...over });
+  const page = (id: number, title: string) => ({ ...song(id, title), changed: '2026-12-31', sections: [], sheets: [] });
+
+  it('puts the saved values in, adds a new song, and says again which titles are doubled', () => {
+    const read = [song(1, 'Hope', { double: true }), song(2, 'Hope', { double: true }), song(3, 'Joy')];
+    expect(withSaved(read, [page(2, 'Hope Again'), page(9, 'Joy')])).toEqual([
+      song(1, 'Hope'),
+      song(2, 'Hope Again'),
+      song(3, 'Joy', { double: true }),
+      song(9, 'Joy', { double: true }),
+    ]);
+    expect(withSaved(read, [])).toBe(read);
+  });
+
+  it('keeps for everyone no archived song and no mark for editors', () => {
+    expect(forEveryone([song(1, 'Hope', { double: true, missing: ['BPM'] }), song(2, 'Old', { archived: true })])).toEqual([song(1, 'Hope')]);
+  });
+});
+
+describe('the form in the address', () => {
+  it.each([
+    ['?song=1004&edit=1', { song: 1004, form: 'edit' }],
+    ['?new=1', { song: null, form: 'new' }],
+    ['?new=1&song=1004&edit=1', { song: null, form: 'new' }],
+    ['?edit=1', { song: null, form: '' }],
+    ['?song=abc&edit=1', { song: null, form: '' }],
+    ['?song=1004&edit=yes', { song: 1004, form: '' }],
+  ])('reads %s', (search, expected) => expect(readSongsAddress(search)).toMatchObject(expected));
+
+  it('writes one of the two and takes both off', () => {
+    const at = (form: SongsAddress['form'], song: number | null) => writeSongsAddress('https://x.test/songs?edit=1&new=1&key=G', { ...EMPTY_ADDRESS, key: 'G', song, form });
+    expect(at('edit', 7)).toBe('/songs?edit=1&key=G&song=7');
+    expect(at('new', null)).toBe('/songs?new=1&key=G');
+    expect(at('', 7)).toBe('/songs?key=G&song=7');
+  });
+});
+
 describe('the address', () => {
   it('reads every filter, the sort and the open song', () => {
     expect(readSongsAddress('?find=grace&key=G&tempo=slow&theme=Joy&sort=most&missing=original+key&archived=1&song=1004')).toEqual({
@@ -95,6 +135,7 @@ describe('the address', () => {
       missing: 'original key',
       archived: true,
       song: 1004,
+      form: '',
     });
   });
 

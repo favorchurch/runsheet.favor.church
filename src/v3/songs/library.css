@@ -129,6 +129,58 @@
 .v3 .sg-yt-t span { font-weight: 400; color: var(--nav-muted); }
 .v3 .sg-yt-play { width: var(--row-min); height: var(--row-min); stroke-width: 1; }
 .v3 .sg-yt-brand { position: absolute; right: var(--s3); bottom: var(--s2); font-size: var(--t-xs); font-weight: 700; color: var(--nav-muted); }
+/* ---------- edit and new ---------- */
+.v3 .sg-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.v3 .sg-reason { flex-basis: 100%; }
+.v3 .sg-btn-s { min-height: var(--s6); padding: 0 var(--s3); font-size: var(--t-s); }
+.v3 .sg-note-acts { display: flex; gap: var(--s2); margin-top: var(--s2); }
+.v3 .sg-form { display: grid; gap: var(--s3); align-content: start; }
+.v3 .sg-form:focus { outline: none; }
+/* the stamped grey of an empty field, which Tailwind's preflight makes lighter */
+.v3 .sg-form :is(input, textarea)::placeholder { color: revert; opacity: 1; }
+.v3 .sg-form .v3-field + .v3-field { margin-top: 0; }
+.v3 .sg-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); align-items: start; }
+.v3 .sg-hint { margin-top: calc(var(--s1) * -1); }
+.v3 .sg-sel { position: relative; }
+.v3 .sg-sel select.v3-inp { appearance: none; -webkit-appearance: none; height: var(--touch); padding-right: calc(var(--s6) + var(--s1)); }
+.v3 .sg-sel::after { content: ''; position: absolute; right: var(--s4); bottom: calc(var(--touch) / 2 - var(--s1) / 2); width: var(--s2); height: var(--s2); border-right: calc(var(--hair) * 2) solid var(--ink); border-bottom: calc(var(--hair) * 2) solid var(--ink); transform: rotate(45deg) translate(-25%, -25%); pointer-events: none; }
+.v3 .sg-tags { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
+.v3 .sg-tags .v3-inp { flex: 1 1 calc(var(--s7) * 3); width: auto; }
+.v3 .sg-tag { display: inline-flex; align-items: center; margin-right: 0; padding-right: 0; line-height: 1.9; }
+.v3 .sg-tag button { display: grid; place-items: center; width: var(--s5); height: var(--s5); padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
+.v3 .sg-set { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: var(--s2); }
+.v3 .sg-set legend { width: 100%; padding: 0; }
+.v3 .sg-sheet { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) var(--touch); gap: var(--s2); }
+.v3 .sg-row-err { grid-column: 1 / -1; margin: 0; }
+.v3 .sg-lyr { display: grid; gap: var(--s1); }
+.v3 .sg-lyr-h { display: grid; grid-template-columns: minmax(0, 1fr) var(--touch); align-items: center; gap: var(--s1); }
+.v3 .sg-lyr-h .v3-inp { font-weight: 700; }
+.v3 .sg-lyr textarea.v3-inp { line-height: 1.45; }
+/* a create action is the whole row, with a muted plus at the right */
+.v3 .sg-addrow { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: var(--touch); padding: 0 var(--s3); border: var(--hair) dashed var(--rule-2); border-radius: var(--r1); background: none; color: var(--muted); font: inherit; font-size: var(--t-m); cursor: pointer; }
+.v3 .sg-addrow:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: var(--ring-offset); }
+@media (hover: hover) { .v3 .sg-addrow:hover { background: var(--sunk); color: var(--ink); } }
+.v3 .sg-outcome { display: grid; gap: var(--s3); }
+.v3 .sg-conf-o { margin-top: var(--s2); border: var(--hair) solid var(--rule-2); border-radius: var(--r1); overflow: hidden; }
+.v3 .sg-conf-o .v3-cf-val { white-space: pre-line; overflow-wrap: anywhere; }
+.v3 .sg-save { position: sticky; bottom: calc(var(--tab-h) + env(safe-area-inset-bottom)); z-index: var(--z-fab); display: flex; align-items: center; gap: var(--s2); padding: var(--s2) var(--s4); background: var(--surface); border-top: var(--hair) solid var(--rule-2); }
+.v3 .sg-save-msg { flex: 1; min-width: 0; font-size: var(--t-s); line-height: 1.3; color: var(--muted); }
+/* a field that takes the focus stays clear of the bars over the page, also in the little room above a keyboard */
+.v3 .sg-form :is(input, select, textarea, button), .v3 .sg-outcome { scroll-margin-block: calc(var(--s7) + var(--s5)) calc(var(--tab-h) + var(--touch) + var(--s6) + env(safe-area-inset-bottom)); }
+/* on a low screen (a phone on its side, or one that makes room for its keyboard) the bar ends the form: fixed, it would cover the field */
+@media (max-width: 1179px) and (max-height: 500px) {
+  .v3 .sg-save { position: static; }
+  .v3 .sg-form :is(input, select, textarea, button), .v3 .sg-outcome { scroll-margin-block: calc(var(--s7) + var(--s5)) calc(var(--tab-h) + var(--s3) + env(safe-area-inset-bottom)); }
+}
+@media (min-width: 900px) {
+  .v3 .sg-save { bottom: 0; padding-inline: var(--s6); }
+  /* the tools line has room for the button alone: the strip says offline too */
+  .v3 .sg-page .v3-svcs-acts .v3-reason { display: none; }
+}
+@media (min-width: 1180px) {
+  .v3 .sg-save { position: static; padding-inline: var(--s5); }
+  .v3 .sg-form :is(input, select, textarea, button), .v3 .sg-outcome { scroll-margin-block: var(--s4); }
+}
 .v3 .sg-foot { margin-top: var(--s5); font-size: var(--t-xs); line-height: 1.5; }
 .v3 .sg-body .v3-mini { display: block; min-height: 0; padding: 0; color: inherit; font-size: inherit; }
 .v3 .sg-body .v3-mini .v3-spin { display: inline; }

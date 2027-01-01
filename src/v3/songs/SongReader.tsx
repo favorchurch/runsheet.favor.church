@@ -1,7 +1,7 @@
 'use client';
 
-import { ChevronDownIcon, ChevronRightIcon, DocumentTextIcon, PlayCircleIcon } from '@heroicons/react/24/outline';
-import { Fragment, useId, useRef, useState, type RefObject } from 'react';
+import { ChevronDownIcon, ChevronRightIcon, DocumentTextIcon, PencilIcon, PlayCircleIcon } from '@heroicons/react/24/outline';
+import { Fragment, useEffect, useId, useRef, useState, type RefObject } from 'react';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { safeHref } from '@/lib/safeHref';
 import { SIGNED_OUT_MESSAGE } from '@/lib/signedOut';
@@ -10,9 +10,10 @@ import { isIsoDate } from '@/lib/v3/schedule/scheduleRule';
 import { CAMPUS_NAMES, formatDayMonth } from '@/v3/services/model';
 import { toneOf } from '@/v3/services/filter/tone';
 import { Button, cx, EmptyValue, MiniLoading, Note, Spinner } from '@/v3/ui';
-import { SongPaneBar } from './SongPaneBar';
+import { SongPaneBar, type PaneBarRefs } from './SongPaneBar';
 import type { OpenSong } from './SongsScreen';
 import { useAnswer } from './useAnswer';
+import { OFFLINE_NOTE } from './view';
 
 const WEEKDAY_UPPER = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'] as const;
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
@@ -130,25 +131,22 @@ function Video({ videoId, title, artist }: { videoId: string; title: string; art
   );
 }
 
-export interface SongReaderProps {
+export interface SongReaderProps extends PaneBarRefs {
   open: OpenSong;
   loadSong: (songId: number) => Promise<SongAnswer>;
   loadHistory: (songId: number) => Promise<SongHistoryAnswer>;
   year: number;
   /** Fixtures only: opens the Sung section on the first song rendered. */
   initialSungOpen?: boolean;
-  backRef?: RefObject<HTMLButtonElement | null>;
-  closeRef?: RefObject<HTMLButtonElement | null>;
-  headingRef?: RefObject<HTMLHeadingElement | null>;
-  headingId?: string;
+  editRef?: RefObject<HTMLButtonElement | null>;
 }
 
 /**
  * One song (issue 669, part 1): dark green top bar, facts, themes, chord sheets, closed Sung line
  * that loads history on first opening, lyrics as plain text, YouTube player on first tap, and the
- * small last line. Read-only.
+ * small last line. Edit, for people who can, opens the form in its place.
  */
-export function SongReader({ open, loadSong, loadHistory, year, initialSungOpen = false, backRef, closeRef, headingRef, headingId }: SongReaderProps) {
+export function SongReader({ open, loadSong, loadHistory, year, initialSungOpen = false, ...refs }: SongReaderProps) {
   const initialSongId = useRef(open.songId);
   return (
     <SongReaderBody
@@ -158,10 +156,7 @@ export function SongReader({ open, loadSong, loadHistory, year, initialSungOpen 
       loadHistory={loadHistory}
       year={year}
       startSungOpen={initialSungOpen && open.songId === initialSongId.current}
-      backRef={backRef}
-      closeRef={closeRef}
-      headingRef={headingRef}
-      headingId={headingId}
+      {...refs}
     />
   );
 }
@@ -176,8 +171,9 @@ function SongReaderBody({
   closeRef,
   headingRef,
   headingId,
+  editRef,
 }: Omit<SongReaderProps, 'initialSungOpen'> & { startSungOpen: boolean }) {
-  const { songId, song: listSong, usage, summary, onClose } = open;
+  const { songId, song: listSong, usage, summary, online, version, saved, pages, onClose, onEdit } = open;
   const [songAttempt, setSongAttempt] = useState(0);
   const [sungOpen, setSungOpen] = useState(startSungOpen);
   const [historyAsked, setHistoryAsked] = useState(startSungOpen);
@@ -189,11 +185,17 @@ function SongReaderBody({
   const sungPanelId = useId();
   const lyricsId = useId();
   const videoLabelId = useId();
+  const offlineId = useId();
 
-  const songAnswer = useAnswer(() => loadSong(songId), songAttempt);
-  const historyAnswer = useAnswer(historyAsked ? () => loadHistory(songId) : null, historyAttempt);
+  const songAnswer = useAnswer(saved ? null : () => loadSong(songId), `${version} ${songAttempt}`);
+  const historyAnswer = useAnswer(historyAsked ? () => loadHistory(songId) : null, `${version} ${historyAttempt}`);
 
-  const page: SongPage | undefined = songAnswer?.ok ? songAnswer.song : undefined;
+  const answered = saved ?? (songAnswer?.ok ? songAnswer.song : undefined);
+  useEffect(() => {
+    if (answered) pages?.set(answered.id, answered);
+  }, [answered, pages]);
+  // While the song is read again it stays as it was read last, with its place and a playing video.
+  const page: SongPage | undefined = answered ?? (songAnswer ? undefined : pages?.get(songId));
   const title = page?.title ?? listSong?.title ?? 'Song';
   const artist = page ? (page.artist ?? 'No artist yet') : listSong ? (listSong.artist ?? 'No artist yet') : undefined;
 
@@ -204,17 +206,18 @@ function SongReaderBody({
   };
 
   let body;
-  if (songAnswer === undefined) {
+  if (!page && songAnswer === undefined) {
     body = <MiniLoading label="Loading song" rows={4} />;
-  } else if (!songAnswer || !songAnswer.ok) {
-    if (songAnswer?.notFound) {
+  } else if (!page) {
+    const refused = songAnswer?.ok ? undefined : songAnswer;
+    if (refused?.notFound) {
       body = <Note>This song is not in the library.</Note>;
     } else {
       body = (
         <div role="alert" className="v3-svcs-err">
           <Note tone="bad">
-            {songAnswer?.error === SIGNED_OUT_MESSAGE ? (
-              <span>{songAnswer.error}</span>
+            {refused?.error === SIGNED_OUT_MESSAGE ? (
+              <span>{refused.error}</span>
             ) : (
               <span>
                 <b>Could not load this song.</b> Check your connection and try again.
@@ -226,7 +229,7 @@ function SongReaderBody({
       );
     }
   } else {
-    const song = songAnswer.song;
+    const song = page;
     const facts: Array<[string, string | undefined]> = [
       ['Original key', song.key],
       ['BPM', song.bpm],
@@ -296,6 +299,13 @@ function SongReaderBody({
               <b>Archived.</b> Not offered for new picks. Services that used it still show it.
             </span>
           </Note>
+        ) : onEdit ? (
+          <div className="sg-acts">
+            <Button ref={editRef} disabled={!online} aria-describedby={online ? undefined : offlineId} icon={<PencilIcon aria-hidden="true" className="v3-ic" />} onClick={onEdit}>
+              Edit
+            </Button>
+            {online ? null : <span id={offlineId} className="v3-reason sg-reason">{OFFLINE_NOTE}</span>}
+          </div>
         ) : null}
 
         <dl className="sg-facts">

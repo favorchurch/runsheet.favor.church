@@ -157,6 +157,11 @@ export function holdScroll() {
   frame = window.requestAnimationFrame(step);
 }
 
+/** Ends the hold at once: for a screen that has something to show after a save that failed. */
+export function endScrollHold() {
+  releaseScroll?.();
+}
+
 /** Closes the question and leaves the person where they were. */
 function stay() {
   holdScroll();
