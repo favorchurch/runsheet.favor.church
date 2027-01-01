@@ -49,7 +49,7 @@ export const serviceDetails: McpTool<CallerSession, Input> = {
     const songs = await songTitles(onPage.flatMap(({ activity }) => activity.songItemId ?? []));
 
     const activities = onPage.map(({ activity, position: at }) => {
-      const key = currentServiceKeys(activity).text;
+      const key = oneLine(currentServiceKeys(activity).text);
       return {
         segmentId: activity.id,
         title: activity.titleText.trim() || 'Untitled',
