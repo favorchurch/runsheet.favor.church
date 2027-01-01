@@ -2,14 +2,16 @@
  * The rules of the song library (issue 669): what a Rock song item says, what it lacks, which titles
  * are doubled, tempo bands and what Find searches. Pure.
  */
-import { parseRockSongContent } from '@/lib/songParser';
+import { MARKDOWN_LINK, parseRockSongContent } from '@/lib/songParser';
 import type { SongSection } from '@/types/Song';
 import type { LibrarySong, MissingDetail, SongPage } from './types';
 
 /** Rock's content channel of songs, one for all campuses. */
 export const SONG_CHANNEL_ID = 18;
+/** Rock's content channel type of that channel. */
+export const SONG_CHANNEL_TYPE_ID = 8;
 /** Rock's `ContentChannelItem.Status` of a song in use. Any other is archived. */
-const APPROVED_STATUS = 2;
+export const APPROVED_STATUS = 2;
 
 export interface RockSongItem {
   Id: number;
@@ -50,18 +52,18 @@ export function searchText(song: Pick<LibrarySong, 'title' | 'artist' | 'ccli' |
   return [song.title, song.artist, song.ccli, song.themes.join(' '), words].join(' ').toLowerCase();
 }
 
-/** A markdown link, whose address may hold one pair of brackets. */
-const MARKDOWN_LINK = /\[[^\]]*\]\((?:[^()]|\([^()]*\))*\)/g;
 const BARE_URL = /https?:\/\/\S+/g;
 
 const withoutLinks = (text: string) => text.replace(MARKDOWN_LINK, '').replace(BARE_URL, '');
+/** Whether a text says something besides links. */
+export const hasWords = (text: string) => /[\p{L}\p{N}]/u.test(withoutLinks(text));
 
 /** The sections that hold words: not one that is only chart or video links. */
 function lyricSections(sections: SongSection[]): SongSection[] {
-  return sections.filter((section) => /[\p{L}\p{N}]/u.test(withoutLinks(section.content)));
+  return sections.filter((section) => hasWords(section.content));
 }
 
-function themeList(themes: string | undefined): string[] {
+export function themeList(themes: string | undefined): string[] {
   return [...new Set((themes ?? '').split(/[,;]/).map((theme) => theme.trim()).filter(Boolean))];
 }
 
