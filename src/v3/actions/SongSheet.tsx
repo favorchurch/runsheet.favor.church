@@ -1,12 +1,13 @@
 'use client';
 
-import { ArchiveBoxIcon, DocumentTextIcon, MusicalNoteIcon, PlayCircleIcon } from '@heroicons/react/24/outline';
+import { ArchiveBoxIcon, DocumentTextIcon, MusicalNoteIcon } from '@heroicons/react/24/outline';
 import { Button, Dialog, Note, Spinner, Tag } from '@/v3/ui';
 import type { SongDetails } from '@/types/Song';
 import type { ServiceActionsApi } from './types';
 import { useLoad } from './useLoad';
 import { currentServiceKeys } from '@/v3/songs/key/model';
 import { safeHref } from '@/lib/safeHref';
+import { SongVideo } from '@/v3/songs/SongVideo';
 
 function Facts({
   song,
@@ -86,7 +87,6 @@ export function SongSheet({
   const loaded = useLoad(() => api.loadSong({ songId, title }), `${songId}`);
   const state = loaded.state;
   const song = state.status === 'ready' && state.data.success ? state.data.song : null;
-  const youtubeHref = song?.youtubeUrl ? safeHref(song.youtubeUrl) : null;
 
   let body;
   if (state.status === 'loading') {
@@ -131,14 +131,7 @@ export function SongSheet({
           </p>
         ) : null}
         <Facts activityTitle={activityTitle} songKeys={songKeys} song={song} fallbackKey={songKey} fallbackBpm={bpm} />
-        {youtubeHref ? (
-          <div className="v3-act-files">
-            <a className="v3-btn" href={youtubeHref} target="_blank" rel="noopener noreferrer">
-              <PlayCircleIcon aria-hidden="true" className="v3-ic" />
-              Watch on YouTube
-            </a>
-          </div>
-        ) : null}
+        {song.youtubeUrl ? <SongVideo url={song.youtubeUrl} title={song.title} /> : null}
         {song.sheetMusicLinks.length > 0 ? (
           <div className="v3-act-files">
             {song.sheetMusicLinks.map((link) => {

@@ -144,12 +144,11 @@ describe('one song reader', () => {
     expect(pane.querySelector('.sg-lyrics img')).toBeNull();
     expect(within(pane).getByText(/<img src=x onerror=alert\(1\)>/)).toBeInTheDocument();
 
-    // Video loads youtube-nocookie.com only on first tap.
-    expect(pane.querySelector('iframe')).toBeNull();
-    fireEvent.click(within(pane).getByRole('button', { name: 'Play All My Days on YouTube' }));
-    const iframe = pane.querySelector('iframe');
-    expect(iframe).not.toBeNull();
-    expect(iframe).toHaveAttribute('src', 'https://www.youtube-nocookie.com/embed/M7lc1UVf-VE?autoplay=1&rel=0');
+    const iframe = await within(pane).findByTitle('All My Days on YouTube');
+    expect(iframe).toHaveAttribute('src', 'https://www.youtube-nocookie.com/embed/M7lc1UVf-VE');
+    expect(iframe).toHaveAttribute('loading', 'lazy');
+    expect(iframe).toHaveAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+    expect(within(pane).getByRole('link', { name: 'Watch on YouTube' })).toHaveAttribute('rel', 'noopener noreferrer');
 
     // Last line shows added and changed dates (no author).
     expect(body.querySelector('.sg-foot')).toHaveTextContent('In the library since 1 Jan 2024. Changed 1 Dec 2026.');
@@ -368,7 +367,7 @@ describe('one song reader', () => {
     );
     const pane = await screen.findByRole('complementary', { name: 'All My Days' });
     await within(pane).findByText('Original key');
-    expect(within(pane).queryByRole('heading', { name: 'Video' })).toBeNull();
+    expect(pane.querySelector('iframe')).toBeNull();
     fireEvent.click(within(pane).getByRole('button', { name: /Sung/ }));
     expect(await within(pane).findByText(/Last/)).toHaveTextContent(/^Last SUN 15 Nov 2026$/);
     unmount();
@@ -382,8 +381,7 @@ describe('one song reader', () => {
       />,
     );
     const mobilePane = await screen.findByRole('complementary', { name: 'All My Days' });
-    fireEvent.click(await within(mobilePane).findByRole('button', { name: 'Play All My Days on YouTube' }));
-    expect(mobilePane.querySelector('iframe')).toHaveAttribute('src', 'https://www.youtube-nocookie.com/embed/M7lc1UVf-VE?autoplay=1&rel=0');
+    expect(await within(mobilePane).findByTitle('All My Days on YouTube')).toHaveAttribute('src', 'https://www.youtube-nocookie.com/embed/M7lc1UVf-VE');
   });
 
   it('says an archived song is archived without date or author, even for a reader via link', async () => {
@@ -426,7 +424,7 @@ describe('one song reader', () => {
     await within(pane).findByText('Original key');
     expect(loaders.song).toHaveBeenCalledTimes(1);
     expect(loaders.song).toHaveBeenCalledWith(1001);
-    expect(within(pane).queryByRole('heading', { name: 'Video' })).toBeNull();
+    expect(await within(pane).findByTitle('All My Days on YouTube')).toHaveAttribute('src', 'https://www.youtube-nocookie.com/embed/a');
     expect(pane.querySelector('.sg-foot')).toHaveTextContent(/^In the library since 1 Jan 2024\.$/);
 
     fireEvent.click(within(pane).getByRole('button', { name: /Sung/ }));
@@ -447,7 +445,7 @@ describe('one song reader', () => {
     );
     const shortPane = await screen.findByRole('complementary', { name: 'All My Days' });
     await within(shortPane).findByText('Original key');
-    expect(within(shortPane).queryByRole('heading', { name: 'Video' })).toBeNull();
+    expect(await within(shortPane).findByTitle('All My Days on YouTube')).toHaveAttribute('src', 'https://www.youtube-nocookie.com/embed/short');
   });
 
   it('never shows one song’s late answers under another song’s title', async () => {

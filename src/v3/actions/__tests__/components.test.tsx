@@ -323,6 +323,7 @@ describe('SongSheet (M37)', () => {
     const song = { ...STEADFAST, youtubeUrl: 'https://www.youtube.com/watch?v=Ij-OyBWfwpQ' };
     const { unmount } = render(<SongSheet songId={4} title="Steadfast" api={api({ loadSong: async () => ({ success: true, song }) })} onClose={() => undefined} />);
     const video = await screen.findByRole('link', { name: 'Watch on YouTube' });
+    expect(await screen.findByTitle('Steadfast on YouTube')).toHaveAttribute('src', 'https://www.youtube-nocookie.com/embed/Ij-OyBWfwpQ');
     expect(video).toHaveAttribute('href', 'https://www.youtube.com/watch?v=Ij-OyBWfwpQ');
     expect(video).toHaveAttribute('target', '_blank');
     expect(video).toHaveAttribute('rel', 'noopener noreferrer');

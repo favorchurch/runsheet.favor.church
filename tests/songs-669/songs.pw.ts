@@ -587,3 +587,19 @@ test.describe('one song', () => {
     await expect(archivedDialog.getByRole('link', { name: 'Open in Songs' })).toHaveAttribute('href', '/songs?song=1004');
   });
 });
+
+test('video frames fit song windows on phones', async ({ page }) => {
+  await page.route('https://www.youtube-nocookie.com/**', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<html></html>' }));
+  for (const size of [SMALL, PHONE]) {
+    for (const scene of ['library', 'song-sheet']) {
+      await open(page, scene, size, scene === 'library' ? 'song=1001' : '');
+      const frame = page.locator('iframe[src^="https://www.youtube-nocookie.com/embed/"]');
+      await expect(frame).toBeVisible();
+      const dimensions = await frame.evaluate(el => { const r = el.getBoundingClientRect(); return { width: r.width, height: r.height, left: r.left, right: r.right }; });
+      expect(dimensions.width / dimensions.height).toBeCloseTo(16 / 9, 1);
+      expect(dimensions.left).toBeGreaterThanOrEqual(0);
+      expect(dimensions.right).toBeLessThanOrEqual(size.width);
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+    }
+  }
+});
