@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { POST } from '@/app/mcp/route';
-import { fakeRock, NOW, token } from './testRock';
+import { fakeRock, groupsAsked, NOW, token } from './testRock';
 
 /**
  * What an assistant that is connected today is answered at POST /mcp, byte for byte: the status, the headers and the
@@ -27,7 +27,7 @@ function staffRows(path: string, filter: string): unknown[] | undefined {
   if (path === '/Groups') {
     return filter.startsWith('GroupTypeId eq 28')
       ? [{ Id: 900, GroupTypeId: 28, Name: 'Team', ParentGroupId: 32893 }]
-      : [{ Id: 70, CampusId: 1 }];
+      : groupsAsked(filter);
   }
   return undefined;
 }

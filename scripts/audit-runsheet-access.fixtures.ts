@@ -3,6 +3,7 @@ export interface AuditFixtureGroup {
   GroupTypeId: number;
   Name: string;
   ParentGroupId?: number | null;
+  IsActive: boolean;
 }
 
 export interface AuditFixtureMembership {
@@ -42,22 +43,22 @@ export interface RunsheetAccessAuditFixture {
  */
 export const RUNSHEET_ACCESS_AUDIT_FIXTURE: RunsheetAccessAuditFixture = {
   groups: [
-    { Id: 2, GroupTypeId: 1, Name: 'RSR - Rock Administration', ParentGroupId: null },
-    { Id: 46, GroupTypeId: 1, Name: 'Global Staff', ParentGroupId: null },
-    { Id: 32879, GroupTypeId: 1, Name: 'GLB | Dashboard Creator', ParentGroupId: null },
-    { Id: 4, GroupTypeId: 1, Name: 'WEB - Administration', ParentGroupId: null },
-    { Id: 5, GroupTypeId: 1, Name: 'WEB - General Editor', ParentGroupId: null },
-    { Id: 32893, GroupTypeId: 28, Name: 'Manila', ParentGroupId: null },
-    { Id: 32898, GroupTypeId: 28, Name: 'Brisbane', ParentGroupId: null },
-    { Id: 32902, GroupTypeId: 28, Name: 'Seoul', ParentGroupId: null },
-    { Id: 900, GroupTypeId: 28, Name: 'MNL Staff', ParentGroupId: 32893 },
-    { Id: 901, GroupTypeId: 28, Name: 'BNE Staff', ParentGroupId: 32898 },
-    { Id: 57, GroupTypeId: 23, Name: 'MNL Ministry Teams', ParentGroupId: null },
-    { Id: 59, GroupTypeId: 23, Name: 'BNE Ministry Teams', ParentGroupId: null },
-    { Id: 910, GroupTypeId: 23, Name: 'MNL Events Team', ParentGroupId: 57 },
-    { Id: 911, GroupTypeId: 23, Name: 'YTH Events Team', ParentGroupId: 57 },
-    { Id: 912, GroupTypeId: 23, Name: 'Orphan Events Team', ParentGroupId: 99999 },
-    { Id: 913, GroupTypeId: 23, Name: 'MNL Worship Team', ParentGroupId: 57 },
+    { Id: 2, GroupTypeId: 1, Name: 'RSR - Rock Administration', ParentGroupId: null, IsActive: true },
+    { Id: 46, GroupTypeId: 1, Name: 'Global Staff', ParentGroupId: null, IsActive: true },
+    { Id: 32879, GroupTypeId: 1, Name: 'GLB | Dashboard Creator', ParentGroupId: null, IsActive: true },
+    { Id: 4, GroupTypeId: 1, Name: 'WEB - Administration', ParentGroupId: null, IsActive: true },
+    { Id: 5, GroupTypeId: 1, Name: 'WEB - General Editor', ParentGroupId: null, IsActive: true },
+    { Id: 32893, GroupTypeId: 28, Name: 'Manila', ParentGroupId: null, IsActive: true },
+    { Id: 32898, GroupTypeId: 28, Name: 'Brisbane', ParentGroupId: null, IsActive: true },
+    { Id: 32902, GroupTypeId: 28, Name: 'Seoul', ParentGroupId: null, IsActive: true },
+    { Id: 900, GroupTypeId: 28, Name: 'MNL Staff', ParentGroupId: 32893, IsActive: true },
+    { Id: 901, GroupTypeId: 28, Name: 'BNE Staff', ParentGroupId: 32898, IsActive: true },
+    { Id: 57, GroupTypeId: 23, Name: 'MNL Ministry Teams', ParentGroupId: null, IsActive: true },
+    { Id: 59, GroupTypeId: 23, Name: 'BNE Ministry Teams', ParentGroupId: null, IsActive: true },
+    { Id: 910, GroupTypeId: 23, Name: 'MNL Events Team', ParentGroupId: 57, IsActive: true },
+    { Id: 911, GroupTypeId: 23, Name: 'YTH Events Team', ParentGroupId: 57, IsActive: true },
+    { Id: 912, GroupTypeId: 23, Name: 'Orphan Events Team', ParentGroupId: 99999, IsActive: true },
+    { Id: 913, GroupTypeId: 23, Name: 'MNL Worship Team', ParentGroupId: 57, IsActive: true },
   ],
   memberships: [
     { Id: 1, PersonId: 100, GroupId: 2, GroupTypeId: 1, GroupMemberStatus: 1 },
@@ -112,6 +113,7 @@ export const RUNSHEET_ACCESS_AUDIT_NODE_LIMIT_FIXTURE: RunsheetAccessAuditFixtur
       GroupTypeId: 28,
       Name: `Node Budget Group ${index}`,
       ParentGroupId: null,
+      IsActive: true,
     })),
   ],
   memberships: [

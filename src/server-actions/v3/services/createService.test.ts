@@ -3,6 +3,7 @@ import type { ServiceType } from '@/lib/v3/schedule/scheduleCategory';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet, rockPost } from '@/server-actions/internal/rockFetch';
+import { REDIS_KEY_PREFIX } from '@/constants/server';
 import { isRedisEnabled, redisCommand } from '@/server-actions/internal/redisClient';
 import { fetchGrowSchedules } from '@/server-actions/internal/rockGrowSchedules';
 import { rockCreateServiceRunsheet } from '@/server-actions/rockCreateServiceRunsheet';
@@ -311,7 +312,7 @@ describe('createService with a new schedule', () => {
       const answer = await redis.command(cmd);
       if (cmd[0] === 'SET') {
         if (how === 'unknown') redis.state.down = true;
-        else redis.state.store.set(String(cmd[1]), 'other');
+        else redis.state.store.set(String(cmd[1]).slice(REDIS_KEY_PREFIX.length), 'other');
       }
       return answer;
     }) as never);
@@ -519,6 +520,26 @@ describe('createService with an existing schedule', () => {
     expect(deleted).toEqual([81, 82]);
     expect(rows).toEqual([
       expect.objectContaining({ title: 'Welcome', isNew: true, order: 1, attributeValues: { [SIBLINGKEY_ATTRIBUTE_KEY]: '', PLATFORM: 'Host' } }),
+    ]);
+  });
+
+  it('takes each template song with its key', async () => {
+    asEditor();
+    details.mockImplementation((async (id: number) =>
+      id === 30
+        ? {
+            success: true,
+            data: {
+              name: 'MNL // Youth Template',
+              items: [{ id: 1, title: 'Worship', order: 1, duration: 20, songItemId: 555, attributeValues: { SONGKEYS: 'Bb-B' } }],
+            },
+          }
+        : { success: true, data: { name: 'new', items: [] } }) as never);
+
+    await createService({ campus: 'MNL', type: 'sunday', date: '2026-12-20', scheduleId: 55, templateId: 30 });
+
+    expect(bulkSave.mock.calls[0][1]).toEqual([
+      expect.objectContaining({ isNew: true, songItemId: 555, attributeValues: expect.objectContaining({ SONGKEYS: 'Bb-B' }) }),
     ]);
   });
 

@@ -80,4 +80,6 @@ export interface RunsheetDetails {
   templateName?: string;
   /** Set when Rock has the SECTION item attribute. Its value is on each row, never in `columns`. */
   sectionsEnabled?: true;
+  /** Set when Rock has the SONGKEYS item attribute. Its value is on each row, never in `columns`. */
+  songKeysEnabled?: true;
 }

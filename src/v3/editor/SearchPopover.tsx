@@ -22,6 +22,7 @@ export function SearchPopover({
   onClose,
   extra,
   opener,
+  otherOpener,
   initialQuery = '',
   enterPicks = false,
 }: {
@@ -35,6 +36,8 @@ export function SearchPopover({
   extra?: (query: string) => SearchOption | null;
   /** The button that opened it: its own click toggles, so it does not count as outside. */
   opener?: RefObject<HTMLElement | null>;
+  /** A second button that toggles the same search, such as the pencil beside a song's name. */
+  otherOpener?: RefObject<HTMLElement | null>;
   /** Text already in the box when it opens (a key typed on a selected People cell). */
   initialQuery?: string;
   /** Enter in the box adds the top match (the grid's People picker); off elsewhere. */
@@ -76,12 +79,12 @@ export function SearchPopover({
   useEffect(() => {
     const onPointerDown = (event: MouseEvent) => {
       const target = event.target as Node;
-      if (opener?.current?.contains(target)) return;
+      if (opener?.current?.contains(target) || otherOpener?.current?.contains(target)) return;
       if (wrapRef.current && !wrapRef.current.contains(target)) close();
     };
     document.addEventListener('mousedown', onPointerDown);
     return () => document.removeEventListener('mousedown', onPointerDown);
-  }, [opener]);
+  }, [opener, otherOpener]);
 
   useEffect(() => {
     const trimmed = query.trim();

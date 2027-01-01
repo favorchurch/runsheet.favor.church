@@ -7,7 +7,8 @@ import { assertAuthenticated } from '@/auth0-hooks/server/assertAuthenticated';
 import { assertCallerMayWrite, callerWantsFreshReads } from '@/auth0-hooks/server/callerSession';
 import { ROCK_API_KEY, ROCK_API_URL, ROCK_FETCH_REVALIDATE_SECONDS } from '@/constants/server';
 import { redactRockUrl, serverLog, truncateForLog } from '@/lib/serverLog';
-import { bustRockObjectCache, readRockObjectCache, writeRockObjectCache } from '@/server-actions/internal/rockObjectCache';
+import { bustRockObjectCache, readRockObjectCache, writeRockMissingCache, writeRockObjectCache } from '@/server-actions/internal/rockObjectCache';
+import { ROSTER_CACHE_TAGS } from '@/server-actions/internal/rosterTags';
 import type { RockQueryParams } from '@/types/RockQueryParams';
 
 const log = serverLog('rockFetch');
@@ -18,6 +19,18 @@ export class RockHttpError extends Error {
     this.name = 'RockHttpError';
   }
 }
+
+export interface RockGetOptions {
+  /** Anything but a list is an error. */
+  mustBeList?: true;
+  /**
+   * Cached reads only: keep a 404 as long as a found answer, so that the time of the answer does not tell a missing
+   * record from one the caller may not see.
+   */
+  cacheMissing?: true;
+}
+
+const notFoundMessage = 'Rock API error: 404';
 
 /** Build the Next.js fetch cache tag for a Rock path (e.g. `/Groups/5` → `rock:groups`). */
 function deriveRockTag(url: string): string {
@@ -38,6 +51,16 @@ function deriveRockTag(url: string): string {
  */
 const ROCK_ALL_TAG = 'rock:all';
 
+function purgeTags(tags: readonly string[], url: string): void {
+  for (const tag of tags) {
+    try {
+      revalidateTag(tag);
+    } catch (err) {
+      log.warn(`Failed to revalidateTag ${tag} for ${url} during render context:`, err);
+    }
+  }
+}
+
 /**
  * Single entry point for all HTTP traffic to the Rock REST API.
  *
@@ -49,7 +72,8 @@ const ROCK_ALL_TAG = 'rock:all';
  *     (tagged revalidation for GETs, `no-store` for writes).
  *  5. On success, cache GET responses; on any write, bust BOTH the Redis object
  *     cache and the Next.js Data Cache (via `revalidateTag`) plus the group
- *     hierarchy cache, so subsequent reads never return stale data.
+ *     hierarchy cache, so subsequent reads never return stale data. A roster write
+ *     that failed purges the shared roster too: Rock may have made it all the same.
  *
  * Prefer the `rockGet` / `rockPost` / `rockPatch` / `rockDelete` wrappers below.
  *
@@ -76,7 +100,7 @@ export async function rockFetch(
    */
   ignoreStatuses?: number[],
   skipAuthentication = false,
-  options?: { mustBeList: true },
+  options?: RockGetOptions,
 ): Promise<any> {
   if (method !== 'GET') assertCallerMayWrite({ method, path: url });
   if (!skipAuthentication) {
@@ -113,6 +137,7 @@ export async function rockFetch(
     if (cached.hit && (!options?.mustBeList || Array.isArray(cached.value))) {
       return cached.value;
     }
+    if (options?.cacheMissing && cached.missing) throw new RockHttpError(404, notFoundMessage);
   }
 
   const fetchOptions: RequestInit = {
@@ -149,12 +174,28 @@ export async function rockFetch(
     try { parsed = JSON.parse(text); } catch { parsed = text; }
     return { response, text, parsed };
   };
-  let { response, text, parsed } = await read(false);
+  const purgeAfterFailedWrite = () => {
+    if (method !== 'GET' && ROSTER_CACHE_TAGS.includes(deriveRockTag(url))) purgeTags(ROSTER_CACHE_TAGS, url);
+  };
+  let { response, text, parsed } = await read(false).catch((error: unknown) => {
+    purgeAfterFailedWrite();
+    throw error;
+  });
   if (method === 'GET' && options?.mustBeList && response.ok && !Array.isArray(parsed) && !bypassCache) {
     ({ response, text, parsed } = await read(true));
   }
 
   if (response.ok) {
+    // Before the empty answer below: Rock can answer a write with no body (204), as it does a roster removal.
+    if (method !== 'GET') {
+      await bustRockObjectCache();
+      // Purge the Next.js Data Cache so reads don't return stale data on the
+      // next refetch. Mirrors the Redis bust above so both server caches
+      // invalidate symmetrically: the mutated entity's own tag, plus the global
+      // tag for responses that embed it (see ROCK_ALL_TAG).
+      purgeTags([deriveRockTag(url), ROCK_ALL_TAG], url);
+    }
+
     if (!text || text.trim() === '') {
       if (method === 'GET' && options?.mustBeList) throw new Error(`Rock API returned an invalid list for ${url.split('?')[0]}`);
       return null;
@@ -165,30 +206,19 @@ export async function rockFetch(
     }
     if (method === 'GET' && !bypassCache) {
       await writeRockObjectCache(url, method, params, parsed);
-    } else if (method !== 'GET') {
-      await bustRockObjectCache();
-      // Purge the Next.js Data Cache so reads don't return stale data on the
-      // next refetch. Mirrors the Redis bust above so both server caches
-      // invalidate symmetrically: the mutated entity's own tag, plus the global
-      // tag for responses that embed it (see ROCK_ALL_TAG).
-      for (const tag of [deriveRockTag(url), ROCK_ALL_TAG]) {
-        try {
-          revalidateTag(tag);
-        } catch (err) {
-          log.warn(`Failed to revalidateTag ${tag} for ${url} during render context:`, err);
-        }
-      }
-
     }
 
     return parsed;
   }
+
+  if (options?.cacheMissing && !bypassCache && response.status === 404) await writeRockMissingCache(url, params);
 
   if (ignoreStatuses?.includes(response.status)) {
     log.warn(`Ignoring ${response.status} for ${method} ${redactRockUrl(fullUrl)} (treated as no-op)`);
     return null;
   }
 
+  purgeAfterFailedWrite();
   // Always surface the failing request (status + redacted URL). The raw Rock
   // response body can contain names, so it is only logged when ROCK_DEBUG is on.
   log.error(response.status, method, redactRockUrl(fullUrl));
@@ -201,7 +231,7 @@ export async function rockFetch(
 // Writes default to `noCache: true` since the response is never worth caching.
 
 /** Cacheable GET. Pass `noCache` to bypass the read cache for always-fresh data. */
-export const rockGet = (url: string, params?: RockQueryParams, noCache?: boolean, options?: { mustBeList: true }) =>
+export const rockGet = (url: string, params?: RockQueryParams, noCache?: boolean, options?: RockGetOptions) =>
   rockFetch(url, 'GET', params, undefined, noCache, undefined, false, options);
 
 /**

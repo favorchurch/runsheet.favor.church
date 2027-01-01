@@ -1,3 +1,4 @@
+import { uniqueKeylessPairs } from '@/lib/v3/songs/titleKey';
 /**
  * Pairs rows between a source runsheet and a sibling target so a cell edit
  * can be located in the other sheet. SIBLINGKEY is tried first because it
@@ -87,6 +88,23 @@ export function matchRows(
     }
 
     matches.push({ sourceRow: source, targetRow: null, via: 'none' });
+  }
+
+  const used = new Set(matches.flatMap((match) => match.targetRow ? [match.targetRow] : []));
+  const remainingSource = matches.filter((match) => !match.targetRow).map((match) => match.sourceRow);
+  const remainingTarget = targetRows.filter((row) => !used.has(row));
+  const keyless = uniqueKeylessPairs(sourceRows, targetRows, new Set(remainingSource), new Set(remainingTarget), titleOf);
+  for (const match of matches) {
+    if (match.targetRow) continue;
+    const target = keyless.get(match.sourceRow);
+    if (!target) continue;
+    match.targetRow = target;
+    match.via = 'title';
+    if (typeof match.sourceRow.id === 'number' && typeof target.id === 'number') {
+      const key = generateSiblingKey();
+      backfill.push({ channelId: -1, itemId: match.sourceRow.id, key });
+      backfill.push({ channelId: targetChannelId, itemId: target.id, key });
+    }
   }
 
   return { matches, backfill };

@@ -262,6 +262,14 @@
   border-top: 1px solid var(--rule);
   font-size: var(--t-m);
 }
+.v3 .v3-ws-songs li:has(.v3-sk-wrap) {
+  display: flex;
+  flex-wrap: wrap;
+  padding: var(--s1) 0;
+}
+.v3 .v3-ws-songs li:has(.v3-sk-wrap) > .v3-ws-song {
+  flex: 1 1 calc(var(--s7) * 3 + var(--s4));
+}
 .v3 .v3-ws-songs li:last-child {
   border-bottom: 1px solid var(--rule);
 }
@@ -270,6 +278,34 @@
   align-items: center;
   gap: var(--s2);
   min-width: 0;
+}
+/* A song's name opens its details: the whole line is the button, underlined as the key roles' names are. */
+.v3 button.v3-ws-song-btn {
+  flex: 1 1 auto;
+  min-height: var(--touch);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.v3 button.v3-ws-song-btn .v3-ws-trunc {
+  text-decoration: underline;
+  text-underline-offset: var(--mark);
+}
+.v3 button.v3-ws-song-btn:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+  border-radius: var(--r1);
+}
+.v3 .v3-act-b .v3-ws-songs li > button.v3-ws-song-btn {
+  grid-column: 1 / -1;
+}
+.v3 .v3-act-b button.v3-ws-song-btn .v3-ws-meta {
+  margin-left: auto;
 }
 .v3 .v3-ws-meta {
   color: var(--muted);
@@ -1353,7 +1389,59 @@
 }
 
 /* ================= issue 670: the second bar =================
-   The services of the day lead it as tabs, Cards and Table are at its end. One row. */
+   In the Table the services of the day lead it as tabs. In Cards the same-day compare toggles do ("10AM with [4PM]",
+   issue 303). Cards and Table are at its end. One row. */
+/* Every same-day service is its own toggle; with three or more they and presence scroll sideways in one
+   row. The view buttons and Finish editing sit after that part, so they never scroll away. */
+.v3 .v3-wsbar-scroll {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+  align-self: stretch;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.v3 .v3-wsbar-scroll::-webkit-scrollbar {
+  display: none;
+}
+.v3 .v3-wsbar-cmp,
+.v3 .v3-wsbar-cmp .v3-cmp-qt {
+  flex: none;
+  white-space: nowrap;
+}
+.v3 .v3-wsbar-cmp {
+  flex: none;
+  gap: var(--s2);
+}
+.v3 .v3-wsbar-cmp .v3-cmp-quick-l {
+  font-size: var(--t-m);
+}
+.v3 .v3-wsbar-cmp .v3-cmp-qt {
+  height: var(--cmp-chip-bar-h);
+  padding: 0 var(--s3);
+  border-color: var(--muted);
+  background: transparent;
+  color: var(--ink);
+  font-size: var(--t-m);
+}
+.v3 .v3-wsbar-cmp .v3-cmp-qt::after {
+  inset: calc((var(--touch) - var(--cmp-chip-bar-h)) / -2) 0;
+}
+.v3 .v3-wsbar-cmp .v3-cmp-qt[aria-pressed='true'] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--nav-bg);
+  padding-left: var(--s2);
+}
+@media (hover: hover) {
+  .v3 .v3-wsbar-cmp .v3-cmp-qt:hover:not([aria-pressed='true']):not([aria-disabled='true']) {
+    background: var(--sunk);
+  }
+}
 /* With many services the strip scrolls inside itself; nothing beside it moves. */
 .v3 .v3-day {
   display: flex;
@@ -1467,6 +1555,7 @@
   }
 }
 @media (max-width: 899px) {
+  .v3 .v3-wsbar[data-compare],
   .v3 .v3-wsbar[data-tabs] {
     padding-right: var(--s2);
   }
@@ -1599,6 +1688,9 @@ html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
   }
   .v3 .v3-ws:not(:has(> .v3-ws-top .v3-wsbar)) {
     --ws-head: calc(var(--ws-bar1-h) + var(--ws-hair) + var(--ws-apply));
+  }
+  .v3 .v3-ws-top {
+    --cmp-chip-bar-h: var(--ws-chip-h);
   }
   .v3 .v3-wsbar-gap {
     display: block;

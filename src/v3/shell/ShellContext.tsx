@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect } from 'react';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import type { LiveNavScope } from './liveNavigation';
 import type { DestinationId } from './destinations';
+import type { NewestRead } from './readAccess';
 import type { ConfirmedPerson } from './confirmedPerson';
 import type { RosterCountReports } from './useRosterCount';
 import type { ShellUser } from './shellUser';
@@ -16,12 +17,15 @@ export interface ShellContextValue {
   /** Who the gate let in on this load, or null while that is not known (and in fixtures). */
   confirmed?: ShellPerson | null;
   /**
-   * Set once a read of this load was made with other access than the gate confirmed, to the stamp of that
-   * read: what was saved on the device before no longer stands, until the app is loaded again.
+   * Set once a read of this load was made with other access than the gate confirmed, to the stamp of the newest
+   * read: what was saved on the device before no longer stands, until the app is loaded again. ACCESS_ENDED is
+   * final for this document, and no read matches it.
    */
   revokedBy?: string;
-  /** Takes a read's stamp that is not the confirmed one. */
-  revoke?: (stamp: string | null) => void;
+  /** The newest read, by the server's time of it. */
+  newest?: NewestRead;
+  /** Takes a read's stamp and the server's time of it. One that is not newer than the newest read is refused. */
+  revoke?: (stamp: string | null, readAt?: string) => void;
   /** Opens the Account sheet. Focus returns to whatever opened it. */
   openAccount: () => void;
   /** A page that knows better than its path which destination is current (a template). Null clears it. */

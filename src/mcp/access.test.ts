@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, jest } from '@jest/globals';
 import { handleMcp } from './app';
-import { fakeRock, NOW, token } from './testRock';
+import { fakeRock, groupsAsked, NOW, token } from './testRock';
 
 /** The app's own access rules, end to end, for people known only by their sign-in token. */
 jest.mock('@/constants/server', () => ({
@@ -30,7 +30,7 @@ function memberships(path: string, filter: string): unknown[] | undefined {
     case '/GroupMembers':
       return person === 1 ? [{ Id: 1, GroupId: 900, GroupRoleId: 1, GroupTypeId: 28, GroupMemberStatus: 1 }] : [];
     case '/Groups':
-      return filter.startsWith('GroupTypeId eq 28') ? [{ Id: 900, GroupTypeId: 28, Name: 'Team', ParentGroupId: 32893 }] : [{ Id: 70, CampusId: 1 }];
+      return filter.startsWith('GroupTypeId eq 28') ? [{ Id: 900, GroupTypeId: 28, Name: 'Team', ParentGroupId: 32893 }] : groupsAsked(filter);
     case '/PersonAlias':
       return person === 2 ? [{ Id: 20 }] : [];
     case '/Attendances':

@@ -21,5 +21,7 @@ export const globalRundownFixtures: Record<string, ComponentType> = {
   'F543-c-sheet-viewer': dynamic(() => screens().then((m) => m.F543SheetViewer)),
   'F543-c-sheet-viewer-classic': withLook('classic', dynamic(() => screens().then((m) => m.F543SheetViewer))),
   'F543-c-sheet-brisbane': dynamic(() => screens().then((m) => m.F543SheetBrisbane)),
+  // Issue 601: Compare on a Global runsheet.
+  'S601-global-compare': dynamic(() => screens().then((m) => m.S601GlobalCompare)),
   'F543-c-sheet-editor': dynamic(() => screens().then((m) => m.F543SheetEditor)),
 };

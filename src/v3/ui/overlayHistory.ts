@@ -13,6 +13,8 @@ import { createContext, useContext, useEffect, useRef } from 'react';
 export const OVERLAY_KEY = '__runsheetOverlay';
 /** Fired when a Back or Forward step only opened or closed an overlay (Home ignores such a step). */
 export const OVERLAY_STEP_EVENT = 'runsheet:overlay-step';
+/** Fired when an overlay has taken its history entry as it opened, which the app router answers as it does a Back. */
+export const OVERLAY_OPEN_EVENT = 'runsheet:overlay-open';
 /**
  * True around an overlay that takes no history entry: the leave question, which must not drop the
  * Forward steps by pushing one (issue 542).
@@ -219,6 +221,7 @@ export function useOverlayHistory(open: boolean, onBack: () => void, options: { 
       } else {
         window.history.pushState({ ...ownState(), [OVERLAY_KEY]: entry.id }, '', window.location.href);
       }
+      window.dispatchEvent(new Event(OVERLAY_OPEN_EVENT));
     }
     const mine = entry;
     return () => {

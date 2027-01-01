@@ -66,12 +66,16 @@ function dirtyScreen(to?: string): LeaveScreen | undefined {
 }
 
 /**
- * What an address shows: path and query. The hash and compare's two history marks are not another place.
+ * What an address shows: path and query. The hash and compare's two history marks are not another place, nor is
+ * the Runsheet tab naming the service it chose itself as one the person chose.
  */
 function placeOf(href: string): string {
   const url = new URL(href, window.location.href);
   url.searchParams.delete(RETURN_PARAM);
   url.searchParams.delete(BACK_PARAM);
+  const auto = url.searchParams.get('autoService');
+  url.searchParams.delete('autoService');
+  if (auto !== null && !url.searchParams.has('service')) url.searchParams.set('service', auto);
   url.searchParams.sort();
   return url.origin + url.pathname + '?' + url.searchParams.toString();
 }
@@ -151,6 +155,11 @@ export function holdScroll() {
   USER_INPUT.forEach((type) => window.addEventListener(type, stop, { capture: true, passive: true }));
   releaseScroll = stop;
   frame = window.requestAnimationFrame(step);
+}
+
+/** Ends the hold at once: for a screen that has something to show after a save that failed. */
+export function endScrollHold() {
+  releaseScroll?.();
 }
 
 /** Closes the question and leaves the person where they were. */

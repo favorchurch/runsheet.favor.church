@@ -39,6 +39,7 @@ const paste = (from: ClipBlock, over: Partial<PasteTarget> = {}) =>
     deleted: () => false,
     unsaved: () => false,
     songKeys: true,
+    holdsKey: () => false,
     ...over,
   });
 const nothing = { columns: [], narrow: 0, rows: 0, times: 0, cells: 0 };
@@ -79,7 +80,7 @@ describe('songs', () => {
 
   it('writes the song and then its key, also an empty key, for every row, also with the song the row holds', () => {
     const rows = [activity(1, { songItemId: 911 }), activity(2)];
-    const planned = paste(block([TITLE], [title('Activity 1', song)], [title('Activity 2', { ...song, id: 912, key: 'Bb-B' })]), { rows });
+    const planned = paste(block([TITLE], [title('Activity 1', song)], [title('Activity 2', { ...song, id: 912, key: 'Bb-B' })]), { rows, holdsKey: (row) => row.id === 1 });
     // The order matters: a changed song drops the key the row had (issue 251), so the key comes after.
     expect(planned.writes).toEqual([
       [1, 'SONGITEMID', '911'],
@@ -91,6 +92,26 @@ describe('songs', () => {
       { id: 911, title: 'Morning Mercies' },
       { id: 912, title: 'Morning Mercies' },
     ]);
+  });
+
+  it('writes no empty key for a row that has none to empty: nothing there would change', () => {
+    expect(paste(block([TITLE], [title('Activity 1', song)])).writes).toEqual([[1, 'SONGITEMID', '911']]);
+  });
+
+  it('stores a key typed in a title as the same pitch of the list Rock takes', () => {
+    const planned = paste(block([TITLE], [title('Activity 1', { ...song, key: 'A#-Cb-Bb' })]));
+    expect(planned.writes).toContainEqual([1, 'SONGKEYS', 'Bb-B-Bb']);
+  });
+
+  it('leaves a key typed in the activity name where it is', () => {
+    const rows = [activity(1, { titleText: 'Fast Songs (D)', songItemId: 5 })];
+    // A song picked over this one would take "(D)" out of the name. A paste takes the name as the block has it.
+    for (const name of ['Fast Songs (D)', '']) {
+      expect(paste(block([TITLE], [title(name, { ...song, key: 'G' })]), { rows }).writes).toEqual([
+        [1, 'SONGITEMID', '911'],
+        [1, 'SONGKEYS', 'G'],
+      ]);
+    }
   });
 
   it('writes the song alone where the runsheet holds no key', () => {

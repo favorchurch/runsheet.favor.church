@@ -1,6 +1,8 @@
 import { htmlToPlainText, legacyValueToHtml } from '@/lib/richText';
 import { durationToStored } from '@/lib/v3/plan/duration';
 import { SONG_FIELD_KEY, type PlanActivity } from '@/lib/v3/plan/types';
+import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
+import { joinSongKeys, normalizeSongKeys, splitSongKeys } from '@/v3/songs/key/model';
 import { titleToStored } from '@/v3/sync/values';
 import type { CellWrite } from '../block/actions';
 import { cellText, type ClipBlock, type ClipCell, type ClipRow } from '../block/format';
@@ -17,9 +19,6 @@ import { textToRich } from '../menu/clipboard';
  * position, so a block made of outside text, whose columns have no key, always does.
  */
 
-/** Issue 251's field for the key a song is played in for one service. */
-const SONG_KEYS = 'SONGKEYS';
-
 export interface PasteTarget {
   rows: readonly PlanActivity[];
   table: readonly TableColumn[];
@@ -33,6 +32,8 @@ export interface PasteTarget {
   unsaved: (activity: PlanActivity) => boolean;
   /** The runsheet holds a key per service (issue 251). Without it a song is written alone. */
   songKeys: boolean;
+  /** The row has a key to empty, shown or stored. Without one an empty key is no change. */
+  holdsKey: (activity: PlanActivity) => boolean;
 }
 
 export interface LeftOut {
@@ -92,7 +93,9 @@ function pasteCell(plan: PastePlan, target: PasteTarget, activity: PlanActivity,
       // Both are written, also when nothing differs: a changed song takes its key with it (issue 251), so the
       // key follows its song, and an empty one empties what was there.
       set(SONG_FIELD_KEY, String(song.id));
-      if (target.songKeys) set(SONG_KEYS, song.key ?? '');
+      // Rock takes only the keys of its list: one typed in a title, such as A#, is stored as the same pitch there.
+      const key = joinSongKeys(normalizeSongKeys(splitSongKeys(song.key)));
+      if (target.songKeys && (key || target.holdsKey(activity))) set(SONG_KEYS_FIELD_KEY, key);
       return;
     }
     case 'minutes': {

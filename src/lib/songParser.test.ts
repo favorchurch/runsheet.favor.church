@@ -127,6 +127,68 @@ Here is my song
   });
 });
 
+describe('the one rule for a video', () => {
+  const HOSTS = ['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtube-nocookie.com', 'www.youtube-nocookie.com'];
+  const PATHS = ['watch?v=madeUpVid01', 'watch?list=a&v=madeUpVid01', 'embed/madeUpVid01', 'shorts/madeUpVid01', 'live/madeUpVid01', 'v/madeUpVid01'];
+  const VIDEOS = [
+    ...HOSTS.flatMap((host) => PATHS.map((path) => `https://${host}/${path}`)),
+    'https://youtu.be/madeUpVid01',
+    'youtube.com/watch?v=madeUpVid01',
+  ];
+
+  it.each(VIDEOS)('reads %s', (url) => {
+    expect(extractYouTubeVideoId(url)).toBe('madeUpVid01');
+    const song = parseRockSongContent({ Id: 1, Title: 'x', Content: `## YouTube\n${url}` });
+    expect(song.youtubeVideoId).toBe('madeUpVid01');
+  });
+
+  it.each([
+    'https://www.youtube.com/@somechannel',
+    'https://www.youtube.com/channel/UCmadeUp',
+    'https://www.youtube.com/user/someone',
+    'https://www.youtube.com/c/someone/videos',
+    'https://www.youtube.com/playlist?list=PLmadeUp',
+    'https://www.youtube.com/embed/videoseries?list=PLmadeUp',
+    'https://www.youtube.com/embed/live_stream?channel=UCmadeUp',
+    'https://notyoutube.com/watch?v=madeUpVid01',
+    'https://files.example/youtube.com/watch?v=madeUpVid01',
+    'https://gaming.youtube.com/watch?v=madeUpVid01',
+  ])('reads no video in %s', (url) => {
+    expect(extractYouTubeVideoId(url)).toBeNull();
+    const song = parseRockSongContent({ Id: 1, Title: 'x', Content: `## YouTube\n${url}` });
+    expect(song.youtubeVideoId).toBeUndefined();
+    expect(song.youtubeUrl).toBeUndefined();
+  });
+
+  it.each([
+    ['youtube.com/watch?v=madeUpVid01', 'https://www.youtube.com/watch?v=madeUpVid01'],
+    ['see https://youtu.be/madeUpVid01.', 'https://youtu.be/madeUpVid01'],
+    ['https://www.youtube.com/watch/?v=madeUpVid01', 'https://www.youtube.com/watch/?v=madeUpVid01'],
+  ])('gives an https address for %s', (text, url) => {
+    expect(parseRockSongContent({ Id: 1, Title: 'x', Content: `## YouTube\n${text}` }).youtubeUrl).toBe(url);
+  });
+
+  it('passes over a channel to the video after it', () => {
+    const content = '## YouTube\nhttps://www.youtube.com/@somechannel\nhttps://youtu.be/madeUpVid01';
+    expect(parseRockSongContent({ Id: 1, Title: 'x', Content: content }).youtubeUrl).toBe('https://youtu.be/madeUpVid01');
+  });
+
+  it('takes the video section before a link pasted in the lyrics', () => {
+    const content = '## Verse 1\nhttps://youtu.be/pastedVid01\n## YouTube\nhttps://youtu.be/madeUpVid01';
+    expect(parseRockSongContent({ Id: 1, Title: 'x', Content: content }).youtubeUrl).toBe('https://youtu.be/madeUpVid01');
+  });
+});
+
+describe('files of a song', () => {
+  it('keeps the order of the files section, with brackets in names and addresses', () => {
+    const content = '## Sheet Music\n- [Bass part](https://files.example/bass)\n- [Chord Chart (A)](https://files.example/a_(2).pdf)';
+    expect(parseRockSongContent({ Id: 1, Title: 'x', Content: content }).sheetMusicLinks).toEqual([
+      { label: 'Bass part', url: 'https://files.example/bass' },
+      { label: 'Chord Chart (A)', url: 'https://files.example/a_(2).pdf' },
+    ]);
+  });
+});
+
 describe('extractYouTubeVideoId and extractYouTubeUrl', () => {
   it('extracts video ID from standard and non-standard youtube URLs', () => {
     expect(extractYouTubeVideoId('https://www.youtube.com/watch?v=Ij-OyBWfwpQ')).toBe('Ij-OyBWfwpQ');
@@ -156,5 +218,17 @@ describe('extractYouTubeVideoId and extractYouTubeUrl', () => {
   it('fails open on unparseable YouTube URLs without crashing', () => {
     expect(extractYouTubeVideoId('https://www.youtube.com/user/channelname')).toBeNull();
     expect(extractYouTubeUrl('https://www.youtube.com/user/channelname')).toBe('https://www.youtube.com/user/channelname');
+  });
+
+  it('reads the note under a fact, above the line, as the version of the song', () => {
+    const content = '**Artist:** Harbor Street\n(based on the recording by Northfield Choir)\n**Key:** A\n\n---\n\n## Chorus\nSing\n(sing again)';
+    expect(parseRockSongContent({ Id: 1, Title: 'Lantern', Content: content }).versionNote).toBe('(based on the recording by Northfield Choir)');
+  });
+
+  it.each([
+    ['a sung echo in the lyrics', '**Key:** A\n---\n(sing again)'],
+    ['a line under a fact when nothing ends the facts', '**Key:** A\n(sing again)'],
+  ])('does not take %s for a version', (_what, content) => {
+    expect(parseRockSongContent({ Id: 1, Title: 'Lantern', Content: content }).versionNote).toBeUndefined();
   });
 });

@@ -14,12 +14,14 @@ import {
   PlusIcon,
   TrashIcon,
 } from '@heroicons/react/24/outline';
+import { songDetailsName, useSongDetails } from '@/v3/actions/songDetails';
 import { RichTextContent } from '@/components/runsheet/RichTextContent';
-import { titleKeys } from '@/lib/v3/songs/titleKey';
+import { currentServiceKeys, KeyPicker } from '@/v3/songs/key';
 import { isRichTextEmpty } from '@/lib/richText';
+import { useId, type ReactNode } from 'react';
 import type { PlanActivity } from '@/lib/v3/plan/types';
 import { Button, cx, Menu, type MenuItem } from '@/v3/ui';
-import { matchesTeamView, type TeamView } from './model';
+import { matchesTeamView, MC_TALKING_POINTS, type TeamView } from './model';
 import type { WorkspaceChange, WorkspaceSong } from './types';
 
 export interface ActivityEditControls {
@@ -61,6 +63,13 @@ function sectionItems({ sections, busy }: ActivityEditControls): MenuItem[] {
   ];
 }
 
+export interface ActivityBodyKeyControl {
+  songKeysEnabled: boolean;
+  offline: boolean;
+  onKeyChange: (nextKeys: string) => void;
+  otherServiceOffer?: ReactNode;
+}
+
 /**
  * Expanded activity (SPEC "Service workspace"): detail as rich text, songs with key and BPM, team
  * notes as a fact list (the selected team's row tinted, the others muted), then the planner controls.
@@ -72,18 +81,33 @@ export function ActivityBody({
   songs,
   change,
   edit,
+  keyControl,
 }: {
   activity: PlanActivity;
   view: TeamView;
   songs: readonly WorkspaceSong[];
   change?: WorkspaceChange;
   edit?: ActivityEditControls;
+  keyControl?: ActivityBodyKeyControl;
 }) {
+  const openSong = useSongDetails();
+  const ids = useId();
   const notes = activity.teamNotes.filter((note) => !isRichTextEmpty(note.value));
   const hasDetail = !isRichTextEmpty(activity.detail || '');
   const title = activity.titleText || 'Untitled activity';
 
-  const hasTitleKeys = Boolean(titleKeys(activity.titleText));
+  const empty = !hasDetail && songs.length === 0 && notes.length === 0;
+  // As the dash of the closed row says: what the chosen team looks for is not here.
+  const missing =
+    empty || activity.section || view.id === 'all'
+      ? null
+      : view.id === 'platform'
+        ? hasDetail ? null : MC_TALKING_POINTS
+        : notes.some((note) => matchesTeamView(note.key, view)) ? null : `${view.label} note`;
+
+  const current = currentServiceKeys(activity);
+  const hasPlayedKey = current.text.length > 0;
+  const showKeyControl = Boolean(edit && keyControl?.songKeysEnabled && activity.songItemId !== null);
   return (
     <>
       {change ? (
@@ -102,19 +126,50 @@ export function ActivityBody({
         <div>
           <div className="v3-ws-lab">Songs</div>
           <ul className="v3-ws-songs">
-            {songs.map((song) => (
-              <li key={song.id}>
-                <span className="v3-ws-song">
-                  <MusicalNoteIcon aria-hidden="true" className="v3-ic" />
-                  <span className="v3-ws-trunc">{song.title}</span>
-                </span>
-                {(song.key && !hasTitleKeys) || song.bpm ? (
-                  <span className="v3-ws-meta">
-                    {[song.key && !hasTitleKeys ? `Original key ${song.key}` : '', song.bpm ? `${song.bpm} BPM` : ''].filter(Boolean).join(' · ')}
-                  </span>
-                ) : null}
-              </li>
-            ))}
+            {songs.map((song) => {
+              const showOriginal = Boolean(song.key) && !hasPlayedKey;
+              const playedLabel = !showKeyControl && current.source === 'stored' ? `Key ${current.text}` : '';
+              const meta = [
+                playedLabel,
+                showOriginal ? `Original key ${song.key}` : '',
+                song.bpm ? `${song.bpm} BPM` : '',
+              ].filter(Boolean).join(' · ');
+              const metaLine = meta ? <span id={`${ids}-${song.id}`} className="v3-ws-meta">{meta}</span> : null;
+              return (
+                <li key={song.id}>
+                  {openSong ? (
+                    <button
+                      type="button"
+                      className="v3-ws-song v3-ws-song-btn"
+                      aria-label={songDetailsName(song.title)}
+                      aria-describedby={meta ? `${ids}-${song.id}` : undefined}
+                      onClick={() => openSong({ ...song, activityTitle: activity.titleText, songKeys: activity.songKeys })}
+                    >
+                      <MusicalNoteIcon aria-hidden="true" className="v3-ic" />
+                      <span className="v3-ws-trunc">{song.title}</span>
+                      {metaLine}
+                    </button>
+                  ) : (
+                    <span className="v3-ws-song">
+                      <MusicalNoteIcon aria-hidden="true" className="v3-ic" />
+                      <span className="v3-ws-trunc">{song.title}</span>
+                    </span>
+                  )}
+                  {showKeyControl && keyControl ? (
+                    <KeyPicker
+                      songKeys={activity.songKeys}
+                      activityTitle={activity.titleText}
+                      originalKey={song.key}
+                      songTitle={song.title}
+                      disabled={keyControl.offline}
+                      onChange={keyControl.onKeyChange}
+                      after={keyControl.otherServiceOffer}
+                    />
+                  ) : null}
+                  {openSong ? null : metaLine}
+                </li>
+              );
+            })}
           </ul>
         </div>
       ) : null}
@@ -137,7 +192,8 @@ export function ActivityBody({
           </dl>
         </div>
       ) : null}
-      {!hasDetail && songs.length === 0 && notes.length === 0 && !(activity.section && edit) ? (
+      {missing ? <p className="v3-small v3-muted">No {missing}.</p> : null}
+      {empty && !(activity.section && edit) ? (
         <p className="v3-muted">No details for this activity yet.</p>
       ) : null}
       {edit ? (

@@ -427,7 +427,7 @@ function SetTimes({ row, reference }: { row: CompareRow; reference: CompareServi
 }
 
 /**
- * One activity: a green band with its title and tag, then, in the same band and the table's own
+ * One activity: a band with its title and tag, then, in the same band and the table's own
  * columns, its length under the field labels and each service's start time (no Start row). Then a
  * row per field: a value the same everywhere is one cell across, a differing one has a cell per
  * service with the changed words highlighted (design AC23, Rico compare R4).
@@ -467,7 +467,7 @@ function ActivityRows({
         </th>
       </tr>
       {row.uncertain ? (
-        <tr role="row" className="v3-cmp-when">
+        <tr role="row" className={cx('v3-cmp-when', row.heading && 'v3-cmp-secnote')}>
           <td role="cell" colSpan={n + 1} className="v3-cmp-pairnote">
             <div className="v3-cmp-wide">Paired by its place in the order. The titles are only partly the same.</div>
           </td>

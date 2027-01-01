@@ -158,11 +158,11 @@ describe('a block copied in one service and pasted in another', () => {
     const send = await copyThenPaste(eleven({ songKeysEnabled: true }));
     await pressSave();
     const songs = sent(send).filter(([, field]) => field === 'SONGITEMID' || field === 'SONGKEYS');
-    // Slow Songs had no key of its own: its library key, D, is not carried.
+    // Slow Songs had no key of its own: its library key, D, is not carried. The draft lists keys after songs.
     expect(songs).toEqual([
       [ACT.fastSongs, 'SONGITEMID', '911'],
-      [ACT.fastSongs, 'SONGKEYS', 'G'],
       [ACT.slowSongs, 'SONGITEMID', '912'],
+      [ACT.fastSongs, 'SONGKEYS', 'G'],
     ]);
   });
 
@@ -180,6 +180,46 @@ describe('a block copied in one service and pasted in another', () => {
     const send = await copyThenPaste(stale);
     await pressSave();
     expect(sent(send)).toContainEqual([ACT.slowSongs, 'SONGKEYS', '']);
+  });
+
+  it('empties the stored key when its song is pasted back over another one, unsaved', async () => {
+    const held = changed(eleven({ songKeysEnabled: true }), (activity) =>
+      activity.id === ACT.slowSongs + 5000 ? { songItemId: 912, songKeys: 'A', fields: { SONGITEMID: '912', SONGKEYS: 'A' } } : {},
+    );
+    const send = draftSend();
+    render(<Harness plan={held} send={send} />);
+    const pasteSong = (id: number) => {
+      select('7:0');
+      cell('7:0').focus();
+      pasteEvent({
+        'text/html': blockHtml({
+          v: 1,
+          columns: [{ key: 'ACTIVITYTITLE', label: 'Activity', kind: 'title' }],
+          rows: [{ cells: [{ kind: 'title', title: '', song: { id, title: 'Song ' + id } }] }],
+        }),
+      });
+    };
+    // The first drops the shown key with its song. The second brings the stored song back, whose stored key would
+    // come back with it.
+    pasteSong(920);
+    pasteSong(912);
+    await pressSave();
+    expect(sent(send)).toEqual([[ACT.slowSongs, 'SONGKEYS', '']]);
+  });
+
+  it('takes a song and its key back together with Undo after the Save, and stores that on the next Save', async () => {
+    const send = await copyThenPaste(eleven({ songKeysEnabled: true }));
+    await pressSave();
+    expect(barText()).not.toContain('not saved');
+    // After a Save each stored cell is a step of its own, as everywhere: songs saved with a key share one with it.
+    await act(async () => void fireEvent.click(undoButton()));
+    expect(cell('5:0')).not.toHaveTextContent('Morning Mercies');
+    await pressSave();
+    const back = (send.mock.calls[1][0] as SaveDraftInput).fields.map(({ itemId, field, value }) => [itemId - 5000, field, value]);
+    expect(back).toEqual([
+      [ACT.fastSongs, 'SONGITEMID', ''],
+      [ACT.fastSongs, 'SONGKEYS', ''],
+    ]);
   });
 
   it('counts nothing when what is pasted is what the cells hold', async () => {

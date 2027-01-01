@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { CallerRefused, runAsCaller, type CallerSession } from '@/auth0-hooks/server/callerSession';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet } from '@/server-actions/internal/rockFetch';
+import { REDIS_KEY_PREFIX } from '@/constants/server';
 import { redisCommand, isRedisEnabled } from '@/server-actions/internal/redisClient';
 import { rockCreateServiceRunsheet } from './rockCreateServiceRunsheet';
 import { rockSyncGrowRunsheets, resetGrowSyncLockForTests } from './rockSyncGrowRunsheets';
@@ -88,6 +89,7 @@ describe('rockSyncGrowRunsheets', () => {
     jest.mocked(redisCommand).mockResolvedValue(null as any);
     mockSession.mockResolvedValue({ rolesMap: { growEditor: ['19108'] } } as any);
     expect(await rockSyncGrowRunsheets()).toEqual({ success: true, created: 0 });
+    expect(redisCommand).toHaveBeenCalledWith(['SET', `${REDIS_KEY_PREFIX}runsheet:grow-sync`, '1', 'NX', 'EX', 600]);
   });
 });
 

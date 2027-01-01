@@ -10,7 +10,9 @@ import { FIXTURE_NOW, fixtureServiceApi } from '@/v3/actions/fixtures/data';
 import { PresenceAvatars } from '@/v3/awareness/PresenceAvatars';
 import '@/v3/bulk/bulk.css';
 import '@/v3/editor/editor.css';
+import '@/v3/songs/key/key.css';
 import { useActivityEditing } from '@/v3/editor/useActivityEditing';
+import type { EditorServices } from '@/v3/editor/types';
 import { VersionHistory } from '@/v3/history/VersionHistory';
 import { HISTORY_NOW, HISTORY_TIME_ZONE, fixtureHistoryClient } from '@/v3/history/fixtures/data';
 import { NoServiceToday } from '@/v3/runsheet-tab/states';
@@ -46,6 +48,27 @@ import { useLiveService } from '../useLiveService';
 
 /** A heading has no songs of its own, so the section scenes show none. */
 const NO_SONGS = {};
+/** The S251 song picker searches the made-up songs above, by title. */
+const MADE_UP_SERVICES = {
+  searchSongs: async (query: string) => {
+    const all = Object.values(MADE_UP_SONGS).flat();
+    const q = query.trim().toLowerCase();
+    return q ? all.filter((song) => song.title.toLowerCase().includes(q)) : all;
+  },
+} as EditorServices;
+/** The S251 routes show made-up songs only, so the song-key pictures carry no real titles. */
+const MADE_UP_SONGS: typeof FIXTURE_SONGS = {
+  [ACT.fastSongs]: [
+    { id: 'm1', title: 'Paper Lantern Road', key: 'G', bpm: 120 },
+    { id: 'm2', title: 'Tin Harbour Light', key: 'A', bpm: 126 },
+    { id: 'm3', title: 'Cedar Field Morning', key: 'B', bpm: 132 },
+  ],
+  [ACT.slowSongs]: [
+    { id: 'm4', title: 'Glass River Hymn Through The Long Quiet Evening Service', key: 'G', bpm: 68 },
+    { id: 'm5', title: 'Lantern Tide', key: 'E', bpm: 72 },
+    { id: 'm6', title: 'Quiet Orchard Hymn', key: 'C', bpm: 64 },
+  ],
+};
 /** The names the three same-day services need for the workspace bar to offer its compare toggles. */
 const SAME_DAY: Partial<Record<number, string>> = { 2291: '9AM', 2292: '11AM', 2293: '4PM' };
 const TODAY = '2026-12-13';
@@ -173,6 +196,8 @@ export interface R6Options {
   songs?: Readonly<Record<number, readonly WorkspaceSong[]>>;
   /** The 9:00 AM service without presence, the change bar and restricted notes. */
   quiet?: boolean;
+  /** Enables interactive song key editing (SONGKEYS field + made-up 4PM sibling offer) for /dev/v3/S251-edit. */
+  songKeysEdit?: boolean;
   role?: Role;
   entry?: 'tab' | 'link';
   service?: ServiceId;
@@ -358,7 +383,33 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
 
   const planned = useMemo(() => {
     const base = fixturePlan({ canEdit, startMinutes: service.start, channelId: service.id, roles: service.roles, entitled: canEdit && Boolean(service.busy) });
-    if (options.songKeys) return { ...base, activities: base.activities.map((a) => a.id === ACT.fastSongs ? { ...a, title: 'A Long Made Up Song Title For The Service (Bb-B-C-D)', titleText: 'A Long Made Up Song Title For The Service (Bb-B-C-D)' } : a) };
+    if (options.songKeys) {
+      return {
+        ...base,
+        ...(options.songKeysEdit ? { songKeysEnabled: true as const } : {}),
+        activities: base.activities.map((a) => {
+          if (a.id === ACT.fastSongs) {
+            return {
+              ...a,
+              title: 'A Long Made Up Song Title For The Service (Bb-B-C-D)',
+              titleText: 'A Long Made Up Song Title For The Service (Bb-B-C-D)',
+              ...(options.songKeysEdit ? { songItemId: 9001, fields: { ...a.fields, SONGITEMID: '9001', SONGKEYS: '' } } : {}),
+            };
+          }
+          if (options.songKeysEdit && a.id === ACT.slowSongs) {
+            return {
+              ...a,
+              title: 'Evening Worship Set',
+              titleText: 'Evening Worship Set',
+              songItemId: 9002,
+              songKeys: 'Bb-B',
+              fields: { ...a.fields, ACTIVITYTITLE: 'Evening Worship Set', SONGITEMID: '9002', SONGKEYS: 'Bb-B' },
+            };
+          }
+          return a;
+        }),
+      };
+    }
     if (options.empty) return { ...base, activities: [] };
     if (options.sections) {
       const sameDay = SAME_DAY[service.id];
@@ -384,19 +435,21 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
     return { ...base, activities: base.activities.map((a) => ({ ...a, detail: '', people: a.people.map((p) => ({ ...p, names: [] })), teamNotes: a.teamNotes.map((n) => ({ ...n, value: '' })) })) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canEdit, service, options.empty]);
-  const [prepStart, setPrepStart] = useState(options.prep?.start ?? service.start);
+  /** The S251 table shows the prep pencil and its day tag on the first activity, as an editor sees them before the service. */
+  const prepOpt = options.prep ?? (options.songKeys && options.bulk ? { start: 23 * 60 + 30 } : undefined);
+  const [prepStart, setPrepStart] = useState(prepOpt?.start ?? service.start);
   const { reshape } = options;
   const plan = useMemo(() => withStart(reshape ? reshape(planned) : planned, prepStart), [planned, prepStart, reshape]);
   const prep = useMemo<PrepHost | undefined>(() => {
-    if (!options.prep) return undefined;
+    if (!prepOpt) return undefined;
     const event = service.time ? parseTimeToMinutes(service.time) : null;
     return {
       event,
       dateKey: service.schedule.dateKey,
-      personId: options.prep.personId,
-      client: fixturePrepClient({ start: options.prep.start ?? service.start, event, answer: options.prep.answer, delayMs: 300 }),
+      personId: prepOpt.personId,
+      client: fixturePrepClient({ start: prepOpt.start ?? service.start, event, answer: prepOpt.answer, delayMs: 300 }),
       onStart: setPrepStart,
-      initial: options.prep.sheet,
+      initial: prepOpt.sheet,
     };
     // The made-up Rock lasts as long as the scene.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -429,10 +482,73 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
     const transport = fixtureSave(options.saveFail ? 'fail' : options.conflict ? 'conflict' : 'ok');
     return onWrite ? (request) => (onWrite('saveField'), transport(request)) : transport;
   }, [options.conflict, options.saveFail, onWrite]);
+  const songs = options.sections
+    ? NO_SONGS
+    : options.songKeysEdit
+      ? {
+          [ACT.fastSongs]: [{ id: 9001, title: 'Paper Lantern Road', key: 'G', bpm: 120 }],
+          [ACT.slowSongs]: [{ id: 9002, title: 'Glass River Hymn Through The Long Quiet Evening Service', key: 'Ab', bpm: 68 }],
+        }
+      : options.songKeys
+        ? MADE_UP_SONGS
+        : (options.songs ?? FIXTURE_SONGS);
+  const fixtureDraft = useMemo<DraftHost | undefined>(() => {
+    if (options.draft) return options.draft;
+    if (!options.songKeysEdit) return undefined;
+    const siblingKeys = new Map<number, string>([[9001, ''], [9002, 'G']]);
+    return {
+      identity: null,
+      tabs: null,
+      send: async (input) => ({
+        status: 'saved',
+        items: [
+          ...input.fields.map((f) => ({ target: { kind: 'field' as const, itemId: f.itemId, field: f.field }, state: 'stored' as const })),
+          ...input.moves.map((m) => ({ target: { kind: 'move' as const, itemId: m.itemId }, state: 'stored' as const })),
+        ],
+        newIds: {},
+        changes: input.fields.map((f) => ({
+          kind: 'field' as const,
+          itemId: f.itemId,
+          field: f.field,
+          fieldKind: f.field === 'SONGKEYS' ? ('songKeys' as const) : f.field === 'SONGITEMID' ? ('song' as const) : ('title' as const),
+          before: f.baseValue ?? '',
+          after: f.value,
+          title: '',
+        })),
+        conflicts: [],
+        history: { recorded: false, reason: 'unchanged' as const },
+      }),
+      otherServiceKeyTargets: (songItemId) =>
+        siblingKeys.has(songItemId)
+          ? [{ channelId: 2293, time: '4PM', itemId: 90000 + songItemId, songItemId, currentKeys: siblingKeys.get(songItemId) ?? '' }]
+          : [],
+      applyKeyToOtherService: async (target, keys) => {
+        siblingKeys.set(target.songItemId, keys);
+        return { ok: true };
+      },
+    };
+  }, [options.draft, options.songKeysEdit]);
+  const fixtureServices = useMemo(() => {
+    if (!options.songKeysEdit) return undefined;
+    const library = [
+      { id: 9001, title: 'Paper Lantern Road', key: 'G', bpm: 120 },
+      { id: 9002, title: 'Glass River Hymn Through The Long Quiet Evening Service', key: 'Ab', bpm: 68 },
+      { id: 9003, title: 'Cedar Field Morning', key: 'B', bpm: 132 },
+      { id: 9004, title: 'Quiet Orchard Hymn', key: 'C', bpm: 64 },
+    ];
+    return {
+      searchPeople: async () => [],
+      searchSongs: async (query: string) => {
+        const q = query.trim().toLowerCase();
+        return q ? library.filter((s) => s.title.toLowerCase().includes(q)) : library;
+      },
+    };
+  }, [options.songKeysEdit]);
   const editing = useActivityEditing({
     plan,
     save,
-    songs: options.sections ? NO_SONGS : (options.songs ?? FIXTURE_SONGS),
+    songs,
+    services: fixtureServices ?? (options.songKeys ? MADE_UP_SERVICES : undefined),
     savedAt: '9:46 AM',
     offline,
     initial: {
@@ -487,7 +603,7 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
             date={service.date}
             sub={service.sub}
             savedAt="9:46 AM"
-            songs={options.sections ? NO_SONGS : (options.songs ?? FIXTURE_SONGS)}
+            songs={options.sections ? NO_SONGS : options.songKeys ? MADE_UP_SONGS : (options.songs ?? FIXTURE_SONGS)}
             compare={options.compare || (options.sections && service.schedule.dateKey !== null) ? parts.compare : undefined}
             actions={actions}
             offline={offline}
@@ -517,7 +633,7 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
               sheet: options.sheet,
             }}
             motionPreference={options.motion}
-            draft={options.draft}
+            draft={fixtureDraft}
             serviceHref={options.tabs?.href}
             navigate={options.tabs?.navigate}
             prep={prep}

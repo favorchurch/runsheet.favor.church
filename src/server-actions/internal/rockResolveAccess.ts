@@ -153,6 +153,22 @@ async function fetchPersonByEmail(email: string) {
   return (Array.isArray(people) && people.length > 0 ? people[0] : null) as any | null;
 }
 
+/**
+ * Leaves out the memberships of groups that are switched off: only an active group gives access. Rock gives no row for a
+ * group that is archived or gone, so that one gives none either. A row that does not say is a failed read, never "off".
+ */
+async function inActiveGroups(memberships: any[], options: ReadOptions): Promise<any[]> {
+  const idOf = (m: any) => Number(m.GroupId ?? m.groupId);
+  const groups = await rawRockGetByIds('/Groups', 'Id', [...new Set(memberships.map(idOf))], { $select: 'Id,IsActive', $top: 500 }, undefined, options);
+  const active = new Set<number>();
+  for (const group of groups) {
+    if (typeof group?.IsActive !== 'boolean') throw new Error('Rock did not say whether a group is active');
+    if (group.IsActive) active.add(Number(group.Id));
+  }
+  return memberships.filter((m) => active.has(idOf(m)));
+}
+
+/** The person's memberships that the access rules look at, in active groups only. */
 async function fetchTeamMemberships(personId: number, options: ReadOptions = {}) {
   const memberships = (await rawRockGet('/GroupMembers', {
     $filter: `PersonId eq ${personId} and GroupMemberStatus eq '1' and IsArchived eq false`,
@@ -160,7 +176,7 @@ async function fetchTeamMemberships(personId: number, options: ReadOptions = {})
     $top: 500,
   }, options)) || [];
 
-  return memberships.filter((m: any) => {
+  const forRules = memberships.filter((m: any) => {
     const typeId = Number(m.GroupTypeId ?? m.groupTypeId);
     const groupId = Number(m.GroupId ?? m.groupId);
     // Include GroupType 1, Ministry Team (23), Organization Unit (28), and
@@ -173,6 +189,7 @@ async function fetchTeamMemberships(personId: number, options: ReadOptions = {})
       groupId in DEPARTMENT_ADMIN_VIEW_GROUPS
     );
   });
+  return inActiveGroups(forRules, options);
 }
 
 /** Fetch the group records needed for names and ancestry resolution. */

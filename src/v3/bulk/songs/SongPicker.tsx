@@ -1,21 +1,21 @@
 'use client';
 
 import { MusicalNoteIcon, XMarkIcon } from '@heroicons/react/24/outline';
-import { useEffect, useLayoutEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { SHARED_BAR_ATTR } from '@/v3/editor/BulkFormatBar';
 import { SearchPopover } from '@/v3/editor/SearchPopover';
 import type { EditorServices } from '@/v3/editor/types';
+import { KeyPicker } from '@/v3/songs/key';
 import { IconButton } from '@/v3/ui';
 import { useSheetDrag } from '@/v3/ui/sheetDrag';
 import { isWideViewport } from '@/v3/ui/uiMotion';
 import { stickyBottom } from '../stickyTop';
 import type { WorkspaceSong } from '@/v3/workspace/types';
-import { shownActivitySongs } from './SongLine';
+import { SONGS_OFFLINE_NOTE, shownActivitySongs } from './SongLine';
 
 /** Marks the song picker so the grid treats focus inside it as part of the table's overlay. */
 export const SONG_PICKER_ATTR = 'data-bulk-song';
-export const SONGS_OFFLINE_NOTE = 'Songs need a connection.';
 const CELL_GAP = 4;
 const EDGE = 12;
 const HEADER_ROOM = 72;
@@ -26,6 +26,10 @@ export interface SongPickerProps {
   activityName: string;
   songs: readonly WorkspaceSong[];
   songItemId: number | null;
+  songKeys?: string;
+  songKeysEnabled?: boolean;
+  onKeyChange?: (nextKeys: string) => void;
+  afterKey?: ReactNode;
   search?: EditorServices['searchSongs'];
   offline: boolean;
   /** The activity cell the popover anchors to. */
@@ -51,6 +55,10 @@ export function SongPicker({
   activityName,
   songs,
   songItemId,
+  songKeys,
+  songKeysEnabled = false,
+  onKeyChange,
+  afterKey,
   search,
   offline,
   cell,
@@ -132,7 +140,7 @@ export function SongPicker({
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Element | null;
       if (!target?.closest) return;
-      if (panelRef.current?.contains(target) || target.closest('[' + SHARED_BAR_ATTR + '], .tc-pop')) return;
+      if (panelRef.current?.contains(target) || target.closest('[' + SHARED_BAR_ATTR + '], .tc-pop, [data-song-key-dialog]')) return;
       onCloseRef.current(false);
     };
     document.addEventListener('pointerdown', onPointerDown, true);
@@ -168,11 +176,35 @@ export function SongPicker({
           <ul className="v3-ws-songs v3-ed-songs">
             {shown.map((song) => (
               <li key={song.id}>
-                <span className="v3-ws-song">
-                  <MusicalNoteIcon aria-hidden="true" className="v3-ic" />
-                  <span className="v3-ws-trunc">{song.title}</span>
-                  {song.key ? <span className="v3-ws-meta">Original key {song.key}</span> : null}
-                </span>
+                {canSearch ? (
+                  <button
+                    type="button"
+                    className="v3-ws-song v3-ed-song-btn"
+                    aria-label={'Change song ' + song.title}
+                    onClick={() => panelRef.current?.querySelector<HTMLInputElement>('input[type="search"], input[placeholder="Search by title"]')?.focus()}
+                  >
+                    <MusicalNoteIcon aria-hidden="true" className="v3-ic" />
+                    <span className="v3-ws-trunc">{song.title}</span>
+                    {song.key ? <span className="v3-ws-meta">Original key {song.key}</span> : null}
+                  </button>
+                ) : (
+                  <span className="v3-ws-song">
+                    <MusicalNoteIcon aria-hidden="true" className="v3-ic" />
+                    <span className="v3-ws-trunc">{song.title}</span>
+                    {song.key ? <span className="v3-ws-meta">Original key {song.key}</span> : null}
+                  </span>
+                )}
+                {songKeysEnabled && onKeyChange && songItemId !== null ? (
+                  <KeyPicker
+                    songKeys={songKeys}
+                    activityTitle={activityName}
+                    originalKey={song.key}
+                    songTitle={song.title}
+                    disabled={offline}
+                    onChange={onKeyChange}
+                    after={afterKey}
+                  />
+                ) : null}
                 <IconButton
                   label={'Remove ' + song.title}
                   icon={<XMarkIcon aria-hidden="true" className="v3-ic" />}

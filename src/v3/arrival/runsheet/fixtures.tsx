@@ -49,11 +49,11 @@ function Shell({ children, confirmed }: { children: ReactNode; confirmed?: { per
   );
 }
 
-function Frame({ running, failed, viewer, readAt, outdated }: { running?: boolean; failed?: boolean; viewer?: boolean; readAt?: Date; outdated?: boolean }) {
+function Frame({ running, failed, offline, viewer, readAt, outdated }: { running?: boolean; failed?: boolean; offline?: boolean; viewer?: boolean; readAt?: Date; outdated?: boolean }) {
   const [copy] = useState(() => ({ ...savedCopy(!viewer), ...(readAt ? { confirmedAt: readAt.toISOString() } : {}) }));
   return (
     <Shell>
-      <SavedRunsheet copy={copy} entry="link" running={running} failed={failed} />
+      <SavedRunsheet copy={copy} entry="link" running={running} failed={failed} offline={offline} />
       {outdated ? <UpdateToast onReload={() => undefined} /> : null}
     </Shell>
   );
@@ -61,6 +61,9 @@ function Frame({ running, failed, viewer, readAt, outdated }: { running?: boolea
 
 export const SavedRunsheetView = () => <Frame />;
 export const SavedViewerRunsheetView = () => <Frame viewer />;
+/** No connection, before the service. */
+export const SavedOfflineRunsheetView = () => <Frame offline />;
+export const SavedViewerOfflineRunsheetView = () => <Frame viewer offline />;
 /** The saved copy in a tab from an older version, with its reload offer (issue 623). */
 export const SavedOutdatedRunsheetView = () => <Frame outdated />;
 export const SavedFailedOutdatedRunsheetView = () => <Frame running failed outdated />;

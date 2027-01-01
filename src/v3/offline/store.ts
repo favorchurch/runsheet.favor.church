@@ -1,5 +1,6 @@
 import type { ServicePlan } from '@/lib/v3/plan/types';
 import { isRestrictedPreacherNoteField, sanitizeSnapshotForStorage } from '@/lib/v3/store/redaction';
+import { mayUseDevice, takeDevice } from './deviceTurn';
 import type { CachedPlan, CachedServicePlan, OfflineDraft, OfflineIdentity } from './types';
 
 /**
@@ -18,7 +19,8 @@ export type OfflineStoreName = (typeof OFFLINE_STORES)[number];
 /** A minimal key-value area: IndexedDB in the browser, memory in tests and fixtures. */
 export interface KeyValueArea<S extends string = OfflineStoreName> {
   get<T>(store: S, key: string): Promise<T | undefined>;
-  put(store: S, key: string, value: unknown): Promise<void>;
+  /** With `over`, only when it says yes to what is there, in the same transaction, so that no other tab comes between. */
+  put(store: S, key: string, value: unknown, over?: (held: unknown) => boolean): Promise<void>;
   delete(store: S, key: string): Promise<void>;
   /** Empties the store, unless `onlyIf` says no at the moment the work would start. */
   clear(store: S, onlyIf?: () => boolean): Promise<void>;
@@ -31,8 +33,8 @@ export function createMemoryArea(): KeyValueArea {
   const copy = <T>(value: T): T => (value === undefined ? value : (JSON.parse(JSON.stringify(value)) as T));
   return {
     get: async <T>(store: OfflineStoreName, key: string) => copy(data.get(store)!.get(key) as T | undefined),
-    put: async (store, key, value) => {
-      data.get(store)!.set(key, copy(value));
+    put: async (store, key, value, over) => {
+      if (!over || over(copy(data.get(store)!.get(key)))) data.get(store)!.set(key, copy(value));
     },
     delete: async (store, key) => {
       data.get(store)!.delete(key);
@@ -115,8 +117,21 @@ export async function openArea<S extends string>(
   };
   return {
     get: <T>(store: S, key: string) => run(store, 'readonly', (os) => os.get(key) as IDBRequest<T | undefined>),
-    put: async (store, key, value) => {
-      await run(store, 'readwrite', (os) => os.put(value, key));
+    put: async (store, key, value, over) => {
+      if (!over) return void (await run(store, 'readwrite', (os) => os.put(value, key)));
+      const transaction = (await connect()).transaction(store, 'readwrite');
+      const os = transaction.objectStore(store);
+      await new Promise<void>((resolve, reject) => {
+        transaction.onabort = () => reject(transaction.error);
+        const held = os.get(key);
+        held.onerror = () => reject(held.error);
+        held.onsuccess = () => {
+          if (!over(held.result)) return resolve();
+          transaction.oncomplete = () => resolve();
+          const written = os.put(value, key);
+          written.onerror = () => reject(written.error);
+        };
+      });
     },
     delete: async (store, key) => {
       await run(store, 'readwrite', (os) => os.delete(key));
@@ -133,6 +148,9 @@ export function toCachedServicePlan(plan: ServicePlan | CachedServicePlan): Cach
   const rest: CachedServicePlan & { preacherNotes?: unknown } = { ...plan };
   if (rest.preacherNotes !== undefined) rest.notesSectionShown = true;
   delete rest.preacherNotes;
+  // Both are about one answer of the server, not about the runsheet.
+  delete rest.rosterAgeMs;
+  delete rest.readIncomplete;
   rest.keyRoles = (plan.keyRoles ?? []).map(({ people: _people, ...role }) => role);
   return sanitizeSnapshotForStorage(rest);
 }
@@ -200,19 +218,34 @@ export class OfflineStore {
     if (clearIsOwed() && !(await this.clear(true))) return false;
     const current = await this.area.get<IdentityRecord>('meta', 'identity');
     if (current?.personId === personId) return false;
+    // The device changed hands while this claim waited: it is no longer this page's to take.
+    if (!mayUseDevice()) return false;
+    // Tells the last person's other tabs. After a sign-out they know already.
+    if (current) takeDevice();
     // Nobody owns the copy while it is emptied, so a write still under way for the last person is undone.
     await this.area.delete('meta', 'identity');
     await this.clearData();
+    if (!mayUseDevice()) return false;
     await this.area.put('meta', 'identity', {
       personId,
     } satisfies IdentityRecord);
+    // A sign-out starts its turn before it clears. When one fell between the check and the write, this record may
+    // have come after its clear, so it goes again. Without it nothing else is read or kept.
+    if (!mayUseDevice()) {
+      if ((await this.area.get<IdentityRecord>('meta', 'identity'))?.personId === personId) await this.area.delete('meta', 'identity');
+      return false;
+    }
     return Boolean(current);
   }
 
-  /** The person the device copy belongs to, or null. Nobody's while a clear is owed: every read and save asks here. */
+  /**
+   * The person the device copy belongs to, or null. Nobody's while a clear is owed, and for a document that has
+   * ended or whose turn is over: every read and save asks here.
+   */
   async currentPersonId(): Promise<number | null> {
     if (clearIsOwed()) return null;
-    return (await this.area.get<IdentityRecord>('meta', 'identity'))?.personId ?? null;
+    const owner = (await this.area.get<IdentityRecord>('meta', 'identity'))?.personId ?? null;
+    return mayUseDevice() ? owner : null;
   }
 
   async savePlan(
@@ -235,9 +268,9 @@ export class OfflineStore {
    * Keeps a copy in `plans`, only while the device copy is this person's. A sign-out or account switch
    * in another tab can land between that check and the write, so it is checked again and undone.
    */
-  async writeCopy(personId: number, key: string, value: unknown): Promise<void> {
+  async writeCopy(personId: number, key: string, value: unknown, over?: (held: unknown) => boolean): Promise<void> {
     if ((await this.currentPersonId()) !== personId) return;
-    await this.area.put('plans', key, value);
+    await this.area.put('plans', key, value, over);
     if ((await this.currentPersonId()) !== personId) await this.area.delete('plans', key);
   }
 

@@ -2,7 +2,7 @@ import { extractCellUrl, htmlToPlainText, legacyValueToHtml } from '@/lib/richTe
 import { sanitizeRichText } from '@/lib/sanitizeRichText';
 import { durationInputText } from '@/lib/v3/plan/duration';
 import type { PlanActivity } from '@/lib/v3/plan/types';
-import { titleKeys } from '@/lib/v3/songs/titleKey';
+import { currentServiceKeys } from '@/v3/songs/key/model';
 import { peopleNames } from '@/v3/workspace/model';
 import type { WorkspaceSong } from '@/v3/workspace/types';
 import { safeLinkHref } from '../links/linkModel';
@@ -68,8 +68,8 @@ function songOf(activity: PlanActivity, songs: BlockSources['songs']): ClipSong 
   const [shown] = shownActivitySongs(songs?.[activity.id], activity.songItemId);
   if (!shown) return undefined;
   const id = activity.songItemId ?? Number(shown.id);
-  // The key stored for this service where the runsheet holds one (issue 251), else the key typed in the title.
-  const key = (activity as PlanActivity & { songKeys?: string }).songKeys || titleKeys(activity.titleText)?.text;
+  // The key stored for this service (issue 251), else the key typed in the title. Never the library's.
+  const key = currentServiceKeys(activity).text;
   return { ...(Number.isSafeInteger(id) && id > 0 ? { id } : {}), title: shown.title, ...(key ? { key } : {}) };
 }
 

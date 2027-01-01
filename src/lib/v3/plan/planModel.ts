@@ -7,6 +7,7 @@ import { parseStartTimeFromRunsheetName, parseTimeToMinutes } from '@/lib/runshe
 import type { PreacherNote } from '@/types/PreacherNotes';
 import type { RunsheetDetails, RunsheetItemRow } from '@/types/Runsheet';
 import { isRestrictedPreacherNoteField } from '@/lib/v3/store/redaction';
+import { SONG_KEYS_FIELD_KEY } from '../songs/serviceKey';
 import { durationToStored } from './duration';
 import { SECTION_FIELD_KEY, parseSection } from './sections';
 import { normalizeDuration, planTimes, type PlannedTimes } from './timeline';
@@ -119,6 +120,7 @@ function buildActivity(
   times: PlannedTimes,
   detailRestricted: boolean,
   canEdit: boolean,
+  songKeysEnabled: boolean,
 ): PlanActivity {
   const values = row.attributeValues || {};
   const title = values[TITLE_FIELD_KEY] || row.title || '';
@@ -136,6 +138,9 @@ function buildActivity(
   for (const col of columns) fields[col.key] = values[col.key] ?? '';
   // Only on a heading, so a plan with no sections is exactly as before.
   if (section) fields[SECTION_FIELD_KEY] = values[SECTION_FIELD_KEY];
+  // Empty too, so a first key is saved against the value the client loaded.
+  const songKeys = songKeysEnabled ? (values[SONG_KEYS_FIELD_KEY] ?? '') : '';
+  if (songKeysEnabled) fields[SONG_KEYS_FIELD_KEY] = songKeys;
 
   return {
     id: row.id,
@@ -148,6 +153,7 @@ function buildActivity(
     ...(times.liveEndMinutes === undefined ? {} : { liveEndMinutes: times.liveEndMinutes }),
     ...(section ? { section } : {}),
     songItemId,
+    ...(songKeys ? { songKeys } : {}),
     ...(canEdit && row.siblingKey ? { siblingKey: row.siblingKey } : {}),
     ...(canEdit && row.songItemId === 0 ? { unpickedMusic: true as const } : {}),
     // row.detail is read from Rock's DESCRIPTION/DETIAL attribute, so it is dropped with a restricted one.
@@ -186,7 +192,7 @@ export function buildServicePlan(input: BuildServicePlanInput): ServicePlan {
     serviceStartMinutes,
   );
   const detailRestricted = details.columns.some((col) => DETAIL_KEYS.includes(col.key) && isRestrictedColumn(col));
-  const activities = rows.map((row, index) => buildActivity(row, columns, times[index], detailRestricted, input.canEdit));
+  const activities = rows.map((row, index) => buildActivity(row, columns, times[index], detailRestricted, input.canEdit, Boolean(details.songKeysEnabled)));
 
   const rosterUrl = serviceRosterUrl(input.roster, input.rockOrigin);
 
@@ -200,6 +206,7 @@ export function buildServicePlan(input: BuildServicePlanInput): ServicePlan {
     plannedEndMinutes,
     canEdit: input.canEdit,
     ...(details.sectionsEnabled ? { sectionsEnabled: true as const } : {}),
+    ...(details.songKeysEnabled ? { songKeysEnabled: true as const } : {}),
     columns,
     activities,
     keyRoles: buildKeyRoles(details, input.roster, input.rockOrigin),

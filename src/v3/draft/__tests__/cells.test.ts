@@ -81,6 +81,39 @@ it('takes every kind of write in order: stored cells, new rows, a value put back
   expect(deleted.edits.added[-1].NOTE0).toBe('typed');
 });
 
+describe('a song and its key in one step (issue 251)', () => {
+  const base = fixturePlan({ canEdit: true, entitled: true });
+  const ID = base.activities[0].id;
+  /** One activity with song 555, played in Bb-B in this service. */
+  const plan: ServicePlan = {
+    ...base,
+    songKeysEnabled: true,
+    activities: base.activities.map((row) =>
+      row.id === ID ? { ...row, songItemId: 555, songKeys: 'Bb-B', fields: { ...row.fields, SONGITEMID: '555', SONGKEYS: 'Bb-B' } } : row,
+    ),
+  };
+  const song = (value: string): DraftWrite => ({ id: ID, field: 'SONGITEMID', value });
+  const key = (value: string): DraftWrite => ({ id: ID, field: 'SONGKEYS', value });
+  const after = (...writes: DraftWrite[]) =>
+    Object.values(applyDraft(plan, createDraft(plan, 'key'), { kind: 'cells', writes }).edits.cells).map((cell) => [cell.field, cell.value]);
+
+  it('drops a key set for the song before, and keeps one written after the new song', () => {
+    expect(after(key('E'), song('556'))).toEqual([['SONGITEMID', '556']]);
+    expect(after(song('556'), key('E'))).toEqual([['SONGITEMID', '556'], ['SONGKEYS', 'E']]);
+  });
+
+  it('keeps a key the row already had when it is named beside a new song', () => {
+    expect(after(song('556'), key('Bb-B'))).toEqual([['SONGITEMID', '556'], ['SONGKEYS', 'Bb-B']]);
+    expect(after(key('Bb-B'))).toEqual([]);
+  });
+
+  it('drops the key of a new row when its song changes', () => {
+    const added = applyDraft(plan, createDraft(plan, 'key'), { kind: 'add', after: ID, values: { ACTIVITYTITLE: 'Song', SONGITEMID: '555', SONGKEYS: 'E' } });
+    const next = applyDraft(plan, added, { kind: 'cells', writes: [{ id: -1, field: 'SONGITEMID', value: '556' }] });
+    expect(next.edits.added[-1]).not.toHaveProperty('SONGKEYS');
+  });
+});
+
 it('is no step when nothing would change', () => {
   const plan = wide(3);
   const start = createDraft(plan, 'key');

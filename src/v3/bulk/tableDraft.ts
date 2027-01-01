@@ -6,6 +6,7 @@ import type { PlanActivity } from '@/lib/v3/plan/types';
 import type { SectionChange } from '@/lib/v3/sections/change/types';
 import type { DraftCellMark, DraftRowMark } from '@/v3/draft/model';
 import type { DraftBarState } from '@/v3/draft/ui/words';
+import type { OtherServiceKeyResult, OtherServiceKeyTarget } from '@/v3/songs/key';
 import type { WorkspaceSong } from '@/v3/workspace/types';
 
 export interface TableDraft {
@@ -49,7 +50,12 @@ export interface TableDraft {
   /** A heading only the draft holds: it has a title and a set time, and takes people and notes after a Save. */
   newHeading: (itemId: number) => boolean;
   songs: Readonly<Record<number, readonly WorkspaceSong[]>>;
+  /** Rock holds a service key for the row, also where the draft shows none. */
+  holdsKey: (itemId: number) => boolean;
   onSongPicked: (song: WorkspaceSong) => void;
+  onKeySet?: (itemId: number, songItemId: number | null, nextKeys: string) => void;
+  otherServiceKeyTargets?: (songItemId: number, itemId: number, currentKeys?: string) => readonly OtherServiceKeyTarget[];
+  applyKeyToOtherService?: (target: OtherServiceKeyTarget, keys: string) => Promise<OtherServiceKeyResult>;
   /** The cell Save stopped at, to be opened with its words. `press` changes with each Save. */
   invalid: { id: number; field: string; message: string; press: number } | null;
   bar: {

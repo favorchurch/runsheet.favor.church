@@ -103,7 +103,7 @@ describe('Team grid for viewers', () => {
     expect(screen.queryByText('Bea Villanueva')).not.toBeInTheDocument();
     const declined = document.querySelector('.pv-declined') as HTMLElement;
     expect(declined).toHaveTextContent('Declined');
-    expect(declined.querySelector('.v3-tag-bad')).not.toBeNull();
+    expect(declined.querySelector('.v3-tag-quiet')).not.toBeNull();
     // An open position lists its declined person under Open.
     const open = Array.from(document.querySelectorAll('.v3-lr-gap')).find((c) => c.querySelector('.pv-declined')) as HTMLElement;
     expect(open.firstElementChild).toHaveTextContent('Open');

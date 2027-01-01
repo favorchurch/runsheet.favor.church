@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef } from 'react';
+import { AccessGate, type PageRead } from '@/v3/arrival/AccessGate';
 import { respondToAssignment } from '@/server-actions/v3/roster/rosterActions';
 import { useShell } from '@/v3/shell/ShellContext';
 import { LIVE_EDIT_SERVICES } from './leader/edit/liveServices';
@@ -23,14 +24,7 @@ const VIEWER_LOADERS: ViewerLoaders = {
   grid: async (input) => (await import('@/server-actions/v3/roster/viewer/viewerReadActions')).getViewerTeamGrid(input),
 };
 
-/** /roster in the app: Rock responses go through the server action; Try again re-reads the page. */
-export function RosterPageClient({
-  leader,
-  viewer,
-  view,
-  personId = null,
-  ...props
-}: Omit<RosterScreenProps, 'respond' | 'onReload' | 'leader' | 'viewer' | 'counted'> & {
+type RosterPageProps = Omit<RosterScreenProps, 'respond' | 'onReload' | 'leader' | 'viewer' | 'counted'> & {
   /** Whose roster this is, for the Roster badge. */
   personId?: number | null;
   /** When the page was read. A refresh changes it; the screen stays and takes the new data in place. */
@@ -41,7 +35,18 @@ export function RosterPageClient({
   viewer?: Pick<RosterViewerProps, 'scope' | 'homeCampus'>;
   /** `/roster?view=team`: open on the Team grid. */
   view?: 'team';
-}) {
+};
+
+/** /roster in the app: Rock responses go through the server action; Try again re-reads the page. */
+export function RosterPageClient({ readAt, ...props }: RosterPageProps & Pick<PageRead, 'readAt'>) {
+  return (
+    <AccessGate stamp={props.stamp} readAt={readAt}>
+      <RosterPageScreen {...props} />
+    </AccessGate>
+  );
+}
+
+function RosterPageScreen({ leader, viewer, view, personId = null, ...props }: RosterPageProps) {
   const router = useRouter();
   const refreshCount = useShell()?.rosterCount?.refresh;
   const open = useRef(false);
