@@ -39,6 +39,12 @@ const LATER = 'MNL Crowne // December 20, 2026 // 9AM';
 const usesOf = (src: UsageSources, session: unknown = globalEditor, song = 1) => usesFor(src, viewer(session)).get(song) ?? [];
 
 describe('usesFor: what a service gives', () => {
+  it.each([['Joy', 'Bb-B', 'Bb-B'], ['Joy (E)', 'Bb-B', 'Bb-B'], ['Joy (E)', '', 'E']])('uses stored keys before title keys', (title, stored, expected) => {
+    const src = sources({ 1: PAST }, [{ channel: 1, song: 1, title }]);
+    src.songKeysFieldId = 30;
+    src.values = [...src.values, { AttributeId: 30, EntityId: 100, Value: stored }];
+    expect(usesOf(src)[0].key).toBe(expected);
+  });
   it('reads date, campus, time, name and key as the runsheet shows them', () => {
     expect(usesOf(sources({ 1: PAST }, [{ channel: 1, song: 1, title: '<p>Joy (<strong>Bb-B</strong>)</p>' }]))).toEqual([
       { serviceId: 1, date: '2026-12-06', campus: 'MNL', time: '9AM', name: 'MNL Crowne', key: 'Bb-B', past: true },

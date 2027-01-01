@@ -88,6 +88,63 @@ describe('pairing near-same activities (issue 323 C1)', () => {
   };
   const ready = (service: ReturnType<typeof svc>, plan: ServicePlan): CompareSlot => ({ service, status: 'ready', plan });
 
+  it('compares stored and typed keys once without a title difference', () => {
+    const plan = sourcePlan();
+    const row = { ...plan.activities[0], section: undefined, title: 'Made-up song', titleText: 'Made-up song', songKeys: 'Bb-B' };
+    const other = { ...row, title: 'Made-up song (Bb-B)', titleText: 'Made-up song (Bb-B)', songKeys: '' };
+    const compare = (second: PlanActivity) => buildComparison([ready(svc(1, '9AM'), { ...plan, activities: [row] }), ready(svc(2, '11AM'), { ...plan, activities: [second] })], 'all', () => '');
+    const same = compare(other).rows[0];
+    expect(same.titleDiffers).toBe(false);
+    expect(same.same.song).toBe(true);
+    expect(same.present.map((cell) => cell.values.song)).toEqual(['Bb-B', 'Bb-B']);
+    const changed = compare({ ...other, songKeys: 'E' }).rows[0];
+    expect(changed.titleDiffers).toBe(false);
+    expect(changed.same.song).toBe(false);
+    expect(changed.present[1].values.song).toBe('E');
+  });
+
+  it('keeps ordinary activity titles intact when neither row is a song', () => {
+    const plan = sourcePlan();
+    const a = { ...plan.activities[0], section: undefined, title: 'Prayer (A)', titleText: 'Prayer (A)', songKeys: '', songItemId: null };
+    const b = { ...a, title: 'Prayer', titleText: 'Prayer' };
+    const row = buildComparison([ready(svc(1, '9AM'), { ...plan, activities: [a] }), ready(svc(2, '11AM'), { ...plan, activities: [b] })], 'all', () => '').rows[0];
+    expect(row.titleDiffers).toBe(true);
+    expect(row.present.map((cell) => cell.title)).toEqual(['Prayer (A)', 'Prayer']);
+    expect(row.present.map((cell) => cell.values.song)).toEqual(['', '']);
+  });
+
+  it('reads a typed key when its paired row links a song', () => {
+    const plan = sourcePlan();
+    const unlinked = { ...plan.activities[0], section: undefined, title: 'Made-up song (E)', titleText: 'Made-up song (E)', songKeys: '', songItemId: null };
+    const linked = { ...unlinked, title: 'Made-up song', titleText: 'Made-up song', songKeys: 'E', songItemId: 10 };
+    const row = buildComparison([ready(svc(1, '9AM'), { ...plan, activities: [unlinked] }), ready(svc(2, '11AM'), { ...plan, activities: [linked] })], 'all', () => '').rows[0];
+    expect(row.titleDiffers).toBe(false);
+    expect(row.same.song).toBe(true);
+    expect(row.present.map((cell) => cell.values.song)).toEqual(['E', 'E']);
+    const three = buildComparison([ready(svc(1, '9AM'), { ...plan, activities: [unlinked] }), ready(svc(2, '11AM'), { ...plan, activities: [linked] }), ready(svc(3, '4PM'), { ...plan, activities: [unlinked] })], 'all', () => '').rows[0];
+    expect(three.present.map((cell) => cell.title)).toEqual(['Made-up song', 'Made-up song', 'Made-up song']);
+    expect(three.present.map((cell) => cell.values.song)).toEqual(['E', 'E', 'E']);
+    expect(three.present[2].titleDiff?.changed).toBe(false);
+    expect(three.present[2].differs.song).toBe(false);
+    expect(three.same.song).toBe(true);
+    expect(three.titleDiffers).toBe(false);
+    expect(three.differs).toBe(false);
+  });
+
+  it('pairs a song by its name without the key only when that name is one of a kind in each service', () => {
+    const plan = sourcePlan();
+    const make = (id: number, titleText: string, songItemId: number | null = null) => ({ ...plan.activities[0], id, section: undefined, title: titleText, titleText, songKeys: '', songItemId });
+    const rowsOf = (first: PlanActivity[], second: PlanActivity[]) =>
+      buildComparison([ready(svc(1, '9AM'), { ...plan, activities: first }), ready(svc(2, '11AM'), { ...plan, activities: second })], 'all', (id) => `S${id}`).rows.map((row) => row.present.map((cell) => cell.values.song));
+    // Moved past the message, so only the name without the key can pair it.
+    const moved = rowsOf([make(1, 'Worship (G)', 7), make(2, 'Message')], [make(3, 'Message'), make(4, 'Worship', 7)]);
+    expect(moved).toContainEqual(['S7 (G)', 'S7']);
+    const twice = rowsOf([make(1, 'Worship (G)', 7), make(2, 'Message'), make(5, 'Worship (A)', 8)], [make(3, 'Message'), make(4, 'Worship', 8)]);
+    expect(twice).toEqual(expect.arrayContaining([['S7 (G)'], ['S8 (A)', 'S8']]));
+    const bothKeyed = rowsOf([make(1, 'Worship (G)', 7), make(2, 'Message')], [make(3, 'Message'), make(4, 'Worship (D)', 8)]);
+    expect(bothKeyed).toEqual(expect.arrayContaining([['S7 (G)'], ['S8 (D)']]));
+  });
+
   it('pairs Manger Throne (B) with (Bb), pairs Kids by place as likely, and tags moved, added and removed', async () => {
     void plans;
     const result = buildComparison([ready(svc(3301, '9:00 AM'), diffSourcePlan()), ready(svc(3302, '11:00 AM'), await load(3302))], 'all', () => '');
