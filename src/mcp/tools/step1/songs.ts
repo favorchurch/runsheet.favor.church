@@ -16,7 +16,7 @@ const UNREAD = 'The songs could not be read from Rock just now. Try again in a m
 /** The most songs one search gives. */
 const MOST = 50;
 
-/** From the read of the song sheet: the Songs page leaves out the parts that hold only links, and this names every part. */
+/** From the read of the song sheet, which also names the parts that hold only links. The Songs page leaves those out. */
 async function oneSong(songId: number) {
   const { success, song } = await rockGetSongDetails({ songId });
   if (!success) throw new ToolRefusal(UNREAD);
