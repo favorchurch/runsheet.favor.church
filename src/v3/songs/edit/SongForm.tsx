@@ -9,7 +9,7 @@ import { titleNorm } from '@/lib/v3/songs/library';
 import { MAJOR_KEYS, MINOR_KEYS } from '@/lib/v3/songs/serviceKey';
 import type { LibrarySong, SongFormAnswer, SongPage, SongSaveAnswer } from '@/lib/v3/songs/types';
 import { askToLeave, useLeaveGuard } from '@/v3/draft/leave';
-import { getPending } from '@/v3/draft/leave/guard';
+import { endScrollHold, getPending, keepEditing } from '@/v3/draft/leave/guard';
 import { LeaveDialog } from '@/v3/draft/ui/LeaveDialog';
 import { toneOf } from '@/v3/services/filter/tone';
 import { Button, ConflictChoice, cx, IconButton, Menu, MiniLoading, Note, Select, TextField } from '@/v3/ui';
@@ -128,8 +128,18 @@ interface Conflict {
   /** What the song holds now, for the details someone else changed. */
   now: SongChanges;
   theirs: Partial<Record<SongDetail, boolean>>;
+  /** How long ago the song was last changed. */
+  when?: string;
 }
 
+/** The themes with those typed, by commas, and not added yet. */
+const withTyped = (themes: string[], text: string) => [
+  ...themes,
+  ...text
+    .split(',')
+    .map((one) => one.trim())
+    .filter((one, i, all) => one && !themes.includes(one) && all.indexOf(one) === i),
+];
 const TYPED = /^(insertText|insertCompositionText|delete)/;
 /** A value a list keeps although it is not one of its own. */
 const outside = (value: string, known: readonly string[]) => (value && !known.includes(value) ? <option>{value}</option> : null);
@@ -208,7 +218,16 @@ function Fields({ song, editing, songs, online, takeFocus, dirty, onLeave, onOpe
     form.current?.querySelector<HTMLElement>(focusNext.current)?.focus();
     focusNext.current = null;
   }, [draft]);
-  const focusFirstError = () => requestAnimationFrame(() => form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
+  const firstError = () => form.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+  const focusFirstError = () => requestAnimationFrame(() => firstError()?.focus());
+  /** Once the question has closed, and has put the focus and the page back: what kept the song from being saved. */
+  const showOutcome = () =>
+    window.setTimeout(() => {
+      endScrollHold();
+      const wrong = firstError();
+      if (wrong) wrong.focus();
+      else outcome.current?.scrollIntoView?.({ block: 'nearest' });
+    });
   useEffect(() => {
     const at = document.activeElement;
     // Not a field: a phone would open its keyboard over the song.
@@ -221,12 +240,38 @@ function Fields({ song, editing, songs, online, takeFocus, dirty, onLeave, onOpe
     if (phase.is === 'failed' || conflict) outcome.current?.scrollIntoView?.({ block: 'nearest' });
   }, [phase, conflict]);
 
+  /** What a save sends, and what it is compared with. */
+  const toSend = (typedNow: Draft): { from: EditableSong; sent: Draft } => {
+    if (!conflict) return { from: base, sent: typedNow };
+    // The values shown are the ones to compare with now. Theirs, where chosen, take the place of what was typed.
+    const from = { ...base, ...conflict.now };
+    const theirs = pick(conflict.now, SONG_DETAILS.filter((detail) => conflict.theirs[detail] && detail in conflict.now));
+    const asRows = toDraft({ ...from, ...theirs });
+    const sent = {
+      ...typedNow,
+      ...theirs,
+      sections: theirs.sections ? asRows.sections : typedNow.sections,
+      sheets: theirs.sheets ? asRows.sheets : typedNow.sheets,
+    };
+    return { from, sent };
+  };
+  /** A save would be sent: there is a connection, and what is typed passes the checks. */
+  const canSave = () => {
+    const now = held.current;
+    const { from, sent } = toSend({ ...now.draft, themes: withTyped(now.draft.themes, now.theme) });
+    return online && !hasErrors(checkDraft(sent, from, isNew));
+  };
+
   /* ---------- leaving ---------- */
   const guard = useLeaveGuard({
     get dirty() {
       return dirty.current;
     },
-    save: async () => false,
+    save: async () => {
+      const done = await submit();
+      if (!done) showOutcome();
+      return done;
+    },
     discard: () => {
       dirty.current = false;
     },
@@ -235,7 +280,7 @@ function Fields({ song, editing, songs, online, takeFocus, dirty, onLeave, onOpe
         open
         count={1}
         copy={{ title: 'Leave without saving?', body: 'Your changes to this song are not saved yet.' }}
-        canSave={false}
+        canSave={canSave()}
         saving={question.saving || held.current.busy}
         onKeep={question.keepEditing}
         onDiscard={question.discard}
@@ -249,12 +294,9 @@ function Fields({ song, editing, songs, online, takeFocus, dirty, onLeave, onOpe
   const addThemes = (text: string) => {
     if (held.current.busy) return;
     const { themes } = held.current.draft;
-    const added = text
-      .split(',')
-      .map((one) => one.trim())
-      .filter((one, i, all) => one && !themes.includes(one) && all.indexOf(one) === i);
+    const all = withTyped(themes, text);
     typeTheme('');
-    if (added.length) update({ themes: [...themes, ...added] });
+    if (all.length > themes.length) update({ themes: all });
   };
   const onTheme = (event: ChangeEvent<HTMLInputElement>) => {
     const { value } = event.target;
@@ -308,55 +350,52 @@ function Fields({ song, editing, songs, online, takeFocus, dirty, onLeave, onOpe
     return first && answer.ok && since.length ? editing.save(answer.song.id, pick(first, since), pick(next, since)) : answer;
   };
 
-  const submit = async () => {
-    if (held.current.busy || !online) return;
+  /** True once the song is saved. */
+  const submit = async (): Promise<boolean> => {
+    if (held.current.busy || !online) return false;
     addThemes(held.current.theme);
-    let from = base;
-    let sent = held.current.draft;
-    if (conflict) {
-      // The values shown are the ones to compare with now. Theirs, where chosen, take the place of what was typed.
-      from = { ...base, ...conflict.now };
-      if (addedAs.current) addedAs.current = { ...addedAs.current, ...conflict.now };
-      const theirs = pick(conflict.now, SONG_DETAILS.filter((detail) => conflict.theirs[detail] && detail in conflict.now));
-      const asRows = toDraft({ ...from, ...theirs });
-      sent = {
-        ...sent,
-        ...theirs,
-        sections: theirs.sections ? asRows.sections : sent.sections,
-        sheets: theirs.sheets ? asRows.sheets : sent.sheets,
-      };
-    }
+    const { from, sent } = toSend(held.current.draft);
+    if (conflict && addedAs.current) addedAs.current = { ...addedAs.current, ...conflict.now };
     const found = checkDraft(sent, from, isNew);
     setErrors(found);
-    if (hasErrors(found)) return void focusFirstError();
+    if (hasErrors(found)) {
+      focusFirstError();
+      return false;
+    }
 
     held.current.busy = true;
     setPhase({ is: 'saving' });
     const answer = await send(from, fromDraft(sent)).catch(() => null);
     held.current.busy = false;
-    if (!mounted.current) return;
+    if (!mounted.current) return Boolean(answer?.ok);
     if (answer?.ok) {
       dirty.current = false;
       setPhase(IDLE);
       onSaved(answer.song, getPending() !== null);
-      return;
+      return true;
     }
     if (answer?.conflict) {
       setBase(from);
       held.current.draft = sent;
       setDraft(sent);
-      setConflict({ now: answer.conflict, theirs: {} });
+      setConflict({ now: answer.conflict, theirs: {}, when: answer.when });
       setPhase(IDLE);
-      return;
+      // Asked to leave while this save was on its way: the choice comes first, or Save there would write over theirs unseen.
+      if (getPending()?.running === null) {
+        keepEditing();
+        showOutcome();
+      }
+      return false;
     }
     const { sheets: _sheets, sections: _sections, ...fields } = answer?.fields ?? {};
     if (Object.keys(fields).length) {
       setErrors({ fields, rows: {} });
       setPhase(IDLE);
       focusFirstError();
-      return;
+      return false;
     }
     setPhase({ is: 'failed', said: answer?.error });
+    return false;
   };
 
   const busy = phase.is === 'saving';
@@ -645,7 +684,7 @@ function Fields({ song, editing, songs, online, takeFocus, dirty, onLeave, onOpe
                   return (
                     <div key={detail} role="radiogroup" aria-label={DETAIL_LABEL[detail]} className="sg-conf-o">
                       <ConflictChoice who="Yours" value={choiceText(detail, mine, conflict.now)} checked={!theirs} onChoose={() => choose(false)} />
-                      <ConflictChoice who="Someone else" value={choiceText(detail, conflict.now, mine)} checked={theirs} onChoose={() => choose(true)} />
+                      <ConflictChoice who={conflict.when ? `Someone else, ${conflict.when}` : 'Someone else'} value={choiceText(detail, conflict.now, mine)} checked={theirs} onChoose={() => choose(true)} />
                     </div>
                   );
                 })}

@@ -27,7 +27,7 @@ SONGS_STAMPED=<design checkout>/gold-stamp/evidence \
 | E1 | 1440: no Doubles word on the tools line, so the strip ends with Archived. | Part 4 control. It is all of the 0.06%. |
 | E2 | Checks before saving: Save is on. | The mock counted its wrong values as the starting ones. In the app they were typed, so there is a change. |
 | E3 | The song page has Edit alone, without Add to service and More. | Parts 3 and 4. |
-| E4 | Someone else's change: "Someone else" in place of a name and "2 min ago". | Rock's answer does not say who or when. |
+| E4 | Someone else's change: "Someone else, 2 min ago", without a name. | Runsheet saves with one shared Rock key, so Rock knows when but not who. Approved by Rico, 1 January 2027. The time is that of the song's last change, as of pressing Save. |
 | E5 | Several details changed by someone else: one choice for each, and the sentence names them all ("Choose the original key and the BPM to keep."). | The stamp draws one detail. |
 | E6 | A choice of lyrics or links shows the sections or links that differ, in full. | The stamp draws a short value only. |
 | E7 | When the server says why it did not save, the red note holds its sentence and "What you typed is kept." | The stamped sentence is kept for a save that got no answer. |
@@ -43,4 +43,4 @@ SONGS_STAMPED=<design checkout>/gold-stamp/evidence \
 | Q5 | While a theme is typed, a known one is added when it is picked, or with Enter or a comma. The stamp added "Joy" while "Joyful" was typed. |
 | Q6 | Edit puts the focus on the form and not in a field, so a phone does not open its keyboard over the song. New song starts in Title, as stamped. |
 | Q7 | On a screen lower than 500 px the save bar ends the form and does not stay over it. |
-| Q8 | Save in the leave question is off, as stamped. |
+| Q8 | Save in the leave question works, and is off only when it cannot save: a wrong value, or no connection. The stamp drew it off. Approved by Rico, 1 January 2027. When that save fails or meets someone else's change, the person stays and sees why. |

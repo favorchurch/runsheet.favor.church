@@ -22,7 +22,7 @@ export function hasActiveFillToken(row: Pick<FillTokenChannel, 'ForeignId'>): bo
 }
 
 /** Rock returns org-local (Asia/Manila, permanently UTC+8) timestamps with no zone suffix. */
-function parseRockTimestamp(value: string | null | undefined): number | null {
+export function parseRockTimestamp(value: string | null | undefined): number | null {
   if (typeof value !== 'string' || !value.trim()) return null;
   const text = value.trim();
   const hasZone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(text);

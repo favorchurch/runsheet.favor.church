@@ -15,8 +15,10 @@ import {
 import { APPROVED_STATUS, SONG_CHANNEL_ID, SONG_CHANNEL_TYPE_ID, toSongPage, type RockSongItem } from '@/lib/v3/songs/library';
 import type { SongSaveAnswer, SongSaveRefusal } from '@/lib/v3/songs/types';
 import { acquireFieldLock, type FieldLock } from '@/lib/v3/fieldLock';
+import { parseRockTimestamp } from '@/lib/v3/global/fillToken';
 import { rockPatch, rockPost } from '@/server-actions/internal/rockFetch';
 import { callerRefusal } from '@/server-actions/v3/plan/callerRefusal';
+import { relativeTime } from '@/v3/awareness/model';
 import { asViewer, isSongId, logFailure, SONG_EDIT_DENIED, SONG_NOT_FOUND } from './internal/asViewer';
 import { readSongItemNow } from './internal/songItems';
 
@@ -97,7 +99,9 @@ export async function saveSong(songId: number, base: SongChanges, next: SongChan
       const conflicts = pending.filter((detail) => !sameDetail(detail, was, current));
       if (conflicts.length) {
         const conflict = Object.fromEntries(conflicts.map((detail) => [detail, current[detail]]));
-        return { ok: false, error: CHANGED, conflict };
+        // Told from here, as the clock of the person's device may be wrong.
+        const at = parseRockTimestamp(item.ModifiedDateTime);
+        return { ok: false, error: CHANGED, conflict, ...(at === null ? {} : { when: relativeTime(new Date(at).toISOString(), Date.now()) }) };
       }
 
       // Only what is still to be written: an untouched detail keeps what Rock holds now.

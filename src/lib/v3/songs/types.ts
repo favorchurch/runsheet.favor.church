@@ -59,6 +59,8 @@ export interface SongSaveRefusal extends SongRefusal {
   fields?: SongErrors;
   /** What Rock holds now, for the details someone else changed. */
   conflict?: SongChanges;
+  /** With `conflict`: how long ago the song was last changed, as "2 min ago". Rock does not say by whom. */
+  when?: string;
 }
 
 /** The saved song: as its page shows it and as its form holds it. */
