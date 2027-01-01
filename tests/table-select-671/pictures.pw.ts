@@ -155,6 +155,9 @@ test('U8: a block passes over section headings, which keep title and set time on
   // The note lies over the Welcome heading until it leaves.
   await expect(note(page)).toHaveCount(0);
   expect(await heads()).toEqual(before);
+  // The Welcome heading stands clear of the Save bar for this one.
+  await page.locator('.v3-bk-wrap').evaluate((el) => el.scrollBy(0, 200));
+  await expect(cell(page, welcome + ':0')).toBeInViewport({ ratio: 1 });
   shots.push(['Cleared, after the note left', await shot(page)]);
 
   await page.keyboard.press('ControlOrMeta+z');
