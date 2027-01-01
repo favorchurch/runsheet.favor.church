@@ -36,5 +36,6 @@ Two separate elements for the page and the window: crossing 900 px drops the for
 When the list is put under a linked song, the history state must keep the app router's own marks. Without them Back loads the whole page again.
 A dialog centred with translate becomes the box that fixed children are placed by, so a question opened inside it covers only the dialog. The song window is centred by its margins for that reason.
 A video frame starts over when it is mounted again and also when it is only moved. The page and the window show the song's parts in two orders, so the video keeps one place and the other parts are drawn before or after it. Keys or a second wrapper at 900 px would stop a playing video when a phone is turned.
+Safari gives a pressed button no focus. The focus goes to the nearest parent that can have it, here the page's main, before the click arrives. A box that closes when the focus leaves it must not count that as leaving.
 
 In the code: src/v3/songs/useSongsAddress.ts (putListUnder), src/v3/ui/Dialog.tsx (page, headingId, size song), NoOverlayEntry in src/v3/songs/SongsScreen.tsx, src/v3/songs/SongsTools.tsx.

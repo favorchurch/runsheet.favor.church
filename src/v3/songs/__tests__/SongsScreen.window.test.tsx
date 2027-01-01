@@ -7,6 +7,7 @@ import '@testing-library/jest-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { fixtureEditing, fixtureHistory, fixturePage, fixturePageUsage, fixtureSong, FIXTURE_NOW, mockLibrary } from '../fixtures/data';
+import { stepped } from '../fixtures/steps';
 import { windowOfWidth } from '../fixtures/width';
 import { SongsScreen, type SongsLoaders } from '../SongsScreen';
 
@@ -38,12 +39,6 @@ const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const listed = () => waitFor(() => expect(document.querySelector('.sg-t')).not.toBeNull());
 const songWindow = (name = 'Anchor Deep') => screen.findByRole('dialog', { name });
 const question = () => screen.queryByRole('dialog', { name: 'Leave without saving?' });
-/** Lets a step of the history land, with any that a guard takes back. */
-const stepped = (action: () => void) =>
-  act(async () => {
-    action();
-    await new Promise((resolve) => setTimeout(resolve, 80));
-  });
 
 const WAYS: Array<[string, () => void]> = [
   ['Escape', () => void fireEvent.keyDown(document, { key: 'Escape' })],
@@ -329,6 +324,50 @@ describe('the header row', () => {
     expect(button('Filters')).toHaveFocus();
     fireEvent.click(button('Filters'));
     fireEvent.mouseDown(document.body);
+    expect(box()).toBeNull();
+  });
+
+  it('stays open when a press gives the focus to the page around it, as Safari does, and a second menu works', async () => {
+    mount();
+    await listed();
+    const page = document.querySelector<HTMLElement>('.v3')!;
+    page.tabIndex = -1;
+    /** Safari: the pressed button gets no focus, the nearest parent that can have it does. */
+    const press = (name: string | RegExp) => {
+      fireEvent.mouseDown(button(name));
+      act(() => page.focus());
+      expect(page).toHaveFocus();
+      fireEvent.click(button(name));
+    };
+    press('Filters');
+    press('Key');
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /^D/ }));
+    expect(button(/^Key: /)).toHaveFocus();
+    press('Tempo');
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /^No BPM/ }));
+    expect(new URLSearchParams(window.location.search).get('tempo')).not.toBeNull();
+    // Its own button closes it, and does not open it again.
+    expect(box()).not.toBeNull();
+    press(/^Filters/);
+    expect(box()).toBeNull();
+  });
+
+  it('closes its box when the focus goes on to a control outside it', async () => {
+    mount();
+    await listed();
+    fireEvent.click(button('Filters'));
+    act(() => button('Key').focus());
+    act(() => button('Tempo').focus());
+    expect(box()).not.toBeNull();
+    act(() => button('New song').focus());
+    expect(box()).toBeNull();
+    // Also from the page around it, where Safari puts the focus of a press.
+    const page = document.querySelector<HTMLElement>('.v3')!;
+    page.tabIndex = -1;
+    fireEvent.click(button('Filters'));
+    act(() => page.focus());
+    expect(box()).not.toBeNull();
+    act(() => button('New song').focus());
     expect(box()).toBeNull();
   });
 

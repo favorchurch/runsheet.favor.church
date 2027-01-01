@@ -26,3 +26,7 @@ window over the list instead of a third column, and search and filters sit folde
 | Q1 | Close, Escape and a click outside leave Edit for the song it was opened from, as Cancel and Back do. One more press closes the song. New song closes to the list. |
 | Q2 | A song opened by its link gets the list as the step before it from 900, so Back closes the window. Chrome's own Back button may pass over that step while the person has not yet clicked or typed anything on the page; it then leaves Songs, as it did before. Under 900 it is a page, and Back goes to where the person came from, as before. |
 | Q3 | The song window of a service is not changed here. The dialog has the size for it: `size="song"`. |
+
+## Follow-up
+
+- Issue #755: with scrollbars that take up width, a list too short to scroll can shift sideways by the width of a scrollbar when a song opens (`src/v3/styles/v3.css`, `scrollbar-gutter`). Not part of this change.

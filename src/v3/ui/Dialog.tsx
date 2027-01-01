@@ -106,10 +106,20 @@ export function Dialog({
     if (canCloseRef.current) onClose();
   };
   const close = () => onCloseRef.current();
-  // The second press of a double click on a row lands on the scrim of the song the first one opened.
-  const onScrimClick = (event: MouseEvent) => {
-    if (size !== 'song' || event.detail <= 1) close();
+  // The later presses of a double click on a row land in the song that its first press opened: they do nothing
+  // there, until a press of its own. A key press has detail 0.
+  const openedByPress = useRef(false);
+  useLayoutEffect(() => {
+    openedByPress.current = open;
+  }, [open]);
+  const onPress = (event: MouseEvent) => {
+    if (event.detail <= 1) openedByPress.current = false;
+    if (!openedByPress.current) return;
+    event.preventDefault();
+    event.stopPropagation();
   };
+  // The mouse down too: it would move the focus or select a word.
+  const pressGuard = size === 'song' ? { onMouseDownCapture: onPress, onClickCapture: onPress } : undefined;
   // Read at close time, so a target that mounts after open is still honoured.
   const returnFocusTarget = useRef(returnFocusRef);
   returnFocusTarget.current = returnFocusRef;
@@ -219,7 +229,7 @@ export function Dialog({
 
   return (
     <>
-      {page ? null : <div ref={scrimRef} className="v3-scrim" aria-hidden="true" onClick={closeOnScrim ? onScrimClick : undefined} />}
+      {page ? null : <div ref={scrimRef} className="v3-scrim" aria-hidden="true" onClick={closeOnScrim ? close : undefined} {...pressGuard} />}
       <div
         ref={panelRef}
         role={page ? 'complementary' : 'dialog'}
@@ -227,6 +237,7 @@ export function Dialog({
         aria-labelledby={titleId}
         tabIndex={page ? undefined : -1}
         className={cx(!page && 'v3-sheet', !page && size !== 'sheet' && `v3-sheet-${size}`, className)}
+        {...pressGuard}
       >
         {headingId !== undefined ? (
           children

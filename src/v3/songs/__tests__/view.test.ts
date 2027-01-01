@@ -6,6 +6,7 @@ import {
   EMPTY_ADDRESS,
   emptyMessage,
   facetsOf,
+  filtersOn,
   forEveryone,
   isFiltering,
   readSongsAddress,
@@ -82,6 +83,15 @@ describe('which songs show', () => {
     expect(facets.tempos).toEqual({ slow: 0, mid: 1, fast: 1, none: 1 });
     expect(facets.themes).toEqual([['Hope', 1], ['Joy', 1], ['Praise', 1]]);
     expect(facets.missing).toMatchObject({ artist: 2, BPM: 1, CCLI: 1, lyrics: 0 });
+  });
+});
+
+describe('how many filters are on', () => {
+  const ALL: Partial<SongsAddress> = { key: 'G', tempo: 'slow', theme: 'Joy', missing: 'BPM', archived: true };
+  it('counts each filter, and not Find or Sort', () => {
+    for (const [name, value] of Object.entries(ALL)) expect([name, filtersOn(at({ [name]: value }))]).toEqual([name, 1]);
+    expect(filtersOn(at(ALL))).toBe(5);
+    expect(filtersOn(at({ find: 'a', sort: 'most' }))).toBe(0);
   });
 });
 
