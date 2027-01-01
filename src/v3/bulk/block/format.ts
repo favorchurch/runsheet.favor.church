@@ -2,6 +2,7 @@ import { extractCellUrl, htmlToPlainText, legacyValueToHtml } from '@/lib/richTe
 import { sanitizeRichText } from '@/lib/sanitizeRichText';
 import { durationInputText } from '@/lib/v3/plan/duration';
 import type { PlanActivity } from '@/lib/v3/plan/types';
+import { titleKeys } from '@/lib/v3/songs/titleKey';
 import { currentServiceKeys } from '@/v3/songs/key/model';
 import { peopleNames } from '@/v3/workspace/model';
 import type { WorkspaceSong } from '@/v3/workspace/types';
@@ -69,7 +70,8 @@ function songOf(activity: PlanActivity, songs: BlockSources['songs']): ClipSong 
   if (!shown) return undefined;
   const id = activity.songItemId ?? Number(shown.id);
   // The key stored for this service (issue 251), else the key typed in the title. Never the library's.
-  const key = currentServiceKeys(activity).text;
+  // Only a key in the form a title types: the reader takes no other, and one odd value in Rock must not lose the block.
+  const key = titleKeys('x (' + currentServiceKeys(activity).text + ')')?.text;
   return { ...(Number.isSafeInteger(id) && id > 0 ? { id } : {}), title: shown.title, ...(key ? { key } : {}) };
 }
 

@@ -51,6 +51,8 @@ it('copies a song with the key stored for this service, before one typed in the 
   expect(song({ titleText: 'Fast Songs (D)', songKeys: 'Bb-B' })).toEqual({ id: 911, title: 'Morning Mercies', key: 'Bb-B' });
   expect(song({ titleText: 'Fast Songs (D)' })).toEqual({ id: 911, title: 'Morning Mercies', key: 'D' });
   expect(song({})).toEqual({ id: 911, title: 'Morning Mercies' });
+  // The reader refuses a whole block over a key in another form, so one typed straight into Rock is left out.
+  for (const songKeys of ['bb', 'G major']) expect(song({ titleText: 'Fast Songs', songKeys })).toEqual({ id: 911, title: 'Morning Mercies' });
 });
 
 describe('the plain text of a block', () => {

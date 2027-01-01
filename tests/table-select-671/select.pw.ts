@@ -394,10 +394,12 @@ test('1440: a block copied in 9AM pastes into 11AM with people and songs with ke
 
   // 4 PM has no Main instrument: the rest lands by name, and the column is named. The menu's Paste, this time.
   await toService(page, '4PM');
+  expect(await holds(page, '5:0')).not.toContain('warm-up');
   await press(page, '5:0');
   await cell(page, '5:0').click({ button: 'right', position: { x: 8, y: 8 } });
   await page.getByRole('group', { name: / cell and row actions for / }).getByRole('button', { name: 'Paste' }).click();
   await expect(note(page)).toHaveText('Main instrument is not in this service. It was left out.');
-  await expect(cell(page, '6:3')).toContainText('Welcome and invite for prayer.');
-  expect(await holds(page, '5:0')).toContain('Morning Mercies');
+  // 4 PM already holds these songs and words: only the name typed in 9 AM shows that the cells were written.
+  await expect.poll(() => holds(page, '5:0')).toContain('Fast Songs warm-up');
+  await expect(saveBar(page)).toContainText('not saved');
 });
