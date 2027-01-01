@@ -53,6 +53,8 @@ export interface TableDraft {
   /** Rock holds a service key for the row, also where the draft shows none. */
   holdsKey: (itemId: number) => boolean;
   onSongPicked: (song: WorkspaceSong) => void;
+  /** A song a paste brought: it names the song, and its original key, only where neither is known yet. */
+  onSongPasted: (song: WorkspaceSong) => void;
   onKeySet?: (itemId: number, songItemId: number | null, nextKeys: string) => void;
   otherServiceKeyTargets?: (songItemId: number, itemId: number, currentKeys?: string) => readonly OtherServiceKeyTarget[];
   applyKeyToOtherService?: (target: OtherServiceKeyTarget, keys: string) => Promise<OtherServiceKeyResult>;

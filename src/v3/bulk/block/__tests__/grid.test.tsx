@@ -162,6 +162,20 @@ describe('selecting a block', () => {
     expect(cell('5:4')).toHaveAttribute('data-editing');
   });
 
+  it('ends on F2, which opens the first cell, and on Enter, which moves down from it', async () => {
+    render(<Harness />);
+    select('5:3');
+    key('5:3', 'ArrowRight', { shiftKey: true });
+    await act(async () => void key('5:3', 'F2'));
+    expect(marked()).toEqual([]);
+    expect(cell('5:3')).toHaveAttribute('data-editing');
+    await act(async () => void select('8:3'));
+    key('8:3', 'ArrowRight', { shiftKey: true });
+    key('8:3', 'Enter');
+    expect(marked()).toEqual([]);
+    expect(selected()).toBe('9:3');
+  });
+
   it('clears every cell of a block on Delete, not its first cell alone', () => {
     render(<Harness />);
     // MC1's Detail, which has words, and the cell under it.

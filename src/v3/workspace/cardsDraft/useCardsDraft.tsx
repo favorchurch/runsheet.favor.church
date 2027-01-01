@@ -751,8 +751,11 @@ export function useCardsDraft(options: CardsDraftOptions) {
       newHeading: (itemId) => draft.edits.groups.some((group) => group.id === itemId && group.insert !== undefined),
       songs: Object.fromEntries(shownInTable.map((row) => [row.id, songList(row)])),
       holdsKey: (itemId) => Boolean(controller.getSnapshot().plan.activities.find((row) => row.id === resolve(itemId))?.songKeys),
-      // A pasted song brings its name alone: what is already known of it stays.
       onSongPicked: (song) => known.set(Number(song.id), { ...known.get(Number(song.id)), ...song }),
+      // What the clipboard says of a song counts only where nothing is known of it: any web page can write it.
+      onSongPasted: (song) => {
+        if (!known.has(Number(song.id))) known.set(Number(song.id), song);
+      },
       onKeySet: recordKeySet,
       otherServiceKeyTargets: offerKeyTargets,
       applyKeyToOtherService: host.applyKeyToOtherService,

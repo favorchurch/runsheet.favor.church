@@ -1065,7 +1065,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
       songKeys: Boolean(plan.songKeysEnabled),
       holdsKey: (activity) => Boolean(activity.songKeys) || now.holdsKey(activity.id),
     });
-    for (const song of pasted.songs) now.onSongPicked({ id: String(song.id), title: song.title });
+    for (const song of pasted.songs) now.onSongPasted({ ...song, id: String(song.id) });
     if (pasted.writes.length > 0) now.setCells(pasted.writes);
     setNotice(null);
     setCopied(null);
