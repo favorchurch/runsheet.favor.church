@@ -18,6 +18,11 @@ import { growSchedulesFor, readSummarySourcesDirect } from './usageReads';
 
 /** How old an entry may be when it is handed out. */
 export const SONGS_CACHE_SECONDS = 5 * 60;
+/**
+ * Next reads an entry anew this much before its limit, and stores what it read. It dates an entry when it is
+ * stored, later than the read began, so without this every request between the two would read Rock for itself.
+ */
+const REFRESH_BEFORE_SECONDS = 30;
 /** Next stores no entry over 2 MB. An entry over this is logged. */
 export const SONGS_ENTRY_WARN_BYTES = 1_500_000;
 /** Dropped by a song save or add in this app, and by nothing else. */
@@ -61,7 +66,10 @@ async function shared<T>(name: string, load: () => Promise<T>, tags: string[], m
   let entry: Entry<T> | undefined;
   try {
     entry = await outsideRequest(() =>
-      unstable_cache((_mark: string) => (reading = read()), [name], { tags, revalidate: SONGS_CACHE_SECONDS })(mark),
+      unstable_cache((_mark: string) => (reading = read()), [name], {
+        tags,
+        revalidate: SONGS_CACHE_SECONDS - REFRESH_BEFORE_SECONDS,
+      })(mark),
     );
   } catch (error) {
     // When it is Rock that failed, `reading` holds that failure and it is thrown below.

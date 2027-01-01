@@ -32,12 +32,13 @@ export function dataCache() {
   let order = 0;
   const cache = {
     entries,
-    /** Makes every store fail, as a cache that is down does. */
+    /** Makes every read and store fail, as a cache that is down does. */
     broken: false,
     /** What is held under these key parts, as JSON text lengths. */
     sizes: () => [...entries.values()].map((entry) => JSON.stringify(entry.value).length),
     Handler: class {
       async get(key: string, ctx: { tags?: string[]; softTags?: string[] }) {
+        if (cache.broken) throw new Error('the cache is down');
         const entry = entries.get(key);
         if (!entry) return null;
         const dropped = [...(ctx.tags ?? []), ...(ctx.softTags ?? [])].some((tag) => (purged.get(tag) ?? 0) > entry.at);

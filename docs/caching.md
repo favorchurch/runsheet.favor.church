@@ -32,14 +32,11 @@ anywhere in Runsheet emptied it. The songs change a few times a week, so the lis
   the pattern of `rosterCache.ts`, with its one gap: Next stores a new mark without waiting for it, so a mark that
   takes longer to store than a whole save stays.
 - **Up to 5 minutes old otherwise.** A change made in Rock itself, or a song linked to a service in Runsheet, can
-  take that long to show in the list and its numbers.
+  take that long to show in the list and its numbers. An open in the last half minute is answered from the entry
+  and reads Rock behind the answer, so that the entry is replaced before it is too old to hand out.
 - **Size.** Next stores no entry over 2 MB. An entry over 1.5 MB is logged. An entry that cannot be stored, and a
   cache that is down, cost a read of Rock and not the page.
 - **Not in these entries:** the Grow schedules, which a Grow session reads through the general cache as the
   Services list does; one song's page and history; and everything a save or its conflict check reads.
-
-Under `next start` and `next dev`, Next 15.5 applies only the first purge of a tag to entries stored later, so a
-second song save on one server process can take 5 minutes to show in the list. The host of the live app does not
-use that store.
 
 `scripts/songs-669/measure.ts` repeats the measurement of what an open costs, reading only.

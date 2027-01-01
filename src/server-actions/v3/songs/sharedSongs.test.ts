@@ -189,10 +189,11 @@ describe('what an open costs Rock', () => {
     expect(asked).toHaveLength(5);
   });
 
-  it('is read again once it is five minutes old, and not before', async () => {
+  it('is read again once it is five minutes old, and not while it is young', async () => {
     await open();
     reads = [];
-    later(SONGS_CACHE_SECONDS);
+    // From half a minute before the limit Next reads it anew behind the answer.
+    later(SONGS_CACHE_SECONDS - 30);
     await open();
     expect(reads).toEqual([]);
 
@@ -201,6 +202,23 @@ describe('what an open costs Rock', () => {
     const { page } = await open();
     expect(page.songs[0].title).toBe('Changed In Rock');
     expect(reads).toHaveLength(5);
+  });
+
+  it('is stored again at its age limit also when reading Rock took a while', async () => {
+    let letGo = () => {};
+    holdLibrary = new Promise<void>((resolve) => (letGo = resolve));
+    const cold = request(() => readSongsPage());
+    while (!asked.includes(LIBRARY_READ)) await new Promise((resolve) => setImmediate(resolve));
+    later(8);
+    letGo();
+    await cold;
+
+    // Past the limit by the start of that read, not yet by the time it was stored.
+    later(SONGS_CACHE_SECONDS + 2);
+    await request(() => readSongsPage());
+    reads = [];
+    await request(() => readSongsPage());
+    expect(reads).toEqual([]);
   });
 
   it('reads Rock for a caller that asked for fresh reads', async () => {
@@ -254,6 +272,12 @@ describe('after a save', () => {
 });
 
 describe('who gets what from one shared entry', () => {
+  it('sends with a page sorted by usage the numbers of its own songs only', async () => {
+    library(60, 60);
+    const page = ok(await request(() => readSongsPage({ sort: 'most' })));
+    expect(Object.keys(page.usage!).map(Number).sort()).toEqual(page.songs.map((song) => song.id).sort());
+  });
+
   it('counts each person their own services', async () => {
     channels.push({ Id: 6000, Name: 'MNL Grow - Basics // December 12, 2026 // 2PM' });
     rows.push({ Id: 30000, ContentChannelId: 6000, Order: 1, Title: 'Worship' });
