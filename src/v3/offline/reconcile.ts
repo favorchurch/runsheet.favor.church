@@ -10,6 +10,7 @@ import {
   type PlanFailureReason,
   type ServicePlan,
 } from '@/lib/v3/plan/types';
+import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
 import { activityTitle, fieldLabel, isHeldBack, orderAfterMoves } from './draft';
 import { toCachedServicePlan } from './store';
 import type {
@@ -403,6 +404,10 @@ export function restoreSnapshot(
     else if (change.field === SONG_FIELD_KEY) songItemId = Number(change.value) || null;
     else attributeValues[change.field] = change.value;
   }
+  // The key the activity had belongs to the song it had.
+  if (songItemId !== restore.songItemId && !card.changes.some((change) => change.field === SONG_KEYS_FIELD_KEY)) {
+    delete attributeValues[SONG_KEYS_FIELD_KEY];
+  }
   const held = new Set([...orderOf(fresh), ...restored.values()]);
   const afterItemId = restore.afterIds.map((id) => restored.get(id) ?? id).find((id) => held.has(id)) ?? null;
   return { title, durationMinutes, songItemId, attributeValues, afterItemId, position: restore.position };
@@ -426,6 +431,8 @@ export function restoreOps(
     ([field, value]) => field !== TITLE_FIELD_KEY && field !== DURATION_FIELD_KEY && field !== SONG_FIELD_KEY && (value !== '' || changed.has(field)),
   );
   if (snapshot.songItemId) fields.push([SONG_FIELD_KEY, String(snapshot.songItemId)]);
+  // The key after its song: writing a song clears the key.
+  fields.sort(([a], [b]) => Number(a === SONG_KEYS_FIELD_KEY) - Number(b === SONG_KEYS_FIELD_KEY));
   return [
     {
       opId: clientId,

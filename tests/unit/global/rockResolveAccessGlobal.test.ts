@@ -67,8 +67,8 @@ describe('rockResolveAccess Global rostered viewer keys', () => {
       }
       if (path === '/Groups') {
         return rockResponse([
-          { Id: 3001, CampusId: null },
-          { Id: 3002, CampusId: null },
+          { Id: 3001, CampusId: null, IsActive: true },
+          { Id: 3002, CampusId: null, IsActive: true },
         ]);
       }
       return rockResponse([]);

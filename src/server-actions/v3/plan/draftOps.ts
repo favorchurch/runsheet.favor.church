@@ -27,6 +27,7 @@ import type {
 } from '@/lib/v3/plan/draft/types';
 import { canonicalFieldKey, fieldValuesEqual, findDisallowedMarkup, isRosterRow, resolveFieldKind, validateFieldValue } from '@/lib/v3/plan';
 import { isStoredSection, parseSection, SECTION_FIELD_KEY, sectionToStored } from '@/lib/v3/plan/sections';
+import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
 import {
   DURATION_FIELD_KEY,
   SONG_FIELD_KEY,
@@ -41,6 +42,7 @@ import { endsTooEarly, endTooEarlyError } from '@/lib/v3/sections/change/timing'
 import type { ApplySectionChangeInput } from '@/lib/v3/sections/change/types';
 import type { V3ChangeEntryInput, V3ChangeLogEntry } from '@/lib/v3/store/types';
 import { rockGet, rockPatch, rockPost } from '@/server-actions/internal/rockFetch';
+import { songNumber } from '@/server-actions/v3/internal/songKeys';
 import { invalidatePlanCache } from '@/server-actions/v3/internal/planCache';
 import { getV3StoreConfig } from '@/server-actions/v3/internal/postgrestClient';
 import { fetchChannelChangeLog, fetchChannelVersionHistory } from '@/server-actions/v3/internal/storeRepository';
@@ -70,6 +72,7 @@ import {
   writeCopiedField,
   type PlanWriteContext,
   type RockItem,
+  type SaveTrace,
 } from './operations';
 import {
   cellsOf,
@@ -87,6 +90,10 @@ const log = serverLog('v3SaveDraft');
 
 /** A Save runs in one request: nothing is started after this, so the answer still gets out. */
 export const SAVE_TIME_BUDGET_MS = 40_000;
+/** Cell locks asked for at the same time. */
+const LOCKS_AT_ONCE = 25;
+/** A lock lasts 60 s from its last renewal (fieldLock). */
+const CELLS_RENEW_MS = 10_000;
 export const OUT_OF_TIME_ERROR = 'Not saved yet: the save ran out of time.';
 const ABOVE_NOT_SAVED_ERROR = 'The row above it was not saved.';
 const NOT_PLACED_ERROR = 'Saved, but not yet in its place.';
@@ -175,6 +182,7 @@ interface FieldItem extends Item {
   /** Typed back to what it was. */
   unchanged: boolean;
   restoring: boolean;
+  songItemId?: number | null;
   /** The stored display before this send, when Rock did not hold the new value yet. */
   before: string | null;
 }
@@ -232,6 +240,8 @@ interface Save {
   guard: () => Promise<void>;
   /** The change log as it was before this send wrote anything. */
   log: V3ChangeLogEntry[];
+  /** The key each row held before a song write of this send cleared it. */
+  clearedKeys: Map<number, string>;
 }
 
 const itemsOf = (save: Save): Item[] => [...save.fields, ...save.newRows, ...save.groups, ...save.moves, ...save.deletes];
@@ -246,7 +256,7 @@ function buildItems(input: SaveDraftInput, columns: DynamicAttributeColumn[], re
     const key = canonicalFieldKey(change.field);
     const target: DraftTarget = { kind: 'field', itemId: change.itemId, field: change.field };
     const kind = resolveFieldKind(key, columns);
-    if (!kind || ((kind === 'song' || kind === 'section') && !columns.some((col) => col.key === key))) {
+    if (!kind || ((kind === 'song' || kind === 'songKeys' || kind === 'section') && !columns.some((col) => col.key === key))) {
       throw new Refused('invalid', 'This field cannot be edited.', target);
     }
     const invalid =
@@ -254,7 +264,7 @@ function buildItems(input: SaveDraftInput, columns: DynamicAttributeColumn[], re
       (kind === 'section' && /^(end|length):/.test(change.value) && !isStoredSection(change.value) ? 'Invalid section time.' : null);
     if (invalid) throw new Refused('rejected', invalid, target);
     return {
-      ...item(target, `field:${change.itemId}:${key}`, [change.baseValue, change.value, change.edit ?? 0], recorded),
+      ...item(target, `field:${change.itemId}:${key}`, [change.baseValue, change.value, change.edit ?? 0, ...(change.songItemId === undefined ? [] : [change.songItemId])], recorded),
       itemId: change.itemId,
       key,
       kind,
@@ -262,9 +272,13 @@ function buildItems(input: SaveDraftInput, columns: DynamicAttributeColumn[], re
       value: change.value,
       unchanged: fieldValuesEqual(kind, change.baseValue, change.value),
       restoring: Boolean(change.restoring),
+      songItemId: change.songItemId,
       before: null,
     };
   });
+  // A song clears its key; keys must also be stored before titles and other fields.
+  const priority = (kind: PlanFieldKind) => kind === 'song' ? 0 : kind === 'songKeys' ? 1 : 2;
+  fields.sort((a, b) => priority(a.kind) - priority(b.kind));
 
   const newRows = input.newRows.map((row): RowItem => {
     const target: DraftTarget = { kind: 'row', clientId: row.clientId };
@@ -283,6 +297,8 @@ function buildItems(input: SaveDraftInput, columns: DynamicAttributeColumn[], re
       if (key === SECTION_FIELD_KEY && /^(end|length):/.test(value) && !isStoredSection(value)) {
         throw new Refused('rejected', 'Invalid section time.', target);
       }
+      const invalidKeys = key === SONG_KEYS_FIELD_KEY ? validateFieldValue('songKeys', value) : null;
+      if (invalidKeys) throw new Refused('rejected', invalidKeys, target);
     }
     return {
       ...item(target, `row:${row.clientId}`, row, recorded),
@@ -528,9 +544,35 @@ async function check(save: Save): Promise<void> {
     if (held !== '' && !holds(made, 'section', SECTION_FIELD_KEY, timing)) ask(SECTION_FIELD_KEY, timing, held);
   }
 
+  // A key that an earlier send left unwritten after storing its song, which cleared it, goes over the empty one.
   for (const field of save.fields) {
-    if (field.done || field.unchanged) continue;
+    const row = byId.get(field.itemId);
+    const song = save.fields.find((one) => one.itemId === field.itemId && one.kind === 'song');
+    if (field.kind !== 'songKeys' || field.done || !field.value || !row || !song || song.unchanged) continue;
+    if (storedRaw(row, field.key) || !holds(row, song.kind, song.key, song.value)) continue;
+    field.base = '';
+    field.unchanged = false;
+  }
+
+  for (const field of save.fields) {
+    if (field.done) continue;
+    const row = byId.get(field.itemId);
+    const pendingSong = songFieldToWrite(save, field.itemId);
+    if (field.kind === 'songKeys' && field.songItemId !== undefined && row && !pendingSong &&
+        songNumber(storedRaw(row, SONG_FIELD_KEY)) !== (field.songItemId ?? 0)) {
+      await valueConflict(field.target, row, field.kind, field.key, field.value);
+      continue;
+    }
+    if (field.unchanged) continue;
     field.before = await checkCell(field.target, field.itemId, field.kind, field.key, field.base, field.value);
+  }
+  // A key named beside a song this send writes is written after it, also when Rock holds that key already.
+  for (const field of save.fields) {
+    const row = byId.get(field.itemId);
+    if (field.kind !== 'songKeys' || !row || !songFieldToWrite(save, field.itemId) || field.state) continue;
+    field.done = false;
+    field.unchanged = false;
+    field.before = storedValue(row, field.kind, field.key).display;
   }
 
   const pendingSections: Pending[] = [];
@@ -692,12 +734,28 @@ async function attempt(save: Save, one: Item, step: () => Promise<boolean>): Pro
   return false;
 }
 
+/** The row's song change that this send still has to write. */
+const songFieldToWrite = (save: Save, itemId: number) =>
+  save.fields.find((field) => field.itemId === itemId && field.kind === 'song' && !field.done && !field.unchanged && field.before !== null);
+
 async function writeFields(save: Save): Promise<void> {
   const byId = new Map(save.rows.map((row) => [row.Id, row]));
   for (const field of save.fields) {
     if (field.done || field.unchanged || field.before === null) continue;
     const row = byId.get(field.itemId)!;
     const { kind, key, value, base } = field;
+    const pendingKey = kind === 'title' && save.fields.find((one) => one.itemId === field.itemId && one.kind === 'songKeys' && !one.done && !one.unchanged && one.before !== null && !one.ok);
+    if (pendingKey) {
+      field.error = pendingKey.error ?? SAVE_FAILED_ERROR;
+      continue;
+    }
+    // A key is for the song this Save gives the row: without that song it is not written.
+    const song = kind === 'songKeys' ? songFieldToWrite(save, field.itemId) : undefined;
+    if (song && !song.ok) {
+      field.error = song.error ?? SAVE_FAILED_ERROR;
+      continue;
+    }
+    const trace: SaveTrace = {};
     field.ok = await attempt(save, field, async () => {
       const outcome = await writeCopiedField({
         ctx: save.ctx,
@@ -710,11 +768,17 @@ async function writeFields(save: Save): Promise<void> {
         checkLease: save.guard,
         staleness: async (latest) => {
           const stored = storedValue(latest, kind, key);
+          if (kind === 'songKeys' && field.songItemId !== undefined &&
+              songNumber(storedRaw(latest, SONG_FIELD_KEY)) !== (field.songItemId ?? 0)) {
+            return { status: 'conflict', itemId: latest.Id, field: key, theirs: stored.display, by: null };
+          }
           if (holds(latest, kind, key, value)) return { status: 'saved', itemId: latest.Id, field: key, value: stored.display, history: { recorded: false } };
-          return holds(latest, kind, key, base) ? null : { status: 'conflict', itemId: latest.Id, field: key, theirs: stored.display, by: null };
+          // Empty because this Save's own song write cleared it, which is no one else's change.
+          const cleared = kind === 'songKeys' && save.clearedKeys.has(field.itemId) && holds(latest, kind, key, '');
+          return cleared || holds(latest, kind, key, base) ? null : { status: 'conflict', itemId: latest.Id, field: key, theirs: stored.display, by: null };
         },
         attempt: { key, kind, before: { value: storedRaw(row, key) }, confirmed: false },
-        trace: {},
+        trace,
         confirmed: [],
       });
       if (outcome.ok) return true;
@@ -726,6 +790,7 @@ async function writeFields(save: Save): Promise<void> {
       save.conflicts.push({ kind: 'value', target: field.target, itemId: field.itemId, field: key, yours: value, theirs: outcome.early.theirs, by: null });
       return false;
     });
+    if (trace.clearedKeys && !save.clearedKeys.has(field.itemId)) save.clearedKeys.set(field.itemId, trace.clearedKeys);
   }
 }
 
@@ -970,7 +1035,9 @@ async function outcomeOf(save: Save, final: RockItem[] | null, placed: ReadonlyS
     const row = byId.get(itemId);
     const after = row ? storedValue(row, kind, key).display : value;
     const was = before ?? base ?? '';
-    if (fieldValuesEqual(kind, was, after)) return;
+    // A key kept across a song change is recorded too: putting the version back changes the song, which clears it.
+    const keptWithSong = kind === 'songKeys' && after !== '' && save.fields.some((f) => f.itemId === itemId && f.kind === 'song' && f.before !== null && f.ok);
+    if (fieldValuesEqual(kind, was, after) && !keptWithSong) return;
     const title = titleOf(itemId);
     // Stored by an earlier send and changed by someone since: theirs is no change of this Save's, to undo or to apply.
     if (!row || holds(row, kind, key, value)) out.changes.push({ kind: 'field', itemId, field: key, fieldKind: kind, before: was, after, title });
@@ -988,6 +1055,20 @@ async function outcomeOf(save: Save, final: RockItem[] | null, placed: ReadonlyS
     const landed = field.before === null ? true : field.ok;
     const stored = field.done || field.unchanged || (final ? Boolean(row && holds(row, field.kind, field.key, field.value)) : landed);
     if (report(field, stored) && !field.unchanged) cell(field, field.itemId, field.kind, field.key, field.base, field.value, field.before);
+  }
+  // A key a song change took with it, unless a key this Save names was stored over it.
+  const isStored = (one: Item) => out.items.find((result) => result.target === one.target)?.state === 'stored';
+  for (const [itemId, keys] of save.clearedKeys) {
+    const song = save.fields.find((field) => field.itemId === itemId && field.kind === 'song');
+    const named = save.fields.find((field) => field.itemId === itemId && field.kind === 'songKeys');
+    if (!song || (named && isStored(named))) continue;
+    const row = byId.get(itemId);
+    const after = row ? storedRaw(row, SONG_KEYS_FIELD_KEY) : '';
+    if (after === keys) continue;
+    const title = titleOf(itemId);
+    out.changes.push({ kind: 'field', itemId, field: SONG_KEYS_FIELD_KEY, fieldKind: 'songKeys', before: keys, after, title });
+    // A song that is not stored is not marked done by its key, so the next send still writes it.
+    record(song, { itemId, fieldKey: SONG_KEYS_FIELD_KEY, beforeValue: keys, afterValue: after, itemLabel: title }, isStored(song));
   }
 
   for (const row of save.newRows) {
@@ -1118,7 +1199,11 @@ async function runLocked(save: Save): Promise<SaveDraftResult> {
 /** Every cell this Save writes, or could lose, in one order for all callers. */
 function cellsToLock(input: SaveDraftInput, columns: readonly DynamicAttributeColumn[]) {
   const cells = [
-    ...input.fields.map(({ itemId, field }) => ({ itemId, key: canonicalFieldKey(field) })),
+    ...input.fields.flatMap(({ itemId, field }) => {
+      const key = canonicalFieldKey(field);
+      // A song save may clear the key, so the key's cell is held with the song's.
+      return (key === SONG_FIELD_KEY ? [key, SONG_KEYS_FIELD_KEY] : [key]).map((one) => ({ itemId, key: one }));
+    }),
     ...input.groups.flatMap((group) => group.fields.flatMap(({ itemId, field }) => (typeof itemId === 'number' ? [{ itemId, key: field }] : []))),
     ...[...input.deletes, ...input.groups.flatMap((group) => group.remove ?? [])].flatMap(({ itemId }) => cellsOf({ fields: [], remove: { itemId } }, columns)),
   ];
@@ -1137,14 +1222,25 @@ export async function runSaveDraft(ctx: PlanWriteContext, input: SaveDraftInput)
     if (!channel) return failure('rock-error', SAVE_FAILED_ERROR);
     const columns = await readItemColumns(ctx.channelId, channel.typeId);
 
-    for (const { itemId, key } of cellsToLock(input, columns)) {
-      const id = `${itemId}:${key}`;
-      if (locks.has(id)) continue;
-      const lock = await acquireFieldLock(ctx.channelId, itemId, key);
-      if (!lock) return failure('rock-error', FIELD_BUSY_ERROR);
-      locks.set(id, lock);
+    // Some at a time: a Save that deletes dozens of rows holds hundreds of cells. The runsheet's own lock is held, so
+    // no other Save asks for them; a delete applied from another service gives up after its short wait.
+    const cells = [...new Map(cellsToLock(input, columns).map((cell) => [`${cell.itemId}:${cell.key}`, cell])).entries()];
+    for (let at = 0; at < cells.length; at += LOCKS_AT_ONCE) {
+      const taken = await Promise.allSettled(
+        cells.slice(at, at + LOCKS_AT_ONCE).map(async ([id, { itemId, key }]) => {
+          const lock = await acquireFieldLock(ctx.channelId, itemId, key);
+          if (lock) locks.set(id, lock);
+          return lock !== null;
+        }),
+      );
+      // Every one has answered by now, so a lock taken beside one that failed is given back too.
+      for (const one of taken) {
+        if (one.status === 'rejected') throw one.reason;
+        if (!one.value) return failure('rock-error', FIELD_BUSY_ERROR);
+      }
     }
 
+    let cellsRenewedAt = 0;
     const inTime = () => Date.now() - started < SAVE_TIME_BUDGET_MS;
     const rows = await readChannelRows(ctx.channelId);
     const recorded = await readRecorded(ctx.channelId, input.saveKey);
@@ -1161,10 +1257,15 @@ export async function runSaveDraft(ctx: PlanWriteContext, input: SaveDraftInput)
       inTime,
       guard: async () => {
         if (!inTime()) throw new Halted(OUT_OF_TIME_ERROR);
-        const held = await Promise.all([channelLock, ...locks.values()].map((lock) => lock.renew()));
+        // A cell's lock renewed moments ago outlasts the write by far, and there can be hundreds of them.
+        const cellsToo = Date.now() - cellsRenewedAt >= CELLS_RENEW_MS;
+        const asked = Date.now();
+        const held = await Promise.all([channelLock, ...(cellsToo ? locks.values() : [])].map((lock) => lock.renew()));
         if (held.includes(false)) throw new Halted(FIELD_BUSY_ERROR);
+        if (cellsToo) cellsRenewedAt = asked;
       },
       log: await readLog(ctx.channelId),
+      clearedKeys: new Map(),
     };
     return await runLocked(save);
   } catch (error) {

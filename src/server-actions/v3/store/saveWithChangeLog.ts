@@ -1,6 +1,7 @@
 'use server';
 
 import { serverLog } from '@/lib/serverLog';
+import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
 import type {
   V3ChangeEntryInput,
   V3ChangeLogEntry,
@@ -73,6 +74,11 @@ function savedFieldKeys(item: RunsheetItemRow): ReadonlySet<string> | null {
   if (changed.includes('title') || changed.includes('ACTIVITYTITLE')) keys.add(ROCK_TITLE_FIELD_KEY);
   if (changed.includes('order')) keys.add(ROCK_ORDER_FIELD_KEY);
   if (changed.includes('duration')) keys.add('DURATION');
+  // A save that writes the song clears the key when the song changes.
+  if (keys.has('SONGITEMID') || keys.has('songItemId')) {
+    keys.add('SONGITEMID');
+    keys.add(SONG_KEYS_FIELD_KEY);
+  }
   return keys;
 }
 

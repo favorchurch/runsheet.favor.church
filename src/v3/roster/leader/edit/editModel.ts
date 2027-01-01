@@ -12,8 +12,9 @@ import type {
 } from '@/lib/v3/roster/leader/leaderTypes';
 import type { LeaderWriteFailure } from '@/lib/v3/roster/leader/write/writeTypes';
 import type { AssignmentStatus } from '@/lib/v3/roster/rosterModel';
+import { setUpLabel, type SetUpNamed } from '@/lib/v3/roster/setUpTimes';
 import { clockLabel } from '../../model';
-import { dayLabel, photoHint, timeLabel } from '../leaderModel';
+import { dayLabel, photoHint, spokenService, timeLabel } from '../leaderModel';
 import { staying } from '../saves/gridOps';
 import type { Change, Destination, OccupantAction, Place, PickerRow, Subject } from './editTypes';
 
@@ -23,6 +24,7 @@ export function placeOf(position: Pick<GridPosition, 'locationId' | 'name'>, occ
     position: position.name,
     scheduleId: occurrence.scheduleId,
     service: occurrence.service,
+    ...(occurrence.setUp ? { setUp: occurrence.setUp } : {}),
     startTime: occurrence.startTime,
     date: occurrence.date,
     endTime: occurrence.endTime,
@@ -30,10 +32,9 @@ export function placeOf(position: Pick<GridPosition, 'locationId' | 'name'>, occ
   };
 }
 
-/** "Sunday AM 9:00 AM", or the service name alone when Rock holds no time. */
-export function serviceTime(place: Pick<Place, 'service' | 'startTime'>): string {
-  const time = clockLabel(place.startTime);
-  return time ? `${place.service} ${time}` : place.service;
+/** "Sunday AM 9AM", "Ingress", or the service name alone when Rock holds no time. */
+export function serviceTime(place: SetUpNamed & Pick<Place, 'startTime'>): string {
+  return spokenService(place);
 }
 
 /** "Camera 2 · Sun 20 Dec · Sunday AM 9:00 AM" */
@@ -42,7 +43,7 @@ export function placeLine(place: Place): string {
 }
 
 /** "Sun 20 Dec · Sunday AM 9:00 AM": the line before a position is chosen. */
-export function slotLine(occurrence: Pick<GridOccurrence, 'date' | 'service' | 'startTime'>): string {
+export function slotLine(occurrence: Pick<GridOccurrence, 'date' | 'service' | 'setUp' | 'startTime'>): string {
   return `${dayLabel(occurrence.date)} · ${serviceTime(occurrence)}`;
 }
 
@@ -95,7 +96,8 @@ export function destinationsFor(
       found.push({
         key: `${occurrence.scheduleId}:${position.locationId}`,
         place: placeOf(position, occurrence),
-        assigned: stay.length,
+        // Someone who declined does not fill the place.
+        assigned: stay.filter((o) => o.status !== 'declined').length,
         occurrence,
         position,
       });
@@ -113,9 +115,11 @@ export function destinationLabel(d: Destination): string {
 
 /** "Director at 9:00 AM" for your own team's position, "Kids · Check-in at 9:00 AM" for another team's. */
 export function conflictText(c: PickerConflict): string {
-  const what = c.sameTeam ? c.role || c.service : [c.team, c.role].filter(Boolean).join(' · ') || c.service;
-  const time = clockLabel(c.startTime);
-  return time ? `${what} at ${time}` : what;
+  const setUp = setUpLabel(c);
+  const service = setUp ?? c.service;
+  const what = (c.sameTeam ? c.role : [c.team, c.role].filter(Boolean).join(' · ')) || service;
+  const time = setUp ?? clockLabel(c.startTime);
+  return time && what !== time ? `${what} at ${time}` : what;
 }
 
 export function conflictLines(conflicts: PickerConflict[]): string[] {

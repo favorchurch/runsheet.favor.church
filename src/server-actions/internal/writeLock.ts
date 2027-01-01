@@ -41,17 +41,21 @@ async function releaseAll(leases: readonly Lease[]): Promise<void> {
 /**
  * Runs `work` while holding one lease per unique key, acquired in sorted order. Keys already held by the current async
  * call pass straight through and are released only by the frame that acquired them. When a later key is busy, earlier
- * leases are released before retrying, up to WRITE_LOCK_WAIT_MS in total. If the lease store is unavailable, a website
+ * leases are released before retrying, up to `waitMs` in total. If the lease store is unavailable, a website
  * request runs without the lock while an assistant caller is refused with WriteLockBusyError. Release failures never
  * alter the return value or error of `work`.
  */
-export async function withWriteLock<T>(keys: string | readonly string[], work: () => Promise<T>): Promise<T> {
+export async function withWriteLock<T>(
+  keys: string | readonly string[],
+  work: () => Promise<T>,
+  waitMs: number = WRITE_LOCK_WAIT_MS,
+): Promise<T> {
   const list = typeof keys === 'string' ? [keys] : keys;
   const held = heldKeys.getStore();
   const needed = [...new Set(list)].sort().filter((key) => !held?.has(key));
   if (needed.length === 0) return work();
 
-  const deadline = Date.now() + WRITE_LOCK_WAIT_MS;
+  const deadline = Date.now() + waitMs;
   for (;;) {
     const acquired: Array<{ key: string; lease: Lease }> = [];
     let busy = false;

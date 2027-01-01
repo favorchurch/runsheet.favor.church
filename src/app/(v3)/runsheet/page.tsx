@@ -20,10 +20,12 @@ export const maxDuration = 60;
  * timeline skeleton loading.tsx shows as the first frame of the tap (SPEC 14.3 C13).
  */
 export default async function RunsheetTabPage({ searchParams }: { searchParams: Promise<RunsheetTabSearchParams> }) {
+  // Before the session is read, as in the layout.
+  const readAt = new Date().toISOString();
   const user = await requireV3User('/runsheet');
   return (
     <Suspense fallback={<RunsheetTabSkeleton />}>
-      <RunsheetTabContent user={user} searchParams={searchParams} />
+      <RunsheetTabContent readAt={readAt} user={user} searchParams={searchParams} />
     </Suspense>
   );
 }

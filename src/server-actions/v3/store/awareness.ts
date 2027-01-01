@@ -30,6 +30,7 @@ import {
   upsertChannelPresence,
   upsertChannelSeenMarker,
 } from '@/server-actions/v3/internal/storeRepository';
+import { entriesForReader } from '@/lib/v3/store/redaction';
 
 const log = serverLog('v3Awareness');
 
@@ -177,7 +178,7 @@ export async function v3PollChannel(input: V3PollChannelInput): Promise<V3PollCh
           limit: CHANGE_LOG_PAGE,
         }),
       ]);
-      return { success: true, available: true, currentRevision, entries };
+      return { success: true, available: true, currentRevision, entries: entriesForReader(entries, access.canEdit) };
     } catch (error) {
       log.error('Failed to fetch V3 change log:', error instanceof Error ? error.message : error);
       return { success: false, available: true, error: 'Failed to load change history.' };

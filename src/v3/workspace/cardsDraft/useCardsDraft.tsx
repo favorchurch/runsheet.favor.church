@@ -14,6 +14,8 @@ import { SECTION_FIELD_KEY, walkRows } from '@/lib/v3/plan/sections';
 import type { SectionChange } from '@/lib/v3/sections/change/types';
 import { sectionWords } from '@/lib/v3/sections/change/words';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type ActivitySnapshot, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
+import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
+import type { OtherServiceKeyResult, OtherServiceKeyTarget } from '@/v3/songs/key';
 import { DURATION_HINT } from '@/v3/bulk/cells';
 import type { TableDraft } from '@/v3/bulk/tableDraft';
 import type { DraftDevice, DraftView } from '@/v3/draft/device/store';
@@ -38,7 +40,8 @@ import { NEW_SECTION_TITLE } from '@/v3/sections/sheet/model';
 import { titleToStored } from '@/v3/sync/values';
 import type { OfflineIdentity } from '@/v3/offline/types';
 import { sameFor, type CellSync } from '@/v3/sync/fieldCells';
-import { fieldKey, type FieldEntry } from '@/v3/sync/fieldSync';
+import { titleKeys } from '@/lib/v3/songs/titleKey';
+import { fieldKey, type FieldEntry, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
 import { applyLocalEdits, detailColumnKey, storedValue } from '@/v3/sync/overlay';
 import { SyncChip, type DraftChipState } from '@/v3/sync/SyncChip';
 import { retime } from '../model';
@@ -63,6 +66,12 @@ export interface DraftHost {
   savedMs?: number;
   /** Fixtures: runs once when the draft is ready, to put a scene on screen. */
   onReady?: (screen: DraftScreen) => void;
+  /** Called when a key is set in this visit, so sibling service plans load lazily (K2). */
+  onKeySet?: () => void;
+  /** Other same-day services that have the same song and support SONGKEYS. */
+  otherServiceKeyTargets?: (songItemId: number, itemId: number) => readonly OtherServiceKeyTarget[];
+  /** Applies a key to another service through its own saveDraft, access check, and lock. */
+  applyKeyToOtherService?: (target: OtherServiceKeyTarget, keys: string) => Promise<OtherServiceKeyResult>;
 }
 
 export interface DraftScreen {
@@ -104,8 +113,8 @@ export interface CardsDraftOptions {
   /** The workspace's one-write-at-a-time guard. */
   busyRef: MutableRefObject<boolean>;
   setBusy: (busy: boolean) => void;
-  /** A Save stored something: `before` is the draft it was made from. */
-  onStored: (before: RunsheetDraft, result: StoredResult) => void;
+  /** A Save stored something: `before` is the draft it was made from, `snapshot` the fieldSync values on screen when the Save began. */
+  onStored: (before: RunsheetDraft, result: StoredResult, snapshot?: FieldSyncSnapshot) => void;
   reorder: MutableRefObject<ReorderHandle | null>;
   openTable: () => void;
   openCards: () => void;
@@ -213,6 +222,8 @@ export function useCardsDraft(options: CardsDraftOptions) {
   const [barSaved, setBarSaved] = useState(false);
   /** The cell the Table's Save stopped at. */
   const [invalid, setInvalid] = useState<TableDraft['invalid']>(null);
+  /** Shared "just set" key state across Cards, Editor, Table line, and SongPicker (K2). */
+  const [justSetKeys, setJustSetKeys] = useState<Record<number, { songItemId: number; keys: string }>>({});
   /** Changes of one cell between two seals are one step of the draft. */
   const sealed = useRef(0);
   const [last, setLast] = useState<StoredResult | null>(null);
@@ -248,6 +259,15 @@ export function useCardsDraft(options: CardsDraftOptions) {
         values.push({ itemId, field, value });
         // Laid before Rock confirmed it, and replaced now: what was typed over it is over the new one.
         if (mine && mine.value !== mine.stored) replaced.push({ itemId, field, from: current, to: value });
+        if (field === SONG_FIELD_KEY || field === SONG_KEYS_FIELD_KEY) {
+          setJustSetKeys((prev) => {
+            const just = prev[itemId];
+            if (!just) return prev;
+            if (field === SONG_KEYS_FIELD_KEY && just.keys === value) return prev;
+            const { [itemId]: _gone, ...rest } = prev;
+            return rest;
+          });
+        }
       }
       confirmValues(values, replaced);
     };
@@ -276,13 +296,39 @@ export function useCardsDraft(options: CardsDraftOptions) {
     if (on) import('@/v3/draft/ui/styles').catch(nothing);
   }, [on]);
 
-  /** The stored rows in the draft's order, with its new rows at their places. Stored rows keep what is stored. */
+  /** The stored rows in the draft's order, with its new rows at their places. Drafted song and song keys show immediately. */
   const listRows = useMemo(() => {
     if (!on || draftCount(draft) === 0) return rows;
     const stored = new Map(rows.map((row) => [row.id, row]));
     const shown = draftPlan({ ...base, activities: rows }, draft).activities;
     return retime(
-      shown.flatMap((row) => (row.id < 0 ? [row] : stored.has(row.id) ? [stored.get(row.id)!] : [])),
+      shown.flatMap((row) => {
+        if (row.id < 0) return [row];
+        const original = stored.get(row.id);
+        if (!original) return [];
+        const hasSongDraft = draft.edits.cells[fieldKey(row.id, SONG_FIELD_KEY)] !== undefined;
+        const hasKeyDraft = draft.edits.cells[fieldKey(row.id, SONG_KEYS_FIELD_KEY)] !== undefined;
+        const hasTitleDraft = draft.edits.cells[fieldKey(row.id, TITLE_FIELD_KEY)] !== undefined;
+        const origTitleKey = hasTitleDraft ? (titleKeys(original.titleText ?? '')?.text ?? '') : '';
+        const nextTitleKey = hasTitleDraft ? (titleKeys(row.titleText ?? '')?.text ?? '') : '';
+        const titleKeyChanged = hasTitleDraft && origTitleKey !== nextTitleKey;
+        if (!hasSongDraft && !hasKeyDraft && !titleKeyChanged) return [original];
+        const { songKeys: _old, ...rest } = original;
+        return [
+          {
+            ...rest,
+            ...(hasSongDraft ? { songItemId: row.songItemId } : {}),
+            ...(row.songKeys ? { songKeys: row.songKeys } : {}),
+            ...(hasTitleDraft ? { title: row.title, titleText: row.titleText } : {}),
+            fields: {
+              ...rest.fields,
+              ...(hasSongDraft ? { [SONG_FIELD_KEY]: row.fields[SONG_FIELD_KEY] ?? '' } : {}),
+              [SONG_KEYS_FIELD_KEY]: row.fields[SONG_KEYS_FIELD_KEY] ?? '',
+              ...(hasTitleDraft ? { [TITLE_FIELD_KEY]: row.fields[TITLE_FIELD_KEY] ?? row.title } : {}),
+            },
+          },
+        ];
+      }),
       base.serviceStartMinutes,
     );
   }, [on, rows, base, draft]);
@@ -320,6 +366,7 @@ export function useCardsDraft(options: CardsDraftOptions) {
     setBusy(true);
     state = controller.getSnapshot();
     const before = state.draft;
+    const seen = latest.current.fieldSync?.getSnapshot();
     let result: SaveDraftResult | null = null;
     try {
       result = await controller.save((answer, publish) => {
@@ -328,7 +375,7 @@ export function useCardsDraft(options: CardsDraftOptions) {
         // Drawn in one go: a new activity is never for a moment in neither the draft nor the rows.
         flushSync(() => {
           publish();
-          memo.screen?.onStored(before, answer);
+          memo.screen?.onStored(before, answer, seen);
           memo.screen?.setEditingId((current) => (current === null ? null : resolve(current)));
         });
       });
@@ -550,9 +597,39 @@ export function useCardsDraft(options: CardsDraftOptions) {
 
   // ---- one field ----------------------------------------------------------------------------
 
+  const recordKeySet = (id: number, songItemId: number | null, nextKeys: string) => {
+    const resolvedId = resolve(id);
+    if (!nextKeys || songItemId === null) {
+      setJustSetKeys((prev) => {
+        if (!(resolvedId in prev)) return prev;
+        const { [resolvedId]: _gone, ...rest } = prev;
+        return rest;
+      });
+      return;
+    }
+    setJustSetKeys((prev) => ({ ...prev, [resolvedId]: { songItemId, keys: nextKeys } }));
+    host.onKeySet?.();
+  };
+
+  /** Returns sibling key targets ONLY when this row's key was just set in this visit and still matches. */
+  const offerKeyTargets = (songItemId: number, itemId: number, currentKeys?: string): readonly OtherServiceKeyTarget[] => {
+    const resolvedId = resolve(itemId);
+    const just = justSetKeys[resolvedId];
+    if (!just || just.songItemId !== songItemId || !currentKeys || just.keys !== currentKeys) return [];
+    return host.otherServiceKeyTargets?.(songItemId, itemId) ?? [];
+  };
+
   /** A value as typed into a field of a stored or new row, `step` naming the run of changes Undo takes back. */
   const setField = (id: number, field: string, typed: string, step: string) => {
     const key = canonicalFieldKey(field);
+    if (key === SONG_FIELD_KEY) {
+      const resolvedId = resolve(id);
+      setJustSetKeys((prev) => {
+        if (!(resolvedId in prev)) return prev;
+        const { [resolvedId]: _gone, ...rest } = prev;
+        return rest;
+      });
+    }
     let value = typed;
     const row = controller.getSnapshot().plan.activities.find((one) => one.id === id);
     if (row) {
@@ -664,6 +741,9 @@ export function useCardsDraft(options: CardsDraftOptions) {
       newHeading: (itemId) => draft.edits.groups.some((group) => group.id === itemId && group.insert !== undefined),
       songs: Object.fromEntries(shownInTable.map((row) => [row.id, songList(row)])),
       onSongPicked: (song) => known.set(Number(song.id), song),
+      onKeySet: recordKeySet,
+      otherServiceKeyTargets: offerKeyTargets,
+      applyKeyToOtherService: host.applyKeyToOtherService,
       invalid,
       bar: {
         state,
@@ -722,6 +802,16 @@ export function useCardsDraft(options: CardsDraftOptions) {
         songs: songList(activity),
         onSongPicked: (song) => known.set(Number(song.id), song),
         set: (field, value) => setField(id, field, value, `${id}:${canonicalFieldKey(field)}`),
+        setMany: (writes) => {
+          sealed.current += 1;
+          const step = `ed:${sealed.current}:${id}`;
+          for (const [field, value] of writes) setField(id, field, value, step);
+          sealed.current += 1;
+        },
+        songKeysEnabled: Boolean(base.songKeysEnabled),
+        onKeySet: (songItemId, nextKeys) => recordKeySet(id, songItemId, nextKeys),
+        otherServiceKeyTargets: offerKeyTargets,
+        applyKeyToOtherService: host.applyKeyToOtherService,
         changed: (field) => !isNew && (marks.get(keyOf(field)) === 'changed' || marks.get(keyOf(field)) === 'review'),
         notSaved: (field) => marks.get(keyOf(field)) === 'notSaved',
         invalid: (field) => (bad.has(field) ? (rawOf(field) ?? '').trim() : undefined),
@@ -902,7 +992,7 @@ export function useCardsDraft(options: CardsDraftOptions) {
       const after = above.map(resolve).find((id) => (id < 0 ? Object.hasOwn(now.edits.added, id) : latest.current.rows.some((row) => row.id === id)));
       return controller.apply({ kind: 'add', after: after ?? null, values }) ? now.nextId : null;
     },
-    move: (id: number, after: number | null) => controller.apply({ kind: 'move', id, after }),
+    move: (id: number, after: number | null) => !elsewhere() && controller.apply({ kind: 'move', id, after }),
     /** True when the draft takes no change now, whatever it is: another tab holds it, or it is being read or saved. */
     busy(): boolean {
       const { ready: read, found: offered, moved: away, saving: sending } = controller.getSnapshot();
@@ -920,6 +1010,26 @@ export function useCardsDraft(options: CardsDraftOptions) {
     },
     /** A value typed into a field of a stored or new row, outside the editor (the section sheet of a new one). */
     set: (id: number, field: string, value: string) => setField(id, field, value, `${id}:${canonicalFieldKey(field)}`),
+    /** Several field edits on one row recorded as one Undo step (e.g. moving a key out of the title). */
+    setMany: (id: number, writes: ReadonlyArray<readonly [string, string]>) => {
+      sealed.current += 1;
+      const step = `cd:${sealed.current}:${id}`;
+      for (const [field, value] of writes) setField(id, field, value, step);
+      sealed.current += 1;
+    },
+    /** Several field edits across one or more rows recorded as a single draft Undo step. */
+    setBatch: (writes: ReadonlyArray<readonly [number, string, string]>) => {
+      sealed.current += 1;
+      const step = `batch:${sealed.current}`;
+      for (const [id, field, value] of writes) setField(id, field, value, step);
+      sealed.current += 1;
+    },
+    cancelTable,
+    conflictCount: conflicts.length,
+    openReview: () => setReviewOpen(true),
+    onKeySet: recordKeySet,
+    otherServiceKeyTargets: offerKeyTargets,
+    applyKeyToOtherService: host.applyKeyToOtherService,
     /** A section change as one step of the draft. */
     section: (change: SectionChange): boolean => apply(sectionOp(change, resolve)),
     /** A new section above the stored row `before` (null: at the end). Its draft id, or null when it was not added. */

@@ -202,6 +202,20 @@ describe('the wide row notes column (issue 330)', () => {
     expect(within(fast).getAllByText(/Electric guitar lead, full band/)).toHaveLength(1);
   });
 
+  it('an open activity says what the chosen team has no note for (issue 506)', () => {
+    const open = (view: 'band' | 'platform' | 'all', title: string) => {
+      cleanup();
+      setup({ initial: { view } });
+      fireEvent.click(within(row(title)).getByRole('button', { expanded: false }));
+      return row(title).querySelector('.v3-act-b')!;
+    };
+    expect(open('band', 'Sermon')).toHaveTextContent('No Band note.');
+    expect(open('band', 'Fast Songs')).not.toHaveTextContent('No Band note');
+    expect(open('all', 'Sermon')).not.toHaveTextContent(/No .* note/);
+    expect(open('platform', 'Fast Songs')).toHaveTextContent('No MC talking points.');
+    expect(open('platform', 'MC1')).not.toHaveTextContent('No MC talking points');
+  });
+
   it('reads notes as one line', () => {
     expect(noteLine('<ul><li>One</li><li>Two</li></ul>')).toBe('One · Two');
     expect(noteLine('- First\n- Second')).toBe('First · Second');

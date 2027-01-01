@@ -84,7 +84,8 @@ describe('the mark of the current destination (SPEC 14.3 C2, C5)', () => {
     ['/roster', 1, 1],
     ['/services', 2, 2],
     // The rail's Runsheet link (#280) is current on the Runsheet tab; the tab bar marks Services.
-    ['/runsheet', 3, 2],
+    ['/runsheet', 4, 2],
+    ['/songs', 3, 3],
     ['/services/9', 2, 2],
   ])('puts the mark in both bars at destination %p, rail %p, bar %p', (path, rail, bar) => {
     mockPathname.mockReturnValue(path);
@@ -116,8 +117,8 @@ describe('the mark of the current destination (SPEC 14.3 C2, C5)', () => {
 
   it('leaves the bars as they were: the same links, no extra controls, plus the rail\'s Runsheet link', () => {
     render(shell(<Page title="Home" />));
-    expect(within(document.querySelector('.v3-tabbar') as HTMLElement).getAllByRole('link')).toHaveLength(3);
-    expect(within(document.querySelector('.v3-nav') as HTMLElement).getAllByRole('link')).toHaveLength(4);
+    expect(within(document.querySelector('.v3-tabbar') as HTMLElement).getAllByRole('link')).toHaveLength(4);
+    expect(within(document.querySelector('.v3-nav') as HTMLElement).getAllByRole('link')).toHaveLength(5);
   });
 });
 

@@ -11,7 +11,7 @@ import type { LeaderTeam, LookupNotice } from '@/lib/v3/roster/leader/leaderType
 import { isMinistryTeamRoot, viewerKind } from '@/lib/v3/roster/viewer/viewerRules';
 import type { ViewerScope, ViewerTeam } from '@/lib/v3/roster/viewer/viewerTypes';
 import { campusTimeZone } from '@/lib/v3/roster/rosterModel';
-import { readAll, readByIds, readSoft, rockRead } from '@/server-actions/v3/roster/leader/read/leaderRockReads';
+import { groupIsActive, readAll, readByIds, readSoft, rockRead } from '@/server-actions/v3/roster/leader/read/leaderRockReads';
 import { resolveGroupCampuses } from '@/server-actions/v3/roster/leader/scope/groupCampus';
 
 /** The Rock GroupType of an Org Chart staff node. The runsheet access policy treats membership in one as staff. */
@@ -55,7 +55,7 @@ async function readMembershipAccess(personId: number): Promise<MembershipAccess>
 
 /** Group rows that are active GroupType 23 teams, as teams with their campus. Re-checked in memory so a malformed reply never widens the set. */
 async function teamsFromRows(rows: readonly any[]): Promise<LeaderTeam[]> {
-  const groups = rows.filter((g) => Number(g.GroupTypeId) === SERVING_TEAM_GROUP_TYPE_ID && g.IsActive !== false);
+  const groups = rows.filter((g) => Number(g.GroupTypeId) === SERVING_TEAM_GROUP_TYPE_ID && groupIsActive(g));
   const campuses = await resolveGroupCampuses(groups);
   return groups.map((g) => {
     const campus = campuses.get(Number(g.Id)) ?? null;
@@ -97,10 +97,14 @@ const ORG_UNIT_CAMPUS_ROOTS: ReadonlyMap<number, RunsheetPolicyGroup> = new Map(
  *   home campus is unknown, or is not one of their staff campuses, get none.
  */
 async function staffCampusOf(access: MembershipAccess): Promise<RunsheetCampusCode | null> {
-  const orgUnits = access.memberships.filter((m) => Number(m.GroupTypeId) === ORG_UNIT_GROUP_TYPE_ID);
-  if (orgUnits.length === 0) return null;
+  const memberships = access.memberships.filter((m) => Number(m.GroupTypeId) === ORG_UNIT_GROUP_TYPE_ID);
+  if (memberships.length === 0) return null;
   const home = runsheetHomeCampus(await getRockSession());
   if (!home) return null;
+  const own = await readByIds('/Groups', memberships.map((m) => Number(m.GroupId)), 'Id,IsActive', { noCache: true });
+  const active = new Set(own.filter(groupIsActive).map((g) => Number(g.Id)));
+  const orgUnits = memberships.filter((m) => active.has(Number(m.GroupId)));
+  if (orgUnits.length === 0) return null;
   const rows = await readAll('/Groups', { filter: `GroupTypeId eq ${ORG_UNIT_GROUP_TYPE_ID}`, select: 'Id,Name,GroupTypeId,ParentGroupId' });
   const groups = new Map<number, RunsheetPolicyGroup>(
     rows.map((g) => [

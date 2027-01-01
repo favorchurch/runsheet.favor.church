@@ -2,6 +2,7 @@
 
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet } from '@/server-actions/internal/rockFetch';
+import { parseRockSongContent } from '@/lib/songParser';
 import { cleanSongTitle } from '@/lib/songUtils';
 import { assertRunsheetViewAccess } from '@/server-actions/runsheetAuthorization';
 
@@ -9,6 +10,7 @@ export interface SongOption {
   id: number;
   rawTitle: string;
   cleanTitle: string;
+  key?: string;
 }
 
 export async function rockSearchSongs(query = ''): Promise<{
@@ -30,13 +32,13 @@ export async function rockSearchSongs(query = ''): Promise<{
       '/ContentChannelItems',
       {
         $filter: filter,
-        $select: 'Id,Title',
+        $select: 'Id,Title,Content',
         $top: 50,
         $orderby: 'Title asc',
       },
       undefined,
       { mustBeList: true },
-    )) as Array<{ Id: number; Title: string }>;
+    )) as Array<{ Id: number; Title: string; Content?: string | null }>;
 
     const seenCleanTitles = new Set<string>();
     const songs: SongOption[] = [];
@@ -45,10 +47,12 @@ export async function rockSearchSongs(query = ''): Promise<{
       const clean = cleanSongTitle(item.Title);
       if (clean && !seenCleanTitles.has(clean.toLowerCase())) {
         seenCleanTitles.add(clean.toLowerCase());
+        const key = parseRockSongContent(item).key;
         songs.push({
           id: item.Id,
           rawTitle: item.Title,
           cleanTitle: clean,
+          ...(key ? { key } : {}),
         });
       }
     }

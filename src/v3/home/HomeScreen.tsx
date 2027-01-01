@@ -16,6 +16,7 @@ import { AssignmentTip, SwipeScope, useAssignmentSwiping, type AssignmentSwiping
 import { LoadError } from '@/v3/roster/LoadError';
 import {
   clockLabel,
+  startLabel,
   homeServing,
   longDate,
   placeLabel,
@@ -65,7 +66,7 @@ export interface HomeScreenProps {
 }
 
 function whenLabel(a: MyAssignment, today: string): string {
-  const time = clockLabel(a.startTime);
+  const time = startLabel(a);
   const day = a.date === today ? 'Today' : shortDate(a.date);
   return time ? `${day} · ${time}` : day;
 }

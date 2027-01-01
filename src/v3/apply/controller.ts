@@ -3,6 +3,7 @@ import type { ApplyFit, ApplySelection, ApplyTarget } from '@/lib/v3/apply/types
 import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import { canonicalFieldKey, resolveFieldKind } from '@/lib/v3/plan/fields';
 import { SECTION_FIELD_KEY, sectionToStored } from '@/lib/v3/plan/sections';
+import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
 import type { ApplySectionChangeInput, ApplySectionChangeResult } from '@/lib/v3/sections/change/types';
 import { SONG_FIELD_KEY, TITLE_FIELD_KEY, type ActivitySnapshot, type PlanFieldKind, type ServicePlan } from '@/lib/v3/plan/types';
 import type { EditorServices } from '@/v3/editor/types';
@@ -552,6 +553,7 @@ export function createApplyController({ channelId, client }: { channelId: number
       if (kind === 'duration') return 'Duration';
       if (kind === 'section') return 'Section time';
       if (field === SONG_FIELD_KEY) return 'Song';
+      if (field === SONG_KEYS_FIELD_KEY) return 'Song key';
       return plan.columns.find((column) => column.key === field)?.name ?? field;
     },
     /** A stored value as the sheet shows it. */

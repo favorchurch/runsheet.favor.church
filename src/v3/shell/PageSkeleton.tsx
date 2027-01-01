@@ -25,8 +25,16 @@ export function PageSkeleton({
   pageClassName?: string;
   beforeList?: ReactNode;
 }) {
-  const campus = useShell()?.user.campus;
-  const second = sub ?? (campusLine && campus ? `${campus} campus` : undefined);
+  const user = useShell()?.user;
+  // While nobody is confirmed the campus is not known: a shape keeps its line.
+  const campus = user?.pending ? (
+    <span className="v3-ar-bar" aria-hidden="true" style={{ width: 'calc(var(--s6) * 4)' }}>
+      &nbsp;
+    </span>
+  ) : user?.campus ? (
+    `${user.campus} campus`
+  ) : undefined;
+  const second = sub ?? (campusLine ? campus : undefined);
   return (
     <>
       <PageHeader title={title} sub={second} />

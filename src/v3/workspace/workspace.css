@@ -262,6 +262,14 @@
   border-top: 1px solid var(--rule);
   font-size: var(--t-m);
 }
+.v3 .v3-ws-songs li:has(.v3-sk-wrap) {
+  display: flex;
+  flex-wrap: wrap;
+  padding: var(--s1) 0;
+}
+.v3 .v3-ws-songs li:has(.v3-sk-wrap) > .v3-ws-song {
+  flex: 1 1 calc(var(--s7) * 3 + var(--s4));
+}
 .v3 .v3-ws-songs li:last-child {
   border-bottom: 1px solid var(--rule);
 }
