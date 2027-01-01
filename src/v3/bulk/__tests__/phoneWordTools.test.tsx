@@ -8,6 +8,10 @@ import { LINK_PLACEHOLDER } from '../links/linkModel';
 import { Harness, clearMedia, mockMedia } from '../__fixtures__/harness';
 
 configure({ asyncUtilTimeout: 4000 });
+// jsdom has no layout: a selection has no line boxes, so opening the swatches moves no table (issue 671, R3-1).
+beforeAll(() => {
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+});
 jest.mock('@/v3/editor/styles', () => ({}));
 jest.mock('@/v3/draft/ui/styles', () => ({}));
 jest.mock('@/v3/bulk/words/styles', () => ({}), { virtual: true });
