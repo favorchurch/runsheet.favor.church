@@ -1,7 +1,7 @@
 'use client';
 
 import { MusicalNoteIcon, PlusIcon } from '@heroicons/react/24/outline';
-import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
+import { useId, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { songDetailsName } from '@/v3/actions/songDetails';
 import type { SongRef } from '@/v3/actions/ServiceActions';
 import { currentServiceKeys, KeyPicker } from '@/v3/songs/key';
@@ -74,6 +74,7 @@ export function SongLine({
   afterKey,
   add,
 }: SongLineProps) {
+  const ids = useId();
   const shown = shownActivitySongs(songs, songItemId);
   if (shown.length === 0) {
     return readOnly || !add ? null : <AddSong activityTitle={activityTitle} {...add} />;
@@ -94,7 +95,7 @@ export function SongLine({
             {showOriginal ? (
               <>
                 {' '}
-                <span className="v3-bk-song-k">Original key {song.key}</span>
+                <span id={`${ids}-original`} className="v3-bk-song-k">Original key {song.key}</span>
               </>
             ) : null}
           </>
@@ -105,18 +106,21 @@ export function SongLine({
             {!showKeyControl && current.source === 'stored' ? (
               <>
                 {' '}
-                <span className="v3-act-key">{current.text}</span>
+                <span id={`${ids}-key`} className="v3-act-key">
+                  <span className="v3-vh">Key </span>
+                  {current.text}
+                </span>
               </>
             ) : null}
           </>
         );
-        const described = [showOriginal ? 'Original key ' + song.key : '', current.source === 'stored' ? 'Key ' + current.text : ''].filter(Boolean).join(', ');
+        const described = showOriginal ? `${ids}-original` : current.source === 'stored' ? `${ids}-key` : undefined;
         const songNode = readOnly && onDetails ? (
           <button
             type="button"
             className="v3-bk-song v3-bk-song-info"
             aria-label={songDetailsName(song.title)}
-            aria-description={described || undefined}
+            aria-describedby={described}
             onClick={() => onDetails({ ...song, activityTitle, songKeys })}
           >
             {read}

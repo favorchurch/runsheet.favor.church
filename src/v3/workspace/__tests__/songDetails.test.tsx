@@ -101,7 +101,7 @@ it('Table, reading: a volunteer opens the details from the song under the title'
   render(<Runsheet canEdit={false} />);
   fireEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: /Table/ }));
   const button = nameOf(LANTERN, screen.getByRole('table', { name: 'Runsheet table' }));
-  expect(button).toHaveAttribute('aria-description', 'Key Bb-B');
+  expect(button).toHaveAccessibleDescription('Key Bb-B');
   fireEvent.click(button);
   expect(await screen.findByRole('dialog', { name: LANTERN.title })).toBeInTheDocument();
 });
