@@ -67,8 +67,8 @@ async function readBack(what: string, $filter: string) {
 
 /**
  * Saves the changed details of a song. `base` holds what the form showed for them and `next` what they are
- * changed to. When Rock no longer holds a base value, nothing is written and the answer gives Rock's values
- * for those details. To keep their own, the person sends them again with the values shown as the base.
+ * changed to. When Rock holds neither for a detail, nothing is written and the answer gives Rock's values
+ * for such details. To keep their own, the person sends them again with the values shown as the base.
  */
 export async function saveSong(songId: number, base: SongChanges, next: SongChanges): Promise<SongSaveAnswer> {
   return asViewer<SongSaveAnswer>('song save', async ({ canEdit }) => {
@@ -91,17 +91,19 @@ export async function saveSong(songId: number, base: SongChanges, next: SongChan
       }
       if (item?.ContentChannelId !== SONG_CHANNEL_ID) return SONG_NOT_FOUND;
 
-      const changed = changedDetails(was, now);
       const current = editableSong(item);
-      const conflicts = changed.filter((detail) => !sameDetail(detail, was, current));
+      // A detail Rock already holds at the new value is done: a save sent again after a lost answer.
+      const pending = changedDetails(was, now).filter((detail) => !sameDetail(detail, now, current));
+      const conflicts = pending.filter((detail) => !sameDetail(detail, was, current));
       if (conflicts.length) {
         const conflict = Object.fromEntries(conflicts.map((detail) => [detail, current[detail]]));
         return { ok: false, error: CHANGED, conflict };
       }
 
-      const content = applySongEdit(item.Content ?? '', was, now);
+      // Only what is still to be written: an untouched detail keeps what Rock holds now.
+      const content = applySongEdit(item.Content ?? '', current, Object.fromEntries(pending.map((detail) => [detail, now[detail]])));
       const body = {
-        ...(changed.includes('title') ? { Title: normalizeSong(now).title! } : {}),
+        ...(pending.includes('title') ? { Title: normalizeSong(now).title! } : {}),
         ...(content !== (item.Content ?? '') ? { Content: content } : {}),
       };
       if (!Object.keys(body).length) return saved(item);

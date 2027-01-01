@@ -175,8 +175,30 @@ describe('saveSong', () => {
   it('saves one of two saves sent at once and gives the other a conflict', async () => {
     const answers = await Promise.all([toD(), saveSong(1, { key: 'G' }, { key: 'E' })]);
     expect(answers.map((answer) => answer.ok)).toEqual([true, false]);
+    expect(answers[0]).toMatchObject({ form: { key: 'D' } });
     expect(answers[1]).toMatchObject({ conflict: { key: 'D' } });
     expect(jest.mocked(rockPatch)).toHaveBeenCalledTimes(1);
+  });
+
+  it('is done when sent again after its answer was lost, with no second write', async () => {
+    const send = () => saveSong(1, { title: 'Harbor Light', key: 'G' }, { title: 'Harbor Lights', key: 'D' });
+    const first = await send();
+    calls = [];
+    expect(await send()).toEqual(first);
+    expect(calls).toEqual(['GET']);
+  });
+
+  it('writes what is still to write beside a detail Rock already holds, and leaves that line', async () => {
+    items[0].Content = CONTENT.replace('**Key:** G', '**Key:**   D');
+    expect((await saveSong(1, { key: 'G', bpm: '4/4' }, { key: 'D', bpm: '90' })).ok).toBe(true);
+    expect(items[0].Content).toBe(CONTENT.replace('**Key:** G', '**Key:**   D').replace('4/4', '90'));
+    expect(Object.keys(jest.mocked(rockPatch).mock.calls[0][1])).toEqual(['Content']);
+  });
+
+  it('leaves a detail the person did not change as Rock holds it now', async () => {
+    items[0].Content = CONTENT.replace('4/4', '80');
+    expect((await saveSong(1, { key: 'G', bpm: '4/4' }, { key: 'D', bpm: '4/4' })).ok).toBe(true);
+    expect(items[0].Content).toBe(CONTENT.replace('4/4', '80').replace('** G', '** D'));
   });
 
   it('waits for the lock of the song, and reads nothing without it', async () => {
