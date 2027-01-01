@@ -52,8 +52,8 @@ export interface LeftOut {
 export interface PastePlan {
   /** In the order they are to be made: a song before its key. */
   writes: CellWrite[];
-  /** The songs written, so that their names show before the runsheet is read again. */
-  songs: Array<{ id: number; title: string }>;
+  /** The songs written, so that they read before the runsheet does. `key` is the library's own: no write carries it. */
+  songs: Array<{ id: number; title: string; key?: string }>;
   /** The pasted area: the block's first column is always in the table, so there is one. */
   area: BlockRect;
   leftOut: LeftOut;
@@ -89,7 +89,7 @@ function pasteCell(plan: PastePlan, target: PasteTarget, activity: PlanActivity,
       if (name && name !== activity.titleText) set(column.key, titleToStored(name));
       const song = cell.kind === 'title' ? cell.song : undefined;
       if (song?.id === undefined) return;
-      plan.songs.push({ id: song.id, title: song.title });
+      plan.songs.push({ id: song.id, title: song.title, ...(song.original ? { key: song.original } : {}) });
       // Both are written, also when nothing differs: a changed song takes its key with it (issue 251), so the
       // key follows its song, and an empty one empties what was there.
       set(SONG_FIELD_KEY, String(song.id));

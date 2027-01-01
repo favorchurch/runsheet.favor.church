@@ -368,7 +368,7 @@ test('U10 820: a block, its menu and the cleared state on a tablet', async ({ br
 
 /**
  * The editor's Table both before and after this change has: the three services of the same day (issue 670). `before`
- * is what it measured at the merge base with main, ccf08c70, and `now` on this branch. ROOM_BEFORE_URL, a server of
+ * is what it measured at the merge base with main, ccad4980, and `now` on this branch. ROOM_BEFORE_URL, a server of
  * that commit, measures `before` again and draws the two side by side.
  */
 const NUMBERS = path.resolve(__dirname, '../..', '.scratch/table-select-671');
@@ -407,7 +407,7 @@ test('U29 U10 room: the table has no less room than before this change at 390, 8
     if (beforeUrl) {
       const old = await tableAt(browser, beforeUrl, width, ROOM_SCENE);
       before = await room(old);
-      shots.push([size + ', BEFORE (merge base ccf08c70): ' + words(before) + '.', await shot(old)]);
+      shots.push([size + ', BEFORE (merge base ccad4980): ' + words(before) + '.', await shot(old)]);
     }
     const page = await tableAt(browser, baseURL, width, ROOM_SCENE);
     const now = await room(page);
@@ -457,6 +457,38 @@ test('U6 U17 U25: a song shows the key it is played in, in its own service and p
     await expect(saveBar(page)).toContainText('changes');
     shots.push([size + ', 9AM: the source. The song line shows the key it is played in, read out as "Key G".', source]);
     shots.push([size + ', 11AM: pasted. Rule: each song comes with the key it was played in.', await framed()]);
+  }
+  // A song with no key played in 9AM comes with the library's own, as its label and nothing more.
+  for (const width of [390, 1440]) {
+    const size = width + 'x' + HEIGHTS[width];
+    const page = await table(browser, baseURL, width);
+    await ready(page);
+    await cell(page, '5:0').getByRole('button', { name: 'Change key G for Morning Mercies' }).click();
+    await page.locator('[data-song-key-dialog]').getByRole('button', { name: 'Clear', exact: true }).click();
+    const keys = async () => {
+      await expect(cell(page, '5:0')).toContainText('Original key G');
+      await expect(playedKey(page, '5:0')).toHaveText('Set key');
+      await expect(playedKey(page, '7:0')).toHaveText('D');
+    };
+    const framed = async () => {
+      await toTop(page, 5);
+      await page.locator('.v3-bk-wrap').evaluate((el) => (el.scrollLeft = 0));
+      await expect(cell(page, '7:0')).toBeInViewport({ ratio: 1 });
+      return shot(page);
+    };
+    await keys();
+    const source = await framed();
+    await press(page, '5:0');
+    await times(page, 'Shift+ArrowDown', 2);
+    await page.keyboard.press('ControlOrMeta+c');
+    await expect(page.locator('.v3-bk-grid [data-cp]')).toHaveCount(3);
+    await toService(page, '11AM');
+    await expect(cell(page, '5:0')).not.toContainText('Morning Mercies');
+    await press(page, '5:0');
+    await page.keyboard.press('ControlOrMeta+v');
+    await keys();
+    shots.push([size + ', 9AM: Morning Mercies has no played key, Steadfast is played in D.', source]);
+    shots.push([size + ', 11AM: pasted. Rule: "Original key G" comes along as a label, the played key D as the key.', await framed()]);
   }
   await sheet(browserName, 'U6-U17-U25-song-line', shots);
 });

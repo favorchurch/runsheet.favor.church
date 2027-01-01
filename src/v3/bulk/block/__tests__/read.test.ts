@@ -17,7 +17,7 @@ const BLOCK: ClipBlock = {
   rows: [
     {
       cells: [
-        { kind: 'title', title: 'Fast Songs', song: { id: 911, title: 'Morning Mercies', key: 'Bb-B' } },
+        { kind: 'title', title: 'Fast Songs', song: { id: 911, title: 'Morning Mercies', key: 'Bb-B', original: 'G' } },
         { kind: 'minutes', text: '2:30' },
         { kind: 'people', values: [{ key: 'PLATFORM', value: 'Ana Lopez' }] },
         { kind: 'rich', html: '<p><strong>Wide</strong></p><a href="https://example.org/" data-cell-url="https://example.org/" target="_blank" rel="noopener noreferrer" class="runsheet-cell-link">https://example.org/</a>' },
@@ -95,6 +95,26 @@ describe('readBlock', () => {
     expect(readBlock(bent((b) => (b.rows[0].section = section)))).toBeNull();
     // Also on the row that is a heading: one bad row is enough.
     expect(readBlock(bent((b) => (b.rows[1].section = section)))).toBeNull();
+  });
+
+  it.each<[string, unknown]>([
+    ['a number', 7],
+    ['an object', { toString: 1 }],
+    ['empty', ''],
+    ['blank', '   '],
+    ['too long', 'G'.repeat(101)],
+    ['a line break', 'G' + String.fromCharCode(10) + 'https://evil.example'],
+    ['a zero byte', 'G' + String.fromCharCode(0)],
+    ['a C1 control', 'G' + String.fromCharCode(0x85)],
+  ])('drops only the label of an original key that is %s', (_, original) => {
+    const read = readBlock(bent((b) => (b.rows[0].cells[0].song.original = original)));
+    expect(read?.rows[0].cells[0]).toEqual({ kind: 'title', title: 'Fast Songs', song: { id: 911, title: 'Morning Mercies', key: 'Bb-B' } });
+    expect(read?.rows).toHaveLength(2);
+  });
+
+  it('reads a block copied before songs carried their original key', () => {
+    const read = readBlock(bent((b) => delete b.rows[0].cells[0].song.original));
+    expect(read?.rows[0].cells[0]).toEqual({ kind: 'title', title: 'Fast Songs', song: { id: 911, title: 'Morning Mercies', key: 'Bb-B' } });
   });
 
   it('puts rich text through the sanitiser', () => {

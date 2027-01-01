@@ -59,6 +59,10 @@ export interface WorkspaceBarProps {
    */
   tools?: ReactNode;
   formatting?: boolean;
+  /** Issue 740: beside `tabs`, the format tools on their own. They stand after the tabs, so they never move one. */
+  formatTools?: ReactNode;
+  /** Issue 740: the tabs lead the bar and `tools` follow them (a phone). */
+  tabsFirst?: boolean;
   /** Issue 351 (Z4, Z5): the table's zoom pill, and "Pin Activity" while Activity is out of view. Each shows only when it applies. */
   zoom?: ReactNode;
   /** Without it there are no view buttons. */
@@ -118,7 +122,7 @@ function ReadControls({ presence, onEdit, toggleRef }: Pick<WorkspaceBarProps, '
  * the same-day compare toggles (issue 303), in the Table the day's services as tabs (issue 670), each in a part that
  * scrolls sideways inside itself.
  */
-export function WorkspaceBar({ state, reorder, presence, layout, tools, formatting, zoom, onLayoutChange, tabs, compare, onEdit, onFinish, toggleRef, details }: WorkspaceBarProps) {
+export function WorkspaceBar({ state, reorder, presence, layout, tools, formatting, formatTools, tabsFirst, zoom, onLayoutChange, tabs, compare, onEdit, onFinish, toggleRef, details }: WorkspaceBarProps) {
   if (state === 'reorder' && reorder) return <ReorderBar {...reorder} />;
   const end = details ? <DetailsSlot>{details}</DetailsSlot> : null;
   if (state === 'read') {
@@ -150,8 +154,10 @@ export function WorkspaceBar({ state, reorder, presence, layout, tools, formatti
   ) : null;
   const parts = (
     <>
-      {tools}
+      {tabsFirst && tabs ? null : tools}
       {toggles ? <CompareToggles set={toggles} className="v3-wsbar-cmp" /> : tabs}
+      {tabsFirst && tabs ? tools : null}
+      {formatTools}
       <span className="v3-wsbar-gap" />
       {presence}
       {zoom}

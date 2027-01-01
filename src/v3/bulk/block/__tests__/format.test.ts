@@ -48,11 +48,11 @@ it('copies a song with the key stored for this service, before one typed in the 
     const [cell] = takeBlock({ r0: 0, r1: 0, c0: 0, c1: 0 }, sources([activity(1, { songItemId: 911, ...over })], { songs })).rows[0].cells;
     return cell.kind === 'title' ? cell.song : undefined;
   };
-  expect(song({ titleText: 'Fast Songs (D)', songKeys: 'Bb-B' })).toEqual({ id: 911, title: 'Morning Mercies', key: 'Bb-B' });
-  expect(song({ titleText: 'Fast Songs (D)' })).toEqual({ id: 911, title: 'Morning Mercies', key: 'D' });
-  expect(song({})).toEqual({ id: 911, title: 'Morning Mercies' });
+  expect(song({ titleText: 'Fast Songs (D)', songKeys: 'Bb-B' })).toEqual({ id: 911, title: 'Morning Mercies', key: 'Bb-B', original: 'E' });
+  expect(song({ titleText: 'Fast Songs (D)' })).toEqual({ id: 911, title: 'Morning Mercies', key: 'D', original: 'E' });
+  expect(song({})).toEqual({ id: 911, title: 'Morning Mercies', original: 'E' });
   // The reader refuses a whole block over a key in another form, so one typed straight into Rock is left out.
-  for (const songKeys of ['bb', 'G major']) expect(song({ titleText: 'Fast Songs', songKeys })).toEqual({ id: 911, title: 'Morning Mercies' });
+  for (const songKeys of ['bb', 'G major']) expect(song({ titleText: 'Fast Songs', songKeys })).toEqual({ id: 911, title: 'Morning Mercies', original: 'E' });
 });
 
 describe('the plain text of a block', () => {
@@ -157,8 +157,9 @@ describe('the song of a copied Activity cell', () => {
     const { text, html, cell } = copy(activity(1));
     expect(text).toBe('Fast Songs\nMorning Mercies');
     expect(cells(html)[0].textContent).toBe('Fast SongsMorning Mercies');
-    expect(cell).toEqual({ kind: 'title', title: 'Fast Songs', song: { id: 911, title: 'Morning Mercies' } });
-    expect(decodeURIComponent(table(html).getAttribute(BLOCK_ATTR)!)).not.toContain('Ab');
+    // The block carries it apart, for the label in another service: never as the key played.
+    expect(cell).toEqual({ kind: 'title', title: 'Fast Songs', song: { id: 911, title: 'Morning Mercies', original: 'Ab' } });
+    expect(decodeURIComponent(table(html).getAttribute(BLOCK_ATTR)!)).not.toContain('"key":"Ab"');
   });
 
   it('takes the song id the activity holds, and none it does not know', () => {

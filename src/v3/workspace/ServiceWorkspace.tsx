@@ -79,7 +79,7 @@ import { ApplyContext } from '@/v3/apply/useApply';
 import { restoreScroll } from '@/v3/shell/scrollMemory';
 import { COLUMN_MIN_WIDTH } from '@/v3/editor/morph';
 import { ActivityBody } from './ActivityBody';
-import { BulkBarTools } from './BulkBarTools';
+import { BulkBarTools, usePhoneBar } from './BulkBarTools';
 import { ActivityItem, type ItemSwipe, type SwipeSide } from './ActivityItem';
 import { ChangeBar, RecentChangesSection } from './Changes';
 import { formatFavorMinutes, type GlobalViewerTime } from './globalTime';
@@ -603,6 +603,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   /** An activity an Undo or Redo touched: scrolled into view once its row is rendered. */
   const [reveal, setReveal] = useState<{ id: number } | null>(null);
   const viewport = useViewportFlags();
+  const phoneBar = usePhoneBar();
   // Issue 330: the right column's collapse, kept on this device.
   const sideCollapsed = useSideCollapsed();
   useEffect(() => applyStoredSideCollapsed(), []);
@@ -2050,7 +2051,19 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       reorder={reorderBar}
       presence={props.presence}
       layout={bulk ? 'bulk' : 'timeline'}
-      tools={historyShown ? <BulkBarTools undo={tableUndo} tools={bulk ? tools : null} label={bulk ? 'Table tools' : 'Undo and redo'} /> : undefined}
+      tools={
+        historyShown ? (
+          <BulkBarTools
+            undo={tableUndo}
+            tools={bulk ? tools : null}
+            label={bulk ? 'Table tools' : 'Undo and redo'}
+            part={tabs ? 'undo' : undefined}
+            keepRoom={Boolean(tabs) && !phoneBar}
+          />
+        ) : undefined
+      }
+      formatTools={historyShown && tabs ? <BulkBarTools undo={tableUndo} tools={tools} part="format" /> : undefined}
+      tabsFirst={phoneBar}
       formatting={bulk && historyShown && tools?.formatting === true}
       zoom={bulk && !comparing ? <ZoomPills store={zoom} /> : undefined}
       onLayoutChange={layoutSwitch}

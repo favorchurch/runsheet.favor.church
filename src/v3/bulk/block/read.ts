@@ -49,6 +49,9 @@ function song(value: unknown): ClipSong {
     // The same keys a title can type, and nothing else.
     read.key = titleKeys('x (' + key + ')')?.text === key ? key : refuse();
   }
+  // A label and no more: an odd one is left out, and the block is still read.
+  const { original } = from;
+  if (typeof original === 'string' && original.trim() && original.length <= LIMITS.key && !/[\x00-\x1f\x7f-\x9f]/.test(original)) read.original = original;
   return read;
 }
 

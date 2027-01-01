@@ -26,11 +26,15 @@ export interface ClipColumn {
   kind: ClipKind;
 }
 
-/** `key` is the key the song is played in, never the library's original one. No `id`: the grid knows none. */
+/**
+ * `key` is the key the song is played in, never the library's. `original` is the library's own, carried for its label
+ * alone: never written, and never in the words or the table other apps read. No `id`: the grid knows none.
+ */
 export interface ClipSong {
   id?: number;
   title: string;
   key?: string;
+  original?: string;
 }
 
 export type ClipCell =
@@ -72,7 +76,7 @@ function songOf(activity: PlanActivity, songs: BlockSources['songs']): ClipSong 
   // The key stored for this service (issue 251), else the key typed in the title. Never the library's.
   // Only a key in the form a title types: the reader takes no other, and one odd value in Rock must not lose the block.
   const key = titleKeys('x (' + currentServiceKeys(activity).text + ')')?.text;
-  return { ...(Number.isSafeInteger(id) && id > 0 ? { id } : {}), title: shown.title, ...(key ? { key } : {}) };
+  return { ...(Number.isSafeInteger(id) && id > 0 ? { id } : {}), title: shown.title, ...(key ? { key } : {}), ...(shown.key ? { original: shown.key } : {}) };
 }
 
 function cellOf(column: TableColumn, activity: PlanActivity, { value, songs, readOnly }: BlockSources): ClipCell {
