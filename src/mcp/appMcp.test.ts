@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { createHash, randomBytes } from 'node:crypto';
 import { getPathMatch } from 'next/dist/shared/lib/router/utils/path-match';
+import { NextRequest } from 'next/server';
 import * as resourceMetadata from '@/app/.well-known/oauth-protected-resource/route';
 import * as resourceMetadataForMcp from '@/app/.well-known/oauth-protected-resource/mcp/route';
 import * as serverMetadata from '@/app/.well-known/oauth-authorization-server/route';
@@ -211,7 +212,8 @@ redisSuite('register, allow, call, revoke', () => {
       code_challenge: createHash('sha256').update(verifier).digest('base64url'),
       code_challenge_method: 'S256',
     });
-    return authorize.GET(new Request(`${ORIGIN}/api/mcp-auth/authorize?${query}`));
+    // What Next hands a route. Its `url` says `localhost` where the browser asked for `127.0.0.1`, also in a return address.
+    return authorize.GET(new NextRequest(`${ORIGIN}/api/mcp-auth/authorize?${query}`));
   };
 
   /** The consent page of a new request, and the cookie that ties it to this browser. */
@@ -268,6 +270,18 @@ redisSuite('register, allow, call, revoke', () => {
     expect((await listTools(passes.access_token)).status).toBe(401);
 
     expect(loggedWith([code, passes.access_token, passes.refresh_token, verifier, ...ABOUT_THE_PERSON])).toEqual([]);
+  });
+
+  it('asks for consent for an assistant on this computer, at http://127.0.0.1', async () => {
+    const url = new NextRequest(`${ORIGIN}/?redirect_uri=${encodeURIComponent(RETURN_ADDRESS)}`).url;
+    expect(new URL(url).searchParams.get('redirect_uri')).toBe('http://localhost:4567/callback');
+
+    const { cookie, page } = await consentPage(await registered(), randomBytes(32).toString('base64url'));
+    expect(page.status).toBe(200);
+    const html = await page.text();
+    expect(html).not.toContain('This request cannot be used');
+    const allowed = await decide(cookie, html, 'allow');
+    expect(allowed.headers.get('location')).toMatch(/^http:\/\/127\.0\.0\.1:4567\/callback\?/);
   });
 
   it('gives no pass while no step is open', async () => {

@@ -1,4 +1,4 @@
-/* favor-app-mcp 0.5.8 sha256:68e488da99f6e280d2ff6af052880f74a38e08e6160c6318dddca520de237a2d. Generated: do not edit. */
+/* favor-app-mcp 0.5.9 sha256:68e488da99f6e280d2ff6af052880f74a38e08e6160c6318dddca520de237a2d. Generated: do not edit. */
 export declare const CONFIRM_PATH: string;
 declare const confirmAddress: (origin: string, id: string) => string;
 declare const statusToolName: (app: string) => string;
