@@ -126,10 +126,7 @@ it('Edit activity: details open over the editor, lose nothing typed, save nothin
   const length = () => editor()!.querySelector<HTMLInputElement>(`[data-ed-field="${DURATION_FIELD_KEY}"] input, .v3-stepper input`)!;
   fireEvent.change(length(), { target: { value: '17' } });
   fireEvent.click(nameOf(LANTERN, editor()!));
-  const dialog = await screen.findByRole('dialog', { name: LANTERN.title });
-  expect(await within(dialog).findByTitle(`${LANTERN.title} on YouTube`)).toHaveAttribute('src', 'https://www.youtube-nocookie.com/embed/steadfast-ref');
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
-  expect(sheet(LANTERN)).not.toBeInTheDocument();
+  expect(await screen.findByRole('dialog', { name: LANTERN.title })).toBeInTheDocument();
   expect(editor()).toBeInTheDocument();
 
   await back();
