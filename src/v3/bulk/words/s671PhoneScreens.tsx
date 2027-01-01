@@ -2,18 +2,32 @@
 
 import { useEffect, useMemo } from 'react';
 import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
+import { selectedWords } from '@/v3/bulk/caretInView';
 import { R6Screen } from '@/v3/live-edit/fixtures/screens';
 import type { DraftHost } from '@/v3/workspace/cardsDraft/useCardsDraft';
 import './words.css';
 
-export type PhoneScene = 'cell' | 'words' | 'colour' | 'link';
+export type PhoneScene = 'cell' | 'words' | 'colour' | 'link' | 'gap-mc1' | 'gap-sermon';
 
-/** The characters selected in each picture, and the tool then pressed. */
-const SCENES: Record<PhoneScene, { chars?: number; press?: string }> = {
-  cell: {},
-  words: { chars: 13 },
-  colour: { chars: 13, press: 'Text colour' },
-  link: { chars: 13, press: 'Attach link' },
+/** Where a picture's table stands: `end` scrolled to its end, `bar` with the selected words just above the cell bar. */
+interface Stand {
+  /** The text of the cell, for a cell that is not the last row's Detail cell. */
+  find?: string;
+  /** The characters selected in the cell. */
+  chars?: number;
+  /** The tool pressed. */
+  press?: string;
+  stand: 'end' | 'bar';
+}
+/** The characters selected in each picture, the tool then pressed, and where the table stands. */
+const SCENES: Record<PhoneScene, Stand> = {
+  cell: { stand: 'end' },
+  words: { chars: 13, stand: 'end' },
+  colour: { chars: 13, press: 'Text colour', stand: 'end' },
+  link: { chars: 13, press: 'Attach link', stand: 'end' },
+  // Issue 671 R3-1: a cell in the middle of the table, its first words selected just above the cell bar, before the swatches open.
+  'gap-mc1': { find: 'Welcome and invite', chars: 11, stand: 'bar' },
+  'gap-sermon': { find: 'Rooted, part', chars: 12, stand: 'bar' },
 };
 const DETAIL_COL = 3;
 const LAST_ROW = 12;
@@ -36,10 +50,28 @@ function usePictureKeyboard() {
   }, []);
 }
 
-/** Plays a picture as a person does: scroll to the last row, double-tap the cell, select the words, press a tool. */
+/** Issue 671 R3-1: the selected words of a gap picture end this far above the cell bar, where the pictures stand them. */
+const ABOVE_BAR = 8;
+/** Time for the table to settle after a cell opens: the table brings an opened cell into view first. */
+const SETTLE_MS = 300;
+
+/** The cell whose text holds `text`. */
+const cellWith = (text: string) => () =>
+  [...document.querySelectorAll<HTMLElement>('.v3-bk-grid [data-cell]')].find((el) => el.textContent?.includes(text)) ?? null;
+
+/** Moves the table so the selected words end ABOVE_BAR px above the cell bar, as the gap pictures stand them. */
+function standAboveBar() {
+  const wrap = document.querySelector<HTMLElement>('.v3-bk-wrap');
+  const bar = document.querySelector<HTMLElement>('.v3-cb');
+  const editor = document.querySelector<HTMLElement>('.v3-bk-grid .ProseMirror');
+  const words = editor && selectedWords(editor);
+  if (wrap && bar && words) wrap.scrollTop += words.bottom - (bar.getBoundingClientRect().top - ABOVE_BAR);
+}
+
+/** Plays a picture as a person does: scroll to the last row (or find the cell), double-tap the cell, select the words, press a tool. */
 function usePhoneSteps(scene: PhoneScene) {
   useEffect(() => {
-    const { chars, press } = SCENES[scene];
+    const { chars, press, find, stand } = SCENES[scene];
     const timers: number[] = [];
     /** Waits until `found` answers, then carries on with what it found. */
     const when = <T,>(found: () => T | null | undefined, then: (value: T) => void, delay = 100, tries = 100) => {
@@ -51,10 +83,10 @@ function usePhoneSteps(scene: PhoneScene) {
         }, delay),
       );
     };
-    const cell = () => document.querySelector<HTMLElement>('.v3-bk-grid [data-cell="' + LAST_ROW + ':' + DETAIL_COL + '"]');
+    const cell = find ? cellWith(find) : () => document.querySelector<HTMLElement>('.v3-bk-grid [data-cell="' + LAST_ROW + ':' + DETAIL_COL + '"]');
     when(cell, (target) => {
       const wrap = document.querySelector<HTMLElement>('.v3-bk-wrap');
-      if (wrap) wrap.scrollTop = wrap.scrollHeight;
+      if (stand === 'end' && wrap) wrap.scrollTop = wrap.scrollHeight;
       target.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
       // The editor takes the focus and puts the caret at its end first.
       when(
@@ -69,7 +101,8 @@ function usePhoneSteps(scene: PhoneScene) {
           const selection = window.getSelection();
           selection?.removeAllRanges();
           selection?.addRange(range);
-          if (press) when(() => document.querySelector<HTMLElement>('.v3-cb-scroll [aria-label="' + press + '"]'), (button) => button.click(), 200);
+          if (stand === 'bar') timers.push(window.setTimeout(standAboveBar, SETTLE_MS));
+          else if (press) when(() => document.querySelector<HTMLElement>('.v3-cb-scroll [aria-label="' + press + '"]'), (button) => button.click(), 200);
         },
         200,
       );

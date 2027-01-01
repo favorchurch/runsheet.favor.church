@@ -45,6 +45,8 @@ export interface SwatchOptions {
   clear?: number;
   /** A touch keyboard is up: the swatches take no focus, so the keyboard stays up. */
   touch?: boolean;
+  /** Told where the swatches stand once placed, in viewport px: the table may move the selected words clear of them (issue 671, R3-1). */
+  onPlace?: (swatch: { top: number; bottom: number }) => void;
 }
 
 /**
@@ -78,6 +80,7 @@ function SwatchPicker({
   side,
   clear,
   touch,
+  onPlace,
 }: {
   kind: Picker;
   anchor: HTMLElement;
@@ -88,6 +91,7 @@ function SwatchPicker({
   /** The far edge of the selected words from the bar: their bottom with the bar above them, their top with it below. */
   clear?: number;
   touch?: boolean;
+  onPlace?: SwatchOptions['onPlace'];
 }) {
   const title = kind === 'colour' ? 'Text colour' : 'Highlight';
   const colours = kind === 'colour' ? TEXT_COLOURS : HIGHLIGHT_CHOICES;
@@ -102,10 +106,16 @@ function SwatchPicker({
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const press = usePress();
 
+  // Read through a ref: a callback that changes each render must not place the swatches again.
+  const placed = useRef(onPlace);
+  placed.current = onPlace;
   useLayoutEffect(() => {
     const r = anchor.getBoundingClientRect();
     const width = popRef.current?.offsetWidth ?? 0;
-    setPos({ top: swatchTop(r, popRef.current?.offsetHeight ?? 0, side, clear), left: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)) });
+    const height = popRef.current?.offsetHeight ?? 0;
+    const top = swatchTop(r, height, side, clear);
+    setPos({ top, left: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)) });
+    placed.current?.({ top, bottom: top + height });
   }, [anchor, side, clear]);
 
   // A touch keyboard stays up: the swatches take no focus from the cell.
@@ -210,7 +220,7 @@ export interface FormatTool {
  * buttons from it: the workspace bar, the cell menu, the small bar beside the selected words (issue 671) and the phone's
  * cell bar.
  */
-export function useFormatTools(editor: Editor | null, { side, clear, touch }: SwatchOptions = {}) {
+export function useFormatTools(editor: Editor | null, { side, clear, touch, onPlace }: SwatchOptions = {}) {
   const state = useFormatState(editor, { whileBlurred: true });
   const active = Boolean(editor && !editor.isDestroyed);
   const [picker, setPicker] = useState<Picker | null>(null);
@@ -283,6 +293,7 @@ export function useFormatTools(editor: Editor | null, { side, clear, touch }: Sw
         side={side}
         clear={clear}
         touch={touch}
+        onPlace={onPlace}
         current={picker === 'colour' ? state.color : state.highlight}
         onClose={closePicker}
         onChoose={(value) => {
