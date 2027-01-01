@@ -13,6 +13,9 @@ const OPENED = 'songsOpened';
 /** Marks the history step that opened the edit form of the song under it. */
 const EDITING = 'songsEditing';
 
+/** A step back lands well within this. Until then another one is the same press again. */
+const STEP_BACK_MS = 500;
+
 /** Something is in the open song's place. */
 const isOpen = (address: SongsAddress) => address.song !== null || address.form === 'new';
 const samePlace = (a: SongsAddress, b: SongsAddress) => a.song === b.song && a.form === b.form;
@@ -33,6 +36,8 @@ export interface SongsAddressApi {
   closeSong: () => void;
   /** Out of the form, to the song or the list it was opened from. */
   closeForm: () => void;
+  /** Puts the list one step under a song or form that its link opened, so that Back closes its window. */
+  putListUnder: () => void;
 }
 
 /** The view is in the address (issue 669): filters, sort, the open song and its form. */
@@ -43,6 +48,8 @@ export function useSongsAddress(): SongsAddressApi {
   const lastWrite = useRef(0);
   /** What takes the song's place once the step back out of its form has landed. */
   const afterBack = useRef<Partial<SongsAddress> | null>(null);
+  /** When the step back on its way was asked for. */
+  const steppedBack = useRef(-Infinity);
   const shown = useRef(address);
   shown.current = address;
 
@@ -71,6 +78,7 @@ export function useSongsAddress(): SongsAddressApi {
   useEffect(() => {
     sync();
     const onPop = () => {
+      steppedBack.current = -Infinity;
       if (isOverlayStep()) return;
       const patch = afterBack.current;
       afterBack.current = null;
@@ -100,6 +108,13 @@ export function useSongsAddress(): SongsAddressApi {
     if (!isOverlayStep()) sync();
   }, [query, sync]);
 
+  const stepBack = useCallback(() => {
+    // A second press before the first has landed would leave Songs.
+    if (performance.now() - steppedBack.current < STEP_BACK_MS) return;
+    steppedBack.current = performance.now();
+    window.history.back();
+  }, []);
+
   const change = useCallback(
     (patch: Partial<SongsAddress>) => {
       const was = current();
@@ -128,7 +143,7 @@ export function useSongsAddress(): SongsAddressApi {
           // place is one step back.
           if (state[EDITING]) {
             afterBack.current = { song: next.song, form: next.form };
-            window.history.back();
+            stepBack();
             return;
           }
           write('replaceState', next, state);
@@ -142,19 +157,19 @@ export function useSongsAddress(): SongsAddressApi {
       }
       setAddress(next);
     },
-    [current, drop, flush],
+    [current, drop, flush, stepBack],
   );
 
   const closeSong = useCallback(() => {
     flush();
     if (window.history.state?.[OPENED]) {
-      window.history.back();
+      stepBack();
       return;
     }
     const next: SongsAddress = { ...current(), song: null, form: '' };
     write('replaceState', next, ownState());
     setAddress(next);
-  }, [current, flush]);
+  }, [current, flush, stepBack]);
 
   const closeForm = useCallback(() => {
     const was = current();
@@ -164,13 +179,23 @@ export function useSongsAddress(): SongsAddressApi {
     }
     flush();
     if (window.history.state?.[EDITING]) {
-      window.history.back();
+      stepBack();
       return;
     }
     const next: SongsAddress = { ...was, form: '' };
     write('replaceState', next, ownState());
     setAddress(next);
-  }, [current, flush, closeSong]);
+  }, [current, flush, closeSong, stepBack]);
 
-  return { address, change, closeSong, closeForm };
+  const putListUnder = useCallback(() => {
+    flush();
+    const now = current();
+    // With the app router's own marks: an entry without them makes it load the page again on the way back.
+    const state: Record<string, unknown> = { ...window.history.state };
+    if (!isOpen(now) || state[OPENED] || state[EDITING]) return;
+    write('replaceState', { ...now, song: null, form: '' }, state);
+    write('pushState', now, { ...state, [OPENED]: true });
+  }, [current, flush]);
+
+  return { address, change, closeSong, closeForm, putListUnder };
 }

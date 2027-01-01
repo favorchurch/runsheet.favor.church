@@ -105,6 +105,16 @@ export function isFiltering(address: SongsAddress): boolean {
   return Boolean(address.find.trim() || address.key || address.tempo || address.theme || address.missing || address.archived);
 }
 
+/** How many filters are on. Find shows its own text, so it is not one of them, and nor is Sort. */
+export function filtersOn({ key, tempo, theme, missing, archived }: SongsAddress): number {
+  return [key, tempo, theme, missing, archived].filter(Boolean).length;
+}
+
+/** The same rows in the same order, as far as the address says. */
+export function sameList(a: SongsAddress, b: SongsAddress): boolean {
+  return sameAddress({ ...a, song: null, form: '' }, { ...b, song: null, form: '' });
+}
+
 export const CLEARED: Partial<SongsAddress> = { find: '', key: '', tempo: '', theme: '', missing: '', archived: false };
 
 export function emptyMessage(address: SongsAddress): string {

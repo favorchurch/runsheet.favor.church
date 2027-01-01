@@ -7,6 +7,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { SIGNED_OUT_MESSAGE } from '@/lib/signedOut';
 import type { SongAnswer, SongHistory, SongHistoryAnswer, SongPage, SongUsageAnswer } from '@/lib/v3/songs/types';
 import { FIXTURE_NOW, fixtureHistory, fixtureLibrary, fixtureSong, fixtureUsage, fixtureWords } from '../fixtures/data';
+import { windowOfWidth } from '../fixtures/width';
 import { SongsScreen, type SongsLoaders } from '../SongsScreen';
 
 jest.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(window.location.search) }));
@@ -90,18 +91,18 @@ const SAMPLE_HISTORY: SongHistory = {
 
 beforeEach(() => {
   window.history.replaceState(null, '', '/songs');
-  Object.defineProperty(window, 'matchMedia', {
-    writable: true,
-    value: jest.fn().mockImplementation((query: string) => ({
-      matches: query.includes('1180px'),
-      media: query,
-      addEventListener: jest.fn(),
-      removeEventListener: jest.fn(),
-    })),
-  });
+  windowOfWidth(1440);
+  window.scrollTo = jest.fn() as unknown as typeof window.scrollTo;
 });
 
 afterEach(cleanup);
+
+function inOrder(parts: Array<Element | null>) {
+  parts.slice(1).forEach((part, i) => {
+    expect(part).not.toBeNull();
+    expect(parts[i]!.compareDocumentPosition(part!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+}
 
 describe('one song reader', () => {
   it('renders sections in order, keeps keys distinct, sanitizes links and lyrics as text, and defers YouTube', async () => {
@@ -111,25 +112,26 @@ describe('one song reader', () => {
       usage: never,
     });
     render(<SongsScreen loaders={loaders} now={FIXTURE_NOW} />);
-    const pane = await screen.findByRole('complementary', { name: 'All My Days' });
+    const pane = await screen.findByRole('dialog', { name: 'All My Days' });
     await within(pane).findByText('Original key');
 
     // Facts, lyrics and video show without waiting for usage or history.
     expect(loaders.history).not.toHaveBeenCalled();
     const body = pane.querySelector('.sg-body')!;
-    const order = [
+    const lyrics = within(pane).getByRole('heading', { name: 'Lyrics' });
+    inOrder([
       body.querySelector('.sg-facts'),
       body.querySelector('.sg-themes'),
+      lyrics,
       body.querySelector('.sg-files'),
-      body.querySelector('.sg-sung-b'),
-      within(pane).getByRole('heading', { name: 'Lyrics' }),
       within(pane).getByRole('heading', { name: 'Video' }),
+      body.querySelector('.sg-sung-b'),
       body.querySelector('.sg-foot'),
-    ];
-    for (let i = 0; i < order.length - 1; i += 1) {
-      expect(order[i]).not.toBeNull();
-      expect(order[i]!.compareDocumentPosition(order[i + 1]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    }
+    ]);
+    // Two parts side by side: the lyrics alone, and the rest.
+    const [words, rest] = Array.from(body.querySelector('.sg-cols')!.children);
+    expect(words).toContainElement(lyrics);
+    for (const part of ['.sg-files', '.song-video', '.sg-sung-b']) expect(rest.querySelector(part)).not.toBeNull();
 
     // Sung starts closed with a spinner while usage is loading.
     const sungBtn = within(pane).getByRole('button', { name: 'Sung' });
@@ -165,7 +167,7 @@ describe('one song reader', () => {
 
     const song = async () => ({ ok: true as const, canEdit: true, song: SAMPLE_SONG });
     render(<SongsScreen loaders={makeLoaders(true, { song, history: signedOut })} now={FIXTURE_NOW} />);
-    const pane = await screen.findByRole('complementary', { name: 'All My Days' });
+    const pane = await screen.findByRole('dialog', { name: 'All My Days' });
     fireEvent.click(await within(pane).findByRole('button', { name: /Sung/ }));
     const sungAlert = await screen.findByRole('alert');
     expect(sungAlert).toHaveTextContent(SIGNED_OUT_MESSAGE);
@@ -183,7 +185,7 @@ describe('one song reader', () => {
       history: jest.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise),
     });
     render(<SongsScreen loaders={loaders} now={FIXTURE_NOW} />);
-    const pane = await screen.findByRole('complementary', { name: 'All My Days' });
+    const pane = await screen.findByRole('dialog', { name: 'All My Days' });
     const sungBtn = await within(pane).findByRole('button', { name: /Sung 7 times/ });
     expect(sungBtn).toHaveTextContent('last 6 Dec 2026');
     expect(sungBtn).toHaveAttribute('aria-expanded', 'false');
@@ -263,7 +265,7 @@ describe('one song reader', () => {
       history: jest.fn(async () => ({ ok: true as const, history: SAMPLE_HISTORY })),
     });
     const { unmount } = render(<SongsScreen loaders={loaders} now={FIXTURE_NOW} />);
-    const pane = await screen.findByRole('complementary', { name: 'All My Days' });
+    const pane = await screen.findByRole('dialog', { name: 'All My Days' });
     const sungBtn = await within(pane).findByRole('button', { name: /number not loaded/ });
     fireEvent.click(sungBtn);
     expect(loaders.history).toHaveBeenCalledTimes(1);
@@ -273,7 +275,7 @@ describe('one song reader', () => {
     // Never sung and not planned: Rest in This (1024).
     window.history.replaceState(null, '', '/songs?song=1024');
     render(<SongsScreen loaders={makeLoaders()} now={FIXTURE_NOW} />);
-    const emptyPane = await screen.findByRole('complementary', { name: 'Rest in This' });
+    const emptyPane = await screen.findByRole('dialog', { name: 'Rest in This' });
     expect(await within(emptyPane).findByText('Not sung yet')).toBeInTheDocument();
     expect(within(emptyPane).getByText('No artist yet')).toBeInTheDocument();
     expect(within(emptyPane).getByText('No lyrics yet.')).toBeInTheDocument();
@@ -287,7 +289,7 @@ describe('one song reader', () => {
     const second = deferred<SongAnswer>();
     const loadSong = jest.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
     const { unmount } = render(<SongsScreen loaders={makeLoaders(true, { song: loadSong })} now={FIXTURE_NOW} />);
-    const pane = await screen.findByRole('complementary', { name: 'All My Days' });
+    const pane = await screen.findByRole('dialog', { name: 'All My Days' });
     expect(within(pane).getByRole('status', { name: 'Loading song' })).toBeInTheDocument();
 
     await act(async () => first.resolve({ ok: false, error: 'boom' }));
@@ -304,7 +306,7 @@ describe('one song reader', () => {
         now={FIXTURE_NOW}
       />,
     );
-    const missingPane = await screen.findByRole('complementary');
+    const missingPane = await screen.findByRole('dialog');
     expect(await within(missingPane).findByText('This song is not in the library.')).toBeInTheDocument();
     expect(within(missingPane).queryByRole('button', { name: 'Try again' })).toBeNull();
   });
@@ -320,7 +322,7 @@ describe('one song reader', () => {
         now={FIXTURE_NOW}
       />,
     );
-    const comingPane = await screen.findByRole('complementary', { name: 'All My Days' });
+    const comingPane = await screen.findByRole('dialog', { name: 'All My Days' });
     const comingBtn = await within(comingPane).findByRole('button', { name: /Not sung yet.*2 coming/ });
     expect(comingBtn).toHaveAttribute('aria-expanded', 'false');
     unmount();
@@ -336,7 +338,7 @@ describe('one song reader', () => {
         now={FIXTURE_NOW}
       />,
     );
-    const pane = await screen.findByRole('complementary', { name: 'All My Days' });
+    const pane = await screen.findByRole('dialog', { name: 'All My Days' });
     const sungBtn = await within(pane).findByRole('button', { name: 'Sung' });
     sungBtn.focus();
     fireEvent.click(sungBtn);
@@ -365,7 +367,7 @@ describe('one song reader', () => {
         now={FIXTURE_NOW}
       />,
     );
-    const pane = await screen.findByRole('complementary', { name: 'All My Days' });
+    const pane = await screen.findByRole('dialog', { name: 'All My Days' });
     await within(pane).findByText('Original key');
     expect(pane.querySelector('iframe')).toBeNull();
     fireEvent.click(within(pane).getByRole('button', { name: /Sung/ }));
@@ -380,14 +382,14 @@ describe('one song reader', () => {
         now={FIXTURE_NOW}
       />,
     );
-    const mobilePane = await screen.findByRole('complementary', { name: 'All My Days' });
+    const mobilePane = await screen.findByRole('dialog', { name: 'All My Days' });
     expect(await within(mobilePane).findByTitle('All My Days on YouTube')).toHaveAttribute('src', 'https://www.youtube-nocookie.com/embed/M7lc1UVf-VE');
   });
 
   it('says an archived song is archived without date or author, even for a reader via link', async () => {
     window.history.replaceState(null, '', '/songs?song=1004');
     render(<SongsScreen loaders={makeLoaders(false)} now={FIXTURE_NOW} />);
-    const pane = await screen.findByRole('complementary', { name: 'Come and See' });
+    const pane = await screen.findByRole('dialog', { name: 'Come and See' });
     expect(await within(pane).findByText(/Archived\./)).toBeInTheDocument();
     expect(pane).toHaveTextContent('Come and See');
     expect(pane.textContent).not.toMatch(/Oct|Mara Santos|by /i);
@@ -420,7 +422,7 @@ describe('one song reader', () => {
         <SongsScreen loaders={loaders} now={FIXTURE_NOW} />
       </StrictMode>,
     );
-    const pane = await screen.findByRole('complementary', { name: 'All My Days' });
+    const pane = await screen.findByRole('dialog', { name: 'All My Days' });
     await within(pane).findByText('Original key');
     expect(loaders.song).toHaveBeenCalledTimes(1);
     expect(loaders.song).toHaveBeenCalledWith(1001);
@@ -443,7 +445,7 @@ describe('one song reader', () => {
         now={FIXTURE_NOW}
       />,
     );
-    const shortPane = await screen.findByRole('complementary', { name: 'All My Days' });
+    const shortPane = await screen.findByRole('dialog', { name: 'All My Days' });
     await within(shortPane).findByText('Original key');
     expect(within(shortPane).queryByTitle('All My Days on YouTube')).toBeNull();
   });
@@ -462,7 +464,7 @@ describe('one song reader', () => {
 
     // Open song A, let it render, open Sung (histA in flight), then switch to song B.
     fireEvent.click(screen.getByRole('button', { name: 'All My Days' }));
-    const pane = screen.getByRole('complementary', { name: 'All My Days' });
+    const pane = screen.getByRole('dialog', { name: 'All My Days' });
     await act(async () => {
       songA.resolve({ ok: true, canEdit: true, song: { ...SAMPLE_SONG, title: 'All My Days', ccli: '9999999' } });
     });
@@ -473,10 +475,10 @@ describe('one song reader', () => {
     await act(async () => {
       histA.resolve({ ok: true, history: { ...SAMPLE_HISTORY, unrecorded: 42 } });
     });
-    const paneB = screen.getByRole('complementary', { name: 'Anchor Deep' });
+    const paneB = screen.getByRole('dialog', { name: 'Anchor Deep' });
     expect(paneB).not.toHaveTextContent('9999999');
     expect(paneB).not.toHaveTextContent('42 older services');
-    expect(within(paneB).getByRole('heading', { level: 1 })).toHaveTextContent('Anchor Deep');
+    expect(within(paneB).getByRole('heading', { name: 'Anchor Deep' })).toBeInTheDocument();
 
     // Resolve song B — shows cleanly, with Sung closed again. Opening Sung loads histB, never histA.
     await act(async () => {
@@ -509,147 +511,91 @@ describe('one song reader', () => {
     await act(async () => {
       songC.resolve({ ok: true, canEdit: true, song: { ...SAMPLE_SONG, id: 1001, title: 'All My Days', ccli: '8888888' } });
     });
-    const paneD = screen.getByRole('complementary', { name: 'Anchor Deep' });
+    const paneD = screen.getByRole('dialog', { name: 'Anchor Deep' });
     expect(paneD).not.toHaveTextContent('8888888');
-    expect(within(paneD).getByRole('heading', { level: 1 })).toHaveTextContent('Anchor Deep');
+    expect(within(paneD).getByRole('heading', { name: 'Anchor Deep' })).toBeInTheDocument();
     await act(async () => {
       songD.resolve({ ok: true, canEdit: true, song: { ...SAMPLE_SONG, id: 1002, title: 'Anchor Deep', ccli: '7098821' } });
     });
     expect(await within(paneD).findByText('7098821')).toBeInTheDocument();
   });
 
-  it('moves focus into the song and back on Close/Escape, respects open menus, handles resize/gone row, and never steals focus on direct link', async () => {
-    const mediaListeners: Array<(event: MediaQueryListEvent) => void> = [];
-    Object.defineProperty(window, 'matchMedia', {
-      writable: true,
-      value: jest.fn().mockImplementation((query: string) => ({
-        matches: query.includes('1180px'),
-        media: query,
-        addEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void) => {
-          if (query.includes('1180px')) mediaListeners.push(listener);
-        },
-        removeEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void) => {
-          const idx = mediaListeners.indexOf(listener);
-          if (idx >= 0) mediaListeners.splice(idx, 1);
-        },
-      })),
-    });
-
-    const songD = deferred<SongAnswer>();
-    const loaders = makeLoaders(true, { song: () => songD.promise });
-    const { unmount } = render(<SongsScreen loaders={loaders} now={FIXTURE_NOW} />);
+  it('moves focus into the window and back to the row it came from, on Close and on Escape', async () => {
+    render(<SongsScreen loaders={makeLoaders()} now={FIXTURE_NOW} />);
     await listed();
-
-    const rowBtn = screen.getByRole('button', { name: 'All My Days' });
-    rowBtn.focus();
-    fireEvent.click(rowBtn);
-    const pane = screen.getByRole('complementary', { name: 'All My Days' });
-    expect(within(pane).getByRole('button', { name: 'Close' })).toHaveFocus();
-
-    // Resizing below 1180px transfers focus from hidden Close to visible Back.
-    act(() => {
-      for (const listener of [...mediaListeners]) listener({ matches: false } as MediaQueryListEvent);
-    });
-    expect(within(pane).getByRole('button', { name: 'Back to Songs' })).toHaveFocus();
-    act(() => {
-      for (const listener of [...mediaListeners]) listener({ matches: true } as MediaQueryListEvent);
-    });
-    expect(within(pane).getByRole('button', { name: 'Close' })).toHaveFocus();
-
-    // Re-activating the already-open row moves focus back into the pane.
-    rowBtn.focus();
-    fireEvent.click(rowBtn);
-    expect(within(pane).getByRole('button', { name: 'Close' })).toHaveFocus();
-
-    // An open menu, open dialog, or defaultPrevented Escape must NOT close the song pane.
-    const backSpy = jest.spyOn(window.history, 'back');
-    try {
-      fireEvent.click(screen.getByRole('button', { name: /^Key$/ }));
-      expect(screen.getByRole('menu')).toBeInTheDocument();
-      // Dispatch directly on document so Menu's stopPropagation does not mask SongsScreen's own guard.
-      fireEvent.keyDown(document, { key: 'Escape' });
-      expect(backSpy).not.toHaveBeenCalled();
-      expect(screen.getByRole('complementary', { name: 'All My Days' })).toBeInTheDocument();
-      fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
-      expect(screen.queryByRole('menu')).toBeNull();
-      expect(backSpy).not.toHaveBeenCalled();
-      expect(screen.getByRole('complementary', { name: 'All My Days' })).toBeInTheDocument();
-      const fakeDialog = document.createElement('div');
-      fakeDialog.setAttribute('role', 'dialog');
-      document.body.appendChild(fakeDialog);
-      try {
-        fireEvent.keyDown(document, { key: 'Escape' });
-        expect(backSpy).not.toHaveBeenCalled();
-        expect(screen.getByRole('complementary', { name: 'All My Days' })).toBeInTheDocument();
-      } finally {
-        fakeDialog.remove();
-      }
-      const cancelled = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true, bubbles: true });
-      cancelled.preventDefault();
-      document.dispatchEvent(cancelled);
-      expect(backSpy).not.toHaveBeenCalled();
-      expect(screen.getByRole('complementary', { name: 'All My Days' })).toBeInTheDocument();
-    } finally {
-      backSpy.mockRestore();
+    for (const title of ['All My Days', 'Anchor Deep']) {
+      fireEvent.click(screen.getByRole('button', { name: title }));
+      expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus();
+      if (title === 'Anchor Deep') fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      else fireEvent.keyDown(document, { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(screen.getByRole('button', { name: title })).toHaveFocus();
     }
 
-    // Switching from A to B and closing returns focus to B, not A.
-    fireEvent.click(screen.getByRole('button', { name: 'Anchor Deep' }));
-    expect(screen.getByRole('complementary', { name: 'Anchor Deep' })).toBeInTheDocument();
-    fireEvent.keyDown(document, { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByRole('complementary')).toBeNull());
-    expect(screen.getByRole('button', { name: 'Anchor Deep' })).toHaveFocus();
-
-    // Opening A again and closing with Escape returns focus to A.
+    // Filter the row away, then close: no error and no crash.
     fireEvent.click(screen.getByRole('button', { name: 'All My Days' }));
-    expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus();
-    fireEvent.keyDown(document, { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByRole('complementary')).toBeNull());
-    expect(screen.getByRole('button', { name: 'All My Days' })).toHaveFocus();
-
-    // Open again, filter the row away, then close: no error and no crash.
-    fireEvent.click(screen.getByRole('button', { name: 'All My Days' }));
-    expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus();
     fireEvent.change(screen.getByRole('searchbox', { name: 'Find songs' }), { target: { value: 'anchor' } });
     expect(screen.queryByRole('button', { name: 'All My Days' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(screen.queryByRole('complementary')).toBeNull());
-    unmount();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
 
-    // Narrow viewport (< 1180px): opening focuses Back to Songs, closing returns to the row.
-    Object.defineProperty(window, 'matchMedia', {
-      writable: true,
-      value: jest.fn().mockImplementation((query: string) => ({
-        matches: false,
-        media: query,
-        addEventListener: jest.fn(),
-        removeEventListener: jest.fn(),
-      })),
-    });
+  it('keeps the focus on the way out when the window becomes a page and back', async () => {
+    const resize = windowOfWidth(1440);
     render(<SongsScreen loaders={makeLoaders()} now={FIXTURE_NOW} />);
     await listed();
-    const narrowRow = screen.getByRole('button', { name: 'All My Days' });
-    fireEvent.click(narrowRow);
-    const narrowPane = screen.getByRole('complementary', { name: 'All My Days' });
-    expect(within(narrowPane).getByRole('button', { name: 'Back to Songs' })).toHaveFocus();
-    fireEvent.click(within(narrowPane).getByRole('button', { name: 'Back to Songs' }));
+    fireEvent.click(screen.getByRole('button', { name: 'All My Days' }));
+    expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus();
+    act(() => resize(899));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(within(screen.getByRole('complementary', { name: 'All My Days' })).getByRole('button', { name: 'Back to Songs' })).toHaveFocus();
+    act(() => resize(900));
+    expect(within(screen.getByRole('dialog', { name: 'All My Days' })).getByRole('button', { name: 'Close' })).toHaveFocus();
+  });
+
+  it('under 900 is a page in its own order: Back takes the focus, and Escape leaves it when nothing above takes it', async () => {
+    windowOfWidth(820);
+    const { unmount } = render(<SongsScreen loaders={makeLoaders(true, { song: async () => ({ ok: true, canEdit: true, song: SAMPLE_SONG }) })} now={FIXTURE_NOW} />);
+    await listed();
+    fireEvent.click(screen.getByRole('button', { name: 'All My Days' }));
+    const page = screen.getByRole('complementary', { name: 'All My Days' });
+    expect(within(page).getByRole('heading', { level: 1 })).toHaveTextContent('All My Days');
+    expect(within(page).getByRole('button', { name: 'Back to Songs' })).toHaveFocus();
+    await within(page).findByText('Original key');
+    inOrder([
+      page.querySelector('.sg-facts'),
+      page.querySelector('.sg-themes'),
+      page.querySelector('.sg-files'),
+      page.querySelector('.sg-sung-b'),
+      within(page).getByRole('heading', { name: 'Lyrics' }),
+      within(page).getByRole('heading', { name: 'Video' }),
+      page.querySelector('.sg-foot'),
+    ]);
+
+    const back = jest.spyOn(window.history, 'back');
+    const above = document.body.appendChild(document.createElement('div'));
+    above.setAttribute('role', 'dialog');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    above.setAttribute('role', 'menu');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    above.remove();
+    const handled = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true, bubbles: true });
+    handled.preventDefault();
+    document.dispatchEvent(handled);
+    expect(back).not.toHaveBeenCalled();
+    back.mockRestore();
+    fireEvent.keyDown(document, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('complementary')).toBeNull());
     expect(screen.getByRole('button', { name: 'All My Days' })).toHaveFocus();
-    cleanup();
+    unmount();
 
-    // Loading a direct link does not steal focus on initial load or when late answers arrive.
+    // Its own link takes no focus, also when late answers arrive.
     window.history.replaceState(null, '', '/songs?song=1001');
-    const lateSong = deferred<SongAnswer>();
-    render(<SongsScreen loaders={makeLoaders(true, { song: () => lateSong.promise })} now={FIXTURE_NOW} />);
+    const late = deferred<SongAnswer>();
+    render(<SongsScreen loaders={makeLoaders(true, { song: () => late.promise })} now={FIXTURE_NOW} />);
     await listed();
-    expect(document.activeElement).toBe(document.body);
-    expect(screen.queryByRole('button', { name: 'Close' })).not.toHaveFocus();
-    expect(screen.queryByRole('button', { name: 'Back to Songs' })).not.toHaveFocus();
-    const searchBox = screen.getByRole('searchbox', { name: 'Find songs' });
-    searchBox.focus();
-    await act(async () => {
-      lateSong.resolve({ ok: true, canEdit: true, song: SAMPLE_SONG });
-    });
-    expect(searchBox).toHaveFocus();
+    expect(document.body).toHaveFocus();
+    await act(async () => late.resolve({ ok: true, canEdit: true, song: SAMPLE_SONG }));
+    expect(document.body).toHaveFocus();
   });
 });

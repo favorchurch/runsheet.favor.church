@@ -110,6 +110,15 @@
   text-align: center;
 }
 
+/* A bar with a field in its actions: they give way before the title does. */
+.v3 .v3-top-slim .v3-top-l {
+  flex: none;
+}
+.v3 .v3-top-slim .v3-top-r {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
 /* ---------- signing in: at the account's place (issue 624) ---------- */
 .v3 .v3-top-pend {
   display: inline-flex;
@@ -272,6 +281,22 @@
   .v3 .v3-top:not(:has(> .v3-top-sub)),
   .v3 .v3-main:has(> .v3-top):not(:has(> .v3-top > .v3-top-sub)) {
     --bar-h: var(--page-bar-h-row);
+  }
+
+  /* One row with its actions (Songs). The bar holds the notch area too, where the page is drawn under it. */
+  .v3 .v3-top.v3-top-slim,
+  .v3 .v3-main:has(> .v3-top-slim) {
+    --bar-h: calc(var(--page-bar-h-row) + env(safe-area-inset-top));
+  }
+  .v3 .v3-top.v3-top-slim {
+    padding-top: calc(var(--s4) + env(safe-area-inset-top));
+  }
+  .v3 .v3-top-slim > .v3-top-sub {
+    display: none;
+  }
+  .v3 .v3-top-slim .v3-top-av {
+    width: var(--touch);
+    height: var(--touch);
   }
 
   /* Page bar slot (14.3 C16, 14.21 T2): a page that shows the offline strip gets it directly
