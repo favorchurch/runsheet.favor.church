@@ -11,7 +11,9 @@ import { Fragment, useId, useState, type ReactNode } from 'react';
 import { Button, cx } from '@/v3/ui';
 import { TeamFace } from '../photos';
 import { isLeaving, savingOf } from '../saves/gridOps';
-import { timeLabel } from '../leaderModel';
+import { setUpLabel } from '@/lib/v3/roster/setUpTimes';
+import type { GridOccupant } from '@/lib/v3/roster/leader/leaderTypes';
+import { isMuted, timeLabel } from '../leaderModel';
 import { LeaderStatus, SavingTag } from '../LeaderViews';
 import { ACTION_LABEL, actionsFor, destinationLabel, pickerRows, serviceTime, subjectOf } from './editModel';
 import type { Change, PickerRow } from './editTypes';
@@ -41,6 +43,7 @@ function Choice({
   icon,
   trailing,
   disabled,
+  muted,
   onClick,
 }: {
   children: ReactNode;
@@ -50,10 +53,12 @@ function Choice({
   /** Beside the name, before the icon: a status. */
   trailing?: ReactNode;
   disabled?: boolean;
+  /** Someone who declined: listed, but not to be taken for someone who serves. */
+  muted?: boolean;
   onClick: () => void;
 }) {
   return (
-    <button type="button" className="v3-le-choice" disabled={disabled} onClick={onClick}>
+    <button type="button" className={cx('v3-le-choice', muted && 'v3-declined')} disabled={disabled} onClick={onClick}>
       {face}
       <span className="v3-le-choice-t">{children}</span>
       {trailing}
@@ -117,6 +122,35 @@ function Loading({ label }: { label: string }) {
   );
 }
 
+/** The people in the cell now: those who serve or may serve, then, apart, those who declined. */
+function InCell({ title, people, flow }: { title: string; people: GridOccupant[]; flow: EditFlow }) {
+  if (people.length === 0) return null;
+  return (
+    <section aria-label={title} className="v3-le-sec">
+      <h3>{title}</h3>
+      {people.map((o) =>
+        // Still saving: nothing to do with it until Rock answers.
+        savingOf(o) ? (
+          <Choice key={o.attendanceId} disabled onClick={() => undefined} face={<TeamFace groupId={flow.groupId} person={o} />} trailing={<SavingTag leaving={isLeaving(o)} />} icon={null}>
+            <span className={cx(isLeaving(o) && 'v3-lr-leaving')}>{o.name}</span>
+          </Choice>
+        ) : (
+          <Choice
+            key={o.attendanceId}
+            muted={isMuted(o)}
+            onClick={() => flow.manage(subjectOf(o), o.status)}
+            face={<TeamFace groupId={flow.groupId} person={o} />}
+            trailing={<LeaderStatus status={o.status} />}
+            icon={Icon.more}
+          >
+            {o.name}
+          </Choice>
+        ),
+      )}
+    </section>
+  );
+}
+
 function PickStep({ flow }: { flow: EditFlow }) {
   const searchId = useId();
   const { occupants, people, query } = flow;
@@ -126,29 +160,8 @@ function PickStep({ flow }: { flow: EditFlow }) {
   const empty = rows && rows.team.length === 0 && rows.guests.length === 0;
   return (
     <>
-      {occupants.length ? (
-        <section aria-label="Already assigned" className="v3-le-sec">
-          <h3>Already assigned</h3>
-          {occupants.map((o) =>
-            // Still saving: nothing to do with it until Rock answers.
-            savingOf(o) ? (
-              <Choice key={o.attendanceId} disabled onClick={() => undefined} face={<TeamFace groupId={flow.groupId} person={o} />} trailing={<SavingTag leaving={isLeaving(o)} />} icon={null}>
-                <span className={cx(isLeaving(o) && 'v3-lr-leaving')}>{o.name}</span>
-              </Choice>
-            ) : (
-              <Choice
-                key={o.attendanceId}
-                onClick={() => flow.manage(subjectOf(o), o.status)}
-                face={<TeamFace groupId={flow.groupId} person={o} />}
-                trailing={<LeaderStatus status={o.status} />}
-                icon={Icon.more}
-              >
-                {o.name}
-              </Choice>
-            ),
-          )}
-        </section>
-      ) : null}
+      <InCell title="Already assigned" people={occupants.filter((o) => !isMuted(o))} flow={flow} />
+      <InCell title="Declined" people={occupants.filter(isMuted)} flow={flow} />
       <div className="v3-le-search">
         <label htmlFor={searchId}>Team member or guest</label>
         <input
@@ -206,8 +219,8 @@ function TimeStep({ flow }: { flow: EditFlow }) {
     <div className="v3-le-sec">
       {flow.timeOptions.map((o) => (
         <Choice key={o.key} disabled={o.cells.length === 0} onClick={() => flow.chooseTime(o)} icon={Icon.next}>
-          {o.service}
-          {timeLabel(o) !== o.service ? ` · ${timeLabel(o)}` : ''}
+          {setUpLabel(o) ?? o.service}
+          {setUpLabel(o) === null && timeLabel(o) !== o.service ? ` · ${timeLabel(o)}` : ''}
         </Choice>
       ))}
     </div>

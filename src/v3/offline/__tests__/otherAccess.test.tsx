@@ -3,6 +3,7 @@ import '@testing-library/jest-dom';
 import { act, render } from '@testing-library/react';
 import { useEffect } from 'react';
 import { AppShell } from '@/v3/shell/AppShell';
+import { resetReadAccessForTests } from '@/v3/shell/readAccess';
 import { useShell } from '@/v3/shell/ShellContext';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
 import { OfflineSupport } from '../OfflineSupport';
@@ -22,6 +23,7 @@ jest.mock('@/v3/workspace/workspace.css', () => ({}));
 
 let area: KeyValueArea;
 beforeEach(() => {
+  resetReadAccessForTests();
   area = createMemoryArea();
   mockStore = new OfflineStore(area);
 });

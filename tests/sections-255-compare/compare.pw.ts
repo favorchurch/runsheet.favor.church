@@ -67,18 +67,15 @@ for (const [id, services, headings] of FIXTURES) {
         expect(await cells.nth(column).evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
       }
 
-      // Scrolled to its far side, every heading title is still in the scroll box. One case is older than
-      // headings: with four services at 820 the last column's hidden "Edit 9AM Sun 6 Dec" tooltip widens the
-      // scroll area 29px past the table, and every band title, an activity's too, slides with it.
-      const widened = id === 'S255-compare-four' && width === 820;
+      // Scrolled to its far side, every heading title is still in the scroll box, and nothing hidden widens it.
       const box = page.locator('.v3-cmp-xs');
+      expect(await box.evaluate((element) => element.scrollWidth - Math.max(element.clientWidth, element.querySelector('.v3-cmp-tb')!.getBoundingClientRect().width))).toBeLessThanOrEqual(1);
       await box.evaluate((element) => (element.scrollLeft = element.scrollWidth));
       const view = (await box.boundingBox())!;
       const activity = (await page.locator('tr.v3-cmp-band:not(.v3-cmp-sec) .v3-cmp-tt').first().boundingBox())!;
       for (const title of await page.locator('tr.v3-cmp-sec .v3-cmp-tt').all()) {
         const seen = (await title.boundingBox())!;
         expect(Math.abs(seen.x - activity.x)).toBeLessThanOrEqual(1);
-        if (widened) continue;
         expect(seen.x).toBeGreaterThanOrEqual(view.x - 1);
         expect(seen.x + seen.width).toBeLessThanOrEqual(view.x + view.width + 1);
       }
@@ -101,6 +98,30 @@ test('S255-compare: the changed set time is marked, the later service\'s "Ends a
   expect(await ground(band(page, 'Fast Songs').locator('th'))).not.toBe(await ground(activity));
   expect(await ground(setTimes(page, 'Fast Songs').locator('td').nth(1))).toBe(await ground(band(page, 'Fast Songs').locator('th')));
 });
+
+for (const [width, height] of WIDTHS) {
+  test(`at ${width} in Rosemary every row that is no section is white, and Classic keeps its grounds`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await openCompare(page, 'S255-compare', 2);
+    const grounds = (selector: string) =>
+      page.locator(selector).evaluateAll((elements) => [...new Set(elements.map((element) => getComputedStyle(element).backgroundColor))]);
+    const TITLES = '.v3-cmp-tb tr.v3-cmp-band:not(.v3-cmp-sec) th';
+    const TIMES = '.v3-cmp-tb tr.v3-cmp-when:not(.v3-cmp-secat) td';
+    const SECTIONS = '.v3-cmp-tb tr.v3-cmp-sec th, .v3-cmp-tb tr.v3-cmp-secat td';
+    for (const rows of [TITLES, TIMES, '.v3-cmp-tb tr.v3-cmp-fr th', '.v3-cmp-tb tr.v3-cmp-fr td']) expect(await grounds(rows)).toEqual(['rgb(255, 255, 255)']);
+    expect(await grounds(SECTIONS)).toEqual(['rgb(216, 226, 212)']);
+    expect(await grounds('.v3-cmp-tb thead th')).toEqual(['rgb(232, 238, 229)']);
+
+    // The page puts back a look that is only an attribute: save it as the Aa sheet does.
+    await page.evaluate(() => localStorage.setItem('runsheet.look.v1', 'classic'));
+    await openCompare(page, 'S255-compare', 2);
+    await expect(page.locator('html')).toHaveAttribute('data-look', 'classic');
+    for (const rows of [TITLES, TIMES]) expect(await grounds(rows)).toEqual(['rgb(252, 252, 251)']);
+    expect(await grounds('.v3-cmp-tb tr.v3-cmp-fr th')).toEqual(['rgb(244, 244, 242)']);
+    expect(await grounds('.v3-cmp-tb tr.v3-cmp-fr td')).toEqual(['rgb(255, 255, 255)']);
+    expect(await grounds(SECTIONS)).toEqual(['rgb(238, 238, 236)']);
+  });
+}
 
 test('S255-compare-differs: only headings differ, and each way is shown on its band', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });

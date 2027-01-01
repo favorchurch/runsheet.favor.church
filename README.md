@@ -21,6 +21,7 @@ Required environment variables (`.env.local`):
 | `ROCK_API_KEY` | Rock API key. **Never commit this.** |
 | `AUTH0_*` | Auth0 config — see `auth0.config.js` |
 | `REDIS_URL` | Optional; the Rock object cache is skipped when unset |
+| `REDIS_KEY_PREFIX` | Optional; put before every Redis key, locks too. Give each deployment on one Redis server its own |
 | `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` | Server-only access to the shared-apps Supabase project that stores event suggestions. **Never commit the key or expose it as `NEXT_PUBLIC_`.** |
 | `RSVP_LINK_ENABLED` | Off by default, and on only when it is exactly `true`. On, it shows **Check in team** (RSVP's team check-in) on the service page, Team grid and My roster. The link opens `rsvp.favor.church` only when `VERCEL_ENV` is exactly `production`, and `preview.rsvp.favor.church` otherwise. With the flag on, `/services?campus&date&time&type` also opens the matching runsheet. It is read on the server and never `NEXT_PUBLIC_`. Any change, including turning it off (the first rollback), takes effect only after a redeploy |
 | `RUNSHEET_MCP_ENABLED` | Off by default, and on only when it is exactly `true`. On, `POST /mcp` answers AI assistants that send their own sign-in token with two read-only tools, and the sidebar and account sheet show **Connect AI**. Rock says who the caller is, and the app's own access rules decide each message. Item titles, starts and lengths are all it returns: never notes, columns or rosters. Off, such a `POST` answers 404. Any change takes effect only after a redeploy |

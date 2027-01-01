@@ -14,6 +14,7 @@ import * as mcp from '@/app/mcp/route';
 import { ROCK_PERSON_FOUND_CLAIM, ROCK_PERSON_ID_CLAIM, ROCK_PERSON_IDS_CLAIM } from '@/auth0-hooks/server/claims';
 import { formOf } from './kernel/app-mcp-proof';
 import { redisSuite } from './testRedis';
+import { groupsAsked } from './testRock';
 
 const signedIn = { user: null as Record<string, unknown> | null };
 
@@ -51,6 +52,7 @@ const rock = jest.fn(async (input: unknown): Promise<Response> => {
     rows = [{ Id: 1, FirstName: 'Test', FullName: 'Test Person', Email: 'test.person@example.test', PrimaryCampusId: 1 }];
   }
   if (at === '/GroupMembers' && rockState.staff) rows = [{ Id: 1, GroupId: 900, GroupRoleId: 1, GroupTypeId: 28 }];
+  if (at === '/Groups' && filter.startsWith('Id eq ')) rows = groupsAsked(filter);
   if (at === '/Groups' && filter.startsWith('GroupTypeId eq 28')) rows = [{ Id: 900, GroupTypeId: 28, Name: 'Team', ParentGroupId: 32893 }];
   return new Response(JSON.stringify(rows));
 });

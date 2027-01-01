@@ -11,10 +11,12 @@ import { metadata as rootMetadata } from '@/app/layout';
 import { resolveV3Gate } from '@/v3/signin/gate';
 import { ATTEMPT_COOKIE, SIGNED_OUT_COOKIE, VERSION_RETURN_COOKIE } from '@/v3/signin/signInFlow';
 import { RAIL_COOKIE } from '../railPreference';
+import { resetReadAccessForTests } from '../readAccess';
 
 jest.mock('next/headers', () => ({ headers: jest.fn(), cookies: jest.fn() }));
 jest.mock('next/navigation', () => ({
   usePathname: jest.fn(() => '/roster'),
+  useRouter: () => ({ refresh: jest.fn() }),
   redirect: jest.fn((url: string) => {
     throw new Error(`NEXT_REDIRECT: ${url}`);
   }),
@@ -48,6 +50,8 @@ const ALLOWED = {
 };
 
 beforeEach(() => {
+  // Each case is a page load of its own.
+  resetReadAccessForTests();
   jest.clearAllMocks();
 });
 

@@ -3,7 +3,7 @@
  */
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { dayTabs, pressCompare } from '@/v3/actions/__fixtures__/compareMenu';
+import { dayBar, pressCompare } from '@/v3/actions/__fixtures__/compareMenu';
 import { useMemo } from 'react';
 import { FIXTURE_NOW, fixtureServiceApi, sourcePlan } from '@/v3/actions/fixtures/data';
 import { useCompareSet } from '@/v3/actions/useCompareSet';
@@ -270,7 +270,7 @@ describe('Compare', () => {
     const save = jest.fn(ok);
     const send = draftSend();
     render(<Compared save={save} send={send} />);
-    await dayTabs();
+    await dayBar();
     pressCompare('11:00 AM');
     await screen.findByRole('table');
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();

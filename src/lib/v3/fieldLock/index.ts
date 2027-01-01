@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { randomUUID } from 'crypto';
+import { REDIS_KEY_PREFIX } from '@/constants/server';
 import { isRedisEnabled, redisCommand } from '@/server-actions/internal/redisClient';
 
 /** Redis SET NX coordinates instances; the in-process lock is only the fallback when Redis is not configured. */
@@ -47,7 +48,8 @@ async function claimRedis(key: string, token: string, deadline: number): Promise
 export type FieldLock = (() => Promise<void>) & { renew: () => Promise<boolean> };
 
 export async function acquireFieldLock(channelId: number, itemId: number, field: string): Promise<FieldLock | null> {
-  const key = `runsheet:v3:field:${channelId}:${itemId}:${field}`;
+  // `claimLease` puts the same prefix before the same name, so both kinds of lock hold each other off.
+  const key = `${REDIS_KEY_PREFIX}runsheet:v3:field:${channelId}:${itemId}:${field}`;
   const token = randomUUID();
   const redis = isRedisEnabled();
   const deadline = Date.now() + WAIT_MS;

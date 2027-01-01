@@ -3,6 +3,8 @@
 import { useEffect, type MouseEvent } from 'react';
 import { setAppIconCount } from '@/v3/shell/countIcons';
 import { useShell } from '@/v3/shell/ShellContext';
+import { clearCompareReturns } from '@/v3/workspace/compareReturn';
+import { leaveDevice, mayUseDevice, passDevice } from './deviceTurn';
 import { dropOtherAccess } from './savedCopies';
 import { clearIsOwed, getOfflineStore, oweClear } from './store';
 
@@ -22,14 +24,17 @@ export async function registerServiceWorker(options: { refreshShell: boolean }):
 }
 
 /**
- * Deletes every runsheet kept on this device and the cached shell (sign-out, or nobody signed in). The clear is
- * first marked as owed, so that a device store that never answers leaves nothing readable and is emptied by a
- * later load. The service worker is asked too, without waiting for the store. Resolves true only when the
- * device's own store was emptied.
+ * Deletes every runsheet kept on this device, the cached shell and this tab's remembered compares (sign-out, or
+ * nobody signed in). The clear is first marked as owed, so that a device store that never answers leaves nothing
+ * readable and is emptied by a later load. The service worker is asked too, without waiting for the store. Resolves
+ * true only when the device's own store was emptied. `signedOut` false leaves the device's turn as it is.
  */
-export async function clearOfflineData(): Promise<boolean> {
+export async function clearOfflineData({ signedOut = true } = {}): Promise<boolean> {
   setAppIconCount(0);
+  clearCompareReturns();
   const owed = oweClear();
+  // At once, so that this person's other tabs do not wait for the store.
+  if (signedOut) passDevice();
   navigator.serviceWorker?.controller?.postMessage({ type: 'clear' });
   return getOfflineStore()
     .then(async (store) => {
@@ -48,12 +53,17 @@ export async function finishOwedClear(): Promise<void> {
     .catch(() => undefined);
 }
 
-/** A stuck device store must never stop anyone signing out: each step of a sign-out gets this long. */
+/** A stuck device store must never stop anyone signing out: all of a sign-out's clearing gets this long. */
 const SIGN_OUT_WAIT_MS = 1_500;
+/**
+ * The page's own clear gets most of it, so that a slow device can still finish. The browser request, which must
+ * cross the network, keeps the last 500 ms, or more when the clear fails sooner.
+ */
+const OWN_CLEAR_WAIT_MS = 1_000;
 
 /** What `work` resolves, or false once it has failed or had its time. */
-function inTime(work: Promise<boolean>): Promise<boolean> {
-  const late = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), SIGN_OUT_WAIT_MS));
+function inTime(work: Promise<boolean>, ms: number): Promise<boolean> {
+  const late = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), ms));
   return Promise.race([work.catch(() => false), late]);
 }
 
@@ -75,9 +85,9 @@ export function clearThenSignOut(event: MouseEvent<HTMLAnchorElement>): void {
   if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
   const href = event.currentTarget.getAttribute('href')!;
-  void inTime(clearOfflineData())
-    .then((emptied) => emptied || inTime(askBrowserToClear()))
-    .then(() => window.location.assign(href));
+  leaveDevice(href);
+  const cleared = inTime(clearOfflineData(), OWN_CLEAR_WAIT_MS).then((emptied) => emptied || askBrowserToClear());
+  void inTime(cleared, SIGN_OUT_WAIT_MS).then(() => window.location.assign(href));
 }
 
 const claims = new Map<number, { done: Promise<void>; settle: () => void }>();
@@ -114,14 +124,18 @@ export function OfflineSupport({ personId }: { personId: number | null }) {
   const confirmed = shell?.confirmed;
   // A later read made with other access knows better than the load's answer.
   const access = confirmed && confirmed.personId === personId ? (shell.revokedBy ?? confirmed.accessStamp) : null;
+  // The layout is not of the newest read: the device is not claimed for whom it names.
+  const passed = shell?.revokedBy !== undefined && shell.revokedBy !== confirmed?.accessStamp;
   useEffect(() => {
     if (personId === null || access === null || access === undefined) return;
     void whenDeviceClaimed(personId).then(() => dropOtherAccess({ personId, accessStamp: access }));
   }, [personId, access]);
 
   useEffect(() => {
+    if (passed) return;
     if (personId === null) {
-      void clearOfflineData();
+      // No new turn: nobody took the device over.
+      void clearOfflineData({ signedOut: false });
       return;
     }
     void getOfflineStore()
@@ -129,8 +143,10 @@ export function OfflineSupport({ personId }: { personId: number | null }) {
       .catch(() => false)
       .then((changed) => {
         claimOf(personId).settle();
+        // The cached shell is a copy on the device too.
+        if (!mayUseDevice()) return null;
         return registerServiceWorker({ refreshShell: changed });
       });
-  }, [personId]);
+  }, [personId, passed]);
   return null;
 }
