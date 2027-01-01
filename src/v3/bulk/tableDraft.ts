@@ -23,6 +23,8 @@ export interface TableDraft {
   set: (itemId: number, field: string, value: string) => void;
   /** Several cells of one activity as one step for Undo. */
   setMany: (itemId: number, writes: ReadonlyArray<readonly [string, string]>) => void;
+  /** Cells of any activities as one step for Undo (issue 671: a block cleared, cut, formatted or pasted). */
+  setCells: (writes: ReadonlyArray<readonly [itemId: number, field: string, value: string]>) => void;
   /** Ends the step being typed into. */
   seal: () => void;
   /** Takes note of the draft as a cell opens. The answer drops what was typed since (Escape). */
