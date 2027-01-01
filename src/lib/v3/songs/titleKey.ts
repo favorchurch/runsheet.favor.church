@@ -26,3 +26,25 @@ export function titleKeys(titleText: string): TitleKeys | null {
   });
   return { name: match[1], keys, text: keys.join('-'), lead: match[2], tail: match[4] };
 }
+
+/** Match free rows only when their keyless names are unique across both complete services. */
+export function uniqueKeylessPairs<T>(left: readonly T[], right: readonly T[], freeLeft: ReadonlySet<T>, freeRight: ReadonlySet<T>, title: (row: T) => string, normalize: (name: string) => string = (name) => name): Map<T, T> {
+  const index = (rows: readonly T[]) => {
+    const result = new Map<string, { row: T; keyed: boolean }[]>();
+    for (const row of rows) {
+      const value = title(row).trimEnd();
+      const parsed = titleKeys(value);
+      const name = normalize(parsed?.name ?? value);
+      if (name) result.set(name, [...(result.get(name) ?? []), { row, keyed: !!parsed }]);
+    }
+    return result;
+  };
+  const a = index(left);
+  const b = index(right);
+  const pairs = new Map<T, T>();
+  for (const [name, rows] of a) {
+    const other = b.get(name);
+    if (rows.length === 1 && other?.length === 1 && rows[0].keyed !== other[0].keyed && freeLeft.has(rows[0].row) && freeRight.has(other[0].row)) pairs.set(rows[0].row, other[0].row);
+  }
+  return pairs;
+}

@@ -49,6 +49,7 @@ import { useDurationDraft } from './useDurationDraft';
 import { PEOPLE_PICKER_ATTR, PeoplePicker } from './people/PeoplePicker';
 import { peopleCellText, personRoles } from './people/peopleModel';
 import { CellLinkChip, CellLinkField } from './links/CellLink';
+import { songPickWrites } from '@/v3/songs/key/model';
 import { keyEditWrites, OtherServiceKeyOffer } from '@/v3/songs/key';
 import { shownActivitySongs, SongLine } from './songs/SongLine';
 import { SONG_PICKER_ATTR, SongPicker } from './songs/SongPicker';
@@ -1914,7 +1915,9 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
             onSongPicked?.(song);
             draft?.onSongPicked(song);
             seal();
-            edit(songActivity, SONG_FIELD_KEY, String(song.id));
+            const writes = songPickWrites(songActivity, song.id, Boolean(plan.songKeysEnabled));
+            if (draft?.setMany) draft.setMany(songActivity.id, writes);
+            else for (const [field, value] of writes) edit(songActivity, field, value);
             seal();
           }}
           onRemove={() => {

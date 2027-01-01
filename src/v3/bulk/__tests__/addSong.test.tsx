@@ -4,7 +4,7 @@
 import '@testing-library/jest-dom';
 import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { SaveDraftResult } from '@/lib/v3/plan/draft/types';
-import { SONG_FIELD_KEY } from '@/lib/v3/plan/types';
+import { SONG_FIELD_KEY, type ServicePlan } from '@/lib/v3/plan/types';
 import { SongLine } from '@/v3/bulk/songs/SongLine';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
 import type { WorkspaceSong } from '@/v3/workspace/types';
@@ -240,4 +240,60 @@ describe('SongLine Add song', () => {
     fireEvent.keyDown(button, { key: 'ArrowDown' });
     expect(onKey).toHaveBeenCalledTimes(1);
   });
+});
+
+describe('replacing a song whose key is in the title', () => {
+  it.each([false, true])('changes song and title in one undo step and redoes both (saved: %s)', async (saveFirst) => {
+    const original = { ...SONG_ROW, title: '<p>Fast Songs (Reprise) (Bb-B)</p>', titleText: 'Fast Songs (Reprise) (Bb-B)', songItemId: 1, songKeys: '', fields: { ...SONG_ROW.fields, ACTIVITYTITLE: '<p>Fast Songs (Reprise) (Bb-B)</p>', SONGITEMID: '1', SONGKEYS: '' } };
+    const plan: ServicePlan = { ...PLAN, songKeysEnabled: true, activities: PLAN.activities.map((a) => a.id === original.id ? original : a) };
+    render(<Harness plan={plan} songs={{ [original.id]: [LIBRARY[0]] }} services={{ searchSongs }} />);
+    const cell = activityCell(6);
+    fireEvent.click(within(cell).getByRole('button', { name: 'Change or remove song Paper Lantern Road' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Song, ' + original.titleText });
+    fireEvent.change(within(dialog).getByPlaceholderText('Search by title'), { target: { value: 'Tin' } });
+    fireEvent.click(await within(dialog).findByRole('button', { name: /Tin Harbour Light/ }));
+    await waitFor(() => expect(within(cell).getByRole('textbox')).toHaveValue('Fast Songs (Reprise)'));
+    expect(within(cell).getByRole('textbox')).toHaveValue('Fast Songs (Reprise)');
+    expect(cell).toHaveTextContent('Tin Harbour Light');
+    if (saveFirst) await pressSave();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(within(cell).getByRole('textbox')).toHaveValue('Fast Songs (Reprise) (Bb-B)'));
+    expect(cell).toHaveTextContent('Paper Lantern Road');
+    if (saveFirst) expect(screen.getByRole('button', { name: 'Redo' })).toBeDisabled();
+    const reverse = saveFirst ? 'Undo' : 'Redo';
+    await waitFor(() => expect(screen.getByRole('button', { name: reverse })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: reverse }));
+    await waitFor(() => expect(cell).toHaveTextContent('Tin Harbour Light'));
+    expect(within(cell).getByRole('textbox')).toHaveValue('Fast Songs (Reprise)');
+    if (saveFirst) expect(barText()).toBe('');
+  });
+});
+
+it.each([
+  ['new link', null, true, '', 'Tin', 'Song (C)'],
+  ['same song', 1, true, '', 'Paper', 'Song (C)'],
+  ['feature disabled', 1, false, '', 'Tin', 'Song (C)'],
+  ['stored key', 1, true, 'D', 'Tin', 'Song (C)'],
+])('Table: %s keeps the title key', async (_label, songId, enabled, key, query, expected) => {
+  const original = { ...SONG_ROW, title: '<p>Song (C)</p>', titleText: 'Song (C)', songItemId: songId, songKeys: key, fields: { ...SONG_ROW.fields, ACTIVITYTITLE: '<p>Song (C)</p>', SONGITEMID: songId ? String(songId) : '', SONGKEYS: key } };
+  const plan: ServicePlan = { ...PLAN, songKeysEnabled: enabled ? true : undefined, activities: PLAN.activities.map((a) => a.id === original.id ? original : a) };
+  render(<Harness plan={plan} songs={songId ? { [original.id]: [LIBRARY[0]] } : {}} services={{ searchSongs }} />);
+  const cell = activityCell(6);
+  fireEvent.click(songId ? within(cell).getByRole('button', { name: /^Change or remove song Paper Lantern Road/ }) : within(cell).getByLabelText('Add song to Song (C)'));
+  const dialog = await screen.findByRole('dialog', { name: 'Song, Song (C)' });
+  fireEvent.change(within(dialog).getByPlaceholderText('Search by title'), { target: { value: query } });
+  fireEvent.click(await within(within(dialog).getByRole('dialog', { name: 'Search the song library' })).findByRole('button', { name: new RegExp(query === 'Paper' ? 'Paper Lantern Road' : 'Tin Harbour Light') }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Song, Song (C)' })).not.toBeInTheDocument());
+  expect(within(cell).getByRole('textbox')).toHaveValue(expected);
+});
+
+it('Table: removing a song keeps the title key', async () => {
+  const original = { ...SONG_ROW, title: '<p>Song (C)</p>', titleText: 'Song (C)', songItemId: 1, songKeys: '', fields: { ...SONG_ROW.fields, ACTIVITYTITLE: '<p>Song (C)</p>', SONGITEMID: '1', SONGKEYS: '' } };
+  const plan: ServicePlan = { ...PLAN, songKeysEnabled: true, activities: PLAN.activities.map((a) => a.id === original.id ? original : a) };
+  render(<Harness plan={plan} songs={{ [original.id]: [LIBRARY[0]] }} services={{ searchSongs }} />);
+  const cell = activityCell(6);
+  fireEvent.click(within(cell).getByRole('button', { name: 'Change or remove song Paper Lantern Road' }));
+  fireEvent.click(within(await screen.findByRole('dialog', { name: 'Song, Song (C)' })).getByRole('button', { name: 'Remove Paper Lantern Road' }));
+  expect(within(cell).getByRole('textbox')).toHaveValue('Song (C)');
+  expect(cell).not.toHaveTextContent('Paper Lantern Road');
 });

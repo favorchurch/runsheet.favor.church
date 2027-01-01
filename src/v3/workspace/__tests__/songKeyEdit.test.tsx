@@ -1403,3 +1403,130 @@ describe('Review round 1: F1, F2, F4', () => {
     ]);
   });
 });
+
+describe('song replacement with a title key', () => {
+  it('Cards: save, undo and redo restore the song and title together', async () => {
+    const base = keyedPlan();
+    const plan = { ...base, activities: base.activities.map((a) => a.id === ACT.fastSongs ? { ...a, title: '<p>Morning Praise (Reprise) (Bb-B)</p>', titleText: 'Morning Praise (Reprise) (Bb-B)', songKeys: '', fields: { ...a.fields, ACTIVITYTITLE: '<p>Morning Praise (Reprise) (Bb-B)</p>', SONGKEYS: '' } } : a) };
+    const calls: FieldSaveRequest[] = [];
+    const send = jest.fn(async (input: SaveDraftInput): Promise<SaveDraftResult> => storedWithChanges(input, plan));
+    const fieldSave = jest.fn(async (r: FieldSaveRequest): Promise<SaveFieldResult> => {
+      calls.push(r);
+      return { status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: { recorded: false, reason: 'unchanged' } };
+    });
+    render(<Harness plan={plan} send={send} fieldSave={fieldSave} />);
+    openEditorOn('Morning Praise (Reprise) (Bb-B)');
+    fireEvent.click(within(editor()!).getByRole('button', { name: 'Change song Paper Lantern Road' }));
+    fireEvent.change(within(editor()!).getByRole('searchbox', { name: 'Search the song library' }), { target: { value: 'Cedar' } });
+    fireEvent.click(await within(editor()!).findByRole('button', { name: /Cedar Field Morning/ }));
+    expect(within(editor()!).getByRole('textbox', { name: 'Title' })).toHaveValue('Morning Praise (Reprise)');
+    await act(async () => press('Save'));
+    await waitFor(() => expect(editor()).toBeNull());
+    expect(send.mock.calls[0][0].fields).toEqual(expect.arrayContaining([
+      expect.objectContaining({ field: SONG_FIELD_KEY, value: '556' }),
+      expect.objectContaining({ field: TITLE_FIELD_KEY, value: '<p>Morning Praise (Reprise)</p>' }),
+    ]));
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls.map((c) => [c.field, c.value])).toEqual([[SONG_FIELD_KEY, '555'], [TITLE_FIELD_KEY, '<p>Morning Praise (Reprise) (Bb-B)</p>']]);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Redo' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Redo' }));
+    await waitFor(() => expect(calls).toHaveLength(4));
+    expect(calls.slice(2).map((c) => [c.field, c.value])).toEqual([[SONG_FIELD_KEY, '556'], [TITLE_FIELD_KEY, '<p>Morning Praise (Reprise)</p>']]);
+  });
+
+  it('Cancel drops the replacement song and title change together', async () => {
+    const base = keyedPlan();
+    const plan: ServicePlan = { ...base, activities: base.activities.map((a) => a.id === ACT.fastSongs ? { ...a, title: '<p>Morning Praise (C)</p>', titleText: 'Morning Praise (C)', songKeys: '', fields: { ...a.fields, ACTIVITYTITLE: '<p>Morning Praise (C)</p>', SONGKEYS: '' } } : a) };
+    render(<Harness plan={plan} send={async (input) => storedWithChanges(input, plan)} fieldSave={async (r) => ({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: { recorded: false, reason: 'unchanged' } })} />);
+    openEditorOn('Morning Praise (C)');
+    fireEvent.click(within(editor()!).getByRole('button', { name: 'Change song Paper Lantern Road' }));
+    fireEvent.change(within(editor()!).getByRole('searchbox', { name: 'Search the song library' }), { target: { value: 'Cedar' } });
+    fireEvent.click(await within(editor()!).findByRole('button', { name: /Cedar Field Morning/ }));
+    expect(within(editor()!).getByRole('textbox', { name: 'Title' })).toHaveValue('Morning Praise');
+    press('Cancel');
+    await waitFor(() => expect(editor()).toBeNull());
+    openEditorOn('Morning Praise (C)');
+    expect(within(editor()!).getByRole('textbox', { name: 'Title' })).toHaveValue('Morning Praise (C)');
+    expect(within(editor()!).getByRole('button', { name: 'Change song Paper Lantern Road' })).toBeInTheDocument();
+  });
+
+  it('an ordinary title edit and a song change saved together stay separate history steps', () => {
+    const plan = keyedPlan();
+    const row = plan.activities.find((a) => a.id === ACT.fastSongs)!;
+    const history = createTableHistory();
+    recordSavedFieldChanges({
+      history,
+      result: { status: 'saved', items: [], newIds: {}, conflicts: [], history: { recorded: false, reason: 'unchanged' }, changes: [
+        { kind: 'field', itemId: row.id, field: SONG_FIELD_KEY, fieldKind: 'song', before: '555', after: '556', title: '' },
+        { kind: 'field', itemId: row.id, field: TITLE_FIELD_KEY, fieldKind: 'title', before: '<p>Morning Praise</p>', after: '<p>New name</p>', title: '' },
+      ] },
+      held: [row], merged: [row], inSection: new Set(), snapshot: { entries: new Map(), lastSavedAt: null, online: true }, columns: plan.columns,
+      read: () => { throw new Error('not used'); }, refused: () => undefined,
+    });
+    expect(history.size).toBe(2);
+  });
+});
+
+test.each([false, true])('saved replacement retry handles a later song change: %s', async (changed) => {
+  const plan = keyedPlan();
+  const before = { ...plan.activities[0], id: 90, songItemId: 555, title: '<p>Song (C)</p>', titleText: 'Song (C)', fields: { ACTIVITYTITLE: '<p>Song (C)</p>', SONGITEMID: '555', SONGKEYS: '' } };
+  let current = { ...before, songItemId: 556, title: '<p>Song</p>', titleText: 'Song', fields: { ACTIVITYTITLE: '<p>Song</p>', SONGITEMID: '556', SONGKEYS: '' } };
+  const entries = new Map<string, any>();
+  const listeners = new Set<() => void>();
+  const calls: string[] = [];
+  const sync = {
+    getSnapshot: () => ({ entries: new Map(entries), lastSavedAt: null, online: true }),
+    subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener); },
+    edit: (id: number, field: string, value: string, loaded: string, base?: string | null) => {
+      calls.push(field);
+      const key = `${id}|${field}`;
+      entries.set(key, { key, itemId: id, field, value, loaded, base: base ?? loaded, state: field === TITLE_FIELD_KEY && calls.filter((c) => c === TITLE_FIELD_KEY).length === 1 ? 'failed' : 'saved' });
+      for (const listener of listeners) listener();
+    },
+    flush: () => undefined, resend: () => undefined, settle: () => undefined,
+  };
+  const history = createTableHistory();
+  recordSavedFieldChanges({ history, result: { status: 'saved', items: [], newIds: {}, conflicts: [], history: { recorded: false, reason: 'unchanged' }, changes: [
+    { kind: 'field', itemId: 90, field: SONG_FIELD_KEY, fieldKind: 'song', before: '555', after: '556', title: '' },
+    { kind: 'field', itemId: 90, field: TITLE_FIELD_KEY, fieldKind: 'title', before: '<p>Song (C)</p>', after: '<p>Song</p>', title: '' },
+  ] }, held: [before], merged: [current], inSection: new Set(), snapshot: { entries: new Map(), lastSavedAt: null, online: true }, columns: plan.columns,
+  read: () => ({ rows: [current], columns: plan.columns, fieldSync: sync, inTableDraft: false, draftWriteBatch: () => true }), refused: () => undefined });
+  expect(await history.undo()).toBe('later');
+  expect(calls).toEqual([SONG_FIELD_KEY, TITLE_FIELD_KEY]);
+  if (changed) {
+    current = { ...current, songItemId: 999, fields: { ...current.fields, SONGITEMID: '999' } };
+    entries.set(`90|${SONG_FIELD_KEY}`, { key: `90|${SONG_FIELD_KEY}`, itemId: 90, field: SONG_FIELD_KEY, value: '999', loaded: '999', base: '999', state: 'saved' });
+  }
+  expect(await history.undo()).toBe(changed ? 'gone' : 'done');
+  expect(calls).toEqual(changed ? [SONG_FIELD_KEY, TITLE_FIELD_KEY] : [SONG_FIELD_KEY, TITLE_FIELD_KEY, TITLE_FIELD_KEY]);
+});
+
+it.each([
+  ['new link', null, true, '', SONG_B],
+  ['same song', 555, true, '', SONG_A],
+  ['feature disabled', 555, false, '', SONG_B],
+  ['stored key', 555, true, 'D', SONG_B],
+])('Cards: %s leaves the title key', async (_label, songId, enabled, keys, picked) => {
+  const base = keyedPlan();
+  const plan: ServicePlan = { ...base, songKeysEnabled: enabled ? true : undefined, activities: base.activities.map((a) => a.id === ACT.fastSongs ? { ...a, title: '<p>Morning Praise (C)</p>', titleText: 'Morning Praise (C)', songItemId: songId, songKeys: keys, fields: { ...a.fields, ACTIVITYTITLE: '<p>Morning Praise (C)</p>', SONGITEMID: songId == null ? '' : String(songId), SONGKEYS: keys } } : a) };
+  const send = jest.fn(async (input: SaveDraftInput): Promise<SaveDraftResult> => storedWithChanges(input, plan));
+  const fieldSave = jest.fn(async (r: FieldSaveRequest): Promise<SaveFieldResult> => ({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: { recorded: false, reason: 'unchanged' } }));
+  render(<Harness plan={plan} songs={songId == null ? {} : DEFAULT_SONGS} send={send} fieldSave={fieldSave} />);
+  openEditorOn('Morning Praise (C)');
+  fireEvent.click(within(editor()!).getByRole('button', { name: songId == null ? 'Add song' : 'Change song Paper Lantern Road' }));
+  fireEvent.change(within(editor()!).getByRole('searchbox', { name: 'Search the song library' }), { target: { value: picked.title } });
+  const search = within(editor()!).getByRole('dialog', { name: 'Search the song library' });
+  fireEvent.click(await within(search).findByRole('button', { name: new RegExp(picked.title) }));
+  expect(within(editor()!).getByRole('textbox', { name: 'Title' })).toHaveValue('Morning Praise (C)');
+});
+
+it('Cards: removing a song keeps the title key', () => {
+  const base = keyedPlan();
+  const plan: ServicePlan = { ...base, activities: base.activities.map((a) => a.id === ACT.fastSongs ? { ...a, title: '<p>Morning Praise (C)</p>', titleText: 'Morning Praise (C)', songKeys: '', fields: { ...a.fields, ACTIVITYTITLE: '<p>Morning Praise (C)</p>', SONGKEYS: '' } } : a) };
+  render(<Harness plan={plan} send={async (input) => storedWithChanges(input, plan)} fieldSave={async (r) => ({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: { recorded: false, reason: 'unchanged' } })} />);
+  openEditorOn('Morning Praise (C)');
+  fireEvent.click(within(editor()!).getByRole('button', { name: 'Remove Paper Lantern Road' }));
+  expect(within(editor()!).getByRole('textbox', { name: 'Title' })).toHaveValue('Morning Praise (C)');
+  expect(within(editor()!).queryByRole('button', { name: 'Remove Paper Lantern Road' })).not.toBeInTheDocument();
+});
