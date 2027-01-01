@@ -594,7 +594,7 @@ it('G2: partial save, then their key changed to C: tap reads 4PM, calls no saveD
   });
   const baseRow = source.activities[0];
   let rock4pmKeys = '';
-  let rock4pmTitle = '<p>Song (G)</p>';
+  const rock4pmTitle = '<p>Song (G)</p>';
   mockListApplyTargets.mockResolvedValue({
     success: true,
     targets: [{ channelId: 2293, name: 'MNL Sunday // Dec 13 // 4PM', time: '4PM' }],
