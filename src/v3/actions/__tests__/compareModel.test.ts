@@ -103,12 +103,40 @@ describe('pairing near-same activities (issue 323 C1)', () => {
     expect(changed.present[1].values.song).toBe('(E)');
   });
 
+  it('keeps ordinary activity titles intact when neither row is a song', () => {
+    const plan = sourcePlan();
+    const a = { ...plan.activities[0], section: undefined, title: 'Prayer (A)', titleText: 'Prayer (A)', songKeys: '', songItemId: null };
+    const b = { ...a, title: 'Prayer', titleText: 'Prayer' };
+    const row = buildComparison([ready(svc(1, '9AM'), { ...plan, activities: [a] }), ready(svc(2, '11AM'), { ...plan, activities: [b] })], 'all', () => '').rows[0];
+    expect(row.titleDiffers).toBe(true);
+    expect(row.present.map((cell) => cell.title)).toEqual(['Prayer (A)', 'Prayer']);
+    expect(row.present.map((cell) => cell.values.song)).toEqual(['', '']);
+  });
+
+  it('reads a typed key when its paired row links a song', () => {
+    const plan = sourcePlan();
+    const unlinked = { ...plan.activities[0], section: undefined, title: 'Made-up song (E)', titleText: 'Made-up song (E)', songKeys: '', songItemId: null };
+    const linked = { ...unlinked, title: 'Made-up song', titleText: 'Made-up song', songKeys: 'E', songItemId: 10 };
+    const row = buildComparison([ready(svc(1, '9AM'), { ...plan, activities: [unlinked] }), ready(svc(2, '11AM'), { ...plan, activities: [linked] })], 'all', () => '').rows[0];
+    expect(row.titleDiffers).toBe(false);
+    expect(row.same.song).toBe(true);
+    expect(row.present.map((cell) => cell.values.song)).toEqual(['(E)', '(E)']);
+    const three = buildComparison([ready(svc(1, '9AM'), { ...plan, activities: [unlinked] }), ready(svc(2, '11AM'), { ...plan, activities: [linked] }), ready(svc(3, '4PM'), { ...plan, activities: [unlinked] })], 'all', () => '').rows[0];
+    expect(three.present[2].title).toBe('Made-up song (E)');
+    expect(three.present[2].values.song).toBe('');
+    expect(three.present[2].titleDiff?.changed).toBe(false);
+    expect(three.present[2].differs.song).toBe(false);
+    expect(three.same.song).toBe(false);
+    expect(three.titleDisplayDiffers).toBe(true);
+    expect(three.differs).toBe(false);
+  });
+
   it('pairs Manger Throne (B) with (Bb), pairs Kids by place as likely, and tags moved, added and removed', async () => {
     void plans;
     const result = buildComparison([ready(svc(3301, '9:00 AM'), diffSourcePlan()), ready(svc(3302, '11:00 AM'), await load(3302))], 'all', () => '');
     const titles = result.rows.map((r) => r.title);
-    expect(titles.filter((t) => t.startsWith('Manger Throne'))).toEqual(['Manger Throne']);
-    const manger = result.rows.find((r) => r.title === 'Manger Throne')!;
+    expect(titles.filter((t) => t.startsWith('Manger Throne'))).toEqual(['Manger Throne (B)']);
+    const manger = result.rows.find((r) => r.title === 'Manger Throne (B)')!;
     expect(manger.tags).toEqual(['Differs']);
     expect(manger.uncertain).toBe(false);
     const kids = result.rows.find((r) => r.title === 'Kids Christmas Item')!;
@@ -212,9 +240,9 @@ describe('buildComparison with three other services (Rico: more than two service
 
   it('marks each column against this service, so only the service that changed a value is highlighted', async () => {
     const result = await four();
-    const silent = result.rows.find((r) => r.title === 'Silent Night')!;
-    expect(silent.cells.map(differing)).toEqual([[], [], ['song', 'note:BAND'], []]);
-    expect(silent.cells.map((cell) => (cell as OkCell).titleDiff?.changed ?? false)).toEqual([false, false, false, false]);
+    const silent = result.rows.find((r) => r.title === 'Silent Night (A)')!;
+    expect(silent.cells.map(differing)).toEqual([[], [], ['note:BAND'], []]);
+    expect(silent.cells.map((cell) => (cell as OkCell).titleDiff?.changed ?? false)).toEqual([false, false, true, false]);
     const mc1 = result.rows.find((r) => r.title === 'MC1')!;
     expect(mc1.cells.map(differing)).toEqual([[], ['people'], [], []]);
     // 6:30PM is the same as 9AM throughout.
@@ -368,7 +396,7 @@ describe('section headings in compare (issue 255)', () => {
     const result = compare([welcome, head(2, 'Worship'), made(3, 'Manger Throne (B)'), offering], [welcome, made(3, 'Manger Throne (Bb)'), head(2, 'Worship'), offering]);
     const worship = byTitle(result, 'Worship');
     expect([worship.tags, worship.present[1].moved]).toEqual([['Moved'], 'Runs before Offering']);
-    expect(byTitle(result, 'Manger Throne').tags).toEqual(['Differs']);
+    expect(byTitle(result, 'Manger Throne (B)').tags).toEqual(['Differs']);
   });
 
   it('marks headings out of order in runsheets that hold no activities', () => {

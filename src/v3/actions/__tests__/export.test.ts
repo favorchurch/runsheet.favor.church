@@ -93,6 +93,12 @@ describe('export model', () => {
       expect(model.rows[0].activityTitle).toBe('Made up song (Bb-B)');
     }
   });
+  it('preserves the typed key style when no key is stored', () => {
+    const title = 'Made-up song - Key C#';
+    const activity = { ...plan.activities[0], section: undefined, title, titleText: title, songKeys: '' };
+    const model = payloadToExportModel(buildExportPayload({ ...plan, activities: [activity] }, { view: 'all', includeKeyRoles: false }));
+    expect(model.rows[0].title).toBe(title);
+  });
   it('keeps the typed song keys in the PDF row without appending a library key', () => {
     const title = "I've Got Joy (Bb-B)";
     // Song metadata belongs to the library, not the plan export contract.

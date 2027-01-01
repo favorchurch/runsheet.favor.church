@@ -63,6 +63,13 @@ describe('what Rock is asked', () => {
       request('/ContentChannels', 'ContentChannelTypeId eq 13', 'Id,Name,Guid,ForeignId'),
     ]);
   });
+
+  it('still reads usage when Rock has no SONGKEYS field', async () => {
+    rock.mockImplementation((async (path: string) => path === '/Attributes' ? [{ Id: 10302, Key: 'SONGITEMID' }, { Id: 9010, Key: 'ACTIVITYTITLE' }] : []) as never);
+    await action('./readSongUsage', 'readSongUsage')();
+    expect(rock.mock.calls).toContainEqual(request('/AttributeValues', "(AttributeId eq 10302 or AttributeId eq 9010) and Value ne ''", 'AttributeId,EntityId,Value'));
+    expect(rock.mock.calls).toHaveLength(4);
+  });
 });
 
 describe('what comes back', () => {

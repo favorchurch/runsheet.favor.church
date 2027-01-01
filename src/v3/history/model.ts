@@ -80,6 +80,11 @@ export function readableSummary(entry: V3ChangeLogEntry, plan?: PlanLike): strin
   const itemSuffix = itemText ? ` on "${preview(itemText)}"` : '';
   const before = plain(entry.beforeValue);
   const after = plain(entry.afterValue);
+  if (canonicalFieldKey(entry.fieldKey) === SONG_KEYS_FIELD_KEY) {
+    if (!before && after) return `Set song key${itemSuffix} to ${preview(after)}`;
+    if (before && !after) return `Cleared song key${itemSuffix} (was ${preview(before)})`;
+    if (before && after) return `Song key${itemSuffix}: ${preview(before)} to ${preview(after)}`;
+  }
   if (!before && after) return `Set ${label}${itemSuffix} to "${preview(after)}"`;
   if (before && !after) return `Cleared ${label}${itemSuffix}`;
   return `Updated ${label}${itemSuffix}`;

@@ -48,18 +48,21 @@ export const serviceDetails: McpTool<CallerSession, Input> = {
     const left = Math.max(0, placed.length - to);
     const songs = await songTitles(onPage.flatMap(({ activity }) => activity.songItemId ?? []));
 
-    const activities = onPage.map(({ activity, position: at }) => ({
-      segmentId: activity.id,
-      title: activity.titleText.trim() || 'Untitled',
-      start: formatClock(activity.plannedStartMinutes),
-      ...(at === null ? { section: true as const } : { position: at, length: formatDuration(activity.durationMinutes) }),
-      ...(activity.songItemId ? { song: { songId: activity.songItemId, title: songs.get(activity.songItemId) ?? null, ...(currentServiceKeys(activity).text ? { key: currentServiceKeys(activity).text } : {}) } } : {}),
-      people: activity.people
-        .map(({ label, names }) => ({ role: oneLine(label), names: names.map((name) => oneLine(name)).filter(Boolean) }))
-        .filter(({ names }) => names.length > 0),
-      detail: cellText(activity.detail) || null,
-      notes: activity.teamNotes.map(({ label, value }) => ({ team: oneLine(label), text: cellText(value) })).filter(({ text }) => text !== ''),
-    }));
+    const activities = onPage.map(({ activity, position: at }) => {
+      const key = currentServiceKeys(activity).text;
+      return {
+        segmentId: activity.id,
+        title: activity.titleText.trim() || 'Untitled',
+        start: formatClock(activity.plannedStartMinutes),
+        ...(at === null ? { section: true as const } : { position: at, length: formatDuration(activity.durationMinutes) }),
+        ...(activity.songItemId ? { song: { songId: activity.songItemId, title: songs.get(activity.songItemId) ?? null, ...(key ? { key } : {}) } } : {}),
+        people: activity.people
+          .map(({ label, names }) => ({ role: oneLine(label), names: names.map((name) => oneLine(name)).filter(Boolean) }))
+          .filter(({ names }) => names.length > 0),
+        detail: cellText(activity.detail) || null,
+        notes: activity.teamNotes.map(({ label, value }) => ({ team: oneLine(label), text: cellText(value) })).filter(({ text }) => text !== ''),
+      };
+    });
 
     const origin = appOrigin();
     const first = from === 0;

@@ -24,8 +24,8 @@ export function payloadToExportModel(payload: ExportPayload): RunsheetExportMode
 
   const rows: RunsheetExportRow[] = plan.activities.map((activity, index) => {
     const originalTitle = activity.titleText || plainText(activity.title);
-    const key = activity.section ? '' : currentServiceKeys(activity).text;
-    const title = sanitizeTextForFont(key ? `${titleKeys(originalTitle)?.name ?? originalTitle} (${key})` : originalTitle);
+    const key = activity.section ? null : currentServiceKeys(activity);
+    const title = sanitizeTextForFont(key?.source === 'stored' ? `${titleKeys(originalTitle)?.name ?? originalTitle} (${key.text})` : originalTitle);
     const values: Record<string, string> = {};
     for (const col of plan.columns) {
       let text = '';

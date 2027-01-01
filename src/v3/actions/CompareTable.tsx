@@ -447,7 +447,7 @@ function ActivityRows({
   here?: boolean;
 }) {
   const lines: Array<{ key: string; label: string }> = [];
-  if (row.titleDiffers) lines.push({ key: 'title', label: 'Title' });
+  if (row.titleDiffers || row.titleDisplayDiffers) lines.push({ key: 'title', label: 'Title' });
   for (const field of row.fields) {
     if (field.key === 'duration') {
       if (!row.same.duration) lines.push(field);
