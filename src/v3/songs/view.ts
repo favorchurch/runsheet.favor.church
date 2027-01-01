@@ -2,8 +2,12 @@
  * The library screen's rules (issue 669): what the address holds, which songs show and in what
  * order, and the counts in the menus. Pure.
  */
-import { searchText, tempoOf, type TempoBand } from '@/lib/v3/songs/library';
-import type { LibrarySong, MissingDetail, SongUsageSummary } from '@/lib/v3/songs/types';
+import { doubleIds, searchText, tempoOf, toLibrarySong, type TempoBand } from '@/lib/v3/songs/library';
+import { MAJOR_KEYS, MINOR_KEYS } from '@/lib/v3/songs/serviceKey';
+import type { LibrarySong, MissingDetail, SongPage, SongUsageSummary } from '@/lib/v3/songs/types';
+
+/** Why a control that changes a song is off. */
+export const OFFLINE_NOTE = 'Songs need a connection.';
 
 export const SORTS = [
   ['az', 'Title, A to Z'],
@@ -23,7 +27,7 @@ export const TEMPOS: ReadonlyArray<readonly [TempoBand, string, string]> = [
 export const GAPS: readonly MissingDetail[] = ['artist', 'original key', 'BPM', 'time', 'CCLI', 'themes', 'lyrics'];
 
 /** The order of the Key menu: the major keys, then the minor ones. */
-const KEY_ORDER = 'C C# Db D Eb E F F# Gb G Ab A Bb B Cm C#m Dm D#m Ebm Em Fm F#m Gm G#m Abm Am Bbm Bm'.split(' ');
+const KEY_ORDER: readonly string[] = [...MAJOR_KEYS, ...MINOR_KEYS];
 
 /** The Key filter's value for songs with no original key. */
 export const NO_KEY = 'none';
@@ -38,16 +42,20 @@ export interface SongsAddress {
   archived: boolean;
   /** The open song. */
   song: number | null;
+  /** The form in the open song's place: of that song, or of a new one. */
+  form: 'edit' | 'new' | '';
 }
 
-export const EMPTY_ADDRESS: SongsAddress = { find: '', key: '', tempo: '', theme: '', sort: 'az', missing: '', archived: false, song: null };
+export const EMPTY_ADDRESS: SongsAddress = { find: '', key: '', tempo: '', theme: '', sort: 'az', missing: '', archived: false, song: null, form: '' };
 
 const oneOf = <T extends string>(value: string | null, allowed: readonly T[]): T | undefined =>
   allowed.find((candidate) => candidate === value);
 
 export function readSongsAddress(search: string): SongsAddress {
   const q = new URLSearchParams(search);
-  const song = Number(q.get('song'));
+  const id = Number(q.get('song'));
+  const isNew = q.get('new') === '1';
+  const song = !isNew && Number.isSafeInteger(id) && id > 0 ? id : null;
   return {
     find: q.get('find') ?? '',
     key: q.get('key') ?? '',
@@ -56,14 +64,15 @@ export function readSongsAddress(search: string): SongsAddress {
     sort: oneOf(q.get('sort'), SORTS.map(([sort]) => sort)) ?? 'az',
     missing: oneOf(q.get('missing'), GAPS) ?? '',
     archived: q.get('archived') === '1',
-    song: Number.isSafeInteger(song) && song > 0 ? song : null,
+    song,
+    form: isNew ? 'new' : song !== null && q.get('edit') === '1' ? 'edit' : '',
   };
 }
 
 /** The same address with this view in its query. Other parameters stay. */
 export function writeSongsAddress(href: string, address: SongsAddress): string {
   const url = new URL(href);
-  const values: Record<keyof SongsAddress, string> = {
+  const values: Record<Exclude<keyof SongsAddress, 'form'> | 'edit' | 'new', string> = {
     find: address.find,
     key: address.key,
     tempo: address.tempo,
@@ -72,6 +81,8 @@ export function writeSongsAddress(href: string, address: SongsAddress): string {
     missing: address.missing,
     archived: address.archived ? '1' : '',
     song: address.song === null ? '' : String(address.song),
+    edit: address.form === 'edit' ? '1' : '',
+    new: address.form === 'new' ? '1' : '',
   };
   for (const [name, value] of Object.entries(values)) {
     if (value) url.searchParams.set(name, value);
@@ -100,6 +111,21 @@ export function emptyMessage(address: SongsAddress): string {
   const find = address.find.trim();
   if (address.archived && !find) return 'No archived songs.';
   return find ? `No songs match “${find}”.` : 'No songs match these filters.';
+}
+
+/** The library with the songs saved since it was read. Which titles are doubled may have changed with them. */
+export function withSaved(songs: readonly LibrarySong[], saved: readonly SongPage[]): readonly LibrarySong[] {
+  if (!saved.length) return songs;
+  const rows = new Map(songs.map((song) => [song.id, song]));
+  for (const page of saved) rows.set(page.id, toLibrarySong(page));
+  const all = [...rows.values()];
+  const doubles = doubleIds(all);
+  return all.map(({ double: _was, ...song }) => (doubles.has(song.id) ? { ...song, double: true } : song));
+}
+
+/** What everyone who can open Runsheet may see of a library: no archived song, and no mark for editors. */
+export function forEveryone(songs: readonly LibrarySong[]): LibrarySong[] {
+  return songs.filter((song) => !song.archived).map(({ missing: _missing, double: _double, ...song }) => song);
 }
 
 /** Phones type ’ and “ for ' and ", and Rock holds either: Find takes one for the other. */

@@ -8,9 +8,9 @@ import { useEffect, useRef, useState } from 'react';
  *
  * Returns undefined while it is read, and null when the call itself failed.
  */
-export function useAnswer<T extends { ok: boolean }>(load: (() => Promise<T>) | null, attempt = 0): T | null | undefined {
-  const asked = useRef<{ attempt: number; answer: Promise<T> } | null>(null);
-  const [got, setGot] = useState<{ attempt: number; value: T | null }>();
+export function useAnswer<T extends { ok: boolean }>(load: (() => Promise<T>) | null, attempt: number | string = 0): T | null | undefined {
+  const asked = useRef<{ attempt: number | string; answer: Promise<T> } | null>(null);
+  const [got, setGot] = useState<{ attempt: number | string; value: T | null }>();
   const wanted = load !== null;
 
   useEffect(() => {

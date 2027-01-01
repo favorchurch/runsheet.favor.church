@@ -3,13 +3,14 @@ import path from 'path';
 import { expect, test, type Page } from 'playwright/test';
 
 /**
- * Issue 669, part 1: every library scene, built beside stamped, into docs/v3/669-songs/part-1/.
+ * Issue 669, part 2: every scene of the edit form, built beside stamped, into docs/v3/669-songs/part-2/. The
+ * pictures of part 1 stay as they were approved: nothing here writes them.
  *
  *   SONGS_STAMPED=<checkout of design/669-song-manager>/gold-stamp/evidence \
  *     pnpm exec playwright test -c tests/songs-669/playwright.config.ts pictures --project chromium
  */
 const STAMPED = process.env.SONGS_STAMPED;
-const OUT = path.resolve(__dirname, '../../docs/v3/669-songs/part-1');
+const OUT = path.resolve(__dirname, '../../docs/v3/669-songs/part-2');
 
 /** As gold-stamp/tools/shot.mjs takes them. */
 const SIZES = [
@@ -18,34 +19,43 @@ const SIZES = [
   { name: 'desktop', width: 1440, height: 900, hasTouch: false, isMobile: false },
 ];
 
-const SCENES: Array<[stamped: string, fixture: string, act?: (page: Page) => Promise<void>]> = [
-  ['try-it--songs-as-an-admin', 'library'],
-  ['try-it--as-an-editor', 'library-editor'],
-  ['try-it--as-a-reader', 'library-reader'],
-  ['the-library--missing-an-original-key', 'library-missing-key'],
-  ['the-library--original-key-g-last-sung-first', 'library-key-g-last-sung'],
-  ['the-library--archived', 'library-archived'],
-  ['the-library--nothing-found', 'library-nothing-found'],
-  ['the-library--loading', 'library-loading'],
-  ['the-library--could-not-load', 'library-error'],
-  ['the-library--no-songs-yet', 'library-empty'],
-  ['the-library--offline', 'library-offline'],
-  ['the-library--while-a-service-is-live', 'library-live'],
-  ['step--key-menu', 'library', (page) => page.getByRole('button', { name: 'Key', exact: true }).click()],
-  ['one-song--a-song', 'song'],
-  ['one-song--as-an-editor', 'song-editor'],
-  ['one-song--as-a-reader', 'song-reader'],
-  ['one-song--archived-song', 'song-archived'],
-  ['one-song--long-title-many-themes', 'song-long'],
-  ['one-song--nothing-filled-in-not-sung', 'song-empty'],
-  ['one-song--offline', 'song-offline'],
-  ['one-song--sung-number-loading', 'song-count-loading'],
-  ['one-song--history-open', 'song-history-open'],
-  ['one-song--history-loading', 'song-history-loading'],
-  ['one-song--history-did-not-load', 'song-history-error'],
-  ['step--song-video', 'song', (page) => page.locator('button.sg-yt').scrollIntoViewIfNeeded()],
-  ['in-a-service-existing-screens--song-sheet-with-the-way-into-songs', 'song-sheet'],
-  ['in-a-service-existing-screens--song-sheet-of-an-archived-song', 'song-sheet-archived'],
+const save = (page: Page) => page.locator('.sg-save').getByRole('button', { name: 'Save' }).click();
+
+/** A scene with no stamped picture is taken alone. */
+const SCENES: Array<[name: string, fixture: string, act?: (page: Page) => Promise<void>]> = [
+  ['edit-and-add--edit-a-song', 'edit'],
+  ['edit-and-add--new-song', 'new'],
+  ['edit-and-add--check-before-saving', 'edit-check'],
+  ['edit-and-add--not-saved-press-save', 'edit-not-saved'],
+  ['edit-and-add--someone-else-changed-it-press-save', 'edit-conflict'],
+  [
+    'step--leave-with-changes',
+    'edit',
+    async (page) => {
+      await page.getByLabel('Title', { exact: true }).fill('Anchor Deep x');
+      await page.locator('.sg-save').getByRole('button', { name: 'Cancel' }).click();
+    },
+  ],
+  [
+    'pressed--not-saved',
+    'edit-not-saved',
+    async (page) => {
+      await page.getByLabel('BPM', { exact: true }).fill('90');
+      await save(page);
+      await expect(page.locator('.v3-note-bad')).toBeVisible();
+    },
+  ],
+  [
+    'pressed--someone-else-changed-it',
+    'edit-conflict',
+    async (page) => {
+      await page.getByLabel('Original key', { exact: true }).selectOption('E');
+      await page.getByLabel('BPM', { exact: true }).fill('90');
+      await save(page);
+      await expect(page.locator('.sg-conf-o')).toHaveCount(2);
+    },
+  ],
+  ['edit-offline', 'edit-offline'],
 ];
 
 /** Both pictures side by side, and the share of pixels that differ. */
@@ -89,25 +99,24 @@ for (const { name, width, height, hasTouch, isMobile } of SIZES) {
         test.skip(!STAMPED, 'SONGS_STAMPED names no folder of stamped pictures');
         test.skip(browserName !== 'chromium', 'The stamped pictures were taken in Chromium');
         await page.goto(`/dev/v3/S669-${fixture}`);
-        const readySelector = fixture.startsWith('song-sheet')
-          ? '[role="dialog"]'
-          : fixture.startsWith('song')
-            ? '.sg-pane'
-            : '.v3-top-sub';
-        await expect(page.locator(readySelector).first()).toBeVisible();
+        await expect(page.locator('.sg-save')).toBeVisible();
         // The Next.js development badge is not part of the app.
         await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
         await page.evaluate(() => document.fonts.ready.then(() => undefined));
         await page.waitForTimeout(800);
         await act?.(page);
         await page.waitForTimeout(400);
+        fs.mkdirSync(OUT, { recursive: true });
         const stampedPath = path.join(STAMPED!, `${name}-${stamped}.png`);
-        if (!fs.existsSync(stampedPath)) test.skip(true, `No stamped image ${name}-${stamped}.png`);
+        const picture = path.join(OUT, `${name}-${stamped}.jpg`);
+        if (!fs.existsSync(stampedPath)) {
+          await page.screenshot({ path: picture, type: 'jpeg', quality: 80 });
+          return;
+        }
         const built = (await page.screenshot()).toString('base64');
         const sheet = await context.newPage();
         const share = await beside(sheet, fs.readFileSync(stampedPath).toString('base64'), built, width, height);
-        fs.mkdirSync(OUT, { recursive: true });
-        await sheet.screenshot({ path: path.join(OUT, `${name}-${stamped}.jpg`), type: 'jpeg', quality: 80 });
+        await sheet.screenshot({ path: picture, type: 'jpeg', quality: 80 });
         console.log(`DIFF ${name}-${stamped} ${(share * 100).toFixed(2)}%`);
       });
     }

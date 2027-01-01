@@ -25,10 +25,19 @@ export async function asViewer<T>(what: string, read: (viewer: SongViewer) => Pr
     if (!access.allowed) return { ok: false, error: access.error || 'You do not have access to runsheets.' };
     return await read({ session, canEdit: canUserEditRunsheet(session) });
   } catch (error) {
-    console.error(`[v3/songs] ${what} failed`, error instanceof Error ? error.message : error);
+    logFailure(what, error);
     return { ok: false, error: LOAD_FAILED };
   }
 }
+
+/** Logs what failed. A Rock error is logged by its status alone: its message holds Rock's answer. */
+export function logFailure(what: string, error: unknown): void {
+  const status = (error as { status?: unknown } | null)?.status;
+  const reason = typeof status === 'number' ? `Rock answered ${status}` : error instanceof Error ? error.message : error;
+  console.error(`[v3/songs] ${what} failed`, reason);
+}
+
+export const SONG_EDIT_DENIED: SongRefusal = { ok: false, error: 'Only runsheet editors can change songs.' };
 
 export const SONG_NOT_FOUND: SongRefusal = { ok: false, error: 'This song is not in the library.', notFound: true };
 
