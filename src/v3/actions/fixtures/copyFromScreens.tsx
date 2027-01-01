@@ -142,7 +142,6 @@ export function CopyFromScreen({ scene }: { scene: CopyScene }) {
     frozenClock: true,
     initialEditing: running,
   });
-  const [seen, setSeen] = useState(false);
   const history = useMemo<MenuItem[]>(() => [{ id: 'history', label: 'Version history', icon: <ClockIcon aria-hidden="true" className="v3-ic" />, onSelect: () => undefined }], []);
   useScene(scene);
 
@@ -179,7 +178,7 @@ export function CopyFromScreen({ scene }: { scene: CopyScene }) {
             live={live}
             presence={canEdit ? <PresenceAvatars people={PRESENCE} /> : undefined}
             editing={canEdit ? { [ACT.sermon]: 'Paolo Reyes' } : undefined}
-            changes={seen ? undefined : fixtureChanges(() => setSeen(true))}
+            changes={fixtureChanges()}
             headerTools={parts.headerTools}
             moreItems={parts.moreItems}
             copied={parts.copied}
