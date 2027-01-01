@@ -103,6 +103,35 @@ test('leave with changes: Back in the same moment as the first change asks too',
   await expect(field(page, 'Artist')).toHaveValue('Someone Else');
 });
 
+test('leave with changes: Save there saves and goes on; off for a wrong value; a failed one shows why', async ({ page }) => {
+  await open(page, 'library-editor', PHONE);
+  await page.locator('.sg-t, .sg-row').first().click();
+  await button(page, 'Edit').click();
+  await field(page, 'BPM').fill('7200');
+  await page.goBack();
+  await expect(question(page).getByRole('button', { name: 'Save' })).toBeDisabled();
+  await button(page, 'Keep editing').click();
+  await field(page, 'BPM').fill('90');
+  await page.goBack();
+  await question(page).getByRole('button', { name: 'Save' }).click();
+  await expect(question(page)).toHaveCount(0);
+  await expect(facts(page)).toContainText('BPM90');
+  expect(param(page, 'edit')).toBeNull();
+
+  for (const [scene, size] of [['edit-not-saved', PHONE], ['edit-conflict', PHONE], ['edit-conflict', DESKTOP]] as const) {
+    await open(page, scene, size);
+    await field(page, 'BPM').fill('90');
+    await cancel(page).click();
+    await question(page).getByRole('button', { name: 'Save' }).click();
+    await expect(question(page)).toHaveCount(0);
+    // Under the lyrics: it has to come into sight, and stay there.
+    await page.waitForTimeout(600);
+    await expect(page.locator('.sg-outcome .v3-note')).toBeInViewport({ ratio: 1 });
+    await expect(field(page, 'BPM')).toHaveValue('90');
+    if (scene === 'edit-conflict') await expect(page.getByRole('radio', { name: 'Someone else, 2 min ago' })).toBeInViewport();
+  }
+});
+
 test('leave with changes: closing the page is asked about by the browser, and only then', async ({ page }) => {
   const asked: string[] = [];
   page.on('dialog', (dialog) => {

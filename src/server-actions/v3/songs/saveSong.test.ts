@@ -163,6 +163,18 @@ describe('saveSong', () => {
     expect(calls).toEqual(['GET']);
   });
 
+  it.each([
+    [150_000, '2 min ago'],
+    [5 * 3_600_000, '5 h ago'],
+    // Rock's clock runs ahead of this one.
+    [-20_000, 'just now'],
+  ])('says with a conflict how long ago Rock saw the last change (%s ms)', async (age, when) => {
+    // Rock writes Manila's clock, with no zone.
+    const ModifiedDateTime = new Date(Date.now() - age + 8 * 3_600_000).toISOString().slice(0, 23);
+    items[0] = { ...items[0], Content: CONTENT.replace('** G', '** A'), ModifiedDateTime } as Item;
+    expect(await toD()).toEqual({ ok: false, error: 'Someone else changed this song. Nothing was saved.', conflict: { key: 'A' }, when });
+  });
+
   it('takes the pick after a conflict as a new save, and catches a third change', async () => {
     items[0].Content = CONTENT.replace('** G', '** A');
     expect(await toD()).toMatchObject({ conflict: { key: 'A' } });

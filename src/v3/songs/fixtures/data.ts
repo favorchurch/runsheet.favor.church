@@ -305,7 +305,7 @@ export function fixtureEditing({
       const changed = changedDetails(base, next).filter((detail) => !sameDetail(detail, next, now));
       const conflicts = changed.filter((detail) => !sameDetail(detail, base, now));
       if (conflicts.length) {
-        return { ok: false, error: 'Someone else changed this song.', conflict: Object.fromEntries(conflicts.map((detail) => [detail, now[detail]])) };
+        return { ok: false, error: 'Someone else changed this song.', conflict: Object.fromEntries(conflicts.map((detail) => [detail, now[detail]])), when: '2 min ago' };
       }
       return store(songId, { ...now, ...next });
     },

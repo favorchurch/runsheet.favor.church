@@ -413,6 +413,91 @@ describe('leaving with changes', () => {
     expect(screen.queryByRole('complementary')).toBeNull();
   });
 
+  const saveThere = () => within(asked()!).getByRole('button', { name: 'Save' });
+
+  it('Save there saves and goes on, with a theme not added yet', async () => {
+    const { editing } = mount('?song=1002&edit=1');
+    type(await field('Artist'), 'Someone');
+    fireEvent.change(await field('Themes'), { target: { value: 'Brand new theme' } });
+    fireEvent.click(button('Bright Morning'));
+    expect(saveThere()).toBeEnabled();
+    await act(async () => void fireEvent.click(saveThere()));
+    await waitFor(() => expect(params().toString()).toBe('song=1003'));
+    expect(asked()).toBeNull();
+    expect(editing.save).toHaveBeenCalledTimes(1);
+    expect(editing.save.mock.calls[0][2]).toMatchObject({ artist: 'Someone', themes: expect.arrayContaining(['Brand new theme']) });
+    expect(button('Anchor Deep').closest('tr')).toHaveTextContent('Someone');
+    expect(screen.getByText('Saved for every campus')).toBeInTheDocument();
+  });
+
+  it('Save there adds a new song once and goes to the list', async () => {
+    const { editing } = mount('?new=1');
+    type(await field('Title'), 'Brand New Song');
+    cancel();
+    await act(async () => void fireEvent.click(saveThere()));
+    await waitFor(() => expect(params().toString()).toBe(''));
+    expect(titles()).toContain('Brand New Song');
+    expect(editing.add).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['a wrong value', async () => type(await field('BPM'), '7200'), {}],
+    ['no connection', async () => type(await field('Artist'), 'Someone'), { online: false }],
+  ])('Save there is off with %s', async (_why, change, props) => {
+    const { editing } = mount('?song=1002&edit=1', { props });
+    await field('Artist');
+    await change();
+    cancel();
+    expect(saveThere()).toBeDisabled();
+    expect(button('Discard')).toBeEnabled();
+    expect(editing.save).not.toHaveBeenCalled();
+  });
+
+  it('a save there that fails keeps the form, what was typed, and says so', async () => {
+    mount('?song=1002&edit=1', { over: fixtureEditing({ lost: 1 }) });
+    type(await field('Artist'), 'Someone');
+    fireEvent.click(button('Bright Morning'));
+    await stepped(() => fireEvent.click(saveThere()));
+    expect(asked()).toBeNull();
+    expect(params().get('song')).toBe('1002');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not saved. Check your connection and try again. What you typed is kept.');
+    expect(await field('Artist')).toHaveValue('Someone');
+  });
+
+  it('a save there that the server finds wrong puts the focus on that field', async () => {
+    mount('?song=1002&edit=1', { over: { save: async () => ({ ok: false, error: 'No.', fields: { artist: 'No.' } }) } });
+    type(await field('Artist'), 'Someone');
+    cancel();
+    await stepped(() => fireEvent.click(saveThere()));
+    expect(asked()).toBeNull();
+    expect(await field('Artist')).toHaveFocus();
+  });
+
+  it('a save there that meets a change of someone else gives the choice, and goes nowhere', async () => {
+    mount('?song=1002&edit=1', { over: fixtureEditing({ other: { artist: 'Another Band' } }) });
+    type(await field('Artist'), 'Someone');
+    cancel();
+    await stepped(() => fireEvent.click(saveThere()));
+    expect(asked()).toBeNull();
+    expect(screen.getByRole('radio', { name: /^Someone else, 2 min ago/ })).toBeInTheDocument();
+    expect(params().get('edit')).toBe('1');
+  });
+
+  it('asked while a save was on its way, the question gives way to the choice that save came to', async () => {
+    let answer: (value: SongSaveAnswer) => void = () => undefined;
+    const { editing } = mount('?song=1002&edit=1', { over: { save: () => new Promise((resolve) => (answer = resolve)) } });
+    type(await field('Artist'), 'Someone');
+    await save();
+    fireEvent.click(button('Bright Morning'));
+    expect(asked()).not.toBeNull();
+    await stepped(() => answer({ ok: false, error: 'Changed.', conflict: { artist: 'Another Band' } }));
+    expect(asked()).toBeNull();
+    // Rock gave no time: the card names no time.
+    expect(screen.getByRole('radio', { name: 'Someone else Artist Another Band' })).toBeInTheDocument();
+    expect(params().get('song')).toBe('1002');
+    expect(editing.save).toHaveBeenCalledTimes(1);
+  });
+
   it('goes where the person asked once a save that was on its way is done', async () => {
     let answer: (value: SongSaveAnswer) => void = () => undefined;
     mount('?song=1002&edit=1', { over: { save: () => new Promise((resolve) => (answer = resolve)) } });
