@@ -160,25 +160,20 @@ describe('selecting a block', () => {
     expect(cell('5:4')).toHaveAttribute('data-editing');
   });
 
-  it('leaves every cell as it is on Delete, Cut, Paste and Ctrl+B: its first cell is not acted on alone', async () => {
+  it('takes Paste and does nothing with it: the first cell of a block is not pasted on alone', async () => {
     render(<Harness />);
-    // Something is on the clipboard here, and the block starts on a cell with words in it (MC1's Detail).
     select('5:2');
     key('5:2', 'c', { ctrlKey: true });
     select('6:3');
     key('6:3', 'ArrowDown', { shiftKey: true });
-    expect(cell('6:3').textContent).toContain('Welcome and invite for prayer.');
     const before = grid().textContent;
     const toolbar = barText();
-    for (const [k, init] of [['Delete'], ['Backspace'], ['x', { ctrlKey: true }], ['v', { metaKey: true }], ['b', { ctrlKey: true }], ['i', { metaKey: true }], ['u', { ctrlKey: true }]] as const) {
-      // Taken, so the browser does nothing with it either.
-      expect(fireEvent.keyDown(cell('6:3'), { key: k, ...init })).toBe(false);
-    }
+    // Taken, so the browser does nothing with it either.
+    expect(fireEvent.keyDown(cell('6:3'), { key: 'v', metaKey: true })).toBe(false);
     await act(async () => {});
     expect(grid().textContent).toBe(before);
     expect(barText()).toBe(toolbar);
     expect(marked()).toEqual(['6:3', '7:3']);
-    expect(copies).toHaveLength(1);
     // A paste that went through would have taken the copied mark away.
     expect(cell('5:2')).toHaveAttribute('data-copied');
   });
@@ -253,14 +248,13 @@ describe('copying a block', () => {
     expect(copies[0]['text/html']).toContain('<strong>Sermon</strong>');
   });
 
-  it('opens one menu for the whole block, with Copy, and keeps the block', () => {
+  it('opens one menu for the whole block and keeps the block', () => {
     render(<Harness />);
     select('5:2');
     fireEvent.mouseDown(cell('8:4'), { shiftKey: true, button: 0 });
     fireEvent.contextMenu(cell('6:3'));
     const panel = menu(/^12 selected cells$/)!;
     expect(panel).toBeInTheDocument();
-    expect(within(panel).getAllByRole('button').map((b) => b.textContent)).toEqual(['Copy']);
     expect(marked()).toHaveLength(12);
     fireEvent.pointerDown(panel);
     expect(marked()).toHaveLength(12);
