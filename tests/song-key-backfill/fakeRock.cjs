@@ -86,7 +86,9 @@ function createFakeRock({ bne = false, prod = false } = {}) {
     // Manila staff: may edit Manila's runsheets and no other campus's.
     if (path === '/GroupMembers') return answer([{ Id: 1, GroupId: 32894, GroupRoleId: 1, GroupTypeId: 28 }]);
     if (path === '/Groups') {
-      return answer(filter === 'GroupTypeId eq 28' ? [{ Id: 32894, GroupTypeId: 28, Name: 'MNL Staff', ParentGroupId: 32893 }] : []);
+      // Asked by type for the names, and by id for whether the group is active: only an active group gives access.
+      const asked = filter === 'GroupTypeId eq 28' || /(?:^|[( ])Id eq 32894\b/.test(filter);
+      return answer(asked ? [{ Id: 32894, GroupTypeId: 28, Name: 'MNL Staff', ParentGroupId: 32893, IsActive: true }] : []);
     }
     if (path === '/GroupTypeRoles') return answer([{ Id: 20, IsLeader: true, Name: 'Leader' }]);
     if (path === '/EntityTypes') return answer([{ Id: 88 }]);
