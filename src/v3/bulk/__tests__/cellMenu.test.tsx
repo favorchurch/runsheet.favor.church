@@ -9,6 +9,7 @@ import { fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
 import type { WorkspaceActions } from '@/v3/workspace/types';
 import { Harness, barText, clearMedia, draftSend, notStored, pressSave, saveBar } from '../__fixtures__/harness';
 import { LONG_PRESS_MS } from '../menu/useLongPress';
+import { forgetCopy } from '../paste/source';
 
 /*
  * Issue 351, the cell menu, the clipboard and the row actions (HANDOFF 4: M1 to M7, R1), on the real workspace, grid
@@ -35,6 +36,8 @@ const strip = () => [...menu()!.querySelectorAll('.v3-bk-mstrip button')].map((e
 const items = () => [...menu()!.querySelectorAll('.v3-bk-mi')].map((el) => el.textContent);
 const undo = () => fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
 const redo = () => fireEvent.click(screen.getByRole('button', { name: 'Redo' }));
+/** What the note at the block says. */
+const said = () => document.querySelector('[data-block-note]')?.textContent ?? '';
 const settle = (ms = 60) => act(() => new Promise((r) => setTimeout(r, ms)));
 const select = (el: HTMLElement) => act(() => el.focus());
 
@@ -79,6 +82,7 @@ beforeAll(() => {
   Range.prototype.getBoundingClientRect = () => rect as DOMRect;
 });
 beforeEach(() => {
+  forgetCopy();
   jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
   (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo = jest.fn();
 });
@@ -142,12 +146,14 @@ describe('M1 right-click, press and hold, or Shift+F10 opens the menu of a close
     expect(cell).not.toHaveAttribute('data-editing');
   });
 
-  it('gives viewers no menu: the browser keeps its own', () => {
+  // Issue 671 I: someone who may only read selects a cell and copies it.
+  it('gives viewers a menu of Copy alone, and no row grip', () => {
     render(<Harness plan={fixturePlan({ canEdit: false })} />);
     const table = screen.getByRole('table', { name: 'Runsheet table' });
     const cell = within(table).getByText('MC1').closest('th')!;
-    expect(fireEvent.contextMenu(cell)).toBe(true);
+    expect(fireEvent.contextMenu(cell)).toBe(false);
     expect(menu()).toBeNull();
+    expect(within(screen.getByRole('group', { name: 'Selected cells' })).getAllByRole('button').map((b) => b.textContent)).toEqual(['Copy']);
     expect(table.querySelector('.v3-bk-grip')).toBeNull();
   });
 });
@@ -458,20 +464,20 @@ describe('M5 cut, copy and paste act on the selected cell', () => {
     await waitFor(() => expect(detail('Doors Open')).toHaveTextContent('Welcome and invite for prayer.'));
   });
 
-  it('refuses text that is not a duration in Duration, and takes a duration', async () => {
+  it('leaves a Duration given no time and says so, and takes a duration', async () => {
     render(<Harness />);
     select(activityCell(7));
     fireEvent.keyDown(activityCell(7), { key: 'c', ctrlKey: true });
     select(minutes('MC2'));
     fireEvent.keyDown(minutes('MC2'), { key: 'v', ctrlKey: true });
-    await waitFor(() => expect(within(minutes('MC2')).getByRole('alert')).toHaveTextContent('Use 2, 2:30 or 1:02:30.'));
+    await waitFor(() => expect(said()).toBe('1 duration was not a time. Left as it was.'));
     expect(box('Duration, MC2')).toHaveValue('5');
     select(minutes('Sermon'));
     fireEvent.keyDown(minutes('Sermon'), { key: 'c', ctrlKey: true });
     select(minutes('MC2'));
-    expect(within(minutes('MC2')).queryByRole('alert')).toBeNull();
     fireEvent.keyDown(minutes('MC2'), { key: 'v', ctrlKey: true });
     await waitFor(() => expect(box('Duration, MC2')).toHaveValue('45'));
+    expect(said()).toBe('');
   });
 
   it('pastes people only from a People cell', async () => {
@@ -480,7 +486,7 @@ describe('M5 cut, copy and paste act on the selected cell', () => {
     fireEvent.keyDown(detail('MC1'), { key: 'c', ctrlKey: true });
     select(people(2));
     fireEvent.keyDown(people(2), { key: 'v', ctrlKey: true });
-    await waitFor(() => expect(within(people(2)).getByRole('alert')).toHaveTextContent('Copy a People cell to paste people here.'));
+    await waitFor(() => expect(said()).toBe('1 cell takes no paste. Left as it was.'));
     expect(people(2)).toHaveTextContent('None');
     select(people(0));
     fireEvent.keyDown(people(0), { key: 'c', ctrlKey: true });

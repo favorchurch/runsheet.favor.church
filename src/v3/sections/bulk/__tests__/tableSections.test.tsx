@@ -126,7 +126,8 @@ describe('a section heading in the Table', () => {
     open('sections', { plan: planOf('sections', false) });
     const heading = [...screen.getByRole('table', { name: 'Runsheet table' }).querySelectorAll<HTMLElement>('tbody tr')].find((tr) => tr.textContent!.startsWith('Fast Songs'))!;
     expect(heading).toHaveClass('v3-bk-sec');
-    expect(heading.querySelector('[data-cell], textarea, input')).toBeNull();
+    // Its cells can be selected and copied (issue 671); nothing in them opens.
+    expect(heading.querySelector('button, textarea, input')).toBeNull();
     fireEvent.doubleClick(heading.children[1]);
     fireEvent.contextMenu(heading.children[0]);
     expect(sheet()).toBeNull();
