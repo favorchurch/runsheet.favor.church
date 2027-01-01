@@ -9,11 +9,14 @@ import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { SignedOutError } from '@/lib/signedOut';
 import { editorOf, viewerOf } from '@/lib/v3/services/testSessions';
 import { acquireFieldLock } from '@/lib/v3/fieldLock';
+import { revalidateTag } from 'next/cache';
 import { rockGet, rockPatch, rockPost } from '@/server-actions/internal/rockFetch';
 
 jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn() }));
 jest.mock('@/server-actions/internal/rockFetch', () => ({ rockGet: jest.fn(), rockPatch: jest.fn(), rockPost: jest.fn() }));
 jest.mock('@/lib/v3/fieldLock', () => ({ acquireFieldLock: jest.fn() }));
+/* Only the purge is used here: the shared list itself is tested in sharedSongs.test.ts. */
+jest.mock('next/cache', () => ({ revalidateTag: jest.fn(), unstable_cache: jest.fn() }));
 
 /* The actions are loaded inside the tests, so that without them they fail one by one. */
 type Answer = Record<string, any>;
@@ -457,5 +460,43 @@ describe('answers that name no new song', () => {
   it('says not saved when Rock answers no id and holds no song', async () => {
     jest.mocked(rockPost).mockResolvedValue(null as never);
     expect(await addSong(GUID, NEW_SONG)).toEqual(NOT_SAVED);
+  });
+});
+
+describe('the shared song list', () => {
+  const dropped = () => jest.mocked(revalidateTag).mock.calls.map(([tag]) => tag);
+  const toD = () => saveSong(1, { key: 'G' }, { key: 'D' });
+  const add = () => addSong(GUID, NEW_SONG);
+
+  it.each<[string, () => Promise<unknown>, typeof faults]>([
+    ['a save', toD, {}],
+    ['a save whose answer was lost', toD, { PATCH: ['lost'] }],
+    ['a save that got no answer at all', toD, { PATCH: ['lost'], GET: ['ok', 'down'] }],
+    ['a save with nothing left to write', () => saveSong(1, { key: 'A' }, { key: 'G' }), {}],
+    ['an add', add, {}],
+    ['an add whose answer was lost', add, { POST: ['lost'], GET: ['ok', 'down'] }],
+  ])('is dropped after %s', async (_name, act, arrange) => {
+    faults = arrange;
+    await act();
+    expect(dropped()).toEqual(['v3-songs']);
+  });
+
+  it('is dropped again when an add is sent again for a song already made', async () => {
+    await add();
+    jest.mocked(revalidateTag).mockClear();
+    await add();
+    expect(dropped()).toEqual(['v3-songs']);
+  });
+
+  it.each<[string, () => Promise<unknown>, typeof faults]>([
+    ['a conflict', () => saveSong(1, { key: 'A' }, { key: 'D' }), {}],
+    ['a save Rock does not allow', toD, { PATCH: [403] }],
+    ['an add Rock does not allow', add, { POST: [403] }],
+    ['a save when Rock cannot be read', toD, { GET: ['down'] }],
+    ['a refused change', () => saveSong(1, {}, { key: 'D' }), {}],
+  ])('is kept after %s', async (_name, act, arrange) => {
+    faults = arrange;
+    await act();
+    expect(dropped()).toEqual([]);
   });
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 import { globalRunsheetGuid } from '@/lib/v3/global/identity';
 import { editorOf, globalEditor, growEditor, kidsTeamOf, rosteredVolunteer, viewerOf } from '@/lib/v3/services/testSessions';
-import { historyOf, summarise, usesFor, type UsageSources, type UsageViewer } from './usage';
+import { historyOf, linkedSources, summarise, usesFor, type UsageSources, type UsageViewer } from './usage';
 
 const SONG = 10;
 const TITLE = 20;
@@ -201,5 +201,31 @@ describe('summary and history', () => {
 
   it('marks no key original when the song has none', () => {
     expect(historyOf(uses.get(1)!, undefined).keys.some((key) => key.original)).toBe(false);
+  });
+});
+
+describe('linkedSources', () => {
+  const whole = sources({ 1: PAST, 2: LATER, 3: TODAY }, [
+    { channel: 1, song: 1, title: 'Joy (A)' },
+    { channel: 1, song: 2, mirror: 'Rest - Key D' },
+    { channel: 2, song: 1, title: 'Joy' },
+    { channel: 3, song: 0, title: 'Welcome' },
+  ]);
+  whole.songKeysFieldId = 30;
+  whole.values = [...whole.values, { AttributeId: 30, EntityId: 102, Value: 'E' }, { AttributeId: TITLE, EntityId: 999, Value: 'A row that is gone' }];
+  whole.rows = [...whole.rows, { Id: 500, ContentChannelId: 1, Order: 9, Title: 'No song' }];
+
+  it('keeps only the rows that link a song, their values and their runsheets', () => {
+    const kept = linkedSources(whole);
+    expect(kept.rows.map((row) => row.Id)).toEqual([100, 101, 102]);
+    expect(new Set(kept.values.map((value) => value.EntityId))).toEqual(new Set([100, 101, 102]));
+    expect(kept.channels.map((channel) => channel.Id)).toEqual([1, 2]);
+  });
+
+  it('counts the same from them as from everything', () => {
+    for (const session of [globalEditor, editorOf('MNL'), viewerOf('MNL')]) {
+      expect(usesFor(linkedSources(whole), viewer(session))).toEqual(usesFor(whole, viewer(session)));
+    }
+    expect(usesFor(whole, viewer(globalEditor)).size).toBe(2);
   });
 });

@@ -127,6 +127,22 @@ export function toLibrarySong({ sections: _sections, sheets: _sheets, youtubeUrl
   return song;
 }
 
+/** The words of each song's lyrics by song id, as Find searches them. A song with no lyrics is not in it. */
+export function wordsById(songs: ReadonlyArray<Pick<SongPage, 'id' | 'sections'>>): Record<number, string> {
+  return Object.fromEntries(songs.map((song) => [song.id, lyricWords(song.sections)] as const).filter(([, words]) => words));
+}
+
+/** Every song's row and the words of its lyrics. Nothing in it depends on who asks: `query.ts` decides that. */
+export interface ParsedLibrary {
+  songs: LibrarySong[];
+  words: Record<number, string>;
+}
+
+export function parseLibrary(items: readonly RockSongItem[]): ParsedLibrary {
+  const pages = items.map(toSongPage);
+  return { songs: pages.map(toLibrarySong), words: wordsById(pages) };
+}
+
 /** The words of the lyrics as one lower-case line, so a phrase is found across line ends. */
 export function lyricWords(sections: SongSection[]): string {
   return sections
