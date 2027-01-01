@@ -801,7 +801,6 @@ test('a playing video goes on when a large phone is turned on its side and back'
 });
 
 test('video frames fit song windows on phones', async ({ page }) => {
-  await page.route('https://www.youtube-nocookie.com/**', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<html></html>' }));
   for (const size of [SMALL, PHONE]) {
     for (const scene of ['library', 'song-sheet']) {
       await open(page, scene, size, scene === 'library' ? 'song=1001' : '');
