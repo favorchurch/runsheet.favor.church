@@ -4,7 +4,7 @@
 import '@testing-library/jest-dom';
 import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { Editor } from '@tiptap/react';
-import { useState } from 'react';
+import { StrictMode, useState } from 'react';
 import { extractCellUrl } from '@/lib/richText';
 import { sameFor } from '@/v3/sync/fieldCells';
 import { RichTextEditor } from '../RichTextEditor';
@@ -205,5 +205,41 @@ describe('RichTextEditor over a draft (runsheet 542)', () => {
     rerenderWith('<p>MC2 and offering</p>');
     await waitFor(() => expect(editor().getHTML()).toBe('<p>MC2 and offering</p>'));
     expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe('RichTextEditor with a list at the end (runsheet 742)', () => {
+  const LIST_LAST = '<p>Pray</p><ul><li><p>Tithes</p></li><li><p><strong>Next steps</strong></p></li></ul>';
+  const SAFARI = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15';
+  afterEach(() => jest.restoreAllMocks());
+
+  // On an iPhone and in Safari Tiptap focuses the editor inside its own focus command.
+  it.each([
+    ['any other browser', () => undefined],
+    ['iPhone', () => jest.spyOn(window.navigator, 'platform', 'get').mockReturnValue('iPhone')],
+    ['Safari', () => jest.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(SAFARI)],
+  ])('%s: takes the focus with the caret in the last item, and that is no change', async (_, on) => {
+    on();
+    let editor: Editor | null = null;
+    const onChange = jest.fn();
+    render(
+      <StrictMode>
+        <RichTextEditor label="Detail" value={LIST_LAST} onChange={onChange} onEditor={(e) => void (editor = e)} autoFocus />
+      </StrictMode>,
+    );
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Detail' })).toHaveFocus());
+    const live = editor as unknown as Editor;
+    expect(onChange).not.toHaveBeenCalled();
+    expect(live.can().undo()).toBe(false);
+    act(() => void live.commands.insertContent('Kept'));
+    expect(onChange.mock.calls.at(-1)?.[0]).toMatch(/<strong>Next stepsKept<\/strong><\/p><\/li><\/ul>(<p><\/p>)?$/);
+  });
+
+  it('a tool of the bar pressed before the text has the focus works', async () => {
+    jest.spyOn(window.navigator, 'platform', 'get').mockReturnValue('iPhone');
+    const { editor } = await mount(LIST_LAST);
+    fireEvent.click(screen.getByRole('button', { name: 'Bold' }));
+    expect(screen.getByRole('textbox', { name: 'Detail' })).toHaveFocus();
+    expect(editor().isActive('bold')).toBe(true);
   });
 });
