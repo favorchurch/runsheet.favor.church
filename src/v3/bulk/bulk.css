@@ -1216,6 +1216,60 @@
   min-width: 0;
   padding: 0;
 }
+/*
+ * The small button beside the song opens its details (issue 251). It stands in the cell's right margin, out of the flow:
+ * what the margin gains, the gap before the key gives up, so a name and key that fitted on one line still do.
+ */
+.v3 .v3-bk-song-row-i {
+  position: relative;
+  column-gap: var(--v3-bk-nudge);
+  padding-right: calc(var(--s4) + var(--v3-bk-nudge));
+}
+.v3 .v3-bk-grid button.v3-bk-song-i {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: calc(var(--s4) + var(--v3-bk-nudge));
+  height: calc(var(--s4) + var(--s1));
+  padding: 0;
+  border: 0;
+  border-radius: var(--r1);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.v3 .v3-bk-grid button.v3-bk-song-i svg {
+  width: calc(var(--s3) + var(--v3-bk-nudge));
+  height: calc(var(--s3) + var(--v3-bk-nudge));
+}
+.v3 .v3-bk-grid button.v3-bk-song-i:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: calc(var(--v3-bk-nudge) * -1);
+}
+@media (hover: hover) {
+  .v3 .v3-bk-grid button.v3-bk-song-i:hover {
+    color: var(--ink);
+  }
+}
+/* A phone: 44px by 44px on the key's line, which is that tall already. */
+@media (max-width: 599px) {
+  .v3 .v3-bk-song-row-i {
+    column-gap: var(--s2);
+    padding-right: var(--s3);
+  }
+  .v3 .v3-bk-grid button.v3-bk-song-i {
+    position: static;
+    width: var(--touch);
+    height: var(--touch);
+    margin: 0 calc(var(--s3) * -1) 0 auto;
+  }
+  .v3 .v3-bk-grid button.v3-bk-song-i svg {
+    width: var(--ic);
+    height: var(--ic);
+  }
+}
 .v3 .v3-bk-song-pop .v3-bk-prole {
   padding-bottom: var(--s3);
 }

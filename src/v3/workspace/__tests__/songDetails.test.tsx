@@ -106,11 +106,27 @@ it('Table, reading: a volunteer opens the details from the song under the title'
   expect(await screen.findByRole('dialog', { name: LANTERN.title })).toBeInTheDocument();
 });
 
+it('Table, editing: the small button opens the details over the draft and saves nothing', async () => {
+  render(<Runsheet canEdit />);
+  fireEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: /Table/ }));
+  const grid = screen.getByRole('table', { name: 'Table grid' });
+  const small = within(grid).getByRole('button', { name: /^Song details/ });
+  fireEvent.click(small);
+  const dialog = await screen.findByRole('dialog', { name: LANTERN.title });
+  expect(await within(dialog).findByText('You are steadfast, You remain')).toBeInTheDocument();
+  expect(within(dialog).getByText('Key for this service').parentElement).toHaveTextContent('Bb-B');
+  expect(document.querySelector('.v3-bk-song-pop')).not.toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+  expect(sheet(LANTERN)).not.toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: 'Unsaved changes' })).not.toBeInTheDocument();
+  expect(send).not.toHaveBeenCalled();
+  expect(fieldSave).not.toHaveBeenCalled();
+});
+
 it('Table, editing: the song keeps opening its picker, not the details', () => {
   render(<Runsheet canEdit />);
   fireEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: /Table/ }));
   const grid = screen.getByRole('table', { name: 'Table grid' });
-  expect(within(grid).queryByRole('button', { name: /^Song details/ })).not.toBeInTheDocument();
   fireEvent.click(within(grid).getByRole('button', { name: `Change or remove song ${LANTERN.title}` }));
   expect(sheet(LANTERN)).not.toBeInTheDocument();
   expect(loadSong).not.toHaveBeenCalled();

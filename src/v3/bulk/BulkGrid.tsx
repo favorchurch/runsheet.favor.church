@@ -1525,6 +1525,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
             readOnly={isDeleted(activity)}
             offline={offline}
             onOpen={() => openSongFor(activity, rowIndex)}
+            onDetails={isDeleted(activity) ? null : openSongDetails}
             onKeyChange={(nextKeys) => applySongKey(activity, nextKeys)}
             afterKey={
               activity.songKeys && activity.songItemId !== null && draft?.otherServiceKeyTargets && draft?.applyKeyToOtherService ? (

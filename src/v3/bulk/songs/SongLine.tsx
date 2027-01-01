@@ -1,6 +1,6 @@
 'use client';
 
-import { MusicalNoteIcon, PlusIcon } from '@heroicons/react/24/outline';
+import { InformationCircleIcon, MusicalNoteIcon, PlusIcon } from '@heroicons/react/24/outline';
 import { useId, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { songDetailsName } from '@/v3/actions/songDetails';
 import type { SongRef } from '@/v3/actions/ServiceActions';
@@ -30,7 +30,7 @@ export interface SongLineProps {
   readOnly: boolean;
   offline?: boolean;
   onOpen?: () => void;
-  /** Reading the Table: a press on the song opens its details. */
+  /** Opens the song's details: from the song itself as the Table is read, from the small button beside it for editors. */
   onDetails?: ((song: SongRef) => void) | null;
   onKeyChange?: (nextKeys: string) => void;
   /** Optional "Also set for 4PM" control rendered right after the key picker. */
@@ -56,7 +56,8 @@ const stop = (event: ReactMouseEvent) => event.stopPropagation();
 
 /**
  * Song line under an activity name (issue 351 R2, S3): shows the title and key with a music note.
- * Editors tap it to change or remove the song; in the Table as it is read a tap opens its details. An activity with no song
+ * Editors tap it to change or remove the song, and a small button beside it opens its details; in the Table as it is read
+ * a tap on the song opens them. An activity with no song
  * gets the Add song button, which opens the same picker.
  * When songKeysEnabled is on, editors also get the key control beside the song (runsheet 251).
  */
@@ -143,23 +144,41 @@ export function SongLine({
           </button>
         );
 
-        if (!showKeyControl || !onKeyChange) {
-          return <div key={song.id}>{songNode}</div>;
-        }
+        const editable = showKeyControl && Boolean(onKeyChange);
+        const details = !readOnly && onOpen ? onDetails : null;
+        if (!editable && !details) return <div key={song.id}>{songNode}</div>;
 
         return (
-          <div key={song.id} className="v3-bk-song-row">
+          <div key={song.id} className={details ? 'v3-bk-song-row v3-bk-song-row-i' : 'v3-bk-song-row'}>
             {songNode}
-            <KeyPicker
-              songKeys={songKeys}
-              activityTitle={activityTitle}
-              originalKey={song.key}
-              songTitle={song.title}
-              disabled={offline}
-              compact
-              onChange={onKeyChange}
-              after={afterKey}
-            />
+            {editable && onKeyChange ? (
+              <KeyPicker
+                songKeys={songKeys}
+                activityTitle={activityTitle}
+                originalKey={song.key}
+                songTitle={song.title}
+                disabled={offline}
+                compact
+                onChange={onKeyChange}
+                after={afterKey}
+              />
+            ) : null}
+            {details ? (
+              <button
+                type="button"
+                className="v3-bk-song-i"
+                aria-label={songDetailsName(song.title)}
+                title="Song details"
+                onMouseDown={stop}
+                onDoubleClick={stop}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  details({ ...song, activityTitle, songKeys });
+                }}
+              >
+                <InformationCircleIcon aria-hidden="true" />
+              </button>
+            ) : null}
           </div>
         );
       })}
