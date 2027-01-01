@@ -226,6 +226,10 @@
 @media (min-width: 900px) {
   .v3 .sg-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; width: 100%; max-width: none; padding: var(--s4) var(--s5) var(--s5); }
   .v3 .sg-pane .sg-bar { padding-left: var(--s5); }
+  /* The window's head is deep green, as the top bar of the song's page is (Rico, 2026-12-31), on a white body. It follows the corners inside the window's border. */
+  .v3 .sg-pane { background: var(--surface); }
+  .v3 .sg-pane .v3-sheet-h { --ink: var(--nav-ink); --muted: var(--nav-muted); --sunk: var(--nav-cur); --focus: var(--focus-on-dark); color: var(--nav-ink); background: var(--nav-bg); border-bottom-color: var(--nav-rule); border-radius: calc(var(--r2) - var(--hair)) calc(var(--r2) - var(--hair)) 0 0; }
+  .v3 .sg-pane .v3-sheet-h :focus-visible { outline-color: var(--focus-on-dark); }
   /* the song's two parts, side by side: the words, and everything else */
   .v3 .sg-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s5); margin-top: var(--s4); border-top: var(--hair) solid var(--rule); padding-top: var(--s4); }
   .v3 .sg-cols > * > :first-child { margin-top: 0; padding-top: 0; border-top: 0; }

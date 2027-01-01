@@ -10,7 +10,7 @@ window over the list instead of a third column, and search and filters sit folde
 |---|---|---|
 | W1 | From 900 px a song, Edit and New song open in a window over the list. The stamp has a panel of 400 px beside the list from 1180, and a page under it. | Asked for by Rico. |
 | W2 | The window is 896 px wide and at most 90% of the height, as the song window of the first Runsheet was. Facts and themes are on top, the lyrics at the left, and the charts, the video and Sung at the right. | The first Runsheet's window is the model for size and order. |
-| W3 | The head of the window is light, like every other dialog. The stamped panel had the dark green bar. | It is the shared dialog. Under 900 the song's page keeps the green bar. |
+| W3 | The head of the window is deep green, as the stamped panel's bar was, on a white body. Every other dialog, also the song window of a service, keeps its light head. | Asked for by Rico on 31 December 2026: the song's bar is green at every width. Under 900 it is the top bar of the song's page. |
 | W4 | The list keeps its full width and every column while a song is open. It does not scroll under the window. | There is no third column to make room for. |
 | W5 | In the window the original key, BPM, time and CCLI of the form are on one line of four. | The window is twice as wide as the panel. |
 | W6 | The line with Find, Key, Tempo, Theme, Sort, Missing and Archived is gone. Find, Filters and New song are in the header row, which stays at the top. The six words are in a box under Filters. | Asked for by Rico. |
