@@ -86,6 +86,7 @@ describe.each([
       expect(within(dialog).getByText('Key for this service').parentElement).toHaveTextContent('Bb-B');
       expect(within(dialog).getByRole('link', { name: 'Chord chart (D)' })).toBeInTheDocument();
       expect(within(dialog).getByRole('link', { name: 'Watch on YouTube' })).toBeInTheDocument();
+      expect(await within(dialog).findByTitle(`${song.title} on YouTube`)).toHaveAttribute('src', 'https://www.youtube-nocookie.com/embed/steadfast-ref');
       expect(within(dialog).getByText('You are steadfast, You remain')).toBeInTheDocument();
       expect(loadSong).toHaveBeenLastCalledWith({ songId: song.id, title: song.title });
       fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
@@ -103,7 +104,10 @@ it('Table, reading: a volunteer opens the details from the song under the title'
   const button = nameOf(LANTERN, screen.getByRole('table', { name: 'Runsheet table' }));
   expect(button).toHaveAccessibleDescription('Key Bb-B');
   fireEvent.click(button);
-  expect(await screen.findByRole('dialog', { name: LANTERN.title })).toBeInTheDocument();
+  const dialog = await screen.findByRole('dialog', { name: LANTERN.title });
+  expect(await within(dialog).findByTitle(`${LANTERN.title} on YouTube`)).toHaveAttribute('src', 'https://www.youtube-nocookie.com/embed/steadfast-ref');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+  expect(sheet(LANTERN)).not.toBeInTheDocument();
 });
 
 it('Table, editing: the song keeps opening its picker, not the details', () => {
@@ -122,7 +126,10 @@ it('Edit activity: details open over the editor, lose nothing typed, save nothin
   const length = () => editor()!.querySelector<HTMLInputElement>(`[data-ed-field="${DURATION_FIELD_KEY}"] input, .v3-stepper input`)!;
   fireEvent.change(length(), { target: { value: '17' } });
   fireEvent.click(nameOf(LANTERN, editor()!));
-  expect(await screen.findByRole('dialog', { name: LANTERN.title })).toBeInTheDocument();
+  const dialog = await screen.findByRole('dialog', { name: LANTERN.title });
+  expect(await within(dialog).findByTitle(`${LANTERN.title} on YouTube`)).toHaveAttribute('src', 'https://www.youtube-nocookie.com/embed/steadfast-ref');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+  expect(sheet(LANTERN)).not.toBeInTheDocument();
   expect(editor()).toBeInTheDocument();
 
   await back();
