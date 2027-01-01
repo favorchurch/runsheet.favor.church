@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { randomUUID } from 'node:crypto';
+import { REDIS_KEY_PREFIX } from '@/constants/server';
 import { isRedisEnabled, redisCommand } from '@/server-actions/internal/redisClient';
 
 /**
@@ -11,7 +12,7 @@ import { isRedisEnabled, redisCommand } from '@/server-actions/internal/redisCli
  * by someone else is never extended or deleted by the old holder. When Redis
  * is configured but cannot answer, the claim fails closed: without the shared
  * lock, two instances could both write to Rock. With no Redis configured the
- * lease is held in this instance's memory.
+ * lease is held in this instance's memory. The key gets this deployment's Redis prefix here, so callers pass it without.
  */
 export const LEASE_TTL_MS = 60_000;
 const RENEW_EVERY_MS = LEASE_TTL_MS / 3;
@@ -67,7 +68,8 @@ async function releaseOnce(key: string, token: string): Promise<void> {
   if (memory.get(key)?.token === token) memory.delete(key);
 }
 
-export async function claimLease(key: string): Promise<LeaseClaim> {
+export async function claimLease(name: string): Promise<LeaseClaim> {
+  const key = `${REDIS_KEY_PREFIX}${name}`;
   const token = newToken();
   if (isRedisEnabled()) {
     for (let attempt = 1; ; attempt++) {

@@ -20,7 +20,8 @@ const YOUTH_DAY: Partial<Record<RunsheetCampusCode, string>> = { MNL: 'SA', BNE:
 /** Names that are no service of their own: Connect events, set-up times, other gatherings and tests. */
 const LEFT_OUT_NAMES = /\b(?:connect|ingress|egress|huddle|outreach|sunday youth|test|sample)\b/i;
 
-const repeats = (ical: string) => /^RRULE[:;].*FREQ=(?:WEEKLY|DAILY)/im.test(ical);
+/** Whether an event comes back every week or day by a rule. */
+export const repeats = (ical: string) => /^RRULE[:;].*FREQ=(?:WEEKLY|DAILY)/im.test(ical);
 const isDaily = (ical: string) => /^RRULE[:;].*FREQ=DAILY/im.test(ical);
 
 /** The days a weekly schedule names (`SA`, `TU,TH`), else the day it starts on. */

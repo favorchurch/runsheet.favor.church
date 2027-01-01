@@ -5,6 +5,7 @@ import '@testing-library/jest-dom';
 import { act, render, screen, within } from '@testing-library/react';
 import { fixtureRegistry } from '@/v3/fixtures/registry';
 import { measureRows, ROW_WIDTH } from '@/v3/roster/__fixtures__/swipeHarness';
+import { resetReadAccessForTests } from '@/v3/shell/readAccess';
 import { setMotionMode } from '@/v3/ui/__fixtures__/animateHarness';
 import * as fixtures from '../gestureFixtures';
 import { homeRosterFixtures } from '../fixtureIndex';
@@ -39,6 +40,7 @@ beforeEach(() => {
   restoreWidth = measureRows(ROW_WIDTH);
   window.scrollTo = jest.fn();
   window.localStorage.clear();
+  resetReadAccessForTests();
 });
 afterEach(() => {
   restoreWidth();

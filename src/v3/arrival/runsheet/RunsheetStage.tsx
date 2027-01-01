@@ -23,14 +23,20 @@ import { CopyStampContext } from '@/v3/offline/copyStamp';
 import { whenDeviceClaimed } from '@/v3/offline/OfflineSupport';
 import { deleteSavedPlan, keepTabRunsheet, loadSavedPlan, loadTabService, type TabRunsheet } from '@/v3/offline/savedCopies';
 import type { CachedPlan, ConfirmedPerson } from '@/v3/offline/types';
+import { PageError, type RouteErrorProps } from '@/v3/recovery/ErrorScreens';
 import { parseServiceParam } from '@/v3/runsheet-tab/schedule';
 import { useShell } from '@/v3/shell/ShellContext';
 import { CarryContext, HeldContext, type Carry } from '@/v3/workspace/savedView';
-import { useAccessCheck, useConfirmedViewer, useSavedCopy } from '../home/useSavedCopy';
+import { useOnline } from '@/v3/workspace/useOnline';
+import { RefusedShapes } from '../AccessGate';
+import { useAccessCheck, useConfirmedViewer, useRefusedRead, useSavedCopy } from '../home/useSavedCopy';
 import { SavedRunsheet } from './SavedRunsheet';
 
-/** 'failed': the fresh read did not answer with the runsheet. 'arrived': it did, for good. */
-type Phase = 'waiting' | 'failed' | 'arrived';
+/**
+ * 'failed': the fresh read did not answer with the runsheet. 'lost': its answer broke off on the way here.
+ * 'threw': the server threw while making it. 'arrived': the runsheet is in, for good.
+ */
+type Phase = 'waiting' | 'failed' | 'lost' | 'threw' | 'arrived';
 
 interface Stage {
   /** The saved copy is on screen. */
@@ -39,6 +45,8 @@ interface Stage {
   arrive: () => boolean;
   /** The fresh read failed. Returns the way back, for when it is read again. */
   fail: () => () => void;
+  /** The page threw. With `reset`, which clears its error screen, the answer was lost on the way. Returns as `fail` does. */
+  broke: (reset: (() => void) | null) => () => void;
 }
 
 const StageContext = createContext<Stage | null>(null);
@@ -78,8 +86,16 @@ export function RunsheetStage({ channelId, children }: { /** None on the Runshee
   const running = useRunningByClock(copy);
   const router = useRouter();
   const [retrying, startRetry] = useTransition();
+  const online = useOnline();
+  // The connection was lost since the last read began: that read may never answer, so once online again the copy
+  // offers another one. Should it answer after all, the page takes the copy's place as usual.
+  const [cut, setCut] = useState(false);
+  if (!online && !cut) setCut(true);
+  const clearError = useRef<(() => void) | null>(null);
   // A failed read keeps the copy only while the service runs; otherwise today's screen says what happened.
-  const showing = copy !== null && (phase === 'waiting' || (phase === 'failed' && running));
+  // An answer lost with the connection keeps it too, also while it is asked for again.
+  const showing =
+    copy !== null && (phase === 'waiting' || (phase === 'failed' && running) || (phase === 'lost' && (running || cut || retrying)));
 
   const onScreen = useRef(false);
   onScreen.current = showing;
@@ -90,24 +106,39 @@ export function RunsheetStage({ channelId, children }: { /** None on the Runshee
     setPhase('arrived');
     return had;
   }, [carry]);
-  const fail = useCallback(() => {
-    setPhase((was) => (was === 'arrived' ? was : 'failed'));
-    return () => setPhase((was) => (was === 'failed' ? 'waiting' : was));
+  const stop = useCallback((how: 'failed' | 'lost' | 'threw') => {
+    setPhase((was) => (was === 'arrived' ? was : how));
+    return () => {
+      setPhase((was) => (was === how ? 'waiting' : was));
+      setCut(false);
+    };
   }, []);
-  const stage = useMemo(() => ({ showing, arrive, fail }), [showing, arrive, fail]);
+  const fail = useCallback(() => stop('failed'), [stop]);
+  const broke = useCallback(
+    (reset: (() => void) | null) => {
+      clearError.current = reset;
+      const again = stop(reset ? 'lost' : 'threw');
+      return () => {
+        clearError.current = null;
+        again();
+      };
+    },
+    [stop],
+  );
+  const stage = useMemo(() => ({ showing, arrive, fail, broke }), [showing, arrive, fail, broke]);
 
-  // Offline, a refresh would leave the app for the offline page and take the copy with it, so it says why.
-  const [offline, setOffline] = useState(false);
+  // Offline, a refresh would leave the app for the offline page and take the copy with it, so it stays.
   const retry = () => {
-    if (navigator.onLine) startRetry(() => router.refresh());
-    else setOffline(true);
+    setCut(!navigator.onLine);
+    if (!navigator.onLine) return;
+    startRetry(() => {
+      router.refresh();
+      // Without its reset the page's error screen would stay, whatever the server answers. The phase changes in
+      // the same commit, so the copy is not taken down in between.
+      clearError.current?.();
+      setPhase((was) => (was === 'lost' ? 'waiting' : was));
+    });
   };
-  useEffect(() => {
-    if (!offline) return;
-    const back = () => setOffline(false);
-    window.addEventListener('online', back);
-    return () => window.removeEventListener('online', back);
-  }, [offline]);
 
   return (
     <StageContext.Provider value={stage}>
@@ -118,9 +149,9 @@ export function RunsheetStage({ channelId, children }: { /** None on the Runshee
               copy={copy}
               entry={channelId === undefined ? 'tab' : 'link'}
               running={running}
-              failed={phase === 'failed'}
-              retrying={retrying}
-              offline={offline}
+              failed={phase !== 'waiting' || cut}
+              retrying={retrying && !cut}
+              offline={!online}
               onRetry={retry}
             />
             <span className="v3-rs-next" hidden />
@@ -148,8 +179,10 @@ export function ServiceRunsheetStage({ children }: { children: ReactNode }) {
 const never = () => () => undefined;
 
 export interface RunsheetArrivedProps {
-  /** viewerStamp of the request that read this, when it read a runsheet. */
+  /** viewerStamp of the request that read this. */
   stamp?: string | null;
+  /** ISO time of the read, which tells it from the next one. */
+  readAt?: string;
   /** The Runsheet tab's runsheet, to keep for its next open. A service link's workspace keeps its own. */
   keep?: TabRunsheet;
   /** Runsheets the server refused, or that are gone: their copies are deleted. */
@@ -160,19 +193,20 @@ export interface RunsheetArrivedProps {
 }
 
 /** What a page renders once it has its answer: today's screen, in place of the saved copy. */
-export function RunsheetArrived({ stamp, keep, refused, listed, children }: RunsheetArrivedProps) {
+export function RunsheetArrived({ stamp, readAt, keep, refused, listed, children }: RunsheetArrivedProps) {
   const stage = useContext(StageContext);
   const arrive = stage?.arrive;
   const mounted = useSyncExternalStore(never, () => true, () => false);
   const [taken, setTaken] = useState(0);
+  // Nothing of a refused read starts, no editing either.
+  const withheld = useRefusedRead(stamp, readAt);
   useLayoutEffect(() => {
-    if (arrive?.()) setTaken(1);
-  }, [arrive]);
+    if (!withheld && arrive?.()) setTaken(1);
+  }, [arrive, withheld]);
 
   const viewer = useConfirmedViewer();
-  // Read with other access than this load confirmed: nothing of it, nor of anything saved before, may be
-  // shown ahead of fresh data.
-  useAccessCheck(stamp);
+  // With another stamp than this load confirmed, nothing saved before may be shown ahead of fresh data.
+  useAccessCheck(stamp, readAt);
   const revoked = useShell()?.revokedBy !== undefined;
   const copyStamp = !revoked && viewer && stamp === viewer.accessStamp ? viewer.accessStamp : undefined;
   useEffect(() => {
@@ -190,19 +224,35 @@ export function RunsheetArrived({ stamp, keep, refused, listed, children }: Runs
   // Not while hydrating, which must match the server's HTML: the stylesheet hides it then, and it starts again
   // (the key) once it has taken the saved copy's place.
   if (mounted && stage?.showing) return null;
+  if (withheld) return <RefusedShapes />;
   return (
     <CopyStampContext.Provider value={copyStamp}>
       {/* Hydrating behind the copy: what is mounted now is started again below, so it starts nothing yet. */}
       <HeldContext.Provider value={!mounted && Boolean(stage?.showing)}>
-        <Fragment key={taken}>{children}</Fragment>
+        {/* For another person it starts again too: a refresh keeps the workspace, with what the first one typed. */}
+        <Fragment key={`${taken}:${viewer?.personId ?? ''}`}>{children}</Fragment>
       </HeldContext.Provider>
     </CopyStampContext.Provider>
   );
 }
 
-/** What a page renders when the runsheet could not be read: today's screen, unless a running service's copy stays. */
-export function RunsheetReadFailed({ children }: { children: ReactNode }) {
+/**
+ * What a page renders when the runsheet could not be read: today's screen, unless a running service's copy stays.
+ * It does not stay when the read has another stamp than this load confirmed.
+ */
+export function RunsheetReadFailed({ stamp, readAt, children }: Pick<RunsheetArrivedProps, 'stamp' | 'readAt'> & { children: ReactNode }) {
+  useAccessCheck(stamp, readAt);
   const fail = useContext(StageContext)?.fail;
   useLayoutEffect(() => fail?.(), [fail]);
   return <>{children}</>;
+}
+
+/**
+ * The error file below a stage: today's screen, unless the copy stays. A digest says that the server threw.
+ * Without one the answer broke off on the way, as when the connection drops while the page streams in.
+ */
+export function RunsheetPageError({ error, reset }: RouteErrorProps) {
+  const broke = useContext(StageContext)?.broke;
+  useLayoutEffect(() => broke?.(error.digest ? null : reset), [broke, error, reset]);
+  return <PageError error={error} reset={reset} />;
 }

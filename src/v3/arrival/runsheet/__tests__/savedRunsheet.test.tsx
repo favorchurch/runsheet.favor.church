@@ -23,6 +23,7 @@ import { OfflineStore, createMemoryArea, toCachedServicePlan, type KeyValueArea 
 import { formatConfirmed } from '@/v3/offline/time';
 import { RunsheetTabContent } from '@/v3/runsheet-tab/RunsheetTabContent';
 import { AppShell } from '@/v3/shell/AppShell';
+import { resetReadAccessForTests } from '@/v3/shell/readAccess';
 import { toConfirmedPerson } from '@/v3/shell/confirmedPerson';
 import { requireV3User } from '@/v3/signin/gate';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
@@ -184,8 +185,8 @@ async function page(plan: ServicePlan = planOf(), user: AuthUser = RINA) {
   return ServiceWorkspacePage({ params: Promise.resolve({ channelId: String(plan.channelId) }) });
 }
 
-async function failedPage(error: string) {
-  jest.mocked(requireV3User).mockResolvedValue(RINA);
+async function failedPage(error: string, user: AuthUser = RINA) {
+  jest.mocked(requireV3User).mockResolvedValue(user);
   jest.mocked(getServicePlan).mockResolvedValue({ success: false, error });
   return ServiceWorkspacePage({ params: Promise.resolve({ channelId: '2291' }) });
 }
@@ -210,6 +211,7 @@ beforeEach(() => {
     doNotFake: ['nextTick', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'queueMicrotask', 'performance', 'requestAnimationFrame', 'cancelAnimationFrame'],
   });
   jest.clearAllMocks();
+  resetReadAccessForTests();
   mockSent.length = 0;
   mockGiven.length = 0;
   mockPath = '/services/2291';
@@ -396,6 +398,17 @@ describe('the saved runsheet of a service link', () => {
     expect(workspaces()).toHaveLength(1);
   });
 
+  it('takes the copy of a running service away when the read that failed has another stamp', async () => {
+    jest.setSystemTime(DURING);
+    await keep();
+    const view = await open(await link());
+    expect(chip()).toBeInTheDocument();
+    const bea = { ...RINA, contact: { ...RINA.contact, id: 5150 } } as unknown as AuthUser;
+    await view.show(await link(await failedPage('Rock did not answer', bea)));
+    expect(chip()).toBeNull();
+    expect(screen.queryByText('Doors Open')).not.toBeInTheDocument();
+  });
+
   it('shows the usual error when the read fails and the service is not running, and keeps the copy', async () => {
     await keep();
     const view = await open(await link());
@@ -404,6 +417,12 @@ describe('the saved runsheet of a service link', () => {
     expect(screen.queryByText('Doors Open')).not.toBeInTheDocument();
     expect(document.querySelector('.v3-rs-next')).toBeNull();
     expect(await kept()).not.toBeNull();
+
+    // Rock said no: going offline after that does not bring the copy back.
+    jest.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
+    act(() => void window.dispatchEvent(new Event('offline')));
+    expect(screen.queryByText('Doors Open')).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toBeInTheDocument();
   });
 
   it.each([
@@ -683,6 +702,88 @@ describe('a failed read during a running service', () => {
   });
 });
 
+describe('no connection before the service', () => {
+  const connection = (online: boolean) => {
+    jest.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(online);
+    act(() => void window.dispatchEvent(new Event(online ? 'online' : 'offline')));
+  };
+  /** The copy, not the loading state behind it, which jsdom does not hide. */
+  const copy = () => document.querySelector<HTMLElement>('.v3-ws')!;
+  const tryAgain = () => within(barNote() as HTMLElement).getByRole('button', { name: 'Try again' });
+  const people: Array<[string, () => ServicePlan]> = [
+    ['an editor', () => planOf()],
+    ['a viewer', () => planOf({ canEdit: false })],
+  ];
+  const expectOffline = () => {
+    for (const note of [barNote()!, floatNote()!]) {
+      expect(note.querySelector('span')!.textContent).toBe(`You are offline. It is from ${formatConfirmed(READ_AT)}.`);
+      expect(note).not.toHaveAttribute('data-running');
+      // Shown from 900 too, where only the time is left to the header chip.
+      expect(note).not.toHaveAttribute('data-narrow');
+      expect(within(note as HTMLElement).getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    }
+    expect(barNote()!.querySelector('.v3-rs-from')!.textContent).toBe(` It is from ${formatConfirmed(READ_AT)}.`);
+    expect(chip()).toHaveTextContent(`From ${formatConfirmed(READ_AT)}`);
+    expect(copy()).not.toHaveTextContent(/Getting the latest|Loading|You can edit after that/);
+    expect(copy().querySelector('.v3-spin')).toBeNull();
+    expect(copy()).toHaveTextContent('Could not load');
+  };
+
+  it.each(people)('is said to %s when it drops while the runsheet loads, and the read can be tried again once it is back', async (_name, plan) => {
+    await keep(plan());
+    const view = await open(await link());
+    expect(barNote()).toHaveTextContent('Getting the latest.');
+    expect(copy().querySelector('.v3-spin')).not.toBeNull();
+
+    connection(false);
+    expectOffline();
+    // A refresh would leave the app now.
+    fireEvent.click(tryAgain());
+    expect(mockRefresh).not.toHaveBeenCalled();
+    expectOffline();
+
+    connection(true);
+    for (const note of [barNote()!, floatNote()!]) {
+      expect(note).toHaveTextContent('Could not get the latest.');
+      expect(note).not.toHaveTextContent('offline');
+      expect(note).not.toHaveAttribute('data-narrow');
+    }
+    expect(copy().querySelector('.v3-spin')).toBeNull();
+    fireEvent.click(tryAgain());
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
+    expect(barNote()).toHaveTextContent('Getting the latest.');
+    expect(chip()!.querySelector('.v3-spin')).not.toBeNull();
+
+    await view.show(await link(await page(plan())));
+    expect(barNote()).toBeNull();
+    expect(workspaces()).toHaveLength(1);
+  });
+
+  it.each(people)('is said to %s from the start, and the read under way still takes the copy’s place', async (_name, plan) => {
+    jest.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
+    await keep(plan());
+    const view = await open(await link());
+    expectOffline();
+    connection(true);
+    await view.show(await link(await page(plan())));
+    expect(barNote()).toBeNull();
+    expect(mockRefresh).not.toHaveBeenCalled();
+  });
+
+  it('keeps the warning of a running service, which says it too', async () => {
+    jest.setSystemTime(DURING);
+    await keep();
+    await open(await link());
+    connection(false);
+    for (const note of [barNote()!, floatNote()!]) {
+      expect(note).toHaveAttribute('data-running');
+      expect(note).toHaveTextContent(`Service is running. This copy is from ${formatConfirmed(READ_AT)}. You are offline.`);
+    }
+    expect(copy().querySelector('.v3-spin')).toBeNull();
+    expect(tryAgain()).toBeInTheDocument();
+  });
+});
+
 describe('a tab that is not being looked at', () => {
   const look = (state: 'hidden' | 'visible') => {
     jest.spyOn(document, 'visibilityState', 'get').mockReturnValue(state);
@@ -871,8 +972,8 @@ describe('the saved runsheet of the Runsheet tab', () => {
   });
 
   /** What the content of the tab answers, for one service today. */
-  async function content(options: { listed?: boolean; refused?: boolean; listFails?: boolean; planFails?: boolean; name?: string } = {}) {
-    const { listed = true, refused = false, listFails = false, planFails = false, name = NAME } = options;
+  async function content(options: { user?: AuthUser; listed?: boolean; refused?: boolean; listFails?: boolean; planFails?: boolean; name?: string } = {}) {
+    const { user = RINA, listed = true, refused = false, listFails = false, planFails = false, name = NAME } = options;
     jest.mocked(rockGetAvailableRunsheetChannels).mockResolvedValue(
       (listFails ? { success: false, error: 'Rock did not respond.' } : { success: true, channels: listed ? [{ id: 2291, name }] : [] }) as never,
     );
@@ -881,7 +982,7 @@ describe('the saved runsheet of the Runsheet tab', () => {
         ? { success: false, error: refused ? 'You do not have access to this runsheet.' : 'Could not load this service plan right now.' }
         : { success: true, plan: planOf() },
     );
-    return RunsheetTabContent({ user: RINA, searchParams: Promise.resolve({}) });
+    return RunsheetTabContent({ user, searchParams: Promise.resolve({}) });
   }
 
   describe.each([
@@ -905,6 +1006,16 @@ describe('the saved runsheet of the Runsheet tab', () => {
       expect(floatNote()).toHaveTextContent('Could not get the latest.');
       expect(within(floatNote()!).getByRole('button', { name: 'Try again' })).toBeInTheDocument();
     });
+  });
+
+  it('takes the copy of the running service away when the read that failed has another stamp', async () => {
+    jest.setSystemTime(DURING);
+    await opened(DURING);
+    const view = await open(tab());
+    expect(screen.getByText('Doors Open')).toBeInTheDocument();
+    const bea = { ...RINA, contact: { ...RINA.contact, id: 5150 } } as unknown as AuthUser;
+    await view.show(tab(await content({ planFails: true, user: bea })));
+    expect(screen.queryByText('Doors Open')).not.toBeInTheDocument();
   });
 
   it('deletes the copy of a refused service of the day before, with nothing on today', async () => {

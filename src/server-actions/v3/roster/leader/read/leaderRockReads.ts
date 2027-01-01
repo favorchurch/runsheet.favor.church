@@ -103,6 +103,12 @@ export async function readByIds(
   return pages.flat();
 }
 
+/** Whether a group row is switched on. Only an active group gives access; a row that does not say is a failed read, never "on" or "off". */
+export function groupIsActive(group: { IsActive?: unknown }): boolean {
+  if (typeof group.IsActive !== 'boolean') throw new Error('Rock did not say whether a group is active');
+  return group.IsActive;
+}
+
 /** How long a controller that refused the key is skipped. A new Rock grant shows up within this time. */
 export const REFUSED_LOOKUP_TTL_MS = 10 * 60_000;
 const refusedUntil = new Map<string, { until: number; status: number }>();

@@ -6,6 +6,7 @@ import '@/v3/roster/leader/leader.css';
 import '@/v3/roster/leader/edit/edit.css';
 import '@/v3/roster/viewer/viewer.css';
 import '@/v3/ui/campus-menu/campus-menu.css';
+import { viewerStamp } from '@/lib/v3/offline/accessStamp';
 import { calendarCookieName, isCalendarHidden } from '@/v3/roster/calendarPreference';
 import { loadLeaderScope, loadRosterData, loadViewerScope, rosterFrame } from '@/v3/roster/loadRoster';
 import { RosterPageClient } from '@/v3/roster/RosterPageClient';
@@ -24,6 +25,8 @@ export const metadata: Metadata = { title: 'Roster' };
  * scope: everyone else gets a read-only Team grid. `?view=team` (the Open Runsheet button) opens on it.
  */
 export default async function RosterPage({ searchParams }: { searchParams?: Promise<{ view?: string | string[] }> } = {}) {
+  // Before the session is read, as in the layout.
+  const readAt = new Date().toISOString();
   const raw = (await searchParams)?.view;
   // A repeated ?view=team arrives as an array: the first value decides.
   const view = (Array.isArray(raw) ? raw[0] : raw) === 'team' ? ('team' as const) : undefined;
@@ -34,6 +37,8 @@ export default async function RosterPage({ searchParams }: { searchParams?: Prom
   const calendarHidden = personId !== null && isCalendarHidden((await cookies()).get(calendarCookieName(personId))?.value);
   return (
     <RosterPageClient
+      stamp={viewerStamp(user)}
+      readAt={readAt}
       version={frame.version}
       personId={personId}
       calendarHidden={calendarHidden}

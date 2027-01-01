@@ -69,6 +69,15 @@ function writeStore(store: Store): boolean {
   }
 }
 
+/** Forgets every remembered compare of this tab (sign-out). */
+export function clearCompareReturns(): void {
+  try {
+    window.sessionStorage.removeItem(COMPARE_RETURN_STORE);
+  } catch {
+    // Storage is unavailable: nothing was remembered.
+  }
+}
+
 /** A short random key, unique within the tab. */
 export function newReturnKey(): string {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
