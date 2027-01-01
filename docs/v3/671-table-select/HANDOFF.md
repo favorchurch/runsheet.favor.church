@@ -12,7 +12,7 @@ Written by the designer of issue 671 for the people who build it. The design is 
   - On a phone the format tools show only while words are selected.
   - The build may start: "Take it (Recommended)", once the service tabs were live. They are (PR 679, main 30cde616).
 - Two wording changes were made after the stamp, K1 and K2 in section 13. They are rico-mode main's decisions, not Rico's stamp.
-- A correction of the design, R3, waits for Rico's stamp: the colour swatches must not lie on the selected words. Section 14. Do not build it before his yes.
+- A correction of the design, R3, is GOLD STAMPED by Rico on 2027-01-01 (card read 09:11 Manila): "Yes, Gold Stamp (Recommended)". The colour swatches must not lie on the selected words. Content hash e5130dbfc00f, commit abb28fe5. Section 14. It is part of the target. The target is R3: R2 plus that correction.
 
 ## 2. The intent, unchanged
 
@@ -31,8 +31,8 @@ Mission: https://github.com/favorchurch/runsheet.favor.church/issues/671. Source
 ## 3. The target and how to open it
 
 - `DESIGN.md`: the design in one page (A to J), decisions D1 to D16, sizes, keys, states, what was checked and what was not (N1 to N9).
-- `evidence/R2-pictures-1440.jpg` and `evidence/R2-pictures-390.jpg`: the two sheets Rico looked at. `evidence/single`, `cover`, `checks`, `switch`: every screen on its own.
-- `prototype/`: the clickable version. `prototype/proto671/Proto671.tsx` and `proto671.css` hold the whole design. `prototype/mock.patch` holds the five small edits to the app's own files that let it run.
+- `evidence/R2-pictures-1440.jpg` and `evidence/R2-pictures-390.jpg`: the two sheets Rico looked at. `evidence/single`, `cover`, `checks`, `switch`: every screen on its own. `evidence/r3`: the swatches clear of the selected words, with the two before and after sheets Rico was sent for R3.
+- `prototype/`: the clickable version, at R3 (commit abb28fe5). R2 as first stamped is commit 6396a713. `prototype/proto671/Proto671.tsx` and `proto671.css` hold the whole design. `prototype/mock.patch` holds the five small edits to the app's own files that let it run.
 - Open it: follow "Rebuild" in `PROVENANCE.md`. Use main 30cde616 in step 1 in place of ec0c0c82: `src` and `public` are the same in both, checked with `git diff --quiet ec0c0c82 30cde616 -- src public`. Then http://127.0.0.1:8671/. The index page lists the journeys and has sample spreadsheet rows to copy. The address flags are in `PROVENANCE.md`.
 - While the designer's session runs, the same prototype answers at port 8671 of the designer's machine inside the tailnet.
 - The prototype code is a mock. It shows what the screen does, not how to build it. Production code is written fresh.
@@ -55,6 +55,7 @@ Widths 390 and 820 with touch, 1440 with mouse and keys. Text size smallest (-3)
 | C10 | Paste into a service with another set of columns | single/1440-12-other-columns |
 | C11 | A name still to check waits across a tab switch | single/1440-13-kept, 1440-13a-other-tab, switch/1440-kept-check and its a, b, c, switch/390-viewer-switch |
 | C12 | Section headings, offline, text sizes, table zoom 60% | checks/1440-sections, 1440-offline, 1440-small, 1440-large, 390-small, 390-large, cover/1440-zoom60 |
+| C13 | Swatches clear of the selected words in the middle and at the start of a table (R3, section 14) | r3/390-gap-sermon, 390-gap-mc1, 820-gap-sermon, 1440-gapd-mc1, 1440-gapd-sermon, 1440-gapd-first |
 
 Not drawn, because nothing new shows: the table locked while saving (every block action does nothing and the menu closes, as the cell menu does today) and an empty runsheet (nothing to select).
 
@@ -150,7 +151,7 @@ Everything the table does today with one cell stays: click selects, double-click
 
 ## 8. What must be true when it is built
 
-- AC1. At 390, 820 and 1440, with the same made-up data, each state of section 4 matches its picture: place, size, colour, type, spacing. Compare side by side or by image difference. The two top bars and the tabs are already on main and are not rebuilt.
+- AC1. At 390, 820 and 1440, with the same made-up data, each state of section 4 matches its picture: place, size, colour, type, spacing. Compare side by side or by image difference. The two top bars and the tabs are already on main and are not rebuilt. The six scenes of C13 (`evidence/r3`) count too, since Rico's stamp on R3.
 - AC2. Room for the table is not smaller than today. Measured in the prototype, px of table under the headings and whole activities: 390 at rest 573 and 7. 820 at rest 909 and 11. 1440 at rest 625 and 8. 1440 with a cell open in the last row 779 and 10, the same with words selected. 390 with the keyboard up 449 and 2, the same with words selected. No fixed row is added anywhere.
 - AC3. The seven journeys of the mission work by hand and in tests: copy a block from 9AM, go to 11AM by its tab, paste, people and songs are there, each song with its service key when it has one (K2), one Undo takes all of it back. Paste the sample rows from a spreadsheet, "Sam R." is asked, an answer writes it, Save waited until then. Clear a block, names and songs stay, one Undo restores. Ctrl or Cmd+B on a block makes every text cell bold, one Undo takes it back. On a phone with the keyboard up, select two words in the last row and make them bold without scrolling. Add a link the same way. A reader copies a block, and Delete does nothing.
 - AC4. A block copied in Runsheet and pasted into Google Sheets and into Excel gives clean rows and columns. A block copied in Sheets and in Excel pastes into Runsheet. Both with real files: the design did not test that (N4).
@@ -212,11 +213,11 @@ Asked for by the build of issue 671 (lane w15N:pK) and decided by rico-mode main
 
 Pictures: no picture of an app screen shows either case. No pasted song is asked in any of them, and what is copied to a spreadsheet is not on screen. Three places in the stamped files mention the earlier wording and are not screens to match: the sentence "both songs with their key arrive" on the prototype's index page (`evidence/checks/1440-index.jpg`), the copied text in `evidence/journeys.json` ("Morning Mercies (G)"), and part E of `DESIGN.md`. The song line "Morning Mercies Key G" inside the cells of the pictures is today's table and follows issue 251, not this design.
 
-## 14. R3: the swatches and the selected words (awaits Rico's stamp, do not build yet)
+## 14. R3: the swatches and the selected words (GOLD STAMPED by Rico 2027-01-01, part of the target)
 
 The build (lane w15N:pK) found a gap on 2027-01-01. On a phone the open cell often stands right above the cell bar, and then the swatches of Text colour and Highlight, which open upwards, lie on the selected words. The stamped pictures do not show it, because 390-07-words and 390-09-words-colour stand at the end of the table. The designer checked the stamped prototype: it does the same in the middle of a table, on a phone and also on a desktop, where the swatches open downwards from the small bar onto the words. That goes against part F ("never covers the selected words") and against the reason for the design, to format words where you see them.
 
-The correction is revision R3, content hash e5130dbfc00f. It changes behaviour Rico stamped in the clickable R2, so it needs his stamp for this part. It went to him through rico-mode main. Until his yes, build what the stamped pictures show.
+The correction is revision R3, content hash e5130dbfc00f, commit abb28fe5. It changes behaviour Rico stamped in the clickable R2, so it needed his stamp for this part. It went to him through rico-mode main, and he stamped it on 2027-01-01: "Yes, Gold Stamp (Recommended)" (`STAMP.md`, "Gold Stamp on R3"). Build R3-1, R3-2 and R3-3 as written here.
 
 - R3-1. Phone tools (G), every width that uses the cell bar. The swatches still open upwards from the cell bar. When they open, the table moves on until the last line of the selected words is 8px above the swatches. It never moves so far that the first line of the selected words goes under the headings. It does not move back when the swatches close. At the end of the table, where it cannot move further, the swatches may lie on the words. No new part on the screen, no motion. The table's own rule that keeps the caret's line in view (`src/v3/bulk/caretInView.ts`, 8px) is the same kind of move, with the top of the swatches as the lower edge.
 - R3-2. Small bar (F). The swatches open on the side of the bar away from the words: upwards when the bar is above the words, downwards when the bar is below them. Where that side has no room in the window they open on the other side. They keep their place against the button: 4px from it.
@@ -224,4 +225,4 @@ The correction is revision R3, content hash e5130dbfc00f. It changes behaviour R
 
 Pictures, in `evidence/r3`: `R3-swatches-390.jpg` and `R3-swatches-1440.jpg` show before and after. Singles: `390-gap-sermon`, `390-gap-mc1`, `820-gap-sermon`, `1440-gapd-mc1`, `1440-gapd-sermon`, `1440-gapd-first`. The stamped swatch scenes are unchanged: `390-stamped-09` and `1440-stamped-09` equal R2's pictures pixel for pixel, and so do all 64 R2 captures.
 
-When Rico has stamped R3, this section becomes part of the target, and AC1 gains these scenes. The attach-link field is not touched by this: it opens in the cell, as stamped.
+This section is part of the target, and AC1 has these scenes (C13 in section 4). The attach-link field is not touched by this: it opens in the cell, as stamped, and while it is open the words that were selected are not highlighted. Main passed that on with the stamp: the link field stays as stamped, without highlight.
