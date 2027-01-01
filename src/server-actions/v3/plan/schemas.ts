@@ -30,6 +30,7 @@ export const SaveFieldInputSchema = z.object({
   field: FieldSchema,
   baseValue: BaseValueSchema,
   value: ValueSchema,
+  songItemId: SongIdSchema.nullable().optional(),
   restoring: z.boolean().optional(),
 });
 
@@ -166,6 +167,7 @@ export const SaveDraftInputSchema = z
           baseValue: BaseValueSchema,
           value: ValueSchema,
           restoring: z.boolean().optional(),
+          songItemId: SongIdSchema.nullable().optional(),
           edit: EditNumberSchema,
         }),
       )

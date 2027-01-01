@@ -1,4 +1,4 @@
-/* favor-app-mcp 0.5.5 sha256:cc161c3898960a0c73a6b36ac685dcec537502b18fe48b9c014deaeb815fa9c9. Generated: do not edit. */
+/* favor-app-mcp 0.5.8 sha256:68e488da99f6e280d2ff6af052880f74a38e08e6160c6318dddca520de237a2d. Generated: do not edit. */
 export declare const CONFIRM_PATH: string;
 declare const confirmAddress: (origin: string, id: string) => string;
 declare const statusToolName: (app: string) => string;
@@ -19,8 +19,9 @@ export type NewChange<Session> = {
     session: Session;
     shown: StoredChange['shown'];
     timeoutMs: number;
+    working?(work: Promise<unknown>): void;
 };
-declare function previewOf<Session>(ports: AppPorts<Session>, call: Pick<NewChange<Session>, 'tool' | 'args' | 'session' | 'timeoutMs'> & {
+declare function previewOf<Session>(ports: AppPorts<Session>, call: Pick<NewChange<Session>, 'tool' | 'args' | 'session' | 'timeoutMs' | 'working'> & {
     personId: number;
 }): Promise<Preview>;
 declare function newChange<Session>(deps: AskDeps<Session>, call: NewChange<Session>): Promise<StoredChange>;
@@ -545,7 +546,7 @@ export type RateLimit = {
     max: number;
     seconds: number;
 };
-declare const connectionLimit: (grantId: string) => RateLimit;
+declare const personLimit: (personId: number) => RateLimit;
 declare const changeLimits: (personId: number) => RateLimit[];
 export declare const previewLimit: (personId: number) => RateLimit;
 export declare function takeLimits(redis: RedisPort, redisPrefix: string, limits: RateLimit[]): Promise<{
@@ -554,6 +555,10 @@ export declare function takeLimits(redis: RedisPort, redisPrefix: string, limits
     ok: false;
     retryAfter: number;
 }>;
+declare const PERSON_RUNS = 4;
+declare function takePlace(redis: RedisPort, redisPrefix: string, personId: number, run: string, seconds: number, until: number): Promise<boolean>;
+declare function keepPlace(redis: RedisPort, redisPrefix: string, personId: number, run: string, seconds: number): Promise<void>;
+declare function leavePlace(redis: RedisPort, redisPrefix: string, personId: number, run: string): Promise<void>;
 declare const digest: (value: unknown) => string;
 export type Edit = {
     claim: string;
@@ -886,10 +891,12 @@ export type AssistantClient = {
     name: string;
     redirectUris: string[];
 };
+export declare const showsCodeToPerson: (redirectUri: string) => boolean;
 export declare const KNOWN_ASSISTANTS: readonly {
     name: string;
     callbacks: readonly string[];
     documents: readonly string[];
+    callbacksOnly?: true;
 }[];
 export declare function knownAssistantName(clientId: string, redirectUri: string): string | null;
 export declare function loopbackRedirectKey(uri: string): string | null;

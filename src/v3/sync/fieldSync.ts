@@ -49,6 +49,8 @@ export interface FieldEntry {
   savedAt?: number;
   /** The last send never reached the server: sent again on reconnect. */
   unreachable?: boolean;
+  /** Song this key was set for (SONGKEYS only), when supplied. */
+  songItemId?: number | null;
 }
 
 export interface FieldSaveRequest {
@@ -56,6 +58,8 @@ export interface FieldSaveRequest {
   field: string;
   baseValue: string | null;
   value: string;
+  /** Song this key was set for (SONGKEYS only), when supplied. */
+  songItemId?: number | null;
 }
 
 export type FieldSaveTransport = (request: FieldSaveRequest) => Promise<SaveFieldResult>;
@@ -79,7 +83,7 @@ export interface FieldSyncSnapshot {
 
 export interface FieldSync {
   /** Records what the person typed. `loaded` is the plan's current value for the field. */
-  edit(itemId: number, field: string, value: string, loaded: string, base?: string | null): void;
+  edit(itemId: number, field: string, value: string, loaded: string, base?: string | null, songItemId?: number | null): void;
   /**
    * Puts `value` in a failed field and sends it against `base`. For an engine whose sends can fail: a send
    * that got no answer may or may not have landed, and the field cannot read as saved until Rock says so.
@@ -182,7 +186,13 @@ export function createFieldSync(options: FieldSyncOptions): FieldSync {
 
     let result: SaveFieldResult | null = null;
     try {
-      result = await options.save({ itemId: entry.itemId, field: entry.field, baseValue: entry.base, value: sent });
+      result = await options.save({
+        itemId: entry.itemId,
+        field: entry.field,
+        baseValue: entry.base,
+        value: sent,
+        ...(entry.songItemId !== undefined ? { songItemId: entry.songItemId } : {}),
+      });
     } catch {
       result = null;
     }
@@ -224,13 +234,22 @@ export function createFieldSync(options: FieldSyncOptions): FieldSync {
   }
 
   return {
-    edit(itemId, field, value, loaded, typedFrom) {
+    edit(itemId, field, value, loaded, typedFrom, songItemId) {
       const key = fieldKey(itemId, field);
       const found = entries.get(key);
       // A confirmed value the plan has since moved past (reloaded with it, or with a later edit by
       // someone else): the reloaded value is the new starting point, as if nothing had been typed.
-      const prev = found && found.state === 'saved' && !inFlight.has(key) && found.loaded !== loaded ? undefined : found;
-      if (!prev && value === loaded) {
+      // An explicit base (`typedFrom`) or changed `songItemId` on a settled entry also starts fresh.
+      const prev =
+        found &&
+        found.state === 'saved' &&
+        !inFlight.has(key) &&
+        (found.loaded !== loaded ||
+          (typedFrom !== undefined && typedFrom !== found.base) ||
+          (songItemId !== undefined && found.songItemId !== songItemId))
+          ? undefined
+          : found;
+      if (!prev && value === loaded && (typedFrom === undefined || typedFrom === value)) {
         if (found) {
           entries.delete(key);
           emit();
@@ -262,6 +281,7 @@ export function createFieldSync(options: FieldSyncOptions): FieldSync {
         error: invalid ?? undefined,
         savedAt: prev?.savedAt,
         unreachable: prev?.unreachable,
+        ...(songItemId !== undefined ? { songItemId } : prev?.songItemId !== undefined ? { songItemId: prev.songItemId } : {}),
       });
       if (state === 'pending') schedule(key);
       else cancel(key);

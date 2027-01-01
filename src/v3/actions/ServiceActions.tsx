@@ -30,6 +30,7 @@ import { ExportSheet } from './ExportSheet';
 import { serviceLabel } from './services';
 import { ShareSheet } from './ShareSheet';
 import { serviceShareUrl } from './shareLink';
+import { SongDetailsContext } from './songDetails';
 import { SongSheet } from './SongSheet';
 import type { CopyFromApi, ServiceActionsApi } from './types';
 
@@ -45,10 +46,13 @@ export interface CopiedRows {
 
 export interface SongRef {
   activityTitle?: string;
+  songKeys?: string;
   id: number | string;
   title: string;
   key?: string;
   bpm?: string | number;
+  /** The song is archived in Songs (issue 669). */
+  archived?: boolean;
 }
 
 /** What the host hands the workspace: its header menu entries, its Share button and the song opener. */
@@ -234,7 +238,9 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
 
   return (
     <>
-      {children({ moreItems: items, headerTools, openSong: (ref) => setSong(ref), compare, copied })}
+      <SongDetailsContext.Provider value={setSong}>
+        {children({ moreItems: items, headerTools, openSong: setSong, compare, copied })}
+      </SongDetailsContext.Provider>
 
       {sheet === 'share' ? <ShareSheet url={serviceShareUrl(plan.channelId, props.origin ?? APP_URL)} onClose={close} /> : null}
       {sheet === 'export' ? (
@@ -276,7 +282,20 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
           onDeleted={() => leave('/services')}
         />
       ) : null}
-      {song ? <SongSheet activityTitle={song.activityTitle} songId={song.id} title={song.title} songKey={song.key} bpm={song.bpm} api={api} onClose={() => setSong(null)} /> : null}
+      {song ? (
+        <SongSheet
+          activityTitle={song.activityTitle}
+          songKeys={song.songKeys}
+          songId={song.id}
+          title={song.title}
+          songKey={song.key}
+          bpm={song.bpm}
+          api={api}
+          onClose={() => setSong(null)}
+          libraryHref={Number.isSafeInteger(Number(song.id)) && Number(song.id) > 0 ? `/songs?song=${Number(song.id)}` : undefined}
+          archived={song.archived}
+        />
+      ) : null}
       {toast ? <Toast>{toast}</Toast> : null}
     </>
   );

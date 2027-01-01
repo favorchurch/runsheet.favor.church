@@ -1,5 +1,5 @@
-import { extractRunsheetCampus } from '@/lib/runsheetCampus';
-import { extractChannelDate, extractChannelTime, extractChannelTitleDisplay } from '@/lib/runsheetDate';
+import { extractRunsheetCampus, isGlobalRunsheetTitle } from '@/lib/runsheetCampus';
+import { extractChannelDate, extractChannelTime, extractChannelTitleDisplay, parseTimeToSortSignature } from '@/lib/runsheetDate';
 import { resolveSiblings } from '@/lib/runsheetSiblings';
 import { isMasterTemplateName } from '@/lib/runsheetTemplate';
 import type { ServiceOption } from './types';
@@ -53,6 +53,27 @@ export function copyTargets(source: Pick<ServiceOption, 'channelId' | 'name'>, s
     resolveSiblings(source.channelId, source.name, services.map((s) => ({ id: s.channelId, name: s.name, time: s.time }))).map((s) => s.channelId),
   );
   return services.filter((service) => siblingIds.has(service.channelId));
+}
+
+/**
+ * What Compare offers beside a runsheet, for viewing only (issue 601): a campus service's same-day siblings. A Global
+ * event has none, so it gets the campus services of its day by time, then the other Global events, the nearest day
+ * first. Where changes may be written is copyTargets, never this.
+ */
+export function compareOffers(here: Pick<ServiceOption, 'channelId' | 'name'>, services: readonly ServiceOption[]): ServiceOption[] {
+  if (!isGlobalRunsheetTitle(here.name)) return copyTargets(here, services);
+  const day = extractChannelDate(here.name)?.getTime();
+  const others = services
+    .filter((service) => service.channelId !== here.channelId && !isMasterTemplateName(service.name))
+    .map((service) => {
+      const at = extractChannelDate(service.name)?.getTime();
+      return { service, away: at === undefined || day === undefined ? Infinity : Math.abs(at - day), time: parseTimeToSortSignature(service.time || extractChannelTime(service.name)) || '99' };
+    });
+  type Other = (typeof others)[number];
+  const byDayThenTime = (a: Other, b: Other) => (a.away === b.away ? a.time.localeCompare(b.time) : a.away - b.away);
+  const campus = others.filter(({ service, away }) => away === 0 && extractRunsheetCampus(service.name) !== null);
+  const global = others.filter(({ service }) => isGlobalRunsheetTitle(service.name));
+  return [...campus.sort(byDayThenTime), ...global.sort(byDayThenTime)].map(({ service }) => service);
 }
 
 /** Copy from: every other service of the same campus, on any date. A master template is not a service. */

@@ -47,6 +47,9 @@ describe('shell CSS (SPEC sections 4 and 5)', () => {
     expect(rule(narrow, '.v3 .v3-tabbar')).toMatch(/position: fixed/);
     expect(rule(narrow, '.v3 .v3-tabbar')).toMatch(/height: calc\(var\(--tab-h\) \+ env\(safe-area-inset-bottom\)\)/);
     expect(rule(wide, '.v3 .v3-tabbar')).toMatch(/display: none/);
+    // Four destinations (issue 669).
+    expect(rule(narrow, '.v3 .v3-tabbar')).toMatch(/grid-template-columns: repeat\(4, minmax\(0, 1fr\)\)/);
+    expect(rule(narrow, '.v3 .v3-tabbar .v3-mark')).toMatch(/width: 25%/);
   });
 
   it('makes the page header deep green under 900 only, and the service header at every width, with the on-dark focus ring', () => {
@@ -179,11 +182,10 @@ describe('contextual Runsheet tab, R2 geometry (issue 267)', () => {
     expect(rule(shellCss, ".v3 [data-motion='reduced'] .v3-tab-live")).toMatch(/--live-press: 0ms/);
   });
 
-  it('gives the bar four columns with a 25% mark when the tab is there, under 900', () => {
+  it('gives the bar five columns with a 20% mark when the tab is there, under 900', () => {
     const narrowTab = media(shellCss.slice(shellCss.indexOf('--live-tile-w')), 'max-width: 899px');
-    expect(rule(narrowTab, '.v3 .v3-tabbar[data-runsheet-tab]')).toMatch(/grid-template-columns: repeat\(4, minmax\(0, 1fr\)\)/);
-    expect(rule(narrowTab, '.v3 .v3-tabbar[data-runsheet-tab] .v3-mark')).toMatch(/width: 25%/);
-  });
+    expect(rule(narrowTab, '.v3 .v3-tabbar[data-runsheet-tab]')).toMatch(/grid-template-columns: repeat\(5, minmax\(0, 1fr\)\)/);
+    expect(rule(narrowTab, '.v3 .v3-tabbar[data-runsheet-tab] .v3-mark')).toMatch(/width: 20%/);  });
 
   it('fills the 44 high rail row with a 14 radius, expanded or collapsed, from 900', () => {
     const railTab = media(shellCss.slice(shellCss.indexOf('--live-tile-w')), 'min-width: 900px');

@@ -34,10 +34,10 @@ it('registers the N267 renders once, in the registry, as static fixtures', () =>
   for (const [id, screenFixture] of Object.entries(n267Fixtures)) expect(fixtureRegistry[id]).toBe(screenFixture);
 });
 
-it('renders Services with three tabs (and the rail\'s Runsheet link) and no live cue', async () => {
+it('renders Services with four tabs (and the rail\'s Runsheet link) and no live cue', async () => {
   mockPath = '/dev/v3/N267-services';
   await show(<N267Services />);
-  expect(navs().map(names)).toEqual([['Home', 'Roster', 'Services', 'Runsheet'], ['Home', 'Roster', 'Services']]);
+  expect(navs().map(names)).toEqual([['Home', 'Roster', 'Services', 'Songs', 'Runsheet'], ['Home', 'Roster', 'Services', 'Songs']]);
   expect(document.querySelector('.v3-live-dot')).toBeNull();
 });
 
@@ -49,7 +49,7 @@ it.each([
   mockPath = '/dev/v3/N267-open';
   await show(<Fixture />);
   for (const nav of navs()) {
-    expect(names(nav)).toEqual(['Home', 'Roster', 'Services', 'Runsheet']);
+    expect(names(nav)).toEqual(['Home', 'Roster', 'Services', 'Songs', 'Runsheet']);
     expect(within(nav).getByRole('link', { name: 'Runsheet' })).toHaveAttribute('aria-current', 'page');
   }
   expect(document.querySelector('.v3-live-dot')).toBeNull();

@@ -26,6 +26,8 @@ export interface DraftFieldChange {
   value: string;
   /** An older value put back, as saveField's `restoring`. */
   restoring?: boolean;
+  /** Song this key was set for, when supplied. */
+  songItemId?: number | null;
   /**
    * Raised when the person sets this cell again after an answer said it was stored: that is a new
    * change, checked and written. A resend keeps the number, and what it stored counts as done.

@@ -523,6 +523,26 @@ describe('createService with an existing schedule', () => {
     ]);
   });
 
+  it('takes each template song with its key', async () => {
+    asEditor();
+    details.mockImplementation((async (id: number) =>
+      id === 30
+        ? {
+            success: true,
+            data: {
+              name: 'MNL // Youth Template',
+              items: [{ id: 1, title: 'Worship', order: 1, duration: 20, songItemId: 555, attributeValues: { SONGKEYS: 'Bb-B' } }],
+            },
+          }
+        : { success: true, data: { name: 'new', items: [] } }) as never);
+
+    await createService({ campus: 'MNL', type: 'sunday', date: '2026-12-20', scheduleId: 55, templateId: 30 });
+
+    expect(bulkSave.mock.calls[0][1]).toEqual([
+      expect.objectContaining({ isNew: true, songItemId: 555, attributeValues: expect.objectContaining({ SONGKEYS: 'Bb-B' }) }),
+    ]);
+  });
+
   it.each([
     ['the campus default', {}, { skipIfExists: true }],
     ['an empty start', { empty: true }, { skipIfExists: true, templateOptional: true }],

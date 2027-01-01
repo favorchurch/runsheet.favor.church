@@ -286,6 +286,17 @@
   gap: var(--s2);
   margin-top: var(--s4);
 }
+/* a long chart name wraps inside its button, so the key at its end stays readable (issue 724) */
+.v3 .v3-act-files .v3-btn {
+  max-width: 100%;
+  padding-block: var(--s2);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.v3 .v3-act-files .v3-ic {
+  flex-shrink: 0;
+}
 .v3 .v3-act-song-sec {
   margin-top: var(--s4);
 }

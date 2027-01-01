@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { HIDDEN_ATTRIBUTE_KEYS, isPersonColumn, SECTION_ATTRIBUTE_KEY, SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
+import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
 import { assertChannelAnswer } from '@/lib/rockChannelAnswer';
 import { isRestrictedColumn } from '@/lib/v3/plan/planModel';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY } from '@/lib/v3/plan/types';
@@ -241,6 +242,8 @@ export async function loadSharedPlanDetails(channelId: number, forCopy = false):
     // Never a column, but the row keeps it: it is what makes the row a section heading.
     const section = rawValue(SECTION_ATTRIBUTE_KEY);
     if (section) attributeValues[SECTION_ATTRIBUTE_KEY] = section;
+    const songKeys = rawValue(SONG_KEYS_FIELD_KEY);
+    if (songKeys) attributeValues[SONG_KEYS_FIELD_KEY] = songKeys;
     // The activity title attribute is the source of truth; Rock's Title is its plain-text mirror.
     const title = attributeValues[TITLE_FIELD_KEY] || item.Title || '';
     attributeValues[TITLE_FIELD_KEY] = title;
@@ -284,6 +287,7 @@ export async function loadSharedPlanDetails(channelId: number, forCopy = false):
       columns,
       items: rows,
       ...((attributes ?? []).some((attr) => attr.Key === SECTION_ATTRIBUTE_KEY) ? { sectionsEnabled: true as const } : {}),
+      ...((attributes ?? []).some((attr) => attr.Key === SONG_KEYS_FIELD_KEY) ? { songKeysEnabled: true as const } : {}),
     },
   };
 }
