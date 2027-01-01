@@ -19,4 +19,5 @@ export const blockFixtures: Record<string, ComponentType> = {
   'S671-pasted': scene('pasted'),
   'S671-missing': scene('missing'),
   'S671-sections': scene('sections'),
+  'S671-reordered': scene('reordered'),
 };

@@ -16,7 +16,7 @@ import { emptyDevice } from '@/v3/workspace/fixtures/saveCancel/screens';
  * tests use real presses, not these.
  */
 
-export type S671State = 'table' | 'block' | 'copied' | 'scrolled' | 'viewer' | 'menu' | 'cleared' | 'bold' | 'pasted' | 'missing' | 'sections';
+export type S671State = 'table' | 'block' | 'copied' | 'scrolled' | 'viewer' | 'menu' | 'cleared' | 'bold' | 'pasted' | 'missing' | 'sections' | 'reordered';
 
 const DAY: Record<string, NonNullable<R6Options['service']>> = { '2291': 'sun9', '2292': 'sun11', '2293': 'sun16' };
 const PERSON = { personId: 9, campus: 'MNL' } as const;
@@ -49,6 +49,17 @@ const withKids = (plan: ServicePlan): ServicePlan => ({
   })),
 });
 
+/** 4 PM for a landing by key: the team columns stand the other way round, and hold words of their own. */
+const reordered = (plan: ServicePlan): ServicePlan => ({
+  ...plan,
+  columns: [...plan.columns].reverse(),
+  activities: plan.activities.map((activity) => ({
+    ...activity,
+    detail: '<p>4 PM detail</p>',
+    teamNotes: activity.teamNotes.map((note) => ({ ...note, value: '4 PM ' + note.label })),
+  })),
+});
+
 const stored = (input: SaveDraftInput): SaveDraftResult =>
   ({
     status: 'saved',
@@ -76,7 +87,7 @@ interface Scene {
 }
 
 /** The states of the design's pictures: from 700 px wide the desktop one, else the phone's. */
-function sceneOf(state: Exclude<S671State, 'table' | 'sections'>, wide: boolean, desktop: boolean): Scene {
+function sceneOf(state: Exclude<S671State, 'table' | 'sections' | 'reordered'>, wide: boolean, desktop: boolean): Scene {
   const key = state === 'cleared' ? 'Delete' : state === 'bold' ? 'b' : undefined;
   const into = state === 'pasted' ? '11AM' : state === 'missing' ? '4PM' : undefined;
   // The phone's cleared block starts at the Activity column: a name is kept, so the note is said.
@@ -110,7 +121,7 @@ const GIVE_UP_MS = 20_000;
 /** Presses the grid into a scene's state, each press as soon as what it needs is on the page. */
 function useScene(state: S671State) {
   useEffect(() => {
-    if (state === 'table' || state === 'sections') return;
+    if (state === 'table' || state === 'sections' || state === 'reordered') return;
     const desktop = window.innerWidth >= 1200;
     const scene = sceneOf(state, window.innerWidth >= 700, desktop);
     const cell = (at: string) => document.querySelector<HTMLElement>('.v3-bk-grid [data-cell="' + at + '"]');
@@ -222,7 +233,7 @@ export function S671Screen({ state }: { state: S671State }) {
       bulk
       compare
       quiet
-      reshape={id === '2292' ? fromTemplate : id === '2293' ? withKids : undefined}
+      reshape={id === '2292' ? fromTemplate : id === '2293' ? (state === 'reordered' ? reordered : withKids) : undefined}
       songs={id === '2292' ? NO_SONGS : SONGS}
       // The section headings of issue 255, for a block that passes over them.
       sections={state === 'sections' ? 'sections' : undefined}

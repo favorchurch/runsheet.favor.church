@@ -120,15 +120,19 @@ export const sideways = (page: Page) => page.evaluate(() => document.documentEle
 export const scrolled = (page: Page) => page.locator('.v3-bk-wrap').evaluate((el) => ({ left: el.scrollLeft, top: el.scrollTop, pageY: window.scrollY }));
 
 export const zoomOf = (page: Page) => page.locator('.v3-bk-grid').evaluate((el) => Number((el as HTMLElement).style.zoom || 1));
-/** Sets the table's zoom as a Ctrl+scroll does, until it is at or past `scale`. */
+/**
+ * Sets the table's zoom to exactly `scale` with Ctrl+scroll steps sized to land on it: a step scales by
+ * e^(-deltaY / 100), 25 at most (zoomModel.wheelScale).
+ */
 export async function zoomTo(page: Page, scale: number) {
-  for (let i = 0; i < 80; i++) {
+  for (let i = 0; i < 20; i++) {
     const at = await zoomOf(page);
-    if (Math.abs(at - scale) < 0.03) return;
-    await page.locator('.v3-bk-wrap').dispatchEvent('wheel', { deltaY: at > scale ? 8 : -8, ctrlKey: true, clientX: 700, clientY: 500 });
-    await page.waitForTimeout(30);
+    if (Math.abs(at - scale) < 0.0005) return;
+    const deltaY = Math.max(-25, Math.min(25, -100 * Math.log(scale / at)));
+    await page.locator('.v3-bk-wrap').dispatchEvent('wheel', { deltaY, ctrlKey: true, clientX: 200, clientY: 500 });
+    await page.waitForTimeout(60);
   }
-  expect(await zoomOf(page)).toBeCloseTo(scale, 1);
+  expect(await zoomOf(page)).toBeCloseTo(scale, 3);
 }
 
 /** What a cell reads: the box of an Activity or Duration cell, then its song line or other words. */
