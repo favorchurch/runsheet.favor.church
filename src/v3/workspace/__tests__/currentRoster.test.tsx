@@ -259,8 +259,10 @@ it('counts a service whose page a tab of the day read ahead as loaded ahead', as
   rememberDay(2291, [{ channelId: 2291, text: '10AM' }, { channelId: 2292, text: '4PM' }]);
   render(element(heldFor(0)));
   expect(wasLoadedAhead(2292)).toBe(false);
+  // The tabs of the day are in the Table alone, and their addresses open the Table.
+  fireEvent.click(screen.getByRole('button', { name: 'Table' }));
   fireEvent.focus(screen.getByRole('link', { name: '4PM' }));
-  expect(mockPrefetch).toHaveBeenCalledWith('/services/2292', expect.anything());
+  expect(mockPrefetch).toHaveBeenCalledWith('/services/2292?view=bulk', expect.anything());
   expect(wasLoadedAhead(2292)).toBe(true);
   expect(wasLoadedAhead(2291)).toBe(false);
   await settle();
