@@ -1438,7 +1438,7 @@ describe('song replacement with a title key', () => {
   it('Cancel drops the replacement song and title change together', async () => {
     const base = keyedPlan();
     const plan: ServicePlan = { ...base, activities: base.activities.map((a) => a.id === ACT.fastSongs ? { ...a, title: '<p>Morning Praise (C)</p>', titleText: 'Morning Praise (C)', songKeys: '', fields: { ...a.fields, ACTIVITYTITLE: '<p>Morning Praise (C)</p>', SONGKEYS: '' } } : a) };
-    render(<Harness plan={plan} />);
+    render(<Harness plan={plan} send={async (input) => storedWithChanges(input, plan)} fieldSave={async (r) => ({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: { recorded: false, reason: 'unchanged' } })} />);
     openEditorOn('Morning Praise (C)');
     fireEvent.click(within(editor()!).getByRole('button', { name: 'Change song Paper Lantern Road' }));
     fireEvent.change(within(editor()!).getByRole('searchbox', { name: 'Search the song library' }), { target: { value: 'Cedar' } });
@@ -1524,7 +1524,7 @@ it.each([
 it('Cards: removing a song keeps the title key', () => {
   const base = keyedPlan();
   const plan: ServicePlan = { ...base, activities: base.activities.map((a) => a.id === ACT.fastSongs ? { ...a, title: '<p>Morning Praise (C)</p>', titleText: 'Morning Praise (C)', songKeys: '', fields: { ...a.fields, ACTIVITYTITLE: '<p>Morning Praise (C)</p>', SONGKEYS: '' } } : a) };
-  render(<Harness plan={plan} />);
+  render(<Harness plan={plan} send={async (input) => storedWithChanges(input, plan)} fieldSave={async (r) => ({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: { recorded: false, reason: 'unchanged' } })} />);
   openEditorOn('Morning Praise (C)');
   fireEvent.click(within(editor()!).getByRole('button', { name: 'Remove Paper Lantern Road' }));
   expect(within(editor()!).getByRole('textbox', { name: 'Title' })).toHaveValue('Morning Praise (C)');
