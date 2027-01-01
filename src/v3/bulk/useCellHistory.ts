@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { offerStep, silentStepPending, withoutOverlay } from '@/v3/ui/overlayHistory';
+import { offerStep, silentStepPending, stepBackSilently, withoutOverlay } from '@/v3/ui/overlayHistory';
 
 const ENTRY = 'v3BulkCell';
 
@@ -12,7 +12,7 @@ const ENTRY = 'v3BulkCell';
  */
 function takeStepBack(href: string | null): boolean {
   if (href === null || window.location.href !== href) return false;
-  window.history.back();
+  stepBackSilently();
   return true;
 }
 
@@ -55,7 +55,7 @@ export function useCellHistory(open: boolean, close: () => void): () => void {
       const now = state.current;
       if (now.skip > 0) {
         now.skip -= 1;
-        if (now.skip === 0 && now.open && !now.entry) push();
+        if (now.skip === 0 && now.open && !now.entry && !silentStepPending()) push();
         return;
       }
       if (!now.entry) {

@@ -102,6 +102,15 @@ export function offerStep(href: string | null): void {
   offered = href;
 }
 
+/**
+ * history.back() over an entry this app put in, counted here: no overlay reads it as the person's Back, and one that
+ * opens before it lands waits to put its own entry in. The Table's open cell takes its step back with it too.
+ */
+export function stepBackSilently(): void {
+  silent += 1;
+  window.history.back();
+}
+
 function markStep() {
   overlayStep = true;
   window.dispatchEvent(new Event(OVERLAY_STEP_EVENT));
@@ -174,9 +183,8 @@ function onPop() {
   if (closed) return;
   // An overlay's entry with no overlay open (left behind by a navigation or a reload): step over it.
   if (typeof at === 'string' && !stack.some((entry) => entry.id === at)) {
-    silent += 1;
     markStep();
-    window.history.back();
+    stepBackSilently();
   }
 }
 
@@ -261,8 +269,7 @@ export function useOverlayHistory(open: boolean, onBack: () => void, options: { 
         if (mine.popped || mine.handedOver || left || leaving) return;
         // Only the overlay whose entry is current goes back, so a page that moved on is never undone.
         if (stateOf()[OVERLAY_KEY] !== mine.id) return;
-        silent += 1;
-        window.history.back();
+        stepBackSilently();
       }, 0);
     };
   }, [open, off]);

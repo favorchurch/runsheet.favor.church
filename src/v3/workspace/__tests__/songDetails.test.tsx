@@ -167,6 +167,40 @@ it('Table, editing: the details of a song need no browser step to open from an o
   expect(title).toHaveAttribute('readonly');
 });
 
+it.each(['cell', 'sheet'])('Table, editing: details pressed while the step of a closed %s is still on its way back open and stay, and Back closes them', async (closed) => {
+  render(<Runsheet canEdit />);
+  fireEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: /Table/ }));
+  const grid = screen.getByRole('table', { name: 'Table grid' });
+  const title = within(grid).getByDisplayValue('Opening');
+  const small = nameOf(LANTERN, grid);
+  const settle = (ms = 50) => act(async () => new Promise((done) => setTimeout(done, ms)));
+  const realBack = window.history.back.bind(window.history);
+  const before = window.history.state;
+  if (closed === 'cell') {
+    fireEvent.doubleClick(title);
+    await waitFor(() => expect(title).not.toHaveAttribute('readonly'));
+  } else {
+    fireEvent.click(small);
+    expect(sheet(LANTERN)).toBeInTheDocument();
+  }
+  // A slow browser: the step is asked for and lands later.
+  const held = jest.spyOn(window.history, 'back').mockImplementation(() => undefined);
+  if (closed === 'cell') fireEvent.keyDown(title, { key: 'Escape' });
+  else fireEvent.click(within(sheet(LANTERN)!).getByRole('button', { name: 'Close' }));
+  await settle();
+  expect(held).toHaveBeenCalledTimes(1);
+  fireEvent.click(small);
+  expect(sheet(LANTERN)).toBeInTheDocument();
+  held.mockRestore();
+  await act(async () => realBack());
+  await settle(200);
+  expect(sheet(LANTERN)).toBeInTheDocument();
+  await back();
+  await waitFor(() => expect(sheet(LANTERN)).not.toBeInTheDocument());
+  await settle();
+  expect(Object.keys(window.history.state ?? {}).sort()).toEqual(Object.keys(before ?? {}).sort());
+});
+
 it.each([0, 1, 2, 3])('Table, editing: details closed, a title opened and details pressed again at once stay open, whatever step is still on its way (%i tasks between)', async (tasks) => {
   const wait = () => act(async () => new Promise((done) => setTimeout(done, 0)));
   render(<Runsheet canEdit />);
