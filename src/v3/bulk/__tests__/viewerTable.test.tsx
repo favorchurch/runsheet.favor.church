@@ -70,7 +70,7 @@ describe('read-only table for view-only people (#305)', () => {
 
     // Songs still show, read-only (no button), with a text space between title and key.
     const songLine = within(grid).getByText('Morning Mercies').closest('.v3-bk-song');
-    expect(songLine?.textContent).toBe('Morning Mercies Key G');
+    expect(songLine?.textContent).toBe('Morning Mercies Original key G');
     expect(within(grid).queryByRole('button', { name: /Morning Mercies/ })).not.toBeInTheDocument();
 
     // Link chip renders read-only with no remove button.
@@ -119,7 +119,16 @@ describe('read-only table for view-only people (#305)', () => {
     );
     fireEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: /Table/ }));
     const grid = screen.getByRole('table', { name: 'Runsheet table' });
-    expect(within(grid).getByText('Morning Mercies').closest('.v3-bk-song')?.textContent).toBe('Morning Mercies Key G');
+    expect(within(grid).getByText('Morning Mercies').closest('.v3-bk-song')?.textContent).toBe('Morning Mercies Original key G');
     expect(within(grid).queryByRole('button', { name: /Morning Mercies/ })).not.toBeInTheDocument();
   });
+  it('omits the library key from a keyed activity song', () => {
+    const target = VIEWER.activities[5];
+    const plan = { ...VIEWER, activities: VIEWER.activities.map((a) => a.id === target.id ? { ...a, titleText: 'Joy (Bb-B)', title: 'Joy (Bb-B)' } : a) };
+    render(<Harness plan={plan} initial={{ layout: 'bulk' }} songs={{ [target.id]: [{ id: 1, title: 'Morning Mercies', key: 'G' }] }} />);
+    const song = screen.getByText('Morning Mercies').closest('.v3-bk-song');
+    expect(song).toHaveTextContent('Morning Mercies');
+    expect(song?.textContent).toBe('Morning Mercies');
+  });
+
 });

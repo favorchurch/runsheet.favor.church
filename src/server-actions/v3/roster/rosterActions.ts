@@ -21,6 +21,7 @@ import {
   needsResponseCount,
   type RosterCountResult,
 } from '@/lib/v3/roster/rosterModel';
+import { withSetUpLabels } from '@/lib/v3/roster/setUpTimes';
 import { RockHttpError, rockGet, rockPut } from '@/server-actions/internal/rockFetch';
 import { WriteLockBusyError, rosterLockKey, withWriteLock } from '@/server-actions/internal/writeLock';
 import {
@@ -99,7 +100,7 @@ async function loadMyAssignments(input: { from: string; to: string }): Promise<M
       // The page does not wait for the badge's cache.
       void slot.then(({ version }) => keepRosterCount(who.personId, version, kept)).catch(() => undefined);
     }
-    return { success: true, assignments: sortAssignments(assignments) };
+    return { success: true, assignments: withSetUpLabels(sortAssignments(assignments)) };
   } catch (error) {
     console.error('[v3-roster] assignments read failed', error instanceof Error ? error.message : error);
     return { success: false, assignments: [], error: READ_FAILED };

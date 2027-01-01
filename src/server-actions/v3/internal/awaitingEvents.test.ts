@@ -272,12 +272,22 @@ describe('the reads', () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     rock.mockRejectedValue(new Error('down') as never);
     expect(await list(editorOf('MNL'))).toEqual([]);
+    expect(await readAwaitingSchedules(editorOf('MNL') as never, 'all')).toEqual({ global: [], campus: [], unread: true });
     jest.useFakeTimers();
     rock.mockReturnValue(new Promise(() => undefined) as never);
     const slow = list(editorOf('MNL'));
+    const marked = readAwaitingSchedules(editorOf('MNL') as never, 'all');
     await jest.advanceTimersByTimeAsync(3_000);
     expect(await slow).toEqual([]);
+    expect(await marked).toMatchObject({ unread: true });
     jest.useRealTimers();
     warn.mockRestore();
+  });
+
+  it('are not called unread when there are none, or none are read for this person', async () => {
+    schedules = [];
+    for (const session of [editorOf('MNL'), rosteredVolunteer]) {
+      expect(await readAwaitingSchedules(session as never, 'all')).toEqual({ global: [], campus: [] });
+    }
   });
 });

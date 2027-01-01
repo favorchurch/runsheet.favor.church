@@ -80,7 +80,14 @@ describe('rockPreacherNotesAttribute', () => {
   });
 
   describe('read operations (getPreacherNotesAttributeValue)', () => {
-    it('reads via rockGet(/ContentChannels/<id>, { loadAttributes: simple }, true) and returns [] when AttributeValues is missing or channel is null', async () => {
+    it('fails on an empty answer, so that no write starts from "no notes"', async () => {
+      mockRockGet.mockImplementation(async (url: string) => (url === '/ContentChannels/42' ? null : [{ Id: 1 }]));
+      await expect(getPreacherNotesAttributeValue(42)).rejects.toThrow('Invalid Rock response: /ContentChannels/42');
+      await expect(mutatePreacherNotesAttribute(42, (notes) => [...notes, { name: 'New.pdf', path: 'BinaryFile/1' } as never])).rejects.toThrow('Invalid Rock response');
+      expect(mockRockPost).not.toHaveBeenCalled();
+    });
+
+    it('reads via rockGet(/ContentChannels/<id>, { loadAttributes: simple }, true) and returns [] when AttributeValues is missing', async () => {
       mockRockGet.mockImplementation(async (url: string) => {
         if (url === '/ContentChannels/42') {
           return { Id: 42, AttributeValues: null };
@@ -423,6 +430,7 @@ describe('rockPreacherNotesAttribute', () => {
     });
 
     it('queues a second change on this instance, so the write lock never refuses it', async () => {
+      mockRockGet.mockResolvedValue({ Id: 42, AttributeValues: null });
       jest.useFakeTimers();
       try {
         let finishFirst = () => {};

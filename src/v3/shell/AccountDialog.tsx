@@ -16,7 +16,7 @@ export interface AccountDialogProps {
   onClose: () => void;
   user: ShellUser;
   connectAi?: boolean;
-  /** Shows the app's own sign-in button (1.2.0) instead of 1.1.0. */
+  /** Shows the app's own sign-in button (1.3.0) instead of 1.1.0. */
   ownButton?: boolean;
   /** Server actions for listing and ending connected assistants. */
   assistants?: ConnectedAssistants;

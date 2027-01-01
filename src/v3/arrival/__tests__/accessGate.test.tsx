@@ -37,7 +37,7 @@ const at = (n: string) => new Date(Date.UTC(2026, 11, 12) + Number(n) * 1000).to
 
 /** `layoutRead` tells one read of the layout from the next: a refresh has a new one, a tap and Back do not. */
 const shell = (children: ReactNode, loadedBy = 'rina', layoutRead = '0') => (
-  <AppShell user={{ name: 'Rina Torres', initials: 'RT', campus: 'Manila' }} confirmed={{ personId: PEOPLE[loadedBy.split(' ')[0]], campuses: ['MNL'], accessStamp: loadedBy }} readAt={at(layoutRead)}>
+  <AppShell user={{ name: 'Rina Torres', initials: 'RT', campus: 'Manila' }} confirmed={{ personId: PEOPLE[loadedBy.split(/[ .]/)[0]], campuses: ['MNL'], accessStamp: loadedBy }} readAt={at(layoutRead)}>
     {children}
   </AppShell>
 );
@@ -111,9 +111,19 @@ describe.each([
     return screen.getByRole<HTMLInputElement>('textbox').value;
   }
 
-  it('starts the page afresh when a refresh finds another person', async () => {
+  it('starts the page afresh when a refresh finds another person by a stamp that does not say whose it is', async () => {
     expect(await typed(read('bea', '2'), 'bea')).toBe('');
     expect(screen.getByText('Page of bea')).toBeInTheDocument();
+  });
+
+  it('shows no page any more when a refresh finds another person', async () => {
+    go(address);
+    const view = render(shell(read('rina.all', '1'), 'rina.all'));
+    expect(screen.getByText('Page of rina.all')).toBeInTheDocument();
+    view.rerender(shell(read('bea.all', '2'), 'bea.all', '2'));
+    await act(async () => undefined);
+    expect(screen.queryByText(/Page of/)).not.toBeInTheDocument();
+    expect(screen.getByText(loading)).toBeInTheDocument();
   });
 
   it('keeps the page as it is when a refresh finds the same person', async () => {

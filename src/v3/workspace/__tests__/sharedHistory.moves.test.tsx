@@ -135,7 +135,7 @@ describe('straight after a move of several places, before any reload', () => {
     const { move, before, after } = await moveThreeUp();
     await press('Undo');
     await waitFor(() => expect(titles()).toEqual(before));
-    expect(move.mock.calls.map(([input]) => input.passing.length)).toEqual([3, 2, 1]);
+    expect(move.mock.calls.map(([input]) => input.passing.length)).toEqual([3]);
     await press('Redo');
     await waitFor(() => expect(titles()).toEqual(after));
     expect(toasts()).toEqual([]);
@@ -176,12 +176,48 @@ describe('straight after a move of several places, before any reload', () => {
 });
 
 describe('an undo Rock does not take', () => {
-  it.each([
-    ['a Rock error', () => Promise.resolve({ status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' })],
-    ['no answer', () => Promise.reject(new Error('offline'))],
-  ])('keeps the step for the next press after %s', async (_name, answer) => {
+  it.each([true, false])('waits for the reload after no answer, and then ends in the old order (stored: %s)', async (stored) => {
+    const actions = spyActions(plan);
+    const view = render(<Harness initial={{ layout: 'timeline' }} plan={plan} actions={actions} />);
+    const move = actions.moveActivity as jest.Mock;
+    const before = titles();
+    menu('MC2', 'Move up');
+    await saveMoves();
+    await actions.moveActivity({ itemId: idOf('MC2'), direction: 'up' });
+    await waitFor(() => expect(place('MC2')).toBe(before.indexOf('MC2') - 1));
+    const after = titles();
+    const real = move.getMockImplementation()!;
+    move.mockClear();
+    move.mockImplementationOnce(async (input) => {
+      if (stored) await real(input);
+      throw new Error('offline');
+    });
+
+    await press('Undo');
+    await pause();
+    // Before the reload nothing is judged by these rows, and nothing is sent.
+    await press('Undo');
+    await pause();
+    expect(move).toHaveBeenCalledTimes(1);
+    expect(titles()).toEqual(after);
+    expect(barButton('Undo')).toBeEnabled();
+
+    const rock = [...plan.activities];
+    if (!stored) {
+      const at = before.indexOf('MC2');
+      rock.splice(at - 1, 0, rock.splice(at, 1)[0]!);
+    }
+    view.rerender(<Harness initial={{ layout: 'timeline' }} plan={{ ...plan, activities: rock }} actions={actions} />);
+    await waitFor(() => expect(titles()).toEqual(stored ? before : after));
+    await press('Undo');
+    await waitFor(() => expect(titles()).toEqual(before));
+    expect(move).toHaveBeenCalledTimes(stored ? 1 : 2);
+    expect(barButton('Redo')).toBeEnabled();
+  });
+
+  it('keeps the step for the next press after a Rock error', async () => {
     const { move, before } = await moveThreeUp();
-    move.mockImplementationOnce(answer);
+    move.mockImplementationOnce(() => Promise.resolve({ status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' }));
     await press('Undo');
     await pause();
     expect(barButton('Undo')).toBeEnabled();

@@ -32,7 +32,7 @@ export async function rockGetSongDetails(params: {
       const items = (await rockGet('/ContentChannelItems', {
         $filter: `ContentChannelId eq 18 and Id eq ${songId}`,
         $top: 1,
-      })) as Array<{ Id: number; Title: string; Content?: string | null }> | null;
+      }, undefined, { mustBeList: true })) as Array<{ Id: number; Title: string; Content?: string | null }> | null;
 
       songItem = items?.[0] || null;
     } else if (title && title.trim()) {
@@ -41,7 +41,7 @@ export async function rockGetSongDetails(params: {
       const items = (await rockGet('/ContentChannelItems', {
         $filter: `ContentChannelId eq 18 and substringof('${q}', Title)`,
         $top: 10,
-      })) as Array<{ Id: number; Title: string; Content?: string | null }> | null;
+      }, undefined, { mustBeList: true })) as Array<{ Id: number; Title: string; Content?: string | null }> | null;
 
       if (items && items.length > 0) {
         songItem =

@@ -56,6 +56,10 @@ export const ITEMS = [
   item(14, 4, 'Roster: Worship leader', '0'),
 ];
 
+/** The rows Rock gives for a read of groups by id (`Id eq 1 or Id eq 2`): every one exists and is active. */
+export const groupsAsked = (filter: string) =>
+  [...filter.matchAll(/\bId eq (\d+)/g)].map(([, id]) => ({ Id: Number(id), CampusId: 1, IsActive: true }));
+
 export type RockRequest = { method: string; path: string; bearer: string | null; key: string | null };
 
 /** `people` maps a bearer token to the Rock person it belongs to. */
@@ -114,10 +118,11 @@ const NOTES = JSON.stringify([{ name: NOTE_NAME, path: 'BinaryFile/00000000-0000
 
 /**
  * The made-up Rock of the role proof: it answers for the people of `testPeople.ts`. Reads only. `broken` holds the paths
- * it fails on, and `reads` every path it was asked for.
+ * it fails on, `blank` those it answers with 200 and nothing at all, and `reads` every path it was asked for.
  */
 export function roleRock(options: { items?: unknown[] } = {}) {
   const broken = new Set<string>();
+  const blank = new Set<string>();
   const reads: string[] = [];
   const removed = new Set<number>();
   const people: [string, MadeUpPerson][] = ROLES.map((role) => [emailOf(role), PEOPLE[role]]);
@@ -225,6 +230,7 @@ export function roleRock(options: { items?: unknown[] } = {}) {
     reads.push(path);
     const withNotes = url.searchParams.get('loadAttributes') && path.startsWith('/ContentChannels/');
     if (broken.has(path) || (withNotes && broken.has('notes'))) return new Response('down', { status: 500 });
+    if (blank.has(path) || (withNotes && blank.has('notes'))) return new Response('');
     const one = /^\/ContentChannels\/(\d+)$/.exec(path);
     const found = one
       ? Object.values(ROLE_RUNSHEETS).find(({ Id }) => Id === Number(one[1]))
@@ -233,5 +239,5 @@ export function roleRock(options: { items?: unknown[] } = {}) {
     return new Response(JSON.stringify(one ? { ...found, ContentChannelTypeId: 13, ...(withNotes ? { AttributeValues: { PreacherNotes: { Value: NOTES } } } : {}) } : found));
   };
 
-  return { fetchFake, broken, reads, takeRoleAway: (recordId: number) => void removed.add(recordId) };
+  return { fetchFake, broken, blank, reads, takeRoleAway: (recordId: number) => void removed.add(recordId) };
 }

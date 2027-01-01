@@ -50,7 +50,7 @@ function orFilter(property: string, ids: number[]): string {
 type RosterRead = (path: string, params: RockQueryParams) => Promise<any[] | null>;
 
 /** Straight from Rock, for the signed-in caller. */
-const readLive: RosterRead = (path, params) => rockGet(path, params, true);
+const readLive: RosterRead = (path, params) => rockGet(path, params, true, { mustBeList: true });
 
 /** Runs one chunked OData read and flattens the results. */
 async function fetchChunked(
@@ -246,7 +246,7 @@ export async function fetchRosterScheduleMap(): Promise<RosterScheduleMap> {
           $filter: `GroupId eq ${groupId}`,
           $expand: 'Schedules',
           $select: 'GroupId,LocationId,Schedules/Id,Schedules/Name',
-        }) as Promise<any[] | null>,
+        }, undefined, { mustBeList: true }) as Promise<any[] | null>,
     ),
   );
 

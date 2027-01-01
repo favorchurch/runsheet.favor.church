@@ -30,6 +30,9 @@ export const workspaceFixtures: Record<string, ComponentType> = {
   S02: dynamic(() => screens().then((m) => m.M14Timeline)),
   // Issue 555: unsaved changes of someone who lost edit access.
   'S555-lost-changes': dynamic(() => screens().then((m) => m.S555LostChanges)),
+  'S251-read': dynamic(() => import('@/v3/live-edit/fixtures/screens').then((m) => ({ default: () => createElement(m.R6Screen, { service: 'sun9b', clock: 'before', editing: true, songKeys: true, top: true }) }))),
+  'S251-editor': dynamic(() => import('@/v3/live-edit/fixtures/screens').then((m) => ({ default: () => createElement(m.R6Screen, { service: 'sun9b', clock: 'before', editing: true, songKeys: true, expanded: [6], editorOpen: 6, reveal: 6 }) }))),
+  'S251-table': dynamic(() => import('@/v3/live-edit/fixtures/screens').then((m) => ({ default: () => createElement(m.R6Screen, { service: 'sun9b', clock: 'before', editing: true, songKeys: true, bulk: true }) }))),
   // Issue 422: the Global Timeline with unlinked key roles.
   'R422-global-timeline': dynamic(() => globalScreens().then((m) => m.R422GlobalTimeline)),
   // Issue 346: the Aa text sheet renders, A346-<stamped render id>.

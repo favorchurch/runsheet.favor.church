@@ -1,4 +1,4 @@
-import { deviceMoved, endDocument, newDocumentForTests, resetDeviceTurnForTests } from '@/v3/offline/deviceTurn';
+import { deviceMoved, endDocument, newDocumentForTests, noteOtherPerson, resetDeviceTurnForTests } from '@/v3/offline/deviceTurn';
 
 /**
  * Which access the pages of this document may show (issue 647). The newest read decides, by the server's own time of
@@ -12,6 +12,8 @@ export interface ReadAccess {
   newest?: NewestRead;
   /** The layout last given is older than the newest read. */
   layoutRefused?: true;
+  /** With ACCESS_ENDED: a read was another person's. The sign-in screen ends a document too, also for the same person. */
+  otherPerson?: true;
 }
 
 export interface NewestRead {
@@ -23,6 +25,7 @@ export interface NewestRead {
 export const ACCESS_ENDED = 'ended';
 
 const ENDED: ReadAccess = { revokedBy: ACCESS_ENDED };
+const ENDED_BY_ANOTHER: ReadAccess = { revokedBy: ACCESS_ENDED, otherPerson: true };
 const NOTHING_LEARNED: ReadAccess = {};
 let kept = NOTHING_LEARNED;
 
@@ -67,20 +70,24 @@ export function isOfAnother({ newest }: Pick<ReadAccess, 'newest'>, stamp: strin
  * else signed in meanwhile: the shell around it still names the earlier one, so this document ends.
  */
 export function takeRead(was: ReadAccess, stamp: string | null, readAt: string | undefined): ReadAccess {
-  if (isOver(was)) return ENDED;
+  if (isOver(was)) return was.otherPerson ? was : ENDED;
   if (isRefused(was, stamp, readAt)) return was.revokedBy === undefined ? { ...was, revokedBy: was.newest?.stamp } : was;
   const by = stamp ?? '';
-  if (isOfAnother(was, by)) return ENDED;
+  if (isOfAnother(was, by)) return ENDED_BY_ANOTHER;
   const newest = later(was.newest, by, readAt);
   if (newest === was.newest) return was;
   return { ...was, newest, revokedBy: was.newest?.stamp === by ? was.revokedBy : by };
 }
 
-/** Takes the layout of a load or a refresh, unless it is refused. */
+/**
+ * Takes the layout of a load or a refresh, unless it is refused. One for another person than the newest read ends this
+ * document, as a page's read does: a draft of the earlier person may be on screen, kept, or on its way to a Save.
+ */
 export function takeLayout(was: ReadAccess, stamp: string | null | undefined, readAt: string | undefined): ReadAccess {
-  if (isOver(was)) return ENDED;
+  if (isOver(was)) return was.otherPerson ? was : ENDED;
   if (isRefused(was, stamp ?? null, readAt)) return { revokedBy: was.newest?.stamp ?? was.revokedBy, newest: was.newest, layoutRefused: true };
   if (!stamp) return NOTHING_LEARNED;
+  if (isOfAnother(was, stamp)) return ENDED_BY_ANOTHER;
   return { revokedBy: was.revokedBy === undefined ? undefined : stamp, newest: later(was.newest, stamp, readAt) };
 }
 
@@ -91,6 +98,7 @@ export function startAccess(confirmed: string | null | undefined, readAt?: strin
 }
 
 export function keepAccess(access: ReadAccess): void {
+  if (access.otherPerson) noteOtherPerson();
   if (access.revokedBy === ACCESS_ENDED) endAccess();
   else if (kept.revokedBy !== ACCESS_ENDED) kept = access;
 }
