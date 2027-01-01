@@ -116,18 +116,31 @@ function useScene(state: S671State) {
     const mouse = (at: string, type: string, init: MouseEventInit = {}) => cell(at)?.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, ...init }));
     const tab = () => [...document.querySelectorAll<HTMLElement>('.v3-day-tab')].find((one) => one.textContent === scene.into);
     const marked = (at: string, attr: string) => () => cell(at)?.hasAttribute(attr) === true;
-    // The grid is drawn once its own chunks have loaded.
-    const drawn = () => cell(scene.from) !== null;
+    // The grid is drawn once its own chunks have loaded. The day's tabs and the fonts come after it and move the table,
+    // so a press made before them is undone.
+    const drawn = () => cell(scene.from) !== null && document.querySelector('.v3-day-tab[aria-current="page"]') !== null && document.fonts.status === 'loaded';
     const selected = marked(scene.from, 'data-selected');
     const block = marked(scene.to, 'data-rg');
     const copied = () => cell(scene.from)?.closest('.v3-bk-grid')?.querySelector('[data-cp]') != null;
     const press = (key: string, ctrlKey: boolean) => cell(scene.from)?.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey, bubbles: true, cancelable: true }));
     const { key, menu } = scene;
+    // The grid brings a newly selected cell into view a moment after the press. The table is scrolled once it has.
+    let shown = false;
+    const select = () => {
+      const from = cell(scene.from);
+      shown = false;
+      if (from)
+        from.scrollIntoView = (arg) => {
+          shown = true;
+          Element.prototype.scrollIntoView.call(from, arg);
+        };
+      mouse(scene.from, 'click');
+    };
     /** The other service's table is up once its tab is the open one. */
     const there = () => tab()?.getAttribute('aria-current') === 'page' && drawn();
 
     const steps: Step[] = [
-      [drawn, () => mouse(scene.from, 'click')],
+      [drawn, select],
       [
         selected,
         () => {
@@ -141,14 +154,15 @@ function useScene(state: S671State) {
     if (scene.into) {
       steps.push(
         [copied, () => tab()?.click()],
-        [there, () => mouse(scene.from, 'click')],
+        [there, select],
         // A paste event with nothing in it pastes what was last copied here: no clipboard of the machine is read.
         [selected, () => cell(scene.from)?.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: new DataTransfer() }))],
       );
     }
     // A pasted area is the block in the other service, from its first cell.
+    const made = scene.into ? marked(scene.from, 'data-rg') : scene.copy ? copied : block;
     steps.push([
-      scene.into ? marked(scene.from, 'data-rg') : scene.copy ? copied : block,
+      () => made() && shown,
       () => {
         const wrap = document.querySelector<HTMLElement>('.v3-bk-wrap');
         if (!wrap) return;
