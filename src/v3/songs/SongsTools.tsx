@@ -152,7 +152,8 @@ function Filters({ address, onChange, facets, canEdit, waiting }: Required<Pick<
       className="sg-filters"
       ref={wrap}
       onBlur={({ relatedTarget }) => {
-        if (relatedTarget && !isOurs(relatedTarget)) setOpen(false);
+        // Safari gives a pressed button no focus: it goes to the page's main, around the box. That is not leaving it.
+        if (relatedTarget && !isOurs(relatedTarget) && !relatedTarget.contains(wrap.current)) setOpen(false);
       }}
     >
       <Button

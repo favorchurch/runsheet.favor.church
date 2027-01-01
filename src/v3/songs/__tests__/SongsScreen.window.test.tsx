@@ -332,6 +332,42 @@ describe('the header row', () => {
     expect(box()).toBeNull();
   });
 
+  it('stays open when a press gives the focus to the page around it, as Safari does, and a second menu works', async () => {
+    mount();
+    await listed();
+    const page = document.querySelector<HTMLElement>('.v3')!;
+    page.tabIndex = -1;
+    /** Safari: the pressed button gets no focus, the nearest parent that can have it does. */
+    const press = (name: string | RegExp) => {
+      fireEvent.mouseDown(button(name));
+      act(() => page.focus());
+      expect(page).toHaveFocus();
+      fireEvent.click(button(name));
+    };
+    press('Filters');
+    press('Key');
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /^D/ }));
+    expect(button(/^Key: /)).toHaveFocus();
+    press('Tempo');
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /^No BPM/ }));
+    expect(new URLSearchParams(window.location.search).get('tempo')).not.toBeNull();
+    // Its own button closes it, and does not open it again.
+    expect(box()).not.toBeNull();
+    press(/^Filters/);
+    expect(box()).toBeNull();
+  });
+
+  it('closes its box when the focus goes on to a control outside it', async () => {
+    mount();
+    await listed();
+    fireEvent.click(button('Filters'));
+    act(() => button('Key').focus());
+    act(() => button('Tempo').focus());
+    expect(box()).not.toBeNull();
+    act(() => button('New song').focus());
+    expect(box()).toBeNull();
+  });
+
   it('opens Find over the row and closes it, and its icon says what is still searched', async () => {
     mount();
     await listed();
