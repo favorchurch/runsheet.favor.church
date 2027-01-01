@@ -5,6 +5,7 @@ import type { CallerSession } from '@/auth0-hooks/server/callerSession';
 import { extractChannelTitleDisplay } from '@/lib/runsheetDate';
 import { formatDuration } from '@/lib/v3/plan/duration';
 import { buildExportPayload } from '@/v3/actions/exportPayload';
+import { currentServiceKeys } from '@/v3/songs/key/model';
 import { formatClock, TEAM_VIEWS, type TeamViewId } from '@/v3/workspace/model';
 import { PAGE_DEFAULT, type McpTool } from '../../kernel/app-mcp';
 import { when } from '../../order';
@@ -19,7 +20,7 @@ export const serviceDetails: McpTool<CallerSession, Input> = {
   name: 'runsheet_service_details',
   title: 'Everything in a service',
   description:
-    'Reads one service in full: activities with times, people, songs, detail and team notes, the key roles, and links to the service and its PDF. Give view for one team: band, screens, broadcast, lighting, audio, or platform. People who may edit the service also get the names of its preacher notes, never the files. For times alone use runsheet_order.',
+    'Reads a service: activities, times, people, songs, notes, key roles and links. A song key is the key played in this service, when known. Give view for a team: band, screens, broadcast, lighting, audio or platform. Editors also get preacher note names, never files. For times alone use runsheet_order.',
   step: 1,
   class: 'read',
   paged: true,
@@ -52,7 +53,7 @@ export const serviceDetails: McpTool<CallerSession, Input> = {
       title: activity.titleText.trim() || 'Untitled',
       start: formatClock(activity.plannedStartMinutes),
       ...(at === null ? { section: true as const } : { position: at, length: formatDuration(activity.durationMinutes) }),
-      ...(activity.songItemId ? { song: { songId: activity.songItemId, title: songs.get(activity.songItemId) ?? null } } : {}),
+      ...(activity.songItemId ? { song: { songId: activity.songItemId, title: songs.get(activity.songItemId) ?? null, ...(currentServiceKeys(activity).text ? { key: currentServiceKeys(activity).text } : {}) } } : {}),
       people: activity.people
         .map(({ label, names }) => ({ role: oneLine(label), names: names.map((name) => oneLine(name)).filter(Boolean) }))
         .filter(({ names }) => names.length > 0),
@@ -84,7 +85,7 @@ export const serviceDetails: McpTool<CallerSession, Input> = {
       'position' in one
         ? `${one.position}. ${one.start} ${one.title} (${one.length}) [segmentId ${one.segmentId}]`
         : `Section: ${one.title}, from ${one.start} [segmentId ${one.segmentId}]`,
-      ...(one.song ? [`   Song: ${one.song.title ?? 'title not read'} [songId ${one.song.songId}]`] : []),
+      ...(one.song ? [`   Song: ${one.song.title ?? 'title not read'}${one.song.key ? ` (key ${one.song.key})` : ''} [songId ${one.song.songId}]`] : []),
       ...one.people.map(({ role, names }) => `   ${role}: ${names.join(', ')}`),
       ...(one.detail ? [`   Detail: ${one.detail}`] : []),
       ...one.notes.map(({ team, text }) => `   ${team} notes: ${text}`),
