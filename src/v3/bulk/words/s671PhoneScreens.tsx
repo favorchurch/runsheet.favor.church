@@ -5,6 +5,7 @@ import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types'
 import { selectedWords } from '@/v3/bulk/caretInView';
 import { R6Screen } from '@/v3/live-edit/fixtures/screens';
 import type { DraftHost } from '@/v3/workspace/cardsDraft/useCardsDraft';
+import { selectSceneWords } from './selectSceneWords';
 import './words.css';
 
 export type PhoneScene = 'cell' | 'words' | 'colour' | 'link' | 'large' | 'end' | 'gap-mc1' | 'gap-sermon';
@@ -66,6 +67,9 @@ const ABOVE_BAR = 8;
 /** Time for the table to settle after a cell opens: the table brings an opened cell into view first. */
 const SETTLE_MS = 300;
 
+/** On the page's root once a gap picture has placed the table (swatches.pw.ts waits for it). */
+const STOOD = 'data-s671-stood';
+
 /** The cell whose text holds `text`. */
 const cellWith = (text: string) => () =>
   [...document.querySelectorAll<HTMLElement>('.v3-bk-grid [data-cell]')].find((el) => el.textContent?.includes(text)) ?? null;
@@ -126,16 +130,15 @@ function usePhoneSteps(scene: PhoneScene) {
         () => document.activeElement?.closest<HTMLElement>('.v3-bk-grid .ProseMirror'),
         (box) => {
           if (chars === undefined) return hold();
-          const text = document.createTreeWalker(box, NodeFilter.SHOW_TEXT).nextNode();
-          if (!text) return;
-          const range = document.createRange();
-          range.setStart(text, 0);
-          range.setEnd(text, chars);
-          const selection = window.getSelection();
-          selection?.removeAllRanges();
-          selection?.addRange(range);
+          if (!selectSceneWords(box, chars)) return;
           if (stand === 'bar') {
-            timers.push(window.setTimeout(standAboveBar, SETTLE_MS));
+            // The mark says the scene has placed the table and will not move it again.
+            timers.push(
+              window.setTimeout(() => {
+                standAboveBar();
+                root.setAttribute(STOOD, '');
+              }, SETTLE_MS),
+            );
             return;
           }
           const toolRow = () => document.querySelector<HTMLElement>('.v3-cb-scroll');
@@ -160,6 +163,7 @@ function usePhoneSteps(scene: PhoneScene) {
     });
     return () => {
       timers.forEach((id) => window.clearTimeout(id));
+      root.removeAttribute(STOOD);
       if (size === undefined) return;
       if (before === null) root.removeAttribute('data-tc-size');
       else root.setAttribute('data-tc-size', before);

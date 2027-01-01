@@ -5,6 +5,7 @@ import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types'
 import { wheelSteps } from '@/v3/bulk/fixtures/r7Screens';
 import { R6Screen } from '@/v3/live-edit/fixtures/screens';
 import type { DraftHost } from '@/v3/workspace/cardsDraft/useCardsDraft';
+import { selectSceneWords } from './selectSceneWords';
 import './words.css';
 
 export type WordsScene = 'words' | 'more' | 'colour' | 'link' | 'top' | 'first' | 'lastcol' | 'zoom60' | 'zoom200' | 'small' | 'large' | 'none';
@@ -89,14 +90,7 @@ function useWordSteps(scene: WordsScene) {
       when(
         () => document.activeElement?.closest<HTMLElement>('.v3-bk-grid .ProseMirror'),
         (box) => {
-          const text = document.createTreeWalker(box, NodeFilter.SHOW_TEXT).nextNode();
-          if (!text) return;
-          const range = document.createRange();
-          range.setStart(text, 0);
-          range.setEnd(text, chars);
-          const selection = window.getSelection();
-          selection?.removeAllRanges();
-          selection?.addRange(range);
+          if (!selectSceneWords(box, chars)) return;
           if (scrollTo !== undefined) timers.push(window.setTimeout(() => wrap && (wrap.scrollTop = scrollTo), 200));
           if (press) when(() => document.querySelector<HTMLElement>('.v3-wb [aria-label="' + press + '"]'), (button) => button.click(), 200);
         },

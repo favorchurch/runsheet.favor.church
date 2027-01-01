@@ -67,6 +67,8 @@ const scrollBy = (page: Page, by: number) =>
  */
 async function standAboveBar(page: Page) {
   await expect(tools(page)).toBeVisible();
+  // The scene places the table once, after the cell has settled: a scroll made before that would be undone by it.
+  await expect(page.locator('html[data-s671-stood]')).toBeAttached();
   for (let tries = 0; tries < 3; tries++) {
     const box = await words(page);
     const off = box ? box.bottom - ((await barTop(page)) - GAP) : 0;
