@@ -88,12 +88,27 @@ describe('pairing near-same activities (issue 323 C1)', () => {
   };
   const ready = (service: ReturnType<typeof svc>, plan: ServicePlan): CompareSlot => ({ service, status: 'ready', plan });
 
+  it('compares stored and typed keys once without a title difference', () => {
+    const plan = sourcePlan();
+    const row = { ...plan.activities[0], section: undefined, title: 'Made-up song', titleText: 'Made-up song', songKeys: 'Bb-B' };
+    const other = { ...row, title: 'Made-up song (Bb-B)', titleText: 'Made-up song (Bb-B)', songKeys: '' };
+    const compare = (second: PlanActivity) => buildComparison([ready(svc(1, '9AM'), { ...plan, activities: [row] }), ready(svc(2, '11AM'), { ...plan, activities: [second] })], 'all', () => '');
+    const same = compare(other).rows[0];
+    expect(same.titleDiffers).toBe(false);
+    expect(same.same.song).toBe(true);
+    expect(same.present.map((cell) => cell.values.song)).toEqual(['(Bb-B)', '(Bb-B)']);
+    const changed = compare({ ...other, songKeys: 'E' }).rows[0];
+    expect(changed.titleDiffers).toBe(false);
+    expect(changed.same.song).toBe(false);
+    expect(changed.present[1].values.song).toBe('(E)');
+  });
+
   it('pairs Manger Throne (B) with (Bb), pairs Kids by place as likely, and tags moved, added and removed', async () => {
     void plans;
     const result = buildComparison([ready(svc(3301, '9:00 AM'), diffSourcePlan()), ready(svc(3302, '11:00 AM'), await load(3302))], 'all', () => '');
     const titles = result.rows.map((r) => r.title);
-    expect(titles.filter((t) => t.startsWith('Manger Throne'))).toEqual(['Manger Throne (B)']);
-    const manger = result.rows.find((r) => r.title === 'Manger Throne (B)')!;
+    expect(titles.filter((t) => t.startsWith('Manger Throne'))).toEqual(['Manger Throne']);
+    const manger = result.rows.find((r) => r.title === 'Manger Throne')!;
     expect(manger.tags).toEqual(['Differs']);
     expect(manger.uncertain).toBe(false);
     const kids = result.rows.find((r) => r.title === 'Kids Christmas Item')!;
@@ -197,9 +212,9 @@ describe('buildComparison with three other services (Rico: more than two service
 
   it('marks each column against this service, so only the service that changed a value is highlighted', async () => {
     const result = await four();
-    const silent = result.rows.find((r) => r.title === 'Silent Night (A)')!;
-    expect(silent.cells.map(differing)).toEqual([[], [], ['note:BAND'], []]);
-    expect(silent.cells.map((cell) => (cell as OkCell).titleDiff?.changed ?? false)).toEqual([false, false, true, false]);
+    const silent = result.rows.find((r) => r.title === 'Silent Night')!;
+    expect(silent.cells.map(differing)).toEqual([[], [], ['song', 'note:BAND'], []]);
+    expect(silent.cells.map((cell) => (cell as OkCell).titleDiff?.changed ?? false)).toEqual([false, false, false, false]);
     const mc1 = result.rows.find((r) => r.title === 'MC1')!;
     expect(mc1.cells.map(differing)).toEqual([[], ['people'], [], []]);
     // 6:30PM is the same as 9AM throughout.
@@ -353,7 +368,7 @@ describe('section headings in compare (issue 255)', () => {
     const result = compare([welcome, head(2, 'Worship'), made(3, 'Manger Throne (B)'), offering], [welcome, made(3, 'Manger Throne (Bb)'), head(2, 'Worship'), offering]);
     const worship = byTitle(result, 'Worship');
     expect([worship.tags, worship.present[1].moved]).toEqual([['Moved'], 'Runs before Offering']);
-    expect(byTitle(result, 'Manger Throne (B)').tags).toEqual(['Differs']);
+    expect(byTitle(result, 'Manger Throne').tags).toEqual(['Differs']);
   });
 
   it('marks headings out of order in runsheets that hold no activities', () => {

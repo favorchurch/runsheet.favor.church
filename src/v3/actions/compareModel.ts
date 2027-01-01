@@ -1,6 +1,8 @@
 import { sectionToStored } from '@/lib/v3/plan/sections';
 import type { PlanActivity, ServicePlan } from '@/lib/v3/plan/types';
 import { setTimeText } from '@/v3/sections/read/classicTimes';
+import { currentServiceKeys } from '@/v3/songs/key/model';
+import { titleKeys } from '@/lib/v3/songs/titleKey';
 import { formatClock, formatDuration, matchesTeamView, peopleNames, teamView, type TeamViewId } from '@/v3/workspace/model';
 import { DETAIL_KEYS, pairKey, plainText } from './fieldModel';
 import { diffTokens, richTokens, textTokens, titleSimilarity, titleWords, tokText, type Tok, type TokDiff } from './richDiff';
@@ -122,7 +124,7 @@ export function shortName(service: CompareService): string {
 function keyed(activities: readonly PlanActivity[]): Array<{ key: string; activity: PlanActivity; heading: boolean }> {
   const seen = new Map<string, number>();
   return activities.map((activity) => {
-    const title = pairKey(activity);
+    const title = pairKey({ ...activity, titleText: titleOf(activity) });
     const n = seen.get(title) ?? 0;
     seen.set(title, n + 1);
     return { key: title + '::' + n, activity, heading: Boolean(activity.section) };
@@ -172,7 +174,8 @@ interface AlignedRow {
 }
 
 function titleOf(activity: PlanActivity): string {
-  return activity.titleText || plainText(activity.title) || 'Untitled activity';
+  const title = activity.titleText || plainText(activity.title) || 'Untitled activity';
+  return activity.section ? title : (titleKeys(title)?.name ?? title);
 }
 
 type Pair = { item: number; row: number };
@@ -348,6 +351,7 @@ export function buildComparison(
     } else {
       fields = [CORE_FIELDS[0], { key: 'team', label: view.label }];
     }
+    if (!fields.some((field) => field.key === 'song') && withActivity.some(({ entry }) => currentServiceKeys(entry!.activity).text)) fields.push(CORE_FIELDS[2]);
     const { heading } = aligned;
     // A heading takes no time of its own: its set time stands where an activity has a length.
     if (heading) fields = fields.filter((field) => field.key !== 'duration');
@@ -355,7 +359,11 @@ export function buildComparison(
     const rawOf = (channelId: number, activity: PlanActivity, field: string): string => {
       if (field === 'duration') return formatDuration(activity.durationMinutes);
       if (field === 'people') return peopleNames(activity).join(', ');
-      if (field === 'song') return activity.songItemId === null ? '' : songTitle(activity.songItemId);
+      if (field === 'song') {
+        const song = activity.songItemId === null ? '' : songTitle(activity.songItemId);
+        const key = currentServiceKeys(activity).text;
+        return [song, key ? `(${key})` : ''].filter(Boolean).join(' ');
+      }
       if (field === 'detail') return activity.detail;
       if (field === 'team') return activity.teamNotes.find((n) => matchesTeamView(n.key, view))?.value ?? '';
       return notes.get(channelId)?.get(field.slice('note:'.length)) ?? '';
