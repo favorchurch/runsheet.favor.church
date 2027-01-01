@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowPathIcon, SignalIcon } from '@heroicons/react/24/outline';
+import { ArrowPathIcon, SignalIcon, SignalSlashIcon } from '@heroicons/react/24/outline';
 import { useMemo } from 'react';
 import { serviceSchedule } from '@/v3/live-edit/lifecycle';
 import type { CachedPlan } from '@/v3/offline/types';
@@ -18,10 +18,10 @@ export interface SavedRunsheetProps {
   entry: 'tab' | 'link';
   /** The service is running by the campus clock: the copy's line is the warning one. */
   running?: boolean;
-  /** The fresh read did not answer with the runsheet. */
+  /** The fresh read did not answer with the runsheet, or the connection was lost during it. */
   failed?: boolean;
   retrying?: boolean;
-  /** Try again was pressed with no connection. */
+  /** The device has no connection, so nothing is being read. */
   offline?: boolean;
   onRetry?: () => void;
 }
@@ -38,7 +38,7 @@ export function SavedRunsheet({ copy, entry, running = false, failed = false, re
   // As on the fresh page: a template is not a service and keeps Services highlighted.
   useShellDestination(schedule.template ? 'services' : undefined);
   const time = formatConfirmed(copy.confirmedAt);
-  const couldNot = failed && !retrying;
+  const couldNot = offline || (failed && !retrying);
 
   const marks: SavedCopyMarks = {
     chip: (
@@ -48,25 +48,31 @@ export function SavedRunsheet({ copy, entry, running = false, failed = false, re
       </span>
     ),
     note: (place) => {
-      // From 900 the bar's line is about editing: a viewer's is for narrower screens, until the service runs.
-      const narrow = place === 'bar' && !running && !plan.canEdit;
+      // From 900 the bar's line is about editing: a viewer's is for narrower screens, until the service runs
+      // or the read stops.
+      const narrow = place === 'bar' && !running && !couldNot && !plan.canEdit;
       const editing = plan.canEdit ? ' You can edit after that.' : '';
+      // From 900 the header chip has the time, and the bar's line leaves it out.
+      const from = place === 'bar' ? 'v3-rs-from' : undefined;
       return (
-        <div className={`v3-rs-note v3-rs-note-${place}`} data-running={running || undefined} data-narrow={narrow || undefined} role="status">
-          {running ? <SignalIcon aria-hidden="true" className="v3-ic" /> : <Spinner />}
+        <div className={`v3-rs-note v3-rs-note-${place}`} data-running={running || undefined} data-stopped={couldNot || undefined} data-narrow={narrow || undefined} role="status">
+          {running ? <SignalIcon aria-hidden="true" className="v3-ic" /> : couldNot ? <SignalSlashIcon aria-hidden="true" className="v3-ic" /> : <Spinner />}
           <span>
             {running ? (
               `Service is running. This copy is from ${time}. ${!couldNot ? 'Getting the latest.' : offline ? 'You are offline.' : 'Could not get the latest.'}`
+            ) : offline ? (
+              <>
+                You are offline.<span className={from}> It is from {time}.</span>
+              </>
             ) : (
               <>
-                {/* From 900 the header chip has the time, and the bar's line leaves it out. */}
-                <span className={place === 'bar' ? 'v3-rs-from' : undefined}>From {time}. </span>
-                Getting the latest.{editing}
+                <span className={from}>From {time}. </span>
+                {couldNot ? 'Could not get the latest.' : `Getting the latest.${editing}`}
               </>
             )}
           </span>
-          {running && failed ? (
-            <Button icon={<ArrowPathIcon aria-hidden="true" className="v3-ic" />} busy={retrying} busyLabel="Trying" onClick={onRetry}>
+          {couldNot || retrying ? (
+            <Button icon={<ArrowPathIcon aria-hidden="true" className="v3-ic" />} busy={retrying && !couldNot} busyLabel="Trying" onClick={onRetry}>
               Try again
             </Button>
           ) : null}

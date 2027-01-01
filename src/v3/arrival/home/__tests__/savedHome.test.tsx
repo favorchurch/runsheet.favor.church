@@ -1,7 +1,7 @@
 /** @jest-environment jsdom */
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import type { ReactElement, ReactNode } from 'react';
+import { useLayoutEffect, type ReactElement, type ReactNode } from 'react';
 import { renderToString } from 'react-dom/server.node';
 import V3Layout from '@/app/(v3)/layout';
 import HomeLoading from '@/app/(v3)/loading';
@@ -15,6 +15,7 @@ import { loadHome, saveHome } from '@/v3/offline/savedCopies';
 import { OfflineStore, createMemoryArea } from '@/v3/offline/store';
 import { formatConfirmed } from '@/v3/offline/time';
 import { loadRosterData } from '@/v3/roster/loadRoster';
+import { newLoadForTests, resetReadAccessForTests } from '@/v3/shell/readAccess';
 import { requireV3User, resolveV3Gate } from '@/v3/signin/gate';
 import { WELCOME_KEY } from '@/v3/welcome/seen';
 import type { AuthUser } from '@/types/AuthUser';
@@ -106,13 +107,25 @@ async function page(day: HomeDay | Promise<HomeDay>, user: AuthUser = RINA): Pro
   const waited = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error('the page waited for the day')), 1000);
   });
-  return Promise.race([HomePage(), waited]).finally(() => clearTimeout(timer));
+  return Promise.race([HomePage(), waited]).finally(() => {
+    clearTimeout(timer);
+    // The next read is a second later.
+    jest.setSystemTime(Date.now() + 1000);
+  });
 }
+
+/** Whose the layout is, and when it was read: with the page before it. A tap does not read it again. */
+let layoutRead: { user: AuthUser; at: number } | null = null;
 
 /** The layout of a load on which the gate let `user` in, around `children`. */
 async function app(children: ReactNode, user: AuthUser = RINA): Promise<ReactElement> {
   jest.mocked(resolveV3Gate).mockResolvedValue({ state: 'allowed', user });
-  return (await V3Layout({ children })) as ReactElement;
+  const now = Date.now();
+  if (layoutRead?.user !== user) layoutRead = { user, at: now - 1000 };
+  jest.setSystemTime(layoutRead.at);
+  const layout = (await V3Layout({ children })) as ReactElement;
+  jest.setSystemTime(now);
+  return layout;
 }
 
 async function open(children: ReactNode, user: AuthUser = RINA) {
@@ -139,6 +152,8 @@ const cardLink = (time: string) => screen.getByRole('link', { name: new RegExp(`
 const bodies = () => Array.from(screen.getByRole('main').children);
 
 beforeEach(() => {
+  layoutRead = null;
+  resetReadAccessForTests();
   jest.useFakeTimers({
     now: NOW,
     doNotFake: ['nextTick', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'queueMicrotask', 'performance', 'requestAnimationFrame', 'cancelAnimationFrame'],
@@ -412,7 +427,7 @@ describe('the saved Home', () => {
     await show(<p>Roster page</p>);
     expect(screen.queryByText('Earlier 5101')).not.toBeInTheDocument();
 
-    await keep(RINA, ready('Newer'));
+    await keep(RINA, ready('Newer'), new Date(NOW.getTime() + 60_000).toISOString());
     mockPath = '/';
     await show(<HomeLoading />);
     expect(screen.getByText('Newer 5101')).toBeInTheDocument();
@@ -460,6 +475,21 @@ describe('what Home keeps and renders', () => {
     release();
     await settle();
     expect(await kept(dana)).toMatchObject({ day: ready('First') });
+  });
+
+  it('keeps the copy with the newer time when an older Home is shown', async () => {
+    await mockStore.ensureIdentity(RINA.contact!.id);
+    const { show } = await open(await page(ready('Earlier')));
+    const restored = await page(ready('Earlier'));
+    mockPath = '/roster';
+    await show(<p>Roster page</p>);
+    const newer = new Date(NOW.getTime() + 60_000).toISOString();
+    await keep(RINA, ready('Newer'), newer);
+
+    mockPath = '/';
+    await show(restored);
+    expect(screen.getByText('Earlier 5101')).toBeInTheDocument();
+    expect(await kept(RINA)).toMatchObject({ day: ready('Newer'), readAt: newer });
   });
 
   it('does not keep a failed read', async () => {
@@ -530,6 +560,71 @@ describe('an account switch in another tab (issue 595)', () => {
     await keep(BEA, ready('Bea'));
   });
 
+  // The page renders a day that came with it; the stage shows one that came after.
+  it.each([
+    ['came with the page', false],
+    ['came after it', true],
+  ])('checks the stamp of the day in every commit while a day with another stamp is read, when it %s', async (_name, later) => {
+    await mockStore.ensureIdentity(RINA.contact!.id);
+    /** What is in the document at each commit, before the browser may paint it. */
+    const commits: string[] = [];
+    const Watch = () => {
+      useLayoutEffect(() => void commits.push(document.body.textContent ?? ''));
+      return null;
+    };
+    const watched = async (home: ReactNode, user: AuthUser) => app(<>{home}<Watch /></>, user);
+
+    const read = deferred();
+    const view = render(await watched(await page(later ? read.promise : ready('Rina')), RINA));
+    await act(async () => read.resolve(ready('Rina')));
+    await settle();
+    expect(screen.getByText('Rina 5101')).toBeInTheDocument();
+
+    // A refresh with another stamp: layout and page come in one commit, and the day is slow.
+    const slow = deferred();
+    const next = await watched(await page(slow.promise, RINA_NARROWED), RINA_NARROWED);
+    commits.length = 0;
+    view.rerender(next);
+    expect(view.container).not.toHaveTextContent('Rina 5101');
+    await settle();
+    expect(commits.length).toBeGreaterThan(0);
+    expect(commits.filter((text) => text.includes('Rina 5101'))).toEqual([]);
+    expect(view.container).not.toHaveTextContent('Rina 5101');
+    expect(skeleton()).toBeInTheDocument();
+
+    await act(async () => slow.resolve(ready('Narrowed')));
+    await settle();
+    expect(screen.getByText('Narrowed 5101')).toBeInTheDocument();
+    expect(await kept(RINA_NARROWED)).toMatchObject({ day: ready('Narrowed') });
+  });
+
+  it('shows nobody\'s day any more once a refresh brings another person, until the app loads again', async () => {
+    await mockStore.ensureIdentity(RINA.contact!.id);
+    const view = render(await app(await page(ready('Rina'))));
+    await settle();
+    expect(screen.getByText('Rina 5101')).toBeInTheDocument();
+
+    const next = await app(await page(ready('Bea'), BEA), BEA);
+    const drawn: string[] = [];
+    const watch = new MutationObserver(() => void drawn.push(document.body.textContent ?? ''));
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+    view.rerender(next);
+    expect(view.container).not.toHaveTextContent('Rina 5101');
+    await settle();
+    expect(view.container).not.toHaveTextContent(/Rina 5101|Bea 5101/);
+    expect(skeleton()).toBeInTheDocument();
+    watch.disconnect();
+    expect(drawn.length).toBeGreaterThan(0);
+    expect(drawn.filter((text) => /Rina 5101|Bea 5101/.test(text))).toEqual([]);
+    expect(await kept(BEA)).toBeNull();
+
+    // As the full load it asks for.
+    view.unmount();
+    newLoadForTests();
+    await open(await page(ready('Bea'), BEA), BEA);
+    expect(screen.getByText('Bea 5101')).toBeInTheDocument();
+  });
+
   it('takes the first person’s copy off the open tab, and off every view after', async () => {
     await keep(RINA, ready('Saved'));
     const view = await open(<HomeLoading />);
@@ -552,13 +647,129 @@ describe('an account switch in another tab (issue 595)', () => {
     expect(screen.getByText('Saved 5101')).toBeInTheDocument();
 
     await switchToBea();
-    await show(await page(deferred().promise));
+    await show(await page(deferred().promise, RINA));
     expect(container).not.toHaveTextContent('Saved 5101');
 
     // The next read is made with the other session.
     await show(await page(ready('Bea new'), BEA));
+    // It ends this document, which reads nothing on the device any more. As the load after it:
+    expect(container).not.toHaveTextContent(/Saved 5101|Bea new 5101/);
+    newLoadForTests();
     expect(await kept(BEA)).toMatchObject({ day: ready('Bea') });
     expect(await mockStore.currentPersonId()).toBe(BEA.contact!.id);
+  });
+});
+
+describe('a remembered Home is checked against the newest read (issue 647)', () => {
+  // Rina's own access changed, twice. A read for another person ends the document (tapFromHome.test.tsx).
+  const BEA = member(4021, []);
+  const CARA = member(4021, ['BNE']);
+  /** What is in the document at each commit, before the browser may paint it. */
+  let commits: string[];
+  const Watch = () => {
+    useLayoutEffect(() => void commits.push(document.body.textContent ?? ''));
+    return null;
+  };
+  beforeEach(async () => {
+    commits = [];
+    await mockStore.ensureIdentity(RINA.contact!.id);
+  });
+
+  async function start(home: ReactNode) {
+    const view = render(await app(<>{home}<Watch /></>));
+    await settle();
+    await answerSlow();
+    const show = async (next: ReactNode, layout: AuthUser = RINA) => {
+      view.rerender(await app(<>{next}<Watch /></>, layout));
+      await settle();
+      await answerSlow();
+    };
+    const leave = async () => {
+      mockPath = '/roster';
+      await show(<p>Roster page</p>);
+      mockPath = '/';
+      commits.length = 0;
+    };
+    return { show, leave };
+  }
+  const shownOf = (name: string) => commits.filter((text) => text.includes(`${name} 5101`));
+
+  /** A Home whose day came with the page, or after it. The router's memory gives the same one back. */
+  async function home(name: string, user: AuthUser, later: boolean) {
+    if (!later) return page(ready(name), user);
+    const read = deferred();
+    slow.push(() => read.resolve(ready(name)));
+    return page(read.promise, user);
+  }
+  const slow: Array<() => void> = [];
+  const answerSlow = async () => {
+    await act(async () => slow.splice(0).forEach((resolve) => resolve()));
+    await settle();
+  };
+
+  it.each([
+    ['came with the page', false],
+    ['came after it', true],
+  ])('refuses a day with another stamp, asks the server once, and shows its answer, when it %s', async (_name, later) => {
+    const first = await home('Rina', RINA, later);
+    const { show, leave } = await start(first);
+    expect(screen.getByText('Rina 5101')).toBeInTheDocument();
+    await show(await home('Bea', BEA, later));
+    expect(screen.getByText('Bea 5101')).toBeInTheDocument();
+    expect(mockRefresh).not.toHaveBeenCalled();
+
+    await leave();
+    await show(first);
+    expect(commits.length).toBeGreaterThan(0);
+    expect(shownOf('Rina')).toEqual([]);
+    expect(skeleton()).toBeInTheDocument();
+    await show(first);
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
+
+    await show(await home('Bea again', BEA, later), BEA);
+    expect(screen.getByText('Bea again 5101')).toBeInTheDocument();
+    expect(shownOf('Rina')).toEqual([]);
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a day again once the server confirms its stamp', async () => {
+    const first = await home('Rina', RINA, false);
+    const { show, leave } = await start(first);
+    await show(await home('Bea', BEA, false));
+    await leave();
+    await show(first);
+    expect(skeleton()).toBeInTheDocument();
+    await show(await home('Rina now', RINA, false));
+    expect(screen.getByText('Rina now 5101')).toBeInTheDocument();
+    expect(skeleton()).not.toBeInTheDocument();
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not take a replaced stamp for the newest', async () => {
+    const { show, leave } = await start(await home('Rina', RINA, false));
+    const second = await home('Bea', BEA, false);
+    await show(second);
+    await show(await home('Cara', CARA, false));
+    expect(screen.getByText('Cara 5101')).toBeInTheDocument();
+    await leave();
+    await show(second);
+    expect(shownOf('Bea')).toEqual([]);
+    expect(skeleton()).toBeInTheDocument();
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for a connection before it asks', async () => {
+    const first = await home('Rina', RINA, false);
+    const { show, leave } = await start(first);
+    await show(await home('Bea', BEA, false));
+    await leave();
+    const online = jest.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
+    await show(first);
+    expect(shownOf('Rina')).toEqual([]);
+    expect(mockRefresh).not.toHaveBeenCalled();
+    online.mockReturnValue(true);
+    act(() => void window.dispatchEvent(new Event('online')));
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
   });
 });
 

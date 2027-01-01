@@ -165,6 +165,7 @@ const QUEUE = [
 type Role = 'planner' | 'volunteer' | 'brisbane';
 
 export interface R6Options {
+  songKeys?: boolean;
   role?: Role;
   entry?: 'tab' | 'link';
   service?: ServiceId;
@@ -350,6 +351,7 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
 
   const planned = useMemo(() => {
     const base = fixturePlan({ canEdit, startMinutes: service.start, channelId: service.id, roles: service.roles, entitled: canEdit && Boolean(service.busy) });
+    if (options.songKeys) return { ...base, activities: base.activities.map((a) => a.id === ACT.fastSongs ? { ...a, title: 'A Long Made Up Song Title For The Service (Bb-B-C-D)', titleText: 'A Long Made Up Song Title For The Service (Bb-B-C-D)' } : a) };
     if (options.empty) return { ...base, activities: [] };
     if (options.sections) {
       const sameDay = SAME_DAY[service.id];

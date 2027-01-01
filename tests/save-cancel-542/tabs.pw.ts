@@ -13,8 +13,10 @@ const isOpen = (page: Page, name: string) => expect(tab(page, name)).toHaveAttri
 for (const route of ['/services', '/runsheet'] as const) {
   test(`${route}: switching keeps the view and what is not saved, asks nothing and sends nothing`, async ({ page, screens }) => {
     const services = await screens.open(route);
-    await expect(tabs(page).getByRole('link')).toHaveText(['9PM', '11PM']);
+    await expect(page.getByRole('button', { name: /^Compare with / })).toHaveText('11PM');
+    await expect(tabs(page)).toHaveCount(0);
     await view(page, 'Table').click();
+    await expect(tabs(page).getByRole('link')).toHaveText(['9PM', '11PM']);
     await typeMinutes(page, 'Praise', '20');
     await tab(page, '11PM').click();
     await isOpen(page, '11PM');
@@ -61,15 +63,21 @@ test('a Save on its way when the person switches is stored, and shown on the way
 });
 
 test('an activity being edited in Cards is open again on the way back', async ({ page, screens }) => {
-  await screens.open('/services');
+  // From Cards another service of the day is chosen on the Runsheet tab.
+  await screens.open('/runsheet');
   await page.setViewportSize({ width: 1440, height: 900 });
+  const pick = async (time: RegExp) => {
+    await page.getByRole('button', { name: /Choose another service today$/ }).click();
+    await page.getByRole('menuitemradio', { name: time }).click();
+  };
+  const own = (time: string) => expect(page.locator('.v3-wsbar-cmp .v3-cmp-quick-l b')).toHaveText(time, { timeout: 60_000 });
   await page.locator('.v3-ws-list > li.v3-ws-item').filter({ hasText: 'Praise' }).locator('.v3-act-h').click();
   await page.locator('.v3-ws-list > li.v3-ws-item').filter({ hasText: 'Praise' }).getByRole('button', { name: 'Edit', exact: true }).click();
   const title = page.locator('.v3-ed').getByRole('textbox', { name: 'Title' });
   await title.fill('Praise and prayer');
-  await tab(page, '11PM').click();
-  await isOpen(page, '11PM');
-  await tab(page, '9PM, unsaved changes').click();
-  await isOpen(page, '9PM, unsaved changes');
+  await pick(/11:00 PM|11PM/);
+  await own('11PM');
+  await pick(/9:00 PM|9PM/);
+  await own('9PM');
   await expect(title).toHaveValue('Praise and prayer');
 });

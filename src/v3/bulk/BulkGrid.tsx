@@ -1415,7 +1415,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
           <th scope="row" key={column.key} className="v3-bk-sticky v3-bk-title">
             {startLine}
             <div className="v3-bk-view">{activity.titleText || <span className="v3-muted">Untitled activity</span>}</div>
-            <SongLine songs={songs?.[activity.id] ?? []} songItemId={activity.songItemId} readOnly />
+            <SongLine activityTitle={activity.titleText} songs={songs?.[activity.id] ?? []} songItemId={activity.songItemId} readOnly />
           </th>
         );
       }
@@ -1467,6 +1467,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
             onKeyDown={(event) => onFieldKey(event, at)}
           />
           <SongLine
+            activityTitle={activity.titleText}
             songs={songs?.[activity.id] ?? []}
             songItemId={activity.songItemId}
             readOnly={isDeleted(activity)}

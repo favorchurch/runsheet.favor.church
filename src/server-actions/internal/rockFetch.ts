@@ -7,7 +7,7 @@ import { assertAuthenticated } from '@/auth0-hooks/server/assertAuthenticated';
 import { assertCallerMayWrite, callerWantsFreshReads } from '@/auth0-hooks/server/callerSession';
 import { ROCK_API_KEY, ROCK_API_URL, ROCK_FETCH_REVALIDATE_SECONDS } from '@/constants/server';
 import { redactRockUrl, serverLog, truncateForLog } from '@/lib/serverLog';
-import { bustRockObjectCache, readRockObjectCache, writeRockObjectCache } from '@/server-actions/internal/rockObjectCache';
+import { bustRockObjectCache, readRockObjectCache, writeRockMissingCache, writeRockObjectCache } from '@/server-actions/internal/rockObjectCache';
 import type { RockQueryParams } from '@/types/RockQueryParams';
 
 const log = serverLog('rockFetch');
@@ -18,6 +18,18 @@ export class RockHttpError extends Error {
     this.name = 'RockHttpError';
   }
 }
+
+export interface RockGetOptions {
+  /** Anything but a list is an error. */
+  mustBeList?: true;
+  /**
+   * Cached reads only: keep a 404 as long as a found answer, so that the time of the answer does not tell a missing
+   * record from one the caller may not see.
+   */
+  cacheMissing?: true;
+}
+
+const notFoundMessage = 'Rock API error: 404';
 
 /** Build the Next.js fetch cache tag for a Rock path (e.g. `/Groups/5` → `rock:groups`). */
 function deriveRockTag(url: string): string {
@@ -76,7 +88,7 @@ export async function rockFetch(
    */
   ignoreStatuses?: number[],
   skipAuthentication = false,
-  options?: { mustBeList: true },
+  options?: RockGetOptions,
 ): Promise<any> {
   if (method !== 'GET') assertCallerMayWrite({ method, path: url });
   if (!skipAuthentication) {
@@ -113,6 +125,7 @@ export async function rockFetch(
     if (cached.hit && (!options?.mustBeList || Array.isArray(cached.value))) {
       return cached.value;
     }
+    if (options?.cacheMissing && cached.missing) throw new RockHttpError(404, notFoundMessage);
   }
 
   const fetchOptions: RequestInit = {
@@ -184,6 +197,8 @@ export async function rockFetch(
     return parsed;
   }
 
+  if (options?.cacheMissing && !bypassCache && response.status === 404) await writeRockMissingCache(url, params);
+
   if (ignoreStatuses?.includes(response.status)) {
     log.warn(`Ignoring ${response.status} for ${method} ${redactRockUrl(fullUrl)} (treated as no-op)`);
     return null;
@@ -201,7 +216,7 @@ export async function rockFetch(
 // Writes default to `noCache: true` since the response is never worth caching.
 
 /** Cacheable GET. Pass `noCache` to bypass the read cache for always-fresh data. */
-export const rockGet = (url: string, params?: RockQueryParams, noCache?: boolean, options?: { mustBeList: true }) =>
+export const rockGet = (url: string, params?: RockQueryParams, noCache?: boolean, options?: RockGetOptions) =>
   rockFetch(url, 'GET', params, undefined, noCache, undefined, false, options);
 
 /**

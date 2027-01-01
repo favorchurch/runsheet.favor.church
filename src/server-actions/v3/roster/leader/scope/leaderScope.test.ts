@@ -68,6 +68,11 @@ describe('leader scope: who leads', () => {
     expect(ids).not.toContain(5006); // inactive
   });
 
+  it.each([undefined, null])('fails the read when Rock does not say whether a led team is active (%s)', async (IsActive) => {
+    db.Groups.find((g) => g.Id === 5001)!.IsActive = IsActive;
+    expect(await getLeaderScope()).toMatchObject({ ok: false, kind: 'read-failed' });
+  });
+
   it('finds the campus of a team with none from its place under a campus ministry root', async () => {
     expect((await scope()).teams.find((t) => t.groupId === 5004)?.campus).toBe('MNL');
   });

@@ -57,8 +57,11 @@ describe('/roster page client (the real page, not a fixture)', () => {
     const bar = container.querySelector('header.v3-top .v3-top-r') as HTMLElement;
     const avatar = bar.querySelector('.v3-top-av') as HTMLElement;
     expect(avatar).toHaveAccessibleName('Account: Mara Santos');
-    // Nothing sits between them: the campus control is the avatar's previous sibling.
-    expect(avatar.previousElementSibling).toContainElement(campus);
+    // Nothing shows between them: the calendar's toggle is not displayed under 900, where the avatar is.
+    const toggle = screen.getByRole('button', { name: 'Hide calendar' });
+    expect(avatar.previousElementSibling).toBe(toggle);
+    expect(toggle).toHaveClass('v3-cal-tog');
+    expect(toggle.previousElementSibling).toContainElement(campus);
     await act(async () => campus.click());
     expect(screen.getAllByRole('menuitemradio').map((i) => i.textContent)).toEqual(listed);
   });

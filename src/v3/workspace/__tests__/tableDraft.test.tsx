@@ -3,7 +3,7 @@
  */
 import '@testing-library/jest-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { dayTabs } from '@/v3/actions/__fixtures__/compareMenu';
+import { dayBar } from '@/v3/actions/__fixtures__/compareMenu';
 import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import { FIXTURE_NOW, fixtureServiceApi, sourcePlan } from '@/v3/actions/fixtures/data';
 import { useCompareSet } from '@/v3/actions/useCompareSet';
@@ -712,7 +712,7 @@ describe('Cancel, Saving and what did not save', () => {
     render(<WithCompare />);
     fireEvent.click(screen.getByRole('button', { name: 'Table' }));
     typeMinutes('All-In Huddle', '20');
-    await dayTabs();
+    await dayBar();
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Compare' }));
     const question = screen.getByRole('dialog', { name: 'Save 1 change?' });
@@ -722,6 +722,31 @@ describe('Cancel, Saving and what did not save', () => {
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Compare with' })).getByRole('button', { name: 'Compare' }));
     await waitFor(tableGone);
     undoDiscarded();
+    await backWithItsBar(w);
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('Undo of a Cancel, pressed in compare, goes back to the Table without a question (issue 559)', async () => {
+    const w = world();
+    Object.assign(w.plan, sourcePlan(true));
+    function WithCompare() {
+      const compare = useCompareSet({ plan: w.plan, api: fixtureServiceApi(), now: FIXTURE_NOW, offline: false });
+      return <Screen world={w} compare={compare} />;
+    }
+    render(<WithCompare />);
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+    typeMinutes('All-In Huddle', '20');
+    await dayBar();
+    await act(async () => void fireEvent.click(barButton('Cancel')));
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Compare' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Compare with' })).getByRole('checkbox', { name: /^11AM/ }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Compare with' })).getByRole('button', { name: 'Compare' }));
+    await waitFor(tableGone);
+    await tick();
+    undoDiscarded();
+    await tick();
+    expect(screen.queryByRole('dialog', { name: 'Save 1 change?' })).toBeNull();
     await backWithItsBar(w);
     window.history.replaceState(null, '', '/');
   });
@@ -918,13 +943,14 @@ describe('rows taken out and moved by a Save from the Table', () => {
     expect(Object.values(row!.attributeValues!).join()).toContain('Grow Class starts 10 January');
   });
 
-  it("a saved removal that comes back keeps its link to the day's other services", async () => {
+  it.each(['the server', 'the row deleted here alone'])("a saved removal that comes back keeps its link to the day's other services, named by %s", async (by) => {
     const w = world();
     const answer = removing(w);
+    if (by !== 'the server') w.plan.activities.find((row) => row.id === ACT.mc2)!.siblingKey = 'sib-mc2';
     w.send.mockImplementationOnce(async (input) => {
       const result = (await answer(input)) as Stored;
-      // The server names the link in what it deleted.
-      return { ...result, changes: result.changes.map((change) => (change.kind === 'deleted' ? { ...change, restore: { ...change.restore, attributeValues: { SIBLINGKEY: 'sib-mc2' } } } : change)) };
+      // The server names the link in what it deleted, but not when a second send finds the delete stored (issue 559).
+      return { ...result, changes: result.changes.map((change) => (change.kind === 'deleted' && by === 'the server' ? { ...change, restore: { ...change.restore, attributeValues: { SIBLINGKEY: 'sib-mc2' } } } : change)) };
     });
     show(w);
     deleteRow('MC2');
@@ -940,6 +966,20 @@ describe('rows taken out and moved by a Save from the Table', () => {
     await waitFor(() => expect(names()).toContain('MC2'));
     await save();
     expect(sent(w).newRows[0]!.attributeValues).toMatchObject({ SIBLINGKEY: 'sib-mc2', AUDIO: 'Handheld 2, pad under' });
+  });
+
+  it('Undo in Cards of a removal saved in the Table sends the link the answer left out (issue 559)', async () => {
+    const w = world();
+    w.plan.activities.find((row) => row.id === ACT.mc2)!.siblingKey = 'sib-mc2';
+    w.send.mockImplementationOnce(removing(w));
+    show(w);
+    deleteRow('MC2');
+    await save();
+    await waitFor(() => expect(names()).not.toContain('MC2'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cards' }));
+    await press(cardsUndo());
+    await waitFor(() => expect(w.actions.restoreActivity).toHaveBeenCalled());
+    expect(JSON.stringify(jest.mocked(w.actions.restoreActivity).mock.calls[0])).toContain('"SIBLINGKEY":"sib-mc2"');
   });
 
   it('a music activity with no song picked keeps its mark when a saved removal is brought back (issue 499)', async () => {

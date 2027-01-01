@@ -49,6 +49,33 @@ function fixtureReader() {
 }
 
 describe('runsheet access audit', () => {
+  it('counts no access from a group that is switched off', async () => {
+    const reader = fixtureReader();
+    const report = await collectRunsheetAccessAudit({
+      get: async (path, params) =>
+        path === '/Groups' ? RUNSHEET_ACCESS_AUDIT_FIXTURE.groups.map((group) => ({ ...group, IsActive: group.Id !== 32879 })) : reader.get(path, params),
+    });
+    expect(report.principals.some(({ rolesMap }) => rolesMap.editor?.includes('32879'))).toBe(false);
+    expect(report.principals.some(({ name }) => name === 'YTH Events Leader')).toBe(true);
+  });
+
+  it.each([undefined, null])('stops when Rock does not say whether a group is active (%s)', async (IsActive) => {
+    const reader = fixtureReader();
+    const audit = collectRunsheetAccessAudit({
+      get: async (path, params) =>
+        path === '/Groups' ? RUNSHEET_ACCESS_AUDIT_FIXTURE.groups.map((group) => ({ ...group, IsActive })) : reader.get(path, params),
+    });
+    await expect(audit).rejects.toThrow(/did not say whether group 2 is active/);
+  });
+
+  it('stops on an unknown active flag even when the row has no name', async () => {
+    const reader = fixtureReader();
+    const audit = collectRunsheetAccessAudit({
+      get: async (path, params) => (path === '/Groups' ? [{ Id: 2, GroupTypeId: 1 }] : reader.get(path, params)),
+    });
+    await expect(audit).rejects.toThrow(/did not say whether group 2 is active/);
+  });
+
   it('resolves fixture principals through the real policy and reports drift', async () => {
     const report = await collectRunsheetAccessAudit(fixtureReader());
     const byName = new Map(report.principals.map((principal) => [principal.name, principal]));

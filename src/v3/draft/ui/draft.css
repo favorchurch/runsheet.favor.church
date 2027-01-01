@@ -275,6 +275,18 @@
   padding: 0 0 var(--s2);
   border: 0;
 }
+/* Unsaved changes of someone who may no longer edit (issue 555). */
+.v3 .v3-lost {
+  padding: var(--s3) var(--s4) 0;
+}
+.v3 .v3-lost-t {
+  margin: 0 0 var(--s2);
+}
+.v3 .v3-lost-text {
+  display: block;
+  width: 100%;
+  margin-top: var(--s2);
+}
 /* The words of the Leave and Found dialogs, spaced as stamped. */
 .v3 .v3-dr-p {
   margin: 0 0 var(--s2);

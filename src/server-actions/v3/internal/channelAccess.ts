@@ -45,6 +45,8 @@ export type V3ChannelAccessResult =
       allowed: false;
       error: string;
       notFound?: boolean;
+      /** Rock could not be read, so this refusal does not say that the caller may not. */
+      lookupFailed?: true;
     };
 
 type ChannelLookup =
@@ -96,13 +98,13 @@ export function extractActorFromSession(session: ResolvedSession): V3StoreActor 
 async function resolveRunsheetChannelName(channelId: number, cached = false): Promise<ChannelLookup> {
   for (let attempt = 1; ; attempt++) {
     try {
-      const channel = (await rockGet(`/ContentChannels/${channelId}`, undefined, !cached)) as {
+      const channel = (await rockGet(`/ContentChannels/${channelId}`, undefined, !cached, cached ? { cacheMissing: true } : undefined)) as {
         Name?: string;
         Guid?: string | null;
         ForeignId?: number | string | null;
         ContentChannelTypeId?: number;
-      } | null;
-      if (!channel) return { status: 'missing' };
+      };
+      // Rock answers a channel that is not there with 404. An empty answer is a failed read.
       assertChannelAnswer(channel, channelId);
       if (channel.ContentChannelTypeId !== RUNSHEET_CONTENT_CHANNEL_TYPE_ID) {
         return { status: 'not-runsheet' };
@@ -132,7 +134,8 @@ export interface V3ChannelViewAccessOptions {
    * Read the channel (its name decides campus and Grow access) through the shared Rock read cache,
    * at most ROCK_CACHE_TTL_SECONDS old (30 s by default, never above the 300 s authorization cap).
    * A rename made in this app clears that cache at once, since every Rock write does; a rename made
-   * straight in Rock can keep the old name for that long. Only for `v3PollChannel`, which nothing but
+   * straight in Rock can keep the old name for that long. Rock's 404 is kept the same way, so that a missing runsheet
+   * and one of another campus are refused after the same reads (issue 404). Only for `v3PollChannel`, which nothing but
    * the timer calls: never for opening a page, reading history, Copy Changes or an edit.
    */
   cachedChannelName?: boolean;
@@ -248,6 +251,7 @@ export async function requireV3ChannelEditAccess(channelId: number): Promise<V3C
       allowed: false,
       error: editDecision.error ?? 'Unauthorized: Only runsheet editors can perform this action.',
       notFound: editDecision.notFound,
+      ...(editDecision.lookupFailed ? { lookupFailed: true as const } : {}),
     };
   }
 

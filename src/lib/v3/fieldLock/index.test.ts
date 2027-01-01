@@ -1,10 +1,28 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
+import { REDIS_KEY_PREFIX } from '@/constants/server';
 import { isRedisEnabled, redisCommand } from '@/server-actions/internal/redisClient';
+import { claimLease } from '@/server-actions/v3/services/createLease';
 import { acquireFieldLock } from './index';
 
 jest.mock('@/server-actions/internal/redisClient', () => ({ isRedisEnabled: jest.fn(), redisCommand: jest.fn() }));
 
 afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); });
+
+describe('field lock name', () => {
+  it('starts with the prefix of this deployment and is the one a write lock on the same cell claims', async () => {
+    jest.mocked(isRedisEnabled).mockReturnValue(true);
+    jest.mocked(redisCommand).mockReset().mockImplementation(async (cmd) => (cmd[0] === 'SET' ? 'OK' : 1) as never);
+    const release = (await acquireFieldLock(97, 0, 'section-change'))!;
+    await release();
+    const claim = await claimLease('runsheet:v3:field:97:0:section-change');
+    if (claim.status === 'held') await claim.lease.release();
+
+    const name = `${REDIS_KEY_PREFIX}runsheet:v3:field:97:0:section-change`;
+    const calls = jest.mocked(redisCommand).mock.calls.map(([cmd]) => cmd);
+    expect(REDIS_KEY_PREFIX).not.toBe('');
+    expect(calls.map((cmd) => (cmd[0] === 'SET' ? cmd[1] : cmd[3]))).toEqual([name, name, name, name]);
+  });
+});
 
 describe('field lock ownership', () => {
   it('rejects a renewal response received after its lease deadline and a competing claim', async () => {
