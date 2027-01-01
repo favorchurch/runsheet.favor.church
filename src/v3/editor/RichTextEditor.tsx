@@ -62,6 +62,8 @@ export function RichTextEditor({
   onChangeRef.current = onChange;
   onKeyDownRef.current = onKeyDown;
   const editorRef = useRef<Editor | null>(null);
+  // The editor whose first transaction is done.
+  const settledRef = useRef<Editor | null>(null);
   const [focused, setFocused] = useState(false);
 
   const editor = useEditor({
@@ -93,6 +95,17 @@ export function RichTextEditor({
   editorRef.current = editor;
 
   useEffect(() => {
+    if (!editor || editor.isDestroyed || settledRef.current === editor) return;
+    settledRef.current = editor;
+    // Tiptap adds an empty paragraph after a closing list with the editor's first transaction. On Safari and iOS its focus
+    // command sends one from inside another, which then no longer fits the text and throws (runsheet 742). So it is added
+    // here, before any focus, and is neither an edit nor an Undo step. An editor that opens with the focus has its caret
+    // at the end of the stored text, so in the last item of the list: it is set before the paragraph is there.
+    const first = editor.chain().setMeta('addToHistory', false).setMeta('preventUpdate', true);
+    (autoFocus ? first.setTextSelection(editor.state.doc.content.size) : first).run();
+  }, [autoFocus, editor]);
+
+  useEffect(() => {
     onEditor?.(editor);
     return () => onEditor?.(null);
   }, [editor, onEditor]);
@@ -118,7 +131,8 @@ export function RichTextEditor({
 
   useEffect(() => {
     if (!autoFocus || !editor || editor.isDestroyed) return;
-    editor.commands.focus('end', { scrollIntoView: false });
+    // No position: the caret is where the effect above put it.
+    editor.commands.focus(null, { scrollIntoView: false });
   }, [autoFocus, editor]);
 
   const onBlur = (event: FocusEvent<HTMLDivElement>) => {

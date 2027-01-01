@@ -16,6 +16,7 @@ import { editorFixtures, editorMotionFixtures } from '@/v3/editor/fixtures';
 import { liveEditFixtures, workspaceMotionFixtures } from '@/v3/live-edit/fixtures';
 import { offlineFixtures } from '@/v3/offline/fixtures';
 import { bulkFixtures } from '@/v3/bulk/fixtures';
+import { blockFixtures } from '@/v3/bulk/block/s671BlockIndex';
 import { homeRosterFixtures } from '@/v3/home/fixtureIndex';
 import { lookFixtures } from './look';
 import { welcomeFixtures } from './look/welcome';
@@ -75,6 +76,7 @@ export const fixtureRegistry: Record<string, ComponentType> = {
   ...liveEditFixtures,
   ...offlineFixtures,
   ...bulkFixtures,
+  ...blockFixtures,
   ...homeRosterFixtures,
   ...lookFixtures,
   ...rev5Fixtures,
