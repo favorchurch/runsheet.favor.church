@@ -248,6 +248,19 @@ for (const [scene, check] of Object.entries(PICTURES)) {
   });
 }
 
+test('the colour picture leaves the table where a finger puts it once the swatches are open', async ({ page }) => {
+  await page.goto('/dev/v3/S671-phone-colour');
+  await expect(page.getByRole('dialog', { name: 'Text colour' })).toBeVisible();
+  const table = page.locator('.v3-bk-wrap');
+  const moved = await table.evaluate((el) => {
+    el.scrollTop -= 40;
+    return el.scrollTop;
+  });
+  // The scene holds the table for 2s where it holds it at all.
+  await page.waitForTimeout(2500);
+  expect(await table.evaluate((el) => el.scrollTop)).toBe(moved);
+});
+
 test('the large picture has larger text in its cells than the plain one', async ({ page }) => {
   const size = async (scene: string) => {
     await page.goto(`/dev/v3/${scene}`);
