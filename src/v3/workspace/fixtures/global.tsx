@@ -6,6 +6,8 @@ import type { PlanActivity, PlanKeyRole, SaveFieldResult, ServicePlan } from '@/
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { useActivityEditing } from '@/v3/editor/useActivityEditing';
 import { serviceSchedule } from '@/v3/live-edit/lifecycle';
+import { useCompareSet, type UseCompareSetOptions } from '@/v3/actions/useCompareSet';
+import type { ServiceOption } from '@/v3/actions/types';
 import { AppShell } from '@/v3/shell/AppShell';
 import '@/v3/shell/shell.css';
 import type { MenuItem } from '@/v3/ui';
@@ -115,14 +117,33 @@ const save = async (request: { itemId: number; field: string; value: string }): 
   history: { recorded: false, reason: 'unconfigured' },
 });
 
+/** Issue 601: what is there to compare with. The plans are made up from the action fixtures. */
+const COMPARE_SERVICES: ServiceOption[] = [
+  { channelId: 2401, name: 'MNL Midweek Service // January 20, 2027 // 7PM', time: '7PM' },
+  { channelId: 2402, name: 'BNE Midweek Service // January 20, 2027 // 6PM', time: '6PM' },
+  { channelId: 2403, name: 'Global Leaders Night // January 27, 2027 // 6PM', time: '6PM' },
+  { channelId: 2404, name: 'Global Conference // March 5, 2027 // 9AM', time: '9AM' },
+  { channelId: 2405, name: 'MNL Sunday Service // January 24, 2027 // 9AM', time: '9AM' },
+];
+const COMPARE_NOW = new Date('2027-01-20T09:00:00+08:00');
+const COMPARE_API: UseCompareSetOptions['api'] = {
+  listServices: async () => ({ success: true, services: COMPARE_SERVICES }),
+  loadPlan: async (channelId) => {
+    const service = COMPARE_SERVICES.find((option) => option.channelId === channelId)!;
+    return { success: true, plan: { ...globalPlan(false, false, ROLES), channelId, name: service.name, activities: activities(false).filter((row) => row.title !== 'Team Huddle') } };
+  },
+  loadSong: async () => ({ success: false, song: null }),
+};
+
 /** Issue 543: `prep` shows the prep start line; its `sheet` is open from the start. `views` adds Cards and Table, for a campus viewer, who is sent no preacher notes. */
-export function GlobalRundown({ who, empty = false, unlinked = false, views = false, prep }: { who: Who; empty?: boolean; unlinked?: boolean; views?: boolean; prep?: { sheet?: PrepSheetStart } }) {
+export function GlobalRundown({ who, empty = false, unlinked = false, views = false, compared = false, prep }: { who: Who; empty?: boolean; unlinked?: boolean; views?: boolean; compared?: boolean; prep?: { sheet?: PrepSheetStart } }) {
   const { user, rosterCount, viewer, canEdit } = PEOPLE[who];
   const [start, setStart] = useState(START);
   const plan = useMemo(() => withStart(globalPlan(canEdit, empty, unlinked ? UNLINKED_ROLES : ROLES, prep || views ? canEdit : true), start), [canEdit, empty, unlinked, views, prep, start]);
   const [roles, setRoles] = useState(plan.keyRoles);
   const actions = useMemo(() => (canEdit ? fixtureActions(plan) : undefined), [canEdit, plan]);
   const editing = useActivityEditing({ plan, save, savedAt: '9:46 AM' });
+  const compare = useCompareSet({ plan, api: COMPARE_API, now: COMPARE_NOW, offline: false });
   const schedule = serviceSchedule(plan.name);
   const globalTime = globalViewerTime(schedule.dateKey ?? '', titleStartMinutes(plan.name) ?? START, viewer);
   const heading = workspaceHeading(plan.name, plan.subtitle, schedule, globalTime);
@@ -149,6 +170,7 @@ export function GlobalRundown({ who, empty = false, unlinked = false, views = fa
         // An editor's rundown here is the plain timeline (no edit bar), as the stamped renders show it.
         {...(canEdit && !prep ? {} : editing)}
         prep={host}
+        compare={compared ? compare : undefined}
         {...(views ? { renderBulk: () => null, onLayoutChange: () => undefined } : {})}
       />
     </AppShell>
@@ -167,6 +189,8 @@ export const G286Volunteer = () => <GlobalRundown who="volunteer" />;
 export const F543SheetViewer = () => <GlobalRundown who="staff" views />;
 export const F543SheetBrisbane = () => <GlobalRundown who="volunteer" views />;
 export const F543SheetEditor = () => <GlobalRundown who="editor" />;
+/** Issue 601: a Global runsheet with something to compare with, from the More menu. */
+export const S601GlobalCompare = () => <GlobalRundown who="staff" views compared />;
 /** Issue 422: the Global Timeline with unlinked key roles, as a Brisbane volunteer reads it. */
 export const R422GlobalTimeline = () => <GlobalRundown who="volunteer" unlinked />;
 /** M15, D07: the shipped No access screen for a copied Global link. */

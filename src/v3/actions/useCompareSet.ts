@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ServicePlan } from '@/lib/v3/plan/types';
-import { extractRunsheetCampus } from '@/lib/runsheetCampus';
+import { extractRunsheetCampus, isGlobalRunsheetTitle } from '@/lib/runsheetCampus';
 import { compactName, compactTime, type CompareService, type CompareSlot } from './compareModel';
-import { copyTargets, serviceParts } from './services';
+import { compareOffers, serviceParts } from './services';
 import type { ServiceActionsApi, ServiceOption } from './types';
 import { useLoad } from './useLoad';
 
@@ -81,7 +81,7 @@ export interface CompareSet {
   self: CompareService;
   /** This service first, then each one added, in the order added. */
   slots: CompareSlot[];
-  /** Every other service of the same campus and day in time order, then any added from elsewhere. */
+  /** Every other service of the same campus and day in time order (of a Global event: compareOffers), then any added from elsewhere. */
   toggles: CompareToggle[];
   /** Another service is in compare. */
   active: boolean;
@@ -274,15 +274,17 @@ export function useCompareSet({ plan, api, now, offline, initial }: UseCompareSe
   // Quick toggles (design C6): every other service of the same campus and day, in time order, then
   // any service added from another day or campus.
   const toggles = useMemo<CompareToggle[]>(() => {
-    const siblings = copyTargets({ channelId: plan.channelId, name: plan.name }, services)
+    const global = isGlobalRunsheetTitle(plan.name);
+    const siblings = compareOffers({ channelId: plan.channelId, name: plan.name }, services)
       .filter((s) => s.channelId !== plan.channelId)
-      .map((option) => ({ option, service: compareService(option, now) }))
-      .sort((a, b) => clockMinutes(a.service.time) - clockMinutes(b.service.time));
+      .map((option) => ({ option, service: compareService(option, now) }));
+    // Those of a Global event come in their own order (issue 601).
+    if (!global) siblings.sort((a, b) => clockMinutes(a.service.time) - clockMinutes(b.service.time));
     const ids = new Set(siblings.map((s) => s.service.channelId));
     const extra = slots
       .filter((slot) => slot.service.channelId !== plan.channelId && !ids.has(slot.service.channelId))
       .map((slot) => ({ option: null as ServiceOption | null, service: slot.service }));
-    const all = [...siblings.map((s) => ({ ...s, sibling: true })), ...extra.map((e) => ({ ...e, sibling: false }))];
+    const all = [...siblings.map((s) => ({ ...s, sibling: !global })), ...extra.map((e) => ({ ...e, sibling: false }))];
     return all.map(({ option, service, sibling }) => {
       const slot = slots.find((s) => s.service.channelId === service.channelId);
       const on = Boolean(slot);
