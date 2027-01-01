@@ -45,6 +45,9 @@ const closing = new Map<string, Entry>();
 let offered: string | null = null;
 /** Steps this module made itself with history.back(). */
 let silent = 0;
+/** A step that has not landed by now was dropped by the browser (a page pushed meanwhile): nothing waits for it any longer. */
+const LOST_MS = 2000;
+let lostTimer: number | undefined;
 /** True while the current popstate is an overlay step (cleared after it). */
 let overlayStep = false;
 /** A navigation away was started with an overlay open: its close must not go back. */
@@ -108,7 +111,16 @@ export function offerStep(href: string | null): void {
  */
 export function stepBackSilently(): void {
   silent += 1;
+  window.clearTimeout(lostTimer);
+  lostTimer = window.setTimeout(stepsLanded, LOST_MS);
   window.history.back();
+}
+
+/** No step is on its way any more: overlays that opened meanwhile put their entries in. */
+function stepsLanded() {
+  window.clearTimeout(lostTimer);
+  silent = 0;
+  stack.filter((entry) => entry.waits).forEach(addEntry);
 }
 
 function markStep() {
@@ -152,7 +164,7 @@ function onPop() {
   if (silent > 0) {
     silent -= 1;
     markStep();
-    if (silent === 0) stack.filter((entry) => entry.waits).forEach(addEntry);
+    if (silent === 0) stepsLanded();
     return;
   }
   const at = stateOf()[OVERLAY_KEY];
