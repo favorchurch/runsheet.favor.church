@@ -7,6 +7,7 @@ import '@testing-library/jest-dom';
 import fs from 'fs';
 import path from 'path';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import type { MouseEvent } from 'react';
 import { Dialog } from '../Dialog';
 
 afterEach(cleanup);
@@ -47,6 +48,80 @@ it('as a part of the page has no trap, no scrim and no Escape, and keeps its con
   }
   fireEvent.keyDown(document, { key: 'Escape' });
   expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+describe.each([
+  ['window', false],
+  ['page', true],
+])('the later presses of the click that opened a %s', (_name, page) => {
+  /** One press of the mouse, the detail-th in a row at that place: whether its mouse down and its click went on. */
+  const press = (target: Element, detail: number) => [fireEvent.mouseDown(target, { detail }), fireEvent.click(target, { detail })];
+  const onEdit = jest.fn();
+  const onChart = jest.fn((event: MouseEvent) => event.preventDefault());
+  const onClose = jest.fn();
+  const song = (open: boolean) => (
+    <Dialog open={open} onClose={onClose} size="song" headingId="song-title" page={page}>
+      <h2 id="song-title">A song</h2>
+      <button onClick={onEdit}>Edit</button>
+      <a href="#chart" onClick={onChart}>
+        Chart
+      </a>
+    </Dialog>
+  );
+  const edit = () => screen.getByRole('button', { name: 'Edit' });
+  const scrim = () => document.querySelector('.v3-scrim');
+  beforeEach(() => jest.clearAllMocks());
+
+  it('do nothing in it, until a press of its own', () => {
+    const { rerender } = render(song(false));
+    // It stays mounted between two songs, so each opening counts.
+    for (const opening of [1, 2]) {
+      rerender(song(true));
+      for (const target of [edit(), screen.getByRole('link'), scrim()]) {
+        if (!target) continue;
+        expect(press(target, 2)).toEqual([false, false]);
+        expect(press(target, 3)).toEqual([false, false]);
+      }
+      expect(onEdit).toHaveBeenCalledTimes((opening - 1) * 2);
+      expect(onChart).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(press(edit(), 1)).toEqual([true, true]);
+      // A double click of its own counts twice.
+      expect(press(edit(), 2)).toEqual([true, true]);
+      expect(onEdit).toHaveBeenCalledTimes(opening * 2);
+      rerender(song(false));
+    }
+  });
+
+  it('do not hold back a key press, or a double click after it', () => {
+    render(song(true));
+    press(edit(), 2);
+    expect(onEdit).not.toHaveBeenCalled();
+    fireEvent.click(edit(), { detail: 0 });
+    press(edit(), 2);
+    expect(onEdit).toHaveBeenCalledTimes(2);
+  });
+
+  it('leave a single press on the scrim to close it', () => {
+    render(song(true));
+    if (!scrim()) return expect(page).toBe(true);
+    press(scrim()!, 2);
+    expect(onClose).not.toHaveBeenCalled();
+    press(scrim()!, 1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+it('a dialog of another size takes every press, as it did', () => {
+  const onClose = jest.fn();
+  render(
+    <Dialog open onClose={onClose} title="Other">
+      Body
+    </Dialog>,
+  );
+  fireEvent.click(document.querySelector('.v3-scrim')!, { detail: 2 });
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }), { detail: 2 });
+  expect(onClose).toHaveBeenCalledTimes(2);
 });
 
 it.each([
