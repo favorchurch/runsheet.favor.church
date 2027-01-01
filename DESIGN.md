@@ -315,9 +315,11 @@ The mark is a light green rounded diamond with a white three-line sheet and oran
 ## Motion
 
 - Hover and disclosure: 100 to 240 ms on `--ease`. A button press springs back on `--m-spatial-fast`. The rail collapses over 240 ms.
-- Movement uses the spring tokens `--m-spatial-*`. Fades use `--m-effects-*`. Things leaving use `--m-exit`, 200 ms. Only transform, translate, scale, rotate, clip-path and opacity may be animated with them.
-- The bars are static: the page bar, the tab bar and the rail never slide, fade or recolour. Only the current-item mark moves. The page body fades through on navigation.
-- Three modes, set as `data-motion`: expressive, calm (no overshoot) and reduced (no movement, 100 ms fades). `prefers-reduced-motion` stops every transition and animation except the page body's fade on navigation, which still runs for 100 ms.
+- Movement uses the spring tokens `--m-spatial-*`. Fades use `--m-effects-*`. Only transform, translate, scale, rotate, clip-path and opacity may be animated with them.
+- Leaving: bottom sheets, side panels and the Aa sheet leave on `--m-exit`, 200 ms. Centred dialogs, popovers and toasts leave on `--m-spatial-fast` with an `--m-effects-fast` fade ([uiMotion.ts](src/v3/ui/uiMotion.ts)).
+- On navigation the bars are static: the page bar, the tab bar and the rail never slide, fade or recolour. Only the current-item mark moves. The page body fades through.
+- Three modes, set as `data-motion`: expressive, calm (no overshoot, used while a service runs) and reduced (no movement, 100 ms fades).
+- With the system's reduced motion setting the app picks reduced mode. CSS transitions and animations stop. What still runs is a 100 ms fade of the page body on navigation and of dialogs, sheets, popovers and toasts.
 
 ## Dark mode
 
