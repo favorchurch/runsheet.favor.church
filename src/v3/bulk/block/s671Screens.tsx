@@ -118,8 +118,10 @@ function useScene(state: S671State) {
     const tab = () => [...document.querySelectorAll<HTMLElement>('.v3-day-tab')].find((one) => one.textContent === scene.into);
     const marked = (at: string, attr: string) => () => cell(at)?.hasAttribute(attr) === true;
     // The grid is drawn once its own chunks have loaded. The day's tabs and the fonts come after it and move the table,
-    // so a press made before them is undone.
-    const drawn = () => cell(scene.from) !== null && document.querySelector('.v3-day-tab[aria-current="page"]') !== null && document.fonts.status === 'loaded';
+    // so a press made before them is undone. Until the draft kept on the device is read the table is locked (its Add
+    // activity button is off), and a locked table copies no block.
+    const open = () => document.querySelector('.v3-bk-foot button[disabled]') === null;
+    const drawn = () => cell(scene.from) !== null && open() && document.querySelector('.v3-day-tab[aria-current="page"]') !== null && document.fonts.status === 'loaded';
     const selected = marked(scene.from, 'data-selected');
     const block = marked(scene.to, 'data-rg');
     const copied = () => cell(scene.from)?.closest('.v3-bk-grid')?.querySelector('[data-cp]') != null;
