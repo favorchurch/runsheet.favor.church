@@ -11,6 +11,7 @@ import { ExportSheet } from '../ExportSheet';
 import { ShareSheet } from '../ShareSheet';
 import { SongSheet } from '../SongSheet';
 import { safeHref } from '@/lib/safeHref';
+import { parseRockSongContent } from '@/lib/songParser';
 import { sectionPlan } from '@/v3/sections/fixtures/rows';
 import { copySongApi, copySongSourcePlan, FIXTURE_NOW, STEADFAST, fixtureServiceApi, SERVICES, sourcePlan } from '../fixtures/data';
 import type { ServiceActionsApi } from '../types';
@@ -280,6 +281,16 @@ describe('DeleteServiceSheet', () => {
 });
 
 describe('SongSheet (M37)', () => {
+  it.each([
+    ['a heading after them', '**Key:** A\n(based on the recording by Harbor Street)\n---\nVerse one\n## Chorus\nSing'],
+    ['no heading at all', '**Key:** A\n(based on the recording by Harbor Street)\n\n---\n\nVerse one'],
+  ])('keeps the lyrics after the version, without the version in them: %s', async (_what, Content) => {
+    const song = parseRockSongContent({ Id: 4, Title: 'Steadfast', Content });
+    render(<SongSheet songId={4} title="Steadfast" api={api({ loadSong: async () => ({ success: true, song }) })} onClose={() => undefined} />);
+    expect(await screen.findAllByText(/based on the recording by Harbor Street/)).toHaveLength(1);
+    expect(screen.getByText('Verse one')).toBeInTheDocument();
+  });
+
   it('shows the version under the artist, and not again as lyrics', async () => {
     const version = '(based on the recording by Harbor Street)';
     const withNote = { ...STEADFAST, version, sections: [{ title: 'Lyrics', content: version }, ...STEADFAST.sections] };
