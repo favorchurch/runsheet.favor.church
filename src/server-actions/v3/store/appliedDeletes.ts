@@ -11,7 +11,7 @@ import type { V3ApplyPointSnapshot, V3ChangeEntryInput, V3ChangeLogEntry, V3Stor
 import { canRecreate, restoredFrom, restoredFromPoint, restoreKey } from '@/server-actions/v3/apply/restorable';
 import { postgrestRequest } from '@/server-actions/v3/internal/postgrestClient';
 import { fetchChannelChangeLog } from '@/server-actions/v3/internal/storeRepository';
-import { opMarker, readChannelRows, storedRaw, type RockItem } from '@/server-actions/v3/plan/operations';
+import { opMarker, pendingMarker, readChannelRows, storedRaw, type RockItem } from '@/server-actions/v3/plan/operations';
 import { readAllChanges } from '@/v3/awareness/changeLogPages';
 import { valuesAtVersion, type VersionValue } from '@/v3/history/model';
 
@@ -93,8 +93,7 @@ export function isCopyOf(row: RockItem, family: number[], channelId: number): bo
 
 /** A row this same request began and did not finish: asking again finishes it. */
 export function isHalfMade(row: RockItem, marker: string): boolean {
-  const key = marker.slice(marker.indexOf(':'));
-  return row.ForeignKey !== marker && Boolean(row.ForeignKey?.endsWith(key));
+  return row.ForeignKey === pendingMarker(marker);
 }
 
 /** Every id each activity has had, from the copies restores made: those still there and those applied away. */

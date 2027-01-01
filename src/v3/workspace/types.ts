@@ -44,9 +44,10 @@ export interface WorkspaceActions {
   addActivity(input: { afterItemId: number | null; title: string; durationMinutes?: number }): Promise<ActivityActionResult>;
   /**
    * `passing` is sent by Undo and Redo: the activities still to be passed, nearest first. The move answers
-   * 'conflict' and writes nothing when Rock's order no longer has them there.
+   * 'conflict' and writes nothing when Rock's order no longer has them there. With `whole` it goes past all of
+   * them in one write; without, past the nearest.
    */
-  moveActivity(input: { itemId: number; direction: MoveDirection; passing?: number[] }): Promise<ActivityActionResult>;
+  moveActivity(input: { itemId: number; direction: MoveDirection; passing?: number[]; whole?: boolean }): Promise<ActivityActionResult>;
   duplicateActivity(input: { itemId: number }): Promise<ActivityActionResult>;
   /** `baseFields`: the activity as the person had it. One changed since stays, and the answer is a 'conflict'. */
   deleteActivity(input: { itemId: number; baseFields?: Record<string, string> }): Promise<DeleteActivityResult>;
@@ -68,8 +69,8 @@ export interface BulkRowOperations {
   /** Adds an activity after another, or first (null), with the new activity's title and minutes by default. Its id. */
   insertRow(input: { afterItemId: number | null; title?: string; durationMinutes?: number }): Promise<number | null>;
   /**
-   * Moves an activity one place up or down. Whether it moved. With `passing` (a step of Undo or Redo), 'changed'
-   * when Rock's order no longer matches it: nothing was written, and no failure is said.
+   * Moves an activity one place up or down. Whether it moved. With `passing` (a step of Undo or Redo) it goes past
+   * all of those in one write, and answers 'changed' when Rock's order no longer matches it: nothing was written, and no failure is said.
    */
   moveRow(input: { itemId: number; direction: MoveDirection; passing?: number[] }): Promise<boolean | 'changed'>;
   /** Takes an activity out. What brings it back where it was. */

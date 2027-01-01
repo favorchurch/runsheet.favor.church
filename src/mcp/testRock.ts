@@ -34,6 +34,7 @@ export const ATTRIBUTES = [
   attribute(3, 'LIGHTING', 'Lighting'),
   attribute(4, 'PREACHERNOTES', 'Preacher notes'),
   attribute(5, 'PLATFORM', 'Platform'),
+  attribute(6, 'SONGKEYS', 'Song keys'),
 ];
 
 const item = (Id: number, Order: number, title: string, minutes: string) => ({
@@ -55,6 +56,10 @@ export const ITEMS = [
   item(13, 3, '<p>Message</p>', '35.5'),
   item(14, 4, 'Roster: Worship leader', '0'),
 ];
+
+/** The rows Rock gives for a read of groups by id (`Id eq 1 or Id eq 2`): every one exists and is active. */
+export const groupsAsked = (filter: string) =>
+  [...filter.matchAll(/\bId eq (\d+)/g)].map(([, id]) => ({ Id: Number(id), CampusId: 1, IsActive: true }));
 
 export type RockRequest = { method: string; path: string; bearer: string | null; key: string | null };
 

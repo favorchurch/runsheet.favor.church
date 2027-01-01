@@ -57,6 +57,9 @@ const CARD = { padding: 0, overflow: 'hidden' } as const;
 /** Long activity titles wrap inside the result instead of widening the sheet. */
 const RESULT = { overflowWrap: 'anywhere' } as const;
 const RESULT_LIST = { marginTop: 'var(--s2)' } as const;
+/** Room around the result, and between entries, which can each wrap over several lines (issue 501). */
+const RESULT_ROOM = { margin: 'var(--s3) 0' } as const;
+const RESULT_ENTRY = { marginTop: 'var(--s2)' } as const;
 
 /** What the client answers, or a failure it did not say. */
 const answered = <T,>(work: Promise<T>): Promise<T | null> => work.catch(() => null);
@@ -80,7 +83,7 @@ function RestoreResult({ report }: { report: RestoreReport }) {
             </p>
             <ul aria-label={list.title}>
               {list.items.map((item, index) => (
-                <li key={index}>{item}</li>
+                <li key={index} style={RESULT_ENTRY}>{item}</li>
               ))}
             </ul>
           </div>
@@ -308,7 +311,11 @@ export function VersionHistory({ open, onClose, plan, client, offline = false, o
         </p>
         {/* There before the result is, so a screen reader hears the result when it arrives. */}
         <div role="status" aria-label="Restore result">
-          {report ? <RestoreResult report={report} /> : null}
+          {report ? (
+            <div style={RESULT_ROOM}>
+              <RestoreResult report={report} />
+            </div>
+          ) : null}
         </div>
         {body}
       </Dialog>

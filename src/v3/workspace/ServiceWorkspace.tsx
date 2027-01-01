@@ -1,6 +1,10 @@
 'use client';
 
+import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
 import { titleKeys } from '@/lib/v3/songs/titleKey';
+import { currentServiceKeys, keyEditWrites, OtherServiceKeyOffer } from '@/v3/songs/key';
+import { SaveBar } from '@/v3/draft/ui/SaveBar';
+import { recordSavedFieldChanges } from './cardsDraft/savedSongKeys';
 
 import {
   ArrowsRightLeftIcon,
@@ -48,7 +52,7 @@ import { SectionEditorContext } from '@/v3/sections/sheet/editorContext';
 import { removalMoves, rowsUnder } from '@/v3/sections/sheet/model';
 import { useSectionChanges, type SectionSheetAsk } from '@/v3/sections/sheet/useSectionChanges';
 import { foldedHeadingIndex, headingTimes } from '@/v3/sections/timeline/heading';
-import { cellValue, cellWriter, fieldName, readsAsOneOf, recordCellChange, sameFor, type CellSync, type RefusedStep } from '@/v3/sync/fieldCells';
+import { cellValue, cellWriter, fieldName, readsAsOneOf, sameFor, type CellSync, type RefusedStep } from '@/v3/sync/fieldCells';
 import { fieldKey, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
 import { detailColumnKey, storedValue } from '@/v3/sync/overlay';
 import { newOpId } from '@/v3/offline/draft';
@@ -312,6 +316,8 @@ export interface ServiceWorkspaceProps {
   today?: string;
   /** Issue 624: this is the saved copy of the runsheet, shown read-only while the current one is read. */
   saved?: SavedCopyMarks;
+  /** Issue 555: a line under the header, in Cards and the Table. */
+  notice?: ReactNode;
 }
 
 const activityLabel = (activity: PlanActivity) => activity.titleText || 'Untitled activity';
@@ -357,22 +363,35 @@ function toggled<T>(set: ReadonlySet<T>, key: T): Set<T> {
 }
 
 /**
- * A title whose song key reads as a small outlined badge after it (Dec 2026 prototype). The typed
- * key prefix and suffix remain in the text for screen readers and copy, hidden from sight.
+ * A title whose played song key reads as a small outlined badge after it (final review H2):
+ * reads the stored SONGKEYS value first, and the title only when none is stored.
  */
-function TitleWithKey({ title }: { title: string }) {
-  const parts = titleKeys(title);
-  if (!parts) return <>{title}</>;
-  return (
-    <>
-      {parts.name}{' '}
-      <span className="v3-act-key">
-        <span className="v3-vh">{parts.lead}</span>
-        {parts.text}
-        <span className="v3-vh">{parts.tail}</span>
-      </span>
-    </>
-  );
+function TitleWithKey({ activity }: { activity: Pick<PlanActivity, 'titleText' | 'songKeys' | 'fields'> }) {
+  const current = currentServiceKeys(activity);
+  if (current.source === 'stored') {
+    return (
+      <>
+        {activity.titleText}{' '}
+        <span className="v3-act-key">{current.text}</span>
+      </>
+    );
+  }
+  if (current.source === 'title') {
+    const parts = titleKeys(activity.titleText);
+    if (parts) {
+      return (
+        <>
+          {parts.name}{' '}
+          <span className="v3-act-key">
+            <span className="v3-vh">{parts.lead}</span>
+            {parts.text}
+            <span className="v3-vh">{parts.tail}</span>
+          </span>
+        </>
+      );
+    }
+  }
+  return <>{activity.titleText}</>;
 }
 
 /**
@@ -662,8 +681,13 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const cells = useRef({ fieldSync: props.fieldSync, columns: plan.columns, songs });
   cells.current = { fieldSync: props.fieldSync, columns: plan.columns, songs };
   /** A step's cell on the Table's draft. Assigned below, once the draft is there. */
-  const draftStep = useRef<{ write: (id: number, key: string, value: string) => boolean; holds: (id: number, key: string, expected: string) => StepResult }>({
+  const draftStep = useRef<{
+    write: (id: number, key: string, value: string) => boolean;
+    writeBatch: (writes: ReadonlyArray<readonly [number, string, string]>) => boolean;
+    holds: (id: number, key: string, expected: string) => StepResult;
+  }>({
     write: () => false,
+    writeBatch: () => false,
     holds: () => 'later',
   });
   const writesFields = props.fieldSync !== undefined;
@@ -688,7 +712,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
 
   // Runsheet 542: the draft lives here, above the view switch, so every way out can ask.
   const reorderHandle = useRef<ReorderHandle | null>(null);
-  const storedRef = useRef<(before: RunsheetDraft, result: StoredResult) => void>(() => undefined);
+  const storedRef = useRef<(before: RunsheetDraft, result: StoredResult, snapshot?: FieldSyncSnapshot) => void>(() => undefined);
   const openTableRef = useRef<() => void>(() => undefined);
   const openCardsRef = useRef<() => void>(() => undefined);
   const draft = useCardsDraft({
@@ -703,7 +727,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     setEditingId,
     busyRef,
     setBusy,
-    onStored: (before, result) => storedRef.current(before, result),
+    onStored: (before, result, seen) => storedRef.current(before, result, seen),
     reorder: reorderHandle,
     openTable: () => openTableRef.current(),
     openCards: () => openCardsRef.current(),
@@ -1119,6 +1143,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const steps = useBulkUndo(history, bulk ? tools : null, historyShown, report, {
     page: !bulk,
     draft: tableDraft ? draft.steps : null,
+    // The draft is another tab's: a step would change nothing here, and the person is told so.
+    refused: () => tableDraft !== undefined && draft.elsewhere(),
     // Inside a draft editor the keys undo typing only (D2).
     blocked: () => stepsWait || editorIsSheet() || Boolean(applyDay?.isOpen()) || Boolean(document.activeElement?.closest('.v3-ed')),
   });
@@ -1178,7 +1204,11 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   };
   openTableRef.current = () => {
     // Compare stands in place of the Table, and of its bar.
-    if (comparing) compare?.clear();
+    if (comparing) {
+      // Also where the Table lies under Compare: leaving Compare for the draft is not asked about.
+      keepDraft();
+      compare?.clear();
+    }
     showDraftView('bulk');
   };
   openCardsRef.current = () => showDraftView('timeline');
@@ -1283,7 +1313,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
    * Runs one structural write. A refusal leaves the plan as it was and says so. A thrown call may
    * have reached Rock, so the plan reloads before the planner tries again. A row change of Bulk edit
    * or of an undo step (`row`) reloads after a refusal too (issue 351), so the table shows what Rock holds.
-   * `unconfirmed` is a restore's: it can be sent again safely, so its Undo stays. An answer for a service
+   * `unconfirmed` runs when no answer came, for a restore or a move that can be settled later: its Undo stays. An answer for a service
    * that is no longer open is dropped.
    */
   const write = async (
@@ -1341,7 +1371,14 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   /** Every value of a row, as it reads over `snapshot`. */
   const valuesOf = (row: PlanActivity, snapshot: FieldSyncSnapshot): Record<string, string> => {
     const source = { snapshot, columns: plan.columns, songs: cells.current.songs };
-    const keys = [TITLE_FIELD_KEY, DURATION_FIELD_KEY, SONG_FIELD_KEY, ...plan.columns.map((column) => column.key), ...(row.section ? [SECTION_FIELD_KEY] : [])];
+    const keys = [
+      TITLE_FIELD_KEY,
+      DURATION_FIELD_KEY,
+      SONG_FIELD_KEY,
+      ...(plan.songKeysEnabled ? [SONG_KEYS_FIELD_KEY] : []),
+      ...plan.columns.map((column) => column.key),
+      ...(row.section ? [SECTION_FIELD_KEY] : []),
+    ];
     return Object.fromEntries(keys.map((key) => [key, cellValue(row, key, source)]));
   };
 
@@ -1484,14 +1521,21 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     actions?.refresh?.();
     return id;
   };
-  /** Moves an activity one place for a step of Undo or Redo. */
+  /** Moves an activity past all of `passing` for a step of Undo or Redo, or one place without it. */
   const moveRow = async ({ itemId, direction, passing }: Parameters<BulkRowOperations['moveRow']>[0]) => {
     const activity = rowsRef.current.find((row) => row.id === itemId);
-    const expectedNeighbour = neighbourId(rowsRef.current, itemId, direction);
-    if (!activity || expectedNeighbour === undefined) return false;
+    const beside = neighbourId(rowsRef.current, itemId, direction);
+    if (!activity || beside === undefined) return false;
+    const past = passing ?? [beside];
     let changed = false;
-    const result = await write(() => actions!.moveActivity({ itemId, direction, ...(passing && { passing }) }), `Could not move "${label(activity)}".`, {
+    const result = await write(() => actions!.moveActivity({ itemId, direction, ...(passing && { passing, whole: true }) }), `Could not move "${label(activity)}".`, {
       row: true,
+      // No answer: it may be stored, so the step waits for the reload and reads Rock's order (issue 467).
+      unconfirmed:
+        passing &&
+        (() => {
+          outdatedRows.current = true;
+        }),
       // The step's own "changed since" message is the one the person reads.
       conflict:
         passing &&
@@ -1503,17 +1547,21 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
         }),
     });
     if (!result) return changed ? 'changed' : false;
-    apply((prev) => (neighbourId(prev, itemId, direction) === expectedNeighbour ? moveLocal(prev, itemId, direction) : prev));
+    apply((prev) =>
+      past.every((id, i) => neighbourId(prev, past[i - 1] ?? itemId, direction) === id)
+        ? past.reduce<PlanActivity[]>((moved) => moveLocal(moved, itemId, direction), prev)
+        : prev,
+    );
     actions?.refresh?.();
     return true;
   };
 
   // A draft's Save stored something: the rows take it, and Undo can step back what was saved.
-  storedRef.current = (before, result) => {
+  storedRef.current = (before, result, seen) => {
     const held = rowsRef.current;
     const merged = takeAnswer({ ...plan, activities: held }, before, result).plan.activities;
     const { fieldSync } = cells.current;
-    const snapshot = fieldSync?.getSnapshot() ?? NO_EDITS;
+    const snapshot = seen ?? fieldSync?.getSnapshot() ?? NO_EDITS;
     apply(() => merged);
     // A Save that stored nothing leaves the step only lent: a Cancel then gives it back (issue 543).
     if (result.changes.length > 0 || Object.keys(result.newIds).length > 0 || result.items.some((item) => item.state !== 'not-stored' && item.state !== 'review')) history.keepLent();
@@ -1524,12 +1572,25 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     const headingIds = new Set(changed.flatMap((one) => one.headingId ?? []));
     // Undo takes the newest step first, and each needs the rows as the steps recorded after it leave them: typed
     // values are recorded first, then the section changes, the rows taken out, the moves, and the rows made last.
-    for (const change of result.changes) {
-      if (change.kind !== 'field' || !fieldSync || inSection.has(fieldKey(change.itemId, change.field))) continue;
-      const row = held.find((one) => one.id === change.itemId);
-      if (!row) continue;
-      recordCellChange(history, row, change.field, change.after, { snapshot, columns: plan.columns, songs });
-      history.seal();
+    if (fieldSync) {
+      recordSavedFieldChanges({
+        history,
+        result,
+        held,
+        merged,
+        inSection,
+        snapshot,
+        columns: plan.columns,
+        songs,
+        read: () => ({
+          rows: rowsRef.current,
+          columns: plan.columns,
+          fieldSync,
+          inTableDraft: inTableDraft.current,
+          draftWriteBatch: (writes) => draftStep.current.writeBatch(writes),
+        }),
+        refused: (step) => refusedRef.current(step),
+      });
     }
     for (const one of changed) sections.record(one.id, one.forward, one.back, one.headingId);
     const gone = result.changes.flatMap((change) => {
@@ -1538,7 +1599,12 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       return at < 0 ? [] : [{ ...change, at }];
     });
     // The lowest first: the top one comes back first, so each finds the rows that were above it.
-    for (const { itemId, restore, at } of gone.sort((a, b) => b.at - a.at)) {
+    for (const { itemId, restore: answered, at } of gone.sort((a, b) => b.at - a.at)) {
+      const { siblingKey } = held[at]!;
+      // A delete found stored by a second send is told from the draft, which does not hold the row's link to the
+      // day's other services.
+      const linked = !siblingKey || answered.attributeValues[SIBLINGKEY_ATTRIBUTE_KEY];
+      const restore = linked ? answered : { ...answered, attributeValues: { ...answered.attributeValues, [SIBLINGKEY_ATTRIBUTE_KEY]: siblingKey } };
       keepRemoved(restore, held[at]!);
       commands?.removed(itemId, restore);
     }
@@ -1572,6 +1638,11 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       tableDraft.seal();
       return true;
     },
+    writeBatch: (writes) => {
+      if (!tableDraft || writes.some(([id]) => !rowNow(id))) return false;
+      draft.setBatch(writes);
+      return true;
+    },
     holds: (id, key, expected) => {
       const row = rowNow(id);
       if (!row) return 'gone';
@@ -1597,11 +1668,11 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   };
   const draftOps: Pick<BulkRowOperations, 'insertRow' | 'moveRow' | 'deleteRow' | 'restoreRow' | 'hasRow' | 'neighbour' | 'untouched'> = {
     insertRow: async ({ afterItemId }) => tableDraft?.add(afterItemId) ?? null,
-    moveRow: async ({ itemId, direction }) => {
+    moveRow: async ({ itemId, direction, passing }) => {
       const all = draft.tableRowsNow();
       const live = liveNow();
       const at = live.findIndex((row) => row.id === itemId);
-      const beside = live[at + (direction === 'up' ? -1 : 1)];
+      const beside = live[at + (direction === 'up' ? -1 : 1) * (passing?.length ?? 1)];
       if (!tableDraft || at < 0 || !beside) return false;
       const besideAt = all.findIndex((row) => row.id === beside.id);
       tableDraft.move(itemId, direction === 'up' ? (all[besideAt - 1]?.id ?? null) : beside.id);
@@ -2172,7 +2243,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
           </aside>
         ) : null}
         {sectionSheet}
-        {draft.elements}
+      {draft.elements}
       </div>
     );
   }
@@ -2186,6 +2257,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       header,
       below: (
         <>
+          {props.notice}
           <KeyRolesStrip
             {...roleProps}
             service={plan.name}
@@ -2217,7 +2289,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
         <TypeControls surface="grid" />
         {toastEl}
         {prep.elements}
-        {draft.elements}
+      {draft.elements}
       </div>
     );
   }
@@ -2265,6 +2337,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     return (
       <div className="v3-ws">
         {header}
+        {props.notice}
         {readingRow}
         {/* Issue 330: an empty runsheet keeps the right column (and the disclosures under 1180). */}
         <div className="v3-svc-body v3-ws-body">
@@ -2298,7 +2371,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
         {props.saved?.note('float')}
         {toastEl}
         {prep.elements}
-        {draft.elements}
+      {draft.elements}
       </div>
     );
   }
@@ -2334,7 +2407,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     if (past && line?.kind === 'detail') line = null;
     const change = changeByItem.get(activity.id);
     const names = peopleNames(activity);
-    const plainTitle = activity.titleText ? <TitleWithKey title={activity.titleText} /> : <span className="v3-muted">Untitled activity</span>;
+    const plainTitle = activity.titleText ? <TitleWithKey activity={activity} /> : <span className="v3-muted">Untitled activity</span>;
     // T12: "<name> is editing" beside the title of an activity someone else has open.
     const editor = editingBy?.[activity.id];
     const title = isDraft ? (
@@ -2449,6 +2522,28 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
           view={view}
           songs={activitySongs}
           change={change}
+          keyControl={
+            canEdit && plan.songKeysEnabled && activity.songItemId !== null
+              ? {
+                  songKeysEnabled: true,
+                  offline,
+                  onKeyChange: (nextKeys) => {
+                    const writes = keyEditWrites(activity, nextKeys);
+                    draft.onKeySet(activity.id, activity.songItemId, nextKeys);
+                    draft.setMany(activity.id, writes);
+                  },
+                  otherServiceOffer:
+                    activity.songKeys && draft.applyKeyToOtherService ? (
+                      <OtherServiceKeyOffer
+                        targets={draft.otherServiceKeyTargets(activity.songItemId, activity.id, activity.songKeys)}
+                        keys={activity.songKeys}
+                        disabled={offline}
+                        onApply={draft.applyKeyToOtherService}
+                      />
+                    ) : undefined,
+                }
+              : undefined
+          }
           edit={
             canEdit
               ? {
@@ -2542,6 +2637,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   return (
     <div className="v3-ws" data-phase={phase}>
       {header}
+      {props.notice}
       {readingRow}
       <div className="v3-svc-body v3-ws-body">
         <section className="v3-tl v3-ws-tl" aria-label="Cards">
@@ -2659,6 +2755,24 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       {toastEl}
       {sectionSheet}
       {prep.elements}
+      {!bulk && editingId === null && !reorder.active && draft.dirty ? (
+        <SaveBar
+          state={
+            draft.saving
+              ? { kind: 'saving', count: draft.count }
+              : draft.conflictCount > 0
+                ? { kind: 'review', review: draft.conflictCount, count: draft.count }
+                : draft.failed
+                  ? { kind: 'failed', count: draft.count }
+                  : offline
+                    ? { kind: 'offline', count: draft.count }
+                    : { kind: 'changed', count: draft.count }
+          }
+          onCancel={() => draft.cancelTable()}
+          onSave={() => void draft.save()}
+          onReview={() => draft.openReview()}
+        />
+      ) : null}
       {draft.elements}
     </div>
   );

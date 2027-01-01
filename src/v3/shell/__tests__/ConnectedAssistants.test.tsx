@@ -21,6 +21,7 @@ const BUILT_IN_HOSTS: Record<HostId, HostConfig> = {
   claude: { state: 'available', href: 'https://claude.example/install' },
   chatgpt: { state: 'needs-admin', requestText: 'Please enable Runsheet.' },
   codex: { state: 'available', kind: 'app', href: 'codex://new?prompt=runsheet' },
+  gemini: { state: 'available' },
 };
 
 jest.mock('@/connect-ai/connect-ai.js', () => ({}));
@@ -181,7 +182,7 @@ describe('assistant date and host rules', () => {
     expect(formatAssistantMeta({ since: Number.NaN, lastUsed: null }, now)).toBe('never used');
   });
 
-  it('counts only checked assistants whose names match Claude, ChatGPT or Codex exactly', () => {
+  it('counts only checked assistants whose names match Claude, ChatGPT, Codex or Antigravity exactly', () => {
     expect(
       connectedHostIds([
         { ...CLAUDE, checked: false },
@@ -194,6 +195,13 @@ describe('assistant date and host rules', () => {
         CODEX,
       ]),
     ).toEqual(['chatgpt', 'codex']);
+  });
+
+  it('counts Gemini only for a checked connection named Antigravity', () => {
+    const antigravity = { ...CLAUDE, id: 'a-antigravity', name: 'Antigravity' };
+    expect(connectedHostIds([antigravity, CLAUDE])).toEqual(['claude', 'gemini']);
+    expect(connectedHostIds([{ ...antigravity, checked: false }])).toEqual([]);
+    expect(connectedHostIds([{ ...antigravity, name: 'Gemini' }, { ...antigravity, name: 'antigravity' }])).toEqual([]);
   });
 });
 

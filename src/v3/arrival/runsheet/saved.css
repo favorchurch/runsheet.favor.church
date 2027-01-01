@@ -146,6 +146,10 @@
     min-width: 0;
     padding: var(--s1) 0;
   }
+  /* Try again is as tall as the bar's buttons, so the line adds nothing to it. */
+  .v3 .v3-rs-note-bar[data-stopped] {
+    padding: 0;
+  }
   /* The warning is as tall as the bar's buttons, with or without Try again in it. */
   .v3 .v3-rs-note-bar[data-running] {
     min-height: var(--cell);

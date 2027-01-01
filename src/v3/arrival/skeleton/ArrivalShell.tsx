@@ -4,12 +4,9 @@ import { usePathname } from 'next/navigation';
 import type { MouseEvent } from 'react';
 import { openedFromHome } from '@/v3/home/homeReturn';
 import { AppShell } from '@/v3/shell/AppShell';
-import type { ShellUser } from '@/v3/shell/shellUser';
+import { NOBODY_YET } from '@/v3/shell/shellUser';
 import { ArrivalSkeleton } from './ArrivalSkeleton';
 import { arrivalPage } from './page';
-
-/** The shell's person while the sign-in or the access check runs. */
-const NOBODY_YET: ShellUser = { name: '', initials: '', campus: '', pending: true };
 
 /** The address a plain press would open in this tab, or null for anything else (a new tab, the skip link, another site). */
 function pressedPath(event: MouseEvent): string | null {

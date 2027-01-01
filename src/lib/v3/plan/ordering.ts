@@ -42,29 +42,32 @@ export function planInsertAt(rows: readonly OrderedRow[], index: number): { orde
 }
 
 /**
- * Swaps an activity with its nearest neighbour above or below, skipping rows `isMovable` rejects
- * (the hidden `Roster:` rows). Returns null when the row is missing or already at that edge.
+ * Moves an activity past its nearest `places` neighbours above or below, skipping rows `isMovable` rejects
+ * (the hidden `Roster:` rows, which stay where they are). Returns null when the row is missing or the edge is nearer.
  */
 export function planMove(
   rows: readonly OrderedRow[],
   itemId: number,
   direction: 'up' | 'down',
   isMovable: (row: OrderedRow) => boolean = () => true,
+  places = 1,
 ): OrderUpdate[] | null {
   const sorted = sortRows(rows).map((row) => ({ ...row }));
-  const index = sorted.findIndex((row) => row.id === itemId);
+  let index = sorted.findIndex((row) => row.id === itemId);
   if (index < 0) return null;
 
-  const step = direction === 'up' ? -1 : 1;
-  let neighbour = index + step;
-  while (neighbour >= 0 && neighbour < sorted.length && !isMovable(sorted[neighbour])) neighbour += step;
-  if (neighbour < 0 || neighbour >= sorted.length) return null;
-
   const original = new Map(sorted.map((row) => [row.id, row.order]));
-  const moving = sorted[index];
-  const other = sorted[neighbour];
-  [moving.order, other.order] = [other.order, moving.order];
-  sorted[index] = other;
-  sorted[neighbour] = moving;
+  const step = direction === 'up' ? -1 : 1;
+  for (let place = 0; place < places; place++) {
+    let neighbour = index + step;
+    while (neighbour >= 0 && neighbour < sorted.length && !isMovable(sorted[neighbour])) neighbour += step;
+    if (neighbour < 0 || neighbour >= sorted.length) return null;
+    const moving = sorted[index];
+    const other = sorted[neighbour];
+    [moving.order, other.order] = [other.order, moving.order];
+    sorted[index] = other;
+    sorted[neighbour] = moving;
+    index = neighbour;
+  }
   return settle(sorted, original);
 }

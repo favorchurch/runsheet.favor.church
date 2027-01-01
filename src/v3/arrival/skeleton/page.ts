@@ -5,5 +5,5 @@ export function arrivalPage(address: string): string {
 
 /** Whether the address opens a V3 page. The consent page has no shell to show early. */
 export function isV3Page(address: string): boolean {
-  return /^\/(?:|roster|runsheet|offline|services(?:\/.+)?)$/.test(arrivalPage(address));
+  return /^\/(?:|roster|runsheet|offline|songs|services(?:\/.+)?)$/.test(arrivalPage(address));
 }

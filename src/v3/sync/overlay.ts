@@ -3,6 +3,7 @@ import { durationToStored } from '@/lib/v3/plan/duration';
 import { SECTION_FIELD_KEY, parseSection, sectionToStored } from '@/lib/v3/plan/sections';
 import { normalizeDuration } from '@/lib/v3/plan/timeline';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type PlanActivity, type PlanColumn } from '@/lib/v3/plan/types';
+import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
 import { retime } from '@/v3/workspace/model';
 import type { FieldEntry, FieldSyncSnapshot } from './fieldSync';
 import { splitPeople } from './values';
@@ -23,6 +24,7 @@ export function storedValue(activity: PlanActivity, key: string, detailKey: stri
   if (key === TITLE_FIELD_KEY) return activity.title;
   if (key === DURATION_FIELD_KEY) return durationToStored(activity.durationMinutes);
   if (key === SONG_FIELD_KEY) return activity.songItemId === null ? '' : String(activity.songItemId);
+  if (key === SONG_KEYS_FIELD_KEY) return activity.songKeys ?? '';
   if (key === detailKey) return activity.detail;
   if (key === SECTION_FIELD_KEY) return sectionToStored(activity.section);
   const cell = activity.people.find((c) => c.key === key);
@@ -60,11 +62,21 @@ function applyField(activity: PlanActivity, entry: FieldEntry, detailKey: string
     if (section) return { ...rest, section, durationMinutes: 0 };
     return old ? { ...rest, durationMinutes: normalizeDuration(activity.fields[DURATION_FIELD_KEY]) } : activity;
   }
+  if (field === SONG_KEYS_FIELD_KEY) {
+    const { songKeys: _old, ...rest } = activity;
+    const fields = Object.hasOwn(rest.fields, SONG_KEYS_FIELD_KEY) ? { ...rest.fields, [SONG_KEYS_FIELD_KEY]: value } : rest.fields;
+    return { ...rest, ...(value ? { songKeys: value } : {}), fields };
+  }
   if (field === SONG_FIELD_KEY) {
     const id = Number(value);
+    const nextSongId = Number.isSafeInteger(id) && id > 0 ? id : null;
+    const nextUnpicked = value === '0';
+    const sameSong = nextSongId === activity.songItemId && nextUnpicked === Boolean(activity.unpickedMusic);
     // What the person has set since stands in for the mark the plan was loaded with.
-    const { unpickedMusic: _loaded, ...rest } = activity;
-    return { ...rest, songItemId: Number.isSafeInteger(id) && id > 0 ? id : null, ...(value === '0' ? { unpickedMusic: true as const } : {}) };
+    const { unpickedMusic: _loaded, songKeys: _keys, ...rest } = activity;
+    const keptKeys = sameSong && activity.songKeys ? { songKeys: activity.songKeys } : {};
+    const fields = !sameSong && Object.hasOwn(rest.fields, SONG_KEYS_FIELD_KEY) ? { ...rest.fields, [SONG_KEYS_FIELD_KEY]: '' } : rest.fields;
+    return { ...rest, ...keptKeys, fields, songItemId: nextSongId, ...(nextUnpicked ? { unpickedMusic: true as const } : {}) };
   }
   if (field === detailKey) return { ...activity, detail: value };
   if (activity.people.some((cell) => cell.key === field)) {
@@ -100,8 +112,9 @@ export function applyLocalEdits(
   const next = rows.map((row) => {
     const local = byItem.get(row.id);
     if (!local) return row;
-    // SECTION first: it decides whether a duration counts.
-    const ordered = [...local].sort((a, b) => Number(b.field === SECTION_FIELD_KEY) - Number(a.field === SECTION_FIELD_KEY));
+    // SECTION first (decides whether a duration counts), then SONG before SONGKEYS (a song change clears the key).
+    const priority = (field: string) => (field === SECTION_FIELD_KEY ? 0 : field === SONG_FIELD_KEY ? 1 : field === SONG_KEYS_FIELD_KEY ? 2 : 3);
+    const ordered = [...local].sort((a, b) => priority(a.field) - priority(b.field));
     return ordered.reduce((activity, entry) => (isLocalValueCurrent(entry, row, detailKey) ? applyField(activity, entry, detailKey) : activity), row);
   });
   return retime(next, plan.serviceStartMinutes);

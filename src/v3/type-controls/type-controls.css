@@ -248,6 +248,22 @@ html:not([data-tc-font='favor']) .v3 .v3-cmp-tb tbody {
   .v3 .tc-size { padding-right: calc(var(--touch) + var(--s3)); }
 }
 @media (min-width: 900px) and (max-width: 1179px) { .v3 .tc-float { right: var(--s5); } }
+/* Issue 519: a message, the update prompt included, sits above the View and Aa buttons, never on them. In the Table
+   from 900 the buttons are in its bar, and bulk.css places the message. */
+@media (max-width: 899px) {
+  .v3:has(.v3-ws-fab, .tc-float) .v3-toast.v3-toast {
+    bottom: calc(var(--tab-h) + env(safe-area-inset-bottom) + var(--s3) + var(--touch) + var(--s2));
+  }
+}
+@media (min-width: 900px) {
+  .v3:has(.v3-ws-fab, .tc-float):not(:has(.v3-ws-bulk)) .v3-toast.v3-toast {
+    bottom: calc(var(--s5) + var(--touch) + var(--s2));
+  }
+}
+/* An opened View menu or Aa sheet lies above the message, and the message comes back on top when it closes. */
+.v3:has(.v3-ws-fab [aria-expanded='true'], .tc-float[data-open]) .v3-toast.v3-toast {
+  z-index: calc(var(--z-fab) - 1);
+}
 /* Reduced motion: same end states. The sheet and the two faces fade over the reduced effects time;
    nothing grows, turns or dips. */
 [data-motion='reduced'] .v3 .tc-aa,

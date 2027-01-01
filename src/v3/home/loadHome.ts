@@ -14,6 +14,7 @@ import {
 } from '@/server-actions/v3/internal/storeRepository';
 import { listServices } from '@/server-actions/v3/services/listServices';
 import { entryDate, entryRows, groupEventCards } from '@/lib/v3/services/eventCards';
+import { entriesForReader } from '@/lib/v3/store/redaction';
 import { changesOnly } from '@/v3/awareness/model';
 import { formatClock } from '@/v3/services/model';
 import { LATER_LIMIT, type HomeChange, type HomeServiceItem, type SectionData } from './types';
@@ -133,7 +134,8 @@ export async function readHomeChanges(list: HomeList): Promise<HomeChangeReads> 
         const entries = await fetchChannelChangeLog(config, row.id, { sinceRevision: lastSeen, limit: CHANGE_READ_LIMIT });
         reads.readsOk += 1;
         // An apply's own records are not changes: what it applied has entries of its own. Nor is a reset that was given up.
-        const changes = changesOnly(entries);
+        // Home shows only the summary, so it takes what a viewer gets, for everyone.
+        const changes = entriesForReader(changesOnly(entries), false);
         if (changes.length) reads.changed.set(row.id, changes);
       } catch (error) {
         console.warn('[v3/home] change log read failed', error instanceof Error ? error.message : error);

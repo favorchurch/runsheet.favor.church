@@ -29,6 +29,8 @@ View and edit scopes are separate: `runsheetCampuses` is what a user may
 view and `runsheetEditCampuses` what they may edit, so a view-only grant
 (Events Team member, Deaf Ministry head, Department Admin) never widens a
 campus editor's edit rights.
+Only active groups count: a group that is switched off in Rock gives no access,
+whatever its kind (issue 680).
 GroupType 28 and 23 campus scope is resolved through the existing ancestry
 roots. GroupType 23 leadership uses Rock's live `IsLeader` values; the app's
 documented fallback role ids (20, 55, 75) are used only when that Rock lookup

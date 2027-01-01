@@ -58,7 +58,7 @@ describe('Classic look tokens (issue 302, B4)', () => {
     for (const [name, value] of Object.entries(classic)) {
       expect(green[name]).toBeDefined();
       expect(value).toMatch(/^(#[0-9a-f]{6}|rgba\(|0 \d+px \d+px rgba\(|var\(--)/);
-      expect(name).not.toMatch(/^--(t|s\d|r\d|tc|ws|row|cmp-(?!len-ink|lab-bg)|touch|cell|ring|ic|av|z)/);
+      expect(name).not.toMatch(/^--(t|s\d|r\d|tc|ws|row|cmp-(?!len-ink|lab-bg|row-bg)|touch|cell|ring|ic|av|z)/);
     }
   });
 
@@ -75,6 +75,19 @@ describe('Classic look tokens (issue 302, B4)', () => {
     expect(green['--ink']).toBe('#121411');
     expect(green['--nav-bg']).toBe('#18291f');
     expect(green['--link']).toBe('#005f79');
+  });
+
+  it('has white activity rows in Compare in Rosemary only: Classic keeps its ground and its label strip', () => {
+    expect(green['--cmp-row-bg']).toBe('var(--surface)');
+    expect(green['--cmp-lab-bg']).toBe('var(--surface)');
+    expect(classic['--cmp-row-bg']).toBe('var(--bg)');
+    expect(classic['--cmp-lab-bg']).toBe('#f4f4f2');
+  });
+
+  it('keeps the stamped ground of the Songs table head in both looks, apart from the Compare labels (issue 669)', () => {
+    expect(green['--sg-head-bg']).toBe('#f1f5ef');
+    expect(classic['--sg-head-bg']).toBe('#f4f4f2');
+    expect(read('src/v3/songs/library.css')).toMatch(/\.sg-tbl thead th \{[^}]*background: var\(--sg-head-bg\);/);
   });
 
   it('is the last colour rule for those tokens, so it wins over :root by order and specificity', () => {
