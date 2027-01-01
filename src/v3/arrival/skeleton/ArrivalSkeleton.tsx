@@ -12,6 +12,7 @@ export function ArrivalSkeleton({ path, backHref }: { path: string; backHref?: s
   if (path === '/services') return <ServicesSkeleton />;
   // The line the Roster page and its own loading state show.
   if (path === '/roster') return <PageSkeleton title="Roster" sub="Your Rock roster assignments" />;
+  if (path === '/songs') return <PageSkeleton title="Songs" sub="One library for every campus" />;
   if (path === '/runsheet') return <RunsheetTabSkeleton />;
   if (path.startsWith('/services/')) return <WorkspaceSkeleton backHref={backHref} />;
   return <PageSkeleton title="Runsheet Studio" />;

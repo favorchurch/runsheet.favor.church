@@ -3,7 +3,7 @@ import type { PreacherNote } from '@/types/PreacherNotes';
 import type { SectionTiming } from './sections';
 
 /** How a plan field is stored and validated. */
-export type PlanFieldKind = 'title' | 'duration' | 'song' | 'person' | 'richText' | 'section';
+export type PlanFieldKind = 'title' | 'duration' | 'song' | 'songKeys' | 'person' | 'richText' | 'section';
 
 /** Canonical Rock attribute keys for the fields every runsheet has. */
 export const TITLE_FIELD_KEY = 'ACTIVITYTITLE';
@@ -45,6 +45,8 @@ export interface PlanActivity {
   /** Set on a section heading, which takes no time: its durationMinutes is 0. */
   section?: SectionTiming;
   songItemId: number | null;
+  /** The keys the song is played in for this service, as stored: "Bb-B". Set only when a key is stored. */
+  songKeys?: string;
   /**
    * What ties the row to the same row of the day's other services, for a row that is made again. Only for a
    * caller who may edit; no field of the row, so it is never compared or shown.
@@ -91,6 +93,8 @@ export interface ServicePlan {
   canEdit: boolean;
   /** Set when Rock has the SECTION field, so sections can be made and changed. */
   sectionsEnabled?: true;
+  /** Set when Rock has the SONGKEYS field, so keys can be set and changed. */
+  songKeysEnabled?: true;
   columns: PlanColumn[];
   activities: PlanActivity[];
   keyRoles: PlanKeyRole[];
@@ -99,10 +103,14 @@ export interface ServicePlan {
   /** Present only for people entitled to restricted preacher notes. */
   preacherNotes?: PreacherNote[];
   loadedAt: string;
+  /** How old the names from Rock's roster were when the server answered. See rosterAge.ts. Never stored offline. */
+  rosterAgeMs?: number;
+  /** The roster or the preacher notes could not be read, so this answer is not loaded ahead. Never stored offline. */
+  readIncomplete?: true;
 }
 
 /** What may leave the app in an export or share: never preacher notes. */
-export type ServicePlanExport = Omit<ServicePlan, 'preacherNotes' | 'canEdit' | 'rosterUrl' | 'keyRoles'> & {
+export type ServicePlanExport = Omit<ServicePlan, 'preacherNotes' | 'canEdit' | 'rosterUrl' | 'keyRoles' | 'rosterAgeMs' | 'readIncomplete'> & {
   keyRoles: Omit<PlanKeyRole, 'rosterUrl' | 'people'>[];
 };
 
@@ -140,6 +148,8 @@ export interface SaveFieldInput {
   /** The value the client loaded (from `PlanActivity.fields`); null for an empty field. */
   baseValue: string | null;
   value: string;
+  /** Song this key was set for, when supplied. */
+  songItemId?: number | null;
   /** Version history is putting an older value back: see validateFieldValue. */
   restoring?: boolean;
 }

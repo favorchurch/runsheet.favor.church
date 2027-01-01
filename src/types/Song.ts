@@ -16,6 +16,10 @@ export interface SongDetails {
   title: string;
   cleanTitle: string;
   artist?: string;
+  /** The "Version" or "Arrangement" fact. */
+  version?: string;
+  /** A line in brackets under a fact, e.g. "(based on the recording by Harbor Street)". The first section's text holds it too. */
+  versionNote?: string;
   key?: string;
   bpm?: string;
   timeSignature?: string;

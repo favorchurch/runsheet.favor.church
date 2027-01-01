@@ -34,6 +34,7 @@ export const ATTRIBUTES = [
   attribute(3, 'LIGHTING', 'Lighting'),
   attribute(4, 'PREACHERNOTES', 'Preacher notes'),
   attribute(5, 'PLATFORM', 'Platform'),
+  attribute(6, 'SONGKEYS', 'Song keys'),
 ];
 
 const item = (Id: number, Order: number, title: string, minutes: string) => ({
@@ -112,7 +113,11 @@ export const SEARCHED = [
   { Id: 951, FirstName: 'Made-up', LastName: 'Found', PrimaryCampusId: 2 },
 ];
 const SONG_CHANNEL = 18;
-export const SONGS = [{ Id: 901, Title: 'Made-up Song', Content: '' }];
+/** One song in use and one that is archived. */
+export const SONGS = [
+  { Id: 901, Title: 'Made-up Song', Content: '', Status: 2 },
+  { Id: 902, Title: 'Made-up Old Song', Content: '', Status: 3 },
+];
 export const NOTE_NAME = 'Made-up sermon.pdf';
 const NOTES = JSON.stringify([{ name: NOTE_NAME, path: 'BinaryFile/00000000-0000-4000-8000-000000000001' }]);
 
@@ -120,7 +125,7 @@ const NOTES = JSON.stringify([{ name: NOTE_NAME, path: 'BinaryFile/00000000-0000
  * The made-up Rock of the role proof: it answers for the people of `testPeople.ts`. Reads only. `broken` holds the paths
  * it fails on, `blank` those it answers with 200 and nothing at all, and `reads` every path it was asked for.
  */
-export function roleRock(options: { items?: unknown[] } = {}) {
+export function roleRock(options: { items?: unknown[]; songs?: { Id: number }[] } = {}) {
   const broken = new Set<string>();
   const blank = new Set<string>();
   const reads: string[] = [];
@@ -179,7 +184,7 @@ export function roleRock(options: { items?: unknown[] } = {}) {
       case '/Attributes':
         return ATTRIBUTES;
       case '/ContentChannelItems':
-        return asked('ContentChannelId').includes(SONG_CHANNEL) ? SONGS.filter((one) => !asked('Id').length || asked('Id').includes(one.Id)) : options.items ?? ITEMS;
+        return asked('ContentChannelId').includes(SONG_CHANNEL) ? (options.songs ?? SONGS).filter((one) => !asked('Id').length || asked('Id').includes(one.Id)) : options.items ?? ITEMS;
       case '/GroupLocations':
         return asked('GroupId').includes(ROSTERED_TEAM) ? [{ GroupId: ROSTERED_TEAM, LocationId: POSITION, Schedules: [SERVICE_SCHEDULE] }] : [];
       case '/People/Search':

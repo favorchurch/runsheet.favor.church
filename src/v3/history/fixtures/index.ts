@@ -7,6 +7,7 @@ const screens = () => import('./screens');
 /** Version history renders (SPEC section 9) for /dev/v3/[render]: D10 at desktop, M40 on a phone, and restore results. */
 export const historyFixtures: Record<string, ComponentType> = {
   D10: dynamic(() => screens().then((m) => m.D10VersionHistory)),
+  'D10-song-key': dynamic(() => screens().then((m) => m.SongKeyHistory)),
   'D10-raw': dynamic(() => screens().then((m) => m.D10RawHistory)),
   'D10-partly': dynamic(() => screens().then((m) => m.D10PartlyRestored)),
   'D10-stopped': dynamic(() => screens().then((m) => m.D10StoppedRestore)),

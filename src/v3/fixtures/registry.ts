@@ -51,6 +51,7 @@ import { arrivalHomeFixtures } from '@/v3/arrival/home/fixtureIndex';
 import { arrivalRunsheetFixtures } from '@/v3/arrival/runsheet/fixtureIndex';
 import { s671PhoneFixtures } from '@/v3/bulk/words/s671PhoneIndex';
 import { s671WordsFixtures } from '@/v3/bulk/words/s671WordsIndex';
+import { songsFixtures } from '@/v3/songs/fixtures/fixtureIndex';
 
 /**
  * Render id (SPEC section 9, e.g. "D16") -> fixture screen for /dev/v3/[render].
@@ -114,4 +115,5 @@ export const fixtureRegistry: Record<string, ComponentType> = {
   ...arrivalRunsheetFixtures,
   ...s671PhoneFixtures,
   ...s671WordsFixtures,
+  ...songsFixtures,
 };
