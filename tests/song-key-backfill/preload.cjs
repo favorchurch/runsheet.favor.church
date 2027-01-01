@@ -4,6 +4,18 @@ const net = require('net');
 const fs = require('fs');
 const { createFakeRock } = require('./fakeRock.cjs');
 
+// The fake services have fixed dates, so the script's clock is moved to their day and runs on from there.
+const shift = Number(process.env.FAKE_CLOCK_SHIFT_MS);
+const RealDate = Date;
+global.Date = class extends RealDate {
+  constructor(...args) {
+    super(...(args.length ? args : [RealDate.now() + shift]));
+  }
+  static now() {
+    return RealDate.now() + shift;
+  }
+};
+
 const fake = createFakeRock();
 global.fetch = fake.fetch;
 net.Socket.prototype.connect = () => {

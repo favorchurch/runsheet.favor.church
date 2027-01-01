@@ -734,6 +734,7 @@ it('runs as written from a plain shell, outside Next', async () => {
     HOME: process.env.HOME,
     NODE_OPTIONS: `--require "${join(root, 'tests/song-key-backfill/preload.cjs')}"`,
     FAKE_ROCK_LOG: log,
+    FAKE_CLOCK_SHIFT_MS: String(Date.UTC(2026, 11, 31, 8) - Date.now()),
     TS_NODE_ESM: 'false',
     ...fake.env,
   } as unknown as NodeJS.ProcessEnv;

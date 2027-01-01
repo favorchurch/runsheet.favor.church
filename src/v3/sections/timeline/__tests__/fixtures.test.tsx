@@ -12,6 +12,7 @@ import { ACT } from '@/v3/workspace/fixtures/data';
 jest.mock('@/v3/actions/actions.css', () => ({}));
 jest.mock('@/v3/bulk/bulk.css', () => ({}));
 jest.mock('@/v3/editor/editor.css', () => ({}));
+jest.mock('@/v3/songs/key/key.css', () => ({}));
 jest.mock('@/v3/shell/shell.css', () => ({}));
 jest.mock('@/v3/sync/sync.css', () => ({}));
 jest.mock('@/v3/workspace/workspace.css', () => ({}));
