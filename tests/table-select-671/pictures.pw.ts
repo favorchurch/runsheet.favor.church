@@ -320,6 +320,7 @@ test('U11 1440: a deleted row is left alone by Clear and bold, and a new row in 
   const page = await table(browser, baseURL, 1440);
   await ready(page);
   await expect(cell(page, '8:3').locator('li').first()).toBeVisible();
+  const original = await row(page, 6);
   await cell(page, '6:0').click({ button: 'right', position: { x: 8, y: 8 } });
   await actions(page).getByRole('button', { name: 'Delete activity' }).click();
   await expect(page.locator('.v3-bk-grid tbody tr[data-row]').nth(6)).toHaveClass(/v3-dm-deleted/);
@@ -337,6 +338,17 @@ test('U11 1440: a deleted row is left alone by Clear and bold, and a new row in 
   await expect.poll(() => holds(page, '7:1')).toMatch(/^0 /);
   expect(await row(page, 6)).toEqual(deleted);
   const shots: Shot[] = [['9AM: cleared around the deleted MC1', await shot(page)]];
+  // A deleted row draws what is stored, so only Restore shows that nothing was written to it.
+  const restore = async (label: string) => {
+    await page.locator('.v3-bk-grid tbody tr[data-row]').nth(6).getByRole('button', { name: 'Restore' }).click();
+    await expect(page.locator('.v3-bk-grid tbody tr[data-row]').nth(6)).not.toHaveClass(/v3-dm-deleted/);
+    expect(await row(page, 6)).toEqual(original);
+    expect(await boldIn(6)).toBe(boldBefore);
+    shots.push([label, await shot(page)]);
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(page.locator('.v3-bk-grid tbody tr[data-row]').nth(6)).toHaveClass(/v3-dm-deleted/);
+  };
+  await restore('9AM: MC1 restored after the clear, as it was');
 
   await page.keyboard.press('ControlOrMeta+z');
   await expect(cell(page, '5:4').locator('.v3-bk-view')).toContainText('Electric');
@@ -348,6 +360,7 @@ test('U11 1440: a deleted row is left alone by Clear and bold, and a new row in 
   expect(await boldIn(6)).toBe(boldBefore);
   expect(await row(page, 6)).toEqual(deleted);
   shots.push(['9AM: bold around the deleted MC1', await shot(page)]);
+  await restore('9AM: MC1 restored after bold, as it was');
 
   // 11 AM is new from a template. A row added now, inside the block.
   await toService(page, '11AM');
