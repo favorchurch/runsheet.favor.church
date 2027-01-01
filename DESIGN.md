@@ -317,7 +317,7 @@ The mark is a light green rounded diamond with a white three-line sheet and oran
 - Hover and disclosure: 100 to 240 ms on `--ease`. A button press springs back on `--m-spatial-fast`. The rail collapses over 240 ms.
 - Movement uses the spring tokens `--m-spatial-*`. Fades use `--m-effects-*`. Things leaving use `--m-exit`, 200 ms. Only transform, translate, scale, rotate, clip-path and opacity may be animated with them.
 - The bars are static: the page bar, the tab bar and the rail never slide, fade or recolour. Only the current-item mark moves. The page body fades through on navigation.
-- Three modes, set as `data-motion`: expressive, calm (no overshoot) and reduced (no movement, 100 ms fades). `prefers-reduced-motion` stops every transition and animation.
+- Three modes, set as `data-motion`: expressive, calm (no overshoot) and reduced (no movement, 100 ms fades). `prefers-reduced-motion` stops every transition and animation except the page body's fade on navigation, which still runs for 100 ms.
 
 ## Dark mode
 
