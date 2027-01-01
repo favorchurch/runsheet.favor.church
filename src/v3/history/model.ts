@@ -3,6 +3,7 @@ import { readableValue } from '@/lib/v3/apply/fit';
 import { APPLY_DELETE_FIELD_KEY } from '@/lib/v3/apply/types';
 import { canonicalFieldKey, fieldValuesEqual, resolveFieldKind, validateFieldValue } from '@/lib/v3/plan/fields';
 import { parseSection, SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
+import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
 import { sectionSummary } from '@/lib/v3/sections/change/words';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type SaveFieldInput, type ServicePlan } from '@/lib/v3/plan/types';
 import { isRestrictedPreacherNoteField } from '@/lib/v3/store/redaction';
@@ -53,6 +54,7 @@ export function fieldLabel(fieldKey: string, plan: PlanLike | undefined): string
   if (key === TITLE_FIELD_KEY) return 'Title';
   if (key === DURATION_FIELD_KEY) return 'Duration';
   if (key === SONG_FIELD_KEY) return 'Song';
+  if (key === SONG_KEYS_FIELD_KEY) return 'Song key';
   if (key === SECTION_FIELD_KEY) return 'Section time';
   const column = plan?.columns.find((col) => col.key === key);
   if (column?.name) return column.name;
@@ -262,7 +264,8 @@ export function planRestore(
   }
 
   const writes: SaveFieldInput[] = [];
-  for (const [key, target] of valuesAtVersion(entries, revision, (id) => back.get(id) ?? id)) {
+  const atVersion = valuesAtVersion(entries, revision, (id) => back.get(id) ?? id);
+  for (const [key, target] of atVersion) {
     const { value } = target;
     if (value === null) {
       skipped += 1;
@@ -296,6 +299,16 @@ export function planRestore(
     // A section's old end is put back whatever has since moved above it.
     const restoring = (kind === 'song' && value === '0') || kind === 'section' ? { restoring: true } : {};
     writes.push({ channelId: plan.channelId, itemId: target.itemId, field: target.field, baseValue: current, value, ...restoring });
+  }
+  // A song write clears the activity's key, so the key of that version is written after its song, over the
+  // empty one it leaves, also when it reads the same now.
+  for (const { itemId, channelId } of writes.filter((write) => write.field === SONG_FIELD_KEY)) {
+    const own = writes.findIndex((write) => write.itemId === itemId && write.field === SONG_KEYS_FIELD_KEY);
+    if (own >= 0) writes.splice(own, 1);
+    // A logged key that cannot be read (null) is unknown: no key is written, and the held one is another version's.
+    const logged = atVersion.get(`${itemId}:${SONG_KEYS_FIELD_KEY}`);
+    const keys = logged ? logged.value : plan.activities.find((a) => a.id === itemId)?.fields[SONG_KEYS_FIELD_KEY];
+    if (keys) writes.push({ channelId, itemId, field: SONG_KEYS_FIELD_KEY, baseValue: '', value: keys });
   }
   return { writes, skipped, ...(blankKept > 0 ? { blankKept } : {}), ...(prepKept ? { prepKept } : {}) };
 }

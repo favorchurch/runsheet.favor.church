@@ -3,6 +3,7 @@ import { formatDuration } from '@/lib/v3/plan/duration';
 import { walkRows } from '@/lib/v3/plan/sections';
 import { MAX_FIELD_VALUE_LENGTH } from '@/lib/v3/plan/fields';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type MoveDirection, type PlanActivity } from '@/lib/v3/plan/types';
+import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
 import { fieldKey } from '@/v3/sync/fieldSync';
 import { validateLocalField } from '@/v3/sync/values';
 import { detailColumnKey } from '@/v3/sync/overlay';
@@ -229,6 +230,7 @@ export function fieldLabel(plan: Pick<CachedServicePlan, 'columns'>, field: stri
   if (field === TITLE_FIELD_KEY) return 'Title';
   if (field === DURATION_FIELD_KEY) return 'Duration';
   if (field === SONG_FIELD_KEY) return 'Song';
+  if (field === SONG_KEYS_FIELD_KEY) return 'Song key';
   if (field === detailColumnKey(plan.columns)) return 'Detail';
   return plan.columns.find((c) => c.key === field)?.name ?? field;
 }

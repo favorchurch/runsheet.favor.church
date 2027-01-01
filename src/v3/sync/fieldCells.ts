@@ -1,10 +1,11 @@
 import { extractCellUrl } from '@/lib/richText';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type PlanActivity, type PlanColumn } from '@/lib/v3/plan/types';
+import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
 import { sameContent } from '@/v3/bulk/history/sameContent';
 import type { StepResult, TableHistory } from '@/v3/bulk/history/tableHistory';
 import type { WorkspaceSong } from '@/v3/workspace/types';
 import { fieldKey, type FieldSync, type FieldSyncSnapshot } from './fieldSync';
-import { detailColumnKey, storedValue } from './overlay';
+import { detailColumnKey, isLocalValueCurrent, storedValue } from './overlay';
 import { validateLocalField } from './values';
 
 /**
@@ -21,7 +22,17 @@ export interface CellSource {
 
 /** The plan's value of a cell. A plan that names the song only in its song list still holds that song. */
 function baseCellValue(activity: PlanActivity, key: string, source: CellSource): string {
-  const base = storedValue(activity, key, detailColumnKey(source.columns));
+  const detailKey = detailColumnKey(source.columns);
+  const base = storedValue(activity, key, detailKey);
+  if (key === SONG_KEYS_FIELD_KEY) {
+    // A song change cleared the key on Rock, so a key set right after it starts from ''.
+    const songEntry = source.snapshot.entries.get(fieldKey(activity.id, SONG_FIELD_KEY));
+    if (songEntry && isLocalValueCurrent(songEntry, activity, detailKey)) {
+      const loadedSong = baseCellValue(activity, SONG_FIELD_KEY, source);
+      if (songEntry.value !== loadedSong) return '';
+    }
+    return base;
+  }
   const song = key === SONG_FIELD_KEY && !base ? source.songs?.[activity.id]?.[0] : undefined;
   return song ? String(song.id) : base;
 }
@@ -57,7 +68,17 @@ export function sameFor(source: Pick<CellSource, 'columns'>, key: string): (a: s
 
 /** Whether every field the person sees on `activity` reads as it does in one of `versions` of it. */
 export function readsAsOneOf(activity: PlanActivity, versions: readonly PlanActivity[], source: CellSource): boolean {
-  const keys = [TITLE_FIELD_KEY, DURATION_FIELD_KEY, SONG_FIELD_KEY, ...source.columns.map((column) => column.key)];
+  const hasSongKeys =
+    Object.hasOwn(activity.fields, SONG_KEYS_FIELD_KEY) ||
+    Boolean(activity.songKeys) ||
+    versions.some((version) => Object.hasOwn(version.fields, SONG_KEYS_FIELD_KEY) || Boolean(version.songKeys));
+  const keys = [
+    TITLE_FIELD_KEY,
+    DURATION_FIELD_KEY,
+    SONG_FIELD_KEY,
+    ...(hasSongKeys ? [SONG_KEYS_FIELD_KEY] : []),
+    ...source.columns.map((column) => column.key),
+  ];
   return keys.every((key) => {
     const now = cellValue(activity, key, source);
     return versions.some((version) => sameFor(source, key)(now, baseCellValue(version, key, source)));
@@ -69,6 +90,7 @@ export function fieldName(columns: CellSource['columns'], key: string): string {
   if (key === TITLE_FIELD_KEY) return 'Title';
   if (key === DURATION_FIELD_KEY) return 'Duration';
   if (key === SONG_FIELD_KEY) return 'Songs';
+  if (key === SONG_KEYS_FIELD_KEY) return 'Song key';
   if (key === detailColumnKey(columns)) return 'Detail';
   return columns.find((column) => column.key === key)?.name ?? key;
 }
@@ -90,7 +112,7 @@ export function recordCellChange(history: TableHistory, activity: PlanActivity, 
 }
 
 /** The field save engine a step writes through. */
-export type CellSync = Pick<FieldSync, 'edit' | 'getSnapshot' | 'subscribe' | 'resend' | 'settle'>;
+export type CellSync = Pick<FieldSync, 'edit' | 'getSnapshot' | 'subscribe' | 'resend' | 'settle'> & Partial<Pick<FieldSync, 'flush'>>;
 
 /** A step's save Rock did not take. */
 export interface RefusedStep {
@@ -161,10 +183,12 @@ export function cellWriter(
       // taken as already saved.
       // Only for a save that has stopped: one still waiting or out is sent by the edit below.
       const stopped = unanswered?.unreachable && (unanswered.state === 'failed' || unanswered.state === 'local');
+      const songItemId =
+        key === SONG_KEYS_FIELD_KEY ? (Number(cellValue(activity, SONG_FIELD_KEY, now)) || null) : undefined;
       if (stopped && unanswered.base === value && unanswered.value !== value && now.sync.resend) {
         now.sync.resend(field, value, unanswered.value);
       } else {
-        now.sync.edit(activity.id, key, value, loadedCellValue(activity, key, now));
+        now.sync.edit(activity.id, key, value, loadedCellValue(activity, key, now), undefined, songItemId);
       }
       watchStep(history, now.sync, activity.id, key, value, before, refused);
       return true;
