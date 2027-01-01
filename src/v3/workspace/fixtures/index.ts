@@ -28,6 +28,8 @@ export const workspaceFixtures: Record<string, ComponentType> = {
   D13: dynamic(() => screens().then((m) => m.D13ViewOnlyBroadcast)),
   T03: dynamic(() => screens().then((m) => m.M14Timeline)),
   S02: dynamic(() => screens().then((m) => m.M14Timeline)),
+  // Issue 555: unsaved changes of someone who lost edit access.
+  'S555-lost-changes': dynamic(() => screens().then((m) => m.S555LostChanges)),
   'S251-read': dynamic(() => import('@/v3/live-edit/fixtures/screens').then((m) => ({ default: () => createElement(m.R6Screen, { service: 'sun9b', clock: 'before', editing: true, songKeys: true, top: true }) }))),
   'S251-edit': dynamic(() => import('@/v3/live-edit/fixtures/screens').then((m) => ({ default: () => createElement(m.R6Screen, { service: 'sun9b', clock: 'before', editing: true, songKeys: true, songKeysEdit: true, expanded: [6, 8], top: true }) }))),
   'S251-editor': dynamic(() => import('@/v3/live-edit/fixtures/screens').then((m) => ({ default: () => createElement(m.R6Screen, { service: 'sun9b', clock: 'before', editing: true, songKeys: true, expanded: [6], editorOpen: 6, reveal: 6 }) }))),

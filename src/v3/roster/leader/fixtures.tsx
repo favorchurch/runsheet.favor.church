@@ -33,6 +33,18 @@ const noEdit = () => {
   w.__rlEditCalls = (w.__rlEditCalls ?? 0) + 1;
 };
 
+/** Mara's roster on the set-up day: an ingress, a service, an egress, and one declined. */
+function setUpAssignments() {
+  const on = (attendanceId: number, service: string, startTime: string, status: 'confirmed' | 'needs-response' | 'declined') =>
+    assignment({ attendanceId, date: '2027-01-03', service, startTime, role: 'Camera 1', team: 'Production', status });
+  return [
+    on(211, 'MNL Ingress', '00:00', 'confirmed'),
+    on(212, 'MNL Metrotent 10AM', '10:00', 'needs-response'),
+    on(213, 'MNL Metrotent 4PM', '16:00', 'declined'),
+    on(214, 'MNL Egress', '20:00', 'needs-response'),
+  ];
+}
+
 function Leader({
   view = 'team',
   grid = 'ready',
@@ -52,7 +64,7 @@ function Leader({
     <AppShell user={LEADER_USER} rosterCount={1} current="roster">
       <RosterScreen
         today={FIXTURE_TODAY}
-        data={{ state: 'ready', assignments: leaderAssignments() }}
+        data={{ state: 'ready', assignments: grid === 'set-up' ? setUpAssignments() : leaderAssignments() }}
         respond={fixtureRespond}
         loadedAt={FIXTURE_LOADED_AT}
         online={online}
@@ -138,6 +150,19 @@ export function LeaderMemberEdit() {
 /** overlap: Member schedule with two duties at the same time on 20 Dec, Edit on. */
 export function LeaderMemberOverlap() {
   return <Leader view="member" grid="overlap" initial={{ personId: personIdOf(0), edit: true }} />;
+}
+/** Ingress, egress and declined people (Rico, 31 Dec 2026), on each of the three views. */
+export function LeaderSetUpTeam() {
+  return <Leader grid="set-up" />;
+}
+export function LeaderSetUpEdit() {
+  return <Leader grid="set-up" initial={{ edit: true }} />;
+}
+export function LeaderSetUpMember() {
+  return <Leader view="member" grid="set-up" initial={{ personId: personIdOf(2) }} />;
+}
+export function LeaderSetUpMine() {
+  return <Leader view="mine" grid="set-up" />;
 }
 /** personal, calendar: My roster stays the default for leaders. */
 export function LeaderMine() {

@@ -168,6 +168,8 @@ export interface ActivitySnapshot {
   afterItemId: number | null;
   /** Zero-based position among the runsheet's rows when deleted, used if afterItemId is gone. */
   position: number;
+  /** Set when a version restore had recreated this activity: the apply-point and the activity it came from. */
+  restoredFrom?: { point: number; itemId: number };
 }
 
 export type ActivityActionResult =

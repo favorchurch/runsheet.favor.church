@@ -86,6 +86,8 @@ export interface GridOccurrence {
   key: string;
   scheduleId: number;
   service: string;
+  /** Set when the day has an ingress or egress at two venues (setUpTimes). */
+  setUp?: string;
   /** Campus-local `YYYY-MM-DD`. */
   date: string;
   /** Campus-local `HH:MM`, or null when the schedule has no time. */

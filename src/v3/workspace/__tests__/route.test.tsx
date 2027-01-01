@@ -5,6 +5,7 @@ import '@testing-library/jest-dom';
 import { configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import ServiceWorkspacePage from '@/app/(v3)/services/[channelId]/page';
 import ServiceWorkspaceLoading from '@/app/(v3)/services/loading';
+import { viewerStamp } from '@/lib/v3/offline/accessStamp';
 import { getServicePlan } from '@/server-actions/v3/plan/getServicePlan';
 import { requireV3User } from '@/v3/signin/gate';
 import { fixturePlan } from '../fixtures/data';
@@ -75,6 +76,14 @@ describe('/services/[channelId]', () => {
     expect(screen.getByText('You do not have access to this runsheet.')).toBeInTheDocument();
     expect(screen.queryByText(/Kids|Grow/)).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Back to Services' })).toHaveAttribute('href', '/services');
+  });
+
+  it('gives the stamp and the time of the read with a No access too (issue 647)', async () => {
+    const user = { contact: { id: 7 } };
+    mockUser.mockResolvedValueOnce(user as never);
+    mockPlan.mockResolvedValueOnce({ success: false, error: 'This runsheet no longer exists. It may have been deleted already.', notFound: true });
+    const page = await ServiceWorkspacePage({ params: Promise.resolve({ channelId: '42' }) });
+    expect(page.props).toMatchObject({ stamp: viewerStamp(user as never), readAt: expect.any(String) });
   });
 
   it('shows No access without asking Rock for an id that is not a channel id', async () => {

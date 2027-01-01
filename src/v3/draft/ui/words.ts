@@ -140,4 +140,16 @@ export const MOVED_WORDS = {
   chip: 'Open in another tab',
 } as const;
 
+/** Changes of someone who may no longer edit the runsheet (issue 555). */
+export const LOST_WORDS = {
+  line: 'You have changes here that were not saved',
+  copy: 'Copy my changes',
+  copied: 'Copied',
+  byHand: 'This browser did not copy them. Copy the text here:',
+  remove: 'Delete',
+  askTitle: 'Delete your unsaved changes?',
+  askBody: 'They are kept on this device only, so they cannot be brought back.',
+  failed: 'Could not delete them. Try again.',
+} as const;
+
 export const TABLE_FOOT_NOTE = 'Same plan as Cards. Nothing is stored until you save.';

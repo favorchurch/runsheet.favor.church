@@ -18,6 +18,15 @@ jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.f
 jest.mock('next/cache', () => jest.requireActual<any>('./__fixtures__/fakeDataCache').nextCacheMock);
 jest.mock('@/server-actions/internal/rockFetch', () => jest.requireActual<any>('./__fixtures__/fakeRock').rockFetchMock);
 jest.mock('@/server-actions/internal/rockGrowSchedules', () => ({ fetchGrowSchedules: jest.fn(async () => []) }));
+const mockLock = { waitMs: 200 };
+jest.mock('@/server-actions/internal/writeLock', () => {
+  const actual = jest.requireActual<any>('@/server-actions/internal/writeLock');
+  // A call these tests stop halfway keeps its lock, so a create waits a moment here and not the full five seconds.
+  return {
+    ...actual,
+    withWriteLock: (keys: any, work: any, waitMs?: number) => actual.withWriteLock(keys, work, waitMs && Math.min(waitMs, mockLock.waitMs)),
+  };
+});
 
 const mockSession = jest.mocked(getRockSession);
 const originalEnv = { ...process.env };
@@ -28,6 +37,7 @@ beforeEach(() => {
   fakeDataCache.reset();
   seedRunsheets();
   unconfigureStore();
+  mockLock.waitMs = 200;
   mockSession.mockResolvedValue(editorSession('MNL'));
 });
 
@@ -590,6 +600,68 @@ describe('activity actions', () => {
     expect(titles()).toEqual(['Worship', 'Welcome', 'Sermon']);
   });
 
+  it('goes past all of them in one write when asked to, and past the nearest when not', async () => {
+    expect(await moveActivity({ channelId: MNL_CHANNEL, itemId: 1, direction: 'down', passing: [2, 3], whole: true })).toMatchObject({ status: 'saved' });
+    expect(titles()).toEqual(['Worship', 'Sermon', 'Welcome']);
+    expect(await moveActivity({ channelId: MNL_CHANNEL, itemId: 1, direction: 'up', passing: [3, 2], whole: true })).toMatchObject({ status: 'saved' });
+    expect(titles()).toEqual(['Welcome', 'Worship', 'Sermon']);
+
+    fakeRock.writes = [];
+    expect(await moveActivity({ channelId: MNL_CHANNEL, itemId: 1, direction: 'down', passing: [3, 2], whole: true })).toMatchObject({ status: 'failed', reason: 'conflict' });
+    expect(fakeRock.dataWrites()).toEqual([]);
+  });
+
+  it.each([1, 2, 3])('puts the old order back when Rock refuses the row %s of a move past several', async (refused) => {
+    const { patch } = fakeRock;
+    let once = true;
+    fakeRock.patch = async (url, body) => {
+      if (once && url === `/ContentChannelItems/${refused}`) {
+        once = false;
+        throw new Error('Rock API error: 500');
+      }
+      return patch(url, body);
+    };
+    const orders = () => fakeRock.channelItems(MNL_CHANNEL).map(({ Id, Order }) => [Id, Order]);
+    const before = orders();
+    try {
+      expect(await moveActivity({ channelId: MNL_CHANNEL, itemId: 1, direction: 'down', passing: [2, 3], whole: true })).toMatchObject({ status: 'failed', reason: 'rock-error' });
+    } finally {
+      fakeRock.patch = patch;
+    }
+    expect(once).toBe(false);
+    expect(orders()).toEqual(before);
+  });
+
+  it.each([
+    ['leaves an order someone else has made since', () => void (fakeRock.items.get(1)!.Order = 9), [[2, 1], [3, 2], [1, 9]]],
+    ['does not bring back an activity deleted since', () => void fakeRock.items.delete(2), [[1, 1], [3, 3]]],
+  ])('after a move Rock stored in part, %s', async (_name, meanwhile, expected) => {
+    const { patch, get } = fakeRock;
+    let failed = false;
+    fakeRock.patch = async (url, body) => {
+      if (!failed && url === '/ContentChannelItems/3') {
+        failed = true;
+        // Row 3 is stored and its answer is lost.
+        await patch(url, body);
+        throw new Error('Rock API error: 500');
+      }
+      return patch(url, body);
+    };
+    fakeRock.get = async (url, params) => {
+      if (failed && url === '/ContentChannelItems' && params?.$filter === `ContentChannelId eq ${MNL_CHANNEL}`) {
+        fakeRock.get = get;
+        meanwhile();
+      }
+      return get(url, params);
+    };
+    try {
+      expect(await moveActivity({ channelId: MNL_CHANNEL, itemId: 1, direction: 'down', passing: [2, 3], whole: true })).toMatchObject({ status: 'failed', reason: 'rock-error' });
+    } finally {
+      Object.assign(fakeRock, { patch, get });
+    }
+    expect(fakeRock.channelItems(MNL_CHANNEL).map(({ Id, Order }) => [Id, Order])).toEqual(expected);
+  });
+
   it('moves for Undo a walk that stops short of the end of the runsheet', async () => {
     // Sermon stands beyond the one activity to pass.
     expect(await moveActivity({ channelId: MNL_CHANNEL, itemId: 1, direction: 'down', passing: [2] })).toMatchObject({ status: 'saved' });
@@ -707,6 +779,17 @@ describe('activity actions', () => {
     expect(titles()).toEqual(['Welcome', 'Worship', 'Sermon']);
     expect(fakeRock.dataWrites()).toHaveLength(writes);
     expect(store.appended).toHaveLength(1);
+  });
+
+  it('makes one activity when the same request is sent twice at the same moment (issue 467)', async () => {
+    const deleted = await deleteActivity({ channelId: MNL_CHANNEL, itemId: 2 });
+    const snapshot = (deleted as any).restore;
+    const send = () => restoreActivity({ channelId: MNL_CHANNEL, snapshot, requestKey: 'both-at-once' });
+    mockLock.waitMs = 60_000;
+    const [one, two] = await Promise.all([send(), send()]);
+    expect(one).toMatchObject({ status: 'saved' });
+    expect(two).toMatchObject({ status: 'saved', itemId: (one as { itemId: number }).itemId });
+    expect(titles()).toEqual(['Welcome', 'Worship', 'Sermon']);
   });
 
   it('makes the activity on a repeated restore when the first one wrote nothing', async () => {

@@ -15,6 +15,9 @@ export interface ShellUser {
   pending?: true;
 }
 
+/** The shell's person while the sign-in or the access check runs. */
+export const NOBODY_YET: ShellUser = { name: '', initials: '', campus: '', pending: true };
+
 const CAMPUS_NAMES: Record<RunsheetCampusCode, string> = { MNL: 'Manila', BNE: 'Brisbane', SEL: 'Seoul' };
 
 export function initialsOf(name: string): string {

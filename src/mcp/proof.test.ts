@@ -190,7 +190,7 @@ redisSuite('the role proof', () => {
   it('has an expectation for every role, and the people every proof includes', () => {
     expect(Object.keys(expected).sort()).toEqual([...ROLES].sort());
     expect(ROLES).toEqual(expect.arrayContaining([...SPECIAL_PEOPLE]));
-    expect(ROLES).toHaveLength(16);
+    expect(ROLES).toHaveLength(17);
   });
 
   it.each(ROLES)('%s: the website and a pass give the same access', async (role) => {

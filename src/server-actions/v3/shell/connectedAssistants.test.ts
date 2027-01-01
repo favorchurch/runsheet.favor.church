@@ -10,6 +10,7 @@ import * as appMcpModule from '@/mcp/appMcp';
 import { formOf } from '@/mcp/kernel/app-mcp-proof';
 import { PEOPLE, emailOf, type Role } from '@/mcp/testPeople';
 import { redisSuite } from '@/mcp/testRedis';
+import { groupsAsked } from '@/mcp/testRock';
 import * as redisClient from '@/server-actions/internal/redisClient';
 import { tellAssistantsOfSignIn } from '@/mcp/signedIn';
 import { endConnectedAssistant, readConnectedAssistants } from './connectedAssistants';
@@ -68,6 +69,7 @@ const rock = jest.fn(async (input: unknown): Promise<Response> => {
   if (at === '/GroupMembers') {
     rows = [{ Id: 1, GroupId: 900, GroupRoleId: 1, GroupTypeId: 28 }];
   }
+  if (at === '/Groups' && filter.startsWith('Id eq ')) rows = groupsAsked(filter);
   if (at === '/Groups' && filter.startsWith('GroupTypeId eq 28')) {
     rows = [{ Id: 900, GroupTypeId: 28, Name: 'Team', ParentGroupId: 32893 }];
   }

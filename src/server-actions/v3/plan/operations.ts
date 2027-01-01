@@ -25,6 +25,7 @@ import {
   normalizeDuration,
   planInsertAt,
   planMove,
+  type OrderUpdate,
   resolveFieldKind,
   sortRows,
   validateFieldValue,
@@ -46,6 +47,8 @@ import {
 import type { V3ChangeEntryInput, V3ChangeLogEntry, V3StoreActor } from '@/lib/v3/store/types';
 import { rockGet, rockPatch, rockPost } from '@/server-actions/internal/rockFetch';
 import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheetItems';
+import { WriteLockBusyError, withWriteLock } from '@/server-actions/internal/writeLock';
+import { restoreKey, restoredBy } from '@/server-actions/v3/apply/restorable';
 import { requireV3ChannelEditAccess } from '@/server-actions/v3/internal/channelAccess';
 import { getV3StoreConfig } from '@/server-actions/v3/internal/postgrestClient';
 import { appendChannelChanges, fetchChannelChangeLog } from '@/server-actions/v3/internal/storeRepository';
@@ -78,6 +81,10 @@ const OP_MARKER_PREFIX = 'v3op:';
  * the same request finishes that row. It never equals an opMarker, so it never reads as done.
  */
 const PENDING_MARKER_PREFIX = 'v3pend:';
+/** How long a create waits for an earlier send of the same request. */
+const MAKE_WAIT_MS = 5_000;
+/** Rock's length for an item's ForeignKey. */
+const FOREIGN_KEY_MAX = 100;
 /** `Approved` on Rock's ContentChannelItem status enum, as rockBulkSaveRunsheetItems creates rows. */
 const APPROVED_STATUS = 2;
 const INCOMPLETE_ROW_ERROR = 'An incomplete row may remain. Reload the destination before retrying.';
@@ -1001,7 +1008,37 @@ export function positionOf(rows: RockItem[], itemId: number): number {
   return sortRows(rows.map((row) => ({ id: row.Id, order: row.Order ?? 0 }))).findIndex((row) => row.id === itemId);
 }
 
-export async function runAddActivity(
+/**
+ * Runs a create that carries a request marker while no other call holds that marker, so two sends of one request at
+ * the same moment make one row: the second reads the runsheet once the first is done and finds its row (issue 467).
+ * The lock only puts them in order. A call that stopped halfway can hold it for up to a minute, so after MAKE_WAIT_MS,
+ * or when the lock cannot be had at all, the work runs anyway and finishes the row it finds.
+ */
+async function oneAtATime(ctx: PlanWriteContext, marker: string | undefined, work: () => Promise<ActivityActionResult>): Promise<ActivityActionResult> {
+  if (!marker) return work();
+  let started = false;
+  const run = () => {
+    started = true;
+    return work();
+  };
+  try {
+    return await withWriteLock(`runsheet:v3:make:${ctx.channelId}:${marker}`, run, MAKE_WAIT_MS);
+  } catch (error) {
+    // An error from the work itself is not a busy lock: running it again could write twice.
+    if (started || !(error instanceof WriteLockBusyError)) throw error;
+    return work();
+  }
+}
+
+export function runAddActivity(
+  ctx: PlanWriteContext,
+  input: { afterItemId?: number | null; title: string; durationMinutes?: number },
+  marker?: string,
+): Promise<ActivityActionResult> {
+  return oneAtATime(ctx, marker, () => addRow(ctx, input, marker));
+}
+
+async function addRow(
   ctx: PlanWriteContext,
   input: { afterItemId?: number | null; title: string; durationMinutes?: number },
   marker?: string,
@@ -1081,9 +1118,29 @@ export async function appendCopiedActivity(
   return { status: 'saved', itemId: write.createdId, history };
 }
 
+/**
+ * Puts back the orders a failed move did store. Rock is read again first: a row that is gone stays gone, and
+ * nothing is written when someone else has given one of these rows another order since.
+ */
+async function putOrderBack(ctx: PlanWriteContext, before: ReadonlyMap<number, RockItem>, updates: readonly OrderUpdate[]): Promise<void> {
+  try {
+    const now = new Map((await readChannelRows(ctx.channelId)).map((row) => [row.Id, row]));
+    const held = updates.filter((update) => now.has(update.id));
+    const orderOf = (row: RockItem | undefined) => row?.Order ?? 0;
+    if (held.some((update) => ![update.order, orderOf(before.get(update.id))].includes(orderOf(now.get(update.id))))) return;
+    const stored = held.filter((update) => orderOf(now.get(update.id)) !== orderOf(before.get(update.id)));
+    if (stored.length === 0) return;
+    const back = await bulkWrite(ctx, stored.map((update) => orderOnlyRow(now.get(update.id)!, orderOf(before.get(update.id)))));
+    if (back.ok) return;
+  } catch {
+    // Said below, and the move's own failure is what the person reads.
+  }
+  log.warn('Could not put the order back after a failed move.', { channelId: ctx.channelId });
+}
+
 export async function runMoveActivity(
   ctx: PlanWriteContext,
-  input: { itemId: number; direction: MoveDirection; baseAfterItemId?: number | null; passing?: number[] },
+  input: { itemId: number; direction: MoveDirection; baseAfterItemId?: number | null; passing?: number[]; whole?: boolean },
 ): Promise<ActivityActionResult> {
   const owned = await resolveOwnedItem(ctx.channelId, input.itemId);
   if (isFailure(owned)) return owned;
@@ -1110,6 +1167,7 @@ export async function runMoveActivity(
     input.itemId,
     input.direction,
     (row) => !rosterIds.has(row.id),
+    input.whole ? input.passing?.length : 1,
   );
   if (!updates || updates.length === 0) {
     return { status: 'saved', itemId: input.itemId, history: { recorded: false, reason: 'unchanged' } };
@@ -1117,7 +1175,11 @@ export async function runMoveActivity(
 
   const byId = new Map(rows.map((row) => [row.Id, row]));
   const write = await bulkWrite(ctx, updates.map((update) => orderOnlyRow(byId.get(update.id)!, update.order)));
-  if (!write.ok) return write.failure;
+  if (!write.ok) {
+    // Each row's order is a request of its own, so some may be stored: those go back to what they were.
+    if (input.whole && write.failure.reason === 'rock-error') await putOrderBack(ctx, byId, updates);
+    return write.failure;
+  }
 
   const label = htmlToPlainText(itemTitle(owned));
   const history = await recordPlanChanges(ctx, [
@@ -1147,7 +1209,11 @@ export function snapshotOf(item: RockItem, rows: RockItem[]): ActivitySnapshot {
   };
 }
 
-export async function runDuplicateActivity(
+export function runDuplicateActivity(ctx: PlanWriteContext, input: { itemId: number }, marker?: string): Promise<ActivityActionResult> {
+  return oneAtATime(ctx, marker, () => duplicateRow(ctx, input, marker));
+}
+
+async function duplicateRow(
   ctx: PlanWriteContext,
   input: { itemId: number },
   marker?: string,
@@ -1211,7 +1277,8 @@ export async function runDeleteActivity(
       return failure('conflict', CHANGED_ITEM_ERROR);
     }
   }
-  const restore = snapshotOf(owned, rows);
+  const from = restoredBy(owned, ctx.channelId);
+  const restore: ActivitySnapshot = { ...snapshotOf(owned, rows), ...(from ? { restoredFrom: from } : {}) };
   const refused = await beforeDelete?.();
   if (refused) return failure('rejected', refused);
   const write = await bulkWrite(ctx, [], [owned.Id], checkLease);
@@ -1380,7 +1447,17 @@ async function createOnce(
   }
 }
 
-export async function runRestoreActivity(ctx: PlanWriteContext, snapshot: ActivitySnapshot, marker?: string): Promise<ActivityActionResult> {
+/**
+ * Recreates a deleted activity. One that was itself recreated by a restore keeps saying so in its marker: Undo gives
+ * it a new row, and without this a later restore of the same version would make it a second time (issue 480).
+ */
+export function runRestoreActivity(ctx: PlanWriteContext, snapshot: ActivitySnapshot, marker?: string): Promise<ActivityActionResult> {
+  const named = marker && snapshot.restoredFrom ? `${marker}:${restoreKey(ctx.channelId, snapshot.restoredFrom.point, snapshot.restoredFrom.itemId)}` : marker;
+  const kept = named && pendingMarker(named).length <= FOREIGN_KEY_MAX ? named : marker;
+  return oneAtATime(ctx, kept, () => restoreRow(ctx, snapshot, kept));
+}
+
+async function restoreRow(ctx: PlanWriteContext, snapshot: ActivitySnapshot, marker?: string): Promise<ActivityActionResult> {
   const invalid = validateNewActivity(snapshot.title, snapshot.durationMinutes);
   if (invalid) return invalid;
   for (const [key, value] of Object.entries(snapshot.attributeValues)) {

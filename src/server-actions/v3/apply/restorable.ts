@@ -32,8 +32,13 @@ export function restoreKey(channelId: number, point: number, itemId: number): st
   return `ap-${channelId}-${point}-${itemId}`;
 }
 
+/** The delete a row, whole or half made, was recreated from by a restore: its apply-point and the activity. Null for any other row. */
+export function restoredBy({ ForeignKey }: { ForeignKey?: string | null }, channelId: number): { point: number; itemId: number } | null {
+  const match = /:ap-(\d+)-(\d+)-(\d+)$/.exec(ForeignKey ?? '');
+  return match && Number(match[1]) === channelId ? { point: Number(match[2]), itemId: Number(match[3]) } : null;
+}
+
 /** The activity that a row, whole or half made, was recreated from by a restore, or null. */
-export function restoredFrom({ ForeignKey }: { ForeignKey?: string | null }, channelId: number): number | null {
-  const match = /:ap-(\d+)-\d+-(\d+)$/.exec(ForeignKey ?? '');
-  return match && Number(match[1]) === channelId ? Number(match[2]) : null;
+export function restoredFrom(row: { ForeignKey?: string | null }, channelId: number): number | null {
+  return restoredBy(row, channelId)?.itemId ?? null;
 }

@@ -100,6 +100,9 @@ function timesOf(record: DraftRecord | null, offlineAt: string | null, textsJoin
 /** A device record as a draft again: Undo history and server answers are not kept. */
 const revived = (record: DraftRecord): RunsheetDraft => ({ ...record.draft, past: [], future: [], reported: [] });
 
+/** A browser that has not answered for its storage by then is taken to have none: editing never waits for it. */
+const DEVICE_WAIT_MS = 5_000;
+
 export function createDraftController<P extends CachedServicePlan>(options: DraftControllerOptions<P>) {
   const { identity, send } = options;
   const channelId = options.plan.channelId;
@@ -254,13 +257,15 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
     }
   };
 
+  /** The device answered too late: what it says now is for the next visit. */
+  let late = false;
   /**
    * Puts what the older version kept into the kept draft, once, and returns the draft to offer. The old copies
    * go only after the device holds the new one.
    */
   const takeLegacy = async (copy: DraftDevice, record: DraftRecord | null): Promise<DraftRecord | null> => {
     const old = options.legacy ? await options.legacy(identity!, channelId).catch(() => null) : null;
-    if (!old) return record;
+    if (!old || late) return record;
     // A tab that holds the draft gives it up here, so that it does not write over what is added.
     if (tabs && record?.holder && record.holder !== tabs.id) {
       await alone('write', () => copy.take(identity!, channelId, tabs.id));
@@ -272,7 +277,7 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
     const offered = record?.view ?? 'table';
     if (draftCount(merged) > 0) {
       const written = await alone('write', () => copy.save(identity!, merged, offered, updatedAt, tabs?.id, said));
-      deviceFailed(written);
+      if (!late) deviceFailed(written);
       if (written.ok) await old.clear().catch(() => undefined);
     } else {
       await old.clear().catch(() => undefined);
@@ -332,23 +337,43 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
     /** Reads the device copy, once. */
     load(): Promise<void> {
       if (!open || !identity) return Promise.resolve();
-      loading ??= (async () => {
+      const read = async () => {
         try {
           const copy = await openCopy();
+          if (late) return;
           if (copy.blocked) deviceFailed({ ok: false, reason: 'blocked' });
           const record = await takeLegacy(copy, await copy.load(identity, channelId));
+          if (late) return;
           if (record) {
             const draft = rebaseDraft(state.plan, revived(record));
             changedAt = record.updatedAt;
             told = record.told;
             if (draftCount(draft) > 0) return set({ ready: true, found: { draft, view: record.view, updatedAt: record.updatedAt, told } });
-            deviceFailed(await copy.remove(identity, channelId));
+            const removed = await copy.remove(identity, channelId);
+            if (late) return;
+            deviceFailed(removed);
           }
         } catch {
+          if (late) return;
           deviceFailed({ ok: false, reason: 'failed' });
         }
         set({ ready: true });
-      })();
+      };
+      loading ??= new Promise<void>((resolve) => {
+        const timer = setTimeout(() => {
+          late = true;
+          // Nothing asks this device again, so a Save does not wait for it either.
+          device = Promise.reject(new Error('The device did not answer.'));
+          device.catch(() => undefined);
+          deviceFailed({ ok: false, reason: 'failed' });
+          set({ ready: true });
+          resolve();
+        }, DEVICE_WAIT_MS);
+        void read().finally(() => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
       return loading;
     },
 

@@ -3,6 +3,7 @@ import type { ServiceType } from '@/lib/v3/schedule/scheduleCategory';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet, rockPost } from '@/server-actions/internal/rockFetch';
+import { REDIS_KEY_PREFIX } from '@/constants/server';
 import { isRedisEnabled, redisCommand } from '@/server-actions/internal/redisClient';
 import { fetchGrowSchedules } from '@/server-actions/internal/rockGrowSchedules';
 import { rockCreateServiceRunsheet } from '@/server-actions/rockCreateServiceRunsheet';
@@ -311,7 +312,7 @@ describe('createService with a new schedule', () => {
       const answer = await redis.command(cmd);
       if (cmd[0] === 'SET') {
         if (how === 'unknown') redis.state.down = true;
-        else redis.state.store.set(String(cmd[1]), 'other');
+        else redis.state.store.set(String(cmd[1]).slice(REDIS_KEY_PREFIX.length), 'other');
       }
       return answer;
     }) as never);

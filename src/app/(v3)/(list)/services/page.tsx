@@ -5,6 +5,7 @@ import '@/v3/templates/templates.css';
 import '@/v3/ui/mini-loading.css';
 import { arrivalChannelId, arrivalReturnPath, type ArrivalQuery } from '@/lib/v3/bridge/arrival';
 import { rsvpLinkEnabled } from '@/lib/v3/bridge/flag';
+import { viewerStamp } from '@/lib/v3/offline/accessStamp';
 import { plannerCampuses } from '@/lib/v3/services/servicePermissions';
 import { createGlobalRunsheet } from '@/server-actions/v3/global/createGlobalRunsheet';
 import { createBatch } from '@/server-actions/v3/batch/createBatch';
@@ -41,6 +42,8 @@ export const dynamic = 'force-dynamic';
  * one runsheet in the person's list opens it. Anything else is the list, on that campus.
  */
 export default async function ServicesPage({ searchParams }: { searchParams: Promise<ArrivalQuery> }) {
+  // Before the session is read, as in the layout.
+  const readAt = new Date().toISOString();
   const query = await searchParams;
   const arrivals = rsvpLinkEnabled();
   // Signed out, sign-in comes back to the whole arrival address.
@@ -54,6 +57,8 @@ export default async function ServicesPage({ searchParams }: { searchParams: Pro
   const awaitingShown = isAwaitingShown((await cookies()).get(AWAITING_COOKIE)?.value);
   return (
     <ServicesPageClient
+      stamp={viewerStamp(user)}
+      readAt={readAt}
       awaitingShown={awaitingShown}
       data={data}
       templates={templates}

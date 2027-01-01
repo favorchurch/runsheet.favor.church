@@ -5,6 +5,7 @@ import { PrefetchKind } from 'next/dist/client/components/router-reducer/router-
 import { useRouter } from 'next/navigation';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import type { CampusClock } from '@/lib/runsheetLiveProgress';
+import { sendAsMine } from '@/v3/offline/deviceTurn';
 import { prepareSaveFieldInput } from '@/lib/v3/plan/clientSave';
 import { htmlToPlainText } from '@/lib/richText';
 import type { PlanActivity, PlanKeyRole, ServicePlan } from '@/lib/v3/plan/types';
@@ -27,6 +28,9 @@ import { useActivityEditing, type UseActivityEditingOptions } from '@/v3/editor/
 import { askToLeave } from '@/v3/draft/leave/guard';
 import { onKeptSettled } from '@/v3/draft/kept';
 import { legacyChanges } from '@/v3/draft/legacy';
+import { describeLostChanges } from '@/v3/draft/lost';
+import { LostChangesNote } from '@/v3/draft/ui/LostChangesNote';
+import { useLostChanges } from '@/v3/draft/useLostChanges';
 import { prepareDraftInput } from '@/v3/draft/prepare';
 import type { DraftHost } from './cardsDraft/useCardsDraft';
 import { serviceWindow, type ServiceSchedule } from '@/v3/live-edit/lifecycle';
@@ -560,11 +564,19 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
       applyKeyToOtherService,
       send: apply.wrapDraft(async (input) => {
         const { saveDraft } = await import('@/server-actions/v3/plan/saveDraft');
-        return saveDraft(prepareDraftInput({ columns }, input));
+        return sendAsMine(() => saveDraft(prepareDraftInput({ columns }, input)));
       }),
     }),
     [personId, campus, columns, apply, loadOtherServicePlans, otherServiceKeyTargets, applyKeyToOtherService],
   );
+
+  // Issue 555: what someone who may no longer edit had not saved. It can be copied or deleted, never saved.
+  const { lost, remove: removeLost } = useLostChanges(loaded, draftHost.identity, draftHost.legacy);
+  const lostText = useMemo(() => {
+    if (!lost) return null;
+    const names = new Map(Object.values(songs).flat().map((song) => [Number(song.id), song.title]));
+    return describeLostChanges(loaded, lost.draft, [title, time, date].filter(Boolean).join(' · '), names);
+  }, [lost, loaded, songs, title, time, date]);
 
   // Issue 543: the prep start. Everyone reads it, and only those who may edit can change it.
   const prep = useMemo<PrepHost>(
@@ -708,6 +720,7 @@ export function ConnectedWorkspace({ plan: loaded, title, time, date, sub, globa
             preload,
             focusActivityId: openActivityId,
             draft: draftHost,
+            notice: lostText === null ? undefined : <LostChangesNote text={lostText} onDelete={removeLost} />,
             onDraftChange,
             prep,
             today,

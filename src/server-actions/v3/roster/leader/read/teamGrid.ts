@@ -11,6 +11,7 @@ import type {
   TeamGrid,
 } from '@/lib/v3/roster/leader/leaderTypes';
 import { hasUnsupportedRecurrence, scheduleClock, scheduleRunDates } from '@/lib/v3/roster/leader/scheduleDates';
+import { withSetUpLabels } from '@/lib/v3/roster/setUpTimes';
 import { addIsoDays, isoDatePart } from '@/lib/v3/roster/rosterModel';
 import { readAll, readByIds } from '@/server-actions/v3/roster/leader/read/leaderRockReads';
 import { loadTeamStructure, type TeamStructure } from '@/server-actions/v3/roster/leader/read/teamStructure';
@@ -38,7 +39,7 @@ export function plannedOccurrences(
       out.push({ key: occurrenceKey(scheduleId, date), scheduleId, service: schedule.name, date, startTime, endTime, timeZone: team.timeZone });
     }
   }
-  return out.sort(
+  return withSetUpLabels(out).sort(
     (a, b) => a.date.localeCompare(b.date) || (a.startTime ?? '99:99').localeCompare(b.startTime ?? '99:99') || a.scheduleId - b.scheduleId,
   );
 }

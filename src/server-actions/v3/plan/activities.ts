@@ -89,13 +89,14 @@ export async function addActivity(input: {
 
 /**
  * Swaps an activity with the one above or below it. With `passing` (Undo and Redo), only while Rock still
- * has those activities there, nearest first.
+ * has those activities there, nearest first. With `whole` too, it goes past all of them in one write (issue 467).
  */
 export async function moveActivity(input: {
   channelId: number;
   itemId: number;
   direction: MoveDirection;
   passing?: number[];
+  whole?: boolean;
 }): Promise<ActivityActionResult> {
   return guarded(MoveActivityInputSchema, input, { method: 'PATCH', path: '/ContentChannelItems' }, runMoveActivity);
 }

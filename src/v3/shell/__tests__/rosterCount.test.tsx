@@ -8,9 +8,12 @@ import * as React from 'react';
 import { AppShell } from '../AppShell';
 import { RosterCountReport } from '../RosterCountReport';
 import { useShell } from '../ShellContext';
+import { passDevice } from '@/v3/offline/deviceTurn';
+import { resetReadAccessForTests } from '../readAccess';
 import { COUNT_MAX_AGE_MS, FIRST_READ_WAIT_MS, type RosterCountReports } from '../useRosterCount';
 
 jest.mock('next/navigation', () => ({ usePathname: jest.fn(() => '/services') }));
+jest.mock('../loadAgain', () => ({ loadAgain: jest.fn() }));
 const mockPathname = jest.mocked(usePathname);
 const USER = { name: 'Bea Villanueva', initials: 'BV', campus: 'Manila', email: 'bea@example.test' };
 const T0 = '2026-12-30T01:00:00.000Z';
@@ -38,6 +41,7 @@ const pass = (ms: number) => act(async () => void (await jest.advanceTimersByTim
 const badge = () => document.querySelector('.v3-count')?.textContent ?? null;
 
 beforeEach(() => {
+  resetReadAccessForTests();
   jest.useFakeTimers();
   mockPathname.mockReturnValue('/services');
   online.mockReturnValue(true);
@@ -174,6 +178,25 @@ it('keeps the last number offline and after a failed read, and hides it once sig
   await pass(0);
   expect(badge()).toBeNull();
   expect(clearAppBadge).toHaveBeenCalledTimes(1);
+});
+
+it('shows no number, and leaves the app icon alone, once another person has the device', async () => {
+  render(shell());
+  await pass(FIRST_READ_WAIT_MS);
+  expect(badge()).toBe('3');
+  clearAppBadge.mockClear();
+  setAppBadge.mockClear();
+  passDevice();
+  act(() => void window.dispatchEvent(new Event('focus')));
+  expect(badge()).toBeNull();
+  await pass(COUNT_MAX_AGE_MS);
+  act(() => void window.dispatchEvent(new Event('focus')));
+  act(() => reports.report({ personId: 7, count: 4, readAt: T1 }));
+  expect(badge()).toBeNull();
+  // It may show the next person's number by now.
+  expect(setAppBadge).not.toHaveBeenCalled();
+  expect(clearAppBadge).not.toHaveBeenCalled();
+  expect(countReads()).toBe(1);
 });
 
 it('puts the number on the installed app icon, and takes a number left there away first', async () => {

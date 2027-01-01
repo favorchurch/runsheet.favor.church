@@ -1,8 +1,9 @@
-/* favor-connect-ai 1.2.0 sha256:90ec8a261fac9ade059bc2029006bc75572413e5ea87c0345bd5bf8e3b9e02ba. Generated: do not edit. */
+/* favor-connect-ai 1.3.0 sha256:1c9835c743f061145097d8c005f6663a2d33e0d38d55b4dd656b7f125b36df48. Generated: do not edit. */
 var HOSTS = [
   ["claude", "Claude"],
   ["chatgpt", "ChatGPT"],
-  ["codex", "Codex"]
+  ["codex", "Codex"],
+  ["gemini", "Gemini"]
 ];
 var NAMES = Object.fromEntries(HOSTS);
 var ICONS = {
@@ -14,12 +15,14 @@ var ICONS = {
   alert: ["M12 4.5l8.5 15h-17z", "M12 10.5v4", "M12 17.2v.1"]
 };
 var SVG = "http://www.w3.org/2000/svg";
+var ANTIGRAVITY = "https://antigravity.google/download";
+var CHATGPT_PLUGINS = "https://chatgpt.com/plugins";
 var HANDOFF_MS = 1200;
 var APP_OPEN_MS = 2e3;
 function h(tag, attributes = {}, children = []) {
   const el = document.createElement(tag);
   for (const [name, value] of Object.entries(attributes)) {
-    if (value === void 0 || value === false) continue;
+    if (value === void 0 || value === null || value === false) continue;
     if (name === "text") el.textContent = String(value);
     else el.setAttribute(name, value === true ? "" : value);
   }
@@ -38,9 +41,17 @@ function icon(name, className) {
   return svg;
 }
 var listed = (names) => names.length < 2 ? names[0] ?? "" : `${names.slice(0, -1).join(", ")} or ${names.at(-1)}`;
+var safeHref = (href) => {
+  try {
+    return href && /^(https?|mailto|claude|chatgpt|codex):$/.test(new URL(href, "https://relative.invalid").protocol) ? href : void 0;
+  } catch {
+    return void 0;
+  }
+};
 var count = 0;
-function defineConnectAi(builtIn, css, defaultLabel = "Connect AI") {
+function defineConnectAi(own, css, defaultLabel = "Connect AI") {
   if (typeof window === "undefined" || customElements.get("favor-connect-ai")) return;
+  const builtIn = { ...own, hosts: { gemini: { state: "unavailable" }, ...own.hosts } };
   let sheet;
   const styles = () => {
     if (!sheet) (sheet = new CSSStyleSheet()).replaceSync(css);
@@ -51,10 +62,21 @@ function defineConnectAi(builtIn, css, defaultLabel = "Connect AI") {
     #config = builtIn;
     #status = { kind: "idle" };
     #waysOpen = false;
+    #guideFor = null;
+    #guide = "";
     #left = false;
     #timer;
     #line = "";
     #ways = "";
+    #connSig = "";
+    #busyId = null;
+    #err = null;
+    #toast = null;
+    #removedIds = /* @__PURE__ */ new Set();
+    /** Where focus landed after a disconnect while the app's list was still the old one. */
+    #landed = null;
+    #panelSession = 0;
+    #actionSeq = 0;
     #parts;
     #uid = `cai${++count}`;
     constructor() {
@@ -64,15 +86,45 @@ function defineConnectAi(builtIn, css, defaultLabel = "Connect AI") {
     get config() {
       return this.#config;
     }
-    /** Only what differs from the app's own config: who is signed in, and what the server verified. */
     set config(value) {
-      const before = this.#config.hosts;
-      this.#config = { ...builtIn, ...value, hosts: { ...builtIn.hosts, ...value?.hosts } };
+      const beforeHosts = this.#config.hosts;
+      const beforeConnections = this.#config.connections;
+      const incoming = value && typeof value === "object" ? value : void 0;
+      const hosts2 = { ...builtIn.hosts };
+      if (incoming?.hosts && typeof incoming.hosts === "object") {
+        for (const [id] of HOSTS) {
+          const override = incoming.hosts[id];
+          if (override && typeof override === "object") hosts2[id] = { ...override, href: safeHref(override.href) };
+        }
+      }
+      this.#config = {
+        ...builtIn,
+        ...incoming,
+        hosts: hosts2,
+        signInHref: safeHref(incoming?.signInHref ?? builtIn.signInHref),
+        helpHref: safeHref(incoming?.helpHref ?? builtIn.helpHref),
+        cli: Array.isArray(incoming?.cli) ? incoming.cli : builtIn.cli
+      };
+      if (this.#config.connections !== beforeConnections) {
+        this.#removedIds.clear();
+        const visible = this.visibleConnections();
+        if (this.#err && !visible.some((item) => item.id === this.#err.id)) {
+          this.#err = null;
+        }
+        if (this.#toast && visible.some((item) => item.name === this.#toast)) {
+          this.#toast = null;
+        }
+      }
       const status = this.#status;
-      if ((status.kind === "handed" || status.kind === "pending") && this.#config.hosts[status.host].state === "connected" && before[status.host].state !== "connected") {
+      if ((status.kind === "handed" || status.kind === "pending") && this.#config.hosts[status.host].state === "connected" && beforeHosts[status.host].state !== "connected") {
         this.#status = { kind: "verified", host: status.host };
       }
       this.render();
+      if (this.#landed !== null && (this.#config.connections !== beforeConnections || HOSTS.some(([id]) => hosts2[id].state !== beforeHosts[id].state))) {
+        const still = this.focusedPart() === this.#landed;
+        this.#landed = null;
+        if (still) this.focusAfterDisconnect();
+      }
     }
     connectedCallback() {
       if (Object.hasOwn(this, "config")) {
@@ -96,6 +148,11 @@ function defineConnectAi(builtIn, css, defaultLabel = "Connect AI") {
       document.removeEventListener("visibilitychange", this.onWindow);
       this.follow(false);
       clearTimeout(this.#timer);
+      this.#panelSession++;
+      if (this.#parts?.panel instanceof HTMLDialogElement) {
+        this.#parts.trigger.setAttribute("aria-expanded", "false");
+      }
+      if (this.#status.kind === "launching") this.#status = { kind: "idle" };
     }
     attributeChangedCallback() {
       this.render();
@@ -120,6 +177,25 @@ function defineConnectAi(builtIn, css, defaultLabel = "Connect AI") {
     emit(name, detail = {}) {
       this.dispatchEvent(new CustomEvent(name, { bubbles: true, composed: true, detail }));
     }
+    visibleConnections() {
+      const list = this.#config.connections;
+      if (!Array.isArray(list) || list.length === 0) return [];
+      const seen = /* @__PURE__ */ new Set();
+      const out = [];
+      for (const raw of list) {
+        if (!raw || typeof raw !== "object") continue;
+        if (typeof raw.id !== "string" || raw.id.length === 0) continue;
+        if (seen.has(raw.id) || this.#removedIds.has(raw.id)) continue;
+        seen.add(raw.id);
+        out.push({
+          id: raw.id,
+          name: typeof raw.name === "string" ? raw.name : "",
+          meta: typeof raw.meta === "string" ? raw.meta : "",
+          unknown: raw.unknown === true
+        });
+      }
+      return out;
+    }
     build() {
       const id = this.#uid;
       const label = h("span", { class: "trigger__label" });
@@ -132,16 +208,21 @@ function defineConnectAi(builtIn, css, defaultLabel = "Connect AI") {
       const title = h(this.isPage ? "h1" : "h2", { class: "title", part: "title", id: `${id}-title`, text: "Choose your assistant" });
       const close = h("button", { class: "close", type: "button", "aria-label": "Close" }, [icon("close")]);
       const hosts2 = h("div", { class: "hosts", role: "group", "aria-labelledby": `${id}-title` });
+      const guide = h("div", { class: "guide", id: `${id}-guide`, role: "group", hidden: true });
       const lineText = h("p", { class: "line__text", role: "status", "aria-live": "polite", "aria-atomic": "true" });
       const lineAction = h("button", { class: "line__act", type: "button", hidden: true });
       const line = h("div", { class: "line", part: "line" }, [lineText, lineAction]);
+      const connHeading = h("p", { class: "conn__h", id: `${id}-conn`, text: "Connected" });
+      const connList = h("ul", { "aria-labelledby": `${id}-conn` });
+      const conn = h("div", { class: "conn", hidden: true }, [connHeading, connList]);
+      const live = h("div", { class: "sr", role: "status", "aria-live": "polite", "aria-atomic": "true" });
       const more = h("button", { class: "more", part: "more", type: "button", "aria-expanded": "false", "aria-controls": `${id}-ways` }, [
         h("span", { text: "Other ways to connect" }),
         icon("down")
       ]);
       const ways = h("div", { class: "ways", id: `${id}-ways`, hidden: true });
       const panel = h(this.isPage ? "section" : "dialog", { class: "panel", part: "panel", id: `${id}-panel`, "aria-labelledby": `${id}-title` }, [
-        h("div", { class: "panel__in" }, [h("div", { class: "head" }, [title, this.isPage ? null : close]), hosts2, line, more, ways])
+        h("div", { class: "panel__in" }, [h("div", { class: "head" }, [title, this.isPage ? null : close]), hosts2, guide, line, conn, more, ways, live])
       ]);
       this.shadowRoot.append(trigger, panel);
       trigger.addEventListener("click", () => panel.hasAttribute("open") ? this.close() : this.open());
@@ -149,9 +230,12 @@ function defineConnectAi(builtIn, css, defaultLabel = "Connect AI") {
       more.addEventListener("click", () => {
         this.#waysOpen = !this.#waysOpen;
         this.render();
-        this.place();
       });
       lineAction.addEventListener("click", () => this.act());
+      connList.addEventListener("click", (event) => {
+        const button = event.target.closest("[data-x]");
+        if (button && !button.disabled && button.dataset.x) void this.disconnectItem(button.dataset.x);
+      });
       if (panel instanceof HTMLDialogElement) {
         panel.addEventListener("click", (event) => event.target === panel && this.close());
         panel.addEventListener("close", () => this.closed());
@@ -170,18 +254,28 @@ function defineConnectAi(builtIn, css, defaultLabel = "Connect AI") {
         all[(at + (forward ? 1 : -1) + all.length) % all.length].focus();
         event.preventDefault();
       });
-      ways.addEventListener("click", (event) => {
-        const what = event.target.closest("[data-copy]")?.dataset.copy;
-        if (what) void this.copy(what);
-      });
-      return { trigger, label, dot, hosts: hosts2, line, lineText, lineAction, more, ways, panel };
+      for (const area of [guide, ways]) {
+        area.addEventListener("click", (event) => {
+          const { copy, launch } = event.target.closest("[data-copy], [data-launch]")?.dataset ?? {};
+          if (copy) void this.copy(copy);
+          else if (launch) this.launch(launch);
+        });
+      }
+      return { trigger, label, dot, hosts: hosts2, guide, line, lineText, lineAction, conn, connList, live, more, ways, panel };
     }
     closed() {
       this.#parts.trigger.setAttribute("aria-expanded", "false");
       this.follow(false);
       clearTimeout(this.#timer);
+      this.#panelSession++;
+      this.#actionSeq++;
       if (this.#status.kind !== "handed" && this.#status.kind !== "pending") this.#status = { kind: "idle" };
+      this.#err = null;
+      this.#toast = null;
+      this.#landed = null;
+      this.#parts.live.textContent = "";
       this.#waysOpen = false;
+      this.#guideFor = null;
       this.render();
       this.emit("cai-close");
     }
@@ -194,7 +288,7 @@ function defineConnectAi(builtIn, css, defaultLabel = "Connect AI") {
         window.removeEventListener("scroll", this.place, true);
       }
     }
-    /** Anchors the popover to the trigger. At 640px and under the stylesheet makes it a sheet instead. */
+    /** Anchors the popover to the trigger and keeps it at least 8px from every viewport edge. */
     place = () => {
       const { panel, trigger } = this.#parts;
       if (!(panel instanceof HTMLDialogElement) || !panel.open) return;
@@ -204,12 +298,17 @@ function defineConnectAi(builtIn, css, defaultLabel = "Connect AI") {
         return;
       }
       const anchor = trigger.getBoundingClientRect();
-      const [gap, margin, width, height] = [6, 8, panel.offsetWidth, panel.offsetHeight];
+      const rect = panel.getBoundingClientRect();
+      const width = Math.ceil(rect.width || panel.offsetWidth);
+      const height = Math.ceil(rect.height || panel.offsetHeight);
+      const [gap, margin] = [6, 8];
+      const rawSideGap = getComputedStyle(this).getPropertyValue("--cai-popover-gap").trim();
+      const sideGap = /^\d+(?:\.\d+)?px$/.test(rawSideGap) ? Number.parseFloat(rawSideGap) : gap;
       const side = this.getAttribute("placement") ?? "bottom-start";
       let x = side === "bottom-end" ? anchor.right - width : anchor.left;
       let y = anchor.bottom + gap;
-      if (side.startsWith("right") && anchor.right + gap + width + margin <= window.innerWidth) {
-        x = anchor.right + gap;
+      if (side.startsWith("right") && anchor.right + sideGap + width + margin <= window.innerWidth) {
+        x = anchor.right + sideGap;
         y = anchor.top;
       } else if (y + height + margin > window.innerHeight && anchor.top - gap - height >= margin) {
         y = anchor.top - gap - height;
@@ -225,15 +324,66 @@ function defineConnectAi(builtIn, css, defaultLabel = "Connect AI") {
     isLive(host) {
       return !this.blocked() && !!host.href && (host.state === "available" || host.state === "connected");
     }
+    /** The buttons in the row. */
+    choices() {
+      const { choices } = this.#config;
+      return HOSTS.filter(([id]) => choices ? choices.includes(id) : id !== "gemini");
+    }
+    /** The hosts one button stands for. */
+    partsOf(id) {
+      return id === "chatgpt" && this.#config.guide ? ["chatgpt", "codex"] : [id];
+    }
+    opensGuide(id) {
+      return !!this.#config.guide && (id === "chatgpt" || id === "gemini");
+    }
+    isOffered(id) {
+      const { hosts: hosts2 } = this.#config;
+      return this.opensGuide(id) ? !this.blocked() && this.partsOf(id).some((part) => hosts2[part].state !== "unavailable") : this.isLive(hosts2[id]);
+    }
+    focusedPart() {
+      const active = this.shadowRoot.activeElement;
+      if (active === this.#parts?.panel) return "panel";
+      return active instanceof HTMLElement ? active.dataset.host ?? null : null;
+    }
+    /** Focus was lost, or sits in the list or on the panel itself (where Safari leaves it after a mouse press). */
+    focusIsLoose() {
+      const active = this.shadowRoot?.activeElement;
+      return active == null || active === this.#parts?.panel || this.#parts?.connList.contains(active) === true;
+    }
+    /** Never another Disconnect button: there, a second Enter would disconnect that one too. */
+    focusAfterDisconnect() {
+      const { hosts: hosts2, panel } = this.#parts;
+      const chip = hosts2.querySelector('[data-state="connected"]') ?? hosts2.querySelector('.host:not([aria-disabled="true"])');
+      if (!chip) panel.setAttribute("tabindex", "-1");
+      (chip ?? panel).focus();
+    }
     activate(id, event) {
+      this.#landed = null;
       const host = this.#config.hosts[id];
-      if (!this.isLive(host)) {
+      this.#toast = null;
+      this.#actionSeq++;
+      if (!this.isOffered(id)) {
         event.preventDefault();
         const blocked = this.blocked();
         this.#status = blocked ? { kind: blocked } : { kind: host.state, host: id };
         this.render();
         return;
       }
+      if (this.opensGuide(id)) {
+        this.#guideFor = this.#guideFor === id ? null : id;
+        if (!["launching", "handed", "pending"].includes(this.#status.kind)) this.#status = { kind: "idle" };
+        this.render();
+        return;
+      }
+      this.#guideFor = null;
+      this.launch(id);
+    }
+    /** The link itself opens the host; this only follows what happens next. */
+    launch(id) {
+      const host = this.#config.hosts[id];
+      this.#landed = null;
+      this.#toast = null;
+      this.#actionSeq++;
       this.#status = { kind: "launching", host: id };
       this.#left = false;
       this.render();
@@ -247,6 +397,61 @@ function defineConnectAi(builtIn, css, defaultLabel = "Connect AI") {
         },
         host.kind === "app" ? APP_OPEN_MS : HANDOFF_MS
       );
+    }
+    async disconnectItem(id) {
+      if (this.#busyId !== null) return;
+      const disconnect = this.#config.disconnect;
+      if (typeof disconnect !== "function") return;
+      const item = this.visibleConnections().find((entry) => entry.id === id);
+      if (!item) return;
+      const listRef = this.#config.connections;
+      const session = this.#panelSession;
+      const actionSeq = ++this.#actionSeq;
+      this.#busyId = id;
+      this.#err = null;
+      this.#toast = null;
+      this.#landed = null;
+      if (this.#status.kind !== "copy-failed" && this.#status.kind !== "pending" && this.#status.kind !== "verified") {
+        this.#status = { kind: "idle" };
+      }
+      this.#parts.live.textContent = `Disconnecting ${item.name}`;
+      this.render();
+      const sameOpenSession = () => session === this.#panelSession && this.isConnected && (this.isPage || this.#parts?.panel instanceof HTMLDialogElement && this.#parts.panel.open);
+      try {
+        await disconnect(id);
+        this.#busyId = null;
+        const oldList = this.#config.connections === listRef;
+        if (oldList) this.#removedIds.add(id);
+        if (!sameOpenSession()) {
+          this.render();
+          return;
+        }
+        const stillListed = this.visibleConnections().some((entry) => entry.id === id);
+        if (!stillListed && actionSeq === this.#actionSeq) {
+          this.#toast = item.name;
+        }
+        if (this.#parts) this.#parts.live.textContent = "";
+        const shouldMoveFocus = this.focusIsLoose();
+        this.render();
+        if (shouldMoveFocus) {
+          this.focusAfterDisconnect();
+          if (oldList || stillListed) this.#landed = this.focusedPart();
+        }
+      } catch {
+        this.#busyId = null;
+        if (!sameOpenSession()) {
+          this.render();
+          return;
+        }
+        this.#err = { id: item.id, name: item.name };
+        if (this.#parts) this.#parts.live.textContent = "";
+        const shouldRestoreFocus = this.focusIsLoose();
+        this.render();
+        if (shouldRestoreFocus) {
+          const retry = [...this.#parts?.connList.querySelectorAll("[data-x]") ?? []].find((btn) => btn.dataset.x === id);
+          retry?.focus();
+        }
+      }
     }
     onWindow = (event) => {
       if (event.type === "online" || event.type === "offline") {
@@ -267,20 +472,23 @@ function defineConnectAi(builtIn, css, defaultLabel = "Connect AI") {
       this.emit("cai-return", { host: status.host });
     };
     textFor(what) {
-      const { setupText, serverUrl, cli, hosts: hosts2 } = this.#config;
+      const { setupText, serverUrl, cli, hosts: hosts2, guide } = this.#config;
       if (what === "setup") return setupText;
       if (what === "url") return serverUrl;
-      if (what === "request") return "host" in this.#status && hosts2[this.#status.host].requestText || "";
+      if (what === "request") return "host" in this.#status && hosts2[this.#status.host].requestText || hosts2.chatgpt.requestText || "";
+      if (what === "codex") return guide?.codexAdd ?? "";
+      if (what === "antigravity") return guide?.antigravityAdd ?? "";
       return cli[Number(what.slice("cli:".length))]?.command ?? "";
     }
     async copy(what) {
       const text = this.textFor(what);
       const host = "host" in this.#status ? this.#status.host : void 0;
       const ok = await Promise.resolve().then(() => navigator.clipboard.writeText(text)).then(() => true, () => false);
+      this.#toast = null;
+      this.#actionSeq++;
       this.#status = ok ? { kind: "copied", what } : { kind: "copy-failed", text };
       if (!ok) this.#waysOpen = true;
       this.render();
-      this.place();
       const manual = ok ? null : this.#parts.ways.querySelector("textarea");
       manual?.focus();
       manual?.select();
@@ -291,7 +499,6 @@ function defineConnectAi(builtIn, css, defaultLabel = "Connect AI") {
       if (action === "Sign in") window.location.assign(this.#config.signInHref);
       else if (action) void this.copy(action === "Copy request" ? "request" : "setup");
     }
-    /** The one line: the first task, or whatever just happened with at most one next step. */
     message() {
       const { product, firstTask, covers, hosts: hosts2, signInHref } = this.#config;
       const status = this.#status;
@@ -309,7 +516,7 @@ function defineConnectAi(builtIn, css, defaultLabel = "Connect AI") {
         case "verified":
           return { tone: "ok", text: `Connected. Ask ${name} to ${firstTask}.` };
         case "unavailable": {
-          const open = HOSTS.filter(([id]) => this.isLive(hosts2[id])).map(([, one]) => one);
+          const open = this.choices().filter(([id]) => this.isOffered(id)).map(([, one]) => one);
           const where = hosts2[status.host].scope === "account" ? "your account" : product;
           return { tone: "warn", text: `${name} isn't available for ${where}${open.length ? `. Use ${listed(open)}.` : " yet."}` };
         }
@@ -324,6 +531,7 @@ function defineConnectAi(builtIn, css, defaultLabel = "Connect AI") {
         case "copy-failed":
           return { tone: "warn", text: "Couldn't copy. Select the text below and copy it." };
         default:
+          if (this.#toast) return { tone: "ok", text: `${this.#toast} disconnected.` };
           return { text: HOSTS.some(([id]) => hosts2[id].state === "connected") ? `Connected. Ask it to ${firstTask}.` : `Then ask it to ${firstTask}.${covers ? ` ${covers}` : ""}` };
       }
     }
@@ -331,14 +539,30 @@ function defineConnectAi(builtIn, css, defaultLabel = "Connect AI") {
       const parts = this.#parts;
       if (!parts) return;
       const { hosts: hosts2, serverUrl, cli, helpHref } = this.#config;
+      const connections = this.visibleConnections();
       const label = this.getAttribute("label") ?? defaultLabel;
-      const connected = HOSTS.filter(([id]) => hosts2[id].state === "connected").map(([, name]) => name);
+      const connectedHosts = HOSTS.filter(([id]) => hosts2[id].state === "connected").map(([, name]) => name);
+      const anyConnected = connectedHosts.length > 0 || connections.length > 0;
       parts.label.textContent = label;
-      parts.dot.hidden = connected.length === 0;
-      parts.trigger.setAttribute("aria-label", connected.length ? `${label}, ${connected.join(" and ")} connected` : label);
+      parts.dot.hidden = !anyConnected;
+      const ariaName = connectedHosts.length ? `${label}, ${connectedHosts.join(" and ")} connected` : connections.length ? `${label}, ${connections.length} connected` : label;
+      parts.trigger.setAttribute("aria-label", ariaName);
       if (this.getAttribute("variant") === "icon") parts.trigger.title = label;
       else parts.trigger.removeAttribute("title");
-      HOSTS.forEach(([id, name], index) => this.renderHost(id, name, index));
+      const choices = this.choices();
+      const drawn = [...parts.hosts.children];
+      const isSameRow = drawn.length === choices.length && choices.every(([id], index) => drawn[index].dataset.host === id);
+      const focused = drawn.find((one) => one === this.shadowRoot.activeElement)?.dataset.host;
+      if (!isSameRow) {
+        parts.hosts.replaceChildren();
+        if (!choices.some(([id]) => id === this.#guideFor)) this.#guideFor = null;
+      }
+      choices.forEach(([id, name], index) => this.renderHost(id, name, index));
+      if (!isSameRow && focused) {
+        const now = [...parts.hosts.children];
+        (now.find((one) => one.dataset.host === focused) ?? now[0])?.focus();
+      }
+      this.renderGuide();
       const message = this.message();
       parts.line.dataset.tone = message.tone ?? "info";
       if (this.#line !== message.text) {
@@ -348,32 +572,163 @@ function defineConnectAi(builtIn, css, defaultLabel = "Connect AI") {
       }
       parts.lineAction.hidden = !message.action;
       parts.lineAction.textContent = message.action ?? "";
+      this.renderConnections(connections);
       parts.more.setAttribute("aria-expanded", String(this.#waysOpen));
       parts.ways.hidden = !this.#waysOpen;
       const uncopied = this.#status.kind === "copy-failed" ? this.#status.text : null;
       const signature = JSON.stringify([serverUrl, cli, helpHref, uncopied]);
-      if (this.#ways === signature) return;
-      this.#ways = signature;
-      const manual = uncopied === null ? null : h("textarea", { class: "manual", readonly: true, rows: "4", "aria-label": "Text to copy" });
-      if (manual) manual.value = uncopied;
-      const rows = [["Server URL", serverUrl, "url"], ...cli.map((item, index) => [item.label, item.command, `cli:${index}`])];
-      parts.ways.replaceChildren(
-        h("button", { class: "setup", type: "button", "data-copy": "setup", text: "Copy setup" }),
-        ...manual ? [manual] : [],
-        h("dl", { class: "rows" }, rows.map(
-          ([term, value, what]) => h("div", { class: "row" }, [
-            h("dt", { text: term }),
-            h("dd", {}, [h("code", { text: value }), h("button", { class: "copy", type: "button", "data-copy": what, "aria-label": `Copy ${term}`, text: "Copy" })])
-          ])
-        )),
-        ...helpHref ? [h("a", { class: "help", href: helpHref, target: "_blank", rel: "noopener noreferrer", text: "Get help" })] : []
-      );
+      if (this.#ways !== signature) {
+        this.#ways = signature;
+        const manual = uncopied === null ? null : h("textarea", { class: "manual", readonly: true, rows: "4", "aria-label": "Text to copy" });
+        if (manual) manual.value = uncopied;
+        const rows = [["Server URL", serverUrl, "url"], ...cli.map((item, index) => [item.label, item.command, `cli:${index}`])];
+        parts.ways.replaceChildren(
+          h("button", { class: "setup", type: "button", "data-copy": "setup", text: "Copy setup" }),
+          ...manual ? [manual] : [],
+          h("dl", { class: "rows" }, rows.map(
+            ([term, value, what]) => h("div", { class: "row" }, [
+              h("dt", { text: term }),
+              h("dd", {}, [h("code", { text: value }), h("button", { class: "copy", type: "button", "data-copy": what, "aria-label": `Copy ${term}`, text: "Copy" })])
+            ])
+          )),
+          ...helpHref ? [h("a", { class: "help", href: helpHref, target: "_blank", rel: "noopener noreferrer", text: "Get help" })] : []
+        );
+      }
+      if (parts.panel instanceof HTMLDialogElement && parts.panel.open) this.place();
     }
-    /** A live host is a real link; a blocked one is a button that stays focusable and says why when pressed. */
+    renderGuide() {
+      const { hosts: chips, guide: area } = this.#parts;
+      const { hosts: hosts2, guide, serverUrl } = this.#config;
+      if (!guide) return;
+      const inside = area.contains(this.shadowRoot.activeElement) ? this.shadowRoot.activeElement.dataset : null;
+      const shown = this.#guideFor;
+      area.hidden = !shown || !this.isOffered(shown);
+      const signature = JSON.stringify([shown, hosts2, guide, serverUrl]);
+      if (shown && this.#guide !== signature) {
+        this.#guide = signature;
+        const code = (text, what, name) => h("div", { class: "row" }, [h("code", { text }), h("button", { class: "copy", type: "button", "data-copy": what, "aria-label": `Copy ${name}`, text: "Copy" })]);
+        const say = (...children) => {
+          const p = h("p", { class: "guide__p" });
+          p.append(...children);
+          return p;
+        };
+        const go = (id, href, text, button = false) => {
+          const newTab = hosts2[id].kind !== "app";
+          return h(
+            "a",
+            { class: button && "copy", href, "data-launch": id, target: newTab && "_blank", rel: newTab && "noopener noreferrer" },
+            [document.createTextNode(text), newTab ? h("span", { class: "sr", text: ", opens in a new tab" }) : null]
+          );
+        };
+        const part = (id, title, children) => h("div", { class: "guide__part" }, [
+          h(this.isPage ? "h2" : "h3", { class: "guide__h" }, [
+            h("span", { text: title }),
+            id && hosts2[id].state === "connected" ? h("span", { class: "guide__on" }, [icon("check"), document.createTextNode("Connected")]) : null
+          ]),
+          ...children
+        ]);
+        const step = (...children) => {
+          const li = h("li");
+          li.append(...children);
+          return li;
+        };
+        const antigravityApp = [
+          h("ol", { class: "guide__steps" }, [
+            step("In the ", h("a", { href: ANTIGRAVITY, target: "_blank", rel: "noopener noreferrer" }, [document.createTextNode("Antigravity app"), h("span", { class: "sr", text: ", opens in a new tab" })]), ", open Plugins, then Installed."),
+            step("Next to MCP Servers, choose Add MCP Server (+), then Custom."),
+            step("Paste this address as the Server URL and choose Continue.", code(serverUrl, "url", "server address")),
+            step("Choose Add, then Authenticate next to the new server."),
+            step("Sign in, copy the code you get, paste it in Antigravity and choose Submit.")
+          ]),
+          say("No MCP Servers there? In Settings, General, set Interface Layout to Software Engineering.")
+        ];
+        const antigravityCli = [
+          say("Run this in your terminal."),
+          code(guide.antigravityAdd, "antigravity", "Antigravity command"),
+          say("Then start ", h("code", { text: "agy" }), ", type ", h("code", { text: "/mcp" }), ", select the new server, choose Authenticate, sign in and paste the code.")
+        ];
+        const plugin = hosts2.chatgpt.href ? [say("Install it, then sign in when asked."), go("chatgpt", hosts2.chatgpt.href, `Add ${guide.connector} in ChatGPT`, true)] : [
+          say("For a Business, Enterprise or Edu workspace, in a browser. An admin adds it:"),
+          h("ol", { class: "guide__steps" }, [
+            step(go("chatgpt", CHATGPT_PLUGINS, "Open Plugins"), ", press the plus button and choose Add custom MCP server."),
+            step(`Name it ${guide.connector}, paste this address and choose OAuth.`, code(serverUrl, "url", "server address")),
+            step("Accept the warning and choose Create as a plugin."),
+            step("Install it, then sign in when asked.")
+          ]),
+          ...hosts2.chatgpt.requestText ? [say("Not an admin? Send yours this request."), h("button", { class: "copy", type: "button", "data-copy": "request", text: "Copy request" })] : []
+        ];
+        const codex = [
+          say("Run this in your terminal, then sign in when asked."),
+          code(guide.codexAdd, "codex", "Codex command"),
+          say("Not asked to sign in? Run ", h("code", { text: guide.codexSignIn }), "."),
+          ...hosts2.codex.href ? [go("codex", hosts2.codex.href, "Open Codex", true)] : []
+        ];
+        area.setAttribute("aria-label", NAMES[shown]);
+        area.replaceChildren(
+          ...shown === "gemini" ? [part("gemini", "Antigravity app", antigravityApp), part(null, "Antigravity command line", antigravityCli)] : [
+            ...hosts2.chatgpt.state === "unavailable" ? [] : [part("chatgpt", "ChatGPT plugin", plugin)],
+            ...hosts2.codex.state === "unavailable" ? [] : [part("codex", "Codex", codex)]
+          ]
+        );
+      }
+      if (!inside || area.contains(this.shadowRoot.activeElement) && !area.hidden) return;
+      const same = [...area.querySelectorAll("[data-copy], [data-launch]")].find((one) => one.dataset.copy === inside.copy && one.dataset.launch === inside.launch);
+      (!area.hidden && same || chips.querySelector(`[data-host="${shown ?? "chatgpt"}"]`))?.focus();
+    }
+    renderConnections(connections) {
+      const parts = this.#parts;
+      parts.conn.hidden = connections.length === 0;
+      const canDisconnect = typeof this.#config.disconnect === "function";
+      const sig = JSON.stringify([connections, this.#busyId, this.#err, canDisconnect]);
+      if (this.#connSig === sig) return;
+      this.#connSig = sig;
+      if (connections.length === 0) {
+        parts.connList.replaceChildren();
+        return;
+      }
+      const activeEl = this.shadowRoot.activeElement;
+      const activeId = activeEl instanceof HTMLElement ? activeEl.dataset.x : void 0;
+      parts.connList.replaceChildren(
+        ...connections.map((item, index) => {
+          const titleId = `${this.#uid}-conn-${index}`;
+          const isBusy = this.#busyId === item.id;
+          const isDisabled = !canDisconnect || this.#busyId !== null && !isBusy;
+          const isErr = this.#err?.id === item.id;
+          const button = h(
+            "button",
+            {
+              class: "copy conn__x",
+              type: "button",
+              "data-x": item.id,
+              "aria-describedby": titleId,
+              "aria-busy": isBusy ? "true" : void 0,
+              disabled: isDisabled
+            },
+            isBusy ? [h("span", { class: "spin", "aria-hidden": "true" }), document.createTextNode("Disconnecting")] : [document.createTextNode("Disconnect")]
+          );
+          return h("li", {}, [
+            h("span", { class: "conn__t", id: titleId, text: item.name }),
+            item.unknown ? h("span", { class: "conn__w" }, [icon("alert"), document.createTextNode("Not checked by Favor")]) : null,
+            h("span", { class: "conn__m", text: item.meta }),
+            button,
+            isErr ? h("span", { class: "conn__e", role: "alert", text: `Could not disconnect ${item.name}. Try again.` }) : null
+          ]);
+        })
+      );
+      if (activeId) {
+        const next = [...parts.connList.querySelectorAll("[data-x]")].find((btn) => btn.dataset.x === activeId);
+        next?.focus();
+      }
+    }
     renderHost(id, name, index) {
       const row = this.#parts.hosts;
       const host = this.#config.hosts[id];
-      const live = this.isLive(host);
+      const parts = this.partsOf(id);
+      const opensGuide = this.opensGuide(id);
+      const offered = this.isOffered(id);
+      const live = offered && !opensGuide;
+      const connected = parts.filter((part) => this.#config.hosts[part].state === "connected");
+      const state = connected.length ? "connected" : opensGuide && offered ? "available" : host.state;
       const blocked = this.blocked();
       let el = row.children[index];
       if (el?.localName !== (live ? "a" : "button")) {
@@ -384,15 +739,17 @@ function defineConnectAi(builtIn, css, defaultLabel = "Connect AI") {
         if (focused) next.focus();
         el = next;
       }
-      const busy = this.#status.kind === "launching" && this.#status.host === id;
+      const busy = this.#status.kind === "launching" && parts.includes(this.#status.host);
       const newTab = live && host.kind !== "app";
       const attributes = {
-        "data-state": host.state,
+        "data-state": state,
         href: live ? host.href : void 0,
         target: newTab && "_blank",
         rel: newTab && "noopener noreferrer",
         type: !live && "button",
-        "aria-disabled": !live && "true",
+        "aria-disabled": !offered && "true",
+        "aria-expanded": opensGuide && offered && String(this.#guideFor === id),
+        "aria-controls": opensGuide && `${this.#uid}-guide`,
         "aria-busy": busy && "true"
       };
       for (const [key, value] of Object.entries(attributes)) {
@@ -400,17 +757,17 @@ function defineConnectAi(builtIn, css, defaultLabel = "Connect AI") {
         else el.removeAttribute(key);
       }
       const reasons = { available: "", connected: ", connected", "needs-admin": ", needs an admin", unavailable: ", not available" };
-      const reason = blocked === "signed-out" ? ", sign in first" : blocked === "offline" ? ", offline" : reasons[host.state];
-      const lead = busy ? h("span", { class: "spin", "aria-hidden": "true" }) : host.state === "connected" ? icon("check") : null;
+      const reason = blocked === "signed-out" ? ", sign in first" : blocked === "offline" ? ", offline" : connected.length && !connected.includes(id) ? `, ${NAMES[connected[0]]} connected` : reasons[state];
+      const lead = busy ? h("span", { class: "spin", "aria-hidden": "true" }) : state === "connected" ? icon("check") : null;
       el.replaceChildren(...lead ? [lead] : [], h("span", { class: "host__name", text: name }), h("span", { class: "sr", text: reason + (newTab ? ", opens in a new tab" : "") }));
     }
   }
   customElements.define("favor-connect-ai", FavorConnectAi);
 }
 
-var config = { "product": "Runsheet", "firstTask": "walk through Sunday's run sheet", "serverUrl": "https://runsheet.favor.church/mcp", "setupText": "Connect Runsheet to this assistant: add the MCP server https://runsheet.favor.church/mcp with the name runsheet, sign in when asked, then help me walk through Sunday's run sheet.", "cli": [{ "label": "Claude Code", "command": "claude mcp add --transport http runsheet https://runsheet.favor.church/mcp" }, { "label": "Codex CLI", "command": "codex mcp add runsheet --url https://runsheet.favor.church/mcp" }], "hosts": { "claude": { "state": "available", "href": "https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Runsheet&connectorUrl=https%3A%2F%2Frunsheet.favor.church%2Fmcp" }, "chatgpt": { "state": "needs-admin", "requestText": "Please add Runsheet to our ChatGPT workspace as a private plugin. Its MCP server is https://runsheet.favor.church/mcp and people sign in with their own account. Then share its install link with staff." }, "codex": { "state": "available", "kind": "app", "href": "codex://new?prompt=Connect%20Runsheet%20to%20this%20assistant%3A%20add%20the%20MCP%20server%20https%3A%2F%2Frunsheet.favor.church%2Fmcp%20with%20the%20name%20runsheet%2C%20sign%20in%20when%20asked%2C%20then%20help%20me%20walk%20through%20Sunday's%20run%20sheet.%20To%20add%20it%2C%20run%3A%20codex%20mcp%20add%20runsheet%20--url%20https%3A%2F%2Frunsheet.favor.church%2Fmcp" } } };
+var config = { "product": "Runsheet", "firstTask": "walk through Sunday's run sheet", "serverUrl": "https://runsheet.favor.church/mcp", "setupText": "Connect Runsheet to this assistant: add the MCP server https://runsheet.favor.church/mcp with the name runsheet, sign in when asked, then help me walk through Sunday's run sheet.", "cli": [{ "label": "Claude Code", "command": "claude mcp add --transport http runsheet https://runsheet.favor.church/mcp" }], "choices": ["claude", "chatgpt", "gemini"], "guide": { "connector": "Runsheet", "codexAdd": "codex mcp add runsheet --url https://runsheet.favor.church/mcp", "codexSignIn": "codex mcp login runsheet", "antigravityAdd": "agy mcp add runsheet https://runsheet.favor.church/mcp" }, "hosts": { "claude": { "state": "available", "href": "https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Runsheet&connectorUrl=https%3A%2F%2Frunsheet.favor.church%2Fmcp" }, "chatgpt": { "state": "needs-admin", "requestText": "Please add Runsheet to our ChatGPT workspace as a private plugin. Its MCP server is https://runsheet.favor.church/mcp and people sign in with their own account. Then share its install link with staff." }, "codex": { "state": "available", "kind": "app", "href": "codex://new?prompt=Connect%20Runsheet%20to%20this%20assistant%3A%20add%20the%20MCP%20server%20https%3A%2F%2Frunsheet.favor.church%2Fmcp%20with%20the%20name%20runsheet%2C%20sign%20in%20when%20asked%2C%20then%20help%20me%20walk%20through%20Sunday's%20run%20sheet.%20To%20add%20it%2C%20run%3A%20codex%20mcp%20add%20runsheet%20--url%20https%3A%2F%2Frunsheet.favor.church%2Fmcp" }, "gemini": { "state": "available" } } };
 var hosts = config.hosts;
-defineConnectAi(config, ":host {\n--_surface: var(--cai-surface, #ffffff);\n--_ink: var(--cai-ink, #121411);\n--_muted: var(--cai-muted, #625f59);\n--_rule: var(--cai-rule, #ded8d1);\n--_control: var(--cai-control, #8b8781);\n--_accent: var(--cai-accent, #121411);\n--_on-accent: var(--cai-on-accent, #ffffff);\n--_focus: var(--cai-focus, #005eb8);\n--_hover: var(--cai-hover, color-mix(in srgb, var(--_ink) 7%, transparent));\n--_scrim: var(--cai-scrim, rgb(18 20 17 / 0.45));\n--_shadow: var(--cai-shadow, 0 8px 24px rgb(18 20 17 / 0.12), 0 1px 2px rgb(18 20 17 / 0.08));\n--_r: var(--cai-radius, 8px);\n--_r-panel: var(--cai-radius-panel, 12px);\n--_bw: var(--cai-border-width, 1px);\n--_ring: var(--cai-ring-width, 2px);\n--_ease: var(--cai-ease, cubic-bezier(0.16, 1, 0.3, 1));\ndisplay: inline-block;\nfont-family: var(--cai-font, inherit);\nfont-size: var(--cai-font-size, inherit);\nline-height: 1.4;\n-webkit-text-size-adjust: 100%;\n}\n@supports (color: light-dark(#fff, #000)) {\n:host {\n--_surface: var(--cai-surface, light-dark(#ffffff, #23262b));\n--_ink: var(--cai-ink, light-dark(#121411, #f3f0eb));\n--_muted: var(--cai-muted, light-dark(#625f59, #c5c3bf));\n--_rule: var(--cai-rule, light-dark(#ded8d1, #4a4f57));\n--_control: var(--cai-control, light-dark(#8b8781, #8a9099));\n--_accent: var(--cai-accent, light-dark(#121411, #f3f0eb));\n--_on-accent: var(--cai-on-accent, light-dark(#ffffff, #121411));\n--_focus: var(--cai-focus, light-dark(#005eb8, #9edaff));\n}\n}\n:host([variant='row']),\n:host([variant='page']) {\ndisplay: block;\n}\n:host([hidden]) {\ndisplay: none;\n}\n*,\n*::before,\n*::after {\nbox-sizing: border-box;\n}\n[hidden] {\ndisplay: none !important;\n}\nsvg {\nflex: none;\nwidth: 1.25em;\nheight: 1.25em;\nfill: none;\nstroke: currentColor;\nstroke-width: 1.75;\nstroke-linecap: round;\nstroke-linejoin: round;\n}\n.sr {\nposition: absolute;\nwidth: 1px;\nheight: 1px;\noverflow: hidden;\nclip-path: inset(50%);\nwhite-space: nowrap;\n}\nbutton,\na {\nfont: inherit;\nletter-spacing: inherit;\n-webkit-tap-highlight-color: transparent;\n}\n:focus {\noutline: none;\n}\n:focus-visible {\noutline: var(--_ring) solid var(--_focus);\noutline-offset: 2px;\n}\n.trigger {\nposition: relative;\ndisplay: inline-flex;\nalign-items: center;\ngap: var(--cai-trigger-gap, 0.5em);\nmin-height: var(--cai-trigger-height, 44px);\nmargin: 0;\npadding: var(--cai-trigger-padding, 0 0.75em);\nborder: var(--cai-trigger-border, 0 solid transparent);\nborder-radius: var(--cai-trigger-radius, var(--_r));\nbackground: var(--cai-trigger-bg, transparent);\ncolor: var(--cai-trigger-ink, inherit);\nfont-size: var(--cai-trigger-size, inherit);\nfont-weight: var(--cai-trigger-weight, 600);\nwhite-space: nowrap;\ncursor: pointer;\ntransition: background-color 140ms var(--_ease);\n}\n.trigger:focus-visible {\noutline-color: var(--cai-trigger-focus, currentColor);\noutline-offset: var(--cai-trigger-focus-offset, 2px);\n}\n.trigger[aria-expanded='true'] {\nbackground: var(--cai-trigger-active, color-mix(in srgb, currentColor 12%, transparent));\n}\n@media (hover: hover) {\n.trigger:hover {\nbackground: var(--cai-trigger-hover, color-mix(in srgb, currentColor 10%, transparent));\n}\n}\n.trigger__icon {\nposition: relative;\ndisplay: inline-flex;\n}\n.trigger__dot {\nposition: absolute;\ntop: -0.2em;\nright: -0.25em;\nwidth: 0.5em;\nheight: 0.5em;\nborder-radius: 50%;\nbackground: var(--cai-dot, currentColor);\n}\n.trigger__chev {\ndisplay: none;\nwidth: 1em;\nheight: 1em;\nmargin-inline-start: auto;\nopacity: 0.7;\n}\n:host([variant='icon']) .trigger {\njustify-content: center;\nwidth: var(--cai-trigger-height, 44px);\npadding: 0;\n}\n:host([variant='icon']) .trigger__label {\nposition: absolute;\nwidth: 1px;\nheight: 1px;\noverflow: hidden;\nclip-path: inset(50%);\n}\n:host([variant='row']) .trigger {\nwidth: 100%;\nmin-height: max(44px, var(--cai-trigger-height, 44px));\njustify-content: flex-start;\ntext-align: start;\n}\n:host([variant='row']) .trigger__chev {\ndisplay: block;\n}\n:host([variant='page']) .trigger {\ndisplay: none;\n}\n.panel {\nposition: fixed;\ninset: auto;\nleft: var(--_x, 8px);\ntop: var(--_y, 8px);\nwidth: min(var(--cai-panel-width, 22em), calc(100vw - 16px));\nmax-width: none;\nmax-height: calc(100dvh - 16px);\nmargin: 0;\npadding: 0;\noverflow: auto;\noverscroll-behavior: contain;\nborder: var(--_bw) solid var(--cai-panel-border, var(--_rule));\nborder-radius: var(--_r-panel);\nbackground: var(--_surface);\ncolor: var(--_ink);\nbox-shadow: var(--_shadow);\ntext-align: start;\ntext-transform: none;\nfont-weight: 400;\nopacity: 1;\ntransition: opacity 140ms var(--_ease), translate 200ms var(--_ease);\n}\n.panel:not([open]) {\ndisplay: none;\n}\n.panel::backdrop {\nbackground: transparent;\n}\n@starting-style {\n.panel[open] {\nopacity: 0;\n}\n}\n.panel::selection,\n.panel *::selection {\nbackground: color-mix(in srgb, var(--_accent) 22%, transparent);\n}\n.panel__in {\npadding: 1em;\n}\n@media (max-width: 640px) {\n.panel {\nleft: 0;\nright: 0;\ntop: auto;\nbottom: 0;\nwidth: 100%;\nmax-height: 88dvh;\nborder-width: var(--_bw) 0 0;\nborder-radius: var(--_r-panel) var(--_r-panel) 0 0;\n}\n.panel::backdrop {\nbackground: var(--_scrim);\noverscroll-behavior: contain;\ntouch-action: none;\n}\n.panel__in {\npadding: 1em 1em calc(1em + env(safe-area-inset-bottom, 0px));\n}\n@starting-style {\n.panel[open] {\nopacity: 1;\ntranslate: 0 24px;\n}\n}\n}\n:host([variant='page']) .panel {\nposition: static;\ndisplay: block;\nwidth: 100%;\nmax-width: var(--cai-page-width, 26em);\nmax-height: none;\nmargin-inline: auto;\nborder-width: var(--_bw);\nborder-radius: var(--_r-panel);\nbox-shadow: var(--cai-page-shadow, none);\ntranslate: none;\n}\n:host([variant='page']) .panel__in {\npadding: 1.25em;\n}\n:host([variant='page']) .close {\ndisplay: none;\n}\n.head {\ndisplay: flex;\nalign-items: center;\njustify-content: space-between;\ngap: 0.5em;\nmin-height: 2em;\nmargin-bottom: 0.75em;\n}\n.title {\nmargin: 0;\nfont-family: var(--cai-title-font, inherit);\nfont-size: var(--cai-title-size, 1.0625em);\nfont-weight: var(--cai-title-weight, 700);\nline-height: 1.2;\nletter-spacing: var(--cai-title-tracking, normal);\ntext-transform: var(--cai-title-transform, none);\ntext-wrap: balance;\n}\n.title::after {\ncontent: var(--cai-title-suffix, '');\n}\n.close {\ndisplay: inline-flex;\nalign-items: center;\njustify-content: center;\nflex: none;\nwidth: 2em;\nheight: 2em;\nmargin: -0.25em -0.375em -0.25em 0;\npadding: 0;\nborder: 0;\nborder-radius: var(--_r);\nbackground: transparent;\ncolor: var(--_muted);\ncursor: pointer;\n}\n.close svg {\nwidth: 1.125em;\nheight: 1.125em;\n}\n@media (hover: hover) {\n.close:hover {\nbackground: var(--_hover);\ncolor: var(--_ink);\n}\n}\n@media (pointer: coarse) {\n.close {\nwidth: 44px;\nheight: 44px;\nmargin: -8px -10px -8px 0;\n}\n}\n.hosts {\ndisplay: flex;\nflex-wrap: wrap;\ngap: 0.5em;\nmargin: 0;\npadding: 0;\n}\n.host {\nposition: relative;\ndisplay: inline-flex;\nflex: 1 1 4.5em;\nalign-items: center;\njustify-content: center;\ngap: 0.375em;\nmin-width: 0;\nmin-height: 44px;\nmargin: 0;\npadding: 0.25em 0.375em;\nborder: var(--_bw) solid var(--_control);\nborder-radius: var(--_r);\nbackground: var(--_surface);\ncolor: var(--_ink);\nfont-weight: 700;\nline-height: 1.15;\ntext-align: center;\ntext-decoration: none;\ncursor: pointer;\ntransition: background-color 140ms var(--_ease), border-color 140ms var(--_ease);\n}\n.host svg {\nwidth: 1.05em;\nheight: 1.05em;\nstroke-width: 2.25;\n}\n@media (hover: hover) {\n.host:hover {\nborder-color: var(--_ink);\nbackground: var(--_hover);\n}\n}\n.host:active {\nbackground: color-mix(in srgb, var(--_ink) 12%, transparent);\n}\n.host[data-state='connected'] {\nborder-color: var(--_accent);\nbackground: var(--_accent);\ncolor: var(--_on-accent);\n}\n@media (hover: hover) {\n.host[data-state='connected']:hover {\nbackground: color-mix(in srgb, var(--_accent) 88%, var(--_surface));\n}\n}\n.host[aria-disabled='true'] {\nborder-style: dashed;\ncolor: var(--_muted);\ncursor: default;\n}\n@media (hover: hover) {\n.host[aria-disabled='true']:hover {\nborder-color: var(--_control);\nbackground: var(--_surface);\n}\n}\n.host[aria-busy='true'] {\ncursor: progress;\n}\n.spin {\nwidth: 1em;\nheight: 1em;\nborder: 2px solid color-mix(in srgb, currentColor 28%, transparent);\nborder-top-color: currentColor;\nborder-radius: 50%;\nanimation: cai-spin 700ms linear infinite;\n}\n@keyframes cai-spin {\nto {\nrotate: 1turn;\n}\n}\n.line {\ndisplay: flex;\nflex-wrap: wrap;\nalign-items: center;\ngap: 0.375em 0.75em;\nmin-height: 2em;\nmargin-top: 0.75em;\n}\n.line__text {\ndisplay: flex;\nflex: 1 1 12em;\ngap: 0.4em;\nmin-width: 0;\nmargin: 0;\ncolor: var(--_muted);\nfont-size: var(--cai-line-size, 0.9375em);\noverflow-wrap: anywhere;\n}\n.line__text svg {\nwidth: 1.1em;\nheight: 1.1em;\nmargin-top: 0.15em;\n}\n.line[data-tone='ok'] .line__text,\n.line[data-tone='warn'] .line__text {\ncolor: var(--_ink);\n}\n.line__act,\n.copy {\ndisplay: inline-flex;\nalign-items: center;\njustify-content: center;\nflex: none;\nmin-height: 2em;\nmargin: 0;\npadding: 0 0.75em;\nborder: var(--_bw) solid var(--_control);\nborder-radius: var(--_r);\nbackground: var(--_surface);\ncolor: var(--_ink);\nfont-size: 0.875em;\nfont-weight: 700;\ntext-decoration: none;\ntext-transform: var(--cai-action-transform, none);\nwhite-space: nowrap;\ncursor: pointer;\n}\n@media (hover: hover) {\n.line__act:hover,\n.copy:hover {\nborder-color: var(--_ink);\nbackground: var(--_hover);\n}\n}\n@media (pointer: coarse) {\n.line__act,\n.copy {\nmin-height: 44px;\n}\n}\n.more {\ndisplay: flex;\nalign-items: center;\njustify-content: space-between;\ngap: 0.5em;\nwidth: 100%;\nmin-height: 44px;\nmargin: 0.75em 0 -0.5em;\npadding: 0;\nborder: 0;\nborder-top: 1px solid var(--_rule);\nborder-radius: 0;\nbackground: transparent;\ncolor: var(--_muted);\nfont-size: 0.9375em;\ntext-align: start;\ntext-transform: var(--cai-action-transform, none);\ncursor: pointer;\n}\n.more svg {\nwidth: 1em;\nheight: 1em;\ntransition: rotate 160ms var(--_ease);\n}\n.more[aria-expanded='true'] {\ncolor: var(--_ink);\n}\n.more[aria-expanded='true'] svg {\nrotate: 180deg;\n}\n@media (hover: hover) {\n.more:hover {\ncolor: var(--_ink);\n}\n}\n.more:focus-visible {\noutline-offset: -2px;\nborder-radius: var(--_r);\n}\n.ways {\ndisplay: grid;\ngap: 0.75em;\npadding-top: 0.75em;\n}\n.setup {\ndisplay: inline-flex;\nalign-items: center;\njustify-content: center;\nwidth: 100%;\nmin-height: 44px;\nmargin: 0;\npadding: 0 1em;\nborder: var(--_bw) solid var(--_control);\nborder-radius: var(--_r);\nbackground: var(--_surface);\ncolor: var(--_ink);\nfont-weight: 700;\ntext-transform: var(--cai-action-transform, none);\ncursor: pointer;\n}\n@media (hover: hover) {\n.setup:hover {\nborder-color: var(--_ink);\nbackground: var(--_hover);\n}\n}\n.rows {\ndisplay: grid;\ngap: 0.625em;\nmargin: 0;\n}\n.row {\ndisplay: grid;\ngrid-template-columns: minmax(0, 1fr) auto;\nalign-items: center;\ngap: 0.125em 0.5em;\n}\n.row dt {\ngrid-column: 1 / -1;\ncolor: var(--_muted);\nfont-size: 0.8125em;\n}\n.row dd {\ndisplay: contents;\n}\n.row code,\n.manual {\nmin-width: 0;\npadding: 0.5em 0.625em;\nborder: 1px solid var(--_rule);\nborder-radius: var(--_r);\nbackground: color-mix(in srgb, var(--_ink) 4%, var(--_surface));\ncolor: var(--_ink);\nfont-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;\nfont-size: 0.8125em;\nline-height: 1.45;\noverflow-wrap: anywhere;\n}\n.manual {\ndisplay: block;\nwidth: 100%;\nmin-height: 6.5em;\nmargin: 0;\nresize: vertical;\n}\n.help {\njustify-self: start;\ndisplay: inline-flex;\nalign-items: center;\nmin-height: 2em;\ncolor: var(--_ink);\nfont-size: 0.9375em;\ntext-transform: var(--cai-action-transform, none);\ntext-decoration: underline;\ntext-underline-offset: 0.2em;\n}\n@media (pointer: coarse) {\n.help {\nmin-height: 44px;\n}\n}\n@media (prefers-reduced-motion: reduce) {\n.panel,\n.trigger,\n.host,\n.more svg {\ntransition: none;\n}\n.spin {\nanimation: cai-pulse 1.6s ease-in-out infinite;\nborder-top-color: color-mix(in srgb, currentColor 28%, transparent);\nbackground: currentColor;\n}\n}\n@keyframes cai-pulse {\n50% {\nopacity: 0.35;\n}\n}\n@media (forced-colors: active) {\n.host[data-state='connected'] {\nborder-color: Highlight;\nbackground: Highlight;\ncolor: HighlightText;\nforced-color-adjust: none;\n}\n.trigger__dot {\nbackground: Highlight;\n}\n}\n:host {\n--cai-font-size: var(--t-m, 15px);\n--cai-surface: var(--surface, #ffffff);\n--cai-ink: var(--ink, #121411);\n--cai-muted: var(--muted, #485347);\n--cai-rule: var(--rule, #c6d1c1);\n--cai-control: var(--ink, #121411);\n--cai-accent: var(--ink, #121411);\n--cai-on-accent: var(--surface, #ffffff);\n--cai-focus: var(--focus, #005eb8);\n--cai-hover: var(--sunk, #d8e2d4);\n--cai-ring-width: var(--ring, 3px);\n--cai-radius: var(--r1, 6px);\n--cai-radius-panel: var(--r2, 12px);\n--cai-shadow: var(--shadow, 0 6px 24px rgba(24, 41, 31, 0.16), 0 1px 2px rgba(24, 41, 31, 0.12));\n--cai-scrim: var(--scrim, rgba(18, 20, 17, 0.45));\n--cai-ease: var(--ease, cubic-bezier(0.22, 1, 0.36, 1));\n--cai-trigger-ink: var(--nav-muted, #a7b9a8);\n--cai-trigger-hover: var(--nav-cur, #284033);\n--cai-trigger-active: var(--nav-cur, #284033);\n--cai-trigger-size: var(--t-b, 16px);\n--cai-trigger-weight: 400;\n--cai-trigger-height: var(--touch, 44px);\n--cai-trigger-padding: 0 var(--s3, 12px);\n--cai-trigger-gap: var(--s3, 12px);\n--cai-trigger-radius: var(--r1, 6px);\n--cai-trigger-focus: var(--focus-on-dark, #9cc8ff);\n}\n:host([surface='sheet']) {\n--cai-trigger-ink: inherit;\n--cai-trigger-hover: var(--sunk, #d8e2d4);\n--cai-trigger-active: var(--sunk, #d8e2d4);\n--cai-trigger-focus: var(--focus, #005eb8);\n}\n:host([look='legacy']) {\n--cai-font-size: 15px;\n--cai-surface: #ffffff;\n--cai-ink: #303030;\n--cai-muted: #525252;\n--cai-rule: #e0e0e0;\n--cai-control: #8d8d8d;\n--cai-accent: #4036d2;\n--cai-on-accent: #ffffff;\n--cai-focus: #4036d2;\n--cai-radius: 6px;\n--cai-radius-panel: 12px;\n}");
+defineConnectAi(config, ":host {\n--_surface: var(--cai-surface, #ffffff);\n--_ink: var(--cai-ink, #121411);\n--_muted: var(--cai-muted, #625f59);\n--_rule: var(--cai-rule, #ded8d1);\n--_control: var(--cai-control, #8b8781);\n--_accent: var(--cai-accent, #121411);\n--_on-accent: var(--cai-on-accent, #ffffff);\n--_focus: var(--cai-focus, #005eb8);\n--_hover: var(--cai-hover, color-mix(in srgb, var(--_ink) 7%, transparent));\n--_scrim: var(--cai-scrim, rgb(18 20 17 / 0.45));\n--_shadow: var(--cai-shadow, 0 8px 24px rgb(18 20 17 / 0.12), 0 1px 2px rgb(18 20 17 / 0.08));\n--_r: var(--cai-radius, 8px);\n--_r-panel: var(--cai-radius-panel, 12px);\n--_bw: var(--cai-border-width, 1px);\n--_ring: var(--cai-ring-width, 2px);\n--_ease: var(--cai-ease, cubic-bezier(0.16, 1, 0.3, 1));\ndisplay: inline-block;\nfont-family: var(--cai-font, inherit);\nfont-size: var(--cai-font-size, inherit);\nline-height: 1.4;\n-webkit-text-size-adjust: 100%;\n}\n@supports (color: light-dark(#fff, #000)) {\n:host {\n--_surface: var(--cai-surface, light-dark(#ffffff, #23262b));\n--_ink: var(--cai-ink, light-dark(#121411, #f3f0eb));\n--_muted: var(--cai-muted, light-dark(#625f59, #c5c3bf));\n--_rule: var(--cai-rule, light-dark(#ded8d1, #4a4f57));\n--_control: var(--cai-control, light-dark(#8b8781, #8a9099));\n--_accent: var(--cai-accent, light-dark(#121411, #f3f0eb));\n--_on-accent: var(--cai-on-accent, light-dark(#ffffff, #121411));\n--_focus: var(--cai-focus, light-dark(#005eb8, #9edaff));\n}\n}\n:host([variant='row']),\n:host([variant='page']) {\ndisplay: block;\n}\n:host([hidden]) {\ndisplay: none;\n}\n*,\n*::before,\n*::after {\nbox-sizing: border-box;\n}\n[hidden] {\ndisplay: none !important;\n}\nsvg {\nflex: none;\nwidth: 1.25em;\nheight: 1.25em;\nfill: none;\nstroke: currentColor;\nstroke-width: 1.75;\nstroke-linecap: round;\nstroke-linejoin: round;\n}\n.sr {\nposition: absolute;\nwidth: 1px;\nheight: 1px;\noverflow: hidden;\nclip-path: inset(50%);\nwhite-space: nowrap;\n}\nbutton,\na {\nfont: inherit;\nletter-spacing: inherit;\n-webkit-tap-highlight-color: transparent;\n}\n:focus {\noutline: none;\n}\n:focus-visible {\noutline: var(--_ring) solid var(--_focus);\noutline-offset: 2px;\n}\n.trigger {\nposition: relative;\ndisplay: inline-flex;\nalign-items: center;\ngap: var(--cai-trigger-gap, 0.5em);\nmin-height: var(--cai-trigger-height, 44px);\nmargin: 0;\npadding: var(--cai-trigger-padding, 0 0.75em);\nborder: var(--cai-trigger-border, 0 solid transparent);\nborder-radius: var(--cai-trigger-radius, var(--_r));\nbackground: var(--cai-trigger-bg, transparent);\ncolor: var(--cai-trigger-ink, inherit);\nfont-size: var(--cai-trigger-size, inherit);\nfont-weight: var(--cai-trigger-weight, 600);\nwhite-space: nowrap;\ncursor: pointer;\ntransition: background-color 140ms var(--_ease);\n}\n.trigger:focus-visible {\noutline-color: var(--cai-trigger-focus, currentColor);\noutline-offset: var(--cai-trigger-focus-offset, 2px);\n}\n.trigger[aria-expanded='true'] {\nbackground: var(--cai-trigger-active, color-mix(in srgb, currentColor 12%, transparent));\n}\n@media (hover: hover) {\n.trigger:hover {\nbackground: var(--cai-trigger-hover, color-mix(in srgb, currentColor 10%, transparent));\n}\n}\n.trigger__icon {\nposition: relative;\ndisplay: inline-flex;\n}\n.trigger__dot {\nposition: absolute;\ntop: -0.2em;\nright: -0.25em;\nwidth: 0.5em;\nheight: 0.5em;\nborder-radius: 50%;\nbackground: var(--cai-dot, currentColor);\n}\n.trigger__chev {\ndisplay: none;\nwidth: 1em;\nheight: 1em;\nmargin-inline-start: auto;\nopacity: 0.7;\n}\n:host([variant='icon']) .trigger {\njustify-content: center;\nwidth: var(--cai-trigger-height, 44px);\npadding: 0;\n}\n:host([variant='icon']) .trigger__label {\nposition: absolute;\nwidth: 1px;\nheight: 1px;\noverflow: hidden;\nclip-path: inset(50%);\n}\n:host([variant='row']) .trigger {\nwidth: 100%;\nmin-height: max(44px, var(--cai-trigger-height, 44px));\njustify-content: flex-start;\ntext-align: start;\n}\n:host([variant='row']) .trigger__chev {\ndisplay: block;\n}\n:host([variant='page']) .trigger {\ndisplay: none;\n}\n.panel {\nposition: fixed;\ninset: auto;\nleft: var(--_x, 8px);\ntop: var(--_y, 8px);\nwidth: min(var(--cai-panel-width, 22em), calc(100vw - 16px));\nmax-width: none;\nmax-height: calc(100dvh - 16px);\nmargin: 0;\npadding: 0;\noverflow: auto;\noverscroll-behavior: contain;\nborder: var(--_bw) solid var(--cai-panel-border, var(--_rule));\nborder-radius: var(--_r-panel);\nbackground: var(--_surface);\ncolor: var(--_ink);\nbox-shadow: var(--_shadow);\ntext-align: start;\ntext-transform: none;\nfont-weight: 400;\nopacity: 1;\ntransition: opacity 140ms var(--_ease), translate 200ms var(--_ease);\n}\n.panel:not([open]) {\ndisplay: none;\n}\n.panel::backdrop {\nbackground: transparent;\n}\n@starting-style {\n.panel[open] {\nopacity: 0;\n}\n}\n.panel::selection,\n.panel *::selection {\nbackground: color-mix(in srgb, var(--_accent) 22%, transparent);\n}\n.panel__in {\npadding: 1em;\n}\n@media (max-width: 640px) {\n.panel {\nleft: 0;\nright: 0;\ntop: auto;\nbottom: 0;\nwidth: 100%;\nmax-height: 88dvh;\nborder-width: var(--_bw) 0 0;\nborder-radius: var(--_r-panel) var(--_r-panel) 0 0;\n}\n.panel::backdrop {\nbackground: var(--_scrim);\noverscroll-behavior: contain;\ntouch-action: none;\n}\n.panel__in {\npadding: 1em 1em calc(1em + env(safe-area-inset-bottom, 0px));\n}\n@starting-style {\n.panel[open] {\nopacity: 1;\ntranslate: 0 24px;\n}\n}\n}\n:host([variant='page']) .panel {\nposition: static;\ndisplay: block;\nwidth: 100%;\nmax-width: var(--cai-page-width, 26em);\nmax-height: none;\nmargin-inline: auto;\nborder-width: var(--_bw);\nborder-radius: var(--_r-panel);\nbox-shadow: var(--cai-page-shadow, none);\ntranslate: none;\n}\n:host([variant='page']) .panel__in {\npadding: 1.25em;\n}\n:host([variant='page']) .close {\ndisplay: none;\n}\n.head {\ndisplay: flex;\nalign-items: center;\njustify-content: space-between;\ngap: 0.5em;\nmin-height: 2em;\nmargin-bottom: 0.75em;\n}\n.title {\nmargin: 0;\nfont-family: var(--cai-title-font, inherit);\nfont-size: var(--cai-title-size, 1.0625em);\nfont-weight: var(--cai-title-weight, 700);\nline-height: 1.2;\nletter-spacing: var(--cai-title-tracking, normal);\ntext-transform: var(--cai-title-transform, none);\ntext-wrap: balance;\n}\n.title::after {\ncontent: var(--cai-title-suffix, '');\n}\n.close {\ndisplay: inline-flex;\nalign-items: center;\njustify-content: center;\nflex: none;\nwidth: 2em;\nheight: 2em;\nmargin: -0.25em -0.375em -0.25em 0;\npadding: 0;\nborder: 0;\nborder-radius: var(--_r);\nbackground: transparent;\ncolor: var(--_muted);\ncursor: pointer;\n}\n.close svg {\nwidth: 1.125em;\nheight: 1.125em;\n}\n@media (hover: hover) {\n.close:hover {\nbackground: var(--_hover);\ncolor: var(--_ink);\n}\n}\n@media (pointer: coarse) {\n.close {\nwidth: 44px;\nheight: 44px;\nmargin: -8px -10px -8px 0;\n}\n}\n.hosts {\ndisplay: flex;\nflex-wrap: wrap;\ngap: 0.5em;\nmargin: 0;\npadding: 0;\n}\n.host {\nposition: relative;\ndisplay: inline-flex;\nflex: 1 1 4.5em;\nalign-items: center;\njustify-content: center;\ngap: 0.375em;\nmin-width: 0;\nmin-height: 44px;\nmargin: 0;\npadding: 0.25em 0.375em;\nborder: var(--_bw) solid var(--_control);\nborder-radius: var(--_r);\nbackground: var(--_surface);\ncolor: var(--_ink);\nfont-weight: 700;\nline-height: 1.15;\ntext-align: center;\ntext-decoration: none;\ncursor: pointer;\ntransition: background-color 140ms var(--_ease), border-color 140ms var(--_ease);\n}\n.host svg {\nwidth: 1.05em;\nheight: 1.05em;\nstroke-width: 2.25;\n}\n@media (hover: hover) {\n.host:hover {\nborder-color: var(--_ink);\nbackground: var(--_hover);\n}\n}\n.host:active {\nbackground: color-mix(in srgb, var(--_ink) 12%, transparent);\n}\n.host[data-state='connected'] {\nborder-color: var(--_accent);\nbackground: var(--_accent);\ncolor: var(--_on-accent);\n}\n@media (hover: hover) {\n.host[data-state='connected']:hover {\nbackground: color-mix(in srgb, var(--_accent) 88%, var(--_surface));\n}\n}\n.host[aria-disabled='true'] {\nborder-style: dashed;\ncolor: var(--_muted);\ncursor: default;\n}\n@media (hover: hover) {\n.host[aria-disabled='true']:hover {\nborder-color: var(--_control);\nbackground: var(--_surface);\n}\n}\n.host[aria-busy='true'] {\ncursor: progress;\n}\n.spin {\nwidth: 1em;\nheight: 1em;\nborder: 2px solid color-mix(in srgb, currentColor 28%, transparent);\nborder-top-color: currentColor;\nborder-radius: 50%;\nanimation: cai-spin 700ms linear infinite;\n}\n@keyframes cai-spin {\nto {\nrotate: 1turn;\n}\n}\n.line {\ndisplay: flex;\nflex-wrap: wrap;\nalign-items: center;\ngap: 0.375em 0.75em;\nmin-height: 2em;\nmargin-top: 0.75em;\n}\n.line__text {\ndisplay: flex;\nflex: 1 1 12em;\ngap: 0.4em;\nmin-width: 0;\nmargin: 0;\ncolor: var(--_muted);\nfont-size: var(--cai-line-size, 0.9375em);\noverflow-wrap: anywhere;\n}\n.line__text svg {\nwidth: 1.1em;\nheight: 1.1em;\nmargin-top: 0.15em;\n}\n.line[data-tone='ok'] .line__text,\n.line[data-tone='warn'] .line__text {\ncolor: var(--_ink);\n}\n.line__act,\n.copy {\ndisplay: inline-flex;\nalign-items: center;\njustify-content: center;\nflex: none;\nmin-height: 2em;\nmargin: 0;\npadding: 0 0.75em;\nborder: var(--_bw) solid var(--_control);\nborder-radius: var(--_r);\nbackground: var(--_surface);\ncolor: var(--_ink);\nfont-size: 0.875em;\nfont-weight: 700;\ntext-decoration: none;\ntext-transform: var(--cai-action-transform, none);\nwhite-space: nowrap;\ncursor: pointer;\n}\n@media (hover: hover) {\n.line__act:hover,\n.copy:hover {\nborder-color: var(--_ink);\nbackground: var(--_hover);\n}\n}\n@media (pointer: coarse) {\n.line__act,\n.copy {\nmin-height: 44px;\n}\n}\n.more {\ndisplay: flex;\nalign-items: center;\njustify-content: space-between;\ngap: 0.5em;\nwidth: 100%;\nmin-height: 44px;\nmargin: 0.75em 0 -0.5em;\npadding: 0;\nborder: 0;\nborder-top: 1px solid var(--_rule);\nborder-radius: 0;\nbackground: transparent;\ncolor: var(--_muted);\nfont-size: 0.9375em;\ntext-align: start;\ntext-transform: var(--cai-action-transform, none);\ncursor: pointer;\n}\n.more svg {\nwidth: 1em;\nheight: 1em;\ntransition: rotate 160ms var(--_ease);\n}\n.more[aria-expanded='true'] {\ncolor: var(--_ink);\n}\n.more[aria-expanded='true'] svg {\nrotate: 180deg;\n}\n@media (hover: hover) {\n.more:hover {\ncolor: var(--_ink);\n}\n}\n.more:focus-visible {\noutline-offset: -2px;\nborder-radius: var(--_r);\n}\n.ways {\ndisplay: grid;\ngap: 0.75em;\npadding-top: 0.75em;\n}\n.setup {\ndisplay: inline-flex;\nalign-items: center;\njustify-content: center;\nwidth: 100%;\nmin-height: 44px;\nmargin: 0;\npadding: 0 1em;\nborder: var(--_bw) solid var(--_control);\nborder-radius: var(--_r);\nbackground: var(--_surface);\ncolor: var(--_ink);\nfont-weight: 700;\ntext-transform: var(--cai-action-transform, none);\ncursor: pointer;\n}\n@media (hover: hover) {\n.setup:hover {\nborder-color: var(--_ink);\nbackground: var(--_hover);\n}\n}\n.rows {\ndisplay: grid;\ngap: 0.625em;\nmargin: 0;\n}\n.row {\ndisplay: grid;\ngrid-template-columns: minmax(0, 1fr) auto;\nalign-items: center;\ngap: 0.125em 0.5em;\n}\n.row dt {\ngrid-column: 1 / -1;\ncolor: var(--_muted);\nfont-size: 0.8125em;\n}\n.row dd {\ndisplay: contents;\n}\n.row code,\n.manual {\nmin-width: 0;\npadding: 0.5em 0.625em;\nborder: 1px solid var(--_rule);\nborder-radius: var(--_r);\nbackground: color-mix(in srgb, var(--_ink) 4%, var(--_surface));\ncolor: var(--_ink);\nfont-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;\nfont-size: 0.8125em;\nline-height: 1.45;\noverflow-wrap: anywhere;\n}\n.manual {\ndisplay: block;\nwidth: 100%;\nmin-height: 6.5em;\nmargin: 0;\nresize: vertical;\n}\n.help {\njustify-self: start;\ndisplay: inline-flex;\nalign-items: center;\nmin-height: 2em;\ncolor: var(--_ink);\nfont-size: 0.9375em;\ntext-transform: var(--cai-action-transform, none);\ntext-decoration: underline;\ntext-underline-offset: 0.2em;\n}\n@media (pointer: coarse) {\n.help {\nmin-height: 44px;\n}\n}\n@media (prefers-reduced-motion: reduce) {\n.panel,\n.trigger,\n.host,\n.more svg {\ntransition: none;\n}\n.spin {\nanimation: cai-pulse 1.6s ease-in-out infinite;\nborder-top-color: color-mix(in srgb, currentColor 28%, transparent);\nbackground: currentColor;\n}\n}\n@keyframes cai-pulse {\n50% {\nopacity: 0.35;\n}\n}\n@media (forced-colors: active) {\n.host[data-state='connected'] {\nborder-color: Highlight;\nbackground: Highlight;\ncolor: HighlightText;\nforced-color-adjust: none;\n}\n.trigger__dot {\nbackground: Highlight;\n}\n}\n.host[data-state='connected'][aria-disabled='true'] {\nborder-style: solid;\nborder-color: var(--_accent);\nbackground: var(--_accent);\ncolor: var(--_on-accent);\n}\n@media (forced-colors: active) {\n.host[data-state='connected'][aria-disabled='true'] {\nborder-color: Highlight;\nbackground: Highlight;\ncolor: HighlightText;\n}\n}\n@media (min-width: 641px) {\n.panel {\nwidth: min(var(--cai-panel-width, 26em), calc(100vw - 16px));\n}\n}\n.host[aria-expanded='true']:not([data-state='connected']) {\nborder-color: var(--_ink);\nbackground: var(--_hover);\n}\n.guide {\nmargin-top: 0.75em;\npadding: 0 0.875em;\nborder: 1px solid var(--_rule);\nborder-radius: var(--_r);\nfont-size: 0.9375em;\n}\n.guide__part {\ndisplay: grid;\ngap: 0.5em;\npadding: 0.75em 0;\n}\n.guide__part + .guide__part {\nborder-top: 1px solid var(--_rule);\n}\n.guide__h {\ndisplay: flex;\nflex-wrap: wrap;\nalign-items: center;\ngap: 0.375em;\nmargin: 0;\nfont-size: 1em;\nfont-weight: 700;\n}\n.guide__on {\ndisplay: inline-flex;\nalign-items: center;\ngap: 0.25em;\nfont-size: 0.875em;\nfont-weight: 400;\n}\n.guide__on svg {\nwidth: 1.1em;\nheight: 1.1em;\n}\n.guide__p {\nmargin: 0;\ncolor: var(--_muted);\noverflow-wrap: anywhere;\n}\n.guide__p code {\ncolor: var(--_ink);\nfont-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;\nfont-size: 0.875em;\n}\n.guide__steps {\ndisplay: grid;\ngap: 0.375em;\nmargin: 0;\npadding-inline-start: 1.375em;\n}\n.guide a:not(.copy) {\ncolor: inherit;\nfont-weight: 700;\ntext-underline-offset: 0.2em;\n}\n.guide > * > .copy {\njustify-self: start;\n}\n:host {\n--cai-font-size: var(--t-m, 15px);\n--cai-surface: var(--surface, #ffffff);\n--cai-ink: var(--ink, #121411);\n--cai-muted: var(--muted, #485347);\n--cai-rule: var(--rule, #c6d1c1);\n--cai-control: var(--ink, #121411);\n--cai-accent: var(--ink, #121411);\n--cai-on-accent: var(--surface, #ffffff);\n--cai-focus: var(--focus, #005eb8);\n--cai-hover: var(--sunk, #d8e2d4);\n--cai-ring-width: var(--ring, 3px);\n--cai-radius: var(--r1, 6px);\n--cai-radius-panel: var(--r2, 12px);\n--cai-shadow: var(--shadow, 0 6px 24px rgba(24, 41, 31, 0.16), 0 1px 2px rgba(24, 41, 31, 0.12));\n--cai-scrim: var(--scrim, rgba(18, 20, 17, 0.45));\n--cai-ease: var(--ease, cubic-bezier(0.22, 1, 0.36, 1));\n--cai-trigger-ink: var(--nav-muted, #a7b9a8);\n--cai-trigger-hover: var(--nav-cur, #284033);\n--cai-trigger-active: var(--nav-cur, #284033);\n--cai-trigger-size: var(--t-b, 16px);\n--cai-trigger-weight: 400;\n--cai-trigger-height: var(--touch, 44px);\n--cai-trigger-padding: 0 var(--s3, 12px);\n--cai-trigger-gap: var(--s3, 12px);\n--cai-trigger-radius: var(--r1, 6px);\n--cai-trigger-focus: var(--focus-on-dark, #9cc8ff);\n}\n:host([surface='sheet']) {\n--cai-trigger-ink: inherit;\n--cai-trigger-hover: var(--sunk, #d8e2d4);\n--cai-trigger-active: var(--sunk, #d8e2d4);\n--cai-trigger-focus: var(--focus, #005eb8);\n}\n:host([look='legacy']) {\n--cai-font-size: 15px;\n--cai-surface: #ffffff;\n--cai-ink: #303030;\n--cai-muted: #525252;\n--cai-rule: #e0e0e0;\n--cai-control: #8d8d8d;\n--cai-accent: #4036d2;\n--cai-on-accent: #ffffff;\n--cai-focus: #4036d2;\n--cai-radius: 6px;\n--cai-radius-panel: 12px;\n}");
 export {
   hosts
 };

@@ -7,7 +7,7 @@ import { peopleSearchScope } from '@/lib/peopleSearchScope';
 import { ALL_CAMPUSES, type RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { campusTimeZone } from '@/lib/v3/roster/rosterModel';
 import { NO_PERSON, SIGNED_OUT } from '@/v3/roster/responseMessages';
-import { readAll, readByIds, readSoft, refusalStatus, refusedFailure, rockRead } from '@/server-actions/v3/roster/leader/read/leaderRockReads';
+import { groupIsActive, readAll, readByIds, readSoft, refusalStatus, refusedFailure, rockRead } from '@/server-actions/v3/roster/leader/read/leaderRockReads';
 import { resolveGroupCampuses } from '@/server-actions/v3/roster/leader/scope/groupCampus';
 
 export type LeaderIdentity =
@@ -73,7 +73,7 @@ export async function resolveLeaderScope(personId: number): Promise<LeaderScope>
   // Re-checked in memory so a malformed reply can never widen the set.
   const groups = new Map<number, any>(
     rows
-      .filter((g) => groupIds.includes(Number(g.Id)) && Number(g.GroupTypeId) === SERVING_TEAM_GROUP_TYPE_ID && g.IsActive !== false)
+      .filter((g) => groupIds.includes(Number(g.Id)) && Number(g.GroupTypeId) === SERVING_TEAM_GROUP_TYPE_ID && groupIsActive(g))
       .map((g) => [Number(g.Id), g]),
   );
   const campuses = await resolveGroupCampuses([...groups.values()]);

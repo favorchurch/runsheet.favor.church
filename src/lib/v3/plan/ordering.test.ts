@@ -54,6 +54,12 @@ describe('planMove', () => {
     expect(planMove(rows, 3, 'up', (row) => row.id !== 2)).toEqual([{ id: 3, order: 1 }, { id: 1, order: 3 }]);
   });
 
+  it('goes past several rows, leaving the hidden one between them where it is', () => {
+    const four = [1, 2, 3, 4].map((id) => ({ id, order: id }));
+    expect(planMove(four, 4, 'up', (row) => row.id !== 2, 2)).toEqual([{ id: 4, order: 1 }, { id: 1, order: 3 }, { id: 3, order: 4 }]);
+    expect(planMove(four, 4, 'up', (row) => row.id !== 2, 3)).toBeNull();
+  });
+
   it('separates rows that share an order', () => {
     const updates = planMove([{ id: 1, order: 1 }, { id: 2, order: 1 }], 2, 'up');
     expect(updates).toEqual([{ id: 1, order: 2 }]);

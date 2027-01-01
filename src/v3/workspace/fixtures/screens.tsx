@@ -13,6 +13,7 @@ import { Button } from '@/v3/ui';
 import { AppShell } from '@/v3/shell/AppShell';
 import '@/v3/shell/shell.css';
 import type { MenuItem } from '@/v3/ui';
+import { LostChangesNote } from '@/v3/draft/ui/LostChangesNote';
 import '../workspace.css';
 import { ServiceWorkspace, type ServiceWorkspaceProps } from '../ServiceWorkspace';
 import { WorkspaceNoAccess, WorkspaceSkeleton } from '../states';
@@ -44,11 +45,12 @@ interface Screen {
   heading?: Pick<ServiceWorkspaceProps, 'title' | 'time' | 'sub' | 'campus'>;
   changes?: boolean;
   initial?: ServiceWorkspaceProps['initial'];
+  notice?: ServiceWorkspaceProps['notice'];
 }
 
 const SUNDAY_9 = { title: 'Sunday Service', time: '9:00 AM', sub: 'Sun 13 Dec · Manila · Main Auditorium', campus: 'Manila' };
 
-function Workspace({ user, rosterCount, plan: planOptions, heading = SUNDAY_9, changes = true, initial }: Screen) {
+function Workspace({ user, rosterCount, plan: planOptions, heading = SUNDAY_9, changes = true, initial, notice }: Screen) {
   const plan = useMemo(() => fixturePlan(planOptions), [planOptions]);
   const actions = useMemo(() => (plan.canEdit ? fixtureActions(plan) : undefined), [plan]);
   const [seen, setSeen] = useState(false);
@@ -66,6 +68,7 @@ function Workspace({ user, rosterCount, plan: planOptions, heading = SUNDAY_9, c
         roleOptions={ROLE_OPTIONS}
         onChangeRole={(role, value) => setRoles((prev) => prev.map((r) => (r.role === role ? { ...r, value } : r)))}
         initial={initial}
+        notice={notice}
         renderEditor={plan.canEdit ? (activity, close) => <FixtureEditor title={activity.titleText} onDone={close} /> : undefined}
       />
     </AppShell>
@@ -113,6 +116,18 @@ export function D05Timeline() {
 /** M16 "View popover": view-only person; open the View button to see the popover. */
 export function M16ViewPopover() {
   return <Workspace {...VIEWER} />;
+}
+
+const LOST_TEXT = 'Changes to Sunday Service · 9:00 AM that were not saved:\n- Sermon · Title: Sermon part 3\n- Sermon · Duration: 50 min';
+
+/** Issue 555: someone who lost edit access, with changes of theirs still on the device. */
+export function S555LostChanges() {
+  const [gone, setGone] = useState(false);
+  const remove = async () => {
+    setGone(true);
+    return true;
+  };
+  return <Workspace {...VIEWER} changes={false} notice={gone ? undefined : <LostChangesNote text={LOST_TEXT} onDelete={remove} />} />;
 }
 
 /** M17 "View: Lighting" with Fast Songs expanded: the Lighting row tinted, the rest muted. */

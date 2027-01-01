@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { REDIS_KEY_PREFIX } from '@/constants/server';
 import { isRedisEnabled, redisCommand } from '@/server-actions/internal/redisClient';
 import { claimLease, LEASE_TTL_MS } from './createLease';
 import { fakeRedis } from './testRock';
@@ -135,7 +136,7 @@ describe('claimLease with Redis', () => {
     await jest.advanceTimersByTimeAsync(LEASE_TTL_MS);
     const evals = jest.mocked(redisCommand).mock.calls.filter(([cmd]) => cmd[0] === 'EVAL');
     expect(evals.length).toBeGreaterThanOrEqual(2);
-    expect(evals[0][0]).toEqual(['EVAL', expect.stringContaining('PEXPIRE'), 1, 'k', redis.state.store.get('k'), LEASE_TTL_MS]);
+    expect(evals[0][0]).toEqual(['EVAL', expect.stringContaining('PEXPIRE'), 1, `${REDIS_KEY_PREFIX}k`, redis.state.store.get('k'), LEASE_TTL_MS]);
     if (claim.status === 'held') await claim.lease.release();
   });
 });

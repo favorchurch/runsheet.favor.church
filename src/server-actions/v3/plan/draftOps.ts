@@ -90,6 +90,10 @@ const log = serverLog('v3SaveDraft');
 
 /** A Save runs in one request: nothing is started after this, so the answer still gets out. */
 export const SAVE_TIME_BUDGET_MS = 40_000;
+/** Cell locks asked for at the same time. */
+const LOCKS_AT_ONCE = 25;
+/** A lock lasts 60 s from its last renewal (fieldLock). */
+const CELLS_RENEW_MS = 10_000;
 export const OUT_OF_TIME_ERROR = 'Not saved yet: the save ran out of time.';
 const ABOVE_NOT_SAVED_ERROR = 'The row above it was not saved.';
 const NOT_PLACED_ERROR = 'Saved, but not yet in its place.';
@@ -1218,14 +1222,25 @@ export async function runSaveDraft(ctx: PlanWriteContext, input: SaveDraftInput)
     if (!channel) return failure('rock-error', SAVE_FAILED_ERROR);
     const columns = await readItemColumns(ctx.channelId, channel.typeId);
 
-    for (const { itemId, key } of cellsToLock(input, columns)) {
-      const id = `${itemId}:${key}`;
-      if (locks.has(id)) continue;
-      const lock = await acquireFieldLock(ctx.channelId, itemId, key);
-      if (!lock) return failure('rock-error', FIELD_BUSY_ERROR);
-      locks.set(id, lock);
+    // Some at a time: a Save that deletes dozens of rows holds hundreds of cells. The runsheet's own lock is held, so
+    // no other Save asks for them; a delete applied from another service gives up after its short wait.
+    const cells = [...new Map(cellsToLock(input, columns).map((cell) => [`${cell.itemId}:${cell.key}`, cell])).entries()];
+    for (let at = 0; at < cells.length; at += LOCKS_AT_ONCE) {
+      const taken = await Promise.allSettled(
+        cells.slice(at, at + LOCKS_AT_ONCE).map(async ([id, { itemId, key }]) => {
+          const lock = await acquireFieldLock(ctx.channelId, itemId, key);
+          if (lock) locks.set(id, lock);
+          return lock !== null;
+        }),
+      );
+      // Every one has answered by now, so a lock taken beside one that failed is given back too.
+      for (const one of taken) {
+        if (one.status === 'rejected') throw one.reason;
+        if (!one.value) return failure('rock-error', FIELD_BUSY_ERROR);
+      }
     }
 
+    let cellsRenewedAt = 0;
     const inTime = () => Date.now() - started < SAVE_TIME_BUDGET_MS;
     const rows = await readChannelRows(ctx.channelId);
     const recorded = await readRecorded(ctx.channelId, input.saveKey);
@@ -1242,8 +1257,12 @@ export async function runSaveDraft(ctx: PlanWriteContext, input: SaveDraftInput)
       inTime,
       guard: async () => {
         if (!inTime()) throw new Halted(OUT_OF_TIME_ERROR);
-        const held = await Promise.all([channelLock, ...locks.values()].map((lock) => lock.renew()));
+        // A cell's lock renewed moments ago outlasts the write by far, and there can be hundreds of them.
+        const cellsToo = Date.now() - cellsRenewedAt >= CELLS_RENEW_MS;
+        const asked = Date.now();
+        const held = await Promise.all([channelLock, ...(cellsToo ? locks.values() : [])].map((lock) => lock.renew()));
         if (held.includes(false)) throw new Halted(FIELD_BUSY_ERROR);
+        if (cellsToo) cellsRenewedAt = asked;
       },
       log: await readLog(ctx.channelId),
       clearedKeys: new Map(),

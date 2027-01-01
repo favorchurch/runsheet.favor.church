@@ -10,6 +10,7 @@ import { getTabbable } from '@/v3/ui';
 import { AppShell } from '../AppShell';
 import { PageHeader } from '../PageHeader';
 import { RAIL_COOKIE } from '../railPreference';
+import { resetReadAccessForTests } from '../readAccess';
 import { useShellDestination } from '../ShellContext';
 
 // jsdom has no constructable stylesheets, so the elements themselves are left out: these tests are about where they go.
@@ -44,6 +45,7 @@ function clearRailCookie() {
 }
 
 beforeEach(() => {
+  resetReadAccessForTests();
   mockPathname.mockReturnValue('/');
   clearRailCookie();
 });
@@ -91,6 +93,8 @@ describe('Connect AI in the shell', () => {
         jest.doMock('react', () => React);
         jest.doMock('react/jsx-runtime', () => ReactJsxRuntime);
         const { AppShell: IsolatedAppShell } = await import('../AppShell');
+        // A page load of its own, on a device nobody has used.
+        window.localStorage.clear();
         const view = render(
           <IsolatedAppShell user={USER} {...props}>
             <p>Page body</p>
@@ -125,19 +129,19 @@ describe('Connect AI in the shell', () => {
     return { legacyLoaded, ownLoaded };
   }
 
-  it('shows only one button per page: ownButton picks 1.2.0 and never imports 1.1.0', async () => {
+  it('shows only one button per page: ownButton picks 1.3.0 and never imports 1.1.0', async () => {
     const { legacyLoaded, ownLoaded } = await renderIsolated({ connectAi: true, ownButton: true }, 'own', { connectAi: true, ownButton: false });
     expect(ownLoaded).toHaveBeenCalledTimes(1);
     expect(legacyLoaded).not.toHaveBeenCalled();
   });
 
-  it('with connectAi and no ownButton, imports 1.1.0 and never imports 1.2.0', async () => {
+  it('with connectAi and no ownButton, imports 1.1.0 and never imports 1.3.0', async () => {
     const { legacyLoaded, ownLoaded } = await renderIsolated({ connectAi: true }, 'legacy', { connectAi: true, ownButton: true });
     expect(legacyLoaded).toHaveBeenCalledTimes(1);
     expect(ownLoaded).not.toHaveBeenCalled();
   });
 
-  it('renders ownButton alone, imports only 1.2.0, and shrinks it with the rail', async () => {
+  it('renders ownButton alone, imports only 1.3.0, and shrinks it with the rail', async () => {
     const { legacyLoaded, ownLoaded } = await renderIsolated({ ownButton: true }, 'own');
     expect(ownLoaded).toHaveBeenCalledTimes(1);
     expect(legacyLoaded).not.toHaveBeenCalled();

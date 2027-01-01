@@ -2,8 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import type { LeaderEditContext, LeaderEditTarget } from '../types';
-import { clockLabel } from '../../model';
-import { dayLabel, timeLabel } from '../leaderModel';
+import { cellNameStart, dayLabel, dutyNameStart } from '../leaderModel';
 import { EditSheet } from './EditSheet';
 import { EditBody } from './EditSteps';
 import type { LeaderEditServices } from './editTypes';
@@ -28,7 +27,7 @@ function controlFor(target: LeaderEditTarget): HTMLElement | null {
   const buttons = Array.from(document.querySelectorAll<HTMLElement>('button[aria-label]'));
   const label = (b: HTMLElement) => b.getAttribute('aria-label') ?? '';
   if (target.kind === 'cell') {
-    const prefix = `Edit ${target.position.name}, ${dayLabel(target.occurrence.date)}, ${target.occurrence.service} ${timeLabel(target.occurrence)}, `;
+    const prefix = cellNameStart(target.position, target.occurrence);
     return buttons.find((b) => label(b).startsWith(prefix)) ?? null;
   }
   const day = target.kind === 'member-day' ? target.date : target.occurrence.date;
@@ -37,8 +36,7 @@ function controlFor(target: LeaderEditTarget): HTMLElement | null {
   if (target.kind === 'member-day') return assign;
   // Only that date and time: another week, or another service time, may hold the same duty.
   const dayGroup = assign?.closest('.v3-lr-day');
-  const time = clockLabel(target.occurrence.startTime);
-  const prefix = `${target.position.name}, ${target.occurrence.service}${time ? ` ${time}` : ''}, `;
+  const prefix = dutyNameStart(target.position, target.occurrence);
   return buttons.find((b) => dayGroup?.contains(b) && label(b).startsWith(prefix) && label(b).endsWith(`Manage ${person}`)) ?? assign;
 }
 
