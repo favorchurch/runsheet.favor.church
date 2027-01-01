@@ -93,7 +93,8 @@ async function shared<T>(name: string, load: () => Promise<T>, isEmpty: (value: 
 const loadLibrary = async () => parseLibrary(await readSongItemsDirect());
 const loadSources = async () => linkedSources(await readSummarySourcesDirect());
 const noSongs = ({ songs }: ParsedLibrary) => songs.length === 0;
-const noSongLinks = ({ values }: UsageSources) => values.length === 0;
+/* `linkedSources` keeps no runsheet when the links, the rows or the runsheets came empty. */
+const nothingToCount = ({ channels }: UsageSources) => channels.length === 0;
 
 export async function readSharedLibrary(): Promise<ParsedLibrary> {
   if (callerWantsFreshReads()) return loadLibrary();
@@ -110,7 +111,7 @@ export async function readSharedLibrary(): Promise<ParsedLibrary> {
 
 /** A song save does not change what was sung, so this entry has no mark and no tag. */
 const readSharedSources = (): Promise<UsageSources> =>
-  callerWantsFreshReads() ? loadSources() : shared('v3-songs-usage', loadSources, noSongLinks, [], '');
+  callerWantsFreshReads() ? loadSources() : shared('v3-songs-usage', loadSources, nothingToCount, [], '');
 
 /** How often and when each song was sung, counting only the services this person may see. */
 export async function readSharedUsage(person: SongViewer): Promise<Record<number, SongUsageSummary>> {

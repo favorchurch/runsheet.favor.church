@@ -241,6 +241,7 @@ describe('an empty answer of Rock', () => {
     const all = songs;
     songs = [];
     expect(await total()).toBe(0);
+    expect(reads).toHaveLength(1);
     songs = all;
     reads = [];
     expect(await total()).toBe(60);
@@ -279,11 +280,17 @@ describe('an empty answer of Rock', () => {
     expect(reads).toEqual([]);
   });
 
-  it('for the song links, read over good ones, leaves those numbers', async () => {
+  it.each([
+    ['song links', () => (values = [])],
+    ['service rows', () => (rows = [])],
+    ['runsheets', () => (channels = [])],
+  ])('for the %s, read over good ones, leaves those numbers', async (_what, empty) => {
     const good = (await open()).usage;
-    values = [];
+    empty();
     later(SONGS_CACHE_SECONDS - 20);
+    reads = [];
     expect((await open()).usage).toEqual(good);
+    expect(reads.map((read) => read.path)).toContain('/AttributeValues');
     later(SONGS_CACHE_SECONDS - 10);
     expect((await open()).usage).toEqual(good);
   });
@@ -294,7 +301,9 @@ describe('when Rock is down', () => {
     const good = await open();
     down = true;
     later(SONGS_CACHE_SECONDS - 20);
+    reads = [];
     expect(await open()).toEqual(good);
+    expect(reads.length).toBeGreaterThan(0);
     later(SONGS_CACHE_SECONDS - 10);
     expect(await open()).toEqual(good);
   });

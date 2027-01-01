@@ -15,7 +15,13 @@ jest.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams
 
 function mount(
   search = '',
-  { canEdit = true, page, song, props = {} }: { canEdit?: boolean; page?: SongsLoaders['page']; song?: SongsLoaders['song']; props?: Partial<SongsScreenProps> } = {},
+  {
+    canEdit = true,
+    page,
+    song,
+    usage,
+    props = {},
+  }: { canEdit?: boolean; page?: SongsLoaders['page']; song?: SongsLoaders['song']; usage?: SongsLoaders['usage']; props?: Partial<SongsScreenProps> } = {},
 ) {
   if (search !== null) window.history.replaceState(window.history.state, '', '/songs' + search);
   const editing = fixtureEditing({ made: pagedLibrary() });
@@ -23,7 +29,7 @@ function mount(
   const answer = async (query: SongsQuery) => fixturePage(canEdit, query, held());
   const loaders = {
     page: jest.fn(page ?? answer),
-    usage: jest.fn(async (ids: number[]) => fixturePageUsage(ids, held())),
+    usage: jest.fn(usage ?? (async (ids: number[]) => fixturePageUsage(ids, held()))),
     song: jest.fn(song ?? (async (id: number) => ({ ok: true as const, canEdit, song: fixtureSong(id, canEdit)! }))),
     history: jest.fn(async (id: number) => ({ ok: true as const, history: fixtureHistory(id)! })),
     editing: canEdit ? editing : undefined,
@@ -116,6 +122,22 @@ describe('the page control', () => {
     const row = () => within(screen.getByRole('table')).getByRole('button', { name: sung.title }).closest('tr')!;
     await waitFor(() => expect(row().querySelector('.sg-num')).toHaveTextContent(String(usage[sung.id].sung)));
     expect(row().querySelector('.sg-last')).toHaveTextContent(usage[sung.id].last!.campus!);
+  });
+
+  it('shows the rows of a new page without numbers until theirs are read', async () => {
+    let give = () => {};
+    const answers = (ids: number[]) => fixturePageUsage(ids, pagedLibrary());
+    let asked = 0;
+    mount('', {
+      usage: (ids) => (++asked === 1 ? Promise.resolve(answers(ids)) : new Promise((resolve) => (give = () => resolve(answers(ids))))),
+    });
+    await listed();
+    const cells = () => Array.from(document.querySelectorAll('.sg-tbl tbody .sg-num'), (cell) => cell.textContent);
+    await waitFor(() => expect(cells().every(Boolean)).toBe(true));
+    await turn('Next page', '51–100 of 120');
+    expect(cells()).toEqual(Array(50).fill(''));
+    await act(async () => give());
+    expect(cells().every(Boolean)).toBe(true);
   });
 
   it('is not there when one page holds the songs', async () => {
@@ -450,6 +472,29 @@ describe('a song that is not on the page', () => {
     if (canEdit) expect(await screen.findByLabelText('Title')).toHaveValue('Zion Lantern');
     else expect(await screen.findByText(/Cobalt bells/)).toBeInTheDocument();
     expect(screen.queryAllByRole('form')).toHaveLength(canEdit ? 1 : 0);
+  });
+
+  /** A song of the second page that was sung. */
+  const sungApart = () => {
+    const made = pagedLibrary();
+    return fixturePage(true, { page: 2 }, made).songs.find((song) => made.usage[song.id]?.sung)!;
+  };
+
+  it('shows how often it was sung', async () => {
+    const song = sungApart();
+    const { sung } = pagedLibrary().usage[song.id];
+    mount(`?song=${song.id}`);
+    const pane = await screen.findByRole('dialog', { name: song.title });
+    expect(await within(pane).findByText(new RegExp(`^Sung ${sung} times?$`))).toBeInTheDocument();
+  });
+
+  it('says so when its numbers could not be read', async () => {
+    const song = sungApart();
+    mount(`?song=${song.id}`, {
+      usage: async (ids) => (ids.length === 1 ? { ok: false, error: 'no' } : fixturePageUsage(ids, pagedLibrary())),
+    });
+    const pane = await screen.findByRole('dialog', { name: song.title });
+    expect(await within(pane).findByText('number not loaded')).toBeInTheDocument();
   });
 
   it('that is archived has no form, also by the address of one', async () => {
