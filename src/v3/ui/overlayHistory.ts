@@ -32,6 +32,8 @@ interface Entry {
   handedOver: boolean;
   /** Closed by Back: its entry is gone already. */
   popped: boolean;
+  /** Opened while a closed overlay's step was still on its way back: its entry goes in once that has landed. */
+  waits: boolean;
   /** Its cleanup is waiting to go back (cancelled when strict mode runs the effect again). */
   timer: number | undefined;
 }
@@ -39,6 +41,8 @@ interface Entry {
 const stack: Entry[] = [];
 /** Overlays whose close is waiting to step back, by entry id. */
 const closing = new Map<string, Entry>();
+/** The address of a page step its owner is done with, for the next overlay to take over (offerStep). */
+let offered: string | null = null;
 /** Steps this module made itself with history.back(). */
 let silent = 0;
 /** True while the current popstate is an overlay step (cleared after it). */
@@ -89,6 +93,15 @@ export function releaseOverlayEntry(): void {
   window.history.replaceState(withoutOverlay(window.history.state), '', window.location.href);
 }
 
+/**
+ * The current entry was a page step (the Table's open cell) that is over as an overlay opens: the overlay takes the
+ * entry over instead of adding its own. Nothing steps back, so nothing waits for a step that may land late or not at all.
+ * Null takes the offer back.
+ */
+export function offerStep(href: string | null): void {
+  offered = href;
+}
+
 function markStep() {
   overlayStep = true;
   window.dispatchEvent(new Event(OVERLAY_STEP_EVENT));
@@ -120,10 +133,17 @@ export function leavingWithOverlay(): void {
   }, LEAVING_MS);
 }
 
+/** Puts an open overlay's entry in. */
+function addEntry(entry: Entry) {
+  entry.waits = false;
+  window.history.pushState({ ...ownState(), [OVERLAY_KEY]: entry.id }, '', window.location.href);
+}
+
 function onPop() {
   if (silent > 0) {
     silent -= 1;
     markStep();
+    if (silent === 0) stack.filter((entry) => entry.waits).forEach(addEntry);
     return;
   }
   const at = stateOf()[OVERLAY_KEY];
@@ -208,18 +228,23 @@ export function useOverlayHistory(open: boolean, onBack: () => void, options: { 
         canClose: () => canCloseRef.current?.() ?? true,
         handedOver: false,
         popped: false,
+        waits: false,
         timer: undefined,
       };
       entryRef.current = entry;
       stack.push(entry);
       const current = stateOf()[OVERLAY_KEY];
       const previous = typeof current === 'string' ? closing.get(current) : undefined;
-      if (previous && previous.href === entry.href) {
+      const taken = offered === entry.href;
+      offered = null;
+      if (taken || (previous && previous.href === entry.href)) {
         // An overlay closing in this same moment hands its entry over, so no dead step is left behind.
-        previous.handedOver = true;
+        if (previous) previous.handedOver = true;
         window.history.replaceState({ ...ownState(), [OVERLAY_KEY]: entry.id }, '', window.location.href);
+      } else if (silent > 0) {
+        entry.waits = true;
       } else {
-        window.history.pushState({ ...ownState(), [OVERLAY_KEY]: entry.id }, '', window.location.href);
+        addEntry(entry);
       }
       window.dispatchEvent(new Event(OVERLAY_OPEN_EVENT));
     }

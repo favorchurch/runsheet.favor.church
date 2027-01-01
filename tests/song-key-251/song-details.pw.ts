@@ -141,6 +141,14 @@ for (const [width, touch] of [[340, true], [390, true], [600, false], [820, true
     await page.goBack();
     await expect(sheet(page)).toBeHidden();
     await expect(page.locator('.v3-bk-grid')).toBeVisible();
+    // Again and again with no pause: the step of the details just closed may still be on its way.
+    for (let i = 0; i < 5; i += 1) {
+      await title.dblclick({ force: true });
+      await button.click();
+      await expect(sheet(page)).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(sheet(page)).toBeHidden();
+    }
     // The name still changes the song.
     await page.locator('.v3-bk-grid').getByRole('button', { name: 'Change or remove song ' + SONG }).click();
     await expect(page.locator('.v3-bk-song-pop')).toBeVisible();

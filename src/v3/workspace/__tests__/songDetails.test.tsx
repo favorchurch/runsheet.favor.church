@@ -147,6 +147,43 @@ it('Table, editing: with a cell open for typing the details open and stay, the t
   expect(send).not.toHaveBeenCalled();
 });
 
+it('Table, editing: the details of a song need no browser step to open from an open cell', async () => {
+  render(<Runsheet canEdit />);
+  fireEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: /Table/ }));
+  const grid = screen.getByRole('table', { name: 'Table grid' });
+  const title = within(grid).getByDisplayValue('Opening');
+  const before = window.history.length;
+  fireEvent.doubleClick(title);
+  await waitFor(() => expect(title).not.toHaveAttribute('readonly'));
+  const stepBack = jest.spyOn(window.history, 'back').mockImplementation(() => undefined);
+  fireEvent.click(nameOf(LANTERN, grid));
+  expect(sheet(LANTERN)).toBeInTheDocument();
+  expect(stepBack).not.toHaveBeenCalled();
+  // The details stand on the cell's step: one Back closes them and no dead step is left.
+  expect(window.history.length).toBe(before + 1);
+  stepBack.mockRestore();
+  await back();
+  await waitFor(() => expect(sheet(LANTERN)).not.toBeInTheDocument());
+  expect(title).toHaveAttribute('readonly');
+});
+
+it.each([0, 1, 2, 3])('Table, editing: details closed, a title opened and details pressed again at once stay open, whatever step is still on its way (%i tasks between)', async (tasks) => {
+  const wait = () => act(async () => new Promise((done) => setTimeout(done, 0)));
+  render(<Runsheet canEdit />);
+  fireEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: /Table/ }));
+  const grid = screen.getByRole('table', { name: 'Table grid' });
+  const small = nameOf(LANTERN, grid);
+  fireEvent.click(small);
+  fireEvent.click(within(await screen.findByRole('dialog', { name: LANTERN.title })).getByRole('button', { name: 'Close' }));
+  for (let i = 0; i < tasks; i += 1) await wait();
+  fireEvent.doubleClick(within(grid).getByDisplayValue('Opening'));
+  fireEvent.click(small);
+  await act(async () => new Promise((done) => setTimeout(done, 300)));
+  expect(sheet(LANTERN)).toBeInTheDocument();
+  fireEvent.click(within(sheet(LANTERN)!).getByRole('button', { name: 'Close' }));
+  await act(async () => new Promise((done) => setTimeout(done, 100)));
+});
+
 it('Table, editing: the song keeps opening its picker, not the details', () => {
   render(<Runsheet canEdit />);
   fireEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: /Table/ }));

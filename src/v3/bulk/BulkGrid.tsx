@@ -407,7 +407,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
   };
   const closeRef = useRef(close);
   closeRef.current = close;
-  const afterCellStep = useCellHistory(editing, () => closeRef.current(true));
+  const giveCellStep = useCellHistory(editing, () => closeRef.current(true));
 
   // The workspace bar knows the open cell: Undo closes it before it changes the table, and a text cell shows the format
   // tools there, only then (B2). A text cell is open before its editor is up: the tools show at once and take the
@@ -903,11 +903,12 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     else setSongFor(activity.id);
   };
 
-  /** The small button beside a song (issue 251). An open cell closes first, its text kept, and its history step goes before the details take theirs. */
+  /** The small button beside a song (issue 251). An open cell closes, its text kept, and the details take its history step over. */
   const openDetails = (song: SongRef) => {
     if (!openSongDetails || heldByDuration()) return;
+    giveCellStep();
     close(false);
-    afterCellStep(() => openSongDetails(song));
+    openSongDetails(song);
   };
 
   /** An activity with no song gets the Add song line (issue 251): not a heading, not a deleted row, not for a viewer. */
