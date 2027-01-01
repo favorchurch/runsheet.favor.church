@@ -2,23 +2,41 @@
 
 import { useEffect, useMemo } from 'react';
 import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
+import { selectedWords } from '@/v3/bulk/caretInView';
 import { R6Screen } from '@/v3/live-edit/fixtures/screens';
 import type { DraftHost } from '@/v3/workspace/cardsDraft/useCardsDraft';
 import './words.css';
 
-export type PhoneScene = 'cell' | 'words' | 'colour' | 'link' | 'large' | 'end';
+export type PhoneScene = 'cell' | 'words' | 'colour' | 'link' | 'large' | 'end' | 'gap-mc1' | 'gap-sermon';
 
 /**
- * What each picture selects and then does: press a tool, take a Runsheet text size, scroll the tool row to its end. The
- * table stands at its end, or with the last row just above the cell bar.
+ * Where a picture's table stands: `end` scrolled to its end, `row` with the last row just above the cell bar, `bar` with
+ * the selected words just above the cell bar.
  */
-const SCENES: Record<PhoneScene, { chars?: number; press?: string; size?: number; rowEnd?: boolean; atRow?: boolean }> = {
-  cell: {},
-  words: { chars: 13 },
-  colour: { chars: 13, press: 'Text colour' },
-  link: { chars: 13, press: 'Attach link' },
-  large: { chars: 13, size: 3, atRow: true },
-  end: { chars: 13, rowEnd: true },
+interface Stand {
+  /** The text of the cell, for a cell that is not the last row's Detail cell. */
+  find?: string;
+  /** The characters selected in the cell. */
+  chars?: number;
+  /** The tool pressed. */
+  press?: string;
+  /** The Runsheet text size. */
+  size?: number;
+  /** The tool row is scrolled to its last tool. */
+  rowEnd?: boolean;
+  stand: 'end' | 'row' | 'bar';
+}
+/** The characters selected in each picture, what it then does, and where the table stands. */
+const SCENES: Record<PhoneScene, Stand> = {
+  cell: { stand: 'end' },
+  words: { chars: 13, stand: 'end' },
+  colour: { chars: 13, press: 'Text colour', stand: 'end' },
+  link: { chars: 13, press: 'Attach link', stand: 'end' },
+  large: { chars: 13, size: 3, stand: 'row' },
+  end: { chars: 13, rowEnd: true, stand: 'end' },
+  // Issue 671 R3-1: a cell in the middle of the table, its first words selected just above the cell bar, before the swatches open.
+  'gap-mc1': { find: 'Welcome and invite', chars: 11, stand: 'bar' },
+  'gap-sermon': { find: 'Rooted, part', chars: 12, stand: 'bar' },
 };
 const DETAIL_COL = 3;
 const LAST_ROW = 12;
@@ -43,10 +61,28 @@ function usePictureKeyboard() {
   }, []);
 }
 
-/** Plays a picture as a person does: scroll to the last row, double-tap the cell, select the words, press a tool. */
+/** Issue 671 R3-1: the selected words of a gap picture end this far above the cell bar, where the pictures stand them. */
+const ABOVE_BAR = 8;
+/** Time for the table to settle after a cell opens: the table brings an opened cell into view first. */
+const SETTLE_MS = 300;
+
+/** The cell whose text holds `text`. */
+const cellWith = (text: string) => () =>
+  [...document.querySelectorAll<HTMLElement>('.v3-bk-grid [data-cell]')].find((el) => el.textContent?.includes(text)) ?? null;
+
+/** Moves the table so the selected words end ABOVE_BAR px above the cell bar, as the gap pictures stand them. */
+function standAboveBar() {
+  const wrap = document.querySelector<HTMLElement>('.v3-bk-wrap');
+  const bar = document.querySelector<HTMLElement>('.v3-cb');
+  const editor = document.querySelector<HTMLElement>('.v3-bk-grid .ProseMirror');
+  const words = editor && selectedWords(editor);
+  if (wrap && bar && words) wrap.scrollTop += words.bottom - (bar.getBoundingClientRect().top - ABOVE_BAR);
+}
+
+/** Plays a picture as a person does: scroll to the last row (or find the cell), double-tap the cell, select the words, press a tool. */
 function usePhoneSteps(scene: PhoneScene) {
   useEffect(() => {
-    const { chars, press, size, rowEnd, atRow } = SCENES[scene];
+    const { chars, press, size, rowEnd, find, stand } = SCENES[scene];
     const root = document.documentElement;
     const before = root.getAttribute('data-tc-size');
     const timers: number[] = [];
@@ -60,7 +96,7 @@ function usePhoneSteps(scene: PhoneScene) {
         }, delay),
       );
     };
-    const cell = () => document.querySelector<HTMLElement>('.v3-bk-grid [data-cell="' + LAST_ROW + ':' + DETAIL_COL + '"]');
+    const cell = find ? cellWith(find) : () => document.querySelector<HTMLElement>('.v3-bk-grid [data-cell="' + LAST_ROW + ':' + DETAIL_COL + '"]');
     const toEnd = () => {
       const wrap = document.querySelector<HTMLElement>('.v3-bk-wrap');
       if (wrap) wrap.scrollTop = wrap.scrollHeight;
@@ -72,24 +108,24 @@ function usePhoneSteps(scene: PhoneScene) {
       if (wrap && row && bar) wrap.scrollTop += row.getBoundingClientRect().bottom + PICTURE_ROW_GAP - bar.getBoundingClientRect().top;
     };
     /** The keyboard and the link field change the room after a step: the table is held in its place until they have. */
-    const stand = (ticks = 20) => {
+    const hold = (ticks = 20) => {
       timers.push(
         window.setTimeout(() => {
-          if (atRow) toRow();
+          if (stand === 'row') toRow();
           else toEnd();
-          if (ticks > 1) stand(ticks - 1);
+          if (ticks > 1) hold(ticks - 1);
         }, 100),
       );
     };
     when(cell, (target) => {
       if (size !== undefined) root.setAttribute('data-tc-size', String(size));
-      toEnd();
+      if (stand !== 'bar') toEnd();
       target.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
       // The editor takes the focus and puts the caret at its end first.
       when(
         () => document.activeElement?.closest<HTMLElement>('.v3-bk-grid .ProseMirror'),
         (box) => {
-          if (chars === undefined) return stand();
+          if (chars === undefined) return hold();
           const text = document.createTreeWalker(box, NodeFilter.SHOW_TEXT).nextNode();
           if (!text) return;
           const range = document.createRange();
@@ -98,20 +134,24 @@ function usePhoneSteps(scene: PhoneScene) {
           const selection = window.getSelection();
           selection?.removeAllRanges();
           selection?.addRange(range);
-          const row = () => document.querySelector<HTMLElement>('.v3-cb-scroll');
+          if (stand === 'bar') {
+            timers.push(window.setTimeout(standAboveBar, SETTLE_MS));
+            return;
+          }
+          const toolRow = () => document.querySelector<HTMLElement>('.v3-cb-scroll');
           if (press) {
             when(
-              () => row()?.querySelector<HTMLElement>('[aria-label="' + press + '"]'),
+              () => toolRow()?.querySelector<HTMLElement>('[aria-label="' + press + '"]'),
               (button) => {
                 button.click();
-                stand();
+                hold();
               },
               200,
             );
             return;
           }
-          if (rowEnd) when(row, (tools) => void (tools.scrollLeft = tools.scrollWidth), 200);
-          stand();
+          if (rowEnd) when(toolRow, (tools) => void (tools.scrollLeft = tools.scrollWidth), 200);
+          hold();
         },
         200,
       );

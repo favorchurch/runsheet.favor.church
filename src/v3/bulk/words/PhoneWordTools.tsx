@@ -2,6 +2,8 @@
 
 import type { Editor } from '@tiptap/react';
 import { useEffect, useRef, useState } from 'react';
+import { selectedWords, swatchScroll, type Span } from '@/v3/bulk/caretInView';
+import { stickyBottom } from '@/v3/bulk/stickyTop';
 import { keepFocus, usePress } from '@/v3/cell-bar/press';
 import { FormatToolButton, type FormatTool } from '@/v3/editor/BulkFormatBar';
 import { useWordTools, WORD_TOOLS_NAME, type WordLink } from './useWordTools';
@@ -10,12 +12,24 @@ import { useWordTools, WORD_TOOLS_NAME, type WordLink } from './useWordTools';
 const overflows = (row: HTMLElement) => row.scrollLeft + row.clientWidth < row.scrollWidth - 1;
 
 /**
+ * Moves the table on until the selected words clear the swatches that have just opened over them (issue 671, R3-1): the last
+ * line ends above the swatches, never so far that the first line goes under the headings. Nothing moves back when they shut.
+ */
+function clearSwatches(editor: Editor, swatch: Span) {
+  const wrap = editor.view.dom.closest<HTMLElement>('.v3-bk-wrap');
+  const words = selectedWords(editor.view.dom);
+  if (!wrap || !words) return;
+  const by = swatchScroll(words, swatch.top, stickyBottom(wrap));
+  if (by > 0) wrap.scrollTop += by;
+}
+
+/**
  * The tools for the selected words on a phone (issue 671, G and H): in the cell bar above the keyboard, in place of the
  * cell's name and arrows, first ones first. The row scrolls sideways; a scroll never presses a tool, and it shuts the
  * swatches, which hang from a tool that moved.
  */
 export function PhoneWordTools({ editor, link }: { editor: Editor; link: WordLink }) {
-  const { first, rest, swatches, dismiss } = useWordTools(editor, link, { side: 'up', touch: true });
+  const { first, rest, swatches, dismiss } = useWordTools(editor, link, { side: 'up', touch: true, onPlace: (swatch) => clearSwatches(editor, swatch) });
   const press = usePress();
   const toolButton = (tool: FormatTool) => <FormatToolButton key={tool.label} tool={tool} tabIndex={-1} press={press} />;
   const row = useRef<HTMLDivElement>(null);
