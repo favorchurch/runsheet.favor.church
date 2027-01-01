@@ -97,7 +97,7 @@ export async function readRockObjectCache(
   url: string,
   method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
   params?: RockQueryParams
-): Promise<{ hit: boolean; value?: any }> {
+): Promise<{ hit: boolean; value?: any; missing?: true }> {
   if (method !== 'GET' || !isRockObjectCacheEnabled()) {
     return { hit: false };
   }
@@ -115,8 +115,9 @@ export async function readRockObjectCache(
       return { hit: false };
     }
 
-    const envelope = JSON.parse(raw) as { value: any };
+    const envelope = JSON.parse(raw) as { value: any } | { missing: true };
     logCacheDebug('hit', cacheKey);
+    if ('missing' in envelope) return { hit: false, missing: true };
     return { hit: true, value: envelope.value };
   } catch (error) {
     console.warn('[rock-cache] read failed', error);
@@ -130,6 +131,23 @@ export async function writeRockObjectCache(
   params: RockQueryParams | undefined,
   value: any
 ): Promise<void> {
+  await store(url, method, params, { value });
+}
+
+/**
+ * Keeps Rock's 404 for this request, in the place and for the time a found answer has. Readers that did not ask for it
+ * see a miss (readRockObjectCache: `hit` false, `missing` true).
+ */
+export async function writeRockMissingCache(url: string, params: RockQueryParams | undefined): Promise<void> {
+  await store(url, 'GET', params, { missing: true });
+}
+
+async function store(
+  url: string,
+  method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+  params: RockQueryParams | undefined,
+  envelope: { value: any } | { missing: true },
+): Promise<void> {
   if (method !== 'GET' || !isRockObjectCacheEnabled()) return;
 
   try {
@@ -142,7 +160,7 @@ export async function writeRockObjectCache(
       'SETEX',
       cacheKey,
       ROCK_CACHE_TTL_SECONDS,
-      JSON.stringify({ value }),
+      JSON.stringify(envelope),
     ]);
     logCacheDebug('store', cacheKey, `${ROCK_CACHE_TTL_SECONDS}s`);
   } catch (error) {

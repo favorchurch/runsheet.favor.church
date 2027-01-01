@@ -107,23 +107,6 @@ export function once(find: () => Element | null | undefined, act: (el: HTMLEleme
   if (tries > 0) window.setTimeout(() => once(find, act, tries - 1), 80);
 }
 
-/** Puts a service of the day beside this one: Compare in the More menu. */
-export function compareWith(time: RegExp, then: () => void) {
-  once(named('.v3-ws-top button', /^More actions$/), (menu) => {
-    menu.click();
-    once(named('[role="menuitem"]', /^Compare$/), (item) => {
-      item.click();
-      once(named('.v3-act-check', time), (choice) => {
-        choice.click();
-        once(named('[role="dialog"] button', /^Compare$/), (go) => {
-          go.click();
-          then();
-        });
-      });
-    });
-  });
-}
-
 /** The dev server's own badge floats over the page and would cover a control in a picture. */
 export const HIDE_DEV_BADGE = 'nextjs-portal { display: none !important; }';
 
@@ -207,7 +190,8 @@ function begin(scene: CardsScene, screen: DraftScreen) {
     case 'compare':
     case 'compare-leaving':
       // The 9 AM column's own MC2 opens its editor over the compare.
-      return compareWith(/^11AM/, () => {
+      return once(named('button', /^Compare with /), (toggle) => {
+        toggle.click();
         once(named('a', /, open MC2 in 9/), (link) => {
           link.click();
           once(

@@ -46,6 +46,12 @@ afterEach(() => {
 });
 
 describe('V3Layout assistant props', () => {
+  it('says when the layout was read, which tells a refresh from the same layout shown again', async () => {
+    const before = new Date().toISOString();
+    const { readAt } = await renderLayoutProps();
+    expect(readAt! >= before && readAt! <= new Date().toISOString()).toBe(true);
+  });
+
   it('omits assistants when APP_MCP is unset and keeps connectAi tied to RUNSHEET_MCP_ENABLED', async () => {
     const props = await renderLayoutProps();
     expect(mockOwnButton).toHaveBeenCalledTimes(1);

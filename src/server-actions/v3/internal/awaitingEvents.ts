@@ -19,7 +19,7 @@ import { globalOccurrenceKey, matchGlobalRunsheetTitle, type GlobalSchedule } fr
 import { campusToday } from '@/lib/v3/schedule/campusTime';
 import { SERVICE_TYPES, scheduleSearchRoot, type ServiceType } from '@/lib/v3/schedule/scheduleCategory';
 import { addDays } from '@/lib/v3/schedule/scheduleRule';
-import { AWAITING_TYPES, LEFT_OUT_FOLDERS, awaitingDaysAhead } from '@/lib/v3/services/awaitingRule';
+import { AWAITING_TYPES, LEFT_OUT_FOLDERS, awaitingDaysAhead, repeats } from '@/lib/v3/services/awaitingRule';
 import { buildServiceRow, type EarlierRunsheet, type ServiceRow } from '@/lib/v3/services/serviceList';
 import { creatableServiceTypes } from '@/lib/v3/services/servicePermissions';
 import { buildServiceTitle } from '@/lib/v3/services/serviceTitle';
@@ -197,6 +197,7 @@ function globalRows({ session, schedules, channels, now, clockCampus }: Awaiting
   const dates = [...byGuid.values()];
   const hasRunsheet = globalRunsheets(dates, schedules.global, channels);
   const canEdit = canEditGlobalRunsheet(session);
+  const repeating = new Set(schedules.global.filter((schedule) => repeats(schedule.iCalendarContent)).map((schedule) => schedule.id));
   // A runsheet of one schedule's name on a date that schedule does not have.
   const known = new Set(dates.flatMap((date) => [date.guid, globalOccurrenceKey(date.scheduleId, date.manilaDate)]));
   const moved = canEdit
@@ -210,7 +211,7 @@ function globalRows({ session, schedules, channels, now, clockCampus }: Awaiting
     // Without a title no runsheet can be made for it.
     if (!canonicalTitle || hasRunsheet({ scheduleId, manilaDate, manilaTime24, canonicalTitle, ...date })) return [];
     const row = buildServiceRow({ id: -scheduleId, title: canonicalTitle, canEdit, session, growSchedules: [], now, clockCampus });
-    const earlier = earlierOf(moved.get(String(scheduleId)), manilaDate);
+    const earlier = earlierOf(moved.get(String(scheduleId)), manilaDate, repeating.has(scheduleId) ? SAME_WEEK_DAYS : Infinity);
     return [{ ...row, awaiting: { kind: 'global' as const, scheduleId, manilaDate, manilaTime24, ...earlier } }];
   });
 }
@@ -234,6 +235,8 @@ function campusRows({ session, growSchedules, schedules, channels, now }: Awaiti
   }
   /** The dates and starts Rock has from today on in the folders read, also of schedules that are not listed. */
   const inRock = new Set<string>();
+  /** The dates Rock has without a start time. Their runsheet may be titled with any. */
+  const daysInRock = new Set<string>();
   const found: Array<{ row: ServiceRow; awaiting: Extract<ServiceRow['awaiting'], { kind: 'campus' }>; within: number }> = [];
   for (const { schedule, campus, type, daysAhead } of schedules.campus) {
     const today = campusToday(campus, now);
@@ -246,9 +249,10 @@ function campusRows({ session, growSchedules, schedules, channels, now }: Awaiti
       if (!built.ok) continue;
       const slot = slotOf(built.title);
       inRock.add(slot);
-      if (daysAhead === null || (last && date > last) || !canViewRunsheetChannel(session, built.title, growSchedules)) continue;
       // Rock keeps an event without a start time as one at midnight.
       const noTime = parseTimeToSortSignature(time) === MIDNIGHT;
+      if (noTime) daysInRock.add(dayOf(built.title));
+      if (daysAhead === null || (last && date > last) || !canViewRunsheetChannel(session, built.title, growSchedules)) continue;
       if (taken.has(slot) || (noTime && daysTaken.has(dayOf(built.title)))) continue;
       taken.add(slot);
       // Its runsheet would be titled with a time that is not the event's.
@@ -267,7 +271,7 @@ function campusRows({ session, growSchedules, schedules, channels, now }: Awaiti
   const moved = datedByName(channels, ({ Name }, date) => {
     const name = Name ? nameIn(Name) : '';
     const today = since.get(name);
-    const mine = today !== undefined && date >= today && !inRock.has(slotOf(Name!)) && canViewRunsheetChannel(session, Name!, growSchedules);
+    const mine = today !== undefined && date >= today && !inRock.has(slotOf(Name!)) && !daysInRock.has(dayOf(Name!)) && canViewRunsheetChannel(session, Name!, growSchedules);
     return mine ? name : null;
   });
   return found.map(({ row, awaiting, within }) => ({

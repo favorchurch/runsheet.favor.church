@@ -3,7 +3,7 @@
  */
 import '@testing-library/jest-dom';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { dayTabs, pressCompare } from '@/v3/actions/__fixtures__/compareMenu';
+import { dayBar, pressCompare } from '@/v3/actions/__fixtures__/compareMenu';
 import { FIXTURE_NOW, fixtureServiceApi, sourcePlan } from '@/v3/actions/fixtures/data';
 import { useCompareSet } from '@/v3/actions/useCompareSet';
 import type { ServicePlan } from '@/lib/v3/plan/types';
@@ -101,7 +101,7 @@ describe('the right column collapse (issue 330)', () => {
     bulk.unmount();
 
     setup({}, sourcePlan(true));
-    await dayTabs();
+    await dayBar();
     pressCompare('11:00 AM');
     await screen.findByRole('table');
     expect(screen.queryByRole('button', { name: /Key roles and Preacher notes/ })).not.toBeInTheDocument();
@@ -200,6 +200,20 @@ describe('the wide row notes column (issue 330)', () => {
     expect(fast.querySelector('.v3-act-notes')).toBeEmptyDOMElement();
     expect(within(fast).getAllByText('Way Maker')).toHaveLength(1);
     expect(within(fast).getAllByText(/Electric guitar lead, full band/)).toHaveLength(1);
+  });
+
+  it('an open activity says what the chosen team has no note for (issue 506)', () => {
+    const open = (view: 'band' | 'platform' | 'all', title: string) => {
+      cleanup();
+      setup({ initial: { view } });
+      fireEvent.click(within(row(title)).getByRole('button', { expanded: false }));
+      return row(title).querySelector('.v3-act-b')!;
+    };
+    expect(open('band', 'Sermon')).toHaveTextContent('No Band note.');
+    expect(open('band', 'Fast Songs')).not.toHaveTextContent('No Band note');
+    expect(open('all', 'Sermon')).not.toHaveTextContent(/No .* note/);
+    expect(open('platform', 'Fast Songs')).toHaveTextContent('No MC talking points.');
+    expect(open('platform', 'MC1')).not.toHaveTextContent('No MC talking points');
   });
 
   it('reads notes as one line', () => {

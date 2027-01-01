@@ -27,7 +27,10 @@ async function access(path: string, filter: string): Promise<unknown[] | null> {
   if (path === '/GroupMembers') {
     return filter.startsWith(`PersonId eq ${PERSON.id} `) ? [{ Id: 1, GroupId: ADMIN_GROUP, GroupRoleId: 1, GroupTypeId: 1, GroupMemberStatus: 1 }] : [];
   }
-  if (path === '/Groups') return /GroupTypeId eq 1$/.test(filter) ? [{ Id: ADMIN_GROUP, GroupTypeId: 1, Name: 'Rock Administrators', ParentGroupId: null }] : [];
+  if (path === '/Groups') {
+    if (/GroupTypeId eq 1$/.test(filter)) return [{ Id: ADMIN_GROUP, GroupTypeId: 1, Name: 'Rock Administrators', ParentGroupId: null }];
+    return [...filter.matchAll(/\bId eq (\d+)/g)].map(([, id]) => ({ Id: Number(id), CampusId: PERSON.campusId, IsActive: true }));
+  }
   if (path === '/GroupTypeRoles') return [{ Id: 1, Name: 'Leader', IsLeader: true }];
   if (path === '/PersonAlias') return [];
   return null;

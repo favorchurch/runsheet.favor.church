@@ -1,4 +1,5 @@
 import ServicesPage from '@/app/(v3)/(list)/services/page';
+import { viewerStamp } from '@/lib/v3/offline/accessStamp';
 import { loadServicesList } from '../loadServicesPage';
 import { requireV3User } from '@/v3/signin/gate';
 
@@ -22,7 +23,9 @@ jest.mock('@/server-actions/v3/templates/templateActions', () => ({}));
 it('passes the requested campus to the scoped Services list', async () => {
   const user = { contact: { id: 7 } };
   jest.mocked(requireV3User).mockResolvedValue(user as never);
-  await ServicesPage({ searchParams: Promise.resolve({ campus: 'BNE' }) });
+  const page = await ServicesPage({ searchParams: Promise.resolve({ campus: 'BNE' }) });
+  // What a read is checked by (issue 647).
+  expect(page.props).toMatchObject({ stamp: viewerStamp(user as never), readAt: expect.any(String) });
   expect(loadServicesList).toHaveBeenCalledWith(user, 'BNE');
 });
 

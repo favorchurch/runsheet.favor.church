@@ -1,6 +1,6 @@
 import { expect, test, type Page } from 'playwright/test';
 
-/** Issue 670: the services of a day are tabs, in Cards and the Table. Over /dev/v3/S670-tabs. */
+/** Issue 670: the services of a day are tabs in the Table. Cards has the compare toggles there. Over /dev/v3/S670-tabs. */
 
 const HERE = '/dev/v3/S670-tabs';
 const SIZES = [
@@ -12,6 +12,10 @@ const DESKTOP = SIZES[2];
 
 const tabs = (page: Page) => page.getByRole('navigation', { name: 'Services of this day' });
 const tab = (page: Page, name: RegExp) => tabs(page).getByRole('link', { name });
+const toggles = (page: Page) => page.getByRole('group', { name: 'Services on the same day' });
+const toCards = (page: Page) => page.getByRole('button', { name: 'Cards', exact: true }).click();
+const toTable = (page: Page) => page.getByRole('button', { name: 'Table', exact: true }).click();
+const compared = (page: Page) => page.getByRole('region', { name: 'Compare' });
 const address = (page: Page) => {
   const url = new URL(page.url());
   return url.pathname + url.search;
@@ -26,7 +30,7 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterEach(() => expect(errors).toEqual([]));
 
-async function open(page: Page, search = '', size = DESKTOP) {
+async function open(page: Page, search = '?view=bulk', size = DESKTOP) {
   await page.setViewportSize(size);
   await page.goto(HERE + search);
   await expect(tabs(page)).toBeVisible();
@@ -65,18 +69,74 @@ test('phone: unsaved work pushes no tab out of view', async ({ page }) => {
 
 for (const size of SIZES) {
   test(`${size.width}: every service in time order, the open one marked, and the page never scrolls sideways`, async ({ page }) => {
-    for (const search of ['', '?view=bulk']) {
-      await open(page, search, size);
-      await expect(tabs(page).getByRole('link')).toHaveText(['9AM', '11AM', '4PM']);
-      await expect(tab(page, /^9AM/)).toHaveAttribute('aria-current', 'page');
-      await expect(tab(page, /^4PM/)).not.toHaveAttribute('aria-current');
-      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
-      const box = (await tab(page, /^9AM/).boundingBox())!;
-      const strip = (await tabs(page).boundingBox())!;
-      expect(box.x).toBeGreaterThanOrEqual(strip.x - 1);
-      expect(box.x + box.width).toBeLessThanOrEqual(strip.x + strip.width + 1);
-      expect(box.height).toBeGreaterThanOrEqual(44);
-    }
+    await open(page, '?view=bulk', size);
+    await expect(tabs(page).getByRole('link')).toHaveText(['9AM', '11AM', '4PM']);
+    await expect(tab(page, /^9AM/)).toHaveAttribute('aria-current', 'page');
+    await expect(tab(page, /^4PM/)).not.toHaveAttribute('aria-current');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+    const box = (await tab(page, /^9AM/).boundingBox())!;
+    const strip = (await tabs(page).boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(strip.x - 1);
+    expect(box.x + box.width).toBeLessThanOrEqual(strip.x + strip.width + 1);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+  });
+
+  test(`${size.width}: Cards has "9AM with", which opens Compare, and the Table has the tabs, after every way there`, async ({ page }) => {
+    const inCards = async () => {
+      await expect(toggles(page)).toBeVisible();
+      await expect(toggles(page)).toHaveText(/^9AM with\s*11AM\s*4PM$/);
+      await expect(tabs(page)).toHaveCount(0);
+    };
+    const inTable = async () => {
+      await expect(tabs(page)).toBeVisible();
+      await expect(toggles(page)).toHaveCount(0);
+    };
+    await page.setViewportSize(size);
+    await page.goto(HERE);
+    await inCards();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+    await page.getByRole('button', { name: 'More actions' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Export PDF' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Compare' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
+    const four = toggles(page).getByRole('button', { name: /4:00 PM/ });
+    await four.click();
+    await expect(compared(page)).toBeVisible();
+    await expect(four).toHaveAttribute('aria-pressed', 'true');
+    await inCards();
+    await expect(page).toHaveURL(/view=compare&with=2293/);
+    await page.reload();
+    await expect(compared(page)).toBeVisible();
+    await inCards();
+    await page.goBack();
+    await expect(compared(page)).toHaveCount(0);
+    await inCards();
+    // The router is still settling the step back: a view chosen in the same instant would lose its address.
+    await page.waitForTimeout(500);
+
+    await toTable(page);
+    await inTable();
+    await page.reload();
+    await inTable();
+    await page.goBack();
+    await inCards();
+    await page.waitForTimeout(500);
+    await page.goForward();
+    await inTable();
+    await toCards(page);
+    await inCards();
+
+    // Compare, then the Table, then Back: Compare again, with the control it was opened from.
+    await four.click();
+    await expect(compared(page)).toBeVisible();
+    await toTable(page);
+    await inTable();
+    await page.waitForTimeout(500);
+    await page.goBack();
+    await expect(compared(page)).toBeVisible();
+    await inCards();
+    await expect(four).toHaveAttribute('aria-pressed', 'true');
   });
 
   test(`${size.width}: a tab opens its service in the same view, and Back returns`, async ({ page }) => {
@@ -174,17 +234,23 @@ test('leaving the day asks about the service that is not on screen, by its name'
   await tab(page, /^4PM/).click();
   await expect(tab(page, /^4PM/)).toHaveAttribute('aria-current', 'page');
   // A change of view stays in the service: it asks nothing.
-  await page.getByRole('button', { name: 'Cards' }).click();
+  await toCards(page);
   await expect(page.getByRole('dialog')).toHaveCount(0);
+  // Cards has no tab to mark: the question still names the service.
+  await expect(tabs(page)).toHaveCount(0);
   await page.getByRole('link', { name: 'Back to Services' }).click();
   const question = page.getByRole('dialog', { name: /9AM/ });
   await expect(question).toBeVisible();
   await question.getByRole('button', { name: 'Keep editing' }).click();
   await expect(question).toHaveCount(0);
-  await expect(tab(page, /^4PM/)).toHaveAttribute('aria-current', 'page');
+  await expect(toggles(page)).toHaveText(/^4PM with/);
+  await toTable(page);
+  await expect(tab(page, /^9AM, unsaved changes$/)).toBeVisible();
+  await tab(page, /^9AM/).click();
+  await expect(duration(page, 'All-In Huddle')).toHaveValue('22');
 });
 
-test('Compare is in the More menu, with the services of the day to choose from', async ({ page }) => {
+test('in the Table Compare is in the More menu, with the services of the day to choose from', async ({ page }) => {
   await open(page);
   await page.getByRole('button', { name: 'More actions' }).click();
   await page.getByRole('menuitem', { name: 'Compare' }).click();
@@ -192,11 +258,12 @@ test('Compare is in the More menu, with the services of the day to choose from',
   await expect(sheet.getByRole('checkbox')).toHaveCount(2);
   await sheet.getByRole('checkbox', { name: /^4PM/ }).check();
   await sheet.getByRole('button', { name: 'Compare' }).click();
-  await expect(page.getByRole('region', { name: 'Compare' })).toBeVisible();
+  await expect(compared(page)).toBeVisible();
   await expect(page).toHaveURL(/view=compare&with=2293/);
   // The open service's own tab leaves it.
   await tab(page, /^9AM/).click();
-  await expect(page.getByRole('region', { name: 'Compare' })).toHaveCount(0);
+  await expect(compared(page)).toHaveCount(0);
+  await expect(page.locator('.v3-bk-grid')).toBeVisible();
 });
 
 test('by keyboard: a tab is reached, says where one is, and Enter opens it', async ({ page }) => {
@@ -207,8 +274,12 @@ test('by keyboard: a tab is reached, says where one is, and Enter opens it', asy
   await expect(tab(page, /^11AM/)).toHaveAttribute('aria-current', 'page');
 });
 
-test('a viewer has the same tabs and no editing', async ({ page }) => {
+test('a viewer has the same tabs, the compare toggles in Cards, and no editing', async ({ page }) => {
   await page.setViewportSize(DESKTOP);
+  await page.goto('/dev/v3/S670-viewer');
+  await expect(tabs(page)).toHaveCount(0);
+  await toggles(page).getByRole('button', { name: /4:00 PM/ }).click();
+  await expect(compared(page)).toBeVisible();
   await page.goto('/dev/v3/S670-viewer?view=bulk');
   await expect(tabs(page).getByRole('link')).toHaveText(['9AM', '11AM', '4PM']);
   await tab(page, /^4PM/).click();
@@ -217,8 +288,12 @@ test('a viewer has the same tabs and no editing', async ({ page }) => {
   await expect(page.locator('.v3-dbar')).toHaveCount(0);
 });
 
-test('a service alone on its day has no tabs', async ({ page }) => {
+test('a service alone on its day has no tabs and no toggles', async ({ page }) => {
   await page.goto('/dev/v3/S670-alone');
-  await expect(page.getByRole('button', { name: 'Table' })).toBeVisible();
-  await expect(tabs(page)).toHaveCount(0);
+  for (const view of ['Table', 'Cards']) {
+    await page.getByRole('button', { name: view, exact: true }).click();
+    await expect(page.getByRole('button', { name: view, exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(tabs(page)).toHaveCount(0);
+    await expect(toggles(page)).toHaveCount(0);
+  }
 });
