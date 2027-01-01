@@ -6,11 +6,11 @@ import { AppShell } from '@/v3/shell/AppShell';
 import '@/v3/shell/shell.css';
 import type { MenuItem } from '@/v3/ui';
 import { ServiceWorkspace } from '@/v3/workspace/ServiceWorkspace';
-import { FIXTURE_SONGS, ROLE_OPTIONS, fixtureActions, fixtureChanges, fixturePlan } from '@/v3/workspace/fixtures/data';
+import { ACT, FIXTURE_SONGS, ROLE_OPTIONS, fixtureActions, fixtureChanges, fixturePlan } from '@/v3/workspace/fixtures/data';
 import '@/v3/workspace/workspace.css';
 import { VersionHistory } from '../VersionHistory';
 import type { HistoryClient } from '../types';
-import { HISTORY_NOW, HISTORY_TIME_ZONE, LONG_TITLES, RAW_HISTORY_ENTRIES, fixtureHistoryClient, resultHistoryClient, type RestoreOutcome } from './data';
+import { HISTORY_ENTRIES, HISTORY_NOW, HISTORY_TIME_ZONE, LONG_TITLES, RAW_HISTORY_ENTRIES, fixtureHistoryClient, resultHistoryClient, type RestoreOutcome } from './data';
 
 const MARA = { name: 'Mara Santos', initials: 'MS', campus: 'Manila', email: 'mara.santos@example.org' };
 
@@ -33,7 +33,7 @@ function useOpenOnceRouted(setOpen: ((open: boolean) => void) | null) {
 }
 
 /** D10 and M40 "Version history": the planner's workspace with the history dialog open. */
-export function D10VersionHistory({ raw = false, history, titles }: { raw?: boolean; history?: HistoryClient; titles?: Record<number, string> } = {}) {
+export function D10VersionHistory({ raw = false, history, titles, initiallyOpen = false }: { raw?: boolean; history?: HistoryClient; titles?: Record<number, string>; initiallyOpen?: boolean } = {}) {
   const plan = useMemo(() => fixturePlan({ canEdit: true }), []);
   const actions = useMemo(() => fixtureActions(plan), [plan]);
   // `titles` renames activities for the sheet only: the workspace behind it stays as it is.
@@ -43,7 +43,7 @@ export function D10VersionHistory({ raw = false, history, titles }: { raw?: bool
   );
   const client = useMemo(() => history ?? fixtureHistoryClient(raw ? RAW_HISTORY_ENTRIES : undefined), [raw, history]);
   // The result renders (`history`) start closed, see useOpenOnceRouted. D10, D10-raw and M40 start open.
-  const [open, setOpen] = useState(!history);
+  const [open, setOpen] = useState(!history || initiallyOpen);
   useOpenOnceRouted(history ? setOpen : null);
   const [seen, setSeen] = useState(false);
   const moreItems = useMemo<MenuItem[]>(
@@ -75,6 +75,11 @@ export function D10VersionHistory({ raw = false, history, titles }: { raw?: bool
       />
     </AppShell>
   );
+}
+
+export function SongKeyHistory() {
+  const entry = { ...HISTORY_ENTRIES[0], itemId: ACT.fastSongs, fieldKey: 'SONGKEYS', summary: 'Updated SONGKEYS on "Morning Lantern"', beforeValue: 'E', afterValue: 'Bb-B' };
+  return <D10VersionHistory history={fixtureHistoryClient([entry, HISTORY_ENTRIES[HISTORY_ENTRIES.length - 1]])} titles={{ [ACT.fastSongs]: 'Morning Lantern' }} initiallyOpen />;
 }
 
 /** Runsheet#357: entries stored with database keys and HTML, shown readably. */

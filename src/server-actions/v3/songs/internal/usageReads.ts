@@ -3,6 +3,7 @@ import 'server-only';
 import { hasGrowRole } from '@/lib/permissions';
 import { SONG_CHANNEL_ID } from '@/lib/v3/songs/library';
 import { SONG_FIELD_KEY, TITLE_FIELD_KEY } from '@/lib/v3/plan/types';
+import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
 import type { UsageSources, UsageViewer } from '@/lib/v3/songs/usage';
 import { RUNSHEET_CONTENT_CHANNEL_TYPE_ID } from '@/lib/v3/templates/model';
 import { fetchGrowSchedules } from '@/server-actions/internal/rockGrowSchedules';
@@ -29,14 +30,15 @@ export async function readUsage({ session }: SongViewer): Promise<{ sources: Omi
     $filter:
       `EntityTypeId eq ${CONTENT_CHANNEL_ITEM_ENTITY_TYPE_ID} and EntityTypeQualifierColumn eq 'ContentChannelTypeId' ` +
       `and EntityTypeQualifierValue eq '${RUNSHEET_CONTENT_CHANNEL_TYPE_ID}' ` +
-      `and (Key eq '${SONG_FIELD_KEY}' or Key eq '${TITLE_FIELD_KEY}')`,
+      `and (Key eq '${SONG_FIELD_KEY}' or Key eq '${TITLE_FIELD_KEY}' or Key eq '${SONG_KEYS_FIELD_KEY}')`,
     $select: 'Id,Key',
   });
   const songFieldId = fields.find((field) => field.Key === SONG_FIELD_KEY)?.Id;
   // Without it every song would read as never sung.
   if (!songFieldId) throw new Error(`Rock has no ${SONG_FIELD_KEY} attribute on runsheet rows`);
   const titleFieldId = fields.find((field) => field.Key === TITLE_FIELD_KEY)?.Id;
-  const fieldFilter = [songFieldId, titleFieldId].filter(Boolean).map((id) => `AttributeId eq ${id}`).join(' or ');
+  const songKeysFieldId = fields.find((field) => field.Key === SONG_KEYS_FIELD_KEY)?.Id;
+  const fieldFilter = [songFieldId, titleFieldId, songKeysFieldId].filter(Boolean).map((id) => `AttributeId eq ${id}`).join(' or ');
 
   const [values, rows, channels, growSchedules] = await Promise.all([
     list<UsageSources['values'][number]>('/AttributeValues', {
@@ -55,7 +57,7 @@ export async function readUsage({ session }: SongViewer): Promise<{ sources: Omi
   ]);
 
   return {
-    sources: { channels, rows, values, songFieldId, titleFieldId },
+    sources: { channels, rows, values, songFieldId, titleFieldId, songKeysFieldId },
     viewer: { session, growSchedules, now: new Date() },
   };
 }

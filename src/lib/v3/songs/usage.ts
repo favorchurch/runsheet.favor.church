@@ -22,6 +22,7 @@ export interface UsageSources {
   values: ReadonlyArray<{ AttributeId: number; EntityId: number; Value?: string | null }>;
   songFieldId: number;
   titleFieldId?: number;
+  songKeysFieldId?: number;
 }
 
 export interface UsageViewer {
@@ -34,8 +35,9 @@ export interface UsageViewer {
 export type SongUse = SongService & { past: boolean };
 
 /** The keys played in one row, in the order they are played. None: no key on record. */
-function rowKeys(title: string): string[] {
-  // SONGKEYS (issue 251): the key stored for the service is read here, ahead of the title. Nothing of it is read yet.
+function rowKeys(title: string, stored?: string): string[] {
+  const keys = (stored ?? '').split('-').map((key) => key.trim()).filter(Boolean);
+  if (keys.length) return keys;
   return titleKeys(htmlToPlainText(title))?.keys ?? [];
 }
 
@@ -47,12 +49,15 @@ function rowKeys(title: string): string[] {
 export function usesFor(sources: UsageSources, viewer: UsageViewer, onlySongId?: number): Map<number, SongUse[]> {
   const songOfRow = new Map<number, number>();
   const titleOfRow = new Map<number, string>();
+  const keysOfRow = new Map<number, string>();
   for (const value of sources.values) {
     if (value.AttributeId === sources.songFieldId) {
       const songId = Number.parseInt(value.Value ?? '', 10);
       if (songId > 0 && (onlySongId === undefined || songId === onlySongId)) songOfRow.set(value.EntityId, songId);
     } else if (value.AttributeId === sources.titleFieldId && value.Value) {
       titleOfRow.set(value.EntityId, value.Value);
+    } else if (value.AttributeId === sources.songKeysFieldId && value.Value) {
+      keysOfRow.set(value.EntityId, value.Value);
     }
   }
 
@@ -67,7 +72,7 @@ export function usesFor(sources: UsageSources, viewer: UsageViewer, onlySongId?:
     const songId = songOfRow.get(row.Id)!;
     const keys = songs.get(songId) ?? [];
     songs.set(songId, keys);
-    for (const key of rowKeys(titleOfRow.get(row.Id) || row.Title || '')) {
+    for (const key of rowKeys(titleOfRow.get(row.Id) || row.Title || '', keysOfRow.get(row.Id))) {
       if (keys[keys.length - 1] !== key) keys.push(key);
     }
   }

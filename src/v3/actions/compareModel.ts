@@ -1,6 +1,8 @@
 import { sectionToStored } from '@/lib/v3/plan/sections';
 import type { PlanActivity, ServicePlan } from '@/lib/v3/plan/types';
 import { setTimeText } from '@/v3/sections/read/classicTimes';
+import { currentServiceKeys } from '@/v3/songs/key/model';
+import { titleKeys } from '@/lib/v3/songs/titleKey';
 import { formatClock, formatDuration, matchesTeamView, peopleNames, teamView, type TeamViewId } from '@/v3/workspace/model';
 import { DETAIL_KEYS, pairKey, plainText } from './fieldModel';
 import { diffTokens, richTokens, textTokens, titleSimilarity, titleWords, tokText, type Tok, type TokDiff } from './richDiff';
@@ -167,12 +169,16 @@ interface AlignedRow {
   heading: boolean;
   /** Keys of every activity paired into this row, so a later service can match any of them exactly. */
   keys: Set<string>;
-  words: string[];
   entries: Map<number, Entry>;
 }
 
-function titleOf(activity: PlanActivity): string {
-  return activity.titleText || plainText(activity.title) || 'Untitled activity';
+function isSong(activity: PlanActivity): boolean {
+  return !activity.section && (Boolean(activity.songItemId) || currentServiceKeys(activity).source === 'stored');
+}
+
+function titleOf(activity: PlanActivity, readKey = false): string {
+  const title = activity.titleText || plainText(activity.title) || 'Untitled activity';
+  return !activity.section && readKey ? (titleKeys(title)?.name ?? title) : title;
 }
 
 type Pair = { item: number; row: number };
@@ -223,6 +229,17 @@ export function alignServices(lists: ReadonlyArray<{ channelId: number; activiti
         usedRows.add(row);
       }
     });
+    items.forEach(({ activity, heading }, item) => {
+      if (pairs.some((pair) => pair.item === item) || heading) return;
+      const row = rows.findIndex((r, index) => {
+        if (usedRows.has(index) || r.heading) return false;
+        return [...r.entries.values()].some(({ activity: other }) =>
+          (isSong(activity) || isSong(other)) &&
+          pairKey({ ...activity, titleText: titleOf(activity, true) }) === pairKey({ ...other, titleText: titleOf(other, true) }),
+        );
+      });
+      if (row >= 0) { pairs.push({ item, row }); usedRows.add(row); }
+    });
     const inOrder = (list: Pair[]) => list.sort((a, b) => a.item - b.item);
     const steadyActivities = steadyPairs(pairs.filter((pair) => !items[pair.item].heading));
     const assigned = new Map<number, { row: number; confidence: MatchConfidence; moved: boolean }>();
@@ -242,13 +259,16 @@ export function alignServices(lists: ReadonlyArray<{ channelId: number; activiti
         const gapRows: number[] = [];
         for (let r = from.row + 1; r < to.row; r += 1) if (!usedRows.has(r) && rows[r].heading === heading) gapRows.push(r);
         if (!gapItems.length || !gapRows.length) continue;
-        const words = gapItems.map((i) => titleWords(titleOf(items[i].activity)));
         const options: Array<{ a: number; b: number; sim: number; place: number }> = [];
-        gapItems.forEach((_, a) =>
+        gapItems.forEach((item, a) =>
           gapRows.forEach((row, b) => {
-            const sim = titleSimilarity(words[a], rows[row].words);
+            const other = rows[row].entries.values().next().value!.activity;
+            const readKey = isSong(items[item].activity) || isSong(other);
+            const words = titleWords(titleOf(items[item].activity, readKey));
+            const otherWords = titleWords(titleOf(other, readKey));
+            const sim = titleSimilarity(words, otherWords);
             const place = Math.abs(a - b);
-            if (sim >= SURE_MATCH || (sim >= LIKELY_MATCH && place === 0 && longestWord(words[a], rows[row].words))) options.push({ a, b, sim, place });
+            if (sim >= SURE_MATCH || (sim >= LIKELY_MATCH && place === 0 && longestWord(words, otherWords))) options.push({ a, b, sim, place });
           }),
         );
         options.sort((x, y) => y.sim - x.sim || x.place - y.place);
@@ -290,7 +310,7 @@ export function alignServices(lists: ReadonlyArray<{ channelId: number; activiti
       const match = assigned.get(item);
       let row = rowOf.get(item);
       if (!row || !match) {
-        row = { heading, keys: new Set([key]), words: titleWords(titleOf(activity)), entries: new Map() };
+        row = { heading, keys: new Set([key]), entries: new Map() };
         rows.splice(previous ? rows.indexOf(previous) + 1 : 0, 0, row);
         row.entries.set(channelId, { activity, confidence: 'exact', moved: '' });
       } else {
@@ -337,6 +357,7 @@ export function buildComparison(
   const rows = aligned.map((aligned, index): CompareRow => {
     const found = slots.map((slot) => ({ slot, entry: slot.status === 'ready' ? aligned.entries.get(slot.service.channelId) : undefined }));
     const withActivity = found.filter((f) => f.entry);
+    const songRow = withActivity.some(({ entry }) => isSong(entry!.activity));
     const notes = new Map(withActivity.map((f) => [f.slot.service.channelId, teamNotes(f.entry!.activity)]));
 
     let fields: CompareField[];
@@ -348,6 +369,7 @@ export function buildComparison(
     } else {
       fields = [CORE_FIELDS[0], { key: 'team', label: view.label }];
     }
+    if (!fields.some((field) => field.key === 'song') && songRow && withActivity.some(({ entry }) => currentServiceKeys(entry!.activity).text)) fields.push(CORE_FIELDS[2]);
     const { heading } = aligned;
     // A heading takes no time of its own: its set time stands where an activity has a length.
     if (heading) fields = fields.filter((field) => field.key !== 'duration');
@@ -355,7 +377,11 @@ export function buildComparison(
     const rawOf = (channelId: number, activity: PlanActivity, field: string): string => {
       if (field === 'duration') return formatDuration(activity.durationMinutes);
       if (field === 'people') return peopleNames(activity).join(', ');
-      if (field === 'song') return activity.songItemId === null ? '' : songTitle(activity.songItemId);
+      if (field === 'song') {
+        const song = activity.songItemId === null ? '' : songTitle(activity.songItemId);
+        const key = songRow && !activity.section ? currentServiceKeys(activity).text : '';
+        return song && key ? `${song} (${key})` : song || key;
+      }
       if (field === 'detail') return activity.detail;
       if (field === 'team') return activity.teamNotes.find((n) => matchesTeamView(n.key, view))?.value ?? '';
       return notes.get(channelId)?.get(field.slice('note:'.length)) ?? '';
@@ -388,7 +414,7 @@ export function buildComparison(
         values.setTime = setTimeText(activity.section, slot.plan.serviceStartMinutes);
         differs.setTime = stored !== refSetTime;
       }
-      const title = titleOf(activity);
+      const title = titleOf(activity, songRow);
       const titleToks = textTokens(title);
       if (isRef) {
         refToks = toks;
@@ -417,7 +443,7 @@ export function buildComparison(
     const titleDiffers = present.some((cell) => cell.titleDiff?.changed);
     const uncertain = withActivity.some((f) => f.entry!.confidence === 'likely');
     const moved = present.some((cell) => cell.moved);
-    const fieldDiffers = Object.values(same).includes(false);
+    const fieldDiffers = present.some((cell) => Object.values(cell.differs).includes(true));
 
     const loaded = cells.filter((cell) => cell.status === 'ok' || cell.status === 'missing');
     const missing = loaded.filter((cell) => cell.status === 'missing');
