@@ -2,7 +2,7 @@ import 'server-only';
 
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import type { GrowSchedule } from '@/lib/growRunsheets';
-import { SIGNED_OUT_SAVE_MESSAGE, isSignedOutError } from '@/lib/signedOut';
+import { AUTH_REQUIRED_ERROR, SIGNED_OUT_SAVE_MESSAGE, isSignedOutError } from '@/lib/signedOut';
 import { canUserEditRunsheet, hasGrowRole } from '@/lib/permissions';
 import { assertChannelAnswer } from '@/lib/rockChannelAnswer';
 import { isGlobalRunsheetTitle } from '@/lib/runsheetCampus';
@@ -25,7 +25,6 @@ import {
 const RUNSHEET_CONTENT_CHANNEL_TYPE_ID = 13;
 const LOOKUP_ATTEMPTS = 2;
 
-const AUTH_REQUIRED_ERROR = 'Unauthorized: Authentication required.';
 const INVALID_CHANNEL_ERROR = 'Invalid channel id.';
 const NOT_FOUND_ERROR = 'This runsheet no longer exists. It may have been deleted already.';
 const LOOKUP_FAILED_ERROR = 'Could not verify your access to this runsheet right now. Please try again.';
@@ -160,8 +159,11 @@ export async function requireV3ChannelViewAccess(
   let session: ResolvedSession;
   try {
     session = await getRockSession();
-  } catch {
-    return { allowed: false, error: AUTH_REQUIRED_ERROR };
+  } catch (error) {
+    if (isSignedOutError(error)) return { allowed: false, error: AUTH_REQUIRED_ERROR };
+    // Rock or Auth0 did not answer: nothing is handed out, but it is no refusal either, and trying again may work.
+    console.warn('[v3-store-access] session lookup failed', error instanceof Error ? error.message : error);
+    return { allowed: false, error: LOOKUP_FAILED_ERROR };
   }
 
   const viewDecision = assertRunsheetViewAccess(session);

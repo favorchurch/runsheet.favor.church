@@ -25,8 +25,8 @@ jest.mock('next/cache', () => jest.requireActual<any>('../../../src/server-actio
 jest.mock('@/server-actions/internal/rockFetch', () => jest.requireActual<any>('../../../src/server-actions/v3/plan/__fixtures__/fakeRock').rockFetchMock);
 jest.mock('@/server-actions/internal/rockGrowSchedules', () => ({ fetchGrowSchedules: jest.fn(async () => []) }));
 jest.mock('@/server-actions/internal/rockPreacherNotesAttribute', () => ({ getPreacherNotesAttributeValue: jest.fn(async () => []) }));
-jest.mock('@/server-actions/rockGetRosterAssignments', () => ({
-  rockGetRosterAssignments: jest.fn(async () => ({ success: false, rockManaged: false, linked: false, roles: [] })),
+jest.mock('@/server-actions/v3/internal/rosterCache', () => ({
+  readSharedRosterAssignments: jest.fn(async () => ({ success: false, rockManaged: false, linked: false, roles: [] })),
 }));
 jest.mock('@/server-actions/v3/internal/runsheetChannelList', () => ({
   fetchAllRunsheetChannels: jest.fn(async () => [
