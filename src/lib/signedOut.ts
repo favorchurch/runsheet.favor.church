@@ -12,6 +12,9 @@ export const SIGNED_OUT_STATUS = 403;
 export const SIGNED_OUT_SAVE_MESSAGE =
   "You're signed out, so this wasn't saved. Sign in again, then save. Your changes are still on this screen.";
 
+/** What the V3 view check answers when there is no session, and only then: the browser can tell by it that the sign-in ended. */
+export const AUTH_REQUIRED_ERROR = 'Unauthorized: Authentication required.';
+
 /** Shown for a refused read. */
 export const SIGNED_OUT_MESSAGE = "You're signed out. Sign in again to keep going.";
 

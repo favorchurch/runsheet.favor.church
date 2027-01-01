@@ -12,6 +12,7 @@ jest.mock('next/cache', () => ({ revalidateTag: jest.fn() }));
 
 import { assertAuthenticated } from '@/auth0-hooks/server/assertAuthenticated';
 import { runAsCaller, type CallerSession } from '@/auth0-hooks/server/callerSession';
+import { revalidateTag } from 'next/cache';
 import { bustRockObjectCache, readRockObjectCache, writeRockObjectCache } from '@/server-actions/internal/rockObjectCache';
 import { rockDelete, rockGet, rockGetPublic, rockPatch, rockPost, rockPut } from './rockFetch';
 
@@ -43,6 +44,19 @@ describe('rockFetch for a caller', () => {
     const sent = jest.mocked(global.fetch).mock.calls;
     expect(sent).toHaveLength(1);
     expect(sent[0][1]?.method).toBe(method);
+  });
+
+  it.each(WRITES)('clears both caches after a %s that Rock answers with no body, and answers null', async (_method, write) => {
+    global.fetch = jest.fn(async () => new Response(null, { status: 204 })) as any;
+    await expect(write()).resolves.toBeNull();
+    expect(bustRockObjectCache).toHaveBeenCalledTimes(1);
+    expect(jest.mocked(revalidateTag).mock.calls).toEqual([['rock:things'], ['rock:all']]);
+  });
+
+  it('clears no cache after a read that Rock answers with no body', async () => {
+    await expect(rockGet('/Things')).resolves.toBeNull();
+    expect(bustRockObjectCache).not.toHaveBeenCalled();
+    expect(revalidateTag).not.toHaveBeenCalled();
   });
 
   it.each(['', 'not json', 'null', '{}', '"text"'])('validates list responses without caching %j', async (body) => {
@@ -112,6 +126,23 @@ describe('rockFetch for a caller', () => {
     jest.mocked(readRockObjectCache).mockResolvedValue({ hit: false });
     global.fetch = jest.fn(async () => new Response('not json')) as any;
     await expect(rockGet('/Things')).resolves.toBe('not json');
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
+    ['/Attendances', () => rockPut('/Attendances/ScheduledPersonDecline', { attendanceId: 1 })],
+    ['/AttendanceOccurrences', () => rockPost('/AttendanceOccurrences', {})],
+  ])('purges the shared roster when a write to %s fails, answered or not, and for no other failure', async (path, write) => {
+    const roster = [['rock:attendances'], ['rock:attendanceoccurrences']];
+    for (const fail of [async () => new Response('busy', { status: 500 }), async () => { throw new Error('timed out'); }]) {
+      global.fetch = jest.fn(fail) as any;
+      jest.mocked(revalidateTag).mockClear();
+      await expect(write()).rejects.toThrow();
+      expect(jest.mocked(revalidateTag).mock.calls).toEqual(roster);
+      jest.mocked(revalidateTag).mockClear();
+      await expect(rockGet(path)).rejects.toThrow();
+      await expect(rockPut('/Things/1')).rejects.toThrow();
+      expect(revalidateTag).not.toHaveBeenCalled();
+    }
   });
 
   it('reads in the read lane', async () => {

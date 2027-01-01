@@ -8,7 +8,7 @@ jest.mock('next/cache', () => jest.requireActual<any>('../plan/__fixtures__/fake
 jest.mock('@/server-actions/internal/rockFetch', () => jest.requireActual<any>('../plan/__fixtures__/fakeRock').rockFetchMock);
 jest.mock('@/server-actions/internal/rockGrowSchedules', () => ({ fetchGrowSchedules: jest.fn(async () => []) }));
 jest.mock('@/server-actions/internal/rockPreacherNotesAttribute', () => ({ getPreacherNotesAttributeValue: jest.fn(async () => []) }));
-jest.mock('@/server-actions/rockGetRosterAssignments', () => ({ rockGetRosterAssignments: jest.fn(async () => null) }));
+jest.mock('./rosterCache', () => ({ readSharedRosterAssignments: jest.fn(async () => null) }));
 
 import { getServicePlan } from '../plan/getServicePlan';
 import { loadSharedPlanDetails, type SharedPlanEntry } from './sharedPlanSource';

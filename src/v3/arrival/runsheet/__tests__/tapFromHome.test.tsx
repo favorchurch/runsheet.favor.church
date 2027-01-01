@@ -21,6 +21,7 @@ import { AccessGate } from '../../AccessGate';
 import { HomeArrival } from '../../home/HomeArrival';
 import { HomeStage } from '../../home/HomeStage';
 import { RunsheetArrived } from '../RunsheetStage';
+import { preload } from '../../home/preload/preloads';
 
 /*
  * What a tap shows before the server has answered (issue 644), when that answer breaks off, and which
@@ -49,6 +50,7 @@ jest.mock('react-server-dom-webpack/client', () => ({
 }), { virtual: true });
 const mockLoad = jest.fn();
 jest.mock('@/v3/shell/loadAgain', () => ({ loadAgain: () => mockLoad() }));
+jest.mock('next/dist/client/components/app-router-instance', () => ({ getCurrentAppRouterState: () => state }));
 // Next's fetch cache: it needs a server's globals, and no file here sets a revalidate time.
 jest.mock('next/dist/server/lib/patch-fetch', () => ({ validateRevalidate: () => undefined }));
 jest.mock('@/v3/offline/store', () => ({
@@ -408,6 +410,18 @@ describe('a tap on a Home card', () => {
     await tap(CARD);
     expect(shapes()).toEqual(['Loading the runsheet']);
     expect(screen.queryByText('The page of /')).not.toBeInTheDocument();
+  });
+
+  it('shows them too while a preload of that runsheet has no answer yet', async () => {
+    await openAt(HOME);
+    await inView(CARD);
+    const loading = preload(CARD, (href) => prefetchReducer(state, { url: at(href), kind: 'full' }), 'rina', () => true);
+    const answerPreload = answer;
+    await tap(CARD);
+    expect(shapes()).toEqual(['Loading the runsheet']);
+    expect(screen.queryByText('The page of /')).not.toBeInTheDocument();
+    await answerPreload();
+    await loading;
   });
 
   it('shows the copy kept on the device at once', async () => {
