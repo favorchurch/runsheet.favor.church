@@ -6,7 +6,8 @@ import type { BulkTools, BulkUndo } from '@/v3/bulk/history';
 import { BulkFormatBar, SHARED_BAR_ATTR } from '@/v3/editor/BulkFormatBar';
 import { IconButton } from '@/v3/ui';
 
-const PHONE = '(max-width: 599px)';
+const PHONE_MAX_WIDTH = 599;
+const PHONE = `(max-width: ${PHONE_MAX_WIDTH}px)`;
 const onPhoneChange = (changed: () => void) => {
   const query = typeof window.matchMedia === 'function' ? window.matchMedia(PHONE) : null;
   query?.addEventListener?.('change', changed);
