@@ -167,13 +167,13 @@ describe('the open service\'s own Runsheet link', () => {
 });
 
 describe('nothing selected', () => {
-  it('shows three destinations and no live cue while nothing is running', async () => {
+  it('shows four destinations and no live cue while nothing is running', async () => {
     const read = jest.fn().mockResolvedValue([evening]);
     render(show(read, <Scope path="/services" campus="MNL" />));
     await settle();
     expect(read).toHaveBeenCalledWith('MNL');
     expect(runsheet()).toEqual(['ordinary', 'none']);
-    expect(labels()).toEqual([['Home', 'Roster', 'Services', 'Runsheet'], ['Home', 'Roster', 'Services']]);
+    expect(labels()).toEqual([['Home', 'Roster', 'Services', 'Songs', 'Runsheet'], ['Home', 'Roster', 'Services', 'Songs']]);
     expect(document.querySelector('.v3-live-dot')).toBeNull();
     expect(document.querySelector('[data-runsheet-tab]')).toBeNull();
     expectRailTabLink();
@@ -231,7 +231,7 @@ describe('nothing selected', () => {
     expectCurrent('Runsheet');
   });
 
-  it('shows three destinations on a page that never set a scope while nothing runs, reading the home campus', async () => {
+  it('shows four destinations on a page that never set a scope while nothing runs, reading the home campus', async () => {
     const read = jest.fn().mockResolvedValue([evening]);
     render(show(read, <p>Current view</p>));
     await settle();
@@ -251,7 +251,7 @@ describe('a selected service', () => {
     await settle();
     expect(read).toHaveBeenCalledWith('MNL');
     expect(runsheet()).toEqual(['ordinary', 'ordinary']);
-    expect(labels()).toEqual([['Home', 'Roster', 'Services', 'Runsheet'], ['Home', 'Roster', 'Services', 'Runsheet']]);
+    expect(labels()).toEqual([['Home', 'Roster', 'Services', 'Songs', 'Runsheet'], ['Home', 'Roster', 'Services', 'Songs', 'Runsheet']]);
     for (const nav of navs()) expect(within(nav).getByRole('link', { name: 'Runsheet' })).toHaveAttribute('href', '/services/10');
     expect(document.querySelector('[data-runsheet-tab]')).toBeInTheDocument();
     expectCurrent('Runsheet');
@@ -278,7 +278,7 @@ describe('a selected service', () => {
     expect(marks).toHaveLength(2);
     for (const mark of marks) {
       expect(mark).not.toHaveAttribute('data-none');
-      expect(mark.style.getPropertyValue('--i')).toBe('3');
+      expect(mark.style.getPropertyValue('--i')).toBe('4');
     }
   });
 

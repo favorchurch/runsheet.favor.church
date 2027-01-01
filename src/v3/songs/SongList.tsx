@@ -1,0 +1,190 @@
+'use client';
+
+import { ChevronDownIcon, ChevronUpIcon } from '@heroicons/react/24/outline';
+import { memo, type ReactNode } from 'react';
+import type { LibrarySong, SongUsageSummary } from '@/lib/v3/songs/types';
+import { formatDayMonth } from '@/v3/services/model';
+import { toneOf } from '@/v3/services/filter/tone';
+import { cx, EmptyValue } from '@/v3/ui';
+import type { SongSort, SongUsage } from './view';
+
+export interface SongListProps {
+  songs: LibrarySong[];
+  /** Absent while it is read, and when it could not be read: those cells stay empty. */
+  usage: SongUsage | undefined;
+  selected: number | null;
+  /** The sort the rows are in. */
+  sort: SongSort;
+  onSort: (sort: SongSort) => void;
+  onOpen: (songId: number) => void;
+  canEdit: boolean;
+  /** Under 600: two-line rows in place of the table. */
+  narrow: boolean;
+  year: number;
+}
+
+interface RowProps {
+  song: LibrarySong;
+  summary: SongUsageSummary | undefined;
+  /** The numbers are in: a song without any was never sung. */
+  counted: boolean;
+  selected: boolean;
+  onOpen: (songId: number) => void;
+  canEdit: boolean;
+  year: number;
+}
+
+/** "Archived", or the title is in the library more than once. */
+function Mark({ song, canEdit }: { song: LibrarySong; canEdit: boolean }) {
+  const text = song.archived ? 'Archived' : canEdit && song.double ? 'Double' : null;
+  return text ? <span className="sg-mark">{text}</span> : null;
+}
+
+const TableRow = memo(function TableRow({ song, summary, counted, selected, onOpen, canEdit, year }: RowProps) {
+  const last = summary?.last;
+  const dash = (value: string | undefined, label: string) => value ?? <EmptyValue label={label} />;
+  return (
+    // The title button is the keyboard's way in; the row is a larger target for the pointer.
+    // eslint-disable-next-line jsx-a11y/click-events-have-key-events
+    <tr className={cx(song.archived && 'sg-off')} aria-selected={selected || undefined} onClick={() => onOpen(song.id)}>
+      <th scope="row">
+        <button
+          type="button"
+          className="sg-t"
+          data-song-id={song.id}
+          onClick={(event) => {
+            event.stopPropagation();
+            onOpen(song.id);
+          }}
+        >
+          {song.title}
+        </button>
+        <Mark song={song} canEdit={canEdit} />
+        <span className="sg-under">{song.artist ?? ''}</span>
+      </th>
+      <td className="sg-c-artist">{dash(song.artist, 'No artist')}</td>
+      <td>{dash(song.key, 'No original key')}</td>
+      <td>{dash(song.bpm, 'No BPM')}</td>
+      <td className="sg-c-x">{dash(song.time, 'No time signature')}</td>
+      <td className="sg-c-x">
+        <span className="sg-themes">
+          {song.themes.length ? (
+            song.themes.map((theme) => (
+              <span key={theme} className={cx('v3-pill', 'v3-tone-' + toneOf(theme))}>
+                {theme}
+              </span>
+            ))
+          ) : (
+            <EmptyValue label="No themes" />
+          )}
+        </span>
+      </td>
+      <td className="sg-last">
+        {!counted ? null : last ? (
+          <>
+            {formatDayMonth(last.date, year)}
+            {last.campus ? <span className="v3-muted"> · {last.campus}</span> : null}
+          </>
+        ) : (
+          <EmptyValue label="Not sung yet" />
+        )}
+      </td>
+      <td className="sg-num">{!counted ? null : summary?.sung || <EmptyValue label="Not sung yet" />}</td>
+    </tr>
+  );
+});
+
+const PhoneRow = memo(function PhoneRow({ song, summary, counted, selected, onOpen, canEdit, year }: RowProps) {
+  const last = summary?.last;
+  const meta = [song.artist, song.key ? 'original ' + song.key : null, song.bpm ? song.bpm + ' BPM' : null].filter(Boolean).join(' · ');
+  return (
+    <li>
+      <button type="button" className={cx('sg-row', song.archived && 'sg-off')} data-song-id={song.id} aria-current={selected || undefined} onClick={() => onOpen(song.id)}>
+        <span className="sg-row-main">
+          <span className="v3-row-t">
+            {song.title}
+            {song.archived ? null : <Mark song={song} canEdit={canEdit} />}
+          </span>
+          <span className="v3-row-m">{song.archived ? 'Archived' : meta || 'No details yet'}</span>
+        </span>
+        <span className="sg-row-end">
+          {!counted ? null : last ? (
+            <>
+              <span>{formatDayMonth(last.date, year)}</span>
+              <span className="v3-muted">{[last.campus, `${summary.sung}×`].filter(Boolean).join(' · ')}</span>
+            </>
+          ) : (
+            <span className="v3-muted">Not sung</span>
+          )}
+        </span>
+      </button>
+    </li>
+  );
+});
+
+/** The library: a table from 600, two-line rows under it (issue 669, A1). */
+export function SongList({ songs, usage, selected, sort, onSort, onOpen, canEdit, narrow, year }: SongListProps) {
+  const row = (song: LibrarySong) => ({
+    key: song.id,
+    song,
+    summary: usage?.[song.id],
+    counted: usage !== undefined,
+    selected: selected === song.id,
+    onOpen,
+    canEdit,
+    year,
+  });
+
+  if (narrow) {
+    return (
+      <div className="sg-rows">
+        <ul className="v3-list">
+          {songs.map((song) => (
+            <PhoneRow {...row(song)} key={song.id} />
+          ))}
+        </ul>
+      </div>
+    );
+  }
+
+  const head = (label: ReactNode, by?: SongSort, className?: string) => (
+    <th scope="col" className={className} aria-sort={by && sort === by ? (by === 'az' ? 'ascending' : 'descending') : undefined}>
+      {by ? (
+        <button type="button" onClick={() => onSort(by)}>
+          {label}
+          {sort !== by ? null : by === 'az' ? (
+            <ChevronUpIcon aria-hidden="true" className="sg-chev" />
+          ) : (
+            <ChevronDownIcon aria-hidden="true" className="sg-chev" />
+          )}
+        </button>
+      ) : (
+        label
+      )}
+    </th>
+  );
+
+  return (
+    <div className="sg-tbl-wrap">
+      <table className="sg-tbl">
+        <thead>
+          <tr>
+            {head('Title', 'az')}
+            {head('Artist', undefined, 'sg-c-artist')}
+            {head('Original key')}
+            {head('BPM')}
+            {head('Time', undefined, 'sg-c-x')}
+            {head('Themes', undefined, 'sg-c-x')}
+            {head('Last sung', 'last')}
+            {head('Sung', 'most', 'sg-num')}
+          </tr>
+        </thead>
+        <tbody>
+          {songs.map((song) => (
+            <TableRow {...row(song)} key={song.id} />
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
