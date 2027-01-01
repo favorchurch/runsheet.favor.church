@@ -108,13 +108,12 @@ function usePhoneSteps(scene: PhoneScene) {
       if (wrap && row && bar) wrap.scrollTop += row.getBoundingClientRect().bottom + PICTURE_ROW_GAP - bar.getBoundingClientRect().top;
     };
     /** The keyboard and the link field change the room after a step: the table is held in its place until they have. */
-    const hold = (then?: () => void, ticks = 20) => {
+    const hold = (ticks = 20) => {
       timers.push(
         window.setTimeout(() => {
           if (stand === 'row') toRow();
           else toEnd();
-          if (ticks > 1) hold(then, ticks - 1);
-          else then?.();
+          if (ticks > 1) hold(ticks - 1);
         }, 100),
       );
     };
@@ -144,11 +143,10 @@ function usePhoneSteps(scene: PhoneScene) {
             when(
               () => toolRow()?.querySelector<HTMLElement>('[aria-label="' + press + '"]'),
               (button) => {
-                // The link field changes the room, so the table is held after that press. Open swatches may move the table
-                // themselves (R3-1): it takes its place before that press, and the scene moves nothing after it.
-                if (press !== 'Attach link') return hold(() => button.click());
                 button.click();
-                hold();
+                // The link field changes the room, so the table is held after that press. The colour picture stands as the
+                // stamped one: placed once before the cell opens, and left to the open swatches to move (R3-1).
+                if (press === 'Attach link') hold();
               },
               200,
             );

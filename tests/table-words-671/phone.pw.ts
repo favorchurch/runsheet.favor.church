@@ -132,14 +132,19 @@ const room = (page: Page) =>
     return { height: Math.round(floor - top), whole: rows.filter((r) => r.top >= top - 0.5 && r.bottom <= floor + 0.5).length };
   });
 
-/** The table is at its end, with Add activity and the foot above the cell bar. */
-async function expectAtEnd(page: Page) {
-  await expect.poll(() => page.locator('.v3-bk-wrap').evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1);
+/** Add activity and the foot stand above the cell bar. */
+async function expectFootAboveBar(page: Page) {
   const bar = (await cellBar(page).boundingBox())!;
   for (const part of [page.getByRole('button', { name: 'Add activity' }), page.locator('.v3-bk-foot')]) {
     const box = (await part.boundingBox())!;
     expect(box.y + box.height).toBeLessThanOrEqual(bar.y + 0.5);
   }
+}
+
+/** The table is at its end, with Add activity and the foot above the cell bar. */
+async function expectAtEnd(page: Page) {
+  await expect.poll(() => page.locator('.v3-bk-wrap').evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1);
+  await expectFootAboveBar(page);
 }
 
 /** The last row stands whole under the headings and just above the cell bar, with Add activity and the foot out of view. */
@@ -210,7 +215,8 @@ const PICTURES: Record<string, (page: Page) => Promise<void>> = {
   'S671-phone-colour': async (page) => {
     const swatches = page.getByRole('dialog', { name: 'Text colour' });
     await expect(swatches).toBeVisible();
-    await expectAtEnd(page);
+    // Not at the table's end, as the stamped 390-09-words-colour stands (swatches.pw.ts).
+    await expectFootAboveBar(page);
     // The open swatches leave the words in view.
     await expectWordsInView(page);
     const words = await page.evaluate(() => window.getSelection()!.getRangeAt(0).getBoundingClientRect().bottom);
