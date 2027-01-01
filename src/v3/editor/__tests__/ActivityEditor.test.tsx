@@ -507,3 +507,115 @@ describe('activity editor', () => {
     expect(within(editor()).getByRole('button', { name: 'Also set for 4PM, now G' })).toBeInTheDocument();
   });
 });
+
+describe('Issue 251: the song line shows the key and a visible edit button', () => {
+  const LONG = 'Glass River Hymn Through The Long Quiet Evening Service';
+  function open({ titleText, songKeys = '', offline = false, search = true }: { titleText: string; songKeys?: string; offline?: boolean; search?: boolean }) {
+    const plan = fixturePlan({ canEdit: true });
+    const base = plan.activities[0];
+    const activity = {
+      ...base,
+      id: 101,
+      title: `<p>${titleText}</p>`,
+      titleText,
+      songItemId: 555,
+      songKeys,
+      fields: { ...base.fields, ACTIVITYTITLE: `<p>${titleText}</p>`, SONGITEMID: '555', SONGKEYS: songKeys },
+    };
+    const set = jest.fn();
+    const searchSongs = jest.fn(async () => [{ id: 12, title: 'Cedar Field Morning', key: 'C' }]);
+    const draft: EditorDraft = {
+      rows: [activity],
+      songs: [{ id: 555, title: LONG, key: 'G' }],
+      songKeysEnabled: true,
+      isNew: false,
+      ready: true,
+      dirty: false,
+      saving: false,
+      blocked: false,
+      offline,
+      kept: false,
+      failure: null,
+      review: null,
+      set,
+      changed: () => false,
+      notSaved: () => false,
+      invalid: () => undefined,
+      conflict: () => null,
+      onSongPicked: () => undefined,
+      save: async () => true,
+      cancel: () => undefined,
+      ask: (go) => go(),
+    };
+    render(
+      <MotionProvider>
+        <EditorDraftContext.Provider value={draft}>
+          <ActivityEditor activity={activity} plan={plan} services={search ? { ...SERVICES, searchSongs } : undefined} onClose={() => undefined} />
+        </EditorDraftContext.Provider>
+      </MotionProvider>,
+    );
+    return { set, searchSongs };
+  }
+  const line = () => editor().querySelector<HTMLElement>('.v3-ed-songs li')!;
+  const pencil = () => within(line()).getByRole('button', { name: `Change song ${LONG}` });
+  const nameButton = () => within(line()).getByRole('button', { name: `${LONG} Original key G` });
+  const searchBox = () => within(editor()).queryByRole('searchbox', { name: 'Search the song library' });
+  const tap = (el: HTMLElement) => {
+    fireEvent.mouseDown(el);
+    fireEvent.click(el);
+  };
+
+  it('reads name, original key, key selector, edit, cross, with the keys of the title on the selector', () => {
+    open({ titleText: 'I Found Joy (Bb-B)' });
+    const names = within(line()).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent);
+    expect(names).toEqual([`${LONG}Original key G`, `Change key Bb-B for ${LONG}`, `Change song ${LONG}`, `Remove ${LONG}`]);
+    expect(within(line()).getByRole('button', { name: `Change key Bb-B for ${LONG}` })).toHaveTextContent('Bb-B');
+  });
+
+  it('reads Set key on the selector when neither the title nor the service holds a key', () => {
+    open({ titleText: 'I Found Joy' });
+    expect(within(line()).getByRole('button', { name: `Set key for ${LONG}` })).toHaveTextContent('Set key');
+    expect(pencil()).toBeEnabled();
+  });
+
+  it('opens the song search from the edit button, picks a song, and the name still opens the same search', async () => {
+    const { set } = open({ titleText: 'I Found Joy' });
+    tap(pencil());
+    expect(pencil()).toHaveAttribute('aria-expanded', 'true');
+    expect(searchBox()).toBeInTheDocument();
+    fireEvent.click(await within(editor()).findByRole('button', { name: /Cedar Field Morning/ }));
+    expect(searchBox()).not.toBeInTheDocument();
+    expect(set.mock.calls.some((call) => JSON.stringify(call).includes('12'))).toBe(true);
+
+    tap(nameButton());
+    expect(searchBox()).toBeInTheDocument();
+  });
+
+  it('closes on a second press of either button, and Escape gives the focus back to the one that opened it', () => {
+    open({ titleText: 'I Found Joy' });
+    tap(pencil());
+    tap(pencil());
+    expect(searchBox()).not.toBeInTheDocument();
+    tap(nameButton());
+    tap(pencil());
+    expect(searchBox()).not.toBeInTheDocument();
+
+    tap(pencil());
+    fireEvent.keyDown(searchBox()!, { key: 'Escape' });
+    expect(pencil()).toHaveFocus();
+    tap(nameButton());
+    fireEvent.keyDown(searchBox()!, { key: 'Escape' });
+    expect(nameButton()).toHaveFocus();
+  });
+
+  it('offline the edit button is off like the cross, and without a song search there is none', () => {
+    open({ titleText: 'I Found Joy', offline: true });
+    expect(pencil()).toBeDisabled();
+    expect(within(line()).getByRole('button', { name: `Remove ${LONG}` })).toBeDisabled();
+  });
+
+  it('shows no edit button when the editor has no song search', () => {
+    open({ titleText: 'I Found Joy', search: false });
+    expect(within(line()).queryByRole('button', { name: /^Change song/ })).not.toBeInTheDocument();
+  });
+});

@@ -168,6 +168,12 @@ test.describe('S251-edit song key controls', () => {
       expect(overlaps(songBtnBox, edKeyBox), `${browserName} ${phone.width} Change song overlaps key button`).toBe(false);
       const edRemoveBox = (await page.locator('.v3-ed-songs button[aria-label^="Remove "]').first().boundingBox())!;
       expect(overlaps(songBtnBox, edRemoveBox), `${browserName} ${phone.width} Change song overlaps remove button`).toBe(false);
+      const edPencilBox = (await page.locator('.v3-ed-songs button[aria-label^="Change song "]').first().boundingBox())!;
+      expect(edPencilBox.height, `${browserName} ${phone.width} edit button height`).toBeGreaterThanOrEqual(44);
+      expect(edPencilBox.width, `${browserName} ${phone.width} edit button width`).toBeGreaterThanOrEqual(44);
+      for (const [what, box] of [['song name', songBtnBox], ['key button', edKeyBox], ['remove button', edRemoveBox]] as const) {
+        expect(overlaps(edPencilBox, box), `${browserName} ${phone.width} edit button overlaps ${what}`).toBe(false);
+      }
       await assertNoHorizontalOverflow(page, `${browserName} Editor ${phone.width}`);
     }
 

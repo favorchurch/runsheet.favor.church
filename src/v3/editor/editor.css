@@ -86,6 +86,35 @@
     min-height: var(--touch);
   }
 }
+/* The song line in Edit activity (issue 251): name and original key, the key, the pencil, the cross. A long name wraps;
+   the key goes under the name only when the line has no room for it, and the pencil and the cross stay together. */
+.v3 .v3-ed-songs-act li,
+.v3 .v3-ed-songs-act li:has(.v3-sk-wrap) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s2);
+  padding: var(--s1) 0;
+}
+.v3 .v3-ed-songs-act li > .v3-ws-song,
+.v3 .v3-ed-songs-act li:has(.v3-sk-wrap) > .v3-ws-song {
+  flex: 1 1 calc(var(--s7) * 3);
+}
+.v3 .v3-ed-song-txt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--s2);
+  min-width: 0;
+}
+.v3 .v3-ed-song-txt .v3-ws-trunc {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.v3 .v3-ed-song-acts {
+  display: inline-flex;
+  flex: none;
+  margin-left: auto;
+}
 
 /* A draft's duration box (runsheet 542, B5): the number and "min" sit together in the middle cell. */
 .v3 .v3-ed .v3-ed-num {

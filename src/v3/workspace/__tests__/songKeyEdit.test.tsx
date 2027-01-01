@@ -244,6 +244,7 @@ describe('H2: stored key is shown before title and never substituted with librar
     expand('Morning Praise');
     expect(screen.queryByRole('button', { name: /Set key|Change key/ })).not.toBeInTheDocument();
     expect(within(rowOf('Morning Praise')).getByText(/Key Bb-B/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^(Change song|Remove) / })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Table' }));
     expect(screen.queryByRole('button', { name: /Set key|Change key/ })).not.toBeInTheDocument();
   });
