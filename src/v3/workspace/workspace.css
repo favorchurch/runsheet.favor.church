@@ -1461,6 +1461,7 @@
 }
 /* Tabs that stand on the bar's lower edge (Rico, 31 Dec): the open one light green, the others outlined. */
 .v3 .v3-day-tab {
+  position: relative;
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -1501,9 +1502,11 @@
     background: color-mix(in srgb, var(--nav-ink) 20%, var(--nav-bg));
   }
 }
-/* Changes there wait for Save. */
+/* Changes there wait for Save. The dot stands in the tab's own side room, so the tabs after it do not move (issue 740). */
 .v3 .v3-day-dot {
-  flex: none;
+  position: absolute;
+  top: calc(50% - var(--s1));
+  right: calc((var(--s3) - var(--s2)) / 2);
   width: var(--s2);
   height: var(--s2);
   border-radius: 50%;
@@ -1567,6 +1570,36 @@
   .v3 .v3-wsbar[data-tabs] > .v3-wsbar-tools:not([data-formatting]) > .v3-wsbar-undo:disabled {
     display: none;
   }
+}
+
+/* ---------- issue 740: the tabs stay in one place ---------- */
+/* Beside the tabs the format tools have a box of their own after them. It takes the room that is left and scrolls inside
+   itself; a tab gives way only when that box is down to about one tool. */
+.v3 .v3-wsbar[data-tabs] > .v3-wsbar-tools[data-part='undo'] {
+  flex: none;
+}
+.v3 .v3-wsbar[data-tabs] > .v3-wsbar-tools[data-part='format'] {
+  flex: 1 1 0;
+  min-width: calc(var(--cell) + var(--s4));
+}
+.v3 .v3-wsbar[data-tabs][data-formatting] > .v3-wsbar-gap {
+  display: none;
+}
+/* The shade that says there are more tools is at the end of their own box, not at the end of the bar. */
+.v3 .v3-wsbar[data-tabs]:has(> .v3-wsbar-tools[data-part='format'])::after {
+  content: none;
+}
+.v3 .v3-wsbar-tools > .v3-wsbar-more {
+  position: sticky;
+  right: 0;
+  align-self: stretch;
+  width: var(--s5);
+  margin-left: calc(var(--s5) * -1);
+  pointer-events: none;
+  background: linear-gradient(to right, transparent, var(--nav-bg));
+}
+.v3 .v3-wsbar-tools[data-end] > .v3-wsbar-more {
+  visibility: hidden;
 }
 
 /* ================= Timeline spacing (Rico's mobile prototype, Dec 2026, "keep it") ================= */
