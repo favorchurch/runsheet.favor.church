@@ -3,7 +3,7 @@
 import { ChevronDownIcon, ClockIcon, SignalIcon } from '@heroicons/react/24/outline';
 import { useEffect, useMemo, useState } from 'react';
 import type { CampusClock } from '@/lib/runsheetLiveProgress';
-import type { PlanActivity, SaveFieldResult } from '@/lib/v3/plan/types';
+import type { PlanActivity, SaveFieldResult, ServicePlan } from '@/lib/v3/plan/types';
 import '@/v3/actions/actions.css';
 import { ServiceActionsHost } from '@/v3/actions/ServiceActions';
 import { FIXTURE_NOW, fixtureServiceApi } from '@/v3/actions/fixtures/data';
@@ -34,6 +34,7 @@ import { retime, type TeamViewId } from '@/v3/workspace/model';
 import { moveTo, timeChanges } from '@/v3/workspace/reorder';
 import type { MoveRecord } from '@/v3/workspace/useReorder';
 import { ServiceWorkspace, type TodayChoice } from '@/v3/workspace/ServiceWorkspace';
+import type { WorkspaceSong } from '@/v3/workspace/types';
 import { WorkspaceSkeleton } from '@/v3/workspace/states';
 import '@/v3/workspace/workspace.css';
 import { serviceWindow, type ServiceSchedule } from '../lifecycle';
@@ -189,6 +190,12 @@ type Role = 'planner' | 'volunteer' | 'brisbane';
 
 export interface R6Options {
   songKeys?: boolean;
+  /** Changes the made-up plan before it is shown. Keep it stable: a new function makes a new plan. */
+  reshape?: (plan: ServicePlan) => ServicePlan;
+  /** Songs per activity instead of the fixture's. */
+  songs?: Readonly<Record<number, readonly WorkspaceSong[]>>;
+  /** The 9:00 AM service without presence, the change bar and restricted notes. */
+  quiet?: boolean;
   /** Enables interactive song key editing (SONGKEYS field + made-up 4PM sibling offer) for /dev/v3/S251-edit. */
   songKeysEdit?: boolean;
   role?: Role;
@@ -369,7 +376,7 @@ function useOpeningSteps({ open, finish, focusEdit, top, act, reveal, swiped, pr
 
 function Workspace({ options, serviceId, picked, onPick }: { options: R6Options; serviceId: ServiceId; picked: boolean; onPick?: (id: number) => void }) {
   const role = options.role ?? 'planner';
-  const service: FixtureService = SERVICES[serviceId];
+  const service = useMemo<FixtureService>(() => (options.quiet ? { ...SERVICES[serviceId], busy: false } : SERVICES[serviceId]), [serviceId, options.quiet]);
   const canEdit = role !== 'volunteer';
   const clock = CLOCKS[options.clock ?? 'during'];
   const shell = useShell();
@@ -431,7 +438,8 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
   /** The S251 table shows the prep pencil and its day tag on the first activity, as an editor sees them before the service. */
   const prepOpt = options.prep ?? (options.songKeys && options.bulk ? { start: 23 * 60 + 30 } : undefined);
   const [prepStart, setPrepStart] = useState(prepOpt?.start ?? service.start);
-  const plan = useMemo(() => withStart(planned, prepStart), [planned, prepStart]);
+  const { reshape } = options;
+  const plan = useMemo(() => withStart(reshape ? reshape(planned) : planned, prepStart), [planned, prepStart, reshape]);
   const prep = useMemo<PrepHost | undefined>(() => {
     if (!prepOpt) return undefined;
     const event = service.time ? parseTimeToMinutes(service.time) : null;
@@ -482,7 +490,7 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
         }
       : options.songKeys
         ? MADE_UP_SONGS
-        : FIXTURE_SONGS;
+        : (options.songs ?? FIXTURE_SONGS);
   const fixtureDraft = useMemo<DraftHost | undefined>(() => {
     if (options.draft) return options.draft;
     if (!options.songKeysEdit) return undefined;
@@ -594,7 +602,7 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
             date={service.date}
             sub={service.sub}
             savedAt="9:46 AM"
-            songs={options.sections ? NO_SONGS : options.songKeys ? MADE_UP_SONGS : FIXTURE_SONGS}
+            songs={options.sections ? NO_SONGS : options.songKeys ? MADE_UP_SONGS : (options.songs ?? FIXTURE_SONGS)}
             compare={options.compare || (options.sections && service.schedule.dateKey !== null) ? parts.compare : undefined}
             actions={actions}
             offline={offline}
