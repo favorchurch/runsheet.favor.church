@@ -166,14 +166,20 @@ describe('selecting a block', () => {
     render(<Harness />);
     select('5:3');
     key('5:3', 'ArrowRight', { shiftKey: true });
+    expect(marked()).toHaveLength(2);
     await act(async () => void key('5:3', 'F2'));
-    expect(marked()).toEqual([]);
     expect(cell('5:3')).toHaveAttribute('data-editing');
+    // A block that was only hidden by the open cell would be back once it closes.
+    await act(async () => void fireEvent.keyDown(within(cell('5:3')).getByRole('textbox'), { key: 'Escape' }));
+    expect(marked()).toEqual([]);
     await act(async () => void select('8:3'));
     key('8:3', 'ArrowRight', { shiftKey: true });
+    expect(marked()).toHaveLength(2);
     key('8:3', 'Enter');
-    expect(marked()).toEqual([]);
     expect(selected()).toBe('9:3');
+    await act(async () => void cell('8:3').focus());
+    expect(selected()).toBe('8:3');
+    expect(marked()).toEqual([]);
   });
 
   it('clears every cell of a block on Delete, not its first cell alone', () => {

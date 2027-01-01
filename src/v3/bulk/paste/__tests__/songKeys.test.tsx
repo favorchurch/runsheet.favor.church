@@ -15,8 +15,6 @@ import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
 import { loadWorkspaceSongs } from '@/v3/workspace/loadSongs';
 import type { WorkspaceSong } from '@/v3/workspace/types';
 import { Harness, pressSave } from '../../__fixtures__/harness';
-import { BLOCK_ATTR } from '../../block/format';
-import { forgetCopy } from '../source';
 
 /*
  * Issue 671 on issue 251: a pasted song keeps both its keys. Copied on the real grid, carried by the clipboard's
@@ -32,6 +30,19 @@ jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.f
 jest.mock('next/cache', () => jest.requireActual('@/server-actions/v3/plan/__fixtures__/fakeDataCache').nextCacheMock);
 jest.mock('@/server-actions/internal/rockFetch', () => jest.requireActual('@/server-actions/v3/plan/__fixtures__/fakeRock').rockFetchMock);
 jest.mock('@/server-actions/internal/rockGrowSchedules', () => ({ fetchGrowSchedules: jest.fn(async () => []) }));
+
+// The block's own two modules are reached by name and by mark, so that this file also loads over a tree without them,
+// where each test fails by what the grid does.
+const BLOCK_ATTR = 'data-runsheet';
+const SOURCE: string = '../source';
+/** What was last copied here goes, so that a paste has the clipboard alone. */
+function forgetCopy(): void {
+  try {
+    (jest.requireActual(SOURCE) as { forgetCopy: () => void }).forgetCopy();
+  } catch {
+    // No such module: nothing is kept.
+  }
+}
 
 /** Service B in the fake Rock: its first row, "Welcome", holds no song. */
 const SERVICE_B = 42;
@@ -153,7 +164,8 @@ describe('a pasted song whose library key is all it has (T1)', () => {
     expect(cell('0:0')).toHaveTextContent(ORIGINAL);
     await freshMount();
     expect(cell('0:0')).toHaveTextContent(ORIGINAL);
-    expect(played('0:0')).not.toBe('G');
+    // No key is played here: the control still offers one.
+    expect(played('0:0')).toBe('Set key');
   });
 
   it('is brought back right by Undo and Redo (T3)', async () => {
@@ -210,6 +222,8 @@ describe('a pasted song with a played key (T2)', () => {
   });
 });
 
+// The first three go by what the page read of the song, which is laid over the draft's knowledge on every render.
+// Only a song the draft alone knows, picked or pasted here, tells whether a paste leaves that knowledge be.
 describe('what the service already knows of a song (T4)', () => {
   /** The clipboard saying other things of song 911 than this service knows. */
   const saying = (forms: Record<string, string>, change: (song: { title: string; original?: string }) => void) => {
@@ -257,15 +271,41 @@ describe('what the service already knows of a song (T4)', () => {
   });
 
   /** The song is picked here, so only the draft knows it: no read of the page puts it back after a paste. */
-  async function mountPicked() {
-    await mountB({ searchSongs: async () => [{ id: String(SONG), title: 'Morning Mercies', key: 'G' }] });
+  async function mountPicked(libraryKey = 'G') {
+    await mountB({ searchSongs: async () => [{ id: String(SONG), title: 'Morning Mercies', ...(libraryKey ? { key: libraryKey } : {}) }] });
     fireEvent.contextMenu(cell('0:0'));
     fireEvent.click(within(await screen.findByRole('group', { name: /row actions for/ })).getByRole('button', { name: 'Add song' }));
     const dialog = await screen.findByRole('dialog', { name: /^Song, / });
     fireEvent.change(within(dialog).getByPlaceholderText('Search by title'), { target: { value: 'Morn' } });
     fireEvent.click(await within(dialog).findByRole('button', { name: /Morning Mercies/ }));
-    expect(cell('0:0')).toHaveTextContent('Morning Mercies Original key G');
+    expect(cell('0:0')).toHaveTextContent(libraryKey ? 'Morning Mercies Original key ' + libraryKey : 'Morning Mercies');
   }
+
+  it('takes no original key from the clipboard for a song picked here without one', async () => {
+    const forms = saying(copyFromA(), (song) => {
+      song.original = 'A';
+    });
+    await mountPicked('');
+    await paste('1:0', forms);
+    for (const at of ['0:0', '1:0']) {
+      expect(cell(at)).toHaveTextContent('Morning Mercies');
+      expect(cell(at)).not.toHaveTextContent('Original key');
+    }
+  });
+
+  it('lets a later copy name a song whose first copy carried only the stand-in', async () => {
+    const real = copyFromA();
+    const standIn = saying(real, (song) => {
+      song.title = 'Song from the library';
+      delete song.original;
+    });
+    await mountB();
+    await paste('0:0', standIn);
+    expect(cell('0:0')).toHaveTextContent('Song from the library');
+    await paste('1:0', real);
+    expect(cell('1:0')).toHaveTextContent('Morning Mercies Original key G');
+    expect(cell('0:0')).toHaveTextContent('Morning Mercies Original key G');
+  });
 
   it.each<[string, (song: { title: string; original?: string }) => void]>([
     ['another name and key', (song) => Object.assign(song, { title: 'Another name', original: 'A' })],

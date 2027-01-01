@@ -101,6 +101,7 @@ describe('readBlock', () => {
     ['a number', 7],
     ['an object', { toString: 1 }],
     ['empty', ''],
+    ['blank', '   '],
     ['too long', 'G'.repeat(101)],
     ['a line break', 'G' + String.fromCharCode(10) + 'https://evil.example'],
     ['a zero byte', 'G' + String.fromCharCode(0)],

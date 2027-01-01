@@ -754,7 +754,8 @@ export function useCardsDraft(options: CardsDraftOptions) {
       onSongPicked: (song) => known.set(Number(song.id), { ...known.get(Number(song.id)), ...song }),
       // What the clipboard says of a song counts only where nothing is known of it: any web page can write it.
       onSongPasted: (song) => {
-        if (!known.has(Number(song.id))) known.set(Number(song.id), song);
+        // A copy can carry the stand-in for a song not loaded yet: it names nothing, so a later copy still can.
+        if (song.title !== LIBRARY_SONG && !known.has(Number(song.id))) known.set(Number(song.id), song);
       },
       onKeySet: recordKeySet,
       otherServiceKeyTargets: offerKeyTargets,
