@@ -10,6 +10,7 @@ import { getTabbable } from '@/v3/ui';
 import { AppShell } from '../AppShell';
 import { PageHeader } from '../PageHeader';
 import { RAIL_COOKIE } from '../railPreference';
+import { resetReadAccessForTests } from '../readAccess';
 import { useShellDestination } from '../ShellContext';
 
 // jsdom has no constructable stylesheets, so the elements themselves are left out: these tests are about where they go.
@@ -44,6 +45,7 @@ function clearRailCookie() {
 }
 
 beforeEach(() => {
+  resetReadAccessForTests();
   mockPathname.mockReturnValue('/');
   clearRailCookie();
 });
@@ -91,6 +93,8 @@ describe('Connect AI in the shell', () => {
         jest.doMock('react', () => React);
         jest.doMock('react/jsx-runtime', () => ReactJsxRuntime);
         const { AppShell: IsolatedAppShell } = await import('../AppShell');
+        // A page load of its own, on a device nobody has used.
+        window.localStorage.clear();
         const view = render(
           <IsolatedAppShell user={USER} {...props}>
             <p>Page body</p>

@@ -5,13 +5,20 @@ import Link from 'next/link';
 import { useNavTrail } from './navTrail';
 import { usePathname } from 'next/navigation';
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
+import { SearchParamsContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { ConnectAi as OwnConnectAi } from '@/connect-ai/own/react';
 import { ConnectAi } from '@/connect-ai/react';
+import { forgetKept } from '@/v3/draft/kept';
 import { guardRouter } from '@/v3/draft/leave/guardRouter';
+import { holdDevice, sayWhoIsIn, watchDevice } from '@/v3/offline/deviceTurn';
 import { KeptLeaveDialog } from '@/v3/service-day/KeptLeaveDialog';
 import { Avatar, cx, RunsheetIcon, SidebarIcon, SkipLink, Spinner } from '@/v3/ui';
+import { RefusedShapes } from '@/v3/arrival/AccessGate';
+import { clearCompareReturns } from '@/v3/workspace/compareReturn';
 import { Welcome } from '@/v3/welcome/Welcome';
+import { useOnline } from '@/v3/workspace/useOnline';
 import { AccountDialog } from './AccountDialog';
 import { AssistantDotContext, useConnectedAssistantsDot } from './ConnectedAssistantsSection';
 import type { ConnectedAssistants } from './connectedAssistants';
@@ -19,19 +26,23 @@ import { DESTINATIONS, destinationFor, type DestinationId } from './destinations
 import { countText, useCountOnIcons } from './countIcons';
 import { usePageTransition } from './pageTransition';
 import { railCookie } from './railPreference';
+import { ACCESS_ENDED, endAccess, keepAccess, startAccess, takeLayout, takeRead } from './readAccess';
 import { useServicesScrollReturn } from './scrollMemory';
+import { useFullLoad } from './useFullLoad';
 import { LiveServicesContext, ShellContext, type ShellContextValue, type ShellPerson } from './ShellContext';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import type { LiveNavScope, ReadLiveNav, RunsheetNav } from './liveNavigation';
 import { useLiveNavigation } from './useLiveNavigation';
 import { useRosterCount } from './useRosterCount';
-import type { ShellUser } from './shellUser';
+import { NOBODY_YET, type ShellUser } from './shellUser';
 
 export interface AppShellProps {
   /** The signed-in person. While `pending`, the tabs work and the account place says "Signing in". */
   user: ShellUser;
   /** Who the gate let in on this load, for pages that show something kept on the device. */
   confirmed?: ShellPerson | null;
+  /** ISO time the layout was read, which tells a refresh of it from the same one shown again. */
+  readAt?: string;
   children: ReactNode;
   /** The page shown when it is not the browser's address: /signin shows the page that was asked for. */
   path?: string;
@@ -87,6 +98,11 @@ const NO_LIVE_IDS: readonly number[] = [];
  * link only for a selected service (#243).
  */
 const RUNSHEET_TAB: RunsheetNav = { href: '/runsheet', live: false, liveIds: [] };
+
+function onVisibility(change: () => void): () => void {
+  document.addEventListener('visibilitychange', change);
+  return () => document.removeEventListener('visibilitychange', change);
+}
 
 function isRunsheetTab(pathname: string | null): boolean {
   return (pathname || '').split(/[?#]/)[0].replace(/\/+$/, '') === '/runsheet';
@@ -159,7 +175,7 @@ function NavLinks({ current, rosterCount, runsheet, pending }: { current: Active
  * 72), the bottom tab bar under 900, and one main landmark for the page. Pages render their own
  * header (PageHeader) and the only h1.
  */
-export function AppShell({ user, confirmed = null, children, path, rosterCount: fixedCount, liveRosterCount = false, initialCollapsed = false, current, homeCampus = null, readLiveNav, connectAi = false, ownButton = false, assistants, welcome = false }: AppShellProps) {
+export function AppShell({ user: signedIn, confirmed = null, readAt, children, path, rosterCount: fixedCount, liveRosterCount = false, initialCollapsed = false, current, homeCampus = null, readLiveNav, connectAi = false, ownButton = false, assistants, welcome = false }: AppShellProps) {
   // Both button versions register the same custom element name, so latch the first chosen version for this mount.
   const requestedButton: 'own' | 'legacy' | null = ownButton ? 'own' : connectAi ? 'legacy' : null;
   const [latchedButton, setLatchedButton] = useState<'own' | 'legacy' | null>(requestedButton);
@@ -178,11 +194,6 @@ export function AppShell({ user, confirmed = null, children, path, rosterCount: 
   // Every useRouter() under the shell asks before it loses unsaved changes (issue 542, D5).
   const router = useContext(AppRouterContext);
   const guardedRouter = useMemo(() => router && guardRouter(router), [router]);
-  const countedPerson = liveRosterCount ? confirmed?.personId ?? null : null;
-  const { count, report, refresh } = useRosterCount(countedPerson, pathname);
-  useCountOnIcons(count, countedPerson);
-  const rosterCount = fixedCount ?? count ?? 0;
-  const rosterReports = useMemo(() => ({ report, refresh }), [report, refresh]);
   const mainRef = useRef<HTMLElement>(null);
   const { leaving, onClick: onNavigate } = usePageTransition(pathname, mainRef);
   useServicesScrollReturn(pathname);
@@ -216,8 +227,59 @@ export function AppShell({ user, confirmed = null, children, path, rosterCount: 
   const [collapsed, setCollapsed] = useState(initialCollapsed);
   const [accountOpen, setAccountOpen] = useState(false);
   // Held here, above every page, so what one of them learns takes the saved copies away from all.
-  const [revokedBy, setRevokedBy] = useState<string>();
-  const revoke = useCallback((stamp: string | null) => setRevokedBy(stamp ?? ''), []);
+  // It starts from what was learned before this shell came (readAccess.ts).
+  const [access, setAccess] = useState(() => startAccess(confirmed?.accessStamp, readAt));
+  const { revokedBy, newest } = access;
+  const revoke = useCallback((stamp: string | null, at?: string) => setAccess((was) => takeRead(was, stamp, at)), []);
+  // With the stamp, as two servers can read in the same millisecond.
+  const thisLayout = `${readAt} ${confirmed?.accessStamp}`;
+  const [layoutRead, setLayoutRead] = useState(thisLayout);
+  if (layoutRead !== thisLayout) {
+    setLayoutRead(thisLayout);
+    // In the render that takes the layout, so that a refused one is never drawn.
+    setAccess((was) => takeLayout(was, confirmed?.accessStamp, readAt));
+  }
+  useLayoutEffect(() => keepAccess(access), [access]);
+
+  // The device changed hands. Drawn before the browser paints, the page on screen included. From here on no layout,
+  // page or answer of this document counts: it names nobody and mounts no page, only its shapes, until a full load.
+  const end = useCallback(() => setAccess(endAccess()), []);
+  useEffect(() => watchDevice(() => flushSync(end)), [end]);
+  // Before anybody is let in, and while a sign-in starts by itself, there is no page of anyone to take away.
+  const ended = revokedBy === ACCESS_ENDED && !signedIn.pending;
+  const known = confirmed !== null;
+  // In the commit that lets the person in, before the browser paints it and before the device is claimed.
+  useLayoutEffect(() => {
+    if (!signedIn.pending && !ended && !holdDevice(known)) end();
+  }, [signedIn.pending, known, layoutRead, ended, end]);
+  // A refused layout names nobody, so nobody is told of it.
+  const letIn = signedIn.pending || ended || access.layoutRefused ? undefined : confirmed?.personId;
+  useEffect(() => {
+    if (letIn && readAt) sayWhoIsIn(letIn, readAt);
+  }, [letIn, readAt]);
+
+  // The page that went may just have left its draft to be kept. It would stop the full load and be asked about.
+  useLayoutEffect(() => {
+    if (ended) forgetKept();
+  }, [ended]);
+
+  // After the pages are gone, the compares this tab remembered go too.
+  useEffect(() => {
+    if (ended) clearCompareReturns();
+  }, [ended]);
+
+  // A layout older than the newest read, with another stamp, names nobody.
+  const user = ended || (access.layoutRefused && confirmed?.accessStamp !== newest?.stamp) ? NOBODY_YET : signedIn;
+  const countedPerson = liveRosterCount && !user.pending ? confirmed?.personId ?? null : null;
+  const { count, report, refresh } = useRosterCount(countedPerson, pathname);
+  useCountOnIcons(count, countedPerson);
+  const rosterCount = user.pending ? 0 : fixedCount ?? count ?? 0;
+  const rosterReports = useMemo(() => ({ report, refresh }), [report, refresh]);
+  // Offline, a load would leave the app, so it waits, and so does a tab nobody looks at.
+  const online = useOnline();
+  const query = useContext(SearchParamsContext)?.toString() ?? '';
+  const visible = useSyncExternalStore(onVisibility, () => document.visibilityState !== 'hidden', () => true);
+  useFullLoad(ended && online && visible, `${address}?${query}`);
 
   const toggleRail = () => {
     const next = !collapsed;
@@ -225,7 +287,7 @@ export function AppShell({ user, confirmed = null, children, path, rosterCount: 
     setCollapsed(next);
   };
 
-  const shell = useMemo<ShellContextValue>(() => ({ user, confirmed, revokedBy, revoke, openAccount: () => setAccountOpen(true), setDestination: setOverride, setLiveNavScope, rosterCount: rosterReports }), [user, confirmed, revokedBy, revoke, rosterReports]);
+  const shell = useMemo<ShellContextValue>(() => ({ user, confirmed, revokedBy, newest, revoke, openAccount: () => setAccountOpen(true), setDestination: setOverride, setLiveNavScope, rosterCount: rosterReports }), [user, confirmed, revokedBy, newest, revoke, rosterReports]);
   const railLabel = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
 
   return (
@@ -291,7 +353,7 @@ export function AppShell({ user, confirmed = null, children, path, rosterCount: 
           </aside>
 
           <main id="main" ref={mainRef} tabIndex={-1} className="v3-main" data-leaving={leaving ? '' : undefined}>
-            <LiveServicesContext.Provider value={runsheet?.liveIds ?? NO_LIVE_IDS}>{children}</LiveServicesContext.Provider>
+            {ended ? <RefusedShapes /> : <LiveServicesContext.Provider value={runsheet?.liveIds ?? NO_LIVE_IDS}>{children}</LiveServicesContext.Provider>}
           </main>
 
           <nav className="v3-tabbar v3-chrome" data-runsheet-tab={runsheet ? '' : undefined} aria-label="Main">
@@ -305,7 +367,7 @@ export function AppShell({ user, confirmed = null, children, path, rosterCount: 
           </AssistantDotContext.Provider>
         )}
         {/* Here, not in the runsheet: it is asked on whatever screen follows the service with the changes (issue 670). */}
-        <KeptLeaveDialog onOpen={(id) => guardedRouter?.push('/services/' + id)} />
+        {ended ? null : <KeptLeaveDialog onOpen={(id) => guardedRouter?.push('/services/' + id)} />}
         {welcome ? <Welcome path={pathname} live={campusKnown ? answer : 'unknown'} /> : null}
       </ShellContext.Provider>
     </AppRouterContext.Provider>

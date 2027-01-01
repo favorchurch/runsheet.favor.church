@@ -1,6 +1,9 @@
+import { REDIS_KEY_PREFIX } from '@/constants/server';
+
 /**
  * A made-up Redis for lock tests: the SET NX, GET, renew and compare-and-delete commands the real lock code sends.
  * `log` takes `lock <key>` and `unlock <key>` as they happen, and tests add their Rock requests to it.
+ * Names are kept without this deployment's prefix, and a command that leaves it out is an error.
  */
 export const fakeRedis = {
   enabled: true,
@@ -20,6 +23,11 @@ export const fakeRedis = {
   },
 };
 
+const nameOf = (key: string): string => {
+  if (!key.startsWith(REDIS_KEY_PREFIX)) throw new Error(`fakeRedis: ${key} has no prefix`);
+  return key.slice(REDIS_KEY_PREFIX.length);
+};
+
 /** Stands in for '@/server-actions/internal/redisClient'. */
 export const fakeRedisClient = {
   isRedisEnabled: () => fakeRedis.enabled,
@@ -27,14 +35,16 @@ export const fakeRedisClient = {
     if (fakeRedis.down) return null;
     const [name, first, ...rest] = command.map(String);
     if (name === 'SET') {
-      if (fakeRedis.keys.has(first)) return null;
-      fakeRedis.keys.set(first, rest[0]);
-      fakeRedis.log.push(`lock ${first}`);
+      const key = nameOf(first);
+      if (fakeRedis.keys.has(key)) return null;
+      fakeRedis.keys.set(key, rest[0]);
+      fakeRedis.log.push(`lock ${key}`);
       return 'OK';
     }
-    if (name === 'GET') return fakeRedis.keys.get(first) ?? null;
+    if (name === 'GET') return fakeRedis.keys.get(nameOf(first)) ?? null;
     // EVAL <script> 1 <key> <token>: renews or deletes the key only while the token is its own.
-    const [, key, token] = rest;
+    const key = nameOf(rest[1]);
+    const token = rest[2];
     if (fakeRedis.keys.get(key) !== token) return 0;
     if (/'del'/i.test(first)) {
       fakeRedis.keys.delete(key);

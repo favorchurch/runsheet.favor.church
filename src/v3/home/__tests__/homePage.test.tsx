@@ -45,7 +45,7 @@ describe('/ (Home) page', () => {
       expect.objectContaining({ campus: 'MNL', campusName: 'Manila', today: '2026-12-13' }),
     );
     const [home] = parts(element);
-    expect(home.props).toEqual({ day: DAY, loadedAt: '9:46 AM', campus: 'MNL', readAt: 'v1', stamp: viewerStamp(user as never) });
+    expect(home.props).toEqual({ day: DAY, loadedAt: '9:46 AM', campus: 'MNL', readAt: expect.any(String), stamp: viewerStamp(user as never) });
   });
 
   it('passes the person’s own assignments, or null when the roster failed', async () => {

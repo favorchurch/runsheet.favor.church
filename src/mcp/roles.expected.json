@@ -79,6 +79,7 @@
   "no-role": null,
   "no-rock-record": null,
   "inactive": null,
+  "switched-off-group": null,
   "other-campus": {
     "campuses": ["BNE"],
     "editCampuses": ["BNE"],

@@ -29,6 +29,22 @@ function rockResponse(value: unknown): Response {
   } as Response;
 }
 
+/** The group ids of the read that asks which groups are active, or nothing for any other request. */
+function activeGroupsAsked(input: unknown): number[] | undefined {
+  const url = new URL(String(input));
+  if (!url.pathname.endsWith('/Groups') || url.searchParams.get('$select') !== 'Id,IsActive') return undefined;
+  return [...(url.searchParams.get('$filter') ?? '').matchAll(/\bId eq (\d+)/g)].map(([, id]) => Number(id));
+}
+
+/** The test's own Rock, in which every group is active. It still sees each request, and its failures stand. */
+function withActiveGroups(rock: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    const answer = await rock(input, init);
+    const asked = activeGroupsAsked(input);
+    return asked && answer.ok ? rockResponse(asked.map((Id) => ({ Id, IsActive: true }))) : answer;
+  };
+}
+
 function responseFor(path: string, url: URL): unknown {
   if (path === '/People') {
     return [{ Id: 101, FirstName: 'Test', LastName: 'Editor', Email: 'editor@example.com', PrimaryCampusId: 1 }];
@@ -66,7 +82,7 @@ describe('rockResolveAccess', () => {
       const url = new URL(String(input));
       return rockResponse(responseFor(url.pathname.replace(/^\/api/, ''), url));
     });
-    global.fetch = mockFetch;
+    global.fetch = withActiveGroups(mockFetch);
   });
 
   it.each(['', 'not json', 'null', '{}', '"text"'].flatMap((body) =>
@@ -1119,16 +1135,17 @@ describe('rockResolveAccess with fresh reads', () => {
     jest.clearAllMocks();
     mockReadRockObjectCache.mockResolvedValue({ hit: false });
     mockFetchKidsScheduleIds.mockResolvedValue(new Set<number>());
-    global.fetch = mockFetch;
+    global.fetch = withActiveGroups(mockFetch);
   });
 
   it('reads the person from Rock on a fresh read, and leaves the cached record as it was', async () => {
     const cache = new Map<string, unknown>();
-    mockReadRockObjectCache.mockImplementation(async (url) =>
-      cache.has(url) ? { hit: true, value: cache.get(url) } : { hit: false },
+    const keyOf = (url: string, params: unknown) => url + JSON.stringify(params);
+    mockReadRockObjectCache.mockImplementation(async (url, _method, params) =>
+      cache.has(keyOf(url, params)) ? { hit: true, value: cache.get(keyOf(url, params)) } : { hit: false },
     );
-    mockWriteRockObjectCache.mockImplementation(async (url, _method, _params, value) => {
-      cache.set(url, value);
+    mockWriteRockObjectCache.mockImplementation(async (url, _method, params, value) => {
+      cache.set(keyOf(url, params), value);
     });
 
     let firstName = 'Old';
@@ -1161,5 +1178,160 @@ describe('rockResolveAccess with fresh reads', () => {
 
     const after = await rockResolveAccess([101]);
     expect(after.contact.firstName).toBe('Old');
+  });
+});
+
+describe('rockResolveAccess counts active groups only', () => {
+  type Row = Record<string, unknown> & { Id: number; GroupTypeId: number };
+  const group = (Id: number, GroupTypeId: number, Name: string, ParentGroupId: number | null = null): Row => ({ Id, GroupTypeId, Name, ParentGroupId, IsActive: true });
+  const GLOBAL_BY_ID = group(4, 99, 'Made-up global editors');
+  const WEB_DEVELOPER = group(32880, 1, 'GLB | Web Developer');
+  const DEPARTMENT_ADMIN = group(57919, 28, 'MNL Department Admins');
+  const MANILA_STAFF = group(7002, 28, 'MNL Staff', 32893);
+  const BRISBANE_STAFF = group(7003, 28, 'BNE Staff', 32898);
+  const PRODUCTION = group(20001, 23, 'MNL Production Team', 57);
+  const KIDS_TEAM = group(19098, 23, 'MNL Favor Kids Team', 57);
+  const GROW_TEAM = group(19108, 23, 'MNL Grow Team', 57);
+
+  const PRIMARY = 101;
+  const SECONDARY = 102;
+  const mockFetch = jest.fn<typeof fetch>();
+  /** The groups each person is in, as the made-up Rock holds them now. */
+  let teams: Record<number, Row[]>;
+  /** Ids of groups whose read of being active fails. */
+  let broken: number[];
+
+  const off = (one: Row): Row => ({ ...one, IsActive: false });
+  const activeReads = () =>
+    mockFetch.mock.calls.flatMap(([input, init]) => {
+      const ids = activeGroupsAsked(input);
+      return ids ? [{ ids, init }] : [];
+    });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    mockReadRockObjectCache.mockImplementation(async () => ({ hit: false }));
+    mockWriteRockObjectCache.mockImplementation(async () => undefined);
+    mockFetchKidsScheduleIds.mockResolvedValue(new Set<number>());
+    teams = {};
+    broken = [];
+    mockFetch.mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      const path = url.pathname.replace(/^\/api/, '');
+      const filter = url.searchParams.get('$filter') ?? '';
+      const all = Object.values(teams).flat();
+      if (path === '/People') {
+        return rockResponse([{ Id: Number(/^Id eq (\d+)/.exec(filter)?.[1]), FirstName: 'Made-up', LastName: 'Person', PrimaryCampusId: 1 }]);
+      }
+      if (path === '/GroupMembers') {
+        const own = teams[Number(/PersonId eq (\d+)/.exec(filter)?.[1])] ?? [];
+        return rockResponse(own.map(({ Id, GroupTypeId }) => ({ Id: Id * 10, GroupId: Id, GroupTypeId, GroupRoleId: 24, GroupMemberStatus: 1 })));
+      }
+      if (path === '/GroupTypeRoles') return rockResponse([{ Id: 24, Name: 'Member', IsLeader: false }, { Id: 75, Name: 'Team Leader', IsLeader: true }]);
+      const asked = activeGroupsAsked(input);
+      if (asked?.some((id) => broken.includes(id))) return new Response('down', { status: 500 });
+      if (asked) return rockResponse(all.filter(({ Id }) => asked.includes(Id)).map(({ Id, IsActive }) => ({ Id, IsActive })));
+      if (path === '/Groups') return rockResponse(all.filter(({ GroupTypeId }) => filter === `GroupTypeId eq ${GroupTypeId}`));
+      return rockResponse([]);
+    });
+    global.fetch = mockFetch;
+  });
+  afterEach(() => jest.mocked(console.warn).mockRestore());
+
+  const NONE = {
+    runsheetCampuses: [],
+    runsheetEditCampuses: [],
+    teamRunsheetCampuses: [],
+    kidsTeamCampuses: [],
+    growTeamCampuses: [],
+    isMinistryTeamVolunteer: false,
+  };
+
+  it.each<[string, Row, Record<string, unknown>]>([
+    ['global by id', GLOBAL_BY_ID, { runsheetCampuses: ['ALL'], runsheetEditCampuses: ['ALL'] }],
+    ['GLB | Web Developer by name', WEB_DEVELOPER, { runsheetCampuses: ['ALL'], runsheetEditCampuses: ['ALL'] }],
+    ['department admin', DEPARTMENT_ADMIN, { runsheetCampuses: ['MNL'], runsheetEditCampuses: [], teamRunsheetCampuses: ['MNL'] }],
+    ['org unit', MANILA_STAFF, { runsheetCampuses: ['MNL'], runsheetEditCampuses: ['MNL'] }],
+    ['ministry team', PRODUCTION, { runsheetCampuses: ['MNL'], runsheetEditCampuses: [], isMinistryTeamVolunteer: true }],
+    ['Kids team', KIDS_TEAM, { runsheetCampuses: ['MNL'], kidsTeamCampuses: ['MNL'], isMinistryTeamVolunteer: true }],
+    ['Grow team', GROW_TEAM, { runsheetCampuses: ['MNL'], growTeamCampuses: ['MNL'], isMinistryTeamVolunteer: true }],
+  ])('%s: gives access while the group is active, and none once it is switched off', async (_kind, one, access) => {
+    teams = { [PRIMARY]: [one] };
+    const active = await rockResolveAccess([PRIMARY]);
+    expect(active.access).toMatchObject(access);
+    expect(active.rolesMap.viewer).toEqual([String(one.Id)]);
+
+    teams = { [PRIMARY]: [off(one)] };
+    const inactive = await rockResolveAccess([PRIMARY]);
+    expect(inactive.rolesMap).toEqual({});
+    expect(inactive.access).toMatchObject(NONE);
+    expect(inactive.partial).toBeUndefined();
+  });
+
+  it('keeps only the rights of the active group when the other is switched off', async () => {
+    teams = { [PRIMARY]: [MANILA_STAFF, off(BRISBANE_STAFF), off(GLOBAL_BY_ID)] };
+    const { rolesMap, access } = await rockResolveAccess([PRIMARY]);
+    expect(rolesMap).toEqual({ editor: ['7002'], viewer: ['7002'] });
+    expect(access.runsheetCampuses).toEqual(['MNL']);
+    expect(access.runsheetEditCampuses).toEqual(['MNL']);
+  });
+
+  it('gives no access for a group Rock has no row for', async () => {
+    teams = { [PRIMARY]: [MANILA_STAFF] };
+    const answer = mockFetch.getMockImplementation()!;
+    mockFetch.mockImplementation(async (input, init) => (activeGroupsAsked(input) ? rockResponse([]) : answer(input, init)));
+    const result = await rockResolveAccess([PRIMARY]);
+    expect(activeReads()).toHaveLength(1);
+    expect(result.rolesMap).toEqual({});
+    expect(result.access).toMatchObject(NONE);
+  });
+
+  describe.each<[string, () => Row, string]>([
+    ['a failed read', () => (broken.push(BRISBANE_STAFF.Id), BRISBANE_STAFF), 'Rock API error 500'],
+    ['a row without IsActive', () => ({ ...BRISBANE_STAFF, IsActive: undefined }), 'whether a group is active'],
+    ['a row with IsActive null', () => ({ ...BRISBANE_STAFF, IsActive: null }), 'whether a group is active'],
+  ])('%s of the groups', (_what, unread, message) => {
+    it('rejects for the signed-in person', async () => {
+      teams = { [PRIMARY]: [MANILA_STAFF, unread()] };
+      await expect(rockResolveAccess([PRIMARY])).rejects.toThrow(message);
+    });
+
+    it('drops a secondary id and marks the result partial', async () => {
+      teams = { [PRIMARY]: [MANILA_STAFF], [SECONDARY]: [unread()] };
+      const result = await rockResolveAccess([PRIMARY, SECONDARY]);
+      expect(result.partial).toBe(true);
+      expect(result.rolesMap).toEqual({ editor: ['7002'], viewer: ['7002'] });
+      expect(result.access.runsheetCampuses).toEqual(['MNL']);
+    });
+  });
+
+  it('reads more than 10 groups in chunks, each group once', async () => {
+    const many = Array.from({ length: 23 }, (_, at) => group(20001 + at, 23, `MNL Made-up Team ${at}`, 57));
+    // One switched off in the first chunk and one in the last.
+    teams = { [PRIMARY]: many.map((one, at) => (at === 3 || at === 22 ? off(one) : one)) };
+    const result = await rockResolveAccess([PRIMARY]);
+    expect(activeReads().map(({ ids }) => ids.length)).toEqual([10, 10, 3]);
+    expect(activeReads().flatMap(({ ids }) => ids)).toEqual(many.map(({ Id }) => Id));
+    expect(result.rolesMap.viewer).toEqual(many.filter((_, at) => at !== 3 && at !== 22).map(({ Id }) => String(Id)));
+  });
+
+  it('reads the groups from Rock itself on a fresh read, whatever the cache holds', async () => {
+    teams = { [PRIMARY]: [off(MANILA_STAFF)] };
+    mockReadRockObjectCache.mockImplementation(async (_path, _method, params) =>
+      params?.$select === 'Id,IsActive' ? { hit: true, value: [{ Id: MANILA_STAFF.Id, IsActive: true }] } : { hit: false },
+    );
+    expect((await rockResolveAccess([PRIMARY])).rolesMap.editor).toEqual(['7002']);
+    expect(activeReads()).toEqual([]);
+
+    const caller = { personId: PRIMARY, personIds: [PRIMARY] } as CallerSession;
+    for (const fresh of [
+      () => rockResolveAccess([PRIMARY], undefined, { noCache: true }),
+      () => runAsCaller(caller, () => rockResolveAccess([PRIMARY]), { fresh: true }),
+    ]) {
+      mockFetch.mockClear();
+      expect((await fresh()).rolesMap).toEqual({});
+      expect(activeReads().map(({ init }) => init?.cache)).toEqual(['no-store']);
+    }
   });
 });

@@ -4,6 +4,7 @@
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
+import { saveDraft as sendSaveDraft } from '@/server-actions/v3/plan/saveDraft';
 import { openDraftDevice } from '@/v3/draft/device/store';
 import { UNDO_TOAST_MS } from '@/v3/draft/ui/DiscardedToast';
 import { saveUnsaved, unsavedKey } from '@/v3/sync/unsavedStore';
@@ -20,6 +21,7 @@ jest.mock('@/v3/draft/ui/styles', () => ({}));
 jest.mock('../styles', () => ({}));
 jest.mock('../store', () => ({ ...jest.requireActual('../store'), getOfflineStore: jest.fn() }));
 jest.mock('@/server-actions/v3/plan/activities', () => ({}));
+jest.mock('@/server-actions/v3/plan/saveDraft', () => ({ saveDraft: jest.fn() }));
 
 /* Runsheet 542, offline: the draft goes on, and nothing is sent without the press. */
 
@@ -129,6 +131,39 @@ describe('offline with Save and Cancel', () => {
 });
 
 describe('the offline page with Save and Cancel', () => {
+  it.each([
+    ['opens the real page at once after a Save that stored everything', false],
+    ['stays on what a Save kept back (issue 559)', true],
+  ])('%s', async (_name, partly) => {
+    const store = new OfflineStore(createMemoryArea());
+    await store.ensureIdentity(MARA.personId);
+    await store.savePlan(MARA, { channelId: plan.channelId, plan, title: 'Sunday Service', sub: 'Manila', songs: {}, confirmedAt: plan.loadedAt });
+    jest.mocked(getOfflineStore).mockResolvedValue(store);
+    jest.mocked(sendSaveDraft).mockImplementation(async (input) => {
+      const all = stored(input) as Extract<SaveDraftResult, { items: unknown }>;
+      if (!partly) return all;
+      return { ...all, status: 'partial', items: all.items.map((item) => (item.target.kind === 'field' && item.target.field === 'DURATION' ? { ...item, state: 'not-stored' as const } : item)) };
+    });
+    window.history.replaceState(null, '', `/services/${plan.channelId}`);
+    render(<OfflinePage />);
+    await screen.findByRole('list', { name: 'Service flow' });
+    await tick();
+    const said = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const reloads = () => said.mock.calls.filter((call) => String(call[0]).includes('Not implemented: navigation')).length;
+    openEditorOn('MC2');
+    type('Title', 'MC2 and offering');
+    type('Duration', '9');
+    act(() => void window.dispatchEvent(new Event('online')));
+    await tick();
+    expect(reloads()).toBe(0);
+    press('Save');
+    await waitFor(() => expect(sendSaveDraft).toHaveBeenCalled());
+    await tick();
+    expect(reloads()).toBe(partly ? 0 : 1);
+    if (partly) expect(field('Duration')).toHaveValue('9');
+    said.mockRestore();
+  });
+
   it('stays on an open draft when the connection returns, and turns Save on', async () => {
     const store = new OfflineStore(createMemoryArea());
     await store.ensureIdentity(MARA.personId);

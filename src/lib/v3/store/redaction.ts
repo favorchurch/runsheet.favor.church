@@ -1,5 +1,5 @@
 import { PREACHER_NOTES_ATTRIBUTE_GUID, PREACHER_NOTES_ATTRIBUTE_KEY } from '@/lib/preacherNotes';
-import type { V3ChangeEntryInput, V3SanitizedChangeEntry } from './types';
+import type { V3ChangeEntryInput, V3ChangeLogEntry, V3SanitizedChangeEntry } from './types';
 
 export const PREACHER_NOTES_CHANGE_SUMMARY = 'Preacher notes changed';
 
@@ -189,7 +189,8 @@ function isRestrictedRecord(value: unknown, allowWrapper = true): boolean {
 }
 
 interface SnapshotSanitizeContext {
-  seen: WeakSet<object>;
+  /** The objects this one sits inside. Only one of these is a cycle: the same object in two places is kept in both. */
+  path: Set<object>;
   redacted: boolean;
 }
 
@@ -199,8 +200,8 @@ function sanitizeSnapshotNode(value: unknown, ctx: SnapshotSanitizeContext): unk
   }
 
   if (Array.isArray(value)) {
-    if (ctx.seen.has(value)) return [];
-    ctx.seen.add(value);
+    if (ctx.path.has(value)) return [];
+    ctx.path.add(value);
     const out: unknown[] = [];
     for (const entry of value) {
       if (isRestrictedRecord(entry)) {
@@ -209,12 +210,13 @@ function sanitizeSnapshotNode(value: unknown, ctx: SnapshotSanitizeContext): unk
       }
       out.push(sanitizeSnapshotNode(entry, ctx));
     }
+    ctx.path.delete(value);
     return out;
   }
 
   if (value !== null && typeof value === 'object') {
-    if (ctx.seen.has(value)) return null;
-    ctx.seen.add(value);
+    if (ctx.path.has(value)) return null;
+    ctx.path.add(value);
     const out: Record<string, unknown> = {};
     for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
       if (isRestrictedPreacherNoteField(key) || isRestrictedRecord(nested)) {
@@ -223,6 +225,7 @@ function sanitizeSnapshotNode(value: unknown, ctx: SnapshotSanitizeContext): unk
       }
       out[key] = sanitizeSnapshotNode(nested, ctx);
     }
+    ctx.path.delete(value);
     return out;
   }
 
@@ -238,7 +241,7 @@ export function sanitizeSnapshotWithRedactions<T>(value: T): { snapshot: T; reda
   if (isRestrictedRecord(value)) {
     return { snapshot: {} as T, redacted: true };
   }
-  const ctx: SnapshotSanitizeContext = { seen: new WeakSet<object>(), redacted: false };
+  const ctx: SnapshotSanitizeContext = { path: new Set<object>(), redacted: false };
   const snapshot = sanitizeSnapshotNode(value, ctx) as T;
   return { snapshot, redacted: ctx.redacted };
 }
@@ -249,4 +252,36 @@ export function sanitizeSnapshotWithRedactions<T>(value: T): { snapshot: T; reda
  */
 export function sanitizeSnapshotForStorage<T>(value: T): T {
   return sanitizeSnapshotWithRedactions(value).snapshot;
+}
+
+/** A person as Rock stores one: an alias GUID, alone, in a list, or quoted in a summary. */
+const PERSON_KEYS = /\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b/gi;
+/** Not blank: a blank would read as "cleared". */
+const NO_NAME = 'Unknown person';
+const withoutKeys = (text: string) => text.replace(PERSON_KEYS, NO_NAME);
+
+/**
+ * The change log as it is sent to someone. Nobody's summary quotes a raw person key, and the values of someone who may
+ * only view hold none (issue 497). A restore needs the key to put that person back, so whoever may edit, and so
+ * restore, still gets it in the values.
+ */
+export function entriesForReader(entries: V3ChangeLogEntry[], canEdit: boolean): V3ChangeLogEntry[] {
+  return entries.map((entry) => {
+    const summary = withoutKeys(entry.summary);
+    if (canEdit) return { ...entry, summary };
+    return {
+      ...entry,
+      summary,
+      beforeValue: entry.beforeValue && withoutKeys(entry.beforeValue),
+      afterValue: entry.afterValue && withoutKeys(entry.afterValue),
+    };
+  });
+}
+
+/** A saved version, or any part of one, for someone who may only view: no text in it holds a raw person key. */
+export function snapshotForViewer<T>(value: T): T {
+  if (typeof value === 'string') return withoutKeys(value) as T;
+  if (Array.isArray(value)) return value.map((part) => snapshotForViewer(part)) as T;
+  if (!isPlainRecord(value)) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, part]) => [key, snapshotForViewer(part)])) as T;
 }

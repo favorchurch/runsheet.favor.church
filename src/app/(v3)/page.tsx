@@ -26,6 +26,8 @@ export const metadata: Metadata = { title: 'Home' };
  * show meanwhile (issue 624).
  */
 export default async function HomePage() {
+  // Before the session is read, as in the layout.
+  const readAt = new Date().toISOString();
   const user = await requireV3User('/');
   const frame = rosterFrame(user, new Date());
   const assignments = loadRosterData(frame).then(
@@ -43,7 +45,7 @@ export default async function HomePage() {
   const personId = Number(user.contact?.id) || null;
   return (
     <>
-      <HomeArrival day={day} loadedAt={frame.loadedAt} campus={frame.campus} readAt={frame.version} stamp={viewerStamp(user)} />
+      <HomeArrival day={day} loadedAt={frame.loadedAt} campus={frame.campus} readAt={readAt} stamp={viewerStamp(user)} />
       {personId ? (
         // The same roster read gives the Roster badge its number, with nothing more asked of Rock (issue 654).
         <RosterCountReport personId={personId} count={assignments.then((list) => list && needsResponseCount(list, new Date()))} readAt={frame.version} />
