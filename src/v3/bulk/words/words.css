@@ -133,7 +133,7 @@
 }
 
 /* Issue 671, the phone pictures: a plain keyboard drawn at the foot of the screen, as high as the one they were taken
-   with (the fixture sets the height). A test aid, not design. */
+   with (the fixture sets the height). A test aid, not design: its greys are named colours, as the viewer fixtures' scenery is. */
 .v3 .v3-pk {
   position: fixed;
   left: 0;
@@ -141,7 +141,7 @@
   bottom: 0;
   z-index: var(--z-scrim);
   padding: var(--s2) var(--s1) 0;
-  background: var(--rule);
+  background: lightgray;
   pointer-events: none;
 }
 .v3 .v3-pk-row {
@@ -160,14 +160,14 @@
   display: grid;
   place-items: center;
   border-radius: var(--r1);
-  background: var(--surface);
-  box-shadow: 0 1px 0 var(--rule-2);
-  color: var(--ink);
+  background: white;
+  box-shadow: 0 1px 0 gray;
+  color: black;
   font: 400 var(--t-xl) / 1 var(--f-ui);
 }
 .v3 .v3-pk-fn {
   flex: 1.4 1 0;
-  background: var(--rule-2);
+  background: darkgray;
   font-size: var(--t-b);
 }
 .v3 .v3-pk-wide {
