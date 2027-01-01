@@ -47,6 +47,7 @@ import { prepFixtures } from '@/v3/prep/fixtures';
 import { arrivalSkeletonFixtures } from '@/v3/arrival/skeleton/fixtureIndex';
 import { arrivalHomeFixtures } from '@/v3/arrival/home/fixtureIndex';
 import { arrivalRunsheetFixtures } from '@/v3/arrival/runsheet/fixtureIndex';
+import { songsFixtures } from '@/v3/songs/fixtures/fixtureIndex';
 
 describe('fixture registry', () => {
   const sources: Record<string, Record<string, unknown>> = {
@@ -102,6 +103,7 @@ describe('fixture registry', () => {
     arrivalSkeletonFixtures,
     arrivalHomeFixtures,
     arrivalRunsheetFixtures,
+    songsFixtures,
   };
 
   it('gives every render id to exactly one fixture map', () => {

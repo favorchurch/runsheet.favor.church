@@ -1,7 +1,7 @@
 'use client';
 
-import { DocumentTextIcon, PlayCircleIcon } from '@heroicons/react/24/outline';
-import { Button, Dialog, Note, Spinner } from '@/v3/ui';
+import { ArchiveBoxIcon, DocumentTextIcon, MusicalNoteIcon, PlayCircleIcon } from '@heroicons/react/24/outline';
+import { Button, Dialog, Note, Spinner, Tag } from '@/v3/ui';
 import type { SongDetails } from '@/types/Song';
 import type { ServiceActionsApi } from './types';
 import { useLoad } from './useLoad';
@@ -56,6 +56,8 @@ export function SongSheet({
   bpm,
   api,
   onClose,
+  libraryHref,
+  archived = false,
 }: {
   songId: number | string;
   activityTitle?: string;
@@ -66,6 +68,10 @@ export function SongSheet({
   bpm?: string | number;
   api: Pick<ServiceActionsApi, 'loadSong'>;
   onClose: () => void;
+  /** The song's own page in Songs (issue 669). */
+  libraryHref?: string;
+  /** The song is archived in Songs (issue 669). */
+  archived?: boolean;
 }) {
   const loaded = useLoad(() => api.loadSong({ songId, title }), `${songId}`);
   const state = loaded.state;
@@ -105,6 +111,13 @@ export function SongSheet({
     body = (
       <>
         {song.artist ? <p className="v3-muted">{song.artist}</p> : null}
+        {archived ? (
+          <p className="v3-act-gap">
+            <Tag tone="quiet" icon={<ArchiveBoxIcon aria-hidden="true" className="v3-ic-s" />}>
+              Archived in Songs
+            </Tag>
+          </p>
+        ) : null}
         <Facts activityTitle={activityTitle} songKeys={songKeys} song={song} fallbackKey={songKey} fallbackBpm={bpm} />
         {youtubeHref ? (
           <div className="v3-act-files">
@@ -138,7 +151,19 @@ export function SongSheet({
   }
 
   return (
-    <Dialog open onClose={onClose} title={song?.title || title}>
+    <Dialog
+      open
+      onClose={onClose}
+      title={song?.title || title}
+      footer={
+        libraryHref && song ? (
+          <a className="v3-btn v3-btn-quiet" href={libraryHref}>
+            <MusicalNoteIcon aria-hidden="true" className="v3-ic" />
+            Open in Songs
+          </a>
+        ) : undefined
+      }
+    >
       {body}
     </Dialog>
   );
