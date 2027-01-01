@@ -35,10 +35,9 @@ const contrast = (a: string, b: string) => {
 
 // From 900 px only: under it the song is a page, with the page's own bar.
 const fromWindow = library.slice(library.indexOf('@media (min-width: 900px) {\n  .v3 .sg-body'));
-const head = declarations(fromWindow, '.v3 .sg-pane .v3-sheet-h');
 
 it('is deep green, with the words of the navigation, on a white body', () => {
-  expect(head).toMatchObject({
+  expect(declarations(fromWindow, '.v3 .sg-pane .v3-sheet-h')).toMatchObject({
     background: 'var(--nav-bg)',
     color: 'var(--nav-ink)',
     '--ink': 'var(--nav-ink)',
