@@ -48,8 +48,6 @@ export interface ClipBlock {
   v: 1;
   columns: ClipColumn[];
   rows: ClipRow[];
-  /** The column of the block it was selected from, when that is not its first: a block can be selected leftwards. */
-  anchor?: number;
 }
 
 /** The attribute of the table that carries the block. */
@@ -94,9 +92,7 @@ function cellOf(column: TableColumn, activity: PlanActivity, { value, songs, rea
   }
 }
 
-/** `selected` is the table's column of the cell the block was selected from. */
-export function takeBlock(rect: BlockRect, sources: BlockSources, selected = rect.c0): ClipBlock {
-  const anchor = selected - rect.c0;
+export function takeBlock(rect: BlockRect, sources: BlockSources): ClipBlock {
   const columns = sources.columns.slice(rect.c0, rect.c1 + 1);
   return {
     v: 1,
@@ -105,7 +101,6 @@ export function takeBlock(rect: BlockRect, sources: BlockSources, selected = rec
       ...(activity.section ? { section: true as const } : {}),
       cells: columns.map((column) => cellOf(column, activity, sources)),
     })),
-    ...(anchor > 0 ? { anchor } : {}),
   };
 }
 

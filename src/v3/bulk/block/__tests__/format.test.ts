@@ -53,11 +53,6 @@ it('copies a song with the key stored for this service, before one typed in the 
   expect(song({})).toEqual({ id: 911, title: 'Morning Mercies' });
 });
 
-it('records the column a block was selected from when it is not the first', () => {
-  const taken = (selected?: number) => takeBlock({ r0: 0, r1: 0, c0: 2, c1: 4 }, sources([activity(1)]), selected).anchor;
-  expect([taken(4), taken(2), taken()]).toEqual([2, undefined, undefined]);
-});
-
 describe('the plain text of a block', () => {
   const block = takeBlock({ r0: 0, r1: 1, c0: 0, c1: 4 }, sources([activity(1), activity(2, { titleText: 'Say "Amen"', durationMinutes: 3 })]));
 

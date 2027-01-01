@@ -564,158 +564,137 @@ describe('the same content pasted again on the block a paste made', () => {
   });
 });
 
-describe('a block selected backwards and pasted back', () => {
-  const words = () => Array.from(grid().querySelectorAll('[data-cell]'), (el) => el.textContent);
-  const last = () => grid().querySelector('tr[data-row="5"]')!.querySelectorAll('[data-cell]').length - 1;
+describe('a block made backwards', () => {
   /** A cell's words, without what a screen reader is told of a changed one. */
   const held = (at: string) => cell(at).textContent!.replace(/Changed$/, '');
+  const words = () => Array.from(grid().querySelectorAll('[data-cell]'), (el) => el.textContent);
+  const last = () => grid().querySelector('tr[data-row="5"]')!.querySelectorAll('[data-cell]').length - 1;
 
-  /** Two rows by two columns, selected from the bottom right. */
-  function copyBackwards(col: number) {
-    const from = '6:' + col;
+  /** Selects a block from the cell `from`, with Shift and these arrows. */
+  function grow(from: string, ...arrows: string[]) {
     select(from);
-    key(from, 'ArrowUp', { shiftKey: true });
-    key(from, 'ArrowLeft', { shiftKey: true });
-    key(from, 'c', { ctrlKey: true });
-    expect(marked('data-cp')).toHaveLength(4);
-    return from;
+    for (const arrow of arrows) key(from, 'Arrow' + arrow, { shiftKey: true });
+    act(() => cell(from).focus());
   }
-
-  it.each([
-    ['inside the table', () => 3],
-    ['at the right edge', last],
-  ])('changes nothing pasted on its own block %s', async (_, col) => {
-    render(<Harness plan={NINE} songs={SONGS} />);
-    const from = copyBackwards(col());
-    const before = words();
+  const paste = async (from: string) => {
     key(from, 'v', { ctrlKey: true });
     await settle();
-    // The paste has run: it takes the copied mark away.
+  };
+  /** The pasted area is the block, its first cell selected, and the paste has taken the copied mark. */
+  function expectArea(area: string[]) {
+    expect(marked()).toEqual(area);
+    expect(cell(area[0])).toHaveAttribute('data-selected');
     expect(marked('data-cp')).toEqual([]);
+  }
+  function expectNoChange(before: string[]) {
     expect(words()).toEqual(before);
     expect(barText()).toBe('');
     expect(said()).toBe('');
-    expect(marked()).toHaveLength(4);
-  });
-
-  it.each([
-    ['inside the table', () => 3],
-    ['at the right edge', last],
-  ])('changes nothing pasted on the cell it was selected from, once the block has ended, %s', async (_, col) => {
-    render(<Harness plan={NINE} songs={SONGS} />);
-    const from = copyBackwards(col());
-    key(from, 'Escape');
-    expect(marked()).toEqual([]);
-    const at = Number(from.split(':')[1]);
-    const row = (n: number) => [held(n + ':' + (at - 1)), held(n + ':' + at)];
-    const copied = [row(5), row(6)];
-    // From the selected cell on, so the rows start there, each column still in its own.
-    key(from, 'v', { ctrlKey: true });
-    await settle();
-    expect(marked('data-cp')).toEqual([]);
-    expect([row(6), row(7)]).toEqual(copied);
-    expect(said()).toBe('');
-    // The block it made starts one column left of that cell: the same paste again is still that paste.
-    const area = marked();
-    key('6:' + (at - 1), 'v', { ctrlKey: true });
-    await settle();
-    expect([row(6), row(7)]).toEqual(copied);
-    expect(marked()).toEqual(area);
-    expect(said()).toBe('');
-  });
-
-  /** Two cells of a row, selected from the right. */
-  function selectLeftwards() {
-    select('8:4');
-    key('8:4', 'ArrowLeft', { shiftKey: true });
-    act(() => cell('8:4').focus());
   }
 
-  it('puts plain words into the selected cell of such a block, not its first', async () => {
+  it.each([
+    ['with Shift+Left', () => '6:3', ['Left'], () => ['6:2', '6:3']],
+    ['with Shift+Up', () => '6:3', ['Up'], () => ['5:3', '6:3']],
+    ['with both', () => '6:3', ['Up', 'Left'], () => ['5:2', '5:3', '6:2', '6:3']],
+    ['at the right edge', () => '6:' + last(), ['Left'], () => ['6:' + (last() - 1), '6:' + last()]],
+  ])('made %s, pasted at once, keeps every cell in its own column', async (_, from, arrows, area) => {
     render(<Harness plan={NINE} songs={SONGS} />);
-    const first = held('8:3');
-    selectLeftwards();
+    grow(from(), ...arrows);
+    key(from(), 'c', { ctrlKey: true });
+    const before = words();
+    await paste(from());
+    expectArea(area());
+    expectNoChange(before);
+  });
+
+  const AREA = ['5:2', '5:3', '6:2', '6:3'];
+
+  it('is cut and pasted back where it was', async () => {
+    render(<Harness plan={NINE} songs={SONGS} />);
+    const before = AREA.map(held);
+    grow('6:3', 'Up', 'Left');
+    key('6:3', 'x', { ctrlKey: true });
+    expect(AREA.map(held)).not.toEqual(before);
+    await paste('6:3');
+    expect(AREA.map(held)).toEqual(before);
+    expect(barText()).toBe('');
+    expectArea(AREA);
+  });
+
+  it('changes nothing pasted a second time', async () => {
+    render(<Harness plan={NINE} songs={SONGS} />);
+    grow('6:3', 'Up', 'Left');
+    key('6:3', 'c', { ctrlKey: true });
+    const before = words();
+    await paste('6:3');
+    await paste('5:2');
+    expectArea(AREA);
+    expectNoChange(before);
+  });
+
+  it.each(['5:2', '6:3'])("pastes from its first cell through the menu opened on %s", async (on) => {
+    render(<Harness plan={NINE} songs={SONGS} />);
+    grow('6:3', 'Up', 'Left');
+    key('6:3', 'c', { ctrlKey: true });
+    const before = words();
+    fireEvent.contextMenu(cell(on));
+    fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
+    await settle();
+    expectArea(AREA);
+    expectNoChange(before);
+  });
+
+  it('puts plain words into its first cell, and selects it', async () => {
+    render(<Harness plan={NINE} songs={SONGS} />);
+    const anchor = held('6:4');
+    grow('6:4', 'Up', 'Left');
     pasteEvent({ 'text/plain': 'From elsewhere' });
     await settle();
-    expect(held('8:4')).toBe('From elsewhere');
-    expect(held('8:3')).toBe(first);
+    expect(held('5:3')).toBe('From elsewhere');
+    expect(held('6:4')).toBe(anchor);
+    expect(cell('5:3')).toHaveAttribute('data-selected');
+    expect(marked()).toEqual([]);
   });
 
-  it('puts a block of one cell into the selected cell too', async () => {
+  it('says on its first cell why plain words do not go in', async () => {
     render(<Harness plan={NINE} songs={SONGS} />);
-    select('5:3');
-    key('5:3', 'c', { ctrlKey: true });
-    const [one, first] = [held('5:3'), held('8:3')];
-    selectLeftwards();
-    key('8:4', 'v', { ctrlKey: true });
+    grow('6:3', 'Up', 'Left');
+    pasteEvent({ 'text/plain': 'From elsewhere' });
     await settle();
-    expect(held('8:4')).toBe(one);
-    expect(held('8:3')).toBe(first);
-  });
-
-  it('goes by position on a block that starts at the column it was selected from', async () => {
-    render(<Harness plan={NINE} songs={SONGS} />);
-    copyBackwards(4);
-    const copied = ['5:3', '5:4', '6:3', '6:4'].map(held);
-    const beside = ['7:3', '8:3'].map(held);
-    select('8:5');
-    key('8:5', 'ArrowUp', { shiftKey: true });
-    key('8:5', 'ArrowLeft', { shiftKey: true });
-    key('8:5', 'v', { ctrlKey: true });
-    await settle();
-    expect(['7:4', '7:5', '8:4', '8:5'].map(held)).toEqual(copied);
-    expect(['7:3', '8:3'].map(held)).toEqual(beside);
-  });
-
-  it('repeats a paste that matched only the column it was selected from', async () => {
-    const first = render(<Harness plan={NINE} songs={SONGS} />);
-    // Main instrument and the column right of it, selected from the right.
-    select('6:5');
-    key('6:5', 'ArrowUp', { shiftKey: true });
-    key('6:5', 'ArrowLeft', { shiftKey: true });
-    key('6:5', 'c', { ctrlKey: true });
-    const right = [held('5:5'), held('6:5')];
-    first.unmount();
-    // 11 AM has no Main instrument, so that column sits one to the left.
-    render(<Harness plan={eleven()} />);
-    await pasteAt('6:4');
-    expect([held('6:4'), held('7:4')]).toEqual(right);
-    const note = said();
-    key('6:4', 'v', { ctrlKey: true });
-    await settle();
-    expect([held('6:4'), held('7:4')]).toEqual(right);
-    expect(said()).toBe(note);
-  });
-
-  it('keeps the column it was selected from when copied through the menu on another cell', async () => {
-    render(<Harness plan={NINE} songs={SONGS} />);
-    select('6:4');
-    key('6:4', 'ArrowLeft', { shiftKey: true });
-    const copied = [held('6:3'), held('6:4')];
-    fireEvent.contextMenu(cell('6:3'));
-    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
-    await settle();
-    key('6:4', 'Escape');
-    key('6:4', 'v', { ctrlKey: true });
-    await settle();
-    expect(marked('data-cp')).toEqual([]);
-    expect([held('6:3'), held('6:4')]).toEqual(copied);
+    expect(within(cell('5:2')).getByRole('alert')).toHaveTextContent('Copy a People cell to paste people here.');
     expect(barText()).toBe('');
   });
 
-  it('lands from the first cell of another block selected backwards', async () => {
+  it('leaves someone who has moved on while the clipboard is read where they are', async () => {
     render(<Harness plan={NINE} songs={SONGS} />);
-    copyBackwards(3);
-    const copied = ['5:2', '5:3', '6:2', '6:3'].map(held);
-    select('8:3');
-    key('8:3', 'ArrowUp', { shiftKey: true });
-    key('8:3', 'ArrowLeft', { shiftKey: true });
-    key('8:3', 'v', { ctrlKey: true });
-    await settle();
-    expect(['7:2', '7:3', '8:2', '8:3'].map(held)).toEqual(copied);
-    expect(cell('7:2')).toHaveAttribute('data-selected');
-    expect(marked()).toEqual(['7:2', '7:3', '8:2', '8:3']);
-    expect(said()).toBe('');
+    let answer: (items: unknown[]) => void = () => undefined;
+    grow('6:3', 'Up', 'Left');
+    key('6:3', 'c', { ctrlKey: true });
+    const before = words();
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { read: () => new Promise<unknown[]>((done) => (answer = done)) } });
+    await paste('6:3');
+    key('6:3', 'ArrowDown');
+    await act(async () => answer([]));
+    expectNoChange(before);
+    expect(cell('7:3')).toHaveAttribute('data-selected');
+  });
+
+  describe('with a paste key that waits', () => {
+    it.each([
+      ['pastes from its first cell', () => undefined],
+      ['still does when Escape ends the block meanwhile', () => key('6:3', 'Escape')],
+    ])('%s', async (_, meanwhile) => {
+      render(<Harness plan={NINE} songs={SONGS} />);
+      grow('6:3', 'Up', 'Left');
+      key('6:3', 'c', { ctrlKey: true });
+      const before = words();
+      realKey(5);
+      key('6:3', 'v', { ctrlKey: true });
+      meanwhile();
+      await settle(30);
+      expectArea(AREA);
+      expectNoChange(before);
+    });
   });
 });
 
@@ -739,6 +718,21 @@ describe("a heading's cell that takes no paste", () => {
     await pasteAt(at);
     expect(said()).toBe('1 cell takes no paste. Left as it was.');
     expect(within(cell(at)).queryByRole('alert')).toBeNull();
+  });
+
+  it('says why on the first cell of a block made upwards, which is where the paste starts', async () => {
+    render(<Harness plan={sectionPlan('sections', { canEdit: true, startMinutes: 8 * 60 })} />);
+    const row = Number(grid().querySelector('tr.v3-bk-sec')!.getAttribute('data-row'));
+    const [at, under] = [row + ':1', row + 1 + ':1'];
+    select(under);
+    key(under, 'c', { ctrlKey: true });
+    key(under, 'ArrowUp', { shiftKey: true });
+    const before = cell(under).textContent;
+    key(under, 'v', { ctrlKey: true });
+    await settle();
+    expect(within(cell(at)).getByRole('alert')).toHaveTextContent('A section takes no minutes. Set its time in Section timing.');
+    expect(cell(under).textContent).toBe(before);
+    expect(barText()).toBe('');
   });
 });
 

@@ -9,20 +9,14 @@ scope: repo
 status: active
 src: agent
 touches:
-  - src/v3/bulk/block/format.ts
-  - src/v3/bulk/block/read.ts
-  - src/v3/bulk/paste/plan.ts
   - src/v3/bulk/BulkGrid.tsx
   - src/v3/bulk/paste/__tests__/grid.test.tsx
-  - src/v3/bulk/paste/__tests__/plan.test.ts
-  - src/v3/bulk/block/__tests__/read.test.ts
-  - src/v3/bulk/block/__tests__/format.test.ts
 ---
 
 ## Decided
-Pasting several cells onto a standing block starts at its top-left cell, not at the cell it was selected from. The clipboard block also records which of its columns it was selected from, so pasting on that single cell after the block has ended still lands column by column.
+A paste on a block starts at its top-left cell, whichever corner the block was made from, as the stamped design's prototype does. The clipboard block carries no orientation. Typing, Enter and Tab still act on the cell the block started from.
 ## Tried and ruled out
-Only recording the selected column: rows selected bottom-up would still paste one block height lower while the block stands. Shifting the start row by the recorded anchor: wrong for a paste on any other cell, which starts at the selected cell.
+Recording the selected column in the clipboard block and choosing key placement by it: more rules, and a repeated paste could switch from by-key to by-position and write the wrong column.
 ## Watch out
-A paste that repeats a by-name paste must ignore the block start, because it uses the column the first paste was made from.
-In the code: ClipBlock.anchor, planPaste onBlock, applyPaste in src/v3/bulk/BulkGrid.tsx.
+The start and the selected cell differ on a backwards block. "Has the person moved on" compares the selected cell, not the paste start, and both are read when the paste is asked for, because a waiting paste key can outlive the block.
+In the code: askPaste and applyPaste in src/v3/bulk/BulkGrid.tsx.

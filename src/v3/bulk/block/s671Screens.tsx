@@ -102,7 +102,11 @@ function sceneOf(state: Exclude<S671State, 'table'>, wide: boolean, desktop: boo
   }
 }
 
-/** Presses the grid into a scene's state once it is drawn. */
+/** A press of a scene, and what has to be on the page for it. */
+type Step = [ready: () => boolean, act: () => void];
+const GIVE_UP_MS = 20_000;
+
+/** Presses the grid into a scene's state, each press as soon as what it needs is on the page. */
 function useScene(state: S671State) {
   useEffect(() => {
     if (state === 'table') return;
@@ -111,30 +115,40 @@ function useScene(state: S671State) {
     const cell = (at: string) => document.querySelector<HTMLElement>('.v3-bk-grid [data-cell="' + at + '"]');
     const mouse = (at: string, type: string, init: MouseEventInit = {}) => cell(at)?.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, ...init }));
     const tab = () => [...document.querySelectorAll<HTMLElement>('.v3-day-tab')].find((one) => one.textContent === scene.into);
+    const marked = (at: string, attr: string) => () => cell(at)?.hasAttribute(attr) === true;
+    // The grid is drawn once its own chunks have loaded.
+    const drawn = () => cell(scene.from) !== null;
+    const selected = marked(scene.from, 'data-selected');
+    const block = marked(scene.to, 'data-rg');
+    const copied = () => cell(scene.from)?.closest('.v3-bk-grid')?.querySelector('[data-cp]') != null;
+    const press = (key: string, ctrlKey: boolean) => cell(scene.from)?.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey, bubbles: true, cancelable: true }));
+    const { key, menu } = scene;
     /** The other service's table is up once its tab is the open one. */
-    const there = () => tab()?.getAttribute('aria-current') === 'page' && cell(scene.from) !== null;
-    const paste: Array<{ ready: () => boolean; act: () => void }> = scene.into
-      ? [
-          { ready: () => true, act: () => tab()?.click() },
-          { ready: there, act: () => mouse(scene.from, 'click') },
-          // A paste event with nothing in it pastes what was last copied here: no clipboard of the machine is read.
-          { ready: there, act: () => cell(scene.from)?.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: new DataTransfer() })) },
-        ]
-      : [];
-    const before = [
-      () => mouse(scene.from, 'click'),
-      () => {
-        mouse(scene.to, 'mousedown', { shiftKey: true, button: 0 });
-        mouse(scene.to, 'click', { shiftKey: true });
-      },
-      () => {
-        if (scene.copy) cell(scene.from)?.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', ctrlKey: true, bubbles: true, cancelable: true }));
-      },
-      () => {
-        if (scene.key) cell(scene.from)?.dispatchEvent(new KeyboardEvent('keydown', { key: scene.key, ctrlKey: scene.key === 'b', bubbles: true, cancelable: true }));
-      },
+    const there = () => tab()?.getAttribute('aria-current') === 'page' && drawn();
+
+    const steps: Step[] = [
+      [drawn, () => mouse(scene.from, 'click')],
+      [
+        selected,
+        () => {
+          mouse(scene.to, 'mousedown', { shiftKey: true, button: 0 });
+          mouse(scene.to, 'click', { shiftKey: true });
+        },
+      ],
     ];
-    const after = [
+    if (scene.copy) steps.push([block, () => press('c', true)]);
+    if (key) steps.push([block, () => press(key, key === 'b')]);
+    if (scene.into) {
+      steps.push(
+        [copied, () => tab()?.click()],
+        [there, () => mouse(scene.from, 'click')],
+        // A paste event with nothing in it pastes what was last copied here: no clipboard of the machine is read.
+        [selected, () => cell(scene.from)?.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: new DataTransfer() }))],
+      );
+    }
+    // A pasted area is the block in the other service, from its first cell.
+    steps.push([
+      scene.into ? marked(scene.from, 'data-rg') : scene.copy ? copied : block,
       () => {
         const wrap = document.querySelector<HTMLElement>('.v3-bk-wrap');
         if (!wrap) return;
@@ -144,30 +158,30 @@ function useScene(state: S671State) {
         // Only the desktop pictures have the header scrolled off a little.
         wrap.scrollTop = desktop ? (scene.top ?? 0) : 0;
       },
-      () => {
-        if (scene.menu) mouse(scene.menu, 'contextmenu');
-      },
-      () => {
-        // Opened by script, the menu's first button would show the focus ring a pointer never draws. A finger's
-        // press does show it, as the design's phone pictures do.
-        if (scene.menu && window.innerWidth >= 700) (document.activeElement as HTMLElement | null)?.blur();
-      },
-    ];
-    // The grid is drawn once its own chunks have loaded.
-    const drawn = () => cell(scene.from) !== null;
-    const steps = [...before.map((act) => ({ ready: drawn, act })), ...paste, ...after.map((act) => ({ ready: drawn, act }))];
-    let timer = 0;
-    let waited = 0;
-    const run = (step: number) => {
-      if (!steps[step].ready() && waited++ < 200) {
-        timer = window.setTimeout(() => run(step), 100);
-        return;
+    ]);
+    if (menu) {
+      steps.push([drawn, () => mouse(menu, 'contextmenu')]);
+      // Opened by script, the menu's first button would show the focus ring a pointer never draws. A finger's
+      // press does show it, as the design's phone pictures do.
+      if (window.innerWidth >= 700) steps.push([() => document.activeElement?.closest('.v3-bk-menu') != null, () => (document.activeElement as HTMLElement).blur()]);
+    }
+
+    // One step a frame at most, so that the next one sees what the last one drew. A need that never shows is passed
+    // over after a while, and the rest of the scene still comes.
+    let step = 0;
+    let since = performance.now();
+    let frame = 0;
+    const run = () => {
+      const [ready, act] = steps[step];
+      if (ready() || performance.now() - since > GIVE_UP_MS) {
+        act();
+        step += 1;
+        since = performance.now();
       }
-      steps[step].act();
-      if (step + 1 < steps.length) timer = window.setTimeout(() => run(step + 1), 150);
+      if (step < steps.length) frame = window.requestAnimationFrame(run);
     };
-    timer = window.setTimeout(() => run(0), 300);
-    return () => window.clearTimeout(timer);
+    frame = window.requestAnimationFrame(run);
+    return () => window.cancelAnimationFrame(frame);
   }, [state]);
 }
 
