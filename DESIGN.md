@@ -207,7 +207,7 @@ Screens: Home, Roster, Services, Songs, one workspace per service (Cards and Tab
 
 ### The two looks
 
-People pick a look in the Aa sheet and in the one-time welcome. It is saved per device and set as `data-look` on `<html>` before paint.
+People pick a look in the Aa sheet and in the one-time welcome. It is saved per device and applied before paint: Classic sets `data-look="classic"` on `<html>`, and Rosemary carries no attribute.
 
 | Look | Stored as | What changes |
 |---|---|---|
@@ -346,7 +346,7 @@ Where the app shows something other than the rule above. Listed, not fixed here.
 | Link chip in read-only rich text ([RichTextContent.tsx](src/components/runsheet/RichTextContent.tsx)) | Tailwind blue chip | Links are `--link` |
 | Root `html, body` in [globals.css](src/app/globals.css) | Slate ground `#f8fafc`, system font, on a page with no V3 root | Sage ground, Favor Sans |
 | [tailwind.config.js](tailwind.config.js) legacy palette | Indigo, Manrope, "Alte Haas Grotesk" from the classic app | Only the `v3` keys, which point at tokens.css |
-| Activity times in the workspace (`formatClock` in [src/v3/workspace/model.ts](src/v3/workspace/model.ts)) | "8:00 AM", with a space | "8AM", "8:30AM" as in Roster and Global ([src/lib/v3/global/time.ts](src/lib/v3/global/time.ts)) |
+| Activity times in the workspace (`formatClock` in [src/v3/workspace/model.ts](src/v3/workspace/model.ts)), and the saved time (`formatSavedTime` in [src/v3/sync/SyncChip.tsx](src/v3/sync/SyncChip.tsx)) | "8:00 AM", with a space | "8AM", "8:30AM" as in Roster and Global ([src/lib/v3/global/time.ts](src/lib/v3/global/time.ts)) |
 | Home cards | 16 px radius and a soft shadow | Newer than the 12 px ruled surface (Home R1, December 2026). Both stay: 16 px is for Home cards only. |
 | Cards view and Table | Favor Sans in Cards, Inter in the Table, by default | On purpose (issue 331). The Font choice sets one font for both. |
 
