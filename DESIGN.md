@@ -222,7 +222,7 @@ Both looks keep the orange accent, the status colours, the compare highlight and
 - **Favor Sans** 400 and 700 is the interface font and the default in the Cards view.
 - **Inter** (Medium as regular, Bold as bold) is the default in the Table, the compare table and the activity editor, tracked at `--tc-track`. Rico, 20 December 2026: "Can you kern letter-spacing of runsheet on inter so that it follows how favor.church/mnl website inter is kerned?"
 - Numbers are tabular everywhere (`font-variant-numeric: tabular-nums` on the root).
-- Sizes come from the scale `--t-2xs` to `--t-3xl`. The one exception is Home: its date and its card time grow with the screen (`--home-date-size`, 36 to 58 px, and `--home-time-size`, 28 to 40 px).
+- Sizes come from the scale `--t-2xs` to `--t-3xl`. A few places step off it. Home's date and card time grow with the screen (`--home-date-size`, 36 to 58 px, and `--home-time-size`, 28 to 40 px). The Roster table text and its phone tabs are 14 px, and the Roster phone title shrinks on narrow screens ([leader.css](src/v3/roster/leader/leader.css)). The Table's confirm heading is 24 px. The welcome's small preview uses 9 px.
 - **Runsheet text size.** The Aa sheet scales the runsheet content (all of the Cards timeline and all of the Table) in seven steps: 0.625, 0.75, 0.875, 1, 1.125, 1.25, 1.5. Row padding steps with it. Chrome and the service header keep the fixed scale. Rico, 20 December 2026: "allow 2 more levels of smaller font please than the smallest one in design" and "Pls affect everything in timeline and bulk edit." A new piece of runsheet content must use the scale tokens so it follows the size; check it at the smallest and the largest step.
 - The Aa sheet has two Font buttons, Inter and Favorvetica, saved per device. The Favorvetica choice sets the content in Favor Sans.
 
@@ -279,7 +279,7 @@ Shared pieces are in [src/v3/ui](src/v3/ui). Use them before writing a new one.
 | List row | 64 px minimum, divided by rules, optional date tile | Hover: sunk |
 | Activity row | Time column 92 px at the default text size (80 px under 600), bold start time, muted length, title, people | Past: sunk ground and muted text. Open: chevron turns. |
 | Section heading | Page ground under an ink rule, 18 px title, its time at the right | Activities under it stay white |
-| Nav item | Muted light text on deep green | Current: bold, with a 3 px orange mark that slides between items. In the rail it also gets a lighter green fill; in the phone tab bar it does not. |
+| Nav item | Muted light text on deep green | Current: bold, with a 3 px orange mark that slides between items. In the rail it also gets a lighter green fill; in the phone tab bar it does not. The Runsheet link of a running service is different: when current it has no mark and no green fill, and sits on a soft orange tile with orange text. |
 | Count badge | 18 px orange pill, dark ink text | |
 | Venue pill | Round, 12 px bold, one of eight tones | As a filter chip, pressed swaps tint and text |
 | Home card | White, 16 px radius, rule border | Hover: darker border, deeper shadow |
@@ -288,7 +288,7 @@ Shared pieces are in [src/v3/ui](src/v3/ui). Use them before writing a new one.
 
 Rules that shape the components:
 
-1. No extra chrome. No Done button where a click outside closes, one word on a button where one word works, panels show only while in use, sheets stay small. Rico, 20 December 2026: "Remove done. Clicking outside closes it too." and "Smaller modal pls. Keep minimalist". Undo and Redo are hidden when empty (Rico, 30 December 2026: "Hide undo / redo also if they're empty.").
+1. No extra chrome. No Done button where a click outside closes, one word on a button where one word works, panels show only while in use, sheets stay small. Rico, 20 December 2026: "Remove done. Clicking outside closes it too." and "Smaller modal pls. Keep minimalist". Undo and Redo are hidden when empty under 900 px (Rico, 30 December 2026: "Hide undo / redo also if they're empty."). From 900 px, and from 600 px beside the day's tabs, they stay in place, disabled.
 2. A create action is the whole row with a muted plus at the right. Rico, 20 December 2026: "make the entire row of button and then there is a plus at the right which is vertically centered and a bit muted".
 3. The two view buttons show their names, Cards and Table. Rico, 25 December 2026: "name the "cards" and "table" views pls instead of just icons."
 4. A running service reads as live everywhere: the pulsing badge on Home, and Live beside the time in the workspace. Rico, 20 December 2026: "A live running runsheet should show live indicator in the home, pulsing, and the orange tab too shouldn't be hidden".
@@ -301,12 +301,12 @@ Rules that shape the components:
 
 ### Rules kept from built feature designs
 
-Their design docs are archived in [docs/history.jsonl](docs/history.jsonl). What still holds:
+The design records of issues 307, 308 and 335 are archived in [docs/history.jsonl](docs/history.jsonl). What still holds from them and from the welcome design:
 
 - **Apply to other services (issue 308).** After a save, one line under the service header: 44 px high, sunk ground, 13 px text, with an underlined Review link ([apply.css](src/v3/apply/apply.css)).
 - **Undo toasts** stay 10 seconds.
 - **Team grid for viewers (issue 335).** A 24 px photo or initials per entry, a "View only" label, and Declined shown muted with a quiet tag, never red ([viewer.css](src/v3/roster/viewer/viewer.css)).
-- **Welcome (issue 521).** One dialog, "Look and text size", once per device. Behaviour is in [docs/v3/README.md](docs/v3/README.md).
+- **Welcome (issue 521).** One dialog, "Look and text size", once per device. Behaviour is in [docs/v3/README.md](docs/v3/README.md), exact sizes in [docs/v3/521-welcome/HANDOFF.md](docs/v3/521-welcome/HANDOFF.md).
 
 ### Logo and app icon
 
@@ -348,7 +348,7 @@ Where the app shows something other than the rule above. Listed, not fixed here.
 | [tailwind.config.js](tailwind.config.js) legacy palette | Indigo, Manrope, "Alte Haas Grotesk" from the classic app | Only the `v3` keys, which point at tokens.css |
 | Activity times in the workspace (`formatClock` in [src/v3/workspace/model.ts](src/v3/workspace/model.ts)) | "8:00 AM", with a space | "8AM", "8:30AM" as in Roster and Global ([src/lib/v3/global/time.ts](src/lib/v3/global/time.ts)) |
 | Home cards | 16 px radius and a soft shadow | Newer than the 12 px ruled surface (Home R1, December 2026). Both stay: 16 px is for Home cards only. |
-| Cards view and Table | Favor Sans in Cards, Inter in the Table, by default | On purpose (issue 331). The Font button sets one font for both. |
+| Cards view and Table | Favor Sans in Cards, Inter in the Table, by default | On purpose (issue 331). The Font choice sets one font for both. |
 
 ## Do and don't
 
