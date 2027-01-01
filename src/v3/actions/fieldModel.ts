@@ -1,3 +1,4 @@
+import { uniqueKeylessPairs } from '@/lib/v3/songs/titleKey';
 import { htmlToPlainText } from '@/lib/richText';
 import {
   DURATION_FIELD_KEY,
@@ -117,6 +118,15 @@ export function pairActivities(here: readonly PlanActivity[], there: readonly Pl
     if (match) used.add(match.id);
     return { here: activity, there: match };
   });
+  const unmatchedHere = pairs.filter((pair) => !pair.there).map((pair) => pair.here!);
+  const unmatchedThere = there.filter((activity) => !used.has(activity.id));
+  const keyless = uniqueKeylessPairs(here, there, new Set(unmatchedHere), new Set(unmatchedThere), (activity) =>
+    `${activity.section ? '\x01' : ''}${activity.titleText || plainText(activity.title)}`,
+    (name) => name.toLowerCase().replace(/\s+/g, ' ').trim());
+  for (const pair of pairs) {
+    const match = pair.here && keyless.get(pair.here);
+    if (match) { pair.there = match; used.add(match.id); }
+  }
   for (const activity of there) if (!used.has(activity.id)) pairs.push({ here: null, there: activity });
   return pairs;
 }

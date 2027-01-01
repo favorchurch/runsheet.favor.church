@@ -27,7 +27,7 @@ beforeEach(() => {
   songs = [];
   session.mockResolvedValue(editorOf('MNL') as never);
   rock.mockImplementation((async (path: string) => {
-    if (path === '/Attributes') return [{ Id: 10302, Key: 'SONGITEMID' }, { Id: 9010, Key: 'ACTIVITYTITLE' }];
+    if (path === '/Attributes') return [{ Id: 10302, Key: 'SONGITEMID' }, { Id: 9010, Key: 'ACTIVITYTITLE' }, { Id: 9011, Key: 'SONGKEYS' }];
     return path === '/ContentChannelItems' ? songs : [];
   }) as never);
 });
@@ -55,13 +55,20 @@ describe('what Rock is asked', () => {
     expect(rock.mock.calls).toEqual([
       request(
         '/Attributes',
-        "EntityTypeId eq 208 and EntityTypeQualifierColumn eq 'ContentChannelTypeId' and EntityTypeQualifierValue eq '13' and (Key eq 'SONGITEMID' or Key eq 'ACTIVITYTITLE')",
+        "EntityTypeId eq 208 and EntityTypeQualifierColumn eq 'ContentChannelTypeId' and EntityTypeQualifierValue eq '13' and (Key eq 'SONGITEMID' or Key eq 'ACTIVITYTITLE' or Key eq 'SONGKEYS')",
         'Id,Key',
       ),
-      request('/AttributeValues', "(AttributeId eq 10302 or AttributeId eq 9010) and Value ne ''", 'AttributeId,EntityId,Value'),
+      request('/AttributeValues', "(AttributeId eq 10302 or AttributeId eq 9010 or AttributeId eq 9011) and Value ne ''", 'AttributeId,EntityId,Value'),
       request('/ContentChannelItems', 'ContentChannelTypeId eq 13 or ContentChannelId eq 18', 'Id,ContentChannelId,Order,Title,Content'),
       request('/ContentChannels', 'ContentChannelTypeId eq 13', 'Id,Name,Guid,ForeignId'),
     ]);
+  });
+
+  it('still reads usage when Rock has no SONGKEYS field', async () => {
+    rock.mockImplementation((async (path: string) => path === '/Attributes' ? [{ Id: 10302, Key: 'SONGITEMID' }, { Id: 9010, Key: 'ACTIVITYTITLE' }] : []) as never);
+    await action('./readSongUsage', 'readSongUsage')();
+    expect(rock.mock.calls).toContainEqual(request('/AttributeValues', "(AttributeId eq 10302 or AttributeId eq 9010) and Value ne ''", 'AttributeId,EntityId,Value'));
+    expect(rock.mock.calls).toHaveLength(4);
   });
 });
 

@@ -510,7 +510,7 @@ describe('activity editor', () => {
 
 describe('Issue 251: the song line shows the key and a visible edit button', () => {
   const LONG = 'Glass River Hymn Through The Long Quiet Evening Service';
-  function open({ titleText, songKeys = '', offline = false, search = true }: { titleText: string; songKeys?: string; offline?: boolean; search?: boolean }) {
+  function open({ titleText, songKeys = '', offline = false, search = true, songId = 555, enabled = true, pickedId = 12 }: { titleText: string; songKeys?: string; offline?: boolean; search?: boolean; songId?: number | null; enabled?: boolean; pickedId?: number }) {
     const plan = fixturePlan({ canEdit: true });
     const base = plan.activities[0];
     const activity = {
@@ -518,16 +518,17 @@ describe('Issue 251: the song line shows the key and a visible edit button', () 
       id: 101,
       title: `<p>${titleText}</p>`,
       titleText,
-      songItemId: 555,
+      songItemId: songId,
       songKeys,
-      fields: { ...base.fields, ACTIVITYTITLE: `<p>${titleText}</p>`, SONGITEMID: '555', SONGKEYS: songKeys },
+      fields: { ...base.fields, ACTIVITYTITLE: `<p>${titleText}</p>`, SONGITEMID: songId == null ? '' : String(songId), SONGKEYS: songKeys },
     };
     const set = jest.fn();
-    const searchSongs = jest.fn(async () => [{ id: 12, title: 'Cedar Field Morning', key: 'C' }]);
+    const setMany = jest.fn();
+    const searchSongs = jest.fn(async () => [{ id: pickedId, title: 'Cedar Field Morning', key: 'C' }]);
     const draft: EditorDraft = {
       rows: [activity],
-      songs: [{ id: 555, title: LONG, key: 'G' }],
-      songKeysEnabled: true,
+      songs: songId == null ? [] : [{ id: 555, title: LONG, key: 'G' }],
+      songKeysEnabled: enabled,
       isNew: false,
       ready: true,
       dirty: false,
@@ -538,6 +539,7 @@ describe('Issue 251: the song line shows the key and a visible edit button', () 
       failure: null,
       review: null,
       set,
+      setMany,
       changed: () => false,
       notSaved: () => false,
       invalid: () => undefined,
@@ -554,7 +556,7 @@ describe('Issue 251: the song line shows the key and a visible edit button', () 
         </EditorDraftContext.Provider>
       </MotionProvider>,
     );
-    return { set, searchSongs };
+    return { set, setMany, searchSongs };
   }
   const line = () => editor().querySelector<HTMLElement>('.v3-ed-songs li')!;
   const pencil = () => within(line()).getByRole('button', { name: `Change song ${LONG}` });
@@ -589,6 +591,35 @@ describe('Issue 251: the song line shows the key and a visible edit button', () 
 
     tap(nameButton());
     expect(searchBox()).toBeInTheDocument();
+  });
+
+  it('picking a different song groups the song with removal of its old title key', async () => {
+    const { setMany } = open({ titleText: 'I Found Joy (Reprise) (Bb-B)' });
+    tap(pencil());
+    fireEvent.click(await within(editor()).findByRole('button', { name: /Cedar Field Morning/ }));
+    expect(setMany).toHaveBeenCalledWith([['SONGITEMID', '12'], ['ACTIVITYTITLE', '<p>I Found Joy (Reprise)</p>']]);
+  });
+
+  it.each([
+    ['new link', null, true, '', 12],
+    ['same song', 555, true, '', 555],
+    ['feature disabled', 555, false, '', 12],
+    ['stored key', 555, true, 'D', 12],
+  ])('editor: %s leaves the title intact', async (_label, songId, enabled, songKeys, pickedId) => {
+    const { set, setMany } = open({ titleText: 'I Found Joy (C)', songId, enabled, songKeys, pickedId });
+    if (songId == null) tap(within(editor()).getByRole('button', { name: 'Add song' }));
+    else tap(pencil());
+    fireEvent.click(await within(editor()).findByRole('button', { name: /Cedar Field Morning/ }));
+    expect(setMany).not.toHaveBeenCalled();
+    expect(set.mock.calls.some(([field]) => field === 'ACTIVITYTITLE')).toBe(false);
+  });
+
+  it('removing a song leaves the title key intact', () => {
+    const { set, setMany } = open({ titleText: 'I Found Joy (C)' });
+    fireEvent.click(within(line()).getByRole('button', { name: `Remove ${LONG}` }));
+    expect(set).toHaveBeenCalledWith('SONGITEMID', '');
+    expect(set.mock.calls.some(([field]) => field === 'ACTIVITYTITLE')).toBe(false);
+    expect(setMany).not.toHaveBeenCalled();
   });
 
   it('closes on a second press of either button, and Escape gives the focus back to the one that opened it', () => {

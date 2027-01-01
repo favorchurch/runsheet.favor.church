@@ -418,6 +418,22 @@ describe('a song change', () => {
     expect(result).toMatchObject({ status: 'partial', items: [{ state: 'not-stored' }, { state: 'not-stored' }] });
     expect([fakeRock.value(2, 'SONGITEMID'), fakeRock.value(2, 'SONGKEYS')]).toEqual(['555', 'Bb-B']);
   });
+
+  it('that fails leaves the old key in the title, and an ordinary title edit is still saved', async () => {
+    fakeRock.setValue(2, 'SONGKEYS', '');
+    fakeRock.setValue(2, 'ACTIVITYTITLE', '<p>Paper Lantern (Bb)</p>');
+    const songValue = fakeRock.values.find((value) => value.EntityId === 2 && value.AttributeId === SONG_ID)!.Id;
+    fakeRock.patch = async (url, body) => {
+      if (url === `/AttributeValues/${songValue}`) throw new Error('Rock API error: 500');
+      return originals.patch(url, body);
+    };
+    const pick = draft({ fields: [song, field(2, 'ACTIVITYTITLE', '<p>Paper Lantern (Bb)</p>', '<p>Paper Lantern</p>')] });
+    expect(await saveDraft(pick)).toMatchObject({ status: 'partial', items: [{ state: 'not-stored' }, { state: 'not-stored' }] });
+    expect([fakeRock.value(2, 'SONGITEMID'), fakeRock.value(2, 'ACTIVITYTITLE')]).toEqual(['555', '<p>Paper Lantern (Bb)</p>']);
+    const renamed = draft({ fields: [song, field(2, 'ACTIVITYTITLE', '<p>Paper Lantern (Bb)</p>', '<p>Lanterns (Bb)</p>')] });
+    expect(await saveDraft(renamed)).toMatchObject({ status: 'partial' });
+    expect(fakeRock.value(2, 'ACTIVITYTITLE')).toBe('<p>Lanterns (Bb)</p>');
+  });
 });
 
 describe('a new row of a draft', () => {

@@ -2,7 +2,7 @@
 import { SONG_FIELD_KEY, type SaveFieldInput, type SaveFieldResult } from '@/lib/v3/plan/types';
 import type { V3ChangeLogEntry } from '@/lib/v3/store/types';
 import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
-import { fieldLabel, planRestore, STORED_VALUE_MAX } from '../model';
+import { fieldLabel, planRestore, readableSummary, STORED_VALUE_MAX } from '../model';
 import { runWrites } from '../restore';
 
 const ID = ACT.sermon;
@@ -35,6 +35,13 @@ const entry = (revision: number, entryIndex: number, fieldKey: string, beforeVal
 
 const writes = (log: V3ChangeLogEntry[], revision: number, song: string, keys: string) =>
   planRestore(log, revision, now(song, keys)).writes.map(({ field, baseValue, value }) => [field, baseValue, value]);
+
+it('names changed, set and cleared keys in history', () => {
+  const line = (before: string, after: string) => readableSummary({ ...entry(2, 0, 'SONGKEYS', before, after), summary: 'Updated SONGKEYS' }, base);
+  expect(line('E', 'Bb-B')).toBe('Song key on "Sermon": E to Bb-B');
+  expect(line('', 'E')).toBe('Set song key on "Sermon" to E');
+  expect(line('E', '')).toBe('Cleared song key on "Sermon" (was E)');
+});
 
 describe('planRestore', () => {
   // Version 2 changed the key, version 3 the song, which cleared it.

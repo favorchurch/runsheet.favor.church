@@ -1,3 +1,5 @@
+import { htmlToPlainText } from '@/lib/richText';
+import { stripTitleKey } from '@/v3/songs/key/model';
 import type { PlanActivity, PlanColumn } from '@/lib/v3/plan/types';
 import { SONG_FIELD_KEY, TITLE_FIELD_KEY } from '@/lib/v3/plan/types';
 import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
@@ -320,6 +322,61 @@ function recordTitleKeyStep(params: {
   });
 }
 
+/** A saved song replacement and its title cleanup remain one undo step. */
+function recordSongTitleStep(params: {
+  history: TableHistory;
+  itemId: number;
+  beforeSong: string;
+  afterSong: string;
+  beforeTitle: string;
+  afterTitle: string;
+  read: () => { rows: readonly PlanActivity[]; columns: readonly PlanColumn[]; fieldSync: CellSync; inTableDraft: boolean; draftWriteBatch: (writes: ReadonlyArray<readonly [number, string, string]>) => boolean };
+  refused: (step: RefusedStep) => void;
+}): void {
+  const { history, itemId, read, refused } = params;
+  const firstDone = { undo: false, redo: false };
+  const run = async (way: 'undo' | 'redo'): Promise<StepResult> => {
+    const now = read();
+    const row = now.rows.find((one) => one.id === itemId);
+    if (!row) return 'gone';
+    const fromSong = way === 'undo' ? params.afterSong : params.beforeSong;
+    const toSong = way === 'undo' ? params.beforeSong : params.afterSong;
+    const fromTitle = way === 'undo' ? params.afterTitle : params.beforeTitle;
+    const toTitle = way === 'undo' ? params.beforeTitle : params.afterTitle;
+    const snapshot = now.fieldSync.getSnapshot();
+    const source = { snapshot, columns: now.columns };
+    const detail = detailColumnKey(now.columns);
+    const song = cellValue(row, SONG_FIELD_KEY, source);
+    const title = cellValue(row, TITLE_FIELD_KEY, source);
+    const songEntry = snapshot.entries.get(fieldKey(itemId, SONG_FIELD_KEY));
+    const titleEntry = snapshot.entries.get(fieldKey(itemId, TITLE_FIELD_KEY));
+    const songMatches = song === fromSong || storedValue(row, SONG_FIELD_KEY, detail) === fromSong || (songEntry?.state === 'failed' && songEntry.value === toSong);
+    const titleMatches = sameFor(now, TITLE_FIELD_KEY)(title, fromTitle) || sameFor(now, TITLE_FIELD_KEY)(storedValue(row, TITLE_FIELD_KEY, detail), fromTitle) || (titleEntry?.state === 'failed' && sameFor(now, TITLE_FIELD_KEY)(titleEntry.value, toTitle));
+    if ((firstDone[way] ? song !== toSong : !songMatches) || !titleMatches) return 'changed';
+    if (now.inTableDraft) {
+      if (!now.draftWriteBatch([[itemId, SONG_FIELD_KEY, toSong], [itemId, TITLE_FIELD_KEY, toTitle]])) return 'gone';
+    } else {
+      if (!firstDone[way]) {
+        const result = await writeAndWait(now.fieldSync, itemId, SONG_FIELD_KEY, toSong, fromSong, fromSong);
+        if (!result.ok) {
+          refused({ way, id: itemId, field: SONG_FIELD_KEY, kept: fromSong, changed: result.changed, error: result.error });
+          return result.changed ? 'changed' : 'later';
+        }
+        firstDone[way] = true;
+      }
+      const result = await writeAndWait(now.fieldSync, itemId, TITLE_FIELD_KEY, toTitle, fromTitle, fromTitle);
+      if (!result.ok) {
+        refused({ way, id: itemId, field: TITLE_FIELD_KEY, kept: fromTitle, changed: result.changed, error: result.error });
+        return result.changed ? 'changed' : 'later';
+      }
+    }
+    firstDone.undo = false;
+    firstDone.redo = false;
+    return true;
+  };
+  history.record({ about: { id: itemId, field: 'Song' }, undo: () => run('undo'), redo: () => run('redo') });
+}
+
 /**
  * Records field changes from a saved draft onto `history`, keeping:
  * - paired song+key changes (across one or many rows in one Save) as one Undo step (song first, then key with base '')
@@ -369,7 +426,13 @@ export function recordSavedFieldChanges(params: {
     const beforeKey = cellValue(beforeRow, SONG_KEYS_FIELD_KEY, source);
     const afterKey = keyChange ? keyChange.after : keyOf(afterRow);
 
-    if (songChange && (keyChange || beforeKey !== afterKey)) {
+    const stripped = titleChange && stripTitleKey(titleChange.before, htmlToPlainText(titleChange.before).replace(/\s+/g, ' ').trim());
+    const movedTitleKey = stripped != null && sameFor({ columns }, TITLE_FIELD_KEY)(stripped, titleChange!.after);
+    if (songChange && titleChange && movedTitleKey && !keyChange && beforeKey === afterKey) {
+      recordSongTitleStep({ history, itemId, beforeSong, afterSong, beforeTitle: cellValue(beforeRow, TITLE_FIELD_KEY, source), afterTitle: titleChange.after, read, refused });
+      handled.add(fieldKey(itemId, SONG_FIELD_KEY));
+      handled.add(fieldKey(itemId, TITLE_FIELD_KEY));
+    } else if (songChange && (keyChange || beforeKey !== afterKey)) {
       songKeyPairs.push({ itemId, beforeSong, afterSong, beforeKey, afterKey });
       handled.add(fieldKey(itemId, SONG_FIELD_KEY));
       handled.add(fieldKey(itemId, SONG_KEYS_FIELD_KEY));

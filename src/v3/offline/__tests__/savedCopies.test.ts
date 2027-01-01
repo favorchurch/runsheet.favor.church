@@ -102,6 +102,13 @@ function hooked(area: KeyValueArea, when: 'before' | 'after', method: 'get' | 'p
 }
 
 describe('saved copies', () => {
+  it('retains a played song key in an offline copy', async () => {
+    const { store } = await saved();
+    const copy = planEntry(MARA.accessStamp);
+    copy.plan.activities[0] = { ...copy.plan.activities[0], songKeys: 'Bb-B', fields: { ...copy.plan.activities[0].fields, SONGKEYS: 'Bb-B' } };
+    await store.savePlan({ personId: MARA.personId, campus: 'MNL' }, copy);
+    expect((await loadSavedPlan(MARA, CHANNEL, store))?.plan.activities[0]).toMatchObject({ songKeys: 'Bb-B', fields: { SONGKEYS: 'Bb-B' } });
+  });
   it('gives the person back what was saved, with the time Home was read', async () => {
     const { store } = await saved();
     expect(await loadHome(MARA, store)).toEqual({ ...HOME, personId: MARA.personId, stamp: MARA.accessStamp });

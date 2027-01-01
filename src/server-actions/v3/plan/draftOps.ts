@@ -28,6 +28,7 @@ import type {
 import { canonicalFieldKey, fieldValuesEqual, findDisallowedMarkup, isRosterRow, resolveFieldKind, validateFieldValue } from '@/lib/v3/plan';
 import { isStoredSection, parseSection, SECTION_FIELD_KEY, sectionToStored } from '@/lib/v3/plan/sections';
 import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
+import { titleKeys } from '@/lib/v3/songs/titleKey';
 import {
   DURATION_FIELD_KEY,
   SONG_FIELD_KEY,
@@ -738,6 +739,12 @@ async function attempt(save: Save, one: Item, step: () => Promise<boolean>): Pro
 const songFieldToWrite = (save: Save, itemId: number) =>
   save.fields.find((field) => field.itemId === itemId && field.kind === 'song' && !field.done && !field.unchanged && field.before !== null);
 
+/** True when a title change takes the typed song key away: "Song (Bb)" to "Song". */
+const dropsTitleKey = (before: string | null, after: string) => {
+  const typed = (html: string) => titleKeys(plain(html).replace(/\s+/g, ' ').trim());
+  return before !== null && Boolean(typed(before)) && !typed(after);
+};
+
 async function writeFields(save: Save): Promise<void> {
   const byId = new Map(save.rows.map((row) => [row.Id, row]));
   for (const field of save.fields) {
@@ -749,8 +756,9 @@ async function writeFields(save: Save): Promise<void> {
       field.error = pendingKey.error ?? SAVE_FAILED_ERROR;
       continue;
     }
-    // A key is for the song this Save gives the row: without that song it is not written.
-    const song = kind === 'songKeys' ? songFieldToWrite(save, field.itemId) : undefined;
+    // A key is for the song this Save gives the row: without that song it is not written. A title
+    // keeps its typed key too, which is still the key of the song the row holds.
+    const song = kind === 'songKeys' || (kind === 'title' && dropsTitleKey(base, value)) ? songFieldToWrite(save, field.itemId) : undefined;
     if (song && !song.ok) {
       field.error = song.error ?? SAVE_FAILED_ERROR;
       continue;
