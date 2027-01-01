@@ -239,6 +239,8 @@ redisSuite('a shut step', () => {
     const { changeId } = (await callTool(app, pass, 'runsheet_test_ask', madeUpArgs)).body.result!.structuredContent as { changeId: string };
     const page = await openPage(app, 'campus-editor', changeId);
     const script = spawnSync(process.execPath, [path.join(process.cwd(), 'scripts/mcp-switch.mjs'), 'close', 'tool', 'runsheet_test_ask'], {
+      // The keys of this test are not surely those of a preview, so the script asks first.
+      input: 'production\n',
       env: {
         PATH: process.env.PATH ?? '',
         REDIS_URL: process.env.TEST_REDIS_URL,
