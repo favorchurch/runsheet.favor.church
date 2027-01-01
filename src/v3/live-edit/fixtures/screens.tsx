@@ -194,7 +194,7 @@ export interface R6Options {
   reshape?: (plan: ServicePlan) => ServicePlan;
   /** Songs per activity instead of the fixture's. */
   songs?: Readonly<Record<number, readonly WorkspaceSong[]>>;
-  /** The 9:00 AM service without presence, the change bar and restricted notes. */
+  /** The 9:00 AM service without presence, change marks and restricted notes. */
   quiet?: boolean;
   /** Enables interactive song key editing (SONGKEYS field + made-up 4PM sibling offer) for /dev/v3/S251-edit. */
   songKeysEdit?: boolean;
