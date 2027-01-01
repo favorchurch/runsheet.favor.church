@@ -43,6 +43,14 @@
   cursor: cell;
 }
 
+/* The phone starts no text selection of its own on the cells of a range: a finger held there is for the range's menu. */
+@media (pointer: coarse) {
+  .v3 .v3-bk .v3-bk-grid [data-rg]:not([data-editing]) {
+    user-select: none;
+    -webkit-user-select: none;
+  }
+}
+
 /* Touch: a round dot at two corners of the block. 14px, with a 44px target. */
 .v3 .v3-bk-dot {
   --dot: calc(var(--s3) + var(--nudge));
