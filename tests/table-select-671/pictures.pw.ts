@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'fs';
 import path from 'path';
-import { expect, test, type Browser, type Page } from 'playwright/test';
+import { chromium, expect, test, type Browser, type Page } from 'playwright/test';
 import { blockMenu, cell, centre, dot, dragDot, hold, holds, marked, note, press, ready, room, saveBar, scrolled, sideways, toService, useCleanPages, zoomOf, zoomTo } from './helpers';
 
 /**
@@ -19,12 +19,15 @@ type Shot = [label: string, png: Buffer];
 /** The app alone: the dev server's own button is no part of it. */
 const shot = (page: Page) => page.screenshot({ style: 'nextjs-portal { display: none !important }' });
 
-/** The shots of one finding side by side, each under its words, at their own size. */
-async function sheet(browser: Browser, browserName: string, code: string, shots: Shot[], across = 2) {
+/**
+ * The shots of one finding side by side, each under its words, at their own size. Chromium lays the sheet out:
+ * headless WebKit leaves the frames of a tall page unpainted.
+ */
+async function sheet(browserName: string, code: string, shots: Shot[], across = 2) {
   // Only Chromium takes real touch events: say what stood in for the finger elsewhere.
   if (browserName !== 'chromium' && (code === 'U7-dots' || code === 'U10-tablet')) shots = shots.map(([label, png]) => [label + ' (WebKit: dot drawn by mouse, hold by scripted touch pointer events)', png]);
-  const context = await browser.newContext({ viewport: { width: 800, height: 600 } });
-  const page = await context.newPage();
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
   const figures = shots.map(([label, png]) => '<figure><figcaption>' + label + '</figcaption><img src="data:image/png;base64,' + png.toString('base64') + '"></figure>').join('');
   await page.setContent(
     '<style>body{margin:0;background:#6b6b6b;width:max-content}main{display:grid;grid-template-columns:repeat(' +
@@ -37,7 +40,7 @@ async function sheet(browser: Browser, browserName: string, code: string, shots:
   await page.setViewportSize(size);
   mkdirSync(OUT, { recursive: true });
   await page.screenshot({ path: path.join(OUT, code + '-' + browserName + '.png') });
-  await context.close();
+  await browser.close();
 }
 
 const times = async (page: Page, key: string, count: number) => {
@@ -78,7 +81,7 @@ test('U5 390: a cleared block with activity names says so, 14px above the Save b
   expect(said.x).toBeGreaterThanOrEqual(0);
   expect(said.x + said.width).toBeLessThanOrEqual(390);
   expect(await sideways(page)).toBeLessThanOrEqual(0);
-  await sheet(browser, browserName, 'U5-note-390', [
+  await sheet(browserName, 'U5-note-390', [
     ['The scene S671-cleared at 390', inScene],
     ['Real presses: Delete on a block down to the Save bar', await shot(page)],
   ]);
@@ -107,7 +110,7 @@ test('U7: a finger grows a block by its 14px dots, and press and hold opens the 
     for (const end of ['start', 'end'] as const) await expect(dot(page, end)).toHaveCount(0);
     shots.push([width + ', press and hold: the menu, no dots', await shot(page)]);
   }
-  await sheet(browser, browserName, 'U7-dots', shots);
+  await sheet(browserName, 'U7-dots', shots);
 });
 
 /** The row of the table that holds the activity or section of this name. */
@@ -149,6 +152,10 @@ test('U8: a block passes over section headings, which keep title and set time on
   await expect.poll(() => holds(page, fast + 1 + ':1')).toMatch(/^0 /);
   expect(await heads()).toEqual(before);
   shots.push(['Cleared: headings keep their title and set time', await shot(page)]);
+  // The note lies over the Welcome heading until it leaves.
+  await expect(note(page)).toHaveCount(0);
+  expect(await heads()).toEqual(before);
+  shots.push(['Cleared, after the note left', await shot(page)]);
 
   await page.keyboard.press('ControlOrMeta+z');
   await expect(saveBar(page).filter({ hasText: /\S/ })).toHaveCount(0);
@@ -162,6 +169,9 @@ test('U8: a block passes over section headings, which keep title and set time on
   await expect.poll(() => holds(page, joy + ':0')).toContain('Angels Medley');
   expect(await heads()).toEqual(before);
   shots.push(['Pasted onto: the heading takes none of it', await shot(page)]);
+  await expect(note(page)).toHaveCount(0);
+  expect(await heads()).toEqual(before);
+  shots.push(['Pasted onto, after the note left', await shot(page)]);
 
   const phone = await table(browser, baseURL, 390, { path: SECTIONS });
   await ready(phone);
@@ -171,7 +181,7 @@ test('U8: a block passes over section headings, which keep title and set time on
   await expect(marked(phone)).toHaveCount(6);
   await expect(cell(phone, (await rowOf(phone, 'Welcome')) + ':0')).toHaveAttribute('data-rg', /./);
   shots.push(['390: selected over a heading', await shot(phone)]);
-  await sheet(browser, browserName, 'U8-headings', shots);
+  await sheet(browserName, 'U8-headings', shots);
 });
 
 test('U9: a scrolled block, a drag held at an edge, and a block at zoom 60% and 200%, Activity pinned and not', async ({ browser, baseURL, browserName }) => {
@@ -201,7 +211,7 @@ test('U9: a scrolled block, a drag held at an edge, and a block at zoom 60% and 
   expect(await marked(drag).count()).toBeGreaterThan(40);
   shots.push(['1440: a drag still held at the corner, which has scrolled the table', await shot(drag)]);
   await drag.mouse.up();
-  await sheet(browser, browserName, 'U9-scrolled', shots);
+  await sheet(browserName, 'U9-scrolled', shots);
 
   const zoomed: Shot[] = [];
   // At 60% the whole table fits 1440: 1000 wide still has columns to scroll to.
@@ -229,7 +239,7 @@ test('U9: a scrolled block, a drag held at an edge, and a block at zoom 60% and 
       zoomed.push([width + ' at ' + scale * 100 + '%, Activity ' + (pinned ? 'pinned' : 'not pinned'), await shot(page)]);
     }
   }
-  await sheet(browser, browserName, 'U9-zoom', zoomed);
+  await sheet(browserName, 'U9-zoom', zoomed);
 });
 
 test('U10 820: a block, its menu and the cleared state on a tablet', async ({ browser, baseURL, browserName }) => {
@@ -251,7 +261,7 @@ test('U10 820: a block, its menu and the cleared state on a tablet', async ({ br
   await expect(saveBar(page)).toContainText('changes');
   expect(await sideways(page)).toBeLessThanOrEqual(0);
   shots.push(['820x1180: cleared', await shot(page)]);
-  await sheet(browser, browserName, 'U10-tablet', shots, 3);
+  await sheet(browserName, 'U10-tablet', shots, 3);
 });
 
 /**
@@ -369,7 +379,7 @@ test('U11 1440: a deleted row is left alone by Clear and bold, and a new row in 
   await expect(cell(page, '6:3')).not.toContainText('Buckets ready');
   expect(await holds(page, '6:0')).toMatch(/^Offering /);
   shots.push(['11AM: cleared, the new row keeps its name', await shot(page)]);
-  await sheet(browser, browserName, 'U11-rows', shots);
+  await sheet(browserName, 'U11-rows', shots);
 });
 
 test('U12 390: a block with people and a song pastes into another service', async ({ browser, baseURL, browserName }) => {
@@ -392,5 +402,5 @@ test('U12 390: a block with people and a song pastes into another service', asyn
   await expect(saveBar(page)).toContainText('changes');
   await page.locator('.v3-bk-wrap').evaluate((el) => (el.scrollLeft = 0));
   shots.push(['390, 11AM: pasted, people and song', await shot(page)]);
-  await sheet(browser, browserName, 'U12-paste-390', shots);
+  await sheet(browserName, 'U12-paste-390', shots);
 });
