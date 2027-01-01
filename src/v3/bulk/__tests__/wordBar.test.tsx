@@ -7,6 +7,7 @@ import type { Editor } from '@tiptap/react';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
 import { LINK_PLACEHOLDER } from '../links/linkModel';
 import { Harness, clearMedia, mockMedia } from '../__fixtures__/harness';
+import { songKeyPlan } from '../__fixtures__/songKeyPlan';
 
 configure({ asyncUtilTimeout: 4000 });
 jest.mock('@/v3/editor/styles', () => ({}));
@@ -67,6 +68,7 @@ afterEach(async () => {
 });
 
 const bar = () => screen.queryByRole('toolbar', { name: 'Format the selected words' });
+const withSong = () => songKeyPlan(fixturePlan({ canEdit: true }));
 const names = (el: HTMLElement) => within(el).getAllByRole('button').map((b) => b.getAttribute('aria-label'));
 const tool = (name: string) => within(bar()!).getByRole('button', { name });
 const cellAt = (name: string) => screen.getByRole('textbox', { name }).closest('td')!;
@@ -169,6 +171,42 @@ describe('the small bar beside the selected words (issue 671)', () => {
     await key(tool('Bold'), 'Tab');
     expect(editor.view.dom).toHaveFocus();
     expect(cell.querySelector('.ProseMirror')).toBeInTheDocument();
+  });
+
+  it('goes back to the words on Tab from a swatch, not to the button the swatches hung from', async () => {
+    render(<Harness />);
+    const { cell, editor } = await openWithWords();
+    await key(editor.view.dom, 'F10', { altKey: true });
+    for (const shiftKey of [false, true]) {
+      await act(async () => tool('Text colour').focus());
+      await act(async () => void fireEvent.click(tool('Text colour')));
+      const swatch = screen.getByRole('radio', { name: 'Default colour' });
+      expect(swatch).toHaveFocus();
+      await key(swatch, 'Tab', { shiftKey });
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(editor.view.dom).toHaveFocus();
+    }
+    expect(cell.querySelector('.ProseMirror')).toBeInTheDocument();
+    expect(words(editor)).toBe('Final');
+  });
+
+  it('moves with the selection when one selection changes into another', async () => {
+    render(<Harness />);
+    const { editor } = await openWithWords();
+    expect(bar()).toHaveStyle({ top: '350px', left: '231px' });
+    wordsAt = box(300, 500, 80, 18);
+    await select(editor, 7, 13);
+    expect(words(editor)).toBe('checks');
+    expect(bar()).toHaveStyle({ top: '250px', left: '431px' });
+  });
+
+  it('stays away while the key list of a song is open', async () => {
+    render(<Harness plan={withSong()} />);
+    await openWithWords();
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: /^Change key Bb/ })));
+    const list = screen.getByRole('dialog', { name: 'Key for this service' });
+    expect(list.contains(document.activeElement)).toBe(true);
+    await waitFor(() => expect(bar()).not.toBeInTheDocument());
   });
 
   it('opens the cell link field from Attach link and stays beside the words', async () => {

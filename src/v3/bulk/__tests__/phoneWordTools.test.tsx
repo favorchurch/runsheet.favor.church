@@ -4,8 +4,10 @@
 import '@testing-library/jest-dom';
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { Editor } from '@tiptap/react';
+import { fixturePlan } from '@/v3/workspace/fixtures/data';
 import { LINK_PLACEHOLDER } from '../links/linkModel';
 import { Harness, clearMedia, mockMedia } from '../__fixtures__/harness';
+import { songKeyPlan } from '../__fixtures__/songKeyPlan';
 
 configure({ asyncUtilTimeout: 4000 });
 // jsdom has no layout: a selection has no line boxes, so opening the swatches moves no table (issue 671, R3-1).
@@ -160,9 +162,31 @@ describe('the tools for selected words in the phone cell bar (issue 671 G and H)
     await select(editor, 1, 6);
     await waitFor(() => expect(tools()).toBeInTheDocument());
 
+    const cell = cellOf();
     tap(tool('Attach link'));
-    expect(await screen.findByPlaceholderText(LINK_PLACEHOLDER)).toBeInTheDocument();
+    const field = await screen.findByPlaceholderText(LINK_PLACEHOLDER);
     expect(tool('Attach link')).toHaveAttribute('aria-pressed', 'true');
+    // The focus is in the cell's own link field: the cell stays open, its words still selected.
+    await waitFor(() => expect(field).toHaveFocus());
+    expect(cell).toContainElement(field);
+    expect(cell.querySelector('.ProseMirror')).toBeInTheDocument();
+    expect(words(editor)).toBe('Final');
+  });
+
+  it('stay away while the key list of a song is open', async () => {
+    mockMedia({ touch: true });
+    render(<Harness plan={songKeyPlan(fixturePlan({ canEdit: true }))} />);
+    const editor = await openCell();
+    await select(editor, 1, 6);
+    await waitFor(() => expect(tools()).toBeInTheDocument());
+
+    // A tap on a button leaves the focus in the words, as on an iPhone: the list itself takes it.
+    const keyButton = screen.getByRole('button', { name: /^Change key Bb/ });
+    pointer(keyButton, 'pointerdown', 'touch');
+    await act(async () => void fireEvent.click(keyButton));
+    const list = screen.getByRole('dialog', { name: 'Key for this service' });
+    expect(list.contains(document.activeElement)).toBe(true);
+    await waitFor(() => expect(tools()).toBeNull());
   });
 
   it('take a scroll of the row for no press: a touch that moved presses nothing', async () => {
