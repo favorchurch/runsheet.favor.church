@@ -13,7 +13,9 @@ for (const width of [360, 390, 1440]) {
     await page.goto('/dev/v3/S251-viewer', { waitUntil: 'networkidle' });
     expect((await name(page).boundingBox())!.height).toBeGreaterThanOrEqual(44);
     expect(await sideways(page)).toBeLessThanOrEqual(0);
-    await name(page).click();
+    // By keyboard here: Safari gives a clicked button no focus, so there is none to give back.
+    await name(page).focus();
+    await page.keyboard.press('Enter');
     await expect(sheet(page).getByRole('link', { name: 'Chord chart (D)' })).toBeVisible();
     await expect(sheet(page).getByRole('link', { name: 'Watch on YouTube' })).toBeVisible();
     await page.goBack();
@@ -42,7 +44,14 @@ for (const width of [360, 390, 1440]) {
     await button.click();
     await expect(sheet(page).getByText('You are steadfast, You remain')).toBeVisible();
     // On top of the editor: the middle of the sheet is the sheet.
-    expect(await sheet(page).evaluate((el) => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })).toBe(true);
+    await expect
+      .poll(() =>
+        sheet(page).evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+        }),
+      )
+      .toBe(true);
     await page.goBack();
     await expect(sheet(page)).toBeHidden();
     await expect(page.locator('.v3-ed')).toBeVisible();
