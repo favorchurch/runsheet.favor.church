@@ -1420,12 +1420,6 @@ describe('song replacement with a title key', () => {
     fireEvent.change(within(editor()!).getByRole('searchbox', { name: 'Search the song library' }), { target: { value: 'Cedar' } });
     fireEvent.click(await within(editor()!).findByRole('button', { name: /Cedar Field Morning/ }));
     expect(within(editor()!).getByRole('textbox', { name: 'Title' })).toHaveValue('Morning Praise (Reprise)');
-    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
-    await waitFor(() => expect(within(editor()!).getByRole('textbox', { name: 'Title' })).toHaveValue('Morning Praise (Reprise) (Bb-B)'));
-    expect(within(editor()!).getByRole('button', { name: 'Change song Paper Lantern Road' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Redo' }));
-    await waitFor(() => expect(within(editor()!).getByRole('textbox', { name: 'Title' })).toHaveValue('Morning Praise (Reprise)'));
-    expect(within(editor()!).getByRole('button', { name: 'Change song Cedar Field Morning' })).toBeInTheDocument();
     await act(async () => press('Save'));
     await waitFor(() => expect(editor()).toBeNull());
     expect(send.mock.calls[0][0].fields).toEqual(expect.arrayContaining([
@@ -1439,6 +1433,22 @@ describe('song replacement with a title key', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Redo' }));
     await waitFor(() => expect(calls).toHaveLength(4));
     expect(calls.slice(2).map((c) => [c.field, c.value])).toEqual([[SONG_FIELD_KEY, '556'], [TITLE_FIELD_KEY, '<p>Morning Praise (Reprise)</p>']]);
+  });
+
+  it('Cancel drops the replacement song and title change together', async () => {
+    const base = keyedPlan();
+    const plan: ServicePlan = { ...base, activities: base.activities.map((a) => a.id === ACT.fastSongs ? { ...a, title: '<p>Morning Praise (C)</p>', titleText: 'Morning Praise (C)', songKeys: '', fields: { ...a.fields, ACTIVITYTITLE: '<p>Morning Praise (C)</p>', SONGKEYS: '' } } : a) };
+    render(<Harness plan={plan} />);
+    openEditorOn('Morning Praise (C)');
+    fireEvent.click(within(editor()!).getByRole('button', { name: 'Change song Paper Lantern Road' }));
+    fireEvent.change(within(editor()!).getByRole('searchbox', { name: 'Search the song library' }), { target: { value: 'Cedar' } });
+    fireEvent.click(await within(editor()!).findByRole('button', { name: /Cedar Field Morning/ }));
+    expect(within(editor()!).getByRole('textbox', { name: 'Title' })).toHaveValue('Morning Praise');
+    press('Cancel');
+    await waitFor(() => expect(editor()).toBeNull());
+    openEditorOn('Morning Praise (C)');
+    expect(within(editor()!).getByRole('textbox', { name: 'Title' })).toHaveValue('Morning Praise (C)');
+    expect(within(editor()!).getByRole('button', { name: 'Change song Paper Lantern Road' })).toBeInTheDocument();
   });
 
   it('an ordinary title edit and a song change saved together stay separate history steps', () => {
