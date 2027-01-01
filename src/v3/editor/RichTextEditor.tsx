@@ -93,6 +93,14 @@ export function RichTextEditor({
   editorRef.current = editor;
 
   useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    // Tiptap adds an empty paragraph after a closing list with the editor's first transaction. On Safari and iOS its focus
+    // command sends one from inside another, which then no longer fits the text and throws (runsheet 742). So it is added
+    // here, before any focus, and is neither an edit nor an Undo step.
+    editor.view.dispatch(editor.state.tr.setMeta('addToHistory', false).setMeta('preventUpdate', true));
+  }, [editor]);
+
+  useEffect(() => {
     onEditor?.(editor);
     return () => onEditor?.(null);
   }, [editor, onEditor]);
