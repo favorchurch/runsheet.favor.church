@@ -131,7 +131,8 @@ for (const [width, touch] of [[340, true], [390, true], [600, false], [820, true
     await expect(page.getByRole('region', { name: 'Unsaved changes' })).toBeHidden();
     // With a cell open for typing the details open and stay: its history step goes first.
     const title = page.locator('.v3-bk-grid th:has(.v3-bk-song-i)').first().locator('input, textarea').first();
-    await title.dblclick();
+    // A closed title lets the pointer through to its cell, which opens it.
+    await title.dblclick({ force: true });
     await expect(title).toBeEditable();
     await button.click();
     await expect(sheet(page)).toBeVisible();
