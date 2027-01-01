@@ -979,9 +979,9 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
   };
 
   /**
-   * The block a paste by column name has just selected, where it starts left of the column pasted from: this service
-   * has its columns in another order. The same content pasted on that block again is that paste again, not a paste
-   * started in another column.
+   * The block a paste has just selected, and the column it was pasted from, which need not be its first: a service can
+   * lack a column or have them in another order. The same content pasted on that block again is that paste again, not a
+   * paste started in another column.
    */
   const repeatable = useRef<{ block: string; content: string; from: number } | null>(null);
   /** A block as it stands: its service and columns, its first cell and far corner, and its height. */
@@ -1061,7 +1061,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
       const corner = { row, col: c0 };
       anchorAt(corner);
       cellBlock.span(cellKeyAt(corner, rows, table), { row: r1, col: c1 });
-      if (content !== null && c0 < at.col) {
+      if (content !== null) {
         repeatable.current = { block: blockSign({ id: origin.id, col: c0 }, { id: rows[r1].id, col: c1 }, r1 - row), content, from: at.col };
       }
     }
