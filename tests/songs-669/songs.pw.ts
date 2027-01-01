@@ -605,6 +605,8 @@ test.describe('one song', () => {
       await open(page, 'song', size);
       await expect(page.getByRole('dialog', { name: 'All My Days' })).toBeVisible();
       await expect(page.locator('.sg-facts')).toBeVisible();
+      await expect(page.locator('.sg-bar')).toHaveCSS('background-color', 'rgb(24, 41, 31)');
+      await expect(page.locator('.sg-bar h2')).toHaveCSS('color', 'rgb(238, 243, 234)');
       // After it has scaled up.
       await expect.poll(async () => (await box(page, '.sg-pane')).width).toBe(Math.min(896, size.width - 48));
       const pane = await box(page, '.sg-pane');

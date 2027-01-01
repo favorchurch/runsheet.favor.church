@@ -13,9 +13,9 @@ import { SongsScreen, type SongsLoaders } from '../SongsScreen';
 jest.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(window.location.search) }));
 
 const before = '/songs?from=elsewhere';
-function mount(search = '', { online = true, canEdit = true } = {}) {
+function mount(search = '', { online = true, canEdit = true, state = {} } = {}) {
   window.history.pushState({}, '', before);
-  window.history.pushState({}, '', '/songs' + search);
+  window.history.pushState(state, '', '/songs' + search);
   const loaders: SongsLoaders = {
     library: async () => ({ ok: true, canEdit, songs: fixtureLibrary(canEdit) }),
     words: async () => ({ ok: true, words: fixtureWords() }),
@@ -69,6 +69,8 @@ describe('the window', () => {
     const steps = window.history.length;
     fireEvent.click(button('Anchor Deep'));
     expect(await songWindow()).toHaveAttribute('aria-modal', 'true');
+    // The part that library.css makes green.
+    expect(document.querySelector('.sg-pane .v3-sheet-h')).toContainElement(button('Close'));
     expect(window.history.length).toBe(steps + 1);
     await stepped(close);
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -80,11 +82,15 @@ describe('the window', () => {
   });
 
   it.each(WAYS)('%s closes a song opened by its link, and the next Back leaves', async (_way, close) => {
-    mount('?key=D&song=1002');
+    const router = { __NA: true, __PRIVATE_NEXTJS_INTERNALS_TREE: ['songs'] };
+    mount('?key=D&song=1002', { state: router });
     expect(await songWindow()).toContainElement(document.activeElement as HTMLElement);
     await stepped(close);
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(address()).toBe('/songs?key=D');
+    expect(button('Anchor Deep')).toHaveFocus();
+    // Without the app router's marks it would load the whole page again here.
+    expect(window.history.state).toMatchObject(router);
     await stepped(() => window.history.back());
     expect(address()).toBe(before);
   });
