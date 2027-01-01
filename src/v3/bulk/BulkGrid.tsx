@@ -49,7 +49,9 @@ import { useDurationDraft } from './useDurationDraft';
 import { PEOPLE_PICKER_ATTR, PeoplePicker } from './people/PeoplePicker';
 import { peopleCellText, personRoles } from './people/peopleModel';
 import { CellLinkChip, CellLinkField } from './links/CellLink';
-import { SongLine } from './songs/SongLine';
+import { songPickWrites } from '@/v3/songs/key/model';
+import { keyEditWrites, OtherServiceKeyOffer } from '@/v3/songs/key';
+import { shownActivitySongs, SongLine } from './songs/SongLine';
 import { SONG_PICKER_ATTR, SongPicker } from './songs/SongPicker';
 import { locateLeft, moreColumnsStep, scrollState, tableColumns, teamEmphasis, type TableColumn } from './layout';
 import { CellMenu, type RowAction } from './menu/CellMenu';
@@ -79,7 +81,7 @@ function setStyle(el: HTMLElement, name: string, value: string) {
 export interface BulkGridProps {
   /** Every activity as shown. With the workspace's draft the grid shows the draft's rows instead. */
   rows: readonly PlanActivity[];
-  plan: Pick<ServicePlan, 'columns' | 'serviceStartMinutes' | 'sectionsEnabled'>;
+  plan: Pick<ServicePlan, 'columns' | 'serviceStartMinutes' | 'sectionsEnabled' | 'songKeysEnabled'>;
   /** #305: view-only people. Every cell is plain text: nothing to type in, no Add activity. A grid without a draft is the same. */
   readOnly?: boolean;
   /** Rock people search for the People cell (the editor's own service); without it people can be removed but not added. */
@@ -249,6 +251,16 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
   const touch = useTouchKeyboard();
   const selKind = (sel && table[sel.col]?.kind) || undefined;
   const peopleOpen = editing && selKind === 'people';
+  const applySongKey = (activity: PlanActivity, nextKeys: string) => {
+    const writes = keyEditWrites(activity, nextKeys);
+    draft?.onKeySet?.(activity.id, activity.songItemId, nextKeys);
+    if (draft?.setMany) draft.setMany(activity.id, writes);
+    else {
+      seal();
+      for (const [field, value] of writes) edit(activity, field, value);
+      seal();
+    }
+  };
   const songOpen = !readOnly && songFor !== null;
   // People has its own sheet: the cell bar is for the cells that take the keyboard.
   const keyboard = touch && editing && sel !== null && !peopleOpen && !songOpen;
@@ -888,6 +900,35 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     else setSongFor(activity.id);
   };
 
+  /** An activity with no song gets the Add song line (issue 251): not a heading, not a deleted row, not for a viewer. */
+  const songAddable = (activity: PlanActivity | undefined): activity is PlanActivity =>
+    activity !== undefined &&
+    !activity.section &&
+    !readOnly &&
+    !locked &&
+    !isDeleted(activity) &&
+    shownActivitySongs(songs?.[activity.id], activity.songItemId).length === 0;
+
+  /** Keys on the Add song button: Tab and the arrows move the selection as from the cell, Shift+Tab goes back to it, typing starts the title. Enter and Space press it. */
+  const onSongAddKey = (event: ReactKeyboardEvent, at: At) => {
+    // Ctrl, Cmd and Alt belong to the browser, as they do on the cell.
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const move = selectionMove(event);
+    if (move && move !== 'Enter' && move !== 'ShiftEnter') {
+      event.preventDefault();
+      if (move === 'ShiftTab') focusCell(at);
+      else go(at, move);
+      return;
+    }
+    // Space presses the button, as on any button: only a character that is not Space starts the title.
+    if (event.key === ' ') return;
+    const text = typedCharacter({ key: event.key, ctrlKey: event.ctrlKey, metaKey: event.metaKey, altKey: event.altKey, isComposing: event.nativeEvent.isComposing });
+    if (text !== null) {
+      event.preventDefault();
+      activate(at, text);
+    }
+  };
+
   /** A row action from the menu. Delete asks first; an inserted row opens its title; a moved row stays selected. */
   const onRowAction = (action: RowAction) => {
     const activity = menuAt ? rows[menuAt.row] : undefined;
@@ -972,6 +1013,13 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     if (event.key === 'Enter' && !event.shiftKey && sectionsOn && isSetTime(at) && !isDeleted(rows[at.row])) {
       event.preventDefault();
       openTiming(at);
+      return;
+    }
+    const addButton = el.querySelector<HTMLElement>('.v3-bk-song-add');
+    // Tab goes to Add song when it is laid out: the prep pencil comes before the title, so the browser would stop there first.
+    if (addButton && event.key === 'Tab' && !event.shiftKey && at.col === titleCol && !offline && songAddable(rows[at.row]) && addButton.getClientRects().length > 0) {
+      event.preventDefault();
+      addButton.focus();
       return;
     }
     const move = selectionMove(event);
@@ -1415,7 +1463,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
           <th scope="row" key={column.key} className="v3-bk-sticky v3-bk-title">
             {startLine}
             <div className="v3-bk-view">{activity.titleText || <span className="v3-muted">Untitled activity</span>}</div>
-            <SongLine activityTitle={activity.titleText} songs={songs?.[activity.id] ?? []} songItemId={activity.songItemId} readOnly />
+            <SongLine activityTitle={activity.titleText} songKeys={activity.songKeys} songs={songs?.[activity.id] ?? []} songItemId={activity.songItemId} readOnly />
           </th>
         );
       }
@@ -1468,10 +1516,29 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
           />
           <SongLine
             activityTitle={activity.titleText}
+            songKeys={activity.songKeys}
+            songKeysEnabled={Boolean(plan.songKeysEnabled)}
             songs={songs?.[activity.id] ?? []}
             songItemId={activity.songItemId}
             readOnly={isDeleted(activity)}
+            offline={offline}
             onOpen={() => openSongFor(activity, rowIndex)}
+            onKeyChange={(nextKeys) => applySongKey(activity, nextKeys)}
+            afterKey={
+              activity.songKeys && activity.songItemId !== null && draft?.otherServiceKeyTargets && draft?.applyKeyToOtherService ? (
+                <OtherServiceKeyOffer
+                  targets={draft.otherServiceKeyTargets(activity.songItemId, activity.id, activity.songKeys)}
+                  keys={activity.songKeys}
+                  disabled={offline}
+                  onApply={draft.applyKeyToOtherService}
+                />
+              ) : undefined
+            }
+            add={
+              songAddable(activity)
+                ? { selected: isHere(rowIndex, colIndex), offline, onAdd: () => openSongFor(activity, rowIndex), onKey: (event) => onSongAddKey(event, at) }
+                : undefined
+            }
           />
           {rowTag(activity)}
           {draftNote(activity, drafted)}
@@ -1825,6 +1892,19 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
           activityName={songActivity.titleText || 'Untitled activity'}
           songs={songs?.[songActivity.id] ?? []}
           songItemId={songActivity.songItemId}
+          songKeys={songActivity.songKeys}
+          songKeysEnabled={Boolean(plan.songKeysEnabled)}
+          onKeyChange={(nextKeys) => applySongKey(songActivity, nextKeys)}
+          afterKey={
+            songActivity.songKeys && songActivity.songItemId !== null && draft?.otherServiceKeyTargets && draft?.applyKeyToOtherService ? (
+              <OtherServiceKeyOffer
+                targets={draft.otherServiceKeyTargets(songActivity.songItemId, songActivity.id, songActivity.songKeys)}
+                keys={songActivity.songKeys}
+                disabled={offline}
+                onApply={draft.applyKeyToOtherService}
+              />
+            ) : undefined
+          }
           search={searchSongs}
           offline={offline}
           cell={() => cells.current.get(cellId(songRowIndex, titleCol)) ?? null}
@@ -1835,7 +1915,9 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
             onSongPicked?.(song);
             draft?.onSongPicked(song);
             seal();
-            edit(songActivity, SONG_FIELD_KEY, String(song.id));
+            const writes = songPickWrites(songActivity, song.id, Boolean(plan.songKeysEnabled));
+            if (draft?.setMany) draft.setMany(songActivity.id, writes);
+            else for (const [field, value] of writes) edit(songActivity, field, value);
             seal();
           }}
           onRemove={() => {

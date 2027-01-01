@@ -2,7 +2,8 @@
  * Running a restore's field writes and wording what came of it. One refused value does not stop the
  * rest (#487): it is noted, and only a restore that cannot go on stops early.
  */
-import type { PlanFailureReason, SaveFieldInput, SaveFieldResult } from '@/lib/v3/plan/types';
+import { SONG_FIELD_KEY, type PlanFailureReason, type SaveFieldInput, type SaveFieldResult } from '@/lib/v3/plan/types';
+import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
 
 /** After this many Rock errors in a row the rest is not tried: a dead connection must not wait on every field. */
 const ROCK_ERRORS_TO_STOP = 3;
@@ -24,9 +25,18 @@ export interface FieldRun {
 export async function runWrites(writes: readonly SaveFieldInput[], save: (write: SaveFieldInput) => Promise<SaveFieldResult>): Promise<FieldRun> {
   const run: FieldRun = { saved: 0, refused: [], changed: [], unanswered: null, untried: [], stop: null };
   let rockErrors = 0;
+  /** Activities whose song was not put back, and why: their key belongs to that song and is not written. */
+  const songLeft = new Map<number, PlanFailureReason>();
   for (const [index, write] of writes.entries()) {
+    const left = write.field === SONG_KEYS_FIELD_KEY ? songLeft.get(write.itemId) : undefined;
+    if (left) {
+      if (left === 'conflict') run.changed.push(write);
+      else run.refused.push({ write, reason: left });
+      continue;
+    }
     try {
       const result = await save(write);
+      if (write.field === SONG_FIELD_KEY && result.status !== 'saved') songLeft.set(write.itemId, result.status === 'conflict' ? 'conflict' : result.reason);
       rockErrors = result.status === 'failed' && result.reason === 'rock-error' ? rockErrors + 1 : 0;
       if (result.status === 'saved') run.saved += 1;
       else if (result.status === 'conflict') run.changed.push(write);

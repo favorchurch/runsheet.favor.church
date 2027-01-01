@@ -11,6 +11,8 @@ import { serverLog } from '@/lib/serverLog';
 import { APPLY_DELETE_FIELD_KEY } from '@/lib/v3/apply/types';
 import { durationToStored } from '@/lib/v3/plan/duration';
 import { isStoredSection, parseSection, SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
+import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
+import { putSongKeyBack, songNumber } from '@/server-actions/v3/internal/songKeys';
 import { endsTooEarly, endTooEarlyError } from '@/lib/v3/sections/change/timing';
 import { invalidatePlanCache } from '@/server-actions/v3/internal/planCache';
 import { resolvePersonNames } from '@/server-actions/v3/internal/sharedPlanSource';
@@ -430,6 +432,8 @@ export interface SaveAttempt {
 export interface SaveTrace {
   attempt?: SaveAttempt;
   rockError?: string;
+  /** The key a song write cleared, or may have: what a rollback puts back. */
+  clearedKeys?: string;
 }
 
 /** The raw stored attribute, not the display form (a person cell stores an alias GUID here). */
@@ -500,12 +504,15 @@ export async function writeCopiedField(w: {
 }): Promise<CopiedWriteOutcome> {
   const { ctx, item, kind, key, checkLease, attempt, trace } = w;
   let steps: FieldWriteStep[];
+  /** For a song: the write that clears its key, and what to put back if the song is then refused. */
+  let clearKeys: { steps: FieldWriteStep[]; song: string; keys: string } | undefined;
   try {
     await checkLease();
     const access = await requireV3ChannelEditAccess(ctx.channelId);
     if (!access.allowed) return { ok: false, failure: failure(access.notFound ? 'not-found' : 'unauthorized', access.error) };
     await checkLease();
     steps = await copiedWriteSteps(item.Id, kind, key, w.value, w.columns, w.storedForm);
+    const keySteps = kind === 'song' ? await copiedWriteSteps(item.Id, 'songKeys', SONG_KEYS_FIELD_KEY, '', w.columns) : [];
     await checkLease();
     const latest = await readItem(item.Id);
     await checkLease();
@@ -514,11 +521,21 @@ export async function writeCopiedField(w: {
     const changed = await w.staleness(latest);
     if (changed) return { ok: false, early: changed };
     attempt.before = beforeOf(latest, kind, key);
+    const keys = storedRaw(latest, SONG_KEYS_FIELD_KEY);
+    if (keys && keySteps.length > 0 && songNumber(storedRaw(latest, key)) !== songNumber(w.value)) {
+      clearKeys = { steps: keySteps, song: storedRaw(latest, key), keys };
+    }
   } catch (error) {
     if (error instanceof FieldLeaseLost) throw error;
     return { ok: false, failure: failure('rock-error', SAVE_FAILED_ERROR) };
   }
   try {
+    // The old key goes first, so it is never left on a song it was not set for.
+    for (const step of clearKeys?.steps ?? []) {
+      await checkLease();
+      trace.clearedKeys = clearKeys!.keys;
+      await step.send();
+    }
     for (const step of steps) {
       await checkLease();
       trace.attempt = attempt;
@@ -526,6 +543,14 @@ export async function writeCopiedField(w: {
       w.confirmed.push(step.value);
       attempt.confirmed = true;
     }
+  } catch (error) {
+    if (clearKeys) {
+      const songAttributeId = copiedAttributeId(kind, key, w.columns)!;
+      const keyAttributeId = copiedAttributeId('songKeys', SONG_KEYS_FIELD_KEY, w.columns)!;
+      await putSongKeyBack({ itemId: item.Id, songAttributeId, keyAttributeId, song: clearKeys.song, key: clearKeys.keys })
+        .catch((failed) => log.warn('Could not put a song key back:', failed instanceof Error ? failed.message : failed));
+    }
+    throw error;
   } finally {
     if (trace.attempt) invalidatePlanCache(ctx.channelId);
   }
@@ -548,7 +573,11 @@ export async function runSaveField(ctx: PlanWriteContext, input: Omit<SaveFieldI
   const key = canonicalFieldKey(input.field);
   const release = await acquireFieldLock(ctx.channelId, input.itemId, key);
   if (!release) return failure('rock-error', FIELD_BUSY_ERROR);
+  let keyLock: FieldLock | null | undefined;
   try {
+    // A song save may clear the key, so no one saves a key while it runs.
+    keyLock = key === SONG_FIELD_KEY ? await acquireFieldLock(ctx.channelId, input.itemId, SONG_KEYS_FIELD_KEY) : undefined;
+    if (keyLock === null) return failure('rock-error', FIELD_BUSY_ERROR);
     return await saveFieldLocked(ctx, input, key, release, expectedCopyIdentity, trace, options);
   } catch (error) {
     // A failed renewal stops the save: no further Rock write, and at most one read to name their value.
@@ -565,6 +594,7 @@ export async function runSaveField(ctx: PlanWriteContext, input: Omit<SaveFieldI
     }
     throw error;
   } finally {
+    await keyLock?.();
     await release();
   }
 }
@@ -592,8 +622,8 @@ async function saveFieldLocked(ctx: PlanWriteContext, input: Omit<SaveFieldInput
   await checkLease();
   const columns = await readItemColumns(ctx.channelId, item.ContentChannelTypeId);
   kind = resolveFieldKind(key, columns);
-  // Neither is ever a column, so a runsheet whose Rock channel lacks the field has nowhere to put it.
-  if (!kind || ((kind === 'song' || kind === 'section') && !columns.some((col) => col.key === key))) {
+  // None is ever a plan column, so a runsheet whose Rock channel lacks the field has nowhere to put it.
+  if (!kind || ((kind === 'song' || kind === 'songKeys' || kind === 'section') && !columns.some((col) => col.key === key))) {
     return failure('invalid', 'This field cannot be edited.');
   }
 
@@ -604,6 +634,9 @@ async function saveFieldLocked(ctx: PlanWriteContext, input: Omit<SaveFieldInput
   /** Null when Rock still holds the value the client loaded; otherwise the result to return without writing. */
   const staleness = async (row: RockItem): Promise<SaveFieldResult | null> => {
     const stored = storedValue(row, kind, key);
+    if (kind === 'songKeys' && input.songItemId !== undefined && songNumber(storedRaw(row, SONG_FIELD_KEY)) !== (input.songItemId ?? 0)) {
+      return fieldConflict(ctx, row.Id, kind, key, stored);
+    }
     const matches = (value: string | null, candidates = stored.candidates) => candidates.some((candidate) => fieldValuesEqual(kind, value, candidate));
     const baseCandidates = options?.rawPersonBase && kind === 'person' ? [storedRaw(row, key)] : stored.candidates;
     if (matches(input.baseValue, baseCandidates)) return null;
@@ -868,11 +901,16 @@ async function finishSavedField(
   readBack: RockItem,
 ): Promise<SaveFieldResult> {
   const saved = storedValue(readBack, kind, key);
+  const itemLabel = htmlToPlainText(itemTitle(readBack));
+  const entries: V3ChangeEntryInput[] = [{ itemId: item.Id, fieldKey: key, beforeValue: before, afterValue: saved.display, itemLabel }];
+  // The key a song change took with it, after the song, so that putting a version back writes them in this order.
+  const keys = storedRaw(item, SONG_KEYS_FIELD_KEY);
+  if (kind === 'song' && keys && storedRaw(readBack, SONG_KEYS_FIELD_KEY) !== keys) {
+    entries.push({ itemId: item.Id, fieldKey: SONG_KEYS_FIELD_KEY, beforeValue: keys, afterValue: storedRaw(readBack, SONG_KEYS_FIELD_KEY), itemLabel });
+  }
   const history = fieldValuesEqual(kind, before, saved.display)
     ? ({ recorded: false, reason: 'unchanged' } as const)
-    : await recordPlanChanges(ctx, [
-        { itemId: item.Id, fieldKey: key, beforeValue: before, afterValue: saved.display, itemLabel: htmlToPlainText(itemTitle(readBack)) },
-      ]);
+    : await recordPlanChanges(ctx, entries);
   return { status: 'saved', itemId: item.Id, field: key, value: saved.display, history };
 }
 
@@ -1315,6 +1353,10 @@ export async function finishPendingRow(
   const changedKeys = Object.keys(wanted).filter(
     (key) => wanted[key] && !rawValue(row, key) && !(renamed && key === TITLE_FIELD_KEY),
   );
+  // A song written now would clear a key an earlier send stored ahead of it.
+  if (changedKeys.includes(SONG_FIELD_KEY) && wanted[SONG_KEYS_FIELD_KEY] && !changedKeys.includes(SONG_KEYS_FIELD_KEY)) {
+    changedKeys.push(SONG_KEYS_FIELD_KEY);
+  }
   const write = await bulkWrite(
     ctx,
     [{

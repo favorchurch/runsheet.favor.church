@@ -235,6 +235,8 @@
   /* the grounds of an activity's own rows: white here (Rico, 1 Jan 2027), so only section headings are green */
   --cmp-row-bg: var(--surface);
   --cmp-lab-bg: var(--surface);
+  /* the head row of the Songs table, as stamped (issue 669): its own, so a change to Compare leaves it alone */
+  --sg-head-bg: #f1f5ef;
   --cmp-chip-bar-h: 40px;
   --cmp-when-pt: 3px;
   /* a compared service's start time is a link (Rico compare R5): its underline offset and line box */
@@ -425,6 +427,7 @@ html[data-look='classic'] {
   --cmp-len-ink: #5e5e5b;
   --cmp-row-bg: var(--bg);
   --cmp-lab-bg: #f4f4f2;
+  --sg-head-bg: #f4f4f2;
   --home-card-shadow: 0 1px 1px rgba(17, 17, 17, 0.06);
   --home-card-shadow-hover: 0 7px 21px rgba(17, 17, 17, 0.09);
   --home-card-rule-hover: #8c8c88;

@@ -15,8 +15,9 @@ import {
   TrashIcon,
 } from '@heroicons/react/24/outline';
 import { RichTextContent } from '@/components/runsheet/RichTextContent';
-import { titleKeys } from '@/lib/v3/songs/titleKey';
+import { currentServiceKeys, KeyPicker } from '@/v3/songs/key';
 import { isRichTextEmpty } from '@/lib/richText';
+import type { ReactNode } from 'react';
 import type { PlanActivity } from '@/lib/v3/plan/types';
 import { Button, cx, Menu, type MenuItem } from '@/v3/ui';
 import { matchesTeamView, MC_TALKING_POINTS, type TeamView } from './model';
@@ -61,6 +62,13 @@ function sectionItems({ sections, busy }: ActivityEditControls): MenuItem[] {
   ];
 }
 
+export interface ActivityBodyKeyControl {
+  songKeysEnabled: boolean;
+  offline: boolean;
+  onKeyChange: (nextKeys: string) => void;
+  otherServiceOffer?: ReactNode;
+}
+
 /**
  * Expanded activity (SPEC "Service workspace"): detail as rich text, songs with key and BPM, team
  * notes as a fact list (the selected team's row tinted, the others muted), then the planner controls.
@@ -72,12 +80,14 @@ export function ActivityBody({
   songs,
   change,
   edit,
+  keyControl,
 }: {
   activity: PlanActivity;
   view: TeamView;
   songs: readonly WorkspaceSong[];
   change?: WorkspaceChange;
   edit?: ActivityEditControls;
+  keyControl?: ActivityBodyKeyControl;
 }) {
   const notes = activity.teamNotes.filter((note) => !isRichTextEmpty(note.value));
   const hasDetail = !isRichTextEmpty(activity.detail || '');
@@ -92,7 +102,9 @@ export function ActivityBody({
         ? hasDetail ? null : MC_TALKING_POINTS
         : notes.some((note) => matchesTeamView(note.key, view)) ? null : `${view.label} note`;
 
-  const hasTitleKeys = Boolean(titleKeys(activity.titleText));
+  const current = currentServiceKeys(activity);
+  const hasPlayedKey = current.text.length > 0;
+  const showKeyControl = Boolean(edit && keyControl?.songKeysEnabled && activity.songItemId !== null);
   return (
     <>
       {change ? (
@@ -111,19 +123,35 @@ export function ActivityBody({
         <div>
           <div className="v3-ws-lab">Songs</div>
           <ul className="v3-ws-songs">
-            {songs.map((song) => (
-              <li key={song.id}>
-                <span className="v3-ws-song">
-                  <MusicalNoteIcon aria-hidden="true" className="v3-ic" />
-                  <span className="v3-ws-trunc">{song.title}</span>
-                </span>
-                {(song.key && !hasTitleKeys) || song.bpm ? (
-                  <span className="v3-ws-meta">
-                    {[song.key && !hasTitleKeys ? `Original key ${song.key}` : '', song.bpm ? `${song.bpm} BPM` : ''].filter(Boolean).join(' · ')}
+            {songs.map((song) => {
+              const showOriginal = Boolean(song.key) && !hasPlayedKey;
+              const playedLabel = !showKeyControl && current.source === 'stored' ? `Key ${current.text}` : '';
+              const meta = [
+                playedLabel,
+                showOriginal ? `Original key ${song.key}` : '',
+                song.bpm ? `${song.bpm} BPM` : '',
+              ].filter(Boolean).join(' · ');
+              return (
+                <li key={song.id}>
+                  <span className="v3-ws-song">
+                    <MusicalNoteIcon aria-hidden="true" className="v3-ic" />
+                    <span className="v3-ws-trunc">{song.title}</span>
                   </span>
-                ) : null}
-              </li>
-            ))}
+                  {showKeyControl && keyControl ? (
+                    <KeyPicker
+                      songKeys={activity.songKeys}
+                      activityTitle={activity.titleText}
+                      originalKey={song.key}
+                      songTitle={song.title}
+                      disabled={keyControl.offline}
+                      onChange={keyControl.onKeyChange}
+                      after={keyControl.otherServiceOffer}
+                    />
+                  ) : null}
+                  {meta ? <span className="v3-ws-meta">{meta}</span> : null}
+                </li>
+              );
+            })}
           </ul>
         </div>
       ) : null}

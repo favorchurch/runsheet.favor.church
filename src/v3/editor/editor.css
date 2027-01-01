@@ -57,6 +57,64 @@
 .v3 .v3-ed-songs {
   margin-bottom: var(--s2);
 }
+.v3 button.v3-ed-song-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.v3 button.v3-ed-song-btn:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+  border-radius: var(--r1);
+}
+@media (hover: hover) {
+  .v3 button.v3-ed-song-btn:hover .v3-ws-trunc {
+    text-decoration: underline;
+  }
+}
+@media (max-width: 599px) {
+  .v3 button.v3-ed-song-btn {
+    min-height: var(--touch);
+  }
+}
+/* The song line in Edit activity (issue 251): name and original key, the key, the pencil, the cross. A long name wraps;
+   the key goes under the name only when the line has no room for it, and the pencil and the cross stay together. */
+.v3 .v3-ed-songs-act li,
+.v3 .v3-ed-songs-act li:has(.v3-sk-wrap) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s2);
+  padding: var(--s1) 0;
+}
+.v3 .v3-ed-songs-act li > .v3-ws-song,
+.v3 .v3-ed-songs-act li:has(.v3-sk-wrap) > .v3-ws-song {
+  flex: 1 1 calc(var(--s7) * 3);
+}
+.v3 .v3-ed-song-txt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--s2);
+  min-width: 0;
+}
+.v3 .v3-ed-song-txt .v3-ws-trunc {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.v3 .v3-ed-song-acts {
+  display: inline-flex;
+  flex: none;
+  margin-left: auto;
+}
 
 /* A draft's duration box (runsheet 542, B5): the number and "min" sit together in the middle cell. */
 .v3 .v3-ed .v3-ed-num {

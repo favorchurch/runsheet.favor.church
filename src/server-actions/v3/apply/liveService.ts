@@ -7,6 +7,7 @@ import { isApplyPair } from '@/lib/v3/apply/targets';
 import type { ApplyChange } from '@/lib/v3/apply/types';
 import { canonicalFieldKey, resolveFieldKind, validateFieldValue } from '@/lib/v3/plan/fields';
 import { parseSection, SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
+import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
 import { buildServicePlan, isRosterRow } from '@/lib/v3/plan/planModel';
 import type { PlanColumn, PlanFieldKind } from '@/lib/v3/plan/types';
 import { requireV3ChannelEditAccess } from '@/server-actions/v3/internal/channelAccess';
@@ -33,18 +34,29 @@ export async function gateApplyPair(sourceChannelId: number, targetChannelId: nu
 }
 
 /** Why a change can never be written to a target with these columns, or null. */
-export function refusal(change: ApplyChange, target: Pick<LiveTarget, 'columns' | 'sectionsEnabled'>, sourceRows: readonly MatchRow[]): string | null {
+export function refusal(
+  change: ApplyChange,
+  target: Pick<LiveTarget, 'columns' | 'sectionsEnabled' | 'songKeysEnabled'>,
+  sourceRows: readonly MatchRow[],
+): string | null {
   if (change.kind === 'delete') {
     return sourceRows.some((row) => row.id === change.itemId) ? 'This activity has not been deleted.' : null;
   }
   const key = canonicalFieldKey(change.field);
   if (key === SECTION_FIELD_KEY && !target.sectionsEnabled) return "Section time isn't available in this service.";
+  if (key === SONG_KEYS_FIELD_KEY && !target.songKeysEnabled) return "Song keys aren't available in this service.";
   const kind = resolveFieldKind(key, target.columns);
   return kind ? validateFieldValue(kind, change.after) : 'This field cannot be applied to this service.';
 }
 
+/** A source activity, with the song and key a change of them is applied with. */
+export interface SourceRow extends MatchRow {
+  songItemId: number | null;
+  songKeys: string;
+}
+
 /** The activities of the source as they are now, read from Rock without the shared cache. */
-async function readSourceRows(channelId: number): Promise<MatchRow[]> {
+async function readSourceRows(channelId: number): Promise<SourceRow[]> {
   const { details, rowLineage } = await loadSharedPlanDetails(channelId, true);
   return details.items
     .filter((row) => !isRosterRow(row))
@@ -53,6 +65,8 @@ async function readSourceRows(channelId: number): Promise<MatchRow[]> {
       title: row.title,
       siblingKey: rowLineage?.[row.id as number],
       section: parseSection(row.attributeValues?.[SECTION_FIELD_KEY]) !== undefined,
+      songItemId: row.songItemId || null,
+      songKeys: row.attributeValues?.[SONG_KEYS_FIELD_KEY] ?? '',
     }));
 }
 
@@ -117,6 +131,8 @@ export interface LiveTarget {
   columns: PlanColumn[];
   /** Whether Rock has the SECTION field here. */
   sectionsEnabled: boolean;
+  /** Whether Rock has the SONGKEYS field here. */
+  songKeysEnabled: boolean;
   startMinutes: number;
   activities: Map<number, LiveActivity>;
   rows: RockItem[];
@@ -146,7 +162,14 @@ export async function readLiveTarget(channelId: number): Promise<LiveTarget> {
     const section = activity.section !== undefined;
     activities.set(activity.id, { id: activity.id, title: activity.title, siblingKey: rowLineage?.[activity.id], section, cells, fingerprint, item });
   }
-  return { columns: plan.columns, sectionsEnabled: Boolean(plan.sectionsEnabled), startMinutes: plan.serviceStartMinutes, activities, rows };
+  return {
+    columns: plan.columns,
+    sectionsEnabled: Boolean(plan.sectionsEnabled),
+    songKeysEnabled: Boolean(plan.songKeysEnabled),
+    startMinutes: plan.serviceStartMinutes,
+    activities,
+    rows,
+  };
 }
 
 /** Both services read afresh, and their activities matched as the source was before the changes. */
