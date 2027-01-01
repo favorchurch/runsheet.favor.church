@@ -1,0 +1,141 @@
+/**
+ * @jest-environment jsdom
+ */
+import '@testing-library/jest-dom';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useMemo } from 'react';
+import { DURATION_FIELD_KEY, type SaveFieldResult, type ServicePlan } from '@/lib/v3/plan/types';
+import { fixtureServiceApi, FIXTURE_NOW, STEADFAST } from '@/v3/actions/fixtures/data';
+import { ServiceActionsHost } from '@/v3/actions/ServiceActions';
+import type { ServiceActionsApi } from '@/v3/actions/types';
+import { useActivityEditing } from '@/v3/editor/useActivityEditing';
+import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
+import { editor, expand, openEditorOn } from '../__fixtures__/cardsDraft';
+import type { DraftHost } from '../cardsDraft/useCardsDraft';
+import { ACT, fixtureActions, fixturePlan } from '../fixtures/data';
+import { ServiceWorkspace } from '../ServiceWorkspace';
+import type { WorkspaceSong } from '../types';
+
+jest.mock('@/v3/editor/styles', () => ({}));
+jest.mock('@/v3/draft/ui/styles', () => ({}));
+
+const LANTERN: WorkspaceSong = { id: 555, title: 'Paper Lantern Road', key: 'Ab', bpm: 120 };
+const HARBOUR: WorkspaceSong = { id: 556, title: 'Tin Harbour Light', key: 'D' };
+const SONGS = { [ACT.fastSongs]: [LANTERN, HARBOUR] };
+
+function songPlan(canEdit: boolean): ServicePlan {
+  const base = fixturePlan({ canEdit });
+  return {
+    ...base,
+    songKeysEnabled: true,
+    activities: base.activities.map((a) =>
+      a.id === ACT.fastSongs
+        ? { ...a, title: 'Opening', titleText: 'Opening', songItemId: 555, songKeys: 'Bb-B', fields: { ...a.fields, ACTIVITYTITLE: 'Opening', SONGITEMID: '555', SONGKEYS: 'Bb-B' } }
+        : a,
+    ),
+  };
+}
+
+const send = jest.fn();
+const fieldSave = jest.fn();
+const loadSong = jest.fn<ReturnType<ServiceActionsApi['loadSong']>, Parameters<ServiceActionsApi['loadSong']>>();
+
+function Runsheet({ canEdit }: { canEdit: boolean }) {
+  const plan = useMemo(() => songPlan(canEdit), [canEdit]);
+  const api = useMemo(() => ({ ...fixtureServiceApi(), loadSong }), []);
+  const actions = useMemo(() => (canEdit ? fixtureActions(plan) : undefined), [canEdit, plan]);
+  const editing = useActivityEditing({ plan, save: fieldSave as (r: FieldSaveRequest) => Promise<SaveFieldResult>, songs: SONGS, services: { searchPeople: async () => [], searchSongs: async () => [] }, debounceMs: 1 });
+  const draft = useMemo<DraftHost>(() => ({ identity: null, tabs: null, send }), []);
+  return (
+    <ServiceActionsHost plan={plan} api={api} now={FIXTURE_NOW} offline={false} navigate={() => undefined}>
+      {() => <ServiceWorkspace plan={plan} title="Sunday Service" sub="Sun 13 Dec" songs={SONGS} actions={actions} offline={false} {...editing} draft={draft} />}
+    </ServiceActionsHost>
+  );
+}
+
+const nameOf = (song: WorkspaceSong, where: HTMLElement = document.body) => within(where).getByRole('button', { name: `Song details ${song.title}` });
+const sheet = (song: WorkspaceSong) => screen.queryByRole('dialog', { name: song.title });
+const back = () => act(async () => window.history.back());
+
+beforeEach(() => {
+  window.history.replaceState(null, '', '/');
+  jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+  (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo = jest.fn();
+  send.mockReset();
+  fieldSave.mockReset();
+  loadSong.mockReset();
+  loadSong.mockImplementation(async ({ title }) => ({ success: true, song: { ...STEADFAST, title, version: '(based on the recording by Harbor Street)' } }));
+});
+afterEach(() => {
+  delete (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo;
+  jest.restoreAllMocks();
+});
+
+describe.each([
+  ['a volunteer who may only view', false],
+  ['an editor', true],
+])('Cards, reading, for %s', (_who, canEdit) => {
+  it('opens each song of an opened activity from its name, with everything the sheet holds', async () => {
+    render(<Runsheet canEdit={canEdit} />);
+    expand('Opening');
+    for (const song of [LANTERN, HARBOUR]) {
+      fireEvent.click(nameOf(song));
+      const dialog = (await screen.findByRole('dialog', { name: song.title }))!;
+      expect(await within(dialog).findByText('Favor Worship')).toBeInTheDocument();
+      expect(within(dialog).getByText('(based on the recording by Harbor Street)')).toBeInTheDocument();
+      expect(within(dialog).getByText('Key for this service').parentElement).toHaveTextContent('Bb-B');
+      expect(within(dialog).getByRole('link', { name: 'Chord chart (D)' })).toBeInTheDocument();
+      expect(within(dialog).getByRole('link', { name: 'Watch on YouTube' })).toBeInTheDocument();
+      expect(within(dialog).getByText('You are steadfast, You remain')).toBeInTheDocument();
+      expect(loadSong).toHaveBeenLastCalledWith({ songId: song.id, title: song.title });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+      expect(sheet(song)).not.toBeInTheDocument();
+    }
+    expect(screen.getByRole('button', { name: /Opening/, expanded: true })).toBeInTheDocument();
+    expect(send).not.toHaveBeenCalled();
+    expect(fieldSave).not.toHaveBeenCalled();
+  });
+});
+
+it('Table, reading: a volunteer opens the details from the song under the title', async () => {
+  render(<Runsheet canEdit={false} />);
+  fireEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: /Table/ }));
+  const button = nameOf(LANTERN, screen.getByRole('table', { name: 'Runsheet table' }));
+  expect(button).toHaveAttribute('aria-description', 'Key Bb-B');
+  fireEvent.click(button);
+  expect(await screen.findByRole('dialog', { name: LANTERN.title })).toBeInTheDocument();
+});
+
+it('Table, editing: the song keeps opening its picker, not the details', () => {
+  render(<Runsheet canEdit />);
+  fireEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: /Table/ }));
+  const grid = screen.getByRole('table', { name: 'Table grid' });
+  expect(within(grid).queryByRole('button', { name: /^Song details/ })).not.toBeInTheDocument();
+  fireEvent.click(within(grid).getByRole('button', { name: `Change or remove song ${LANTERN.title}` }));
+  expect(sheet(LANTERN)).not.toBeInTheDocument();
+  expect(loadSong).not.toHaveBeenCalled();
+});
+
+it('Edit activity: details open over the editor, lose nothing typed, save nothing, and Back closes them first', async () => {
+  render(<Runsheet canEdit />);
+  await openEditorOn('Opening');
+  const length = () => editor()!.querySelector<HTMLInputElement>(`[data-ed-field="${DURATION_FIELD_KEY}"] input, .v3-stepper input`)!;
+  fireEvent.change(length(), { target: { value: '17' } });
+  fireEvent.click(nameOf(LANTERN, editor()!));
+  expect(await screen.findByRole('dialog', { name: LANTERN.title })).toBeInTheDocument();
+  expect(editor()).toBeInTheDocument();
+
+  await back();
+  await waitFor(() => expect(sheet(LANTERN)).not.toBeInTheDocument());
+  expect(editor()).toBeInTheDocument();
+  expect(length()).toHaveValue('17');
+
+  // Escape closes the details only, too.
+  fireEvent.click(nameOf(LANTERN, editor()!));
+  fireEvent.keyDown(await screen.findByRole('dialog', { name: LANTERN.title }), { key: 'Escape' });
+  expect(sheet(LANTERN)).not.toBeInTheDocument();
+  expect(editor()).toBeInTheDocument();
+  expect(length()).toHaveValue('17');
+  expect(send).not.toHaveBeenCalled();
+  expect(fieldSave).not.toHaveBeenCalled();
+});

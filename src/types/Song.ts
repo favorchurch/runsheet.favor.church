@@ -16,6 +16,8 @@ export interface SongDetails {
   title: string;
   cleanTitle: string;
   artist?: string;
+  /** Which recording or arrangement this is, e.g. "(based on the recording by Harbor Street)". */
+  version?: string;
   key?: string;
   bpm?: string;
   timeSignature?: string;

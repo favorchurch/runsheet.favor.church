@@ -35,6 +35,10 @@ export function parseRockSongContent(item: {
   const lines = rawContent.split(/\r?\n/);
   const bodyLines: string[] = [];
   let inMeta = true;
+  // A note in brackets right under a fact, above the "---" line, names the recording the song follows.
+  const hasMetaEnd = lines.some((line) => line.trim() === '---');
+  let afterFact = false;
+  let versionNote: string | undefined;
 
   for (const line of lines) {
     const trimmed = line.trim();
@@ -42,6 +46,7 @@ export function parseRockSongContent(item: {
       const match = trimmed.match(/^\*\*(.*?):\*\*\s*(.*)$/);
       if (match) {
         meta[match[1].trim().toLowerCase()] = match[2].trim();
+        afterFact = true;
         continue;
       }
     }
@@ -49,6 +54,8 @@ export function parseRockSongContent(item: {
       inMeta = false;
       continue;
     }
+    if (inMeta && hasMetaEnd && afterFact && /^\(.+\)$/.test(trimmed)) versionNote ??= trimmed;
+    afterFact = false;
     bodyLines.push(line);
   }
 
@@ -155,6 +162,7 @@ export function parseRockSongContent(item: {
     title: rawTitle,
     cleanTitle: cleanTitleStr || rawTitle,
     artist: meta['artist'] || meta['artists'] || meta['author'] || meta['writer'],
+    version: meta['version'] || meta['arrangement'] || versionNote,
     key: meta['key'] || meta['original key'],
     bpm: meta['bpm'] || meta['tempo'],
     timeSignature: meta['time signature'] || meta['time'],

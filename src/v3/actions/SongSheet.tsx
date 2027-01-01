@@ -111,6 +111,7 @@ export function SongSheet({
     body = (
       <>
         {song.artist ? <p className="v3-muted">{song.artist}</p> : null}
+        {song.version ? <p className="v3-muted">{song.version}</p> : null}
         {archived ? (
           <p className="v3-act-gap">
             <Tag tone="quiet" icon={<ArchiveBoxIcon aria-hidden="true" className="v3-ic-s" />}>
@@ -140,7 +141,8 @@ export function SongSheet({
             })}
           </div>
         ) : null}
-        {song.sections.map((section, index) => (
+        {/* The version note is text above the first section, so the parser also gives it as lyrics. */}
+        {song.sections.filter((section) => !song.version || section.content !== song.version).map((section, index) => (
           <div key={index} className="v3-act-song-sec">
             <div className="v3-act-small v3-muted v3-act-bold">{section.title}</div>
             <p className="v3-act-lyrics">{section.content}</p>

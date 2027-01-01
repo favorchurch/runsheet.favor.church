@@ -280,6 +280,15 @@ describe('DeleteServiceSheet', () => {
 });
 
 describe('SongSheet (M37)', () => {
+  it('shows the version under the artist, and not again as lyrics', async () => {
+    const version = '(based on the recording by Harbor Street)';
+    const withNote = { ...STEADFAST, version, sections: [{ title: 'Lyrics', content: version }, ...STEADFAST.sections] };
+    render(<SongSheet songId={4} title="Steadfast" api={api({ loadSong: async () => ({ success: true, song: withNote }) })} onClose={() => undefined} />);
+    expect(await screen.findAllByText(version)).toHaveLength(1);
+    expect(screen.queryByText('Lyrics')).not.toBeInTheDocument();
+    expect(screen.getByText('Chorus')).toBeInTheDocument();
+  });
+
   it('shows the facts, the files and the lyrics', async () => {
     render(<SongSheet songId={4} title="Steadfast" api={api()} onClose={() => undefined} />);
     expect(await screen.findByRole('dialog', { name: 'Steadfast' })).toBeInTheDocument();
