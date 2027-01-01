@@ -85,6 +85,13 @@ describe('readBlock', () => {
     expect(readBlock(bent(change))).toBeNull();
   });
 
+  it('reads the column a block was selected from, only as one of its columns', () => {
+    const with_ = (anchor: unknown) => readBlock(bent((b) => (b.anchor = anchor)));
+    expect(with_(1)?.anchor).toBe(1);
+    expect(with_(0)).toEqual(BLOCK);
+    for (const anchor of [-1, 1.5, '1', BLOCK.columns.length]) expect(with_(anchor)).toBeNull();
+  });
+
   it('puts rich text through the sanitiser', () => {
     const read = readBlock(bent((b) => (b.rows[0].cells[3].html = '<p onclick="alert(1)">Hi<img src=x onerror="alert(1)"><script>alert(1)</script></p><iframe src="https://evil.example"></iframe>')));
     expect(read?.rows[0].cells[3]).toEqual({ kind: 'rich', html: '<p>Hi</p>' });

@@ -13,8 +13,8 @@ import { textToRich } from '../menu/clipboard';
  * The paste plan (issue 671 D): which cell of the table gets what from a block, and what is left out and why.
  * It only reads: the caller writes the plan's writes into the draft as one step.
  *
- * A block that starts in the column it was copied from lands column by column, by key. Any other goes by
- * position, so a block made of outside text, whose columns have no key, always does.
+ * A block that starts in the column it was copied from lands column by column, by key: its first column, or the
+ * one it was selected from. Any other goes by position, so a block made of outside text, whose columns have no key, always does.
  */
 
 /** Issue 251's field for the key a song is played in for one service. */
@@ -23,8 +23,10 @@ const SONG_KEYS = 'SONGKEYS';
 export interface PasteTarget {
   rows: readonly PlanActivity[];
   table: readonly TableColumn[];
-  /** The selected cell: the paste starts here. */
+  /** The cell the paste starts at: the selected one, or the first of a block it is pasted on. */
   at: CellAt;
+  /** `at` is the first cell of a block: only the first column copied says it is pasted back there. */
+  onBlock?: boolean;
   /** What a field holds, as the grid shows it. */
   value: (activity: PlanActivity, key: string) => string;
   /** A deleted row takes nothing. */
@@ -123,7 +125,8 @@ function pasteCell(plan: PastePlan, target: PasteTarget, activity: PlanActivity,
 
 export function planPaste(block: ClipBlock, target: PasteTarget): PastePlan {
   const { rows, table, at } = target;
-  const byKey = block.columns[0]?.key === table[at.col]?.key;
+  const here = table[at.col]?.key;
+  const byKey = block.columns[0]?.key === here || (!target.onBlock && block.columns[block.anchor ?? 0]?.key === here);
   /** Where each column of the block lands, -1 when it is left out. */
   const cols = block.columns.map((column, i) => (byKey ? table.findIndex((one) => one.key === column.key) : at.col + i < table.length ? at.col + i : -1));
   const landing = cols.filter((col) => col >= 0);

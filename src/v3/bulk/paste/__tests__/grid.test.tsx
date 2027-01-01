@@ -564,6 +564,75 @@ describe('the same content pasted again on the block a paste made', () => {
   });
 });
 
+describe('a block selected backwards and pasted back', () => {
+  const words = () => Array.from(grid().querySelectorAll('[data-cell]'), (el) => el.textContent);
+  const last = () => grid().querySelector('tr[data-row="5"]')!.querySelectorAll('[data-cell]').length - 1;
+  /** A cell's words, without what a screen reader is told of a changed one. */
+  const held = (at: string) => cell(at).textContent!.replace(/Changed$/, '');
+
+  /** Two rows by two columns, selected from the bottom right. */
+  function copyBackwards(col: number) {
+    const from = '6:' + col;
+    select(from);
+    key(from, 'ArrowUp', { shiftKey: true });
+    key(from, 'ArrowLeft', { shiftKey: true });
+    key(from, 'c', { ctrlKey: true });
+    expect(marked('data-cp')).toHaveLength(4);
+    return from;
+  }
+
+  it.each([
+    ['inside the table', () => 3],
+    ['at the right edge', last],
+  ])('changes nothing pasted on its own block %s', async (_, col) => {
+    render(<Harness plan={NINE} songs={SONGS} />);
+    const from = copyBackwards(col());
+    const before = words();
+    key(from, 'v', { ctrlKey: true });
+    await settle();
+    // The paste has run: it takes the copied mark away.
+    expect(marked('data-cp')).toEqual([]);
+    expect(words()).toEqual(before);
+    expect(barText()).toBe('');
+    expect(said()).toBe('');
+    expect(marked()).toHaveLength(4);
+  });
+
+  it.each([
+    ['inside the table', () => 3],
+    ['at the right edge', last],
+  ])('changes nothing pasted on the cell it was selected from, once the block has ended, %s', async (_, col) => {
+    render(<Harness plan={NINE} songs={SONGS} />);
+    const from = copyBackwards(col());
+    key(from, 'Escape');
+    expect(marked()).toEqual([]);
+    const at = Number(from.split(':')[1]);
+    const row = (n: number) => [held(n + ':' + (at - 1)), held(n + ':' + at)];
+    const copied = [row(5), row(6)];
+    // From the selected cell on, so the rows start there, each column still in its own.
+    key(from, 'v', { ctrlKey: true });
+    await settle();
+    expect(marked('data-cp')).toEqual([]);
+    expect([row(6), row(7)]).toEqual(copied);
+    expect(said()).toBe('');
+  });
+
+  it('lands from the first cell of another block selected backwards', async () => {
+    render(<Harness plan={NINE} songs={SONGS} />);
+    copyBackwards(3);
+    const copied = ['5:2', '5:3', '6:2', '6:3'].map(held);
+    select('8:3');
+    key('8:3', 'ArrowUp', { shiftKey: true });
+    key('8:3', 'ArrowLeft', { shiftKey: true });
+    key('8:3', 'v', { ctrlKey: true });
+    await settle();
+    expect(['7:2', '7:3', '8:2', '8:3'].map(held)).toEqual(copied);
+    expect(cell('7:2')).toHaveAttribute('data-selected');
+    expect(marked()).toEqual(['7:2', '7:3', '8:2', '8:3']);
+    expect(said()).toBe('');
+  });
+});
+
 describe("a heading's cell that takes no paste", () => {
   it('says why on the cell for one cell of words, and counts it for a block', async () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText: async () => '5' } });

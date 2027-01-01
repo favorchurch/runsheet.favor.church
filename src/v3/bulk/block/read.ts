@@ -96,7 +96,9 @@ function block(value: unknown): ClipBlock {
     const cells = list(row.cells, columns.length, columns.length).map((one, i) => cell(one, columns[i].kind));
     return { ...(row.section === true ? { section: true as const } : {}), cells };
   });
-  return { v: 1, columns, rows };
+  const anchor = from.anchor ?? 0;
+  if (typeof anchor !== 'number' || !Number.isInteger(anchor) || anchor < 0 || anchor >= columns.length) refuse();
+  return { v: 1, columns, rows, ...(anchor ? { anchor: anchor as number } : {}) };
 }
 
 /** The block Runsheet put on the clipboard, or null: then what is there is plain text. */

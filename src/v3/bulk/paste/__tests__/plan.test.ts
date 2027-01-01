@@ -56,6 +56,15 @@ describe('where the columns land', () => {
     expect(planned.area).toEqual({ r0: 1, r1: 1, c0: 3, c1: 4 });
   });
 
+  it('takes the column a block was selected from as one it was copied from, but not on a block', () => {
+    const from = { ...block([DETAIL, BAND], [rich('d'), rich('b')]), anchor: 1 };
+    const columns = (over: Partial<PasteTarget>) => paste(from, over).writes.map(([, key]) => key);
+    expect(columns({ at: { row: 0, col: 4 } })).toEqual(['DESCRIPTION', 'MAININSTRUMENT']);
+    // On a block that starts there it is a paste started in another column: by position.
+    expect(columns({ at: { row: 0, col: 4 }, onBlock: true })).toEqual(['MAININSTRUMENT', 'LED WALL']);
+    expect(columns({ at: { row: 0, col: 3 }, onBlock: true })).toEqual(['DESCRIPTION', 'MAININSTRUMENT']);
+  });
+
   it('goes by position when started in another column, and counts the columns past the edge', () => {
     const planned = paste(block([DETAIL, BAND, LED], [rich('<p>d</p>'), rich('<p>b</p>'), rich('<p>l</p>')]), { at: { row: 0, col: 4 } });
     expect(planned.writes).toEqual([
