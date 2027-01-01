@@ -34,3 +34,22 @@ test('a source with lineage can match an unlinked keyed target', () => {
   expect(copy.targetId).toBe(2);
   expect(copy.kind).not.toBe('conflict');
 });
+
+test('keyless fallback rejects two keyed titles and duplicates including exact pairs', () => {
+  for (const [left, right] of [
+    [[make(1, 'Prayer (A)')], [make(2, 'Prayer (B)')]],
+    [[make(1, 'Song'), make(3, 'Song (C)')], [make(2, 'Song (C)'), make(4, 'Song (D)')]],
+  ]) {
+    const pairs = pairActivities(left, right);
+    const copies = planCopyRows({ ...plan, activities: left }, { ...plan, activities: right }, [1], false);
+    expect(pairs.find((p) => p.here?.id === 1)?.there).toBeNull();
+    expect(copies[0].targetId).toBeUndefined();
+  }
+});
+
+test('pairing and copying tolerate trailing whitespace after a title key', () => {
+  const source = make(1, 'Song');
+  const target = make(2, 'Song (C) ');
+  expect(pairActivities([source], [target])[0].there?.id).toBe(2);
+  expect(planCopyRows({ ...plan, activities: [source] }, { ...plan, activities: [target] }, [1], false)[0].targetId).toBe(2);
+});

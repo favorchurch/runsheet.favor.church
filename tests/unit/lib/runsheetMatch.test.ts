@@ -155,6 +155,10 @@ describe('song titles with service keys', () => {
   it('matches unmatched titles after exact matches, without guessing duplicates', () => {
     expect(matchRows([row(1, "I've Got Joy")], 99, [row(10, "I've Got Joy (Bb-B)")]).matches[0].targetRow?.id).toBe(10);
     expect(matchRows([row(1, 'Song (C)'), row(2, 'Song (D)')], 99, [row(10, 'Song')]).matches.map((m) => m.targetRow)).toEqual([null, null]);
-    expect(matchRows([row(1, 'Song'), row(2, 'Song (C)')], 99, [row(10, 'Song (C)'), row(11, 'Song (D)')]).matches.map((m) => m.targetRow?.id)).toEqual([11, 10]);
+    expect(matchRows([row(1, 'Song'), row(2, 'Song (C)')], 99, [row(10, 'Song (C)'), row(11, 'Song (D)')]).matches.map((m) => m.targetRow?.id)).toEqual([undefined, 10]);
   });
+});
+
+test('keyed titles do not pair with each other', () => {
+  expect(matchRows([row(1, 'Prayer (A)')], 99, [row(2, 'Prayer (B)')]).matches[0].targetRow).toBeNull();
 });

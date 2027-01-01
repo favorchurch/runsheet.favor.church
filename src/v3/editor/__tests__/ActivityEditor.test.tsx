@@ -614,6 +614,14 @@ describe('Issue 251: the song line shows the key and a visible edit button', () 
     expect(set.mock.calls.some(([field]) => field === 'ACTIVITYTITLE')).toBe(false);
   });
 
+  it('removing a song leaves the title key intact', () => {
+    const { set, setMany } = open({ titleText: 'I Found Joy (C)' });
+    fireEvent.click(within(line()).getByRole('button', { name: `Remove ${LONG}` }));
+    expect(set).toHaveBeenCalledWith('SONGITEMID', '');
+    expect(set.mock.calls.some(([field]) => field === 'ACTIVITYTITLE')).toBe(false);
+    expect(setMany).not.toHaveBeenCalled();
+  });
+
   it('closes on a second press of either button, and Escape gives the focus back to the one that opened it', () => {
     open({ titleText: 'I Found Joy' });
     tap(pencil());

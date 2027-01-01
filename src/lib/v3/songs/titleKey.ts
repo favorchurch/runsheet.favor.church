@@ -27,18 +27,15 @@ export function titleKeys(titleText: string): TitleKeys | null {
   return { name: match[1], keys, text: keys.join('-'), lead: match[2], tail: match[4] };
 }
 
-/** Normalized title without a trailing service key. */
-export function titleWithoutKey(title: string): string {
-  return titleKeys(title)?.name ?? title;
-}
-
-/** Match remaining rows only when each side has exactly one of the same keyless title. */
-export function uniqueKeylessPairs<T>(left: readonly T[], right: readonly T[], key: (row: T) => string): Map<T, T> {
+/** Match free rows only when their keyless names are unique across both complete services. */
+export function uniqueKeylessPairs<T>(left: readonly T[], right: readonly T[], freeLeft: ReadonlySet<T>, freeRight: ReadonlySet<T>, title: (row: T) => string, normalize: (name: string) => string = (name) => name): Map<T, T> {
   const index = (rows: readonly T[]) => {
-    const result = new Map<string, T[]>();
+    const result = new Map<string, { row: T; keyed: boolean }[]>();
     for (const row of rows) {
-      const name = key(row);
-      if (name) result.set(name, [...(result.get(name) ?? []), row]);
+      const value = title(row).trimEnd();
+      const parsed = titleKeys(value);
+      const name = normalize(parsed?.name ?? value);
+      if (name) result.set(name, [...(result.get(name) ?? []), { row, keyed: !!parsed }]);
     }
     return result;
   };
@@ -47,7 +44,7 @@ export function uniqueKeylessPairs<T>(left: readonly T[], right: readonly T[], k
   const pairs = new Map<T, T>();
   for (const [name, rows] of a) {
     const other = b.get(name);
-    if (rows.length === 1 && other?.length === 1) pairs.set(rows[0], other[0]);
+    if (rows.length === 1 && other?.length === 1 && rows[0].keyed !== other[0].keyed && freeLeft.has(rows[0].row) && freeRight.has(other[0].row)) pairs.set(rows[0].row, other[0].row);
   }
   return pairs;
 }

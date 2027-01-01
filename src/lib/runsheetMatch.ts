@@ -1,4 +1,4 @@
-import { titleWithoutKey, uniqueKeylessPairs } from '@/lib/v3/songs/titleKey';
+import { uniqueKeylessPairs } from '@/lib/v3/songs/titleKey';
 /**
  * Pairs rows between a source runsheet and a sibling target so a cell edit
  * can be located in the other sheet. SIBLINGKEY is tried first because it
@@ -93,7 +93,7 @@ export function matchRows(
   const used = new Set(matches.flatMap((match) => match.targetRow ? [match.targetRow] : []));
   const remainingSource = matches.filter((match) => !match.targetRow).map((match) => match.sourceRow);
   const remainingTarget = targetRows.filter((row) => !used.has(row));
-  const keyless = uniqueKeylessPairs(remainingSource, remainingTarget, (row) => titleWithoutKey(titleOf(row)));
+  const keyless = uniqueKeylessPairs(sourceRows, targetRows, new Set(remainingSource), new Set(remainingTarget), titleOf);
   for (const match of matches) {
     if (match.targetRow) continue;
     const target = keyless.get(match.sourceRow);

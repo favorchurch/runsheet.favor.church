@@ -1127,7 +1127,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const stepsWait = offline && !tableDraft;
   const steps = useBulkUndo(history, bulk ? tools : null, historyShown, report, {
     page: !bulk,
-    draft: tableDraft ? draft.steps : null,
+    draft: tableDraft || (announcedId !== null && (draft.steps.canUndo || draft.steps.canRedo || !draft.steps.empty)) ? draft.steps : null,
     // The draft is another tab's: a step would change nothing here, and the person is told so.
     refused: () => tableDraft !== undefined && draft.elsewhere(),
     // Inside a draft editor the keys undo typing only (D2).

@@ -1,4 +1,4 @@
-import { titleWithoutKey, uniqueKeylessPairs } from '@/lib/v3/songs/titleKey';
+import { uniqueKeylessPairs } from '@/lib/v3/songs/titleKey';
 import { fieldValuesEqual, resolveFieldKind, validateFieldValue } from '@/lib/v3/plan/fields';
 import { isRosterRow } from '@/lib/v3/plan/planModel';
 import { SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
@@ -129,9 +129,11 @@ export function planCopyRows(
     if (rows.length === 1 && targets?.length === 1 && !exactSource.has(rows[0]) && !exactTarget.has(targets[0])) { exactSource.add(rows[0]); exactTarget.add(targets[0]); }
   }
   const keyless = uniqueKeylessPairs(
-    source.activities.filter((row) => !exactSource.has(row)),
-    target.activities.filter((row) => !exactTarget.has(row)),
-    (row) => `${row.section ? '\x01' : ''}${titleWithoutKey(row.titleText || plainText(row.title)).toLowerCase().replace(/\s+/g, ' ').trim()}`,
+    source.activities, target.activities,
+    new Set(source.activities.filter((row) => !exactSource.has(row))),
+    new Set(target.activities.filter((row) => !exactTarget.has(row))),
+    (row) => `${row.section ? '\x01' : ''}${row.titleText || plainText(row.title)}`,
+    (name) => name.toLowerCase().replace(/\s+/g, ' ').trim(),
   );
   const selected = new Set(itemIds);
   return source.activities.flatMap((activity, index): CopyPreviewRow[] => {
