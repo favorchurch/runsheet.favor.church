@@ -129,8 +129,9 @@ export async function zoomTo(page: Page, scale: number) {
   expect(await zoomOf(page)).toBeCloseTo(scale, 1);
 }
 
-/** What a cell reads: the title box of an Activity cell, then its song line or other words. */
-export const holds = (page: Page, at: string) => cell(page, at).evaluate((el) => (el.querySelector<HTMLTextAreaElement>('textarea')?.value ?? '') + ' ' + el.textContent);
+/** What a cell reads: the box of an Activity or Duration cell, then its song line or other words. */
+export const holds = (page: Page, at: string) =>
+  cell(page, at).evaluate((el) => (el.querySelector<HTMLTextAreaElement | HTMLInputElement>('textarea, input')?.value ?? '') + ' ' + el.textContent);
 /** The table takes changes once the draft kept on the device has been read. */
 export const ready = (page: Page) => expect(page.getByRole('button', { name: /^Add (activity|row)$/ })).toBeEnabled();
 /** Another service of the day, by its tab, once its table is up. */

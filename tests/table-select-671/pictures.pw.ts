@@ -21,6 +21,8 @@ const shot = (page: Page) => page.screenshot({ style: 'nextjs-portal { display: 
 
 /** The shots of one finding side by side, each under its words, at their own size. */
 async function sheet(browser: Browser, browserName: string, code: string, shots: Shot[], across = 2) {
+  // Only Chromium takes real touch events: say what stood in for the finger elsewhere.
+  if (browserName !== 'chromium' && (code === 'U7-dots' || code === 'U10-tablet')) shots = shots.map(([label, png]) => [label + ' (WebKit: dot drawn by mouse, hold by scripted touch pointer events)', png]);
   const context = await browser.newContext({ viewport: { width: 800, height: 600 } });
   const page = await context.newPage();
   const figures = shots.map(([label, png]) => '<figure><figcaption>' + label + '</figcaption><img src="data:image/png;base64,' + png.toString('base64') + '"></figure>').join('');
@@ -63,8 +65,12 @@ test('U5 390: a cleared block with activity names says so, 14px above the Save b
   await times(page, 'Shift+ArrowDown', 6);
   await times(page, 'Shift+ArrowRight', 3);
   await expect(marked(page)).toHaveCount(28);
+  const name = await holds(page, '0:0');
   await page.keyboard.press('Delete');
   await expect(note(page)).toHaveText('Activity names stay.');
+  await expect.poll(() => holds(page, '0:1')).toMatch(/^0 /);
+  await expect(cell(page, '0:3')).not.toContainText('Service Producer');
+  expect(await holds(page, '0:0')).toBe(name);
   await expect(page.getByRole('status').filter({ hasText: 'Activity names stay.' })).toHaveCount(1);
   await expect(saveBar(page)).toContainText('changes');
   await expect.poll(async () => (await aboveBar(page)).gap).toBe(14);
@@ -123,8 +129,8 @@ test('U8: a block passes over section headings, which keep title and set time on
   await expect(headings(page).locator('textarea').filter({ hasText: /^(Fast Songs|Welcome)$/ })).toHaveCount(2);
   const heads = async () => [await holds(page, fast + ':0'), await holds(page, fast + ':1'), await holds(page, welcome + ':0'), await holds(page, welcome + ':1')];
   const before = await heads();
-  // Fast Songs is a section with a set time.
-  expect(before[1].trim()).not.toBe('');
+  // Fast Songs is a section whose set time is 9:15 AM.
+  expect(before[1]).toContain('9:15');
 
   await press(page, fast + ':0');
   await press(page, mc1 + ':3', { modifiers: ['Shift'] });
@@ -139,7 +145,7 @@ test('U8: a block passes over section headings, which keep title and set time on
 
   await page.keyboard.press('Delete');
   await expect(note(page)).toHaveText('Activity names stay.');
-  await expect.poll(() => holds(page, fast + 1 + ':1')).toMatch(/^0/);
+  await expect.poll(() => holds(page, fast + 1 + ':1')).toMatch(/^0 /);
   expect(await heads()).toEqual(before);
   shots.push(['Cleared: headings keep their title and set time', await shot(page)]);
 
@@ -188,6 +194,10 @@ test('U9: a scrolled block, a drag held at an edge, and a block at zoom 60% and 
   await drag.mouse.move(wrap.x + wrap.width - 4, Math.min(wrap.y + wrap.height, foot.y) - 4, { steps: 8 });
   await expect.poll(async () => (await scrolled(drag)).left).toBeGreaterThan(100);
   await expect.poll(async () => (await scrolled(drag)).top).toBeGreaterThan(100);
+  // The block has followed the pointer to rows and columns that were out of view as the drag began.
+  await expect.poll(() => marked(drag).evaluateAll((cells) => cells.map((el) => el.getAttribute('data-cell')!.split(':').map(Number)).reduce((far, [r, c]) => [Math.max(far[0], r), Math.max(far[1], c)], [0, 0]))).toEqual([expect.any(Number), 8]);
+  // Eight rows and four columns were in view at most: more than that is marked now.
+  expect(await marked(drag).count()).toBeGreaterThan(40);
   shots.push(['1440: a drag still held at the corner, which has scrolled the table', await shot(drag)]);
   await drag.mouse.up();
   await sheet(browser, browserName, 'U9-scrolled', shots);
@@ -227,8 +237,12 @@ test('U10 820: a block, its menu and the cleared state on a tablet', async ({ br
   await hold(page, browserName, '6:3');
   await expect(blockMenu(page)).toHaveAccessibleName('16 selected cells');
   shots.push(['820x1180: its menu', await shot(page)]);
+  const name = await holds(page, '5:0');
   await blockMenu(page).getByRole('button', { name: 'Clear', exact: true }).tap();
   await expect(note(page)).toHaveText('Activity names stay.');
+  await expect.poll(() => holds(page, '5:1')).toMatch(/^0 /);
+  await expect(cell(page, '6:3')).not.toContainText('Welcome');
+  expect(await holds(page, '5:0')).toBe(name);
   await expect(saveBar(page)).toContainText('changes');
   expect(await sideways(page)).toBeLessThanOrEqual(0);
   shots.push(['820x1180: cleared', await shot(page)]);
@@ -245,6 +259,13 @@ const BEFORE: Record<number, { room: number; whole: number }> = {
   390: { room: 0, whole: 0 },
   820: { room: 0, whole: 0 },
   1440: { room: 0, whole: 0 },
+};
+
+/** AC2's numbers of the handoff for /dev/v3/S671-table, as select.pw.ts holds them. */
+const AC2: Record<number, { room: number; whole: number }> = {
+  390: { room: 573, whole: 7 },
+  820: { room: 909, whole: 10 },
+  1440: { room: 625, whole: 8 },
 };
 
 async function roomAt(browser: Browser, url: string | undefined, width: number, path: string) {
@@ -266,6 +287,8 @@ test('U10 room: the table has no less room than before this change at 390, 820 a
     mkdirSync(OUT, { recursive: true });
     writeFileSync(path.join(OUT, 'U10-room-' + browserName + '.json'), JSON.stringify(measured, null, 1));
     expect(before, 'recorded before, ' + width).toEqual(BEFORE[width]);
+    expect(Math.min(before.room, before.whole), 'measured before, ' + width).toBeGreaterThan(0);
+    expect(drawn).toEqual(AC2[width]);
     expect(now.room).toBeGreaterThanOrEqual(before.room);
     expect(now.whole).toBeGreaterThanOrEqual(before.whole);
   }
@@ -282,13 +305,16 @@ test('U11 1440: a deleted row is left alone by Clear and bold, and a new row in 
   await actions(page).getByRole('button', { name: 'Delete activity' }).click();
   await expect(page.locator('.v3-bk-grid tbody tr[data-row]').nth(6)).toHaveClass(/v3-dm-deleted/);
   const deleted = await row(page, 6);
+  const boldIn = (at: number) => page.locator('.v3-bk-grid tbody tr[data-row]').nth(at).locator('strong').count();
+  const boldBefore = await boldIn(6);
+  expect(deleted[1]).toMatch(/^3 /);
 
   await press(page, '5:0');
   await press(page, '8:4', { modifiers: ['Shift'] });
   await page.keyboard.press('Delete');
   await expect(note(page)).toHaveText('Activity names stay.');
-  await expect.poll(() => holds(page, '5:1')).toMatch(/^0/);
-  await expect.poll(() => holds(page, '7:1')).toMatch(/^0/);
+  await expect.poll(() => holds(page, '5:1')).toMatch(/^0 /);
+  await expect.poll(() => holds(page, '7:1')).toMatch(/^0 /);
   expect(await row(page, 6)).toEqual(deleted);
   const shots: Shot[] = [['9AM: cleared around the deleted MC1', await shot(page)]];
 
@@ -298,7 +324,7 @@ test('U11 1440: a deleted row is left alone by Clear and bold, and a new row in 
   await press(page, '8:4', { modifiers: ['Shift'] });
   await page.keyboard.press('ControlOrMeta+b');
   await expect(cell(page, '5:4').locator('.v3-bk-view strong').first()).toBeVisible();
-  await expect(cell(page, '6:3').locator('strong')).toHaveCount(0);
+  expect(await boldIn(6)).toBe(boldBefore);
   expect(await row(page, 6)).toEqual(deleted);
   shots.push(['9AM: bold around the deleted MC1', await shot(page)]);
 
@@ -319,13 +345,13 @@ test('U11 1440: a deleted row is left alone by Clear and bold, and a new row in 
   await page.keyboard.type('Buckets ready');
   await press(page, '5:2');
   await expect(cell(page, '6:3')).toContainText('Buckets ready');
-  await expect.poll(() => holds(page, '6:1')).toMatch(/^5/);
+  await expect.poll(() => holds(page, '6:1')).toMatch(/^5 /);
   shots.push(['11AM: a new row Offering, before the clear', await shot(page)]);
   await press(page, '5:0');
   await press(page, '7:3', { modifiers: ['Shift'] });
   await page.keyboard.press('Delete');
   await expect(note(page)).toHaveText('Activity names stay.');
-  await expect.poll(() => holds(page, '6:1')).toMatch(/^0/);
+  await expect.poll(() => holds(page, '6:1')).toMatch(/^0 /);
   await expect(cell(page, '6:3')).not.toContainText('Buckets ready');
   expect(await holds(page, '6:0')).toContain('Offering');
   shots.push(['11AM: cleared, the new row keeps its name', await shot(page)]);
