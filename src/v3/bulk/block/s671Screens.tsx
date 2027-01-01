@@ -16,7 +16,7 @@ import { emptyDevice } from '@/v3/workspace/fixtures/saveCancel/screens';
  * tests use real presses, not these.
  */
 
-export type S671State = 'table' | 'block' | 'copied' | 'scrolled' | 'viewer' | 'menu' | 'cleared' | 'bold';
+export type S671State = 'table' | 'block' | 'copied' | 'scrolled' | 'viewer' | 'menu' | 'cleared' | 'bold' | 'pasted' | 'missing';
 
 const DAY: Record<string, NonNullable<R6Options['service']>> = { '2291': 'sun9', '2292': 'sun11', '2293': 'sun16' };
 const PERSON = { personId: 9, campus: 'MNL' } as const;
@@ -68,6 +68,8 @@ interface Scene {
   menu?: string;
   /** A key pressed on the block's first cell: Delete clears it, Ctrl+B makes its words bold. */
   key?: 'Delete' | 'b';
+  /** Another service of the day, gone to by its tab after the copy; the block is pasted there, from its own first cell. */
+  into?: '11AM' | '4PM';
   /** Where the table is scrolled: a column beside Activity, or its right end. */
   left?: 'detail' | 'end';
   top?: number;
@@ -76,7 +78,8 @@ interface Scene {
 /** The states of the design's pictures: from 700 px wide the desktop one, else the phone's. */
 function sceneOf(state: Exclude<S671State, 'table'>, wide: boolean, desktop: boolean): Scene {
   const key = state === 'cleared' ? 'Delete' : state === 'bold' ? 'b' : undefined;
-  if (!wide) return { from: '0:3', to: '2:3', left: 'detail', copy: state === 'copied' || undefined, menu: state === 'viewer' || state === 'menu' ? '1:3' : undefined, key };
+  const into = state === 'pasted' ? '11AM' : state === 'missing' ? '4PM' : undefined;
+  if (!wide) return { from: '0:3', to: into ? '2:4' : '2:3', left: 'detail', copy: state === 'copied' || into !== undefined || undefined, into, menu: state === 'viewer' || state === 'menu' ? '1:3' : undefined, key };
   switch (state) {
     case 'menu':
       return desktop ? { from: '5:3', to: '8:5', menu: '6:4', top: 16 } : { from: '5:3', to: '8:4', menu: '6:3' };
@@ -92,6 +95,10 @@ function sceneOf(state: Exclude<S671State, 'table'>, wide: boolean, desktop: boo
       return { from: '5:0', to: '8:6', left: 'end', top: 16 };
     case 'viewer':
       return { from: '5:0', to: '8:3', menu: '6:2' };
+    case 'pasted':
+      return { from: '5:0', to: '8:4', copy: true, into, top: 16 };
+    case 'missing':
+      return { from: '5:3', to: '8:5', copy: true, into, top: 16 };
   }
 }
 
@@ -103,7 +110,18 @@ function useScene(state: S671State) {
     const scene = sceneOf(state, window.innerWidth >= 700, desktop);
     const cell = (at: string) => document.querySelector<HTMLElement>('.v3-bk-grid [data-cell="' + at + '"]');
     const mouse = (at: string, type: string, init: MouseEventInit = {}) => cell(at)?.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, ...init }));
-    const steps = [
+    const tab = () => [...document.querySelectorAll<HTMLElement>('.v3-day-tab')].find((one) => one.textContent === scene.into);
+    /** The other service's table is up once its tab is the open one. */
+    const there = () => tab()?.getAttribute('aria-current') === 'page' && cell(scene.from) !== null;
+    const paste: Array<{ ready: () => boolean; act: () => void }> = scene.into
+      ? [
+          { ready: () => true, act: () => tab()?.click() },
+          { ready: there, act: () => mouse(scene.from, 'click') },
+          // A paste event with nothing in it pastes what was last copied here: no clipboard of the machine is read.
+          { ready: there, act: () => cell(scene.from)?.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: new DataTransfer() })) },
+        ]
+      : [];
+    const before = [
       () => mouse(scene.from, 'click'),
       () => {
         mouse(scene.to, 'mousedown', { shiftKey: true, button: 0 });
@@ -115,6 +133,8 @@ function useScene(state: S671State) {
       () => {
         if (scene.key) cell(scene.from)?.dispatchEvent(new KeyboardEvent('keydown', { key: scene.key, ctrlKey: scene.key === 'b', bubbles: true, cancelable: true }));
       },
+    ];
+    const after = [
       () => {
         const wrap = document.querySelector<HTMLElement>('.v3-bk-wrap');
         if (!wrap) return;
@@ -133,15 +153,17 @@ function useScene(state: S671State) {
         if (scene.menu && window.innerWidth >= 700) (document.activeElement as HTMLElement | null)?.blur();
       },
     ];
+    // The grid is drawn once its own chunks have loaded.
+    const drawn = () => cell(scene.from) !== null;
+    const steps = [...before.map((act) => ({ ready: drawn, act })), ...paste, ...after.map((act) => ({ ready: drawn, act }))];
     let timer = 0;
     let waited = 0;
     const run = (step: number) => {
-      // The grid is drawn once its own chunks have loaded.
-      if (!cell(scene.from) && waited++ < 100) {
+      if (!steps[step].ready() && waited++ < 200) {
         timer = window.setTimeout(() => run(step), 100);
         return;
       }
-      steps[step]();
+      steps[step].act();
       if (step + 1 < steps.length) timer = window.setTimeout(() => run(step + 1), 150);
     };
     timer = window.setTimeout(() => run(0), 300);
@@ -156,7 +178,7 @@ export function S671Screen({ state }: { state: S671State }) {
   const href = useCallback((to: number) => `${path}?service=${to}`, [path]);
   const viewer = state === 'viewer';
   // A scene that changes cells keeps nothing on the device: it starts clean on every load.
-  const changes = state === 'menu' || state === 'cleared' || state === 'bold';
+  const changes = state === 'menu' || state === 'cleared' || state === 'bold' || state === 'pasted' || state === 'missing';
   const draft = useMemo<DraftHost>(() => ({ identity: PERSON, keep: true, device: changes ? emptyDevice() : undefined, send: async (input) => stored(input) }), [changes]);
   useScene(state);
   return (

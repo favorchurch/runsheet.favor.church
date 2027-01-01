@@ -16,8 +16,8 @@ export interface BlockNoteProps {
 }
 
 /**
- * The note at a block: 6px under its bottom left cell, kept inside the table's room and above the Save bar. It is
- * for the eye: the grid's own status says the same words to a screen reader.
+ * The note at a block: 6px under its bottom left cell. Without that room it stands 14px above the foot of the table's
+ * room or the bar lying over it. It is for the eye: the grid's own status says the same words to a screen reader.
  */
 export function BlockNote({ text, cell, wrap, host }: BlockNoteProps) {
   const box = useRef<HTMLDivElement>(null);
@@ -35,7 +35,7 @@ export function BlockNote({ text, cell, wrap, host }: BlockNoteProps) {
     const bars = [...document.querySelectorAll(BARS)].map((bar) => bar.getBoundingClientRect());
     const floor = Math.min(room.bottom, ...bars.filter((bar) => bar.height > 0 && bar.top > window.innerHeight / 2).map((bar) => bar.top));
     const left = Math.round(Math.max(room.left + 8, Math.min(from.left, room.right - el.offsetWidth - 8)));
-    const top = Math.round(Math.max(stickyBottom(frame) + 4, Math.min(from.bottom + 6, floor - el.offsetHeight - 4)));
+    const top = Math.round(Math.max(stickyBottom(frame) + 4, Math.min(from.bottom + 6, floor - el.offsetHeight - 14)));
     setAt((was) => (was && was.left === left && was.top === top ? was : { left, top }));
   }, []);
 

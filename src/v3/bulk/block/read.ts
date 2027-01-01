@@ -1,4 +1,4 @@
-import { embedCellUrl, extractCellUrl } from '@/lib/richText';
+import { embedCellUrl, extractCellUrl, legacyValueToHtml } from '@/lib/richText';
 import { sanitizeRichText } from '@/lib/sanitizeRichText';
 import { DURATION_FIELD_KEY, TITLE_FIELD_KEY } from '@/lib/v3/plan/types';
 import { titleKeys } from '@/lib/v3/songs/titleKey';
@@ -54,9 +54,12 @@ function song(value: unknown): ClipSong {
 
 function richText(value: unknown): string {
   const { contentHtml, url } = extractCellUrl(text(value));
-  const clean = sanitizeRichText(contentHtml) ?? refuse();
-  // The link is checked as the link field checks it, and written back into an attribute: no quote may end it.
-  const href = url ? safeLinkHref(url) : null;
+  // Words from before the editor hold no whole tag, as the grid itself tells them apart. Sanitised as they are, a "<"
+  // among them would be escaped twice, and an unclosed one such as "<band" would be dropped with all that follows.
+  const clean = sanitizeRichText(/<\/?[a-z][^>]*>/i.test(contentHtml) ? contentHtml : legacyValueToHtml(contentHtml)) ?? refuse();
+  // The link is checked as the link field checks it, and written back into an attribute: no quote may end it. An
+  // apostrophe is a part of many addresses, and is kept encoded.
+  const href = url ? safeLinkHref(url)?.replace(/'/g, '%27') : null;
   return embedCellUrl(clean, href && !/["'<>]/.test(href) ? href : null);
 }
 
@@ -108,17 +111,4 @@ export function readBlock(html: string): ClipBlock | null {
     // Not encoded, not JSON, or not a block.
     return null;
   }
-}
-
-/**
- * The activity name of one Activity cell Runsheet copied, or null. Its plain text also holds the song's line,
- * which a paste into an Activity cell must not join to the name.
- */
-export async function copiedTitle(): Promise<string | null> {
-  const items = (await navigator.clipboard?.read?.().catch(() => [])) ?? [];
-  const item = items.find((one) => one.types.includes('text/html'));
-  if (!item) return null;
-  const block = readBlock(await (await item.getType('text/html')).text());
-  const cell = block?.rows.length === 1 && block.columns.length === 1 ? block.rows[0].cells[0] : null;
-  return cell?.kind === 'title' ? cell.title : null;
 }

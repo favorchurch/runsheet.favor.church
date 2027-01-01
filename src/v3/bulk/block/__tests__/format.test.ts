@@ -42,6 +42,17 @@ const sources = (rows: PlanActivity[], over: Partial<BlockSources> = {}): BlockS
 const table = (html: string) => new DOMParser().parseFromString(html, 'text/html').querySelector('table')!;
 const cells = (html: string) => Array.from(table(html).querySelectorAll('td'));
 
+it('copies a song with the key stored for this service, before one typed in the title, and never the library key', () => {
+  const songs = { 1: [{ id: '911', title: 'Morning Mercies', key: 'E' }] };
+  const song = (over: Partial<PlanActivity> & { songKeys?: string }) => {
+    const [cell] = takeBlock({ r0: 0, r1: 0, c0: 0, c1: 0 }, sources([activity(1, { songItemId: 911, ...over })], { songs })).rows[0].cells;
+    return cell.kind === 'title' ? cell.song : undefined;
+  };
+  expect(song({ titleText: 'Fast Songs (D)', songKeys: 'Bb-B' })).toEqual({ id: 911, title: 'Morning Mercies', key: 'Bb-B' });
+  expect(song({ titleText: 'Fast Songs (D)' })).toEqual({ id: 911, title: 'Morning Mercies', key: 'D' });
+  expect(song({})).toEqual({ id: 911, title: 'Morning Mercies' });
+});
+
 describe('the plain text of a block', () => {
   const block = takeBlock({ r0: 0, r1: 1, c0: 0, c1: 4 }, sources([activity(1), activity(2, { titleText: 'Say "Amen"', durationMinutes: 3 })]));
 

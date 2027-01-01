@@ -98,6 +98,25 @@ describe('readBlock', () => {
     }
   });
 
+  const rich = (html: string) => {
+    const cell = readBlock(bent((b) => (b.rows[0].cells[3].html = html)))?.rows[0].cells[3];
+    return cell?.kind === 'rich' ? cell.html : undefined;
+  };
+
+  it('keeps a cell link with an apostrophe in its address', () => {
+    expect(rich('<p>Hi</p><a data-cell-url="https://a.example/O\'Brien">link</a>')).toContain('data-cell-url="https://a.example/O%27Brien"');
+  });
+
+  it('escapes words from before the editor once', () => {
+    expect(rich('Stage < 5 mins')).toBe('<p>Stage &lt; 5 mins</p>');
+  });
+
+  it('keeps every word after a "<" that opens no whole tag, and leaves a tag a tag', () => {
+    expect(rich('a <band b')).toBe('<p>a &lt;band b</p>');
+    expect(rich('2 < 3')).toBe('<p>2 &lt; 3</p>');
+    expect(rich('<p><strong>Wide</strong> shot</p>')).toBe('<p><strong>Wide</strong> shot</p>');
+  });
+
   it('runs nothing and loads nothing while reading', () => {
     const spy = jest.fn();
     (window as unknown as { pwned: () => void }).pwned = spy;
