@@ -112,6 +112,28 @@ describe('Create for', () => {
     await chooseNine();
   });
 
+  it('keeps a schedule picked the moment its list appears, before the old choice is cleared (issue 481)', async () => {
+    const { actions } = setup({ initialForm: { ...SUNDAY, type: 'events', date: '2026-12-24' } });
+    await waitFor(() => expect(screen.getByRole('radio', { name: /Christmas Eve/ })).toBeInTheDocument());
+    pick(/Christmas Eve/);
+    await waitFor(() => expect(actions.getBatchOptions).toHaveBeenCalledTimes(1));
+    // Presses 9AM as soon as it is drawn: after React has drawn the list, before its effects have run.
+    let pressed = false;
+    const watch = new MutationObserver(() => {
+      const nine = pressed ? null : screen.queryByRole('radio', { name: 'Sunday Service · 9AM' });
+      if (!nine) return;
+      pressed = true;
+      nine.click();
+    });
+    watch.observe(document.body, { childList: true, subtree: true });
+    fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'sunday' } });
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-12-20' } });
+    await waitFor(() => expect(pressed).toBe(true));
+    watch.disconnect();
+    await waitFor(() => expect(createFor()).toBeInTheDocument());
+    expect(screen.getByRole('radio', { name: 'Sunday Service · 9AM' })).toBeChecked();
+  });
+
   it('loads the options again after a failed load when the schedule is chosen again', async () => {
     const { actions } = setup();
     const real = actions.getBatchOptions as jest.Mock;

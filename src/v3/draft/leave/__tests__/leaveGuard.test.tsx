@@ -14,7 +14,7 @@ window.addEventListener('popstate', early);
 /* eslint-disable @typescript-eslint/no-var-requires */
 const { useLeaveGuard } = require('../useLeaveGuard') as typeof import('../useLeaveGuard');
 const { guardRouter } = require('../guardRouter') as typeof import('../guardRouter');
-const { askToLeave, getPending, STEP_KEY } = require('../guard') as typeof import('../guard');
+const { askToLeave, getPending, STEP_KEY, wouldLose } = require('../guard') as typeof import('../guard');
 const { Dialog } = require('@/v3/ui/Dialog') as typeof import('@/v3/ui/Dialog');
 const { OVERLAY_KEY } = require('@/v3/ui/overlayHistory') as typeof import('@/v3/ui/overlayHistory');
 const { useViewParam } = require('@/v3/workspace/useViewParam') as typeof import('@/v3/workspace/useViewParam');
@@ -510,4 +510,12 @@ describe('staying, and more than one screen', () => {
     await answer('Discard first');
     expect(ran).toHaveBeenCalledTimes(1);
   });
+});
+
+it('the Runsheet tab naming the service it chose itself is the same place as that service chosen (issue 559)', () => {
+  window.history.replaceState({}, '', '/runsheet?autoService=7');
+  show();
+  expect(wouldLose('/runsheet?service=7')).toBe(false);
+  expect(wouldLose('/runsheet?service=8')).toBe(true);
+  expect(wouldLose('/runsheet')).toBe(true);
 });

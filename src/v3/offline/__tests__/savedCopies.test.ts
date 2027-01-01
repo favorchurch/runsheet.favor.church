@@ -95,7 +95,7 @@ function hooked(area: KeyValueArea, when: 'before' | 'after', method: 'get' | 'p
   const wrapped = {
     ...area,
     get: (at: never, key: string) => run('get', at, () => area.get(at, key)),
-    put: (at: never, key: string, value: unknown) => run('put', at, () => area.put(at, key, value)),
+    put: (at: never, key: string, value: unknown, over?: (held: unknown) => boolean) => run('put', at, () => area.put(at, key, value, over)),
     clear: (at: never) => run('clear', at, () => area.clear(at)),
   } as unknown as KeyValueArea;
   return { wrapped, arm: () => (armed = true) };
@@ -248,6 +248,7 @@ describe('saved copies', () => {
         const { getOfflineStore } = await import('../store');
         const { clearOfflineData } = await import('../OfflineSupport');
         const copies = await import('../savedCopies');
+        const { newDocumentForTests } = await import('../deviceTurn');
         await (await getOfflineStore()).ensureIdentity(MARA.personId);
         await copies.saveHome(MARA, HOME);
         await copies.saveTabService(MARA, { channelId: CHANNEL, timeZone: 'Asia/Manila' }, NOW);
@@ -258,6 +259,8 @@ describe('saved copies', () => {
         expect(factory.raw(OFFLINE_DB_NAME)).not.toContain('view|');
         expect(await copies.loadHome(MARA)).toBeNull();
         expect(await copies.loadTabService(MARA, NOW)).toBeNull();
+        // Closes the link to the other tabs, which would keep Node running.
+        newDocumentForTests();
       });
     } finally {
       delete (globalThis as { indexedDB?: IDBFactory }).indexedDB;
@@ -311,6 +314,27 @@ describe('saved copies', () => {
     expect((await loadHome(MARA, store))?.day).toEqual(HOME.day);
     await saveHome(MARA, { ...HOME, day: { state: 'none', campusName: 'Manila' } }, store);
     expect((await loadHome(MARA, store))?.day).toEqual({ state: 'none', campusName: 'Manila' });
+  });
+
+  it('does not replace a Home with one read before it, except under other access', async () => {
+    const { store } = await saved();
+    const older = { ...HOME, day: { state: 'none', campusName: 'Older' } as const, readAt: new Date(Date.parse(HOME.readAt) - 1).toISOString() };
+    await saveHome(MARA, older, store);
+    expect(await loadHome(MARA, store)).toMatchObject(HOME);
+    const changed = { ...MARA, accessStamp: `${MARA.accessStamp}-changed` };
+    await saveHome(changed, older, store);
+    expect(await loadHome(changed, store)).toMatchObject(older);
+  });
+
+  it('keeps the newer Home when another tab saves it just before an older one is written', async () => {
+    const area = createMemoryArea();
+    const other = new OfflineStore(area);
+    await other.ensureIdentity(MARA.personId);
+    const newer = { ...HOME, readAt: new Date(Date.parse(HOME.readAt) + 1).toISOString() };
+    const { wrapped, arm } = hooked(area, 'before', 'put', 'plans', () => saveHome(MARA, newer, other));
+    arm();
+    await saveHome(MARA, HOME, new OfflineStore(wrapped));
+    expect((await loadHome(MARA, other))?.readAt).toBe(newer.readAt);
   });
 
   describe('fails soft', () => {

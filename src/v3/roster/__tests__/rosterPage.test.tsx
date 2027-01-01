@@ -1,4 +1,5 @@
 import RosterPage from '@/app/(v3)/roster/page';
+import { viewerStamp } from '@/lib/v3/offline/accessStamp';
 import { loadLeaderScope, loadRosterData, loadViewerScope, rosterFrame } from '@/v3/roster/loadRoster';
 import { requireV3User } from '@/v3/signin/gate';
 
@@ -13,6 +14,8 @@ jest.mock('@/v3/roster/leader/edit/edit.css', () => {
   return {};
 });
 jest.mock('@/v3/ui/campus-menu/campus-menu.css', () => ({}));
+const mockJar = new Map<string, { value: string }>();
+jest.mock('next/headers', () => ({ cookies: async () => mockJar }));
 jest.mock('@/v3/signin/gate', () => ({ requireV3User: jest.fn() }));
 jest.mock('@/v3/roster/loadRoster', () => ({
   rosterFrame: jest.fn(),
@@ -33,6 +36,7 @@ const FRAME = {
 
 describe('/roster page', () => {
   beforeEach(() => {
+    mockJar.clear();
     jest.mocked(rosterFrame).mockReset().mockReturnValue(FRAME);
     jest.mocked(loadRosterData).mockReset();
     jest.mocked(loadLeaderScope).mockReset();
@@ -49,7 +53,7 @@ describe('/roster page', () => {
     expect(requireV3User).toHaveBeenCalledWith('/roster');
     expect(rosterFrame).toHaveBeenCalledWith(user);
     expect(loadRosterData).toHaveBeenCalledWith(FRAME);
-    expect(element.props).toMatchObject({ today: '2026-12-13', version: 'v1', loadedAt: '9:46 AM', months: FRAME.months });
+    expect(element.props).toMatchObject({ stamp: viewerStamp(user as never), today: '2026-12-13', version: 'v1', loadedAt: '9:46 AM', months: FRAME.months });
     expect(element.props.data).toBe(pending);
   });
 
@@ -96,6 +100,17 @@ describe('/roster page', () => {
     const element = await RosterPage({ searchParams: Promise.resolve({ view: 'member' }) });
     expect(requireV3User).toHaveBeenCalledWith('/roster');
     expect(element.props.view).toBeUndefined();
+  });
+
+  it('draws the calendar hidden from the first paint for the person who hid it on this device, and for no one else', async () => {
+    jest.mocked(loadRosterData).mockReturnValue(new Promise<never>(() => undefined));
+    mockJar.set('runsheet-v3-roster-cal-7', { value: 'hidden' });
+    jest.mocked(requireV3User).mockResolvedValue({ contact: { id: 7 } } as never);
+    expect((await RosterPage()).props.calendarHidden).toBe(true);
+    jest.mocked(requireV3User).mockResolvedValue({ contact: { id: 8 } } as never);
+    expect((await RosterPage()).props.calendarHidden).toBe(false);
+    jest.mocked(requireV3User).mockResolvedValue({ contact: {} } as never);
+    expect((await RosterPage()).props.calendarHidden).toBe(false);
   });
 
   it('loads the leader editor stylesheet with the page', () => {

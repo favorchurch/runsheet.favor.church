@@ -52,6 +52,8 @@ export interface UndoKeys {
   /** Something is open over the page that the page cannot show as a dialog (the editor as a sheet). */
   blocked?: () => boolean;
   draft?: DraftSteps | null;
+  /** No step can be taken now, by key or button. It says why itself. */
+  refused?: () => boolean;
 }
 
 /**
@@ -80,6 +82,7 @@ export function useBulkUndo(
 
   const step = useCallback(
     (way: 'undo' | 'redo') => {
+      if (keysRef.current?.refused?.()) return;
       const open = toolsRef.current;
       const editor = open?.editor;
       if (editor && !editor.isDestroyed && editorHistory(editor)[way]) {

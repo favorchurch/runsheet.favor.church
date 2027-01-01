@@ -1,9 +1,15 @@
 /** Rock fixtures shared by the T6 server-action tests. */
+import { REDIS_KEY_PREFIX } from '@/constants/server';
+
+const nameOf = (key: string): string => {
+  if (!key.startsWith(REDIS_KEY_PREFIX)) throw new Error(`fakeRedis: ${key} has no prefix`);
+  return key.slice(REDIS_KEY_PREFIX.length);
+};
 
 /**
  * An in-memory Redis answering the commands the create lease sends (SET NX PX,
  * GET and the two compare-and-act EVAL scripts). `down` makes every
- * command fail as redisCommand reports it: null.
+ * command fail as redisCommand reports it: null. `store` keeps names without this deployment's prefix.
  */
 export function fakeRedis() {
   const store = new Map<string, string>();
@@ -12,14 +18,16 @@ export function fakeRedis() {
     if (state.down) return null;
     const [name, ...args] = cmd.map(String);
     if (name === 'SET') {
-      const [key, value] = args;
+      const key = nameOf(args[0]);
+      const value = args[1];
       if (args.includes('NX') && store.has(key)) return null;
       store.set(key, value);
       return 'OK';
     }
-    if (name === 'GET') return store.get(args[0]) ?? null;
+    if (name === 'GET') return store.get(nameOf(args[0])) ?? null;
     if (name === 'EVAL') {
-      const [script, , key, token] = args;
+      const [script, , fullKey, token] = args;
+      const key = nameOf(fullKey);
       if (store.get(key) !== token) return 0;
       if (script.includes("'DEL'")) store.delete(key);
       return 1;

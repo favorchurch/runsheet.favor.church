@@ -37,6 +37,8 @@ export default async function ServiceWorkspacePage({
   params: Promise<{ channelId: string }>;
   searchParams?: Promise<{ from?: string | string[]; activity?: string | string[] }>;
 }) {
+  // Before the session is read, as in the layout.
+  const readAt = new Date().toISOString();
   const { channelId } = await params;
   const query = await searchParams;
   // A runsheet opened from a Home card goes Back to Home; from anywhere else, Back is Services.
@@ -52,15 +54,16 @@ export default async function ServiceWorkspacePage({
   const user = await requireV3User(`/services/${encodeURIComponent(channelId)}${backQuery ? '?' + backQuery : ''}`);
   if (!isChannelId(channelId)) return <WorkspaceNoAccess fromHome={fromHome} />;
 
+  const read = { stamp: viewerStamp(user), readAt };
   const result = await getServicePlan(Number(channelId));
   if (!result.success) {
     // Issue 624: no access, or a runsheet that is gone, also takes the copy kept on this device with it.
     return planLoadState(result) === 'no-access' ? (
-      <RunsheetArrived refused={[Number(channelId)]}>
+      <RunsheetArrived {...read} refused={[Number(channelId)]}>
         <WorkspaceNoAccess fromHome={fromHome} />
       </RunsheetArrived>
     ) : (
-      <RunsheetReadFailed>
+      <RunsheetReadFailed {...read}>
         <WorkspaceError fromHome={fromHome} />
       </RunsheetReadFailed>
     );
@@ -90,7 +93,7 @@ export default async function ServiceWorkspacePage({
   // The device copy belongs to one person and campus; without both the workspace stays online-only.
   // Keyed by service: moving from one service to another in the app (compare's links) starts afresh.
   return (
-    <RunsheetArrived stamp={viewerStamp(user)}>
+    <RunsheetArrived {...read}>
       {typeof personId !== 'number' || !campus ? (
         <ConnectedWorkspace key={plan.channelId} {...props} />
       ) : (

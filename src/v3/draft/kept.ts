@@ -58,6 +58,11 @@ export function unkeep(key: string): void {
   remark();
 }
 
+/** The person's draft is no longer theirs to go on with: it is let go, as with its screen before issue 670. */
+export function forgetKept(): void {
+  for (const key of [...kept.keys()]) unkeep(key);
+}
+
 /** Its screen is going: the draft stays while the day has other services to be on. */
 export function keep(key: string, channelId: number, controller: Controller): void {
   unkeep(key);

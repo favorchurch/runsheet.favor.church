@@ -19,7 +19,7 @@ import { titleKeys } from '@/lib/v3/songs/titleKey';
 import { isRichTextEmpty } from '@/lib/richText';
 import type { PlanActivity } from '@/lib/v3/plan/types';
 import { Button, cx, Menu, type MenuItem } from '@/v3/ui';
-import { matchesTeamView, type TeamView } from './model';
+import { matchesTeamView, MC_TALKING_POINTS, type TeamView } from './model';
 import type { WorkspaceChange, WorkspaceSong } from './types';
 
 export interface ActivityEditControls {
@@ -83,6 +83,15 @@ export function ActivityBody({
   const hasDetail = !isRichTextEmpty(activity.detail || '');
   const title = activity.titleText || 'Untitled activity';
 
+  const empty = !hasDetail && songs.length === 0 && notes.length === 0;
+  // As the dash of the closed row says: what the chosen team looks for is not here.
+  const missing =
+    empty || activity.section || view.id === 'all'
+      ? null
+      : view.id === 'platform'
+        ? hasDetail ? null : MC_TALKING_POINTS
+        : notes.some((note) => matchesTeamView(note.key, view)) ? null : `${view.label} note`;
+
   const hasTitleKeys = Boolean(titleKeys(activity.titleText));
   return (
     <>
@@ -137,7 +146,8 @@ export function ActivityBody({
           </dl>
         </div>
       ) : null}
-      {!hasDetail && songs.length === 0 && notes.length === 0 && !(activity.section && edit) ? (
+      {missing ? <p className="v3-small v3-muted">No {missing}.</p> : null}
+      {empty && !(activity.section && edit) ? (
         <p className="v3-muted">No details for this activity yet.</p>
       ) : null}
       {edit ? (

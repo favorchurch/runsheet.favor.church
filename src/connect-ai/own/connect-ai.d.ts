@@ -1,5 +1,5 @@
 /* Generated: do not edit. */
-export type HostId = 'claude' | 'chatgpt' | 'codex';
+export type HostId = 'claude' | 'chatgpt' | 'codex' | 'gemini';
 export type HostConfig = {
   state: 'available' | 'connected' | 'unavailable' | 'needs-admin';
   href?: string;
