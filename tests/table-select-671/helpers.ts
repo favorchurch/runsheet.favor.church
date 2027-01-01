@@ -6,7 +6,7 @@ import { expect, test, type Browser, type BrowserContext, type Page } from 'play
  */
 
 export const HERE = '/dev/v3/S671-table';
-const HEIGHTS: Record<number, number> = { 390: 844, 820: 1180, 1440: 900 };
+export const HEIGHTS: Record<number, number> = { 390: 844, 820: 1180, 1440: 900 };
 
 export const cell = (page: Page, at: string) => page.locator('.v3-bk-grid [data-cell="' + at + '"]');
 export const marked = (page: Page) => page.locator('.v3-bk-grid [data-rg]');
@@ -148,3 +148,33 @@ export async function toService(page: Page, name: '9AM' | '11AM' | '4PM') {
   await expect(cell(page, '8:4')).toBeVisible();
   await ready(page);
 }
+
+/** What is on the clipboard, read as a paste would: both forms. */
+export async function pasted(page: Page): Promise<{ text: string; html: string }> {
+  await page.evaluate(() => {
+    const probe = document.createElement('textarea');
+    probe.id = 'paste-probe';
+    probe.style.cssText = 'position:fixed;top:0;left:0;z-index:999';
+    probe.addEventListener('paste', (event) => {
+      (window as unknown as { pasted: unknown }).pasted = { text: event.clipboardData!.getData('text/plain'), html: event.clipboardData!.getData('text/html') };
+      event.preventDefault();
+    });
+    document.body.append(probe);
+    probe.focus();
+  });
+  await page.keyboard.press('ControlOrMeta+v');
+  const read = await page.waitForFunction(() => (window as unknown as { pasted?: { text: string; html: string } }).pasted);
+  const value = (await read.jsonValue()) as { text: string; html: string };
+  await page.evaluate(() => {
+    document.getElementById('paste-probe')?.remove();
+    delete (window as unknown as { pasted?: unknown }).pasted;
+  });
+  return value;
+}
+
+/** The ::before of a cell, which draws the block's edge and fill. */
+export const edge = (page: Page, at: string) =>
+  cell(page, at).evaluate((el) => {
+    const style = getComputedStyle(el, '::before');
+    return { top: style.borderTopWidth + ' ' + style.borderTopStyle, fill: style.backgroundColor, z: style.zIndex };
+  });

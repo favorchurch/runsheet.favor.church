@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'fs';
 import path from 'path';
 import { chromium, expect, test, type Browser, type Page } from 'playwright/test';
-import { blockMenu, cell, centre, dot, dragDot, hold, holds, marked, note, press, ready, room, saveBar, scrolled, sideways, toService, useCleanPages, zoomOf, zoomTo } from './helpers';
+import { HEIGHTS, blockMenu, cell, centre, dot, dragDot, edge, hold, holds, marked, note, pasted, press, ready, room, saveBar, scrolled, sideways, toService, useCleanPages, zoomOf, zoomTo } from './helpers';
 
 /**
  * Issue 671: the pictures of the states the scripted scenes do not show, each made with real presses and checked
@@ -15,7 +15,6 @@ const OUT = path.resolve(__dirname, '../..', process.env.PICTURES_DIR ?? '.scrat
 const SECTIONS = '/dev/v3/S671-sections';
 
 const { open, table } = useCleanPages();
-const HEIGHT: Record<number, number> = { 390: 844, 820: 1180, 1440: 900 };
 
 type Shot = [label: string, png: Buffer];
 const IN_BOTH = ['U9-', 'U18-', 'U21-', 'U23-'];
@@ -30,14 +29,14 @@ async function sheet(browserName: string, code: string, shots: Shot[], across = 
   // The run keeps 24 files at most: WebKit draws the sheets where it can differ, and runs every check.
   if (browserName !== 'chromium' && !IN_BOTH.some((name) => code.startsWith(name))) return;
   // Only Chromium takes real touch events: say what stood in for the finger elsewhere.
-  if (browserName !== 'chromium' && code === 'U18-dots') shots = shots.map(([label, png]) => [label + ' (WebKit: dot drawn by mouse, hold by scripted touch pointer events)', png]);
+  if (browserName !== 'chromium' && code === 'U18-dots') shots = shots.map(([label, png]) => [label + ' (WebKit: dot drawn by mouse)', png]);
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
   const figures = shots.map(([label, png]) => '<figure><figcaption>' + label + '</figcaption><img src="data:image/png;base64,' + png.toString('base64') + '"></figure>').join('');
   await page.setContent(
     '<style>body{margin:0;background:#6b6b6b;width:max-content}main{display:grid;grid-template-columns:repeat(' +
       across +
-      ',max-content);gap:16px;padding:16px;align-items:start}figure{margin:0;background:#fff}figcaption{font:600 18px sans-serif;padding:8px 10px;box-sizing:border-box;width:0;min-width:100%}img{display:block}</style><main>' +
+      ',max-content);gap:16px;padding:16px;align-items:start;justify-items:start}figure{margin:0;background:#fff}figcaption{font:600 18px sans-serif;padding:8px 10px;box-sizing:border-box;width:0;min-width:100%}img{display:block}</style><main>' +
       figures +
       '</main>',
   );
@@ -51,6 +50,13 @@ async function sheet(browserName: string, code: string, shots: Shot[], across = 
 const times = async (page: Page, key: string, count: number) => {
   for (let i = 0; i < count; i++) await page.keyboard.press(key);
 };
+
+/** Scrolls the table so that this row stands right under the headings. */
+const toTop = (page: Page, at: number) =>
+  page.locator('.v3-bk-wrap').evaluate((el, row) => {
+    const top = el.querySelector('[data-cell="' + row + ':0"]')!.getBoundingClientRect().top;
+    el.scrollBy(0, top - el.querySelector('thead th')!.getBoundingClientRect().bottom);
+  }, at);
 
 /** The box of the note, of the Save bar, and how far the one stands above the other. */
 async function aboveBar(page: Page) {
@@ -108,12 +114,12 @@ test('U7: a finger grows a block by its 14px dots, and press and hold opens the 
       const circle = (await dot(page, end).boundingBox())!;
       expect([circle.width, circle.height]).toEqual([14, 14]);
     }
-    shots.push([width + 'x' + (width === 390 ? 844 : 900) + ', coarse pointer. Rule: two 14px corner dots show and grow the block.', await shot(page)]);
+    shots.push([width + 'x' + HEIGHTS[width] + ', coarse pointer. Rule: two 14px corner dots show and grow the block.', await shot(page)]);
     await hold(page, browserName, held);
     await expect(blockMenu(page)).toHaveAccessibleName(cells + ' selected cells');
     await expect(marked(page)).toHaveCount(cells);
     for (const end of ['start', 'end'] as const) await expect(dot(page, end)).toHaveCount(0);
-    shots.push([width + 'x' + (width === 390 ? 844 : 900) + ', press and hold. Rule: the menu opens and the dots are hidden.', await shot(page)]);
+    shots.push([width + 'x' + HEIGHTS[width] + ', press and hold. Rule: the menu opens and the dots are hidden.', await shot(page)]);
   }
   await sheet(browserName, 'U7-dots', shots);
 });
@@ -150,6 +156,7 @@ test('U8: a block passes over section headings, which keep title and set time on
 
   await page.keyboard.press('ControlOrMeta+c');
   await expect(page.locator('.v3-bk-grid [data-cp]')).toHaveCount(cells);
+  expect((await edge(page, fast + ':0')).top).toBe('2px dashed');
   shots.push(['1440x900, copied. Rule: the copied block is 2px dashed.', await shot(page)]);
 
   await page.keyboard.press('Delete');
@@ -204,9 +211,16 @@ test('U27 390: headings in a block are copied, cleared and pasted onto', async (
     await times(page, 'Shift+ArrowDown', 2);
     await times(page, 'Shift+ArrowRight', 1);
     await expect(marked(page)).toHaveCount(6);
+    await expect(cell(page, welcome + ':0')).toHaveAttribute('data-rg', /./);
   };
 
+  // The block's rows and the heading stand high, clear of the note and the Save bar.
+  const high = async () => {
+    await toTop(page, joy - 1);
+    await expect(cell(page, welcome + ':0')).toBeInViewport({ ratio: 1 });
+  };
   await select();
+  await high();
   await page.keyboard.press('ControlOrMeta+c');
   await expect(page.locator('.v3-bk-grid [data-cp]')).toHaveCount(6);
   const shots: Shot[] = [['390x844, copied over the Welcome heading. Rule: a block passes over headings.', await shot(page)]];
@@ -214,21 +228,30 @@ test('U27 390: headings in a block are copied, cleared and pasted onto', async (
   await page.keyboard.press('Delete');
   await expect(note(page)).toHaveText('Activity names stay.');
   expect(await heads()).toEqual(before);
-  shots.push(['390x844, cleared. Rule: the heading keeps its title and set time.', await shot(page)]);
+  await expect(note(page)).toHaveCount(0);
+  await high();
+  shots.push(['390x844, cleared, after the note left. Rule: the heading keeps its title and set time.', await shot(page)]);
 
   await page.keyboard.press('ControlOrMeta+z');
   await expect(saveBar(page).filter({ hasText: /\S/ })).toHaveCount(0);
-  // Two activities, pasted one row lower: the second line falls on the Welcome heading.
-  await press(page, joy - 1 + ':0');
+  // Two activities, pasted one row lower: the second line falls on the Welcome heading. By keys: the first cell of
+  // the block is still the selected one, and a click on the selected cell would open it.
+  await page.keyboard.press('Escape');
   await times(page, 'Shift+ArrowDown', 1);
   await times(page, 'Shift+ArrowRight', 1);
+  await expect(marked(page)).toHaveCount(4);
   await page.keyboard.press('ControlOrMeta+c');
-  await press(page, joy + ':0');
+  await expect(page.locator('.v3-bk-grid [data-cp]')).toHaveCount(4);
+  await page.keyboard.press('ArrowDown');
+  await expect(cell(page, joy + ':0')).toHaveAttribute('data-selected', '');
   await page.keyboard.press('ControlOrMeta+v');
   await expect(note(page)).toHaveText('2 cells take no paste. Left as they were.');
   expect(await heads()).toEqual(before);
   shots.push(['390x844, pasted onto the heading. Rule: "2 cells take no paste. Left as they were."', await shot(page)]);
-  await sheet(browserName, 'U27-headings-390', shots, 3);
+  await expect(note(page)).toHaveCount(0);
+  await high();
+  shots.push(['390x844, pasted onto, after the note left. Rule: the heading is as it was.', await shot(page)]);
+  await sheet(browserName, 'U27-headings-390', shots, 4);
 });
 
 test('U9: a scrolled block, and a drag held at an edge', async ({ browser, baseURL, browserName }) => {
@@ -240,7 +263,7 @@ test('U9: a scrolled block, and a drag held at an edge', async ({ browser, baseU
     await page.keyboard.press('Shift+ControlOrMeta+ArrowRight');
     await expect(marked(page)).toHaveCount(36);
     await expect.poll(async () => (await scrolled(page)).left).toBeGreaterThan(100);
-    shots.push([width + 'x' + HEIGHT[width] + ': a block to the far edge. Rule: Shift+Ctrl+Right scrolls the table on.', await shot(page)]);
+    shots.push([width + 'x' + HEIGHTS[width] + ': a block to the far edge. Rule: Shift+Ctrl+Right scrolls the table on.', await shot(page)]);
   }
 
   const drag = await table(browser, baseURL, 1440);
@@ -269,7 +292,9 @@ test('U19: a block at table zoom 60% and 200% at 390, 820 and 1440, Activity pin
       for (const pinned of [true, false]) {
         const page = await table(browser, baseURL, width);
         await ready(page);
-        if (!pinned) await page.getByRole('button', { name: 'Pin the Activity column' }).click();
+        const pin = page.getByRole('button', { name: 'Pin the Activity column' });
+        if (!pinned) await pin.click();
+        await expect(pin).toHaveAttribute('aria-pressed', String(pinned));
         // The table goes no smaller than the scale at which all of it fits the width (zoomModel.clampScale).
         const fit = await page.locator('.v3-bk-wrap').evaluate((el) => Math.min(1, el.clientWidth / el.querySelector<HTMLTableElement>('.v3-bk-grid')!.offsetWidth));
         const reached = Math.max(asked, fit);
@@ -280,9 +305,15 @@ test('U19: a block at table zoom 60% and 200% at 390, 820 and 1440, Activity pin
         // The grid brings a newly selected cell into view 50ms later.
         await page.waitForTimeout(200);
         await zoomTo(page, reached);
+        if (reached !== asked) {
+          // Further out, as a person would try: the table stays at the scale that fits.
+          for (let i = 0; i < 4; i++) await page.locator('.v3-bk-wrap').dispatchEvent('wheel', { deltaY: 25, ctrlKey: true, clientX: 200, clientY: 500 });
+          await page.waitForTimeout(200);
+          expect(await zoomOf(page)).toBeCloseTo(reached, 3);
+        }
         // Across by one Activity column, so that a column that is not pinned is gone from view.
         const left = await page.locator('.v3-bk-wrap').evaluate((el) => {
-          el.scrollTo(el.querySelector('thead th')!.getBoundingClientRect().width, 0);
+          el.scrollTo(Math.ceil(el.querySelector('thead th')!.getBoundingClientRect().width) + 1, 0);
           return el.scrollLeft;
         });
         await page.waitForTimeout(200);
@@ -294,16 +325,16 @@ test('U19: a block at table zoom 60% and 200% at 390, 820 and 1440, Activity pin
           await expect(chip).toBeInViewport({ ratio: 1 });
         }
         await expect(marked(page)).toHaveCount(9);
-        const edge = (await page.locator('.v3-bk-wrap').boundingBox())!.x;
+        const frame = (await page.locator('.v3-bk-wrap').boundingBox())!.x;
         const activity = (await cell(page, '0:0').boundingBox())!.x;
-        if (pinned) expect(Math.abs(activity - edge)).toBeLessThan(2);
-        else if (left > 1) expect(activity).toBeLessThan(edge - 1);
+        if (pinned) expect(Math.abs(activity - frame)).toBeLessThan(2);
+        else expect(Math.abs(activity - (frame - left))).toBeLessThan(2);
         const why =
           reached !== asked
             ? ' ' + asked * 100 + '% cannot be reached here: the whole table fits the width at ' + percent + ', the smallest zoom.' + (percent === '100%' ? ' At 100% no zoom chip shows.' : '')
             : '';
         const across = left > 1 ? 'scrolled across ' + Math.round(left) + 'px' : 'nothing to scroll across';
-        shots.push([width + 'x' + HEIGHT[width] + ', zoom ' + percent + ', Activity ' + (pinned ? 'pinned' : 'not pinned') + ', ' + across + '. Rule: the block holds at this zoom.' + why, await shot(page)]);
+        shots.push([width + 'x' + HEIGHTS[width] + ', zoom ' + percent + ', Activity ' + (pinned ? 'pinned' : 'not pinned') + ', ' + across + '. Rule: the block holds at this zoom.' + why, await shot(page)]);
       }
     }
   }
@@ -321,6 +352,7 @@ test('U10 820: a block, its menu and the cleared state on a tablet', async ({ br
   const shots: Shot[] = [['820x1180: a block. Rule: a finger grows it by the corner dot.', await shot(page)]];
   await hold(page, browserName, '6:3');
   await expect(blockMenu(page)).toHaveAccessibleName('16 selected cells');
+  for (const end of ['start', 'end'] as const) await expect(dot(page, end)).toHaveCount(0);
   shots.push(['820x1180: press and hold. Rule: the menu of the block, dots hidden.', await shot(page)]);
   const name = await holds(page, '5:0');
   await blockMenu(page).getByRole('button', { name: 'Clear', exact: true }).tap();
@@ -370,7 +402,7 @@ test('U29 U10 room: the table has no less room than before this change at 390, 8
     const recorded = ROOM[width];
     let before = recorded.before;
     const beforeUrl = process.env.ROOM_BEFORE_URL;
-    const size = width + 'x' + HEIGHT[width];
+    const size = width + 'x' + HEIGHTS[width];
     const words = (at: { room: number; whole: number }) => 'height under the headings ' + at.room + 'px, ' + at.whole + ' whole activities';
     if (beforeUrl) {
       const old = await tableAt(browser, beforeUrl, width, ROOM_SCENE);
@@ -400,6 +432,7 @@ test('U6 U17 U25 1440: the song line is the one the merge base draws', async ({ 
     const page = await tableAt(browser, url, 1440, ROOM_SCENE);
     const first = page.locator('.v3-bk-song-k').first();
     await expect(first).toContainText('Original key');
+    await expect(first).toBeInViewport({ ratio: 1 });
     return { words: (await first.locator('xpath=..').innerText()).replace(/\s+/g, ' '), png: await shot(page) };
   };
   const before = await line(beforeUrl);
@@ -506,6 +539,7 @@ test('U12 390: a block with people and a song pastes into another service', asyn
   await expect(marked(page)).toHaveCount(9);
   await page.keyboard.press('ControlOrMeta+c');
   await expect(page.locator('.v3-bk-grid [data-cp]')).toHaveCount(9);
+  expect((await edge(page, '5:0')).top).toBe('2px dashed');
   const shots: Shot[] = [['390x844, 9AM: copied. Rule: the copied block is 2px dashed.', await shot(page)]];
   await toService(page, '11AM');
   await expect(cell(page, '5:2')).not.toContainText('Ana Lopez');
@@ -523,9 +557,12 @@ test('U12 390: a block with people and a song pastes into another service', asyn
 test('U16: the note is 6px under a block that ends high, and 14px above the Save bar under one that reaches it', async ({ browser, baseURL, browserName }) => {
   const shots: Shot[] = [];
   for (const width of [390, 820, 1440]) {
-    const size = width + 'x' + HEIGHT[width];
+    const size = width + 'x' + HEIGHTS[width];
     // The bottom left cell of the block, and how far under it the note's top stands.
-    const under = async (page: Page, at: string) => Math.round((await note(page).boundingBox())!.y - ((await cell(page, at).boundingBox())!.y + (await cell(page, at).boundingBox())!.height));
+    const under = async (page: Page, at: string) => {
+      const above = (await cell(page, at).boundingBox())!;
+      return Math.round((await note(page).boundingBox())!.y - (above.y + above.height));
+    };
 
     const high = await table(browser, baseURL, width);
     await ready(high);
@@ -561,7 +598,7 @@ test('U16: the note is 6px under a block that ends high, and 14px above the Save
 test('U18: on a coarse pointer the dots hide while a cell is edited and where a corner is out of the room', async ({ browser, baseURL, browserName }) => {
   const shots: Shot[] = [];
   for (const width of [390, 1440]) {
-    const size = width + 'x' + HEIGHT[width];
+    const size = width + 'x' + HEIGHTS[width];
     const page = await table(browser, baseURL, width, { touch: true });
     await ready(page);
     expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
@@ -592,6 +629,9 @@ test('U18: on a coarse pointer the dots hide while a cell is edited and where a 
   await sheet(browserName, 'U18-dots', shots, 3);
 });
 
+/** The words of rows 5 to 8 under these columns, without the word a changed cell says to a screen reader. */
+const wordsOf = (page: Page, cols: number[]) => Promise.all([5, 6, 7, 8].map((r) => Promise.all(cols.map((c) => cell(page, r + ':' + c).evaluate((el) => el.textContent!.replace(/Changed$/, '').trim())))));
+
 test('U21 1440: a block beside, over and past a dimmed column is selected, copied and cleared', async ({ browser, baseURL, browserName }) => {
   const page = await table(browser, baseURL, 1440);
   await ready(page);
@@ -608,22 +648,24 @@ test('U21 1440: a block beside, over and past a dimmed column is selected, copie
   await page.keyboard.press('ControlOrMeta+c');
   await expect(page.locator('.v3-bk-grid [data-cp]')).toHaveCount(12);
   shots.push(['1440x900, copied.' + rule, await shot(page)]);
-  const dimmed = await holds(page, '5:4');
-  expect(dimmed.trim()).not.toBe('');
+  const held = await wordsOf(page, [3, 4, 5]);
+  const beside = await wordsOf(page, [6]);
+  const dimmed = held.map((row) => row[1]);
+  for (const word of dimmed) expect(word).not.toBe('');
   await page.keyboard.press('Delete');
   await expect(saveBar(page)).toContainText('changes');
-  await expect.poll(() => holds(page, '5:4')).not.toBe(dimmed);
+  await expect.poll(() => wordsOf(page, [3, 4, 5])).toEqual(held.map((row) => row.map(() => '')));
+  expect(await wordsOf(page, [6])).toEqual(beside);
   shots.push(['1440x900, cleared.' + rule, await shot(page)]);
+  const clip = await pasted(page);
+  for (const word of dimmed) expect(clip.text).toContain(word);
   await sheet(browserName, 'U21-dimmed', shots);
 });
 
 const columnKeys = (page: Page) => page.locator('.v3-bk-grid thead th').evaluateAll((heads) => heads.map((head) => head.getAttribute('data-key')!));
-/** The words of rows 5 to 8 under these columns. */
-const wordsOf = (page: Page, cols: number[]) => Promise.all([5, 6, 7, 8].map((r) => Promise.all(cols.map((c) => cell(page, r + ':' + c).evaluate((el) => el.textContent!.trim())))));
-
 test('U23: a paste into a service whose columns stand in another order lands each column by its key', async ({ browser, baseURL, browserName }) => {
   for (const width of [1440, 390]) {
-    const size = width + 'x' + HEIGHT[width];
+    const size = width + 'x' + HEIGHTS[width];
     const page = await table(browser, baseURL, width, { path: '/dev/v3/S671-reordered' });
     await ready(page);
     const here = await columnKeys(page);
@@ -647,16 +689,22 @@ test('U23: a paste into a service whose columns stand in another order lands eac
     const untouched = await wordsOf(page, others);
     const names = async (cols: number[]) => (await Promise.all(cols.map((c) => page.locator('.v3-bk-grid thead th').nth(c).innerText()))).join(', ');
     const order = 'Copied from ' + (await names(lands)) + ' (9AM columns 4 to 6); here they stand in columns ' + lands.map((col) => col + 1).join(', ') + '.';
-    // The table with Detail beside Activity, and at its far end: the landed columns are at both.
+    // A view with each landed column beside Activity, or as near as the table scrolls. Two that scroll alike are one.
     const views = async (label: string) => {
       const shots: Shot[] = [];
-      for (const view of ['detail', 'end'] as const) {
-        await page.locator('.v3-bk-wrap').evaluate((el, at) => {
-          const head = (n: number) => el.querySelectorAll<HTMLElement>('thead th')[n];
-          el.scrollTo(at === 'end' ? el.scrollWidth : head(3).offsetLeft - head(0).offsetWidth, 0);
-        }, view);
+      const taken = new Set<number>();
+      for (const col of lands) {
+        const left = await page.locator('.v3-bk-wrap').evaluate((el, n) => {
+          const head = (i: number) => el.querySelectorAll<HTMLElement>('thead th')[i];
+          el.scrollTo(head(n).offsetLeft - head(0).offsetWidth, el.scrollTop);
+          return Math.round(el.scrollLeft);
+        }, col);
+        await toTop(page, 5);
         await page.waitForTimeout(200);
-        shots.push([size + ', 4PM ' + label + ', ' + (view === 'end' ? 'far end' : 'at Detail') + '. ' + order, await shot(page)]);
+        await expect(cell(page, '6:' + col)).toBeInViewport({ ratio: 0.9 });
+        if (taken.has(left)) continue;
+        taken.add(left);
+        shots.push([size + ', 4PM ' + label + ', at ' + (await names([col])) + '. ' + order, await shot(page)]);
       }
       return shots;
     };
@@ -668,6 +716,7 @@ test('U23: a paste into a service whose columns stand in another order lands eac
     expect(await wordsOf(page, others)).toEqual(untouched);
     source.forEach((row, r) => row.forEach((words, c) => expect(words, 'row ' + r + ' column ' + c).not.toBe(before[r][c])));
     shots.push(...(await views('after the paste: each column in its own, by key')));
-    await sheet(browserName, 'U23-order-' + width, shots);
+    // Before in one line, after in the next.
+    await sheet(browserName, 'U23-order-' + width, shots, shots.length / 2);
   }
 });

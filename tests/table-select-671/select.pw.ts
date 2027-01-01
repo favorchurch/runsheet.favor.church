@@ -1,5 +1,5 @@
 import { expect, test, type Page } from 'playwright/test';
-import { blockMenu, cell, centre, dot, dragDot, hold, holds, marked, note, press, ready, room, saveBar, scrolled, sideways, status, toService, useCleanPages, zoomTo } from './helpers';
+import { blockMenu, cell, centre, dot, dragDot, edge, hold, holds, marked, note, pasted, press, ready, room, saveBar, scrolled, sideways, status, toService, useCleanPages, zoomTo } from './helpers';
 
 /**
  * Issue 671: a block of cells selected by mouse, keys and touch, copied, cleared, cut and formatted. Over /dev/v3/S671-table (three
@@ -31,35 +31,6 @@ async function drag(page: Page, from: string, to: string) {
   await page.mouse.move(end.x, end.y, { steps: 8 });
   await page.mouse.up();
 }
-
-/** What is on the clipboard, read as a paste would: both forms. */
-async function pasted(page: Page): Promise<{ text: string; html: string }> {
-  await page.evaluate(() => {
-    const probe = document.createElement('textarea');
-    probe.id = 'paste-probe';
-    probe.style.cssText = 'position:fixed;top:0;left:0;z-index:999';
-    probe.addEventListener('paste', (event) => {
-      (window as unknown as { pasted: unknown }).pasted = { text: event.clipboardData!.getData('text/plain'), html: event.clipboardData!.getData('text/html') };
-      event.preventDefault();
-    });
-    document.body.append(probe);
-    probe.focus();
-  });
-  await page.keyboard.press('ControlOrMeta+v');
-  const read = await page.waitForFunction(() => (window as unknown as { pasted?: { text: string; html: string } }).pasted);
-  const value = (await read.jsonValue()) as { text: string; html: string };
-  await page.evaluate(() => {
-    document.getElementById('paste-probe')?.remove();
-    delete (window as unknown as { pasted?: unknown }).pasted;
-  });
-  return value;
-}
-
-const edge = (page: Page, at: string) =>
-  cell(page, at).evaluate((el) => {
-    const style = getComputedStyle(el, '::before');
-    return { top: style.borderTopWidth + ' ' + style.borderTopStyle, fill: style.backgroundColor, z: style.zIndex };
-  });
 
 for (const width of WIDTHS) {
   test(`${width}: the table has today's room, and the page never scrolls sideways, with and without a block`, async ({ browser, baseURL }) => {
