@@ -144,6 +144,23 @@ describe('the address and the focus', () => {
     expect(button('New song')).toHaveFocus();
   });
 
+  it('a filter chosen beside the form stays, and Back does not open the form again', async () => {
+    mount('');
+    await waitFor(() => expect(titles()).toHaveLength(35));
+    fireEvent.click(button('Anchor Deep'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    type(await field('BPM'), '96');
+    fireEvent.click(button('Key'));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /^D/ }));
+    expect(await field('BPM')).toHaveValue('96');
+    await save();
+    await waitFor(() => expect(params().toString()).toBe('song=1002&key=D'));
+    expect(facts()).toContain('BPM96');
+    await goBack();
+    expect(screen.queryByRole('form')).toBeNull();
+    expect(screen.queryByRole('complementary')).toBeNull();
+  });
+
   it('another song taken from a form leaves no step of the form behind', async () => {
     mount('');
     await waitFor(() => expect(titles()).toHaveLength(35));
@@ -229,6 +246,34 @@ describe('saving', () => {
   });
 });
 
+it('shows what was saved until the songs are read again, and then what Rock holds', async () => {
+  let bpm = '';
+  let release: () => void = () => undefined;
+  let held: Promise<void> | null = null;
+  const read = <T,>(answer: () => T) => async () => {
+    await held;
+    return answer();
+  };
+  const { rerender } = mount('?song=1002&edit=1', {
+    loaders: {
+      library: read(() => ({ ok: true as const, canEdit: true, songs: fixtureLibrary(true).map((song) => (song.id === 1002 && bpm ? { ...song, bpm } : song)) })),
+      song: read(() => ({ ok: true as const, canEdit: true, song: { ...fixtureSong(1002, true)!, bpm } })),
+    },
+  });
+  type(await field('BPM'), '96');
+  await save();
+  await waitFor(() => expect(facts()).toContain('BPM96'));
+  bpm = '100';
+  held = new Promise((resolve) => (release = resolve));
+  rerender({ access: 'changed' });
+  await stepped(() => undefined);
+  const listed = () => button('Anchor Deep').closest('tr')!.textContent;
+  expect([facts(), listed()]).toEqual([expect.stringContaining('BPM96'), expect.stringContaining('D96')]);
+  release();
+  await waitFor(() => expect(facts()).toContain('BPM100'));
+  expect(listed()).toContain('D100');
+});
+
 describe('changed by someone else', () => {
   const other: SongChanges = { key: 'A', bpm: '96', artist: 'Another Band' };
   const choice = (group: string, who: string) => within(screen.getByRole('radiogroup', { name: group })).getByRole('radio', { name: new RegExp('^' + who) });
@@ -251,6 +296,37 @@ describe('changed by someone else', () => {
     await waitFor(() => expect(facts()).toMatch(/^Original keyABPM90.*CCLI123$/));
     // What they did not touch is as the other person left it.
     expect(document.querySelector('.sg-pane .v3-svc-sub')).toHaveTextContent('Another Band');
+  });
+
+  it('takes their lyrics and links where they are chosen, and never writes over them', async () => {
+    const theirs = { sections: [{ title: 'Verse 1', content: 'Their words' }], sheets: [{ label: 'Their chart', url: 'https://files.example/theirs.pdf' }] };
+    const { editing } = mount('?song=1002&edit=1', { over: fixtureEditing({ other: theirs }) });
+    type(await field('Words of Verse 1'), 'My words');
+    fireEvent.click(button('Add a link'));
+    type(await field('Address of link 1'), 'https://files.example/mine.pdf');
+    await save();
+    await screen.findByRole('radiogroup', { name: 'Lyrics' });
+    expect(choice('Lyrics', 'Yours')).toHaveTextContent('My words');
+    expect(choice('Chord sheets', 'Someone else')).toHaveTextContent('Their chart https://files.example/theirs.pdf');
+    fireEvent.click(choice('Lyrics', 'Someone else'));
+    fireEvent.click(choice('Chord sheets', 'Someone else'));
+    await save();
+    await waitFor(() => expect(document.querySelector('.sg-lyrics')).toHaveTextContent('Their words'));
+    expect(screen.getByRole('link', { name: 'Their chart' })).toHaveAttribute('href', 'https://files.example/theirs.pdf');
+    expect(editing.save.mock.calls[1][2]).toEqual({});
+  });
+
+  it('keeps what is typed after the other value was chosen', async () => {
+    const { editing } = mount('?song=1002&edit=1', { over: fixtureEditing({ other }) });
+    type(await field('Original key'), 'E');
+    await save();
+    await screen.findByRole('radiogroup', { name: 'Original key' });
+    fireEvent.click(choice('Original key', 'Someone else'));
+    type(screen.getByLabelText('Original key', { selector: 'select' }), 'F');
+    expect(choice('Original key', 'Yours')).toBeChecked();
+    await save();
+    await waitFor(() => expect(facts()).toContain('Original keyF'));
+    expect(editing.save.mock.calls[1].slice(1)).toEqual([{ key: 'A' }, { key: 'F' }]);
   });
 
   it('asks again when it was changed once more', async () => {
@@ -315,12 +391,26 @@ describe('leaving with changes', () => {
     type(artist, 'Someone');
     fireEvent.click(button('Archived'));
     expect(asked()).toBeNull();
-    await goBack();
-    expect(asked()).toBeNull();
     expect(await field('Artist')).toHaveValue('Someone');
     type(await field('Artist'), 'Northfield Collective');
     cancel();
     expect(asked()).toBeNull();
+  });
+
+  it('goes to the new form from a changed one, with the list one step back', async () => {
+    mount('');
+    await waitFor(() => expect(titles()).toHaveLength(35));
+    fireEvent.click(button('Anchor Deep'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    type(await field('Artist'), 'Someone');
+    fireEvent.click(button('New song'));
+    await stepped(() => fireEvent.click(button('Discard')));
+    expect(params().toString()).toBe('new=1');
+    expect(screen.getByRole('form', { name: 'New song' })).toBeInTheDocument();
+    expect(await field('Artist')).toHaveValue('');
+    await goBack();
+    expect(params().toString()).toBe('');
+    expect(screen.queryByRole('complementary')).toBeNull();
   });
 
   it('goes where the person asked once a save that was on its way is done', async () => {
@@ -386,6 +476,30 @@ describe('a new song', () => {
   });
 });
 
+it('a new song that was added after all, and then changed by someone else, keeps their change', async () => {
+  const fake = fixtureEditing();
+  let lost = true;
+  const { editing } = mount('?new=1', {
+    over: {
+      ...fake,
+      add: async (guid, song) => {
+        const answer = await fake.add(guid, song);
+        if (!lost) return answer;
+        lost = false;
+        await fake.save(2001, { bpm: '' }, { bpm: '72' });
+        throw new Error('No answer');
+      },
+    },
+  });
+  type(await field('Title'), 'Brand New Song');
+  await save();
+  await screen.findByRole('button', { name: 'Try again' });
+  type(await field('Artist'), 'Someone');
+  await save();
+  await waitFor(() => expect(facts()).toContain('BPM72'));
+  expect(editing.save).toHaveBeenCalledWith(2001, { artist: '' }, { artist: 'Someone' });
+});
+
 describe('the fields', () => {
   it('shows a stored value outside the lists as it is and keeps it', async () => {
     const odd = { ...fixtureForm(1002)!, key: 'H', time: '144' };
@@ -434,6 +548,39 @@ describe('the fields', () => {
     expect(button('More for Verse 2')).toHaveFocus();
     fireEvent.click(button('Add a section'));
     expect(names()[3]).toBe('Verse 3');
+  });
+
+  it('leaves a section with words alone when a whole song is pasted into it', async () => {
+    mount('?song=1002&edit=1');
+    const words = await field('Words of Verse 1');
+    const before = words.value;
+    expect(paste(words, 'Verse 1\nLine a\nChorus\nLine c')).toBe(true);
+    expect(screen.getAllByLabelText(/^Words of/)).toHaveLength(4);
+    expect(words).toHaveValue(before);
+  });
+
+  it('adds, corrects and removes links, with an error at the box that is wrong', async () => {
+    const { editing } = mount('?song=1001&edit=1');
+    await field('Title');
+    expect(screen.getAllByLabelText(/^Address of link/)).toHaveLength(2);
+    fireEvent.click(button('Add a link'));
+    type(await field('Name of link 3'), 'Lead sheet');
+    type(await field('Address of link 3'), 'files.example/lead.pdf');
+    await save();
+    const wrong = await field('Address of link 3');
+    expect(wrong).toHaveAccessibleDescription('Start the link with https://');
+    expect(wrong).toBeInvalid();
+    await waitFor(() => expect(wrong).toHaveFocus());
+    expect(editing.save).not.toHaveBeenCalled();
+    type(wrong, 'https://files.example/lead.pdf');
+    fireEvent.click(button('Remove Vocal parts'));
+    await save();
+    expect(editing.save.mock.calls[0][2]).toEqual({
+      sheets: [
+        { label: 'Chord chart', url: 'https://files.example/chart-0.pdf' },
+        { label: 'Lead sheet', url: 'https://files.example/lead.pdf' },
+      ],
+    });
   });
 
   it('says a song that could not be read, and reads it again', async () => {

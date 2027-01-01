@@ -43,6 +43,8 @@ export function useSongsAddress(): SongsAddressApi {
   const lastWrite = useRef(0);
   /** What takes the song's place once the step back out of its form has landed. */
   const afterBack = useRef<Partial<SongsAddress> | null>(null);
+  const shown = useRef(address);
+  shown.current = address;
 
   const current = useCallback(
     () => (pending.current?.from === window.location.href ? pending.current.next : readSongsAddress(window.location.search)),
@@ -72,7 +74,12 @@ export function useSongsAddress(): SongsAddressApi {
       if (isOverlayStep()) return;
       const patch = afterBack.current;
       afterBack.current = null;
-      if (patch) write('replaceState', { ...current(), ...patch }, ownState());
+      const was = shown.current;
+      let next = current();
+      // Out of a form, the list keeps the filters it got while the form was open.
+      if (was.form && !next.form) next = { ...was, song: next.song, form: '' };
+      next = { ...next, ...patch };
+      if (!sameAddress(next, current())) write('replaceState', next, ownState());
       sync();
     };
     window.addEventListener('popstate', onPop);
@@ -110,6 +117,12 @@ export function useSongsAddress(): SongsAddressApi {
       } else {
         flush();
         const state = withoutOverlay(ownState());
+        if (was.form && samePlace(was, next)) {
+          // A filter beside an open form is no step of its own, so that Back leaves the form for good.
+          write('replaceState', next, state);
+          setAddress(next);
+          return;
+        }
         if (isOpen(was) && isOpen(next) && !samePlace(was, next) && next.form !== 'edit') {
           // Another song takes the open one's place, so Back closes it. From a form opened over a song, that
           // place is one step back.

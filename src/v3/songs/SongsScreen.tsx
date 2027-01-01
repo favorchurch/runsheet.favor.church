@@ -192,14 +192,17 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
   if (library) lastLibrary.current = library.ok ? library : undefined;
   const earlier = library ? undefined : lastLibrary.current;
   const [savedSongs, setSavedSongs] = useState<ReadonlyMap<number, { version: string; page: SongPage }>>(new Map());
+  // What is read after the save holds it already.
+  const saved = useMemo(
+    () => [...savedSongs.values()].filter((one) => earlier || one.version === version).map((one) => one.page),
+    [savedSongs, earlier, version],
+  );
   const songs = useMemo(() => {
     const read = library?.ok ? library.songs : earlier?.songs;
     if (!read) return undefined;
-    // A library read after the save holds it already.
-    const saved = [...savedSongs.values()].filter((one) => earlier || one.version === version).map((one) => one.page);
     const all = withSaved(read, saved);
     return earlier ? forEveryone(all) : all;
-  }, [library, earlier, savedSongs, version]);
+  }, [library, earlier, saved]);
   const canEdit = (library?.ok ? library : earlier)?.canEdit ?? false;
   const address = useMemo(() => allowedAddress(asked, canEdit), [asked, canEdit]);
   const usageAnswer = useAnswer(songs ? loaders.usage : null, version);
@@ -212,8 +215,8 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
   if (wordsAnswer) lastWords.current = wordsAnswer.ok ? wordsAnswer.words : undefined;
   const wordsRead = lastWords.current;
   const words = useMemo(
-    () => wordsRead && { ...wordsRead, ...Object.fromEntries([...savedSongs].map(([id, { page }]) => [id, lyricWords(page.sections)])) },
-    [wordsRead, savedSongs],
+    () => wordsRead && { ...wordsRead, ...Object.fromEntries(saved.map((page) => [page.id, lyricWords(page.sections)])) },
+    [wordsRead, saved],
   );
 
   const index = useMemo(() => searchIndex(songs ?? [], words), [songs, words]);
@@ -305,7 +308,7 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
   };
   const sortBy = useCallback((sort: SongSort) => change({ sort }), [change]);
 
-  const place = !songs && form === null ? '' : form !== null ? `form ${form}` : address.song !== null ? `song ${address.song}` : '';
+  const place = form !== null ? `form ${form}` : songs && address.song !== null ? `song ${address.song}` : '';
   const lastPlace = useRef('');
 
   // Keyboard focus follows the song when the user opens or closes it, never on a direct link load.
@@ -456,7 +459,7 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
           usage: usage ? 'ready' : usageFailed ? 'failed' : 'loading',
           summary: usage?.[address.song],
           version,
-          saved: savedSongs.get(address.song)?.version === version ? savedSongs.get(address.song)?.page : undefined,
+          saved: earlier ? undefined : saved.find((page) => page.id === address.song),
           pages: pages.current,
           onClose: closeSong,
           onEdit: editing && canEdit ? openEdit : undefined,

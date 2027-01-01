@@ -1,5 +1,5 @@
 import { emptySong, type EditableSong } from '@/lib/v3/songs/edit';
-import { checkDraft, choiceText, draftText, fromDraft, namesOf, splitLyrics, toDraft } from '../model';
+import { checkDraft, choiceText, draftText, fromDraft, namesOf, newRow, offeredSection, splitLyrics, toDraft } from '../model';
 
 const song = (over: Partial<EditableSong> = {}): EditableSong => ({ ...emptySong(), title: 'Made Up', ...over });
 
@@ -24,18 +24,17 @@ describe('a pasted song', () => {
 
 describe('the draft', () => {
   it('gives a song without lyrics a Verse 1 to type in, which is not saved empty', () => {
-    const base = song();
-    const draft = toDraft(base);
+    const draft = toDraft(song());
     expect(draft.sections).toMatchObject([{ title: 'Verse 1', content: '' }]);
-    expect(fromDraft(draft, base).sections).toEqual([]);
-    expect(draftText(draft)).toBe(draftText(toDraft(base)));
+    expect(fromDraft(draft).sections).toEqual([]);
+    expect(draftText(draft)).toBe(draftText(toDraft(song())));
   });
 
-  it('keeps an empty section the song had', () => {
-    const base = song({ sections: [{ title: 'Chorus', content: '' }] });
-    const draft = toDraft(base);
-    draft.sections.push({ id: 'x', title: 'Bridge', content: ' ' });
-    expect(fromDraft(draft, base).sections).toEqual([{ title: 'Chorus', content: '' }]);
+  it('saves an empty section that the person named or the song had, also renamed', () => {
+    const draft = toDraft(song({ sections: [{ title: 'Instrumental', content: '' }] }));
+    draft.sections[0].title = 'Interlude';
+    draft.sections.push(offeredSection('Bridge'), { ...offeredSection('Tag'), title: 'Outro' }, newRow({ title: 'Chorus', content: '' }));
+    expect(fromDraft(draft).sections.map((section) => section.title)).toEqual(['Interlude', 'Outro', 'Chorus']);
   });
 });
 
@@ -47,6 +46,13 @@ describe('where an error stands', () => {
     const { fields, rows } = checkDraft(draft, base, false);
     expect(fields).toEqual({ title: 'Give the song a title.', bpm: 'A number from 30 to 300.', ccli: 'Digits only.', youtubeUrl: 'Start the link with https://' });
     expect(rows).toEqual({ a: { at: 'value', error: 'Start the link with https://' }, b: { at: 'name', error: 'Give every file a name.' } });
+  });
+
+  it('says that an address is in the list already, where one of the two would be lost', () => {
+    const base = song({ sheets: [{ label: 'Chart', url: 'https://files.example/a.pdf' }] });
+    const draft = toDraft(base);
+    draft.sheets.push({ id: 'twice', label: 'Vocals', url: 'https://files.example/a.pdf ' });
+    expect(checkDraft(draft, base, false).rows).toEqual({ twice: { at: 'value', error: 'This link is already in the list.' } });
   });
 
   it('finds the section, and whether its name or its words are wrong', () => {

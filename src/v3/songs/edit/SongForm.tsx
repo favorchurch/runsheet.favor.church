@@ -15,7 +15,7 @@ import { toneOf } from '@/v3/services/filter/tone';
 import { Button, ConflictChoice, cx, IconButton, Menu, MiniLoading, Note, Select, TextField } from '@/v3/ui';
 import { SongPaneBar, type PaneBarRefs } from '../SongPaneBar';
 import { useAnswer } from '../useAnswer';
-import { OFFLINE_NOTE, readSongsAddress } from '../view';
+import { OFFLINE_NOTE } from '../view';
 import {
   checkDraft,
   choiceText,
@@ -26,6 +26,7 @@ import {
   DETAIL_LABEL,
   newRow,
   NO_ERRORS,
+  offeredSection,
   pick,
   SECTION_NAMES,
   splitLyrics,
@@ -161,8 +162,8 @@ function Fields({ song, editing, songs, online, takeFocus, dirty, onLeave, onOpe
   const [opened] = useState(() => draftText(toDraft(start)));
   /** Made once for the new song, so that adding it again after a lost answer does not add it twice. */
   const [guid] = useState(generateSiblingKey);
-  const triedToAdd = useRef(false);
-  const [page] = useState(() => window.location.pathname);
+  /** The new song as it was first sent, when no answer came: it may be in the library like that. */
+  const addedAs = useRef<EditableSong | null>(null);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -189,6 +190,8 @@ function Fields({ song, editing, songs, online, takeFocus, dirty, onLeave, onOpe
     held.current.draft = { ...held.current.draft, ...patch };
     mark();
     setDraft(held.current.draft);
+    // What is typed after choosing the other value is the person's own again.
+    setConflict((was) => was && { ...was, theirs: { ...was.theirs, ...Object.fromEntries(Object.keys(patch).map((detail) => [detail, false])) } });
     setPhase((was) => (was.is === 'failed' ? IDLE : was));
   };
   const typeTheme = (text: string) => {
@@ -226,12 +229,6 @@ function Fields({ song, editing, songs, online, takeFocus, dirty, onLeave, onOpe
     save: async () => false,
     discard: () => {
       dirty.current = false;
-    },
-    // A step between two filters of the list leaves the form where it is.
-    keeps: (href) => {
-      const url = new URL(href, window.location.href);
-      const there = readSongsAddress(url.search);
-      return url.pathname === page && (isNew ? there.form === 'new' : there.form === 'edit' && there.song === song);
     },
     dialog: (question) => (
       <LeaveDialog
@@ -303,12 +300,12 @@ function Fields({ song, editing, songs, online, takeFocus, dirty, onLeave, onOpe
       const details = changedDetails(from, next);
       return editing.save(song, pick(from, details), pick(next, details));
     }
-    const again = triedToAdd.current;
-    triedToAdd.current = true;
-    const answer = await editing.add(guid, next);
+    const first = addedAs.current;
+    addedAs.current ??= next;
+    const answer = await editing.add(guid, first ?? next);
     // An earlier try may have added it after all, without what was changed since.
-    const since = again && answer.ok ? changedDetails(answer.form, next) : [];
-    return answer.ok && since.length ? editing.save(answer.song.id, pick(answer.form, since), pick(next, since)) : answer;
+    const since = first && answer.ok ? changedDetails(first, next) : [];
+    return first && answer.ok && since.length ? editing.save(answer.song.id, pick(first, since), pick(next, since)) : answer;
   };
 
   const submit = async () => {
@@ -319,6 +316,7 @@ function Fields({ song, editing, songs, online, takeFocus, dirty, onLeave, onOpe
     if (conflict) {
       // The values shown are the ones to compare with now. Theirs, where chosen, take the place of what was typed.
       from = { ...base, ...conflict.now };
+      if (addedAs.current) addedAs.current = { ...addedAs.current, ...conflict.now };
       const theirs = pick(conflict.now, SONG_DETAILS.filter((detail) => conflict.theirs[detail] && detail in conflict.now));
       const asRows = toDraft({ ...from, ...theirs });
       sent = {
@@ -334,7 +332,7 @@ function Fields({ song, editing, songs, online, takeFocus, dirty, onLeave, onOpe
 
     held.current.busy = true;
     setPhase({ is: 'saving' });
-    const answer = await send(from, fromDraft(sent, from)).catch(() => null);
+    const answer = await send(from, fromDraft(sent)).catch(() => null);
     held.current.busy = false;
     if (!mounted.current) return;
     if (answer?.ok) {
@@ -363,7 +361,7 @@ function Fields({ song, editing, songs, online, takeFocus, dirty, onLeave, onOpe
 
   const busy = phase.is === 'saving';
   const changed = Boolean(theme.trim()) || draftText(draft) !== opened;
-  const mine = conflict ? fromDraft(draft, base) : base;
+  const mine = conflict ? fromDraft(draft) : base;
   const differing = conflict ? SONG_DETAILS.filter((detail) => detail in conflict.now) : [];
   const text = (detail: 'title' | 'artist') => ({
     label: DETAIL_LABEL[detail],
@@ -591,7 +589,7 @@ function Fields({ song, editing, songs, online, takeFocus, dirty, onLeave, onOpe
                   const at = sections.findIndex((one) => one.id === section.id);
                   const [first, ...rest] = parts;
                   // The first part keeps the row, and with it the focus.
-                  update({ sections: [...sections.slice(0, at), { ...first, id: section.id }, ...rest.map(newRow), ...sections.slice(at + 1)] });
+                  update({ sections: [...sections.slice(0, at), { ...first, id: section.id }, ...rest.map((part) => newRow(part)), ...sections.slice(at + 1)] });
                 }}
               />
               {rowError(section.id)}
@@ -603,7 +601,7 @@ function Fields({ song, editing, songs, online, takeFocus, dirty, onLeave, onOpe
             onClick={() => {
               const { sections } = held.current.draft;
               const title = SECTION_NAMES.find((name) => !sections.some((section) => section.title === name)) ?? 'Section';
-              update({ sections: [...sections, newRow({ title, content: '' })] });
+              update({ sections: [...sections, offeredSection(title)] });
             }}
           >
             <span>Add a section</span>

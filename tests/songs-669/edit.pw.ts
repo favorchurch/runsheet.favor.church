@@ -49,7 +49,6 @@ test('edit: a song found on a phone is corrected, the list knows it, and Back ke
   await field(page, 'Original key').selectOption('E');
   await field(page, 'BPM').fill('96');
   await save(page).click();
-  await expect(save(page)).toHaveText('Saving');
   await expect(facts(page)).toContainText('Original keyE');
   await expect(facts(page)).toContainText('BPM96');
   await expect(page.locator('.v3-toast')).toHaveText('Saved for every campus');

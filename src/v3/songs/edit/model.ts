@@ -14,7 +14,8 @@ export const SECTION_NAMES = ['Verse 1', 'Verse 2', 'Verse 3', 'Pre-chorus', 'Ch
 
 /** A row keeps its id while it is moved and typed in. */
 type Row<T> = T & { id: string };
-export type DraftSection = Row<EditableSection>;
+/** `offered` is the name the form gave it: with that name and no words it is not part of the song yet. */
+export type DraftSection = Row<EditableSection & { offered?: string }>;
 export type DraftSheet = Row<SheetMusicLink>;
 export interface Draft extends EditableSong {
   sections: DraftSection[];
@@ -24,29 +25,27 @@ export interface Draft extends EditableSong {
 let made = 0;
 export const newRow = <T extends object>(row: T): Row<T> => ({ ...row, id: `row-${(made += 1)}` });
 
+/** An empty section to type in. */
+export const offeredSection = (title: string): DraftSection => newRow({ title, content: '', offered: title });
+
 /** The song as the form starts with it: one without lyrics has an empty Verse 1 to type in. */
 export function toDraft(song: EditableSong): Draft {
-  const sections = song.sections.length ? song.sections : [{ title: SECTION_NAMES[0], content: '' }];
-  return { ...song, sections: sections.map(newRow), sheets: song.sheets.map(newRow) };
+  const sections = song.sections.length ? song.sections.map((section) => newRow(section)) : [offeredSection(SECTION_NAMES[0])];
+  return { ...song, sections, sheets: song.sheets.map((sheet) => newRow(sheet)) };
 }
 
-/** A section with no words is not saved, unless the song had it. */
-function keptSections(draft: Draft, base: EditableSong): DraftSection[] {
-  return draft.sections.filter(
-    (section) => section.content.trim() || base.sections.some((was) => !was.content && was.title === section.title.trim()),
-  );
-}
+const keptSections = (draft: Draft) => draft.sections.filter((section) => section.content.trim() || section.title !== section.offered);
 
-export function fromDraft(draft: Draft, base: EditableSong): EditableSong {
+export function fromDraft(draft: Draft): EditableSong {
   return {
     ...draft,
-    sections: keptSections(draft, base).map(({ title, content }) => ({ title, content })),
+    sections: keptSections(draft).map(({ title, content }) => ({ title, content })),
     sheets: draft.sheets.map(({ label, url }) => ({ label, url })),
   };
 }
 
 /** What the form holds, to tell whether anything was changed since it opened. */
-export const draftText = (draft: Draft) => JSON.stringify(draft, (name, value) => (name === 'id' ? undefined : value));
+export const draftText = (draft: Draft) => JSON.stringify(draft, (name, value) => (name === 'id' || name === 'offered' ? undefined : value));
 
 const SECTION_LINE = /^\s*\[?((verse|chorus|bridge|pre-?chorus|tag|intro|outro)( ?\d+)?)\]?:?\s*$/i;
 
@@ -86,8 +85,13 @@ export const hasErrors = ({ fields, rows }: DraftErrors) => Object.keys(fields).
 /** The checks of the server, each error at its field. A new song is checked whole, a stored one where it changed. */
 export function checkDraft(draft: Draft, base: EditableSong, isNew: boolean): DraftErrors {
   const stored = isNew ? undefined : base;
-  const { sheets, sections, ...fields } = checkSong(fromDraft(draft, base), stored);
+  const { sheets, sections, ...fields } = checkSong(fromDraft(draft), stored);
   const rows: DraftErrors['rows'] = {};
+  const addresses = draft.sheets.map((sheet) => sheet.url.trim());
+  draft.sheets.forEach(({ id, url }, i) => {
+    // Saved, only the first of them would be left.
+    if (url.trim() && addresses.indexOf(url.trim()) < i) rows[id] = { at: 'value', error: 'This link is already in the list.' };
+  });
   if (sheets) {
     const check = (sheet: SheetMusicLink) => checkSong({ sheets: [sheet] }, { sheets: stored?.sheets ?? [] }).sheets;
     for (const { id, label, url } of draft.sheets) {
@@ -96,7 +100,7 @@ export function checkDraft(draft: Draft, base: EditableSong, isNew: boolean): Dr
     }
   }
   if (sections) {
-    const kept = keptSections(draft, base);
+    const kept = keptSections(draft);
     const check = (upTo: EditableSection[]) =>
       checkSong({ sections: upTo.map(({ title, content }) => ({ title, content })) }, { sections: stored?.sections ?? [] }).sections;
     const at = kept.findIndex((_, i) => check(kept.slice(0, i + 1)));
