@@ -1,7 +1,7 @@
 import { removeKeyNote } from '@/lib/v3/songs/backfill/plan';
 import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
 import { titleKeys } from '@/lib/v3/songs/titleKey';
-import { TITLE_FIELD_KEY, type PlanActivity } from '@/lib/v3/plan/types';
+import { SONG_FIELD_KEY, TITLE_FIELD_KEY, type PlanActivity } from '@/lib/v3/plan/types';
 
 export type ServiceKeySource = 'stored' | 'title' | 'none';
 
@@ -115,6 +115,20 @@ export function keyEditWrites(
     if (stripped !== null && stripped !== storedTitle) {
       writes.push([TITLE_FIELD_KEY, stripped]);
     }
+  }
+  return writes;
+}
+
+/** One song pick and any title cleanup belong to the same history step. */
+export function songPickWrites(activity: PlanActivity, songId: number | string, enabled: boolean): Array<[string, string]> {
+  const next = String(songId);
+  const current = activity.songItemId == null ? '' : String(activity.songItemId);
+  if (next === current) return [];
+  const writes: Array<[string, string]> = [[SONG_FIELD_KEY, next]];
+  if (enabled && current && currentServiceKeys(activity).source === 'title') {
+    const title = activity.fields?.[TITLE_FIELD_KEY] ?? activity.title ?? activity.titleText;
+    const stripped = stripTitleKey(title, activity.titleText);
+    if (stripped !== null && stripped !== title) writes.push([TITLE_FIELD_KEY, stripped]);
   }
   return writes;
 }

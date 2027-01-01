@@ -26,3 +26,28 @@ export function titleKeys(titleText: string): TitleKeys | null {
   });
   return { name: match[1], keys, text: keys.join('-'), lead: match[2], tail: match[4] };
 }
+
+/** Normalized title without a trailing service key. */
+export function titleWithoutKey(title: string): string {
+  return titleKeys(title)?.name ?? title;
+}
+
+/** Match remaining rows only when each side has exactly one of the same keyless title. */
+export function uniqueKeylessPairs<T>(left: readonly T[], right: readonly T[], key: (row: T) => string): Map<T, T> {
+  const index = (rows: readonly T[]) => {
+    const result = new Map<string, T[]>();
+    for (const row of rows) {
+      const name = key(row);
+      if (name) result.set(name, [...(result.get(name) ?? []), row]);
+    }
+    return result;
+  };
+  const a = index(left);
+  const b = index(right);
+  const pairs = new Map<T, T>();
+  for (const [name, rows] of a) {
+    const other = b.get(name);
+    if (rows.length === 1 && other?.length === 1) pairs.set(rows[0], other[0]);
+  }
+  return pairs;
+}

@@ -15,6 +15,7 @@ import {
 } from '@/lib/v3/plan/types';
 import { HistoryContext } from '@/v3/bulk/history/historyContext';
 import type { TableHistory } from '@/v3/bulk/history/tableHistory';
+import { songPickWrites } from '@/v3/songs/key/model';
 import { keyEditWrites, KeyPicker, OtherServiceKeyOffer } from '@/v3/songs/key';
 import { SectionEditorContext } from '@/v3/sections/sheet/editorContext';
 import { headingTimes } from '@/v3/sections/timeline/heading';
@@ -259,7 +260,9 @@ function DraftedEditor({ activity, plan, services, onSongPicked, onClose, pose, 
                   // Named at once in the draft, and by the host after the Save.
                   draft.onSongPicked(song);
                   onSongPicked?.(song);
-                  edit(SONG_FIELD_KEY, String(song.id));
+                  const writes = songPickWrites(activity, song.id, Boolean(draft.songKeysEnabled));
+                  if (draft.setMany && writes.length > 1) draft.setMany(writes);
+                  else for (const [field, value] of writes) edit(field, value);
                 }}
                 onKeyChange={(nextKeys) => {
                   const writes = keyEditWrites(activity, nextKeys);

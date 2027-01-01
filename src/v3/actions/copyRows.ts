@@ -1,3 +1,4 @@
+import { titleWithoutKey, uniqueKeylessPairs } from '@/lib/v3/songs/titleKey';
 import { fieldValuesEqual, resolveFieldKind, validateFieldValue } from '@/lib/v3/plan/fields';
 import { isRosterRow } from '@/lib/v3/plan/planModel';
 import { SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
@@ -117,6 +118,21 @@ export function planCopyRows(
   const targetByTitle = indexRows(target.activities, (row) => pairKey(row));
   const sourceByLineage = indexRows(source.activities, (row) => lineage.source?.[row.id]);
   const targetByLineage = indexRows(target.activities, (row) => lineage.target?.[row.id]);
+  const exactSource = new Set<PlanActivity>();
+  const exactTarget = new Set<PlanActivity>();
+  for (const [key, rows] of sourceByLineage) {
+    const targets = targetByLineage.get(key);
+    if (rows.length === 1 && targets?.length === 1) { exactSource.add(rows[0]); exactTarget.add(targets[0]); }
+  }
+  for (const [key, rows] of sourceByTitle) {
+    const targets = targetByTitle.get(key);
+    if (rows.length === 1 && targets?.length === 1 && !exactSource.has(rows[0]) && !exactTarget.has(targets[0])) { exactSource.add(rows[0]); exactTarget.add(targets[0]); }
+  }
+  const keyless = uniqueKeylessPairs(
+    source.activities.filter((row) => !exactSource.has(row)),
+    target.activities.filter((row) => !exactTarget.has(row)),
+    (row) => `${row.section ? '\x01' : ''}${titleWithoutKey(row.titleText || plainText(row.title)).toLowerCase().replace(/\s+/g, ' ').trim()}`,
+  );
   const selected = new Set(itemIds);
   return source.activities.flatMap((activity, index): CopyPreviewRow[] => {
     if (!selected.has(activity.id)) return [];
@@ -137,10 +153,10 @@ export function planCopyRows(
     const related = sourceLineage ? targetByLineage.get(sourceLineage) ?? [] : [];
     const sameTitle = targetByTitle.get(key) ?? [];
     const viaLineage = related.length === 1;
-    const matches = viaLineage ? related : sameTitle;
+    const matches = viaLineage ? related : sameTitle.length ? sameTitle : (keyless.has(activity) ? [keyless.get(activity)!] : []);
     const match = matches[0];
     const targetLineage = match ? lineage.target?.[match.id] : undefined;
-    preview.identity = { title, ...(activity.section ? { section: true as const } : {}), sourceLineage, targetLineage, viaLineage };
+    preview.identity = { title: !viaLineage && !sameTitle.length && match ? matchTitle(match) : title, ...(activity.section ? { section: true as const } : {}), sourceLineage, targetLineage, viaLineage };
 
     // Existing lineage is stronger than visible title and survives a rename. Never write keys,
     // backfill lineage, or let the title fallback override contradictory or duplicated keys.
