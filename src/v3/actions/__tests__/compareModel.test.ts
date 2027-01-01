@@ -131,6 +131,20 @@ describe('pairing near-same activities (issue 323 C1)', () => {
     expect(three.differs).toBe(false);
   });
 
+  it('pairs a song by its name without the key only when that name is one of a kind in each service', () => {
+    const plan = sourcePlan();
+    const make = (id: number, titleText: string, songItemId: number | null = null) => ({ ...plan.activities[0], id, section: undefined, title: titleText, titleText, songKeys: '', songItemId });
+    const rowsOf = (first: PlanActivity[], second: PlanActivity[]) =>
+      buildComparison([ready(svc(1, '9AM'), { ...plan, activities: first }), ready(svc(2, '11AM'), { ...plan, activities: second })], 'all', (id) => `S${id}`).rows.map((row) => row.present.map((cell) => cell.values.song));
+    // Moved past the message, so only the name without the key can pair it.
+    const moved = rowsOf([make(1, 'Worship (G)', 7), make(2, 'Message')], [make(3, 'Message'), make(4, 'Worship', 7)]);
+    expect(moved).toContainEqual(['S7 (G)', 'S7']);
+    const twice = rowsOf([make(1, 'Worship (G)', 7), make(2, 'Message'), make(5, 'Worship (A)', 8)], [make(3, 'Message'), make(4, 'Worship', 8)]);
+    expect(twice).toEqual(expect.arrayContaining([['S7 (G)'], ['S8 (A)', 'S8']]));
+    const bothKeyed = rowsOf([make(1, 'Worship (G)', 7), make(2, 'Message')], [make(3, 'Message'), make(4, 'Worship (D)', 8)]);
+    expect(bothKeyed).toEqual(expect.arrayContaining([['S7 (G)'], ['S8 (D)']]));
+  });
+
   it('pairs Manger Throne (B) with (Bb), pairs Kids by place as likely, and tags moved, added and removed', async () => {
     void plans;
     const result = buildComparison([ready(svc(3301, '9:00 AM'), diffSourcePlan()), ready(svc(3302, '11:00 AM'), await load(3302))], 'all', () => '');

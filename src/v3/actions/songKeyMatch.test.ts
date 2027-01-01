@@ -1,3 +1,4 @@
+import type { ServicePlan } from '@/lib/v3/plan/types';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
 import { pairActivities } from './fieldModel';
 import { planCopyRows } from './copyRows';
@@ -52,4 +53,16 @@ test('pairing and copying tolerate trailing whitespace after a title key', () =>
   const target = make(2, 'Song (C) ');
   expect(pairActivities([source], [target])[0].there?.id).toBe(2);
   expect(planCopyRows({ ...plan, activities: [source] }, { ...plan, activities: [target] }, [1], false)[0].targetId).toBe(2);
+});
+
+test('a stored key never replaces another key typed in the target title without a tick', () => {
+  const on: ServicePlan = { ...plan, songKeysEnabled: true };
+  const source = { ...make(1, 'Song'), songItemId: 7, songKeys: 'B', fields: { ...make(1, 'Song').fields, SONGITEMID: '7', SONGKEYS: 'B' } };
+  const keyCell = (titleText: string) => {
+    const target = { ...make(2, titleText), songItemId: 7, songKeys: '', fields: { ...make(2, titleText).fields, SONGITEMID: '7', SONGKEYS: '' } };
+    return planCopyRows({ ...on, activities: [source] }, { ...on, activities: [target] }, [1], false)[0].updates.find((cell) => cell.field.key === 'SONGKEYS');
+  };
+  expect(keyCell('Song (A)')).toMatchObject({ conflict: true, base: { raw: '', text: 'A' } });
+  expect(keyCell('Song (B)')).toBeUndefined();
+  expect(keyCell('Song')).toMatchObject({ conflict: false });
 });

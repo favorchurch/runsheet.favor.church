@@ -2,7 +2,7 @@ import { sectionToStored } from '@/lib/v3/plan/sections';
 import type { PlanActivity, ServicePlan } from '@/lib/v3/plan/types';
 import { setTimeText } from '@/v3/sections/read/classicTimes';
 import { currentServiceKeys } from '@/v3/songs/key/model';
-import { titleKeys } from '@/lib/v3/songs/titleKey';
+import { titleKeys, uniqueKeylessPairs } from '@/lib/v3/songs/titleKey';
 import { formatClock, formatDuration, matchesTeamView, peopleNames, teamView, type TeamViewId } from '@/v3/workspace/model';
 import { DETAIL_KEYS, pairKey, plainText } from './fieldModel';
 import { diffTokens, richTokens, textTokens, titleSimilarity, titleWords, tokText, type Tok, type TokDiff } from './richDiff';
@@ -229,17 +229,24 @@ export function alignServices(lists: ReadonlyArray<{ channelId: number; activiti
         usedRows.add(row);
       }
     });
-    items.forEach(({ activity, heading }, item) => {
-      if (pairs.some((pair) => pair.item === item) || heading) return;
-      const row = rows.findIndex((r, index) => {
-        if (usedRows.has(index) || r.heading) return false;
-        return [...r.entries.values()].some(({ activity: other }) =>
-          (isSong(activity) || isSong(other)) &&
-          pairKey({ ...activity, titleText: titleOf(activity, true) }) === pairKey({ ...other, titleText: titleOf(other, true) }),
-        );
-      });
-      if (row >= 0) { pairs.push({ item, row }); usedRows.add(row); }
-    });
+    // A song whose key left the title in one service only. Names are counted in each whole service.
+    for (const earlier of lists.slice(0, lists.findIndex((list) => list.channelId === channelId))) {
+      const rowOfOther = new Map(rows.flatMap((r, index) => {
+        const entry = r.entries.get(earlier.channelId);
+        return entry && !usedRows.has(index) ? [[entry.activity, index] as const] : [];
+      }));
+      const itemOf = new Map(items.flatMap(({ activity }, item) => (pairs.some((pair) => pair.item === item) ? [] : [[activity, item] as const])));
+      const keyless = uniqueKeylessPairs(
+        earlier.activities, activities, new Set(rowOfOther.keys()), new Set(itemOf.keys()),
+        (activity) => `${activity.section ? '\x01' : ''}${activity.titleText || plainText(activity.title)}`,
+        (name) => name.toLowerCase().replace(/\s+/g, ' ').trim(),
+      );
+      for (const [other, activity] of keyless) {
+        if (!isSong(activity) && !isSong(other)) continue;
+        pairs.push({ item: itemOf.get(activity)!, row: rowOfOther.get(other)! });
+        usedRows.add(rowOfOther.get(other)!);
+      }
+    }
     const inOrder = (list: Pair[]) => list.sort((a, b) => a.item - b.item);
     const steadyActivities = steadyPairs(pairs.filter((pair) => !items[pair.item].heading));
     const assigned = new Map<number, { row: number; confidence: MatchConfidence; moved: boolean }>();

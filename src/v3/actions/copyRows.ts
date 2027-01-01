@@ -1,4 +1,4 @@
-import { uniqueKeylessPairs } from '@/lib/v3/songs/titleKey';
+import { titleKeys, uniqueKeylessPairs } from '@/lib/v3/songs/titleKey';
 import { fieldValuesEqual, resolveFieldKind, validateFieldValue } from '@/lib/v3/plan/fields';
 import { isRosterRow } from '@/lib/v3/plan/planModel';
 import { SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
@@ -213,8 +213,11 @@ export function planCopyRows(
         // Making an activity into a heading is a replacement even though it holds no set time yet.
         const converts = field.key === SECTION_FIELD_KEY && !match.section;
         // With a new song the key is not a question of its own: it comes with the song or not at all.
-        const conflict = !songReplaced && (converts || !emptyField(base));
-        preview.updates.push({ id: `${activity.id}:${field.key}`, field: inTarget(field, target), base: inTarget(base, target), conflict });
+        // A key typed in the title there is the key being played, so another one replaces it.
+        const typed = isKey && !songReplaced && emptyField(base) ? titleKeys((match.titleText || plainText(match.title)).trimEnd())?.text : undefined;
+        if (typed === field.raw) continue;
+        const conflict = !songReplaced && (converts || !emptyField(base) || Boolean(typed));
+        preview.updates.push({ id: `${activity.id}:${field.key}`, field: inTarget(field, target), base: { ...inTarget(base, target), ...(typed ? { text: typed } : {}) }, conflict });
       }
     }
     if (!match) {
