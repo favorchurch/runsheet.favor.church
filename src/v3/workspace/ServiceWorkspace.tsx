@@ -1032,8 +1032,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       // Fresh data in place of the saved copy is no new open: the reader stays where they were, at the top
       // too, so neither the time line nor the picker moves the page. Only a compare link's activity does.
       const { anchor } = carried;
-      if (anchor) restoreReadingAnchor(anchor, rowRefs.current.get(anchor.id)?.closest('li'), (dy) => window.scrollBy(0, dy));
-      else if (props.focusActivityId !== undefined) scrollToRow(props.focusActivityId);
+      if (props.focusActivityId !== undefined) scrollToRow(props.focusActivityId);
+      else if (anchor) restoreReadingAnchor(anchor, rowRefs.current.get(anchor.id)?.closest('li'), (dy) => window.scrollBy(0, dy));
       return;
     }
     // A link from compare opens at its activity, whatever the phase.
@@ -1152,7 +1152,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const readPlace = (): Place => {
     const anchor = bulk || window.scrollY <= 0 ? null : captureAnchor();
     const row = anchor && rowName(rows, anchor.id);
-    return { layout: bulk ? 'bulk' : 'timeline', team: viewId, zoom, cards: anchor && row ? { row, top: anchor.top } : null, table: bulk ? (gridPlace.current?.() ?? null) : null };
+    return { layout: bulk && !comparing ? 'bulk' : 'timeline', team: viewId, zoom, cards: anchor && row ? { row, top: anchor.top } : null, table: bulk && !comparing ? (gridPlace.current?.() ?? null) : null };
   };
   const readPlaceRef = useRef(readPlace);
   readPlaceRef.current = readPlace;

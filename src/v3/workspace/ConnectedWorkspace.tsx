@@ -3,7 +3,7 @@
 import { ClockIcon } from '@heroicons/react/24/outline';
 import { PrefetchKind } from 'next/dist/client/components/router-reducer/router-reducer-types';
 import { useRouter } from 'next/navigation';
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import type { CampusClock } from '@/lib/runsheetLiveProgress';
 import { sendAsMine } from '@/v3/offline/deviceTurn';
 import { prepareSaveFieldInput } from '@/lib/v3/plan/clientSave';
@@ -304,8 +304,8 @@ function OpenWorkspace({ plan: loaded, current, rosterMark, title, time, date, s
   }, [entry, channelId, explicitSelection]);
 
   // A link from compare names an activity once; the address drops it so a reload opens the service
-  // as usual, without a navigation.
-  useEffect(() => {
+  // as usual, without a navigation. Drop it before the editor pushes its history entry.
+  useLayoutEffect(() => {
     if (openActivityId === undefined) return;
     const url = new URL(window.location.href);
     if (!url.searchParams.has('activity')) return;

@@ -2,8 +2,8 @@
 import '@testing-library/jest-dom';
 import fs from 'fs';
 import path from 'path';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { Suspense, lazy, type ComponentType, type ReactElement, type ReactNode } from 'react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { Suspense, lazy, useInsertionEffect, type ComponentType, type ReactElement, type ReactNode } from 'react';
 import { hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server.node';
 import RunsheetTabLayout from '@/app/(v3)/runsheet/layout';
@@ -11,6 +11,16 @@ import RunsheetTabLoading from '@/app/(v3)/runsheet/loading';
 import ServiceWorkspaceLayout from '@/app/(v3)/services/layout';
 import ServiceWorkspaceLoading from '@/app/(v3)/services/loading';
 import ServiceWorkspacePage from '@/app/(v3)/services/[channelId]/page';
+import { rememberDay } from '@/v3/service-day/day';
+import { trackPlace } from '@/v3/service-day/place';
+import { createZoomStore } from '@/v3/bulk/zoom/zoomStore';
+import { pressCompare, dayBar } from '@/v3/actions/__fixtures__/compareMenu';
+import { diffSourcePlan, diffServiceApi } from '@/v3/actions/fixtures/compareDiff';
+import { FIXTURE_NOW } from '@/v3/actions/fixtures/data';
+import { useCompareSet } from '@/v3/actions/useCompareSet';
+import { ServiceWorkspace } from '@/v3/workspace/ServiceWorkspace';
+import { StubGrid } from '@/v3/workspace/__fixtures__/stubGrid';
+import { fixtureActions } from '@/v3/workspace/fixtures/data';
 import { viewerStamp } from '@/lib/v3/offline/accessStamp';
 import { rockGetAvailableRunsheetChannels } from '@/server-actions/rockGetAvailableRunsheetChannels';
 import { getServicePlan } from '@/server-actions/v3/plan/getServicePlan';
@@ -220,6 +230,9 @@ beforeEach(() => {
   window.localStorage.clear();
   window.sessionStorage.clear();
   window.history.replaceState(null, '', '/services/2291');
+  document.elementFromPoint = jest.fn(() => document.body);
+  Range.prototype.getBoundingClientRect = () => ({ x: 0, y: 0, top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0, toJSON: () => null });
+  Range.prototype.getClientRects = () => ({ length: 0, item: () => null, [Symbol.iterator]: function* () {} }) as unknown as DOMRectList;
   window.scrollTo = jest.fn();
   window.scrollBy = jest.fn();
   window.scrollY = 0;
@@ -463,6 +476,94 @@ describe('the saved runsheet of a service link', () => {
     expect(screen.getByRole('button', { name: 'View: Audio' })).toBeInTheDocument();
     expect(document.activeElement).toBe(row('Doors Open'));
     expect(window.scrollBy).toHaveBeenCalledWith(0, 40);
+  });
+
+  it.each([
+    ['planner', true, BEFORE],
+    ['viewer', false, BEFORE],
+    ['running planner', true, DURING],
+  ])('opens the focused activity after a scrolled saved copy for a %s', async (_role, canEdit, when) => {
+    jest.setSystemTime(when);
+    const plan = planOf({ canEdit });
+    const id = plan.activities[0].id;
+    await keep(plan);
+    window.history.replaceState(null, '', `/services/2291?activity=${id}`);
+    const view = await open(await link());
+    window.scrollY = 200;
+    rowsMove();
+    jest.mocked(requireV3User).mockResolvedValue(RINA);
+    jest.mocked(getServicePlan).mockResolvedValue({ success: true, plan });
+    const answer = await ServiceWorkspacePage({ params: Promise.resolve({ channelId: '2291' }), searchParams: Promise.resolve({ activity: String(id) }) });
+    await view.show(await link(answer));
+    expect(window.scrollTo).toHaveBeenCalledWith(0, 332);
+    expect(screen.getByRole('button', { name: 'Cards' })).toHaveAttribute('aria-pressed', 'true');
+    if (canEdit) expect(screen.getByRole('complementary', { name: 'Edit activity' })).toBeInTheDocument();
+    else expect(screen.queryByRole('complementary', { name: 'Edit activity' })).not.toBeInTheDocument();
+  });
+
+  it.each([[false, false], [false, true], [true, true]])('opens a tapped activity after Compare over Table (saved: %s, loading: %s)', async (saved, slow) => {
+    const source = diffSourcePlan();
+    const loaded = await diffServiceApi('').loadPlan(3303);
+    if (!loaded.success) throw new Error('fixture');
+    const target = loaded.plan;
+    if (saved) await keep(target);
+    const navigate = jest.fn();
+    function Source() {
+      const compare = useCompareSet({ plan: source, api: diffServiceApi(''), now: FIXTURE_NOW, offline: false });
+      return <ServiceWorkspace title="Sunday Service" time="9:00 AM" sub="Sun 13 Dec" campus="Manila" plan={source} offline={false} layout="bulk" renderBulk={() => <StubGrid />} actions={fixtureActions(source)} compare={compare} navigate={navigate} />;
+    }
+    window.history.replaceState(null, '', '/services/3301');
+    const view = await open(shell(<Source />));
+    await dayBar();
+    pressCompare('MNL Sunday Service · 4:00 PM · today');
+    await screen.findByRole('link', { name: /, open Sermon in 4PM$/ });
+    fireEvent.click(screen.getAllByRole('link', { name: /, open Sermon in 4PM$/ })[0]);
+    const href = navigate.mock.calls[0][0] as string;
+    const id = new URL(href, 'http://localhost').searchParams.get('activity')!;
+    jest.mocked(requireV3User).mockResolvedValue(RINA);
+    jest.mocked(getServicePlan).mockResolvedValue({ success: true, plan: target });
+    const answer = await ServiceWorkspacePage({ params: Promise.resolve({ channelId: '3303' }), searchParams: Promise.resolve({ activity: id }) });
+    function Commit({ children }: { children: ReactNode }) {
+      useInsertionEffect(() => { window.history.pushState(null, '', href); }, []);
+      return <>{children}</>;
+    }
+    rowsMove();
+    if (slow) {
+      await view.show(await link(<ServiceWorkspaceLoading />, 3303));
+      if (saved) { expect(chip()).toBeInTheDocument(); window.scrollY = 200; }
+    }
+    await view.show(await link(<Commit>{answer}</Commit>, 3303));
+    expect(screen.getByRole('complementary', { name: 'Edit activity' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cards' })).toHaveAttribute('aria-pressed', 'true');
+    expect(window.scrollTo).toHaveBeenCalledWith(0, saved ? 332 : 132);
+  });
+
+  it.each([false, true])('arrives at the focused editor from Compare without a saved copy (loading first: %s)', async (slow) => {
+    const plan = planOf();
+    const id = plan.activities[0].id;
+    rememberDay(2291, [{ channelId: 2290, text: '8AM' }, { channelId: 2291, text: '9AM' }]);
+    const stop = trackPlace(2290, () => ({ layout: 'timeline', team: 'all', zoom: createZoomStore(), cards: null, table: null }));
+    cleanups.push(stop);
+    window.history.replaceState(null, '', '/services/2290?view=compare&compare=source');
+    jest.mocked(requireV3User).mockResolvedValue(RINA);
+    jest.mocked(getServicePlan).mockResolvedValue({ success: true, plan });
+    const answer = await ServiceWorkspacePage({ params: Promise.resolve({ channelId: '2291' }), searchParams: Promise.resolve({ activity: String(id) }) });
+    const href = `/services/2291?activity=${id}`;
+    function Commit({ children }: { children: ReactNode }) {
+      useInsertionEffect(() => { window.history.pushState(null, '', href); }, []);
+      return <>{children}</>;
+    }
+    rowsMove();
+    const view = await open(await link(slow ? <ServiceWorkspaceLoading /> : <Commit>{answer}</Commit>));
+    if (slow) await view.show(await link(<Commit>{answer}</Commit>));
+    expect(screen.getByRole('complementary', { name: 'Edit activity' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cards' })).toHaveAttribute('aria-pressed', 'true');
+    expect(window.scrollTo).toHaveBeenCalledWith(0, 132);
+    fireEvent.click(screen.getByRole('button', { name: 'Close editor' }));
+    await settle();
+    expect(window.location.search).not.toContain('activity=');
+    act(() => window.history.back());
+    await waitFor(() => expect(window.location.search).toContain('compare=source'));
   });
 
   it('swaps the copy for the fresh runsheet without fading it, and fades the page after it (issue 653)', async () => {

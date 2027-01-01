@@ -2,6 +2,8 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
+import { placeFor } from '@/v3/service-day/place';
+import { StubGrid } from '@/v3/workspace/__fixtures__/stubGrid';
 import { OVERLAY_KEY } from '@/v3/ui/overlayHistory';
 import { act, cleanup, configure, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { comparedServices, dayBar, pressCompare } from '@/v3/actions/__fixtures__/compareMenu';
@@ -80,6 +82,22 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 
 describe('Back to compare (issue 330)', () => {
+  it('hands a timeline place to the other service when opening a time from Compare over Table', async () => {
+    const first = renderService(diffSourcePlan(), { layout: 'bulk', renderBulk: () => <StubGrid /> });
+    await compareWithFour();
+    fireEvent.click(screen.getAllByRole('link', { name: /, open Sermon in 4PM$/ })[0]);
+    expect(first.navigate).toHaveBeenCalled();
+    expect(placeFor(FOUR_PM)).toMatchObject({ layout: 'timeline', table: null });
+  });
+
+  it('hands the Table place to a day tab switch', async () => {
+    renderService(diffSourcePlan(), { layout: 'bulk', renderBulk: () => <StubGrid /> });
+    await toggles();
+    expect(screen.getByRole('link', { name: '4PM' })).toHaveAttribute('href', '/services/3303?view=bulk');
+    fireEvent.click(screen.getByRole('link', { name: '4PM' }));
+    expect(placeFor(FOUR_PM)).toMatchObject({ layout: 'bulk' });
+  });
+
   it('compare > Edit 4PM > Back: the same compare, chips pressed, scroll and focus put back, and it is announced', async () => {
     const nine = diffSourcePlan();
     const first = renderService(nine);
