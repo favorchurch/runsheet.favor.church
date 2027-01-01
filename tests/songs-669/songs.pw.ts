@@ -393,12 +393,44 @@ test.describe('the table', () => {
       return found;
     });
 
+  /** The longest contents a row may have, put into the first one. */
+  const lengthen = (page: Page) =>
+    page.locator('.sg-tbl tbody tr').first().evaluate((row) => {
+      const long = 'Averyveryverylongwordwithoutasinglespaceinit'.repeat(2);
+      row.querySelector('.sg-t')!.textContent = long;
+      row.querySelector('.sg-under')!.textContent = long;
+      row.querySelector('.sg-c-artist')!.textContent = long;
+      row.querySelector('.sg-themes')!.innerHTML = ['Thanksgiving', 'Invitation', long]
+        .map((theme) => `<span class="v3-pill v3-tone-1">${theme}</span>`)
+        .join('');
+      row.querySelector('.sg-last')!.textContent = '30 Sep 2025 · MNL';
+    });
+
+  test('nothing leaves its column at the narrowest of each layout, also with the side menu folded', async ({ page }) => {
+    for (const [width, folded] of [[600, false], [900, false], [1180, false], [900, true], [1180, true]] as const) {
+      const where = `at ${width}${folded ? ', menu folded' : ''}`;
+      await open(page, 'library-pages', { width, height: 900 });
+      await counted(page);
+      // The menu stays folded from one page load to the next.
+      const fold = button(page, 'Collapse sidebar');
+      if (folded && (await fold.isVisible())) await fold.click();
+      if (folded) await expect.poll(async () => (await box(page, '.v3-rail')).width).toBe(72);
+      expect(await spills(page), where).toEqual([]);
+      await lengthen(page);
+      expect(await spills(page), `${where}, long contents`).toEqual([]);
+      expect(await sideways(page), where).toBeLessThanOrEqual(0);
+    }
+  });
+
   for (const size of TABLES) {
     test(`at ${size.width}: the columns are the same on every page, with one result and with the longest contents`, async ({ page }) => {
       await open(page, 'library-pages', size);
       await expect(rows(page)).toHaveCount(50);
       await counted(page);
       const first = await headers(page);
+      // Title keeps its share of the table.
+      const table = (await box(page, '.sg-tbl')).width;
+      expect(Math.abs(first[0].width / table - (size.width >= 1180 ? 0.24 : 0.34))).toBeLessThanOrEqual(0.005);
       expect(await spills(page)).toEqual([]);
       for (const range of ['51–100 of 120', '101–120 of 120']) {
         await button(page, 'Next page').click();
@@ -416,16 +448,7 @@ test.describe('the table', () => {
       await page.locator('.sg-tbl thead').getByRole('button', { name: 'Sung', exact: true }).click();
       await expect(page.locator('.sg-tbl thead [aria-sort]')).toHaveText('Sung');
       sameColumns(await headers(page), first, 'sorted by Sung');
-      await page.locator('.sg-tbl tbody tr').first().evaluate((row) => {
-        const long = 'Averyveryverylongwordwithoutasinglespaceinit'.repeat(2);
-        row.querySelector('.sg-t')!.textContent = long;
-        row.querySelector('.sg-under')!.textContent = long;
-        row.querySelector('.sg-c-artist')!.textContent = long;
-        row.querySelector('.sg-themes')!.innerHTML = ['Thanksgiving', 'Invitation', long]
-          .map((theme) => `<span class="v3-pill v3-tone-1">${theme}</span>`)
-          .join('');
-        row.querySelector('.sg-last')!.textContent = '30 Sep 2025 · MNL';
-      });
+      await lengthen(page);
       sameColumns(await headers(page), first, 'long contents');
       expect(await spills(page), 'long contents').toEqual([]);
       expect(await sideways(page)).toBeLessThanOrEqual(0);
