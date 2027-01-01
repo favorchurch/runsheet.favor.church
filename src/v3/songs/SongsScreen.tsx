@@ -43,6 +43,16 @@ import {
   type SongUsage,
 } from './view';
 
+/** A song saved on this screen. */
+interface Saved {
+  access: string;
+  /** Which save it was. */
+  round: number;
+  page: SongPage;
+  /** The first list read after it. */
+  readBy?: SongsPageAnswer;
+}
+
 /** What the screen reads: the actions of the app, or a fixture's made-up songs. */
 export interface SongsLoaders {
   /** One page of the library, searched, filtered and sorted over all of it. */
@@ -173,10 +183,7 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
   const { address: asked, ready, change, closeSong, closeForm, putListUnder, settlePage } = useSongsAddress();
 
   /** The songs saved here, and how many saves there were: after each the list is asked again. */
-  const [saves, setSaves] = useState<{ round: number; songs: ReadonlyMap<number, { access: string; round: number; page: SongPage }> }>({
-    round: 0,
-    songs: new Map(),
-  });
+  const [saves, setSaves] = useState<{ round: number; songs: ReadonlyMap<number, Saved> }>({ round: 0, songs: new Map() });
   const query = useMemo<SongsQuery | null>(
     () =>
       ready
@@ -195,6 +202,13 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
   );
   const { got, held, loading, failure, retry } = useSongsPage(loaders.page, query, access, saves.round, online);
   const shown = got?.answer;
+  // The first list read after a save is the one that save asked for.
+  useLayoutEffect(() => {
+    if (!got) return;
+    saves.songs.forEach((saved) => {
+      if (got.round >= saved.round) saved.readBy ??= got.answer;
+    });
+  }, [got, saves]);
   /** Read with an earlier access, while it is read again with the one there is now. */
   const earlier = got !== undefined && got.access !== access;
   const rows = useMemo(() => {
@@ -251,7 +265,9 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
   }, [toast]);
 
   const { editing } = loaders;
-  const savedOpen = address.song === null ? undefined : saves.songs.get(address.song);
+  // A saved song stands for the open one until the list is read once more: Rock may hold another by then.
+  const savedSong = address.song === null ? undefined : saves.songs.get(address.song);
+  const savedOpen = savedSong && (!savedSong.readBy || savedSong.readBy === shown) ? savedSong : undefined;
   const open = rows.find((song) => song.id === address.song) ?? (savedOpen && !earlier ? toLibrarySong(savedOpen.page) : undefined);
   /** The form holds something typed. */
   const dirty = useRef(false);
@@ -312,7 +328,7 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
     } else closeForm();
   };
   const sortBy = useCallback((sort: SongSort) => change({ sort }), [change]);
-  const turnTo = useCallback((page: number) => change({ page }), [change]);
+  const turnTo = (page: number) => (page === address.page ? retry() : change({ page }));
 
   const place = form !== null ? `form ${form}` : shown && address.song !== null ? `song ${address.song}` : '';
   const lastPlace = useRef('');
@@ -418,7 +434,8 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
               year={year}
             />
           </div>
-          <SongPages shown={shown} page={address.page} online={online} onPage={turnTo} />
+          {/* After a page that was not read, the steps are from the one on screen: pressed again, it is asked again. */}
+          <SongPages shown={shown} page={failure ? shown.page : address.page} online={online} onPage={turnTo} />
         </>
       );
     } else if (loading) {

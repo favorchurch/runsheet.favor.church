@@ -391,6 +391,12 @@ describe('readSongForm', () => {
     expect(jest.mocked(rockGet).mock.calls[0][2]).toBe(true);
   });
 
+  it('says an archived song is one, and says nothing of a song in use', async () => {
+    expect(await readSongForm(1)).not.toHaveProperty('archived');
+    items[0].Status = 1;
+    expect(await readSongForm(1)).toMatchObject({ ok: true, archived: true, form: { title: 'Harbor Light' } });
+  });
+
   it('answers not found for an item that is no song', async () => {
     items[0].ContentChannelId = 13;
     expect(await readSongForm(1)).toMatchObject({ ok: false, notFound: true });

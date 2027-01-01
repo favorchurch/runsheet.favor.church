@@ -14,7 +14,7 @@ export function SongPages({
 }: {
   /** The page on screen. */
   shown: SongsPageRead;
-  /** The page asked for, which may still be on its way. */
+  /** The page the steps are from: the one asked for, which may still be on its way. */
   page: number;
   online: boolean;
   onPage: (page: number) => void;

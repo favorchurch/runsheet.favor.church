@@ -83,10 +83,11 @@ export function useListPlace(place: string, inWindow: boolean, listed: boolean) 
   }, [place, inWindow]);
 
   useLayoutEffect(() => {
-    if (!listed || wasPage.current || !back.current) return;
+    if (!listed || !back.current) return;
+    // Once. With a song or form in the list's place, closing it goes there.
     const y = back.current;
     back.current = 0;
-    return restoreScroll(y);
+    if (!wasPage.current) return restoreScroll(y);
   }, [listed]);
 
   return remember;

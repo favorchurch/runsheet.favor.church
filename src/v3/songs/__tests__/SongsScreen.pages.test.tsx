@@ -13,7 +13,10 @@ import { SongsScreen, type SongsLoaders, type SongsScreenProps } from '../SongsS
 
 jest.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(window.location.search) }));
 
-function mount(search = '', { canEdit = true, page, props = {} }: { canEdit?: boolean; page?: SongsLoaders['page']; props?: Partial<SongsScreenProps> } = {}) {
+function mount(
+  search = '',
+  { canEdit = true, page, song, props = {} }: { canEdit?: boolean; page?: SongsLoaders['page']; song?: SongsLoaders['song']; props?: Partial<SongsScreenProps> } = {},
+) {
   if (search !== null) window.history.replaceState(window.history.state, '', '/songs' + search);
   const editing = fixtureEditing({ made: pagedLibrary() });
   const held = () => editing.library(pagedLibrary());
@@ -21,7 +24,7 @@ function mount(search = '', { canEdit = true, page, props = {} }: { canEdit?: bo
   const loaders = {
     page: jest.fn(page ?? answer),
     usage: jest.fn(async (ids: number[]) => fixturePageUsage(ids, held())),
-    song: jest.fn(async (id: number) => ({ ok: true as const, canEdit, song: fixtureSong(id, canEdit)! })),
+    song: jest.fn(song ?? (async (id: number) => ({ ok: true as const, canEdit, song: fixtureSong(id, canEdit)! }))),
     history: jest.fn(async (id: number) => ({ ok: true as const, history: fixtureHistory(id)! })),
     editing: canEdit ? editing : undefined,
   };
@@ -97,6 +100,19 @@ describe('the page control', () => {
     expect(titles()).toHaveLength(20);
     expect(titles().at(-1)).toBe('Zion Lantern');
     expect(button('Next page')).toBeDisabled();
+  });
+
+  it('shows Last sung and Sung of the page it turned to', async () => {
+    const { loaders } = mount();
+    await listed();
+    await turn('Next page', '51–100 of 120');
+    const { songs, usage } = pagedLibrary();
+    const onPage = fixturePage(true, { page: 2 }, pagedLibrary()).songs;
+    await waitFor(() => expect(loaders.usage).toHaveBeenLastCalledWith(onPage.map((song) => song.id)));
+    const sung = onPage.find((song) => usage[song.id]?.sung && songs.filter((other) => other.title === song.title).length === 1)!;
+    const row = () => within(screen.getByRole('table')).getByRole('button', { name: sung.title }).closest('tr')!;
+    await waitFor(() => expect(row().querySelector('.sg-num')).toHaveTextContent(String(usage[sung.id].sung)));
+    expect(row().querySelector('.sg-last')).toHaveTextContent(usage[sung.id].last!.campus!);
   });
 
   it('is not there when one page holds the songs', async () => {
@@ -183,14 +199,33 @@ describe('asking the server', () => {
   it('asks once for the text typed, not once a key', async () => {
     const { loaders } = mount();
     await listed();
+    jest.useFakeTimers();
+    const wait = (ms: number) => act(async () => void jest.advanceTimersByTime(ms));
+    // Slower than most people type: a key a quarter of a second asks nothing yet.
     for (const value of ['z', 'zi', 'zio', 'zion']) {
       type(value);
-      await pause(40);
+      await wait(250);
     }
     expect(loaders.page).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(titles()).toEqual(['Zion Lantern']));
+    await wait(100);
+    jest.useRealTimers();
     expect(loaders.page).toHaveBeenCalledTimes(2);
     expect(loaders.page).toHaveBeenLastCalledWith(expect.objectContaining({ find: 'zion', page: 1 }));
+    await waitFor(() => expect(titles()).toEqual(['Zion Lantern']));
+  });
+
+  it('says so when the page came without the numbers it is sorted by', async () => {
+    const { loaders } = mount('?sort=last', {
+      page: async (query) => {
+        const { usage: _usage, ...answer } = fixturePage(true, { ...query, sort: 'az' }, pagedLibrary());
+        return { ...answer, usageFailed: true };
+      },
+    });
+    await listed();
+    expect(screen.getByText('Could not load when songs were sung.')).toBeInTheDocument();
+    expect(titles().slice(0, 2)).toEqual(fixturePage(true, {}, pagedLibrary()).songs.slice(0, 2).map((song) => song.title));
+    expect(document.querySelector('[aria-sort]')).toHaveTextContent('Title');
+    expect(loaders.usage).not.toHaveBeenCalled();
   });
 
   it('finds a song of the last page, by its title and by its lyrics', async () => {
@@ -266,6 +301,18 @@ describe('asking the server', () => {
     expect(range()).toBe('51–100 of 120');
   });
 
+  it('asks for the same page when its step is pressed again after it failed', async () => {
+    const server = held();
+    mount('', { page: server.page });
+    await waitFor(() => expect(server.asked).toHaveLength(1));
+    await server.give(0);
+    fireEvent.click(button('Next page'));
+    await server.give(1, { ok: false, error: 'no' });
+    fireEvent.click(button('Next page'));
+    await waitFor(() => expect(server.asked).toHaveLength(3));
+    expect(server.asked[2].query.page).toBe(2);
+  });
+
   it('keeps nothing of the earlier access when the read with the new one fails', async () => {
     const server = held();
     const { rerender } = mount('', { page: server.page });
@@ -318,6 +365,27 @@ describe('a saved song', () => {
     await waitFor(() => expect(document.querySelector('.sg-facts')?.textContent).toContain('Original keyE'));
     await waitFor(() => expect(titles()).toEqual([]));
     expect(loaders.page.mock.calls.length).toBe(asked + 1);
+  });
+
+  it('is read again once the list was read after the save: Rock may hold another by then', async () => {
+    let bpm = '';
+    mount('?find=zion&song=9000&edit=1', { song: async () => ({ ok: true, canEdit: true, song: { ...fixtureSong(9000, true)!, bpm } }) });
+    fireEvent.change(await screen.findByLabelText('BPM'), { target: { value: '96' } });
+    await act(async () => void fireEvent.click(button('Save')));
+    const facts = () => document.querySelector('.sg-facts')?.textContent;
+    await waitFor(() => expect(facts()).toContain('BPM96'));
+    await act(async () => {
+      const popped = new Promise((resolve) => window.addEventListener('popstate', resolve, { once: true }));
+      fireEvent.click(button('Close'));
+      await popped;
+    });
+    bpm = '100';
+    type('');
+    await waitFor(() => expect(titles()).toHaveLength(50));
+    type('zion');
+    await waitFor(() => expect(titles()).toEqual(['Zion Lantern']));
+    fireEvent.click(button('Zion Lantern'));
+    await waitFor(() => expect(facts()).toContain('BPM100'));
   });
 
   it('shows its new values in the row before the list is read again', async () => {
@@ -379,6 +447,10 @@ describe('the form of a new song', () => {
     const offered = Array.from(document.querySelectorAll('datalist[id$="-themes"] option'), (el) => el.getAttribute('value'));
     const themes = new Set(pagedLibrary().songs.flatMap((song) => song.themes));
     expect(offered.sort()).toEqual([...themes].sort());
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Something New' } });
+    expect(screen.queryByText('Already in the library:')).toBeNull();
+    await pause(400);
+    expect(screen.queryByText('Already in the library:')).toBeNull();
   });
 });
 
@@ -400,6 +472,25 @@ describe('coming back to the list', () => {
     await listed();
     expect(range()).toBe('51–100 of 120');
     await waitFor(() => expect(window.scrollTo).toHaveBeenCalledWith(0, 700));
+  });
+
+  it('goes back to its place once, not again when the list is emptied and filled', async () => {
+    tall();
+    windowOfWidth(390);
+    window.sessionStorage.setItem('v3-songs-places', JSON.stringify({ '/songs': 700 }));
+    window.history.replaceState({ songsShown: true }, '', '/songs?song=9000');
+    mount(null as unknown as string);
+    const back = await screen.findByRole('button', { name: 'Back to Songs' });
+    await waitFor(() => expect(document.querySelector('.sg-row')).not.toBeNull());
+    fireEvent.click(back);
+    await waitFor(() => expect(window.scrollTo).toHaveBeenCalledWith(0, 700));
+    (window.scrollTo as jest.Mock).mockClear();
+    type('zzz');
+    await screen.findByText('No songs match “zzz”.');
+    type('');
+    await waitFor(() => expect(document.querySelector('.sg-row')).not.toBeNull());
+    await pause(50);
+    expect(window.scrollTo).not.toHaveBeenCalledWith(0, 700);
   });
 
   it('on a new visit, starts at the top', async () => {
