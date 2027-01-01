@@ -136,6 +136,8 @@
 .v3 .sg-note-acts { display: flex; gap: var(--s2); margin-top: var(--s2); }
 .v3 .sg-form { display: grid; gap: var(--s3); align-content: start; }
 .v3 .sg-form:focus { outline: none; }
+/* the stamped grey of an empty field, which Tailwind's preflight makes lighter */
+.v3 .sg-form :is(input, textarea)::placeholder { color: revert; opacity: 1; }
 .v3 .sg-form .v3-field + .v3-field { margin-top: 0; }
 .v3 .sg-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); align-items: start; }
 .v3 .sg-hint { margin-top: calc(var(--s1) * -1); }

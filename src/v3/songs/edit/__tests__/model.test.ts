@@ -48,6 +48,12 @@ describe('where an error stands', () => {
     expect(rows).toEqual({ a: { at: 'value', error: 'Start the link with https://' }, b: { at: 'name', error: 'Give every file a name.' } });
   });
 
+  it('points at the name of a link that has neither a name nor an address', () => {
+    const draft = toDraft(song());
+    draft.sheets.push({ id: 'empty', label: '', url: '' });
+    expect(checkDraft(draft, song(), false).rows).toEqual({ empty: { at: 'name', error: 'Give every file a name.' } });
+  });
+
   it('says that an address is in the list already, where one of the two would be lost', () => {
     const base = song({ sheets: [{ label: 'Chart', url: 'https://files.example/a.pdf' }] });
     const draft = toDraft(base);

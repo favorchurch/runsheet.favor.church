@@ -96,7 +96,8 @@ export function checkDraft(draft: Draft, base: EditableSong, isNew: boolean): Dr
     const check = (sheet: SheetMusicLink) => checkSong({ sheets: [sheet] }, { sheets: stored?.sheets ?? [] }).sheets;
     for (const { id, label, url } of draft.sheets) {
       const error = check({ label, url });
-      if (error) rows[id] = { at: check({ label: 'Name', url }) ? 'value' : 'name', error };
+      // With a good name the same error remains only when the address is what is wrong.
+      if (error) rows[id] = { at: check({ label: 'Name', url }) === error ? 'value' : 'name', error };
     }
   }
   if (sections) {
