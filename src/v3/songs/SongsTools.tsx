@@ -9,7 +9,8 @@ import { CLEARED, filtersOn, GAPS, isFiltering, NO_KEY, OFFLINE_NOTE, SORTS, TEM
 export interface SongsToolsProps {
   address: SongsAddress;
   onChange: (patch: Partial<SongsAddress>) => void;
-  facets: SongFacets;
+  /** Without `missing` the Missing menu has no counts. */
+  facets: Omit<SongFacets, 'missing'> & { missing?: SongFacets['missing'] };
   canEdit: boolean;
   /** There is no library to search yet: Find and Filters keep their places and wait. */
   waiting?: boolean;
@@ -19,11 +20,14 @@ export interface SongsToolsProps {
   online?: boolean;
 }
 
-const counted = (word: ReactNode, count: number) => (
-  <>
-    {word} <span className="sg-n">{count}</span>
-  </>
-);
+const counted = (word: ReactNode, count: number | undefined) =>
+  count === undefined ? (
+    word
+  ) : (
+    <>
+      {word} <span className="sg-n">{count}</span>
+    </>
+  );
 
 /** A filter word that opens a short menu. Chosen, it turns dark and says what it holds. */
 function Chip({ word, shown, items }: { word: string; shown?: string; items: MenuItem[] }) {
@@ -197,7 +201,7 @@ function Filters({ address, onChange, facets, canEdit, waiting }: Required<Pick<
                 shown={missing ? 'No ' + missing : undefined}
                 items={[
                   item('missing', '', 'Nothing chosen'),
-                  ...GAPS.map((gap) => item('missing', gap, counted(gap[0].toUpperCase() + gap.slice(1), facets.missing[gap]))),
+                  ...GAPS.map((gap) => item('missing', gap, counted(gap[0].toUpperCase() + gap.slice(1), facets.missing?.[gap]))),
                 ]}
               />
               <button type="button" className="v3-fl-chip v3-fl-chip-last" aria-pressed={archived} onClick={() => onChange({ archived: !archived })}>

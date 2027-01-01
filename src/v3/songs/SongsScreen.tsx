@@ -242,7 +242,11 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
   const apart = shown && address.song !== null && !ids.includes(address.song) ? address.song : null;
   const apartAnswer = useAnswer(apart === null ? null : () => loaders.usage([apart]), `${access} ${apart}`);
 
-  const facets = useMemo(() => shown?.facets ?? facetsOf([]), [shown]);
+  const facets = useMemo(() => {
+    const read = shown?.facets ?? facetsOf([]);
+    // Only editors are given the Missing counts: those of an earlier access are not shown.
+    return earlier ? { ...read, missing: undefined } : read;
+  }, [shown, earlier]);
   const themes = useMemo(() => facets.themes.map(([name]) => name), [facets]);
   const loadedAt = useMemo(() => (got ? clock(now ?? new Date()) : undefined), [got, now]);
   const year = (now ?? new Date()).getFullYear();

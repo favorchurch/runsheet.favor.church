@@ -34,9 +34,15 @@ anywhere in Runsheet emptied it. The songs change a few times a week, so the lis
 - **Up to 5 minutes old otherwise.** A change made in Rock itself, or a song linked to a service in Runsheet, can
   take that long to show in the list and its numbers. An open in the last half minute is answered from the entry
   and reads Rock behind the answer, so that the entry is replaced before it is too old to hand out.
+- **An empty answer is not kept.** No songs, or no song links, goes to the request that read it and to no other:
+  the next one reads Rock again, and a good entry stays until it is 5 minutes old.
 - **Size.** Next stores no entry over 2 MB. An entry over 1.5 MB is logged. An entry that cannot be stored, and a
   cache that is down, cost a read of Rock and not the page.
 - **Not in these entries:** the Grow schedules, which a Grow session reads through the general cache as the
   Services list does; one song's page and history; and everything a save or its conflict check reads.
+
+**What the installed app keeps offline of Songs:** only each linked song's title, original key and BPM, inside the
+runsheets saved on the device. The list, lyrics, charts and videos are not stored, so they cannot be opened without a
+connection, and `/songs` then shows the offline runsheets page.
 
 `scripts/songs-669/measure.ts` repeats the measurement of what an open costs, reading only.

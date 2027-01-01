@@ -66,6 +66,8 @@ async function goBack() {
 
 /** jsdom does not scroll. */
 const scrolledTo = (y: number) => Object.defineProperty(window, 'scrollY', { configurable: true, value: y });
+/** Nor has it a height, which a return to a place waits for. */
+const tall = (height = 5000) => Object.defineProperty(document.documentElement, 'scrollHeight', { configurable: true, value: height });
 
 /** Answers that wait to be given, in the order they were asked. */
 function held() {
@@ -84,6 +86,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   scrolledTo(0);
+  tall(0);
   jest.restoreAllMocks();
 });
 
@@ -138,22 +141,39 @@ describe('the page control', () => {
 });
 
 describe('the page in the address', () => {
-  it('opens on it, and closing a song keeps it', async () => {
+  it.each([
+    [1440, 'Close'],
+    [390, 'Back to Songs'],
+  ])('opens on it, and closing a song at %i keeps the page, the focus and the scroll place', async (width, close) => {
+    tall();
+    windowOfWidth(width);
     mount('?page=2');
-    await listed();
+    // A phone has rows and no table: both name their song by `data-song-id`.
+    const row = () => document.querySelectorAll<HTMLButtonElement>('[data-song-id]')[3]!;
+    await waitFor(() => expect(row()).toBeDefined());
     expect(range()).toBe('51–100 of 120');
-    const title = titles()[3]!;
-    const row = () => within(screen.getByRole('table')).getAllByRole('button', { name: title })[0];
+    const id = row().dataset.songId;
+    scrolledTo(900);
+    (window.scrollTo as jest.Mock).mockClear();
     fireEvent.click(row());
-    const pane = await screen.findByRole('dialog', { name: title });
+    const back = await screen.findByRole('button', { name: close });
+    // Under 900 the song takes the list's place, and starts at its top.
+    if (width < 900) {
+      expect(window.scrollTo).toHaveBeenLastCalledWith(0, 0);
+      scrolledTo(0);
+    }
     await act(async () => {
       const popped = new Promise((resolve) => window.addEventListener('popstate', resolve, { once: true }));
-      fireEvent.click(within(pane).getByRole('button', { name: 'Close' }));
+      fireEvent.click(back);
       await popped;
     });
     expect(params().toString()).toBe('page=2');
     expect(range()).toBe('51–100 of 120');
+    expect(row().dataset.songId).toBe(id);
     expect(row()).toHaveFocus();
+    // Over the list, the window never moved it.
+    if (width < 900) await waitFor(() => expect(window.scrollTo).toHaveBeenLastCalledWith(0, 900));
+    else expect(window.scrollTo).not.toHaveBeenCalled();
   });
 
   it('goes to the last page for one past the end, with no step of its own', async () => {
@@ -324,6 +344,21 @@ describe('asking the server', () => {
     expect(screen.getByText('Could not load the songs.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'New song' })).toBeNull();
   });
+
+  it('shows no Missing count of the earlier access while the list is read again', async () => {
+    const server = held();
+    const { rerender } = mount('', { page: server.page });
+    await waitFor(() => expect(server.asked).toHaveLength(1));
+    await server.give(0);
+    fireEvent.click(button(/^Filters/));
+    fireEvent.click(button(/^Missing$/));
+    const withCount = () => screen.getAllByRole('menuitemradio').filter((item) => /\d/.test(item.textContent!));
+    expect(withCount()).toHaveLength(7);
+    rerender({ access: 'less' });
+    await waitFor(() => expect(server.asked).toHaveLength(2));
+    expect(screen.getByRole('menuitemradio', { name: 'BPM' })).toBeInTheDocument();
+    expect(withCount()).toEqual([]);
+  });
 });
 
 describe('without a connection', () => {
@@ -455,9 +490,6 @@ describe('the form of a new song', () => {
 });
 
 describe('coming back to the list', () => {
-  const tall = () => Object.defineProperty(document.documentElement, 'scrollHeight', { configurable: true, value: 5000 });
-  afterEach(() => Object.defineProperty(document.documentElement, 'scrollHeight', { configurable: true, value: 0 }));
-
   it('after a reload or a service, returns to its page and place', async () => {
     tall();
     const { unmount } = mount('?page=2');

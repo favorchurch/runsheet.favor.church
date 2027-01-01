@@ -59,6 +59,8 @@ let asked: string[];
 let reads: Array<{ path: string; filter: string; init: RequestInit & { next?: unknown } }>;
 /** Holds the answer of the next library read until it is let go. */
 let holdLibrary: Promise<void> | undefined;
+/** Every read is answered with an error. */
+let down: boolean;
 
 const json = (body: unknown, status = 200) => new Response(body === null ? null : JSON.stringify(body), { status });
 
@@ -79,6 +81,7 @@ async function rock(input: unknown, init: RequestInit = {}): Promise<Response> {
     return json(9000);
   }
   reads.push({ path, filter, init });
+  if (down) return json({ Message: 'Rock is down' }, 500);
   if (path === '/Attributes') return json([{ Id: 10302, Key: 'SONGITEMID' }]);
   if (path === '/AttributeValues') return json(values);
   if (path === '/ContentChannels') return json(channels);
@@ -116,6 +119,7 @@ beforeEach(() => {
   asked = [];
   reads = [];
   holdLibrary = undefined;
+  down = false;
   library(60, 12);
 });
 
@@ -227,6 +231,89 @@ describe('what an open costs Rock', () => {
     const caller = { ...editorOf('MNL'), personId: 7, personIds: [7] } as never;
     await request(() => runAsCaller(caller, () => readSongsPage({ sort: 'last' }), { fresh: true }));
     expect(reads).toHaveLength(5);
+  });
+});
+
+const total = async () => ok(await request(() => readSongsPage())).total;
+
+describe('an empty answer of Rock', () => {
+  it('for the library is handed out once and not kept', async () => {
+    const all = songs;
+    songs = [];
+    expect(await total()).toBe(0);
+    songs = all;
+    reads = [];
+    expect(await total()).toBe(60);
+    expect(reads).toHaveLength(1);
+
+    reads = [];
+    expect(await total()).toBe(60);
+    expect(reads).toEqual([]);
+  });
+
+  it('read over a good list leaves that list until it is too old', async () => {
+    expect(await total()).toBe(60);
+    songs = [];
+    later(SONGS_CACHE_SECONDS - 20);
+    reads = [];
+    expect(await total()).toBe(60);
+    // Read again behind the answer, and not stored.
+    expect(reads).toHaveLength(1);
+    later(SONGS_CACHE_SECONDS - 10);
+    expect(await total()).toBe(60);
+    later(SONGS_CACHE_SECONDS + 1);
+    expect(await total()).toBe(0);
+  });
+
+  it('for the song links is handed out once and not kept', async () => {
+    const all = values;
+    values = [];
+    expect((await open()).usage).toEqual({});
+    values = all;
+    reads = [];
+    expect((await open()).usage[1000]).toMatchObject({ sung: 1 });
+    expect(reads.map((read) => read.path).sort()).toEqual(['/AttributeValues', '/Attributes', '/ContentChannelItems', '/ContentChannels']);
+
+    reads = [];
+    await open();
+    expect(reads).toEqual([]);
+  });
+
+  it('for the song links, read over good ones, leaves those numbers', async () => {
+    const good = (await open()).usage;
+    values = [];
+    later(SONGS_CACHE_SECONDS - 20);
+    expect((await open()).usage).toEqual(good);
+    later(SONGS_CACHE_SECONDS - 10);
+    expect((await open()).usage).toEqual(good);
+  });
+});
+
+describe('when Rock is down', () => {
+  it('hands out the entries while a refresh fails, until they are too old', async () => {
+    const good = await open();
+    down = true;
+    later(SONGS_CACHE_SECONDS - 20);
+    expect(await open()).toEqual(good);
+    later(SONGS_CACHE_SECONDS - 10);
+    expect(await open()).toEqual(good);
+  });
+
+  it('answers with an error past the age limit, and reads and keeps again once Rock is back', async () => {
+    await open();
+    down = true;
+    later(SONGS_CACHE_SECONDS + 1);
+    expect(await request(() => readSongsPage())).toMatchObject({ ok: false });
+    expect(await request(() => readPageUsage([1000]))).toMatchObject({ ok: false });
+
+    down = false;
+    songs = songs.map((song) => (song.Id === 1000 ? { ...song, Title: 'Changed In Rock' } : song));
+    const back = await open();
+    expect(back.page.songs[0].title).toBe('Changed In Rock');
+    expect(back.usage[1000]).toMatchObject({ sung: 1 });
+    reads = [];
+    expect(await open()).toEqual(back);
+    expect(reads).toEqual([]);
   });
 });
 

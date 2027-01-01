@@ -50,11 +50,17 @@ const readWriteMark = () =>
   outsideRequest(() => unstable_cache(async () => randomUUID(), ['v3-songs-mark'], { tags: [LIBRARY_TAG], revalidate: false })());
 
 /**
+ * Thrown inside the cached function, which is how Next is kept from storing: an empty answer of Rock goes to the
+ * request that read it and to no other, and a good entry that was being read again stays.
+ */
+const EMPTY_ANSWER = new Error('Rock answered with an empty list, which is not kept');
+
+/**
  * One entry, at most SONGS_CACHE_SECONDS old. Next hands out an entry past its time once more while it reads a
  * new one behind it: the entry's own age decides instead, and past the limit this waits for that new read. A
  * cache that fails to answer or to store costs a read of Rock, never the page.
  */
-async function shared<T>(name: string, load: () => Promise<T>, tags: string[], mark: string): Promise<T> {
+async function shared<T>(name: string, load: () => Promise<T>, isEmpty: (value: T) => boolean, tags: string[], mark: string): Promise<T> {
   let reading: Promise<Entry<T>> | undefined;
   const read = async (): Promise<Entry<T>> => {
     const readAt = Date.now();
@@ -63,17 +69,22 @@ async function shared<T>(name: string, load: () => Promise<T>, tags: string[], m
     if (bytes > SONGS_ENTRY_WARN_BYTES) console.warn(`[v3/songs] ${name} is ${bytes} bytes; Next stores no entry over 2 MB`);
     return entry;
   };
+  const readToKeep = async () => {
+    const fresh = await (reading = read());
+    if (isEmpty(fresh.value)) throw EMPTY_ANSWER;
+    return fresh;
+  };
   let entry: Entry<T> | undefined;
   try {
     entry = await outsideRequest(() =>
-      unstable_cache((_mark: string) => (reading = read()), [name], {
+      unstable_cache((_mark: string) => readToKeep(), [name], {
         tags,
         revalidate: SONGS_CACHE_SECONDS - REFRESH_BEFORE_SECONDS,
       })(mark),
     );
   } catch (error) {
     // When it is Rock that failed, `reading` holds that failure and it is thrown below.
-    logFailure(`${name} cache`, error);
+    if (error !== EMPTY_ANSWER) logFailure(`${name} cache`, error);
   }
   if (entry && Date.now() - entry.readAt <= SONGS_CACHE_SECONDS * 1000) return entry.value;
   return (await (reading ?? read())).value;
@@ -81,6 +92,8 @@ async function shared<T>(name: string, load: () => Promise<T>, tags: string[], m
 
 const loadLibrary = async () => parseLibrary(await readSongItemsDirect());
 const loadSources = async () => linkedSources(await readSummarySourcesDirect());
+const noSongs = ({ songs }: ParsedLibrary) => songs.length === 0;
+const noSongLinks = ({ values }: UsageSources) => values.length === 0;
 
 export async function readSharedLibrary(): Promise<ParsedLibrary> {
   if (callerWantsFreshReads()) return loadLibrary();
@@ -92,12 +105,12 @@ export async function readSharedLibrary(): Promise<ParsedLibrary> {
     logFailure('song list mark', error);
     return loadLibrary();
   }
-  return shared('v3-songs-library', loadLibrary, [LIBRARY_TAG], mark);
+  return shared('v3-songs-library', loadLibrary, noSongs, [LIBRARY_TAG], mark);
 }
 
 /** A song save does not change what was sung, so this entry has no mark and no tag. */
 const readSharedSources = (): Promise<UsageSources> =>
-  callerWantsFreshReads() ? loadSources() : shared('v3-songs-usage', loadSources, [], '');
+  callerWantsFreshReads() ? loadSources() : shared('v3-songs-usage', loadSources, noSongLinks, [], '');
 
 /** How often and when each song was sung, counting only the services this person may see. */
 export async function readSharedUsage(person: SongViewer): Promise<Record<number, SongUsageSummary>> {
