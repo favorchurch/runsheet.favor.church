@@ -5,8 +5,8 @@ import '@testing-library/jest-dom';
 import { StrictMode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { SIGNED_OUT_MESSAGE } from '@/lib/signedOut';
-import type { SongAnswer, SongHistory, SongHistoryAnswer, SongPage, SongUsageAnswer } from '@/lib/v3/songs/types';
-import { FIXTURE_NOW, fixtureHistory, fixtureLibrary, fixtureSong, fixtureUsage, fixtureWords } from '../fixtures/data';
+import type { SongAnswer, SongHistory, SongHistoryAnswer, SongPage, SongsQuery, SongUsageAnswer } from '@/lib/v3/songs/types';
+import { FIXTURE_NOW, fixtureHistory, fixturePage, fixturePageUsage, fixtureSong } from '../fixtures/data';
 import { windowOfWidth } from '../fixtures/width';
 import { SongsScreen, type SongsLoaders } from '../SongsScreen';
 
@@ -26,9 +26,8 @@ function deferred<T>() {
 
 function makeLoaders(canEdit = true, over: Partial<SongsLoaders> = {}) {
   return {
-    library: jest.fn(over.library ?? (async () => ({ ok: true as const, canEdit, songs: fixtureLibrary(canEdit) }))),
-    words: jest.fn(over.words ?? (async () => ({ ok: true as const, words: fixtureWords() }))),
-    usage: jest.fn(over.usage ?? (async () => ({ ok: true as const, usage: fixtureUsage() }))),
+    page: jest.fn(over.page ?? (async (query: SongsQuery) => fixturePage(canEdit, query))),
+    usage: jest.fn(over.usage ?? (async (ids: number[]) => fixturePageUsage(ids))),
     song: jest.fn(
       over.song ??
         (async (id: number): Promise<SongAnswer> => {
@@ -535,7 +534,7 @@ describe('one song reader', () => {
     // Filter the row away, then close: no error and no crash.
     fireEvent.click(screen.getByRole('button', { name: 'All My Days' }));
     fireEvent.change(screen.getByRole('searchbox', { name: 'Find songs' }), { target: { value: 'anchor' } });
-    expect(screen.queryByRole('button', { name: 'All My Days' })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'All My Days' })).toBeNull());
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });

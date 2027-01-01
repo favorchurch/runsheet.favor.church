@@ -262,51 +262,87 @@ test.describe('the library', () => {
     await expect(page.getByText('Could not load when songs were sung.')).toHaveCount(1);
   });
 
-  for (const [name, size] of [
-    ['table', DESKTOP],
-    ['phone rows', PHONE],
-  ] as const) {
-    test(`500 songs: a filter or sort change is on screen within 200 ms (${name})`, async ({ page }) => {
-      await open(page, 'library-500', size);
-      await expect(rows(page)).toHaveCount(500);
-      // The numbers are in: a sort by them now reorders the rows.
-      await expect(page.locator('.sg-num, .sg-row-end').first()).not.toBeEmpty();
-      /** From the change to the first frame that shows \`count\` rows, or two seconds. */
-      const timed = (find: string, count: number) =>
-        page.evaluate(
-          async ([value, expected]) => {
-            const input = document.querySelector<HTMLInputElement>('input[type=search]')!;
-            const shown = () => document.querySelectorAll('.sg-tbl tbody tr, .sg-row').length;
-            const from = performance.now();
-            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
-            input.dispatchEvent(new Event('input', { bubbles: true }));
-            while (shown() !== expected && performance.now() - from < 2000) await new Promise((done) => requestAnimationFrame(done));
-            return { ms: performance.now() - from, rows: shown() };
-          },
-          [find, count] as const,
-        );
-      // "Anchor Deep" is one of the mock's 38 songs, so it comes up 14 times in 500.
-      const narrow = await timed('anchor', 14);
-      const widen = await timed('', 500);
-      expect([narrow.rows, widen.rows]).toEqual([14, 500]);
-      console.log(`500 songs, ${name}, ${page.context().browser()!.browserType().name()}: on ${narrow.ms.toFixed(0)} ms, off ${widen.ms.toFixed(0)} ms`);
-      expect(narrow.ms).toBeLessThan(200);
-      expect(widen.ms).toBeLessThan(200);
-      if (size === DESKTOP) {
-        const sorted = await page.evaluate(async () => {
-          const top = () => document.querySelector('.sg-t')!.textContent;
-          const first = top();
-          const from = performance.now();
-          [...document.querySelectorAll<HTMLButtonElement>('.sg-tbl thead button')].find((b) => b.textContent === 'Sung')!.click();
-          while (top() === first && performance.now() - from < 2000) await new Promise((done) => requestAnimationFrame(done));
-          return { ms: performance.now() - from, first, then: top() };
-        });
-        expect(sorted.then).not.toBe(sorted.first);
-        await expect(page.locator('.sg-tbl [aria-sort]')).toContainText('Sung');
-        console.log(`500 songs sorted by most sung, ${page.context().browser()!.browserType().name()}: ${sorted.ms.toFixed(0)} ms`);
-        // A sort moves every row. 200 ms is the bar for a filter change; a sort in WebKit, on the
-        // development build, is given room for a busy machine.
-        expect(sorted.ms).toBeLessThan(500);
+  test('500 songs are ten pages of 50', async ({ page }) => {
+    await open(page, 'library-500', PHONE);
+    await expect(rows(page)).toHaveCount(50);
+    await expect(page.locator('.sg-pages-of')).toHaveText('1–50 of 500');
+  });
+});
+
+/** 120 songs, so three pages. The last one A to Z is the only one whose lyrics say "cobalt". */
+test.describe('pages', () => {
+  const pager = (page: Page) => page.getByRole('navigation', { name: 'Pages' });
+  const range = (page: Page) => page.locator('.sg-pages-of');
+  const scrolled = (page: Page) => page.evaluate(() => window.scrollY);
+
+  for (const size of [PHONE, DESKTOP]) {
+    test(`at ${size.width}: 50 songs and one page control, and each page is a step for Back`, async ({ page }) => {
+      await open(page, 'library-pages', size);
+      await expect(rows(page)).toHaveCount(50);
+      await expect(range(page)).toHaveText('1–50 of 120');
+      await expect(pager(page)).toHaveCount(1);
+      await expect(button(page, 'Previous page')).toBeDisabled();
+      for (const name of ['Previous page', 'Next page']) {
+        const at = (await button(page, name).boundingBox())!;
+        expect(at.width, name).toBeGreaterThanOrEqual(44);
+        expect(at.height, name).toBeGreaterThanOrEqual(44);
+      }
+      // Pressing at the foot of the list starts the next page at its top.
+      await button(page, 'Next page').click();
+      await expect(range(page)).toHaveText('51–100 of 120');
+      expect(param(page, 'page')).toBe('2');
+      await expect.poll(() => scrolled(page)).toBe(0);
+      await button(page, 'Next page').click();
+      await expect(range(page)).toHaveText('101–120 of 120');
+      await expect(rows(page)).toHaveCount(20);
+      await expect(button(page, 'Next page')).toBeDisabled();
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+      await page.goBack();
+      await expect(range(page)).toHaveText('51–100 of 120');
+      await page.goBack();
+      await expect(range(page)).toHaveText('1–50 of 120');
+      expect(param(page, 'page')).toBeNull();
+    });
+
+    test(`at ${size.width}: a reload, a return and a closed song keep the page and the place`, async ({ page }) => {
+      await open(page, 'library-pages', size, 'page=2');
+      await expect(range(page)).toHaveText('51–100 of 120');
+      await page.evaluate(() => window.scrollTo(0, 700));
+      await expect.poll(() => scrolled(page)).toBe(700);
+
+      await page.reload();
+      await expect(range(page)).toHaveText('51–100 of 120');
+      await expect.poll(() => scrolled(page)).toBe(700);
+
+      // Away to another page, and Back.
+      await page.goto('/dev/v3/S669-service');
+      await expect(page.locator('.v3-shell')).toBeVisible();
+      await page.goBack();
+      await expect(range(page)).toHaveText('51–100 of 120');
+      await expect.poll(() => scrolled(page)).toBe(700);
+
+      // Pressed in the page, so that nothing scrolls the row into view first.
+      await page.evaluate(() => document.querySelectorAll<HTMLElement>('.sg-t, .sg-row')[12].click());
+      await expect(page.locator('.sg-facts')).toBeVisible();
+      expect(param(page, 'page')).toBe('2');
+      await page.locator('.sg-bar').getByRole('button').click();
+      await expect(page.locator('.sg-pane:not([inert])')).toHaveCount(0);
+      await expect.poll(() => scrolled(page)).toBe(700);
+      expect(param(page, 'page')).toBe('2');
+    });
+
+    test(`at ${size.width}: a search finds a song of the last page, by its title and by its lyrics`, async ({ page }) => {
+      await open(page, 'library-pages', size);
+      await expect(rows(page)).toHaveCount(50);
+      await expect(rows(page).filter({ hasText: 'Zion Lantern' })).toHaveCount(0);
+      if (size === PHONE) await button(page, 'Find').click();
+      for (const text of ['zion', 'cobalt bells']) {
+        await find(page).fill(text);
+        await expect(rows(page)).toHaveCount(1);
+        await expect(rows(page)).toContainText('Zion Lantern');
+        await expect(pager(page)).toHaveCount(0);
+        await find(page).fill('');
+        await expect(rows(page)).toHaveCount(50);
       }
     });
   }

@@ -11,7 +11,6 @@ import {
   readSongsAddress,
   searchIndex,
   visibleSongs,
-  withSaved,
   writeSongsAddress,
   type SongsAddress,
   type SongUsage,
@@ -86,21 +85,8 @@ describe('which songs show', () => {
   });
 });
 
-describe('songs saved since the library was read', () => {
+describe('what everyone may see', () => {
   const song = (id: number, title: string, over: Partial<LibrarySong> = {}): LibrarySong => ({ id, title, themes: [], archived: false, ...over });
-  const page = (id: number, title: string) => ({ ...song(id, title), changed: '2026-12-31', sections: [], sheets: [] });
-
-  it('puts the saved values in, adds a new song, and says again which titles are doubled', () => {
-    const read = [song(1, 'Hope', { double: true }), song(2, 'Hope', { double: true }), song(3, 'Joy')];
-    expect(withSaved(read, [page(2, 'Hope Again'), page(9, 'Joy')])).toEqual([
-      song(1, 'Hope'),
-      song(2, 'Hope Again'),
-      song(3, 'Joy', { double: true }),
-      song(9, 'Joy', { double: true }),
-    ]);
-    expect(withSaved(read, [])).toBe(read);
-  });
-
   it('keeps for everyone no archived song and no mark for editors', () => {
     expect(forEveryone([song(1, 'Hope', { double: true, missing: ['BPM'] }), song(2, 'Old', { archived: true })])).toEqual([song(1, 'Hope')]);
   });
@@ -134,6 +120,7 @@ describe('the address', () => {
       sort: 'most',
       missing: 'original key',
       archived: true,
+      page: 1,
       song: 1004,
       form: '',
     });
@@ -149,6 +136,13 @@ describe('the address', () => {
     const written = writeSongsAddress('https://x.test/songs?from=home&sort=last&theme=Joy', address);
     expect(written).toBe('/songs?from=home&find=you+are&key=F%23m&archived=1&song=7');
     expect(readSongsAddress(written.slice('/songs'.length))).toEqual(address);
+  });
+
+  it('holds the page from the second on, and takes what is no page for the first', () => {
+    expect(readSongsAddress('?page=3').page).toBe(3);
+    for (const search of ['', '?page=1', '?page=0', '?page=-2', '?page=2.5', '?page=two']) expect(readSongsAddress(search).page).toBe(1);
+    expect(writeSongsAddress('https://x.test/songs', at({ page: 3 }))).toBe('/songs?page=3');
+    expect(writeSongsAddress('https://x.test/songs?page=3', at())).toBe('/songs');
   });
 
   it('gives a reader no Archived and no Missing', () => {

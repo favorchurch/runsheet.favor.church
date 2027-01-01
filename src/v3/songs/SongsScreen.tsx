@@ -2,14 +2,14 @@
 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { SIGNED_OUT_MESSAGE } from '@/lib/signedOut';
-import { lyricWords } from '@/lib/v3/songs/library';
+import { toLibrarySong } from '@/lib/v3/songs/library';
 import type {
-  LibraryAnswer,
   LibrarySong,
-  LibraryWordsAnswer,
   SongAnswer,
   SongHistoryAnswer,
   SongPage,
+  SongsPageAnswer,
+  SongsQuery,
   SongUsageAnswer,
   SongUsageSummary,
 } from '@/lib/v3/songs/types';
@@ -17,19 +17,20 @@ import { askToLeave } from '@/v3/draft/leave';
 import { OfflineStrip } from '@/v3/roster/OfflineStrip';
 import { useOnline } from '@/v3/services/useOnline';
 import { PageHeader } from '@/v3/shell/PageHeader';
-import { restoreScroll } from '@/v3/shell/scrollMemory';
-import { Button, Dialog, MiniLoading, Note, Toast } from '@/v3/ui';
+import { Button, Dialog, MiniLoading, Note, Toast, VisuallyHidden } from '@/v3/ui';
 import { NoOverlayEntry } from '@/v3/ui/overlayHistory';
 import { SongForm, type SongEditing, type SongFormProps } from './edit/SongForm';
 import { SongList } from './SongList';
+import { SongPages } from './SongPages';
 import { SongPaneBar } from './SongPaneBar';
 import { SongReader } from './SongReader';
 import { SongsTools } from './SongsTools';
 import { useAnswer } from './useAnswer';
+import { useListPlace } from './useListPlace';
 import { useSongsAddress } from './useSongsAddress';
+import { useSongsPage } from './useSongsPage';
 import {
   allowedAddress,
-  appliedSort,
   CLEARED,
   EMPTY_ADDRESS,
   emptyMessage,
@@ -37,18 +38,17 @@ import {
   forEveryone,
   isFiltering,
   sameList,
-  searchIndex,
-  visibleSongs,
-  withSaved,
   type SongsAddress,
   type SongSort,
+  type SongUsage,
 } from './view';
 
 /** What the screen reads: the actions of the app, or a fixture's made-up songs. */
 export interface SongsLoaders {
-  library: () => Promise<LibraryAnswer>;
-  words: () => Promise<LibraryWordsAnswer>;
-  usage: () => Promise<SongUsageAnswer>;
+  /** One page of the library, searched, filtered and sorted over all of it. */
+  page: (query: SongsQuery) => Promise<SongsPageAnswer>;
+  /** How often and when these songs were sung. */
+  usage: (songIds: number[]) => Promise<SongUsageAnswer>;
   song?: (songId: number) => Promise<SongAnswer>;
   history?: (songId: number) => Promise<SongHistoryAnswer>;
   /** Without it nobody can change a song here. */
@@ -58,11 +58,11 @@ export interface SongsLoaders {
 /** What the slot for the open song is given. */
 export interface OpenSong {
   songId: number;
-  /** The song's row. Absent when the library this person gets does not hold it. */
+  /** The song's row. Absent when it is not on the page shown, or the library this person gets does not hold it. */
   song: LibrarySong | undefined;
   canEdit: boolean;
   online: boolean;
-  /** The list's numbers, so the open song does not read them again. */
+  /** The list's numbers, so the open song does not read them again. Of a song not on the page, read for it. */
   usage: 'loading' | 'failed' | 'ready';
   summary: SongUsageSummary | undefined;
   /** What was read before, when this changes, is read again. */
@@ -124,29 +124,7 @@ function useMedia(query: string, fallback: boolean): boolean {
   );
 }
 
-/**
- * Under 900 an open song, or a form, takes the list's place. It opens at its top, and closing it, by any way,
- * puts the list back where it was left. So does a page made wide enough to be a window over the list.
- */
-function useListPlace(place: string, inWindow: boolean) {
-  const left = useRef(0);
-  /** The song or form had the list's place. */
-  const wasPage = useRef(false);
-  const remember = useCallback(() => {
-    const query = new URLSearchParams(window.location.search);
-    if (!query.has('song') && !query.has('new')) left.current = window.scrollY;
-  }, []);
-  useLayoutEffect(() => {
-    const isPage = place !== '' && !inWindow;
-    const before = wasPage.current;
-    wasPage.current = isPage;
-    if (isPage) window.scrollTo(0, 0);
-    else if (before && left.current > 0) return restoreScroll(left.current);
-  }, [place, inWindow]);
-  return remember;
-}
-
-/** Another filter, sort or search starts at its first row, so that row is not left under the bars. */
+/** Another page, filter, sort or search starts at its first row, so that row is not left under the bars. */
 function useListTop(address: SongsAddress, shown: boolean) {
   const last = useRef<SongsAddress | null>(null);
   useLayoutEffect(() => {
@@ -184,61 +162,79 @@ export function SongsPending() {
 
 /**
  * Songs (issue 669): one library for every campus. The header row holds Find, Filters and, for people who can
- * edit, New song (./SongsTools). The list shows as soon as the library is read; Last sung and Sung arrive after
- * it. An open song is a window over the list from 900, and a page under it. Edit in it, and New song, open the
- * form (./edit) in the same place.
+ * edit, New song (./SongsTools). The server searches, filters and sorts the whole library and gives one page of
+ * it (./useSongsPage); Last sung and Sung of its rows arrive after it. An open song is a window over the list
+ * from 900, and a page under it. Edit in it, and New song, open the form (./edit) in the same place.
  */
 export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen = false, typed, online: forcedOnline, now }: SongsScreenProps) {
   const online = useOnline(forcedOnline);
   const phone = useMedia(PHONE, false);
   const inWindow = useMedia(WINDOW, true);
-  const { address: asked, change, closeSong, closeForm, putListUnder } = useSongsAddress();
-  const [attempt, setAttempt] = useState(0);
+  const { address: asked, ready, change, closeSong, closeForm, putListUnder, settlePage } = useSongsAddress();
 
-  const version = `${access} ${attempt}`;
-
-  const library = useAnswer(loaders.library, version);
-  /** The last library read. It stays while the next one is on its way, or got no answer. */
-  const lastLibrary = useRef<Extract<LibraryAnswer, { ok: true }> | undefined>(undefined);
-  if (library) lastLibrary.current = library.ok ? library : undefined;
-  const earlier = library ? undefined : lastLibrary.current;
-  const [savedSongs, setSavedSongs] = useState<ReadonlyMap<number, { version: string; page: SongPage }>>(new Map());
-  // What is read after the save holds it already.
-  const saved = useMemo(
-    () => [...savedSongs.values()].filter((one) => earlier || one.version === version).map((one) => one.page),
-    [savedSongs, earlier, version],
+  /** The songs saved here, and how many saves there were: after each the list is asked again. */
+  const [saves, setSaves] = useState<{ round: number; songs: ReadonlyMap<number, { access: string; round: number; page: SongPage }> }>({
+    round: 0,
+    songs: new Map(),
+  });
+  const query = useMemo<SongsQuery | null>(
+    () =>
+      ready
+        ? {
+            find: asked.find.trim(),
+            key: asked.key,
+            tempo: asked.tempo,
+            theme: asked.theme,
+            sort: asked.sort,
+            missing: asked.missing,
+            archived: asked.archived,
+            page: asked.page,
+          }
+        : null,
+    [ready, asked],
   );
-  const songs = useMemo(() => {
-    const read = library?.ok ? library.songs : earlier?.songs;
-    if (!read) return undefined;
-    const all = withSaved(read, saved);
+  const { got, held, loading, failure, retry } = useSongsPage(loaders.page, query, access, saves.round, online);
+  const shown = got?.answer;
+  /** Read with an earlier access, while it is read again with the one there is now. */
+  const earlier = got !== undefined && got.access !== access;
+  const rows = useMemo(() => {
+    if (!got) return [];
+    const all = got.answer.songs.map((row): LibrarySong => {
+      const saved = saves.songs.get(row.id);
+      // What is asked for after the save holds it already. Only the whole library knows which titles are doubled.
+      return saved && saved.round > got.round ? { ...(row.double ? { double: row.double } : {}), ...toLibrarySong(saved.page) } : row;
+    });
     return earlier ? forEveryone(all) : all;
-  }, [library, earlier, saved]);
-  const canEdit = (library?.ok ? library : earlier)?.canEdit ?? false;
+  }, [got, saves, earlier]);
+  const canEdit = shown?.canEdit ?? false;
   const address = useMemo(() => allowedAddress(asked, canEdit), [asked, canEdit]);
-  const usageAnswer = useAnswer(songs ? loaders.usage : null, version);
-  const usage = usageAnswer?.ok ? usageAnswer.usage : undefined;
-  const usageFailed = usageAnswer !== undefined && !usage;
-  // The lyrics are only for Find, so they are asked for when something is typed.
-  const finding = Boolean(address.find.trim());
-  const wordsAnswer = useAnswer(songs && finding ? loaders.words : null, version);
-  const lastWords = useRef<Record<number, string> | undefined>(undefined);
-  if (wordsAnswer) lastWords.current = wordsAnswer.ok ? wordsAnswer.words : undefined;
-  const wordsRead = lastWords.current;
-  const words = useMemo(
-    () => wordsRead && { ...wordsRead, ...Object.fromEntries(saved.map((page) => [page.id, lyricWords(page.sections)])) },
-    [wordsRead, saved],
-  );
+  const answeredPage = held ? shown?.page : undefined;
+  useEffect(() => {
+    if (answeredPage !== undefined && answeredPage !== asked.page) settlePage(answeredPage);
+  }, [answeredPage, asked.page, settlePage]);
 
-  const index = useMemo(() => searchIndex(songs ?? [], words), [songs, words]);
-  const facets = useMemo(() => facetsOf(songs ?? []), [songs]);
-  const rows = useMemo(() => visibleSongs(songs ?? [], address, index, usage), [songs, address, index, usage]);
-  const total = useMemo(() => (songs ?? []).filter((song) => !song.archived).length, [songs]);
-  const loadedAt = useMemo(() => (songs ? clock(now ?? new Date()) : undefined), [songs, now]);
+  // The numbers of the rows: with the page when it is sorted by them, and read after it otherwise.
+  const ids = useMemo(() => got?.answer.songs.map((song) => song.id) ?? [], [got]);
+  const needsNumbers = !earlier && ids.length > 0 && !shown?.usage && !shown?.usageFailed;
+  const numbersAnswer = useAnswer(needsNumbers ? () => loaders.usage(ids) : null, got?.keys[0] ?? '');
+  const numbers = shown?.usage ?? (numbersAnswer?.ok ? numbersAnswer.usage : undefined);
+  /** The last numbers read. They stay while a page with the same songs is read again. */
+  const counted = useRef<{ access: string; ids: ReadonlySet<number>; usage: SongUsage } | null>(null);
+  if (got && numbers) counted.current = { access: got.access, ids: new Set(ids), usage: numbers };
+  const last = counted.current;
+  const usage = last && last.access === access && ids.every((id) => last.ids.has(id)) ? last.usage : undefined;
+  const usageFailed = !earlier && !usage && Boolean(shown?.usageFailed || (numbersAnswer !== undefined && !numbersAnswer?.ok));
+  /** The open song is not on the page shown: its numbers are read for it alone. */
+  const apart = shown && address.song !== null && !ids.includes(address.song) ? address.song : null;
+  const apartAnswer = useAnswer(apart === null ? null : () => loaders.usage([apart]), `${access} ${apart}`);
+
+  const facets = useMemo(() => shown?.facets ?? facetsOf([]), [shown]);
+  const themes = useMemo(() => facets.themes.map(([name]) => name), [facets]);
+  const loadedAt = useMemo(() => (got ? clock(now ?? new Date()) : undefined), [got, now]);
   const year = (now ?? new Date()).getFullYear();
 
-  const remember = useListPlace(asked.form === 'new' ? 'new' : asked.song === null ? '' : `${asked.form} ${asked.song}`, inWindow);
-  useListTop(address, songs !== undefined);
+  const remember = useListPlace(asked.form === 'new' ? 'new' : asked.song === null ? '' : `${asked.form} ${asked.song}`, inWindow, rows.length > 0);
+  useListTop(address, shown !== undefined);
   const songHeadingId = useId();
   const outRef = useRef<HTMLButtonElement | null>(null);
   const headingRef = useRef<HTMLHeadingElement | null>(null);
@@ -255,12 +251,14 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
   }, [toast]);
 
   const { editing } = loaders;
-  const open = songs?.find((song) => song.id === address.song);
+  const savedOpen = address.song === null ? undefined : saves.songs.get(address.song);
+  const open = rows.find((song) => song.id === address.song) ?? (savedOpen && !earlier ? toLibrarySong(savedOpen.page) : undefined);
   /** The form holds something typed. */
   const dirty = useRef(false);
   const shownForm = useRef<number | 'new' | null>(null);
   const askedForm = address.form === 'new' ? 'new' : address.form === 'edit' ? address.song : null;
-  const mayEdit = Boolean(editing && canEdit && songs && (askedForm === 'new' || (open && !open.archived)));
+  // A song that is not on the page may be archived: its form finds that out, and closes.
+  const mayEdit = Boolean(editing && canEdit && !open?.archived);
   // What was typed outlives a change of the person's own access: a save then says what is wrong.
   const form = askedForm !== null && (mayEdit || (dirty.current && shownForm.current === askedForm)) ? askedForm : null;
   useLayoutEffect(() => {
@@ -298,10 +296,13 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
     focusPending.current = true;
     change({ form: 'edit' });
   }, [change]);
-  const versionNow = useRef(version);
-  versionNow.current = version;
+  const accessNow = useRef(access);
+  accessNow.current = access;
   const onSaved = (page: SongPage, leaving: boolean) => {
-    setSavedSongs((was) => new Map(was).set(page.id, { version: versionNow.current, page }));
+    setSaves(({ round, songs }) => ({
+      round: round + 1,
+      songs: new Map(songs).set(page.id, { access: accessNow.current, round: round + 1, page }),
+    }));
     setToast({ text: form === 'new' ? 'Song added for every campus' : 'Saved for every campus' });
     if (leaving) return;
     if (form === 'new') {
@@ -311,8 +312,9 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
     } else closeForm();
   };
   const sortBy = useCallback((sort: SongSort) => change({ sort }), [change]);
+  const turnTo = useCallback((page: number) => change({ page }), [change]);
 
-  const place = form !== null ? `form ${form}` : songs && address.song !== null ? `song ${address.song}` : '';
+  const place = form !== null ? `form ${form}` : shown && address.song !== null ? `song ${address.song}` : '';
   const lastPlace = useRef('');
 
   // Keyboard focus follows the song when the user opens or closes it, never on a direct link load.
@@ -366,48 +368,63 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [place, inWindow]);
 
-  const sub = songs ? `${total} ${total === 1 ? 'song' : 'songs'} · one library for every campus` : SUB;
+  const total = shown?.songCount;
+  const sub = total === undefined ? SUB : `${total} ${total === 1 ? 'song' : 'songs'} · one library for every campus`;
+  const offline = online ? null : <p className="sg-note v3-small v3-muted">Search and pages need a connection.</p>;
+  /** What a page that was not read says, with its way to ask again. */
+  const notRead = (what: string) => (
+    <div className="v3-svcs-err" role="alert">
+      <Note tone="bad">
+        {failure?.refusal?.error === SIGNED_OUT_MESSAGE ? (
+          <span>{failure.refusal.error}</span>
+        ) : (
+          <span>
+            <b>{what}</b> Check your connection and try again.
+          </span>
+        )}
+      </Note>
+      <Button onClick={retry}>Try again</Button>
+    </div>
+  );
 
   let body: ReactNode;
-  if (library === undefined && !songs) body = LOADING;
-  else if (library !== undefined && !library?.ok) {
-    body = (
-      <div className="v3-svcs-err" role="alert">
-        <Note tone="bad">
-          {library?.error === SIGNED_OUT_MESSAGE ? (
-            <span>{library.error}</span>
-          ) : (
-            <span>
-              <b>Could not load the songs.</b> Check your connection and try again.
-            </span>
-          )}
-        </Note>
-        <Button onClick={() => setAttempt((n) => n + 1)}>Try again</Button>
-      </div>
+  if (!shown) {
+    body = failure ? (
+      <>
+        {offline}
+        {notRead('Could not load the songs.')}
+      </>
+    ) : (
+      LOADING
     );
   } else {
-    let list: ReactNode;
+    let list: ReactNode = null;
     if (earlier && (address.archived || address.missing)) {
       // Only for people who can edit: it waits for the new answer.
       list = LOADING;
     } else if (rows.length > 0) {
       list = (
-        <SongList
-          songs={rows}
-          usage={usage}
-          selected={address.song}
-          sort={appliedSort(address.sort, usage)}
-          onSort={sortBy}
-          onOpen={openSong}
-          canEdit={canEdit}
-          narrow={phone}
-          year={year}
-        />
+        <>
+          <div className="sg-list" aria-busy={loading || undefined}>
+            <SongList
+              songs={rows}
+              usage={usage}
+              selected={address.song}
+              sort={shown.sort}
+              onSort={sortBy}
+              onOpen={openSong}
+              canEdit={canEdit}
+              narrow={phone}
+              year={year}
+            />
+          </div>
+          <SongPages shown={shown} page={address.page} online={online} onPage={turnTo} />
+        </>
       );
-    } else if (finding && wordsAnswer === undefined) {
-      // A song may still be found by its lyrics.
+    } else if (loading) {
+      // Nothing is known yet of what is asked for now.
       list = LOADING;
-    } else {
+    } else if (held) {
       list = (
         <div className="v3-svcs-empty">
           {isFiltering(address) ? (
@@ -430,32 +447,35 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
     }
     body = (
       <>
+        {offline}
+        {failure && online ? notRead('Could not load these songs.') : null}
         {usageFailed ? (
           <div className="sg-note" role="status">
             <Note tone="warn">Could not load when songs were sung.</Note>
           </div>
         ) : null}
-        {finding && wordsAnswer !== undefined && !words ? (
-          <div className="sg-note" role="status">
-            <Note tone="warn">Could not search the lyrics.</Note>
-          </div>
-        ) : null}
+        <VisuallyHidden>
+          <span role="status">{loading ? 'Loading songs' : ''}</span>
+        </VisuallyHidden>
         {list}
       </>
     );
   }
 
+  const apartUsage = apartAnswer?.ok ? apartAnswer.usage : undefined;
+  const openUsage = apart === null ? usage : apartUsage;
+  const openUsageFailed = apart === null ? usageFailed : apartAnswer !== undefined && !apartUsage;
   const openSongProps: OpenSong | null =
-    address.song !== null && songs
+    address.song !== null && shown
       ? {
           songId: address.song,
           song: open,
           canEdit,
           online,
-          usage: usage ? 'ready' : usageFailed ? 'failed' : 'loading',
-          summary: usage?.[address.song],
-          version,
-          saved: earlier ? undefined : saved.find((page) => page.id === address.song),
+          usage: openUsage ? 'ready' : openUsageFailed ? 'failed' : 'loading',
+          summary: openUsage?.[address.song],
+          version: access,
+          saved: savedOpen?.access === access ? savedOpen.page : undefined,
           pages: pages.current,
           onClose: closeSong,
           onEdit: editing && canEdit ? openEdit : undefined,
@@ -465,6 +485,7 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
 
   const refs = { inWindow, outRef, headingRef, headingId: songHeadingId };
   let pane: ReactNode = null;
+  // Which person may have a form is known with the first page.
   if (form !== null && editing) {
     pane = (
       <SongForm
@@ -472,7 +493,7 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
         song={form}
         title={open?.title}
         editing={editing}
-        songs={songs ?? []}
+        themes={themes}
         online={online}
         takeFocus={focusPending.current}
         dirty={dirty}
@@ -505,8 +526,8 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
       onChange={change}
       facets={facets}
       canEdit={canEdit}
-      waiting={!songs}
-      onNew={canEdit && editing && songs ? openNew : undefined}
+      waiting={!shown}
+      onNew={canEdit && editing ? openNew : undefined}
       newRef={newRef}
       online={online}
     />

@@ -15,6 +15,10 @@
 .v3 .sg-themes { display: flex; flex-wrap: wrap; gap: var(--s1); }
 .v3 .sg-themes .v3-pill { margin-right: 0; }
 .v3 .sg-note { margin-top: var(--s3); }
+/* the rows on screen while the next ones are read: dimmed only when that takes a moment */
+.v3 .sg-list[aria-busy='true'] { opacity: 0.6; transition: opacity 0.15s 0.2s; }
+.v3 .sg-pages { display: flex; align-items: center; justify-content: center; gap: var(--s3); padding: var(--s3) 0; font-size: var(--t-s); font-variant-numeric: tabular-nums; }
+.v3 .sg-pages .v3-btn-icon { min-height: var(--touch); }
 /*
  * The stamped loading line is running text with the spinner before it. The mock drew MiniLoading without
  * its stylesheet, which another screen may have left loaded here, so its rules are undone.

@@ -7,7 +7,7 @@ import '@testing-library/jest-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { SongChanges } from '@/lib/v3/songs/edit';
 import type { SongFormAnswer, SongSaveAnswer } from '@/lib/v3/songs/types';
-import { fixtureEditing, fixtureForm, fixtureHistory, fixtureLibrary, fixtureSong, fixtureUsage, fixtureWords, FIXTURE_NOW } from '../fixtures/data';
+import { fixtureEditing, fixtureForm, fixtureHistory, fixturePage, fixturePageUsage, fixtureSong, FIXTURE_NOW, mockLibrary } from '../fixtures/data';
 import { SongsScreen, type SongsLoaders, type SongsScreenProps } from '../SongsScreen';
 
 jest.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(window.location.search) }));
@@ -17,11 +17,10 @@ type Editing = NonNullable<SongsLoaders['editing']>;
 function mount(search = '', { canEdit = true, over = {}, loaders = {}, props = {} }: { canEdit?: boolean; over?: Partial<Editing>; loaders?: Partial<SongsLoaders>; props?: Partial<SongsScreenProps> } = {}) {
   window.history.pushState(null, '', '/songs' + search);
   const fake = { ...fixtureEditing(), ...over };
-  const editing = { form: jest.fn(fake.form), save: jest.fn(fake.save), add: jest.fn(fake.add) };
+  const editing = { form: jest.fn(fake.form), save: jest.fn(fake.save), add: jest.fn(fake.add), title: jest.fn(fake.title) };
   const all: SongsLoaders = {
-    library: async () => ({ ok: true, canEdit, songs: fixtureLibrary(canEdit) }),
-    words: async () => ({ ok: true, words: fixtureWords() }),
-    usage: async () => ({ ok: true, usage: fixtureUsage() }),
+    page: async (query) => fixturePage(canEdit, query, fake.library(mockLibrary())),
+    usage: async (ids) => fixturePageUsage(ids),
     song: async (id) => {
       const song = fixtureSong(id, canEdit);
       return song ? { ok: true, canEdit, song } : { ok: false, error: 'no', notFound: true };
@@ -100,7 +99,7 @@ describe('who gets it, and where', () => {
   });
 
   it('tells an editor with an empty library what New song does', async () => {
-    mount('', { loaders: { library: async () => ({ ok: true, canEdit: true, songs: [] }) } });
+    mount('', { loaders: { page: async (query) => fixturePage(true, query, { songs: [], words: {}, usage: {} }) } });
     expect(await screen.findByText('New song adds the first one, for every campus.')).toBeInTheDocument();
   });
 });
@@ -251,17 +250,22 @@ it('shows what was saved until the songs are read again, and then what Rock hold
   let bpm = '';
   let release: () => void = () => undefined;
   let held: Promise<void> | null = null;
-  const read = <T,>(answer: () => T) => async () => {
-    await held;
-    return answer();
-  };
+  /** The mock's songs, with what Rock holds of the edited one. */
+  const rock = () => ({ ...mockLibrary(), songs: mockLibrary().songs.map((song) => (song.id === 1002 && bpm ? { ...song, bpm } : song)) });
   const { rerender } = mount('?song=1002&edit=1', {
     loaders: {
-      library: read(() => ({ ok: true as const, canEdit: true, songs: fixtureLibrary(true).map((song) => (song.id === 1002 && bpm ? { ...song, bpm } : song)) })),
-      song: read(() => ({ ok: true as const, canEdit: true, song: { ...fixtureSong(1002, true)!, bpm } })),
+      page: async (query) => {
+        await held;
+        return fixturePage(true, query, rock());
+      },
+      song: async () => {
+        await held;
+        return { ok: true as const, canEdit: true, song: { ...fixtureSong(1002, true)!, bpm } };
+      },
     },
   });
   type(await field('BPM'), '96');
+  bpm = '96';
   await save();
   await waitFor(() => expect(facts()).toContain('BPM96'));
   bpm = '100';
@@ -502,11 +506,19 @@ describe('leaving with changes', () => {
 
   it('goes where the person asked once a save that was on its way is done', async () => {
     let answer: (value: SongSaveAnswer) => void = () => undefined;
-    mount('?song=1002&edit=1', { over: { save: () => new Promise((resolve) => (answer = resolve)) } });
+    const rock: { artist?: string } = {};
+    mount('?song=1002&edit=1', {
+      over: { save: () => new Promise((resolve) => (answer = resolve)) },
+      loaders: {
+        page: async (query) =>
+          fixturePage(true, query, { ...mockLibrary(), songs: mockLibrary().songs.map((song) => (song.id === 1002 && rock.artist ? { ...song, artist: rock.artist } : song)) }),
+      },
+    });
     type(await field('Artist'), 'Someone');
     await save();
     fireEvent.click(button('Bright Morning'));
     expect(button('Discard')).toBeDisabled();
+    rock.artist = 'Someone';
     await act(async () => answer({ ok: true, form: { ...fixtureForm(1002)!, artist: 'Someone' }, song: { ...fixtureSong(1002, true)!, artist: 'Someone' } }));
     await waitFor(() => expect(params().toString()).toBe('song=1003'));
     expect(button('Anchor Deep').closest('tr')).toHaveTextContent('Someone');
@@ -517,7 +529,7 @@ describe('a new song', () => {
   it('points out a title that is there already and opens it', async () => {
     mount('?new=1');
     type(await field('Title'), 'unfailing');
-    expect(screen.getByText('Already in the library:').closest('.v3-note')).toHaveTextContent('Already in the library: Unfailing · Cedar Row, original key G.');
+    expect((await screen.findByText('Already in the library:')).closest('.v3-note')).toHaveTextContent('Already in the library: Unfailing · Cedar Row, original key G.');
     fireEvent.click(button('Open it'));
     await act(async () => void fireEvent.click(button('Discard')));
     await waitFor(() => expect(params().toString()).toBe('song=1032'));
@@ -533,8 +545,8 @@ describe('a new song', () => {
     await save();
     await waitFor(() => expect(params().toString()).toBe('song=2001'));
     expect(document.querySelector('.sg-body')).toHaveTextContent('Line c');
+    expect(await screen.findByText('36 songs · one library for every campus')).toBeInTheDocument();
     expect(titles()).toContain('Brand New Song');
-    expect(screen.getByText('36 songs · one library for every campus')).toBeInTheDocument();
     expect(screen.getByText('Song added for every campus')).toBeInTheDocument();
     expect(editing.add).toHaveBeenCalledTimes(1);
   });

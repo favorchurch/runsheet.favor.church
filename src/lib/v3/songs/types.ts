@@ -80,12 +80,10 @@ export type SongsPageAnswer =
 /** The song in use that already has this title, when there is one. */
 export type SongTitleAnswer = { ok: true; twin?: Pick<LibrarySong, 'id' | 'title' | 'artist' | 'key'> } | SongRefusal;
 
-/** The words of each song's lyrics, in lower case, by song id. A song with no lyrics is not in it. */
-export type LibraryWordsAnswer = { ok: true; words: Record<number, string> } | SongRefusal;
-
 export type SongAnswer = { ok: true; song: SongPage; canEdit: boolean } | SongRefusal;
 
-export type SongFormAnswer = { ok: true; form: EditableSong } | SongRefusal;
+/** `archived`: the song is not in use, so its form is not opened. */
+export type SongFormAnswer = { ok: true; form: EditableSong; archived?: boolean } | SongRefusal;
 
 /** A save or an add that was not done. */
 export interface SongSaveRefusal extends SongRefusal {

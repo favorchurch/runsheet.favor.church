@@ -6,7 +6,7 @@
 import '@testing-library/jest-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode } from 'react';
-import { fixtureEditing, fixtureHistory, fixtureLibrary, fixtureSong, fixtureUsage, fixtureWords, FIXTURE_NOW } from '../fixtures/data';
+import { fixtureEditing, fixtureHistory, fixturePage, fixturePageUsage, fixtureSong, FIXTURE_NOW, mockLibrary } from '../fixtures/data';
 import { windowOfWidth } from '../fixtures/width';
 import { SongsScreen, type SongsLoaders } from '../SongsScreen';
 
@@ -16,13 +16,13 @@ const before = '/songs?from=elsewhere';
 function mount(search = '', { online = true, canEdit = true, state = {} } = {}) {
   window.history.pushState({}, '', before);
   window.history.pushState(state, '', '/songs' + search);
+  const editing = fixtureEditing();
   const loaders: SongsLoaders = {
-    library: async () => ({ ok: true, canEdit, songs: fixtureLibrary(canEdit) }),
-    words: async () => ({ ok: true, words: fixtureWords() }),
-    usage: async () => ({ ok: true, usage: fixtureUsage() }),
+    page: async (query) => fixturePage(canEdit, query, editing.library(mockLibrary())),
+    usage: async (ids) => fixturePageUsage(ids),
     song: async (id) => ({ ok: true, canEdit, song: fixtureSong(id, canEdit)! }),
     history: async (id) => ({ ok: true, history: fixtureHistory(id)! }),
-    editing: fixtureEditing(),
+    editing,
   };
   return render(
     <StrictMode>

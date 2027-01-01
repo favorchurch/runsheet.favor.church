@@ -47,7 +47,7 @@ export function doubleIds(songs: ReadonlyArray<Pick<LibrarySong, 'id' | 'title' 
   return new Set([...byTitle.values()].filter((ids) => ids.length > 1).flat());
 }
 
-/** What Find searches, in lower case. `words` are the lyrics, from `readLibraryWords`. */
+/** What Find searches, in lower case. `words` are the lyrics, from `wordsById`. */
 export function searchText(song: Pick<LibrarySong, 'title' | 'artist' | 'ccli' | 'themes'>, words = ''): string {
   return [song.title, song.artist, song.ccli, song.themes.join(' '), words].join(' ').toLowerCase();
 }
