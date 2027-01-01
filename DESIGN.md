@@ -287,7 +287,7 @@ Shared pieces are in [src/v3/ui](src/v3/ui). Use them before writing a new one.
 Rules that shape the components:
 
 1. No extra chrome. No Done button where a click outside closes, one word on a button where one word works, panels show only while in use, sheets stay small. Rico, 20 December 2026: "Remove done. Clicking outside closes it too." and "Smaller modal pls. Keep minimalist". Undo and Redo are hidden when empty (Rico, 30 December 2026: "Hide undo / redo also if they're empty.").
-2. A create action is the whole row with a muted plus at the right (Rico, 20 December 2026).
+2. A create action is the whole row with a muted plus at the right. Rico, 20 December 2026: "make the entire row of button and then there is a plus at the right which is vertically centered and a bit muted".
 3. The two view buttons show their names, Cards and Table. Rico, 25 December 2026: "name the "cards" and "table" views pls instead of just icons."
 4. A running service reads as live everywhere: the pulsing badge on Home, and Live beside the time in the workspace. Rico, 20 December 2026: "A live running runsheet should show live indicator in the home, pulsing, and the orange tab too shouldn't be hidden".
 5. Past items get muted text and the sunk ground, and can collapse into an Earlier band. Rico, 13 December 2026: "the past timestamps shown should not only mute the text, but also use the muted green background."
@@ -373,3 +373,4 @@ Don't:
 - Exact pixel sizes of dialogs (built with `calc()` from spacing tokens in v3.css) were not measured.
 - The Songs pages and the Table are being changed in open pull requests. This file covers them only through the shared tokens and components.
 - The contrast ratios named in code comments were not re-measured.
+- Two of Rico's rules were not confirmed in the code: that Undo and Redo are hidden when empty (component rule 1), and that every create action is a whole row with a plus (rule 2).
