@@ -43,6 +43,16 @@ function Facts({
   );
 }
 
+/** The sections without the version note, which is shown under the artist. Only that one whole line goes, and a section it leaves empty. */
+function withoutNote({ sections, versionNote }: Pick<SongDetails, 'sections' | 'versionNote'>): SongDetails['sections'] {
+  const [first, ...rest] = sections;
+  const lines = first?.content.split(/\r?\n/) ?? [];
+  const at = versionNote ? lines.findIndex((line) => line.trim() === versionNote) : -1;
+  if (at < 0) return sections;
+  const content = lines.filter((_, index) => index !== at).join('\n').trim();
+  return content ? [{ ...first, content }, ...rest] : rest;
+}
+
 /**
  * Song detail sheet (M37): artist, key, BPM, time and CCLI, the chord chart and vocal part files,
  * and the lyrics by section. The key and BPM the activity already shows are used while Rock loads.
@@ -76,11 +86,6 @@ export function SongSheet({
   const loaded = useLoad(() => api.loadSong({ songId, title }), `${songId}`);
   const state = loaded.state;
   const song = state.status === 'ready' && state.data.success ? state.data.song : null;
-  // The version is shown under the artist. In Rock it is text above the first section, so the lyrics start with it too.
-  const version = song?.version;
-  const sections = (song?.sections ?? [])
-    .map((section, index) => (index === 0 && version && section.content.startsWith(version) ? { ...section, content: section.content.slice(version.length).trim(), noteOnly: section.content === version } : { ...section, noteOnly: false }))
-    .filter((section) => !section.noteOnly);
   const youtubeHref = song?.youtubeUrl ? safeHref(song.youtubeUrl) : null;
 
   let body;
@@ -116,7 +121,8 @@ export function SongSheet({
     body = (
       <>
         {song.artist ? <p className="v3-muted">{song.artist}</p> : null}
-        {version ? <p className="v3-muted">{version}</p> : null}
+        {song.version ? <p className="v3-muted">{song.version}</p> : null}
+        {song.versionNote ? <p className="v3-muted">{song.versionNote}</p> : null}
         {archived ? (
           <p className="v3-act-gap">
             <Tag tone="quiet" icon={<ArchiveBoxIcon aria-hidden="true" className="v3-ic-s" />}>
@@ -146,7 +152,7 @@ export function SongSheet({
             })}
           </div>
         ) : null}
-        {sections.map((section, index) => (
+        {withoutNote(song).map((section, index) => (
           <div key={index} className="v3-act-song-sec">
             <div className="v3-act-small v3-muted v3-act-bold">{section.title}</div>
             <p className="v3-act-lyrics">{section.content}</p>

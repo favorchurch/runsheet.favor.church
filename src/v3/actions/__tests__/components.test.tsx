@@ -281,23 +281,28 @@ describe('DeleteServiceSheet', () => {
 });
 
 describe('SongSheet (M37)', () => {
+  const NOTE = '(based on the recording by Harbor Street)';
   it.each([
-    ['a heading after them', '**Key:** A\n(based on the recording by Harbor Street)\n---\nVerse one\n## Chorus\nSing'],
-    ['no heading at all', '**Key:** A\n(based on the recording by Harbor Street)\n\n---\n\nVerse one'],
-  ])('keeps the lyrics after the version, without the version in them: %s', async (_what, Content) => {
+    ['the note alone', `**Key:** A\n${NOTE}\n---\n## Chorus\nSing`, ['Sing']],
+    ['lyrics, then a heading', `**Key:** A\n${NOTE}\n---\nVerse one\n## Chorus\nSing`, ['Verse one', 'Sing']],
+    ['no heading at all', `**Key:** A\n${NOTE}\n\n---\n\nVerse one`, ['Verse one']],
+    ['a line before the facts', `Intro\n**Key:** A\n${NOTE}\n---\nVerse one`, ['Intro\nVerse one']],
+  ])('shows the version note once and keeps every lyric: %s', async (_what, Content, lyrics) => {
     const song = parseRockSongContent({ Id: 4, Title: 'Steadfast', Content });
     render(<SongSheet songId={4} title="Steadfast" api={api({ loadSong: async () => ({ success: true, song }) })} onClose={() => undefined} />);
     expect(await screen.findAllByText(/based on the recording by Harbor Street/)).toHaveLength(1);
-    expect(screen.getByText('Verse one')).toBeInTheDocument();
+    expect([...document.querySelectorAll('.v3-act-lyrics')].map((p) => p.textContent)).toEqual(lyrics);
   });
 
-  it('shows the version under the artist, and not again as lyrics', async () => {
-    const version = '(based on the recording by Harbor Street)';
-    const withNote = { ...STEADFAST, version, sections: [{ title: 'Lyrics', content: version }, ...STEADFAST.sections] };
-    render(<SongSheet songId={4} title="Steadfast" api={api({ loadSong: async () => ({ success: true, song: withNote }) })} onClose={() => undefined} />);
-    expect(await screen.findAllByText(version)).toHaveLength(1);
-    expect(screen.queryByText('Lyrics')).not.toBeInTheDocument();
-    expect(screen.getByText('Chorus')).toBeInTheDocument();
+  it.each([
+    ['**Version:** Live\n---\nLive in me', 'Live', 'Live in me'],
+    ['**Arrangement:** A\n---\n## Verse 1\nAmazing grace', 'A', 'Amazing grace'],
+    ['**Version:** Live\n---\nLive', 'Live', 'Live'],
+  ])('a version fact never cuts the lyrics: %j', async (Content, version, lyrics) => {
+    const song = parseRockSongContent({ Id: 4, Title: 'Steadfast', Content });
+    render(<SongSheet songId={4} title="Steadfast" api={api({ loadSong: async () => ({ success: true, song }) })} onClose={() => undefined} />);
+    expect((await screen.findAllByText(version))[0]).toHaveClass('v3-muted');
+    expect([...document.querySelectorAll('.v3-act-lyrics')].map((p) => p.textContent)).toEqual([lyrics]);
   });
 
   it('shows the facts, the files and the lyrics', async () => {

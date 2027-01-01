@@ -64,7 +64,7 @@ beforeEach(() => {
   send.mockReset();
   fieldSave.mockReset();
   loadSong.mockReset();
-  loadSong.mockImplementation(async ({ title }) => ({ success: true, song: { ...STEADFAST, title, version: '(based on the recording by Harbor Street)' } }));
+  loadSong.mockImplementation(async ({ title }) => ({ success: true, song: { ...STEADFAST, title, versionNote: '(based on the recording by Harbor Street)' } }));
 });
 afterEach(() => {
   delete (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo;

@@ -160,13 +160,13 @@ describe('extractYouTubeVideoId and extractYouTubeUrl', () => {
 
   it('reads the note under a fact, above the line, as the version of the song', () => {
     const content = '**Artist:** Harbor Street\n(based on the recording by Northfield Choir)\n**Key:** A\n\n---\n\n## Chorus\nSing\n(sing again)';
-    expect(parseRockSongContent({ Id: 1, Title: 'Lantern', Content: content }).version).toBe('(based on the recording by Northfield Choir)');
+    expect(parseRockSongContent({ Id: 1, Title: 'Lantern', Content: content }).versionNote).toBe('(based on the recording by Northfield Choir)');
   });
 
   it.each([
     ['a sung echo in the lyrics', '**Key:** A\n---\n(sing again)'],
     ['a line under a fact when nothing ends the facts', '**Key:** A\n(sing again)'],
   ])('does not take %s for a version', (_what, content) => {
-    expect(parseRockSongContent({ Id: 1, Title: 'Lantern', Content: content }).version).toBeUndefined();
+    expect(parseRockSongContent({ Id: 1, Title: 'Lantern', Content: content }).versionNote).toBeUndefined();
   });
 });
