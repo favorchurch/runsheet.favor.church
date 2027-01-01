@@ -740,9 +740,9 @@ const songFieldToWrite = (save: Save, itemId: number) =>
   save.fields.find((field) => field.itemId === itemId && field.kind === 'song' && !field.done && !field.unchanged && field.before !== null);
 
 /** True when a title change takes the typed song key away: "Song (Bb)" to "Song". */
-const dropsTitleKey = (before: string, after: string) => {
+const dropsTitleKey = (before: string | null, after: string) => {
   const typed = (html: string) => titleKeys(plain(html).replace(/\s+/g, ' ').trim());
-  return Boolean(typed(before)) && !typed(after);
+  return before !== null && Boolean(typed(before)) && !typed(after);
 };
 
 async function writeFields(save: Save): Promise<void> {
