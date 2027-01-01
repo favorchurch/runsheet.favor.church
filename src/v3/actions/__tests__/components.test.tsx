@@ -24,7 +24,10 @@ configure({ asyncUtilTimeout: 5000 });
 // jsdom has no TextEncoder; browsers do, and the QR encoder needs it.
 Object.assign(global, { TextEncoder });
 
+const onlineDescriptor = Object.getOwnPropertyDescriptor(navigator, 'onLine');
 afterEach(() => {
+  if (onlineDescriptor) Object.defineProperty(navigator, 'onLine', onlineDescriptor);
+  else Reflect.deleteProperty(navigator, 'onLine');
   jest.restoreAllMocks();
   delete (window as { matchMedia?: unknown }).matchMedia;
 });

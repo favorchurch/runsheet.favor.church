@@ -424,7 +424,7 @@ describe('one song reader', () => {
     await within(pane).findByText('Original key');
     expect(loaders.song).toHaveBeenCalledTimes(1);
     expect(loaders.song).toHaveBeenCalledWith(1001);
-    expect(await within(pane).findByTitle('All My Days on YouTube')).toHaveAttribute('src', 'https://www.youtube-nocookie.com/embed/a');
+    expect(within(pane).queryByTitle('All My Days on YouTube')).toBeNull();
     expect(pane.querySelector('.sg-foot')).toHaveTextContent(/^In the library since 1 Jan 2024\.$/);
 
     fireEvent.click(within(pane).getByRole('button', { name: /Sung/ }));
@@ -445,7 +445,7 @@ describe('one song reader', () => {
     );
     const shortPane = await screen.findByRole('complementary', { name: 'All My Days' });
     await within(shortPane).findByText('Original key');
-    expect(await within(shortPane).findByTitle('All My Days on YouTube')).toHaveAttribute('src', 'https://www.youtube-nocookie.com/embed/short');
+    expect(within(shortPane).queryByTitle('All My Days on YouTube')).toBeNull();
   });
 
   it('never shows one song’s late answers under another song’s title', async () => {

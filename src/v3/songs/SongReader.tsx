@@ -80,7 +80,7 @@ export interface SongReaderProps extends PaneBarRefs {
 
 /**
  * One song (issue 669, part 1): dark green top bar, facts, themes, chord sheets, closed Sung line
- * that loads history on first opening, lyrics as plain text, YouTube player on first tap, and the
+ * that loads history on first opening, lyrics as plain text, a YouTube player, and the
  * small last line. Edit, for people who can, opens the form in its place.
  */
 export function SongReader({ open, loadSong, loadHistory, year, initialSungOpen = false, ...refs }: SongReaderProps) {

@@ -1,3 +1,4 @@
+@import './song-video.css';
 /*
  * Songs (issue 669), after Gold Stamp revision 3: the list, and the place the open song takes. Tokens
  * only. The filter line and its states are the Services ones (services.css).
@@ -121,14 +122,6 @@
 .v3 .sg-song-sec { margin-top: var(--s4); }
 .v3 .sg-sec-t { font-size: var(--t-s); font-weight: 700; margin-top: var(--s2); }
 .v3 .sg-lyrics { white-space: pre-line; }
-.v3 .sg-yt { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 9; margin-top: var(--s3); padding: 0; border: 0; border-radius: var(--r2); overflow: hidden; background: var(--nav-bg); color: var(--nav-ink); font: inherit; cursor: pointer; }
-.v3 .sg-yt:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: var(--ring-offset); }
-.v3 .sg-yt iframe { width: 100%; height: 100%; border: 0; display: block; }
-.v3 .sg-yt-on { cursor: default; }
-.v3 .sg-yt-t { position: absolute; top: var(--s3); left: var(--s3); right: var(--s3); font-size: var(--t-s); font-weight: 700; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.v3 .sg-yt-t span { font-weight: 400; color: var(--nav-muted); }
-.v3 .sg-yt-play { width: var(--row-min); height: var(--row-min); stroke-width: 1; }
-.v3 .sg-yt-brand { position: absolute; right: var(--s3); bottom: var(--s2); font-size: var(--t-xs); font-weight: 700; color: var(--nav-muted); }
 /* ---------- edit and new ---------- */
 .v3 .sg-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .v3 .sg-reason { flex-basis: 100%; }
