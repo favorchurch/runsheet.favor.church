@@ -510,7 +510,7 @@ export function useReorder(params: UseReorderParams) {
     rowReorder,
     onLongPress,
     admit,
-    /** Reordering holds what awareness shows (the change bar, dots and editing marks) until Done. */
+    /** Reordering holds what awareness shows (dots, change lines and editing marks) until Done. */
     holding: active,
   };
 }

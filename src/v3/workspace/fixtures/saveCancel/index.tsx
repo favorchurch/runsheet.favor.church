@@ -25,6 +25,9 @@ export const saveCancelCardsFixtures: Record<string, ComponentType> = {
   'S542-c-invalid': screen('invalid'),
   'S542-x-compare': screen('compare'),
   'S542-x-compare-leaving': screen('compare-leaving'),
+  // The same scene with its editor open, from the other service's column (right) and this one's (left).
+  'S759-right': screen('compare-other'),
+  'S759-left': screen('compare-own'),
   // A real device copy, for tests/save-cancel-542-device.
   'S542-device': dynamic(() => import('./device').then((m) => m.DeviceFixture)),
 };

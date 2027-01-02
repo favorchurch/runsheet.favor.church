@@ -1,6 +1,7 @@
 import { APPLY_DELETE_FIELD_KEY, APPLY_POINT_FIELD_KEY } from '@/lib/v3/apply/types';
 import type { PlanActivity } from '@/lib/v3/plan/types';
 import type { V3ChangeLogEntry, V3PresenceEntry } from '@/lib/v3/store/types';
+import { readableSummary, type PlanLike } from '@/v3/history/summary';
 import type { WorkspaceChange, WorkspaceChanges } from '@/v3/workspace/types';
 
 /** Poll every 5 s while the service is on screen, once a minute while the tab is hidden. */
@@ -72,20 +73,20 @@ function titleOf(activities: readonly PlanActivity[], itemId: number | null): st
 
 /**
  * The unseen changes as the workspace shows them: one entry per changed activity (its newest
- * change), plus one per change that is not on an activity still in the plan. Newest first.
+ * change), plus one per change that is not on an activity still in the plan. Newest first. `plan`
+ * names the fields in each line.
  */
 export function toWorkspaceChanges(
   entries: readonly V3ChangeLogEntry[],
-  activities: readonly PlanActivity[],
+  plan: PlanLike,
   nowMs: number,
-  onMarkSeen?: () => void,
 ): WorkspaceChanges | undefined {
   if (entries.length === 0) return undefined;
   const sorted = [...entries].sort(newestFirst);
   const seenItems = new Set<number>();
   const items: WorkspaceChange[] = [];
   for (const entry of sorted) {
-    const title = titleOf(activities, entry.itemId);
+    const title = titleOf(plan.activities, entry.itemId);
     if (title !== null && entry.itemId !== null) {
       if (seenItems.has(entry.itemId)) continue;
       seenItems.add(entry.itemId);
@@ -93,12 +94,12 @@ export function toWorkspaceChanges(
     items.push({
       ...(title !== null && entry.itemId !== null ? { itemId: entry.itemId } : {}),
       title: title ?? 'Runsheet',
-      text: entry.summary,
+      text: readableSummary(entry, plan),
       when: relativeTime(entry.changedAt, nowMs),
       by: entry.actorDisplayName,
     });
   }
-  return { items, latest: relativeTime(sorted[0].changedAt, nowMs), onMarkSeen };
+  return { items };
 }
 
 function listNames(names: readonly string[]): string {

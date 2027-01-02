@@ -6,7 +6,7 @@ import { awarenessFixtures } from '@/v3/awareness/fixtures';
 import { historyFixtures } from '@/v3/history/fixtures';
 import { editorFixtures, editorMotionFixtures } from '@/v3/editor/fixtures';
 import { runsheetTabFixtures } from '@/v3/runsheet-tab/fixtures';
-import { liveEditFixtures, workspaceMotionFixtures } from '@/v3/live-edit/fixtures';
+import { keyboardBarFixtures, liveEditFixtures, workspaceMotionFixtures } from '@/v3/live-edit/fixtures';
 import { offlineFixtures } from '@/v3/offline/fixtures';
 import { bulkFixtures } from '@/v3/bulk/fixtures';
 import { globalRowFixtures, servicesFixtures } from '@/v3/services/fixtures';
@@ -60,6 +60,7 @@ describe('fixture registry', () => {
     editorFixtures,
     runsheetTabFixtures,
     liveEditFixtures,
+    keyboardBarFixtures,
     offlineFixtures,
     bulkFixtures,
     servicesFixtures,

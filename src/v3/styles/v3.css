@@ -1094,20 +1094,6 @@ textarea.v3-inp {
 .v3-tl {
   min-width: 0;
 }
-.v3-chg-bar {
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
-  padding: var(--s2) var(--s5);
-  font-size: var(--t-s);
-  border-bottom: 1px solid var(--rule);
-  min-height: var(--touch);
-}
-.v3-chg-bar .v3-btn-quiet {
-  margin-left: auto;
-  font-size: var(--t-s);
-  font-weight: 700;
-}
 .v3-svc-side {
   border-left: 1px solid var(--rule);
   position: sticky;

@@ -9,9 +9,9 @@ import type { ServicePlan } from '@/lib/v3/plan/types';
 import { barText, draftSend, Harness, notStored, pressSave, saveBar, storedChanges, type HarnessProps } from '@/v3/bulk/__fixtures__/harness';
 import { openDraftDevice } from '@/v3/draft/device/store';
 import { createFakeIndexedDb } from '@/v3/offline/__fixtures__/fakeIndexedDb';
-import { fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
+import { ACT, fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
 import type { WorkspaceActions } from '@/v3/workspace/types';
-import { sectionPlan, type SectionScene } from '../../fixtures/rows';
+import { SECTION_ROW, sectionPlan, type SectionScene } from '../../fixtures/rows';
 
 const SET_TIME_HINT = 'A section takes no minutes. Set its time in Section timing.';
 const UNSAVED_HEADING_HINT = 'A new section takes people and notes after Save.';
@@ -80,6 +80,11 @@ function menu(name: string) {
   return screen.getByRole('group', { name: new RegExp('row actions for ' + name) });
 }
 const rowAction = (name: string, action: string) => fireEvent.click(within(menu(name)).getByRole('button', { name: action }));
+/** The delete entry, and the answer to its question. */
+function deleteRow(name: string, label: 'Delete row' | 'Delete section') {
+  rowAction(name, label);
+  fireEvent.click(within(sheet()!).getByRole('button', { name: label }));
+}
 const entries = (name: string) => [...menu(name).querySelectorAll('.v3-bk-mi')].map((button) => button.textContent);
 function addRowChoice(choice: 'Activity' | 'Section') {
   press('Add row');
@@ -126,7 +131,8 @@ describe('a section heading in the Table', () => {
     open('sections', { plan: planOf('sections', false) });
     const heading = [...screen.getByRole('table', { name: 'Runsheet table' }).querySelectorAll<HTMLElement>('tbody tr')].find((tr) => tr.textContent!.startsWith('Fast Songs'))!;
     expect(heading).toHaveClass('v3-bk-sec');
-    expect(heading.querySelector('[data-cell], textarea, input')).toBeNull();
+    // Its cells can be selected and copied (issue 671); nothing in them opens.
+    expect(heading.querySelector('button, textarea, input')).toBeNull();
     fireEvent.doubleClick(heading.children[1]);
     fireEvent.contextMenu(heading.children[0]);
     expect(sheet()).toBeNull();
@@ -192,7 +198,7 @@ describe('a heading takes no minutes', () => {
 
   it('moves down on Enter once the section is deleted', () => {
     open();
-    rowAction('Fast Songs', 'Delete section');
+    deleteRow('Fast Songs', 'Delete section');
     select(duration('Fast Songs'));
     key(duration('Fast Songs'), 'Enter');
     expect(sheet()).toBeNull();
@@ -244,7 +250,7 @@ describe('Section timing in the Table', () => {
 
   it('leaves a deleted row out of the sheet', () => {
     open();
-    rowAction('The Joy', 'Delete activity');
+    deleteRow('The Joy', 'Delete row');
     fireEvent.doubleClick(duration('Fast Songs'));
     expect(sheet()).toHaveTextContent('Angels Medley');
     expect(sheet()).not.toHaveTextContent('The Joy');
@@ -298,16 +304,16 @@ describe('Section timing in the Table', () => {
 describe('the table menu', () => {
   it('offers Convert to section on an activity, and timing and Convert to activity on a heading', () => {
     open();
-    expect(entries('Angels Medley')).toEqual(['Insert above', 'Insert below', 'Insert section above', 'Move up', 'Move down', 'Add song', 'Convert to section', 'Delete activity']);
+    expect(entries('Angels Medley')).toEqual(['Insert above', 'Insert below', 'Insert section above', 'Move up', 'Move down', 'Add song', 'Convert to section', 'Clear contents', 'Delete row']);
     fireEvent.keyDown(screen.getByRole('group', { name: /row actions/ }), { key: 'Escape' });
-    expect(entries('Fast Songs')).toEqual(['Insert above', 'Insert below', 'Insert section above', 'Move up', 'Move down', 'Section timing', 'Convert to activity', 'Delete section']);
+    expect(entries('Fast Songs')).toEqual(['Insert above', 'Insert below', 'Insert section above', 'Move up', 'Move down', 'Section timing', 'Convert to activity', 'Clear contents', 'Delete section']);
   });
 
   it('has no section entry where the runsheet holds no sections, and keeps Add activity', () => {
     const { send } = open('before', { plan: fixturePlan({ canEdit: true }) });
     expect(screen.queryByRole('button', { name: 'Add row' })).toBeNull();
     const first = names()[0];
-    expect(entries(first)).toEqual(['Insert above', 'Insert below', 'Move up', 'Move down', 'Add song', 'Delete activity']);
+    expect(entries(first)).toEqual(['Insert above', 'Insert below', 'Move up', 'Move down', 'Add song', 'Clear contents', 'Delete row']);
     fireEvent.keyDown(screen.getByRole('group', { name: /row actions/ }), { key: 'Escape' });
     const before = rows().length;
     press('Add activity');
@@ -351,7 +357,7 @@ describe('the table menu', () => {
 
   it('strikes a deleted section through, with Restore', () => {
     open();
-    rowAction('Fast Songs', 'Delete section');
+    deleteRow('Fast Songs', 'Delete section');
     expect(row('Fast Songs')).toHaveClass('v3-dm-deleted', 'v3-bk-sec');
     expect(within(row('Fast Songs')).getByText('Deleted')).toBeInTheDocument();
     fireEvent.click(within(row('Fast Songs')).getByRole('button', { name: 'Restore' }));
@@ -519,5 +525,85 @@ describe('one draft, one Save', () => {
     expect(duration('Fast Songs').textContent).toBe(times);
     expect(barText()).toBe('2 changes not saved');
     expect(grid()).toBeInTheDocument();
+  });
+});
+
+describe('deleting rows with headings among them (runsheet 756)', () => {
+  const words = () => sheet()!.querySelector('.v3-sheet-b')!.textContent!;
+  /** A block from one row's name to another's People, its menu and the delete entry. */
+  function askRows(from: string, to: string, label: string) {
+    act(() => title(from).focus());
+    fireEvent.mouseDown(people(to), { shiftKey: true, button: 0 });
+    fireEvent.contextMenu(people(to));
+    press(label);
+  }
+
+  it('asks of one section by that name, and says the activities under it stay', () => {
+    open();
+    rowAction('Fast Songs', 'Delete section');
+    expect(sheet()).toHaveAccessibleName('Delete this section?');
+    expect(words()).toMatch(/^Fast Songs\. The activities under it stay\./);
+    expect(within(sheet()!).getByRole('button', { name: 'Delete section' })).toHaveClass('v3-btn-danger');
+  });
+
+  it('speaks only of the activities under the section that are not deleted with it', () => {
+    open();
+    askRows('Fast Songs', 'Angels Medley', 'Delete 2 rows');
+    expect(words()).toMatch(/^Fast Songs and Angels Medley\. The other activity under Fast Songs stays\./);
+  });
+
+  it('says nothing of staying when every activity under the section goes too', () => {
+    open();
+    askRows('Fast Songs', 'The Joy', 'Delete 3 rows');
+    expect(words()).toMatch(/^Fast Songs, Angels Medley and The Joy\./);
+    expect(words()).not.toMatch(/stays?\./);
+  });
+
+  it('says nothing of staying, nor counts them as moving, when the activities under it are deleted already', () => {
+    open();
+    deleteRow('Angels Medley', 'Delete row');
+    deleteRow('The Joy', 'Delete row');
+    rowAction('Fast Songs', 'Delete section');
+    expect(words()).not.toMatch(/stays?\./);
+    expect(words()).not.toMatch(/Angels Medley|The Joy/);
+  });
+
+  it('calls a row with no name as the grid does, also where it says what moves', () => {
+    open();
+    rowAction('Angels Medley', 'Insert below');
+    const box = title('New activity').querySelector('textarea')!;
+    fireEvent.change(box, { target: { value: '' } });
+    key(box, 'Enter');
+    rowAction('Angels Medley', 'Delete row');
+    expect(words()).toMatch(/Untitled activity and what follows start 5 min earlier, /);
+  });
+
+  it('takes a stored section, an unsaved one and an activity in one step, and brings all back', async () => {
+    const { send } = open();
+    rowAction('MC1', 'Insert section above');
+    const box = title('New section').querySelector('textarea')!;
+    key(box, 'Enter');
+    const before = names();
+    askRows('Welcome', 'MC1', 'Delete 3 rows');
+    expect(words()).toMatch(/^Welcome, New section and MC1\./);
+    fireEvent.click(within(sheet()!).getByRole('button', { name: 'Delete 3 rows' }));
+    expect(names()).toEqual(before.filter((name) => name !== 'New section'));
+    expect(row('Welcome')).toHaveClass('v3-dm-deleted');
+    expect(row('MC1')).toHaveClass('v3-dm-deleted');
+    press('Undo');
+    expect(names()).toEqual(before);
+    expect(row('Welcome')).not.toHaveClass('v3-dm-deleted');
+    expect(row('MC1')).not.toHaveClass('v3-dm-deleted');
+    press('Redo');
+    await pressSave();
+    expect(sent(send).deletes.map((one) => one.itemId).sort()).toEqual([SECTION_ROW.welcome, ACT.mc1].sort());
+    expect(sent(send).groups).toEqual([]);
+    expect(sent(send).newRows).toEqual([]);
+  });
+
+  it('keeps Clear contents off a section set time', () => {
+    open();
+    fireEvent.contextMenu(duration('Fast Songs'));
+    expect(screen.getByRole('button', { name: 'Clear contents' })).toBeDisabled();
   });
 });

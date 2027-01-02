@@ -16,6 +16,7 @@ import { editorFixtures, editorMotionFixtures } from '@/v3/editor/fixtures';
 import { liveEditFixtures, workspaceMotionFixtures } from '@/v3/live-edit/fixtures';
 import { offlineFixtures } from '@/v3/offline/fixtures';
 import { bulkFixtures } from '@/v3/bulk/fixtures';
+import { blockFixtures } from '@/v3/bulk/block/s671BlockIndex';
 import { homeRosterFixtures } from '@/v3/home/fixtureIndex';
 import { lookFixtures } from './look';
 import { welcomeFixtures } from './look/welcome';
@@ -24,6 +25,7 @@ import { n267Fixtures } from './gallery/n267';
 import { recoveryFixtures } from '@/v3/recovery/fixtureIndex';
 import { motionFixtures } from '@/v3/motion/fixtures';
 import { reorderFixtures } from '@/v3/live-edit/fixtures';
+import { keyboardBarFixtures } from '@/v3/live-edit/fixtures';
 import { uiFixtures } from '@/v3/ui/fixtures';
 import { eventFormFixtures } from '@/v3/events/fixtureIndex';
 import { rosterLeaderFixtures } from '@/v3/roster/leader/fixtureIndex';
@@ -73,6 +75,7 @@ export const fixtureRegistry: Record<string, ComponentType> = {
   ...liveEditFixtures,
   ...offlineFixtures,
   ...bulkFixtures,
+  ...blockFixtures,
   ...homeRosterFixtures,
   ...lookFixtures,
   ...rev5Fixtures,
@@ -112,4 +115,5 @@ export const fixtureRegistry: Record<string, ComponentType> = {
   ...arrivalHomeFixtures,
   ...arrivalRunsheetFixtures,
   ...songsFixtures,
+  ...keyboardBarFixtures,
 };

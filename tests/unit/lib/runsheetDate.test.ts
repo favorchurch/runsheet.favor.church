@@ -9,6 +9,7 @@ import {
   compareRunsheetChannels,
   sortRunsheetChannels,
   partitionRunsheetChannelsByRecency,
+  splitTrailingMonthDay,
 } from '@/lib/runsheetDate';
 
 const ymd = (d: Date | null) => (d ? [d.getFullYear(), d.getMonth() + 1, d.getDate()] : null);
@@ -217,5 +218,14 @@ describe('runsheetDate', () => {
       expect(upcoming.map((c) => c.id)).toEqual([9]);
       expect(past).toEqual([]);
     });
+  });
+});
+
+describe('splitTrailingMonthDay', () => {
+  it('reads only a valid terminal month and day after whitespace', () => {
+    expect(splitTrailingMonthDay('MNL Hall 1/3')).toEqual({ text: 'MNL Hall', monthDay: '01-03' });
+    for (const title of ['MNL 24/7', 'MNL 01/03/2027', 'MNL 02/30', 'MNL 13/01', 'MNL01/03', 'MNL 01/03 extra']) {
+      expect(splitTrailingMonthDay(title)).toEqual({ text: title, monthDay: null });
+    }
   });
 });

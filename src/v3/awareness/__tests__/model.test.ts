@@ -16,7 +16,8 @@ import {
 } from '../model';
 
 const NOW = Date.parse('2026-12-13T01:46:00.000Z');
-const activities = fixturePlan({ canEdit: true }).activities;
+const plan = fixturePlan({ canEdit: true });
+const { activities } = plan;
 
 let id = 0;
 function entry(over: Partial<V3ChangeLogEntry>): V3ChangeLogEntry {
@@ -103,7 +104,6 @@ describe('remote changes', () => {
   });
 
   it('shows one change per activity (its newest), with who and when, and a bar count', () => {
-    const onMarkSeen = jest.fn();
     const changes = toWorkspaceChanges(
       [
         entry({ revision: 1, summary: 'Older detail', changedAt: new Date(NOW - 40 * 60_000).toISOString() }),
@@ -112,9 +112,8 @@ describe('remote changes', () => {
         entry({ revision: 4, itemId: 99_999, summary: 'Deleted activity "Old"' }),
         entry({ revision: 5, itemId: null, fieldKey: 'activity', summary: 'Service time changed' }),
       ],
-      activities,
+      plan,
       NOW,
-      onMarkSeen,
     );
     expect(changes?.items).toEqual([
       { title: 'Runsheet', text: 'Service time changed', when: '12 min ago', by: 'Paolo Reyes' },
@@ -122,9 +121,7 @@ describe('remote changes', () => {
       { itemId: ACT.mc2, title: 'MC2', text: 'Detail updated', when: '12 min ago', by: 'Paolo Reyes' },
       { itemId: ACT.sermon, title: 'Sermon', text: 'Duration 42 min to 45 min', when: '12 min ago', by: 'Hannah Lim' },
     ]);
-    expect(changes?.latest).toBe('12 min ago');
-    expect(changes?.onMarkSeen).toBe(onMarkSeen);
-    expect(toWorkspaceChanges([], activities, NOW)).toBeUndefined();
+    expect(toWorkspaceChanges([], plan, NOW)).toBeUndefined();
   });
 });
 
@@ -134,21 +131,21 @@ describe('an apply-point', () => {
   it('is not a change to show, toast or mark an activity by', () => {
     expect(remoteEntries([point], 1)).toEqual([]);
     expect(landedMessage(remoteEntries([point], 1), activities)).toBeNull();
-    expect(toWorkspaceChanges(remoteEntries([point], 1), activities, NOW)).toBeUndefined();
+    expect(toWorkspaceChanges(remoteEntries([point], 1), plan, NOW)).toBeUndefined();
   });
 
   it('nor is the origin it records for a restored copy, for the toast or the last editor of a cell', () => {
     const origin = { ...point, id: point.id + 1000, entryIndex: 1, itemId: 9001, fieldKey: 'apply-delete', beforeValue: '103', afterValue: null };
     expect(remoteEntries([origin, point], 1)).toEqual([]);
     expect(landedMessage(remoteEntries([origin, point], 1), activities)).toBeNull();
-    expect(toWorkspaceChanges(remoteEntries([origin, point], 1), activities, NOW)).toBeUndefined();
+    expect(toWorkspaceChanges(remoteEntries([origin, point], 1), plan, NOW)).toBeUndefined();
   });
 
   it('lists a delete once, without the link the apply logged with it', () => {
     const removal = entry({ revision: 2, itemId: 9001, fieldKey: 'activity', beforeValue: 'Offering', summary: 'Deleted activity "Offering"' });
     const link = { ...removal, id: removal.id + 1000, entryIndex: 1, fieldKey: 'apply-delete', beforeValue: null, afterValue: '1' };
     expect(remoteEntries([link, removal], 1)).toEqual([removal]);
-    expect(toWorkspaceChanges(remoteEntries([link, removal], 1), activities, NOW)?.items).toHaveLength(1);
+    expect(toWorkspaceChanges(remoteEntries([link, removal], 1), plan, NOW)?.items).toHaveLength(1);
   });
 
   it('leaves the changes applied after it counted', () => {

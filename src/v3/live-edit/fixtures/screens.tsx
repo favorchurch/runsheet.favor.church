@@ -1,9 +1,9 @@
 'use client';
 
 import { ChevronDownIcon, ClockIcon, SignalIcon } from '@heroicons/react/24/outline';
-import { useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { CampusClock } from '@/lib/runsheetLiveProgress';
-import type { PlanActivity, SaveFieldResult } from '@/lib/v3/plan/types';
+import type { PlanActivity, SaveFieldResult, ServicePlan } from '@/lib/v3/plan/types';
 import '@/v3/actions/actions.css';
 import { ServiceActionsHost } from '@/v3/actions/ServiceActions';
 import { FIXTURE_NOW, fixtureServiceApi } from '@/v3/actions/fixtures/data';
@@ -11,7 +11,7 @@ import { PresenceAvatars } from '@/v3/awareness/PresenceAvatars';
 import '@/v3/bulk/bulk.css';
 import '@/v3/editor/editor.css';
 import '@/v3/songs/key/key.css';
-import { useActivityEditing } from '@/v3/editor/useActivityEditing';
+import { EditingFixtureContext, useActivityEditing } from '@/v3/editor/useActivityEditing';
 import type { EditorServices } from '@/v3/editor/types';
 import { VersionHistory } from '@/v3/history/VersionHistory';
 import { HISTORY_NOW, HISTORY_TIME_ZONE, fixtureHistoryClient } from '@/v3/history/fixtures/data';
@@ -34,6 +34,9 @@ import { retime, type TeamViewId } from '@/v3/workspace/model';
 import { moveTo, timeChanges } from '@/v3/workspace/reorder';
 import type { MoveRecord } from '@/v3/workspace/useReorder';
 import { ServiceWorkspace, type TodayChoice } from '@/v3/workspace/ServiceWorkspace';
+import type { WorkspaceSong } from '@/v3/workspace/types';
+import type { AwarenessClient } from '@/v3/awareness/types';
+import { OtherEditorMount, type OtherEditorControls } from '@/v3/workspace/otherEditor/OtherEditorMount';
 import { WorkspaceSkeleton } from '@/v3/workspace/states';
 import '@/v3/workspace/workspace.css';
 import { serviceWindow, type ServiceSchedule } from '../lifecycle';
@@ -79,6 +82,16 @@ const CLOCKS = {
   after: { dateKey: TODAY, minutes: 11 * 60 + 20 },
 } satisfies Record<string, CampusClock>;
 type ClockId = keyof typeof CLOCKS;
+
+/** No change awareness for the other service's editor: there is no store. */
+const NO_STORE = { success: true, available: false } as const;
+const NO_AWARENESS: AwarenessClient = {
+  getAwareness: async () => NO_STORE,
+  getChanges: async () => ({ ...NO_STORE, entries: [] }),
+  heartbeat: async () => NO_STORE,
+  markSeen: async () => NO_STORE,
+  leave: async () => NO_STORE,
+};
 
 const MARA = { name: 'Mara Santos', initials: 'MS', campus: 'Manila', email: 'mara.santos@example.org' };
 const BEA = { name: 'Bea Villanueva', initials: 'BV', campus: 'Manila', email: 'bea.villanueva@example.org' };
@@ -189,6 +202,12 @@ type Role = 'planner' | 'volunteer' | 'brisbane';
 
 export interface R6Options {
   songKeys?: boolean;
+  /** Changes the made-up plan before it is shown. Keep it stable: a new function makes a new plan. */
+  reshape?: (plan: ServicePlan) => ServicePlan;
+  /** Songs per activity instead of the fixture's. */
+  songs?: Readonly<Record<number, readonly WorkspaceSong[]>>;
+  /** The 9:00 AM service without presence, change marks and restricted notes. */
+  quiet?: boolean;
   /** Enables interactive song key editing (SONGKEYS field + made-up 4PM sibling offer) for /dev/v3/S251-edit. */
   songKeysEdit?: boolean;
   role?: Role;
@@ -369,7 +388,7 @@ function useOpeningSteps({ open, finish, focusEdit, top, act, reveal, swiped, pr
 
 function Workspace({ options, serviceId, picked, onPick }: { options: R6Options; serviceId: ServiceId; picked: boolean; onPick?: (id: number) => void }) {
   const role = options.role ?? 'planner';
-  const service: FixtureService = SERVICES[serviceId];
+  const service = useMemo<FixtureService>(() => (options.quiet ? { ...SERVICES[serviceId], busy: false } : SERVICES[serviceId]), [serviceId, options.quiet]);
   const canEdit = role !== 'volunteer';
   const clock = CLOCKS[options.clock ?? 'during'];
   const shell = useShell();
@@ -431,7 +450,8 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
   /** The S251 table shows the prep pencil and its day tag on the first activity, as an editor sees them before the service. */
   const prepOpt = options.prep ?? (options.songKeys && options.bulk ? { start: 23 * 60 + 30 } : undefined);
   const [prepStart, setPrepStart] = useState(prepOpt?.start ?? service.start);
-  const plan = useMemo(() => withStart(planned, prepStart), [planned, prepStart]);
+  const { reshape } = options;
+  const plan = useMemo(() => withStart(reshape ? reshape(planned) : planned, prepStart), [planned, prepStart, reshape]);
   const prep = useMemo<PrepHost | undefined>(() => {
     if (!prepOpt) return undefined;
     const event = service.time ? parseTimeToMinutes(service.time) : null;
@@ -468,7 +488,6 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [roles, setRoles] = useState(plan.keyRoles);
-  const [seen, setSeen] = useState(false);
   const offline = Boolean(options.offline);
   const save = useMemo<FieldSaveTransport>(() => {
     const transport = fixtureSave(options.saveFail ? 'fail' : options.conflict ? 'conflict' : 'ok');
@@ -483,7 +502,7 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
         }
       : options.songKeys
         ? MADE_UP_SONGS
-        : FIXTURE_SONGS;
+        : (options.songs ?? FIXTURE_SONGS);
   const fixtureDraft = useMemo<DraftHost | undefined>(() => {
     if (options.draft) return options.draft;
     if (!options.songKeysEdit) return undefined;
@@ -564,6 +583,8 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
 
   const historyClient = useMemo(() => fixtureHistoryClient(), []);
   const api = useMemo(() => fixtureServiceApi(), []);
+  const otherServices = useContext(EditingFixtureContext)?.services;
+  const otherEditor = useRef<OtherEditorControls>(null);
   const [historyOpen, setHistoryOpen] = useState(Boolean(options.history));
   const historyItems = useMemo<MenuItem[]>(
     () => [{ id: 'history', label: 'Version history', icon: <ClockIcon aria-hidden="true" className="v3-ic" />, onSelect: () => setHistoryOpen(true) }],
@@ -589,13 +610,15 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
       >
         {(parts) => (
           <ServiceWorkspace
+            editOther={(...tap) => otherEditor.current?.editOther(...tap) ?? null}
+            onEditingChange={(id) => (id === null ? undefined : otherEditor.current?.close())}
             plan={{ ...plan, keyRoles: roles }}
             title={options.sections && service.schedule.dateKey === null ? 'Sunday with sections' : service.title}
             time={service.time}
             date={service.date}
             sub={service.sub}
             savedAt="9:46 AM"
-            songs={options.sections ? NO_SONGS : options.songKeys ? MADE_UP_SONGS : FIXTURE_SONGS}
+            songs={options.sections ? NO_SONGS : options.songKeys ? MADE_UP_SONGS : (options.songs ?? FIXTURE_SONGS)}
             compare={options.compare || (options.sections && service.schedule.dateKey !== null) ? parts.compare : undefined}
             actions={actions}
             offline={offline}
@@ -609,8 +632,7 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
             picked={picked}
             presence={busy ? <PresenceAvatars people={PRESENCE} /> : undefined}
             editing={busy && options.editorOpen !== ACT.sermon ? { [ACT.sermon]: 'Paolo Reyes' } : undefined}
-            // The R6 grid renders start with the changes already seen (the prototype's grid has no change bar).
-            changes={service.busy && !seen && !options.bulk ? fixtureChanges(() => setSeen(true)) : undefined}
+            changes={service.busy && !options.bulk ? fixtureChanges() : undefined}
             headerTools={parts.headerTools}
             moreItems={parts.moreItems}
             initial={{
@@ -632,6 +654,8 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
           />
         )}
       </ServiceActionsHost>
+      {/* Runsheet 542: the route's own host for another service's editor, over the made-up services. */}
+      <OtherEditorMount controls={otherEditor} identity={null} services={otherServices} api={api} client={NO_AWARENESS} send={(input) => fixtureDraft!.send(input)} />
       <VersionHistory
         open={historyOpen}
         onClose={() => setHistoryOpen(false)}
