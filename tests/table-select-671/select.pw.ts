@@ -1,5 +1,5 @@
 import { expect, test, type Page } from 'playwright/test';
-import { blockMenu, cell, centre, dot, dragDot, edge, hold, holds, marked, note, pasted, playedKey, press, ready, room, saveBar, scrolled, sideways, status, toService, useCleanPages, zoomTo } from './helpers';
+import { blockMenu, cell, centre, dot, dragDot, edge, footBelow, hold, holds, marked, note, pasted, playedKey, press, ready, room, saveBar, scrolled, sideways, status, toService, useCleanPages, zoomTo } from './helpers';
 
 /**
  * Issue 671: a block of cells selected by mouse, keys and touch, copied, cleared, cut and formatted. Over /dev/v3/S671-table (three
@@ -177,7 +177,7 @@ for (const [width, scale] of [[1440, 1], [1000, 0.6], [1440, 2]] as const) {
       await page.locator('.v3-bk-wrap').evaluate((el) => el.scrollTo(0, 0));
       const start = await centre(page, '0:1');
       const wrap = (await page.locator('.v3-bk-wrap').boundingBox())!;
-      const foot = (await page.locator('.v3-bk-foot').boundingBox())!;
+      const foot = await footBelow(page);
       const low = Math.min(wrap.y + wrap.height, foot.y) - 4;
       await page.mouse.move(start.x, start.y);
       await page.mouse.down();
@@ -202,6 +202,31 @@ for (const [width, scale] of [[1440, 1], [1000, 0.6], [1440, 2]] as const) {
       expect((await scrolled(page)).pageY).toBe(0);
       // No row was lifted by it.
       await expect(page.locator('.v3-bk-grid tr[data-lifted]')).toHaveCount(0);
+    });
+  }
+}
+
+// Once the last row has come up, the corner of the room is under the rows: the block still follows to the last column.
+for (const width of [390, 820]) {
+  for (const scale of [1, 2]) {
+    test(`${width}: a drag held in the corner under the last row takes the last column, zoom ${scale * 100}%`, async ({ browser, baseURL }) => {
+      const page = await table(browser, baseURL, width);
+      if (scale !== 1) await zoomTo(page, scale);
+      await page.locator('.v3-bk-wrap').evaluate((el) => el.scrollTo(0, 0));
+      const from = (await cell(page, '0:1').boundingBox())!;
+      const wrap = (await page.locator('.v3-bk-wrap').boundingBox())!;
+      const tabs = (await page.locator('.v3-tabbar').boundingBox())!;
+      const corner = { x: wrap.x + wrap.width - 4, y: Math.min(wrap.y + wrap.height, tabs.y) - 4 };
+      await page.mouse.move(from.x + 8, from.y + 8);
+      await page.mouse.down();
+      await page.mouse.move(corner.x, corner.y, { steps: 8 });
+      const ends = () => page.locator('.v3-bk-wrap').evaluate((el) => [el.scrollWidth - el.clientWidth - el.scrollLeft, el.scrollHeight - el.clientHeight - el.scrollTop].every((rest) => rest <= 1));
+      await expect.poll(ends).toBe(true);
+      const last = (await cell(page, '12:8').boundingBox())!;
+      expect(last.y + last.height).toBeLessThan(corner.y);
+      await expect(cell(page, '12:8')).toHaveAttribute('data-rg', /r/, { timeout: 5_000 });
+      await page.mouse.up();
+      await expect(status(page)).toContainText('13 rows by 8 columns selected');
     });
   }
 }
