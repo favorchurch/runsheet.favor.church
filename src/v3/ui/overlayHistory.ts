@@ -47,6 +47,11 @@ let overlayStep = false;
 let leaving = false;
 let leavingTimer: number | undefined;
 const LEAVING_MS = 1000;
+/** Long enough for a slow browser's step back: one that never lands does not swallow what waits on it. */
+const STEP_CAP_MS = 1000;
+/** What waits for this module's own step to land. Only the latest is kept. */
+let waiting: (() => void) | null = null;
+let waitingCap: number | undefined;
 let listening = false;
 let seq = 0;
 
@@ -107,6 +112,48 @@ export function isOverlayStep(): boolean {
   return overlayStep;
 }
 
+/** A closed overlay is still to step back over its entry, or that step has not landed yet. */
+const stepPending = () => silent > 0 || closing.size > 0;
+
+function runWaiting(): void {
+  const action = waiting;
+  waiting = null;
+  window.clearTimeout(waitingCap);
+  action?.();
+}
+
+function runIfLanded(): void {
+  if (!stepPending()) runWaiting();
+}
+
+/**
+ * Runs `action` at once when no closed overlay is still stepping back. Otherwise it runs once that step
+ * has landed and every popstate listener, the app router's too, has heard it: a history entry added
+ * before then would be the one the step leaves. A later call replaces one still waiting. Returns the
+ * way to drop it.
+ */
+export function afterOverlayStep(action: () => void): () => void {
+  waiting = action;
+  window.clearTimeout(waitingCap);
+  if (stepPending()) waitingCap = window.setTimeout(runWaiting, STEP_CAP_MS);
+  else runWaiting();
+  return () => {
+    if (waiting === action) waiting = null;
+  };
+}
+
+/**
+ * The app router rewrites the current entry without any key of ours when a server answer comes late.
+ * An open overlay's entry keeps its mark, so its close still steps back over it.
+ */
+function keepingMark(data: unknown, url?: string | URL | null): unknown {
+  const at = stateOf()[OVERLAY_KEY];
+  if (typeof at !== 'string' || (data && typeof data === 'object' && OVERLAY_KEY in data)) return data;
+  if (closing.has(at) || !stack.some((entry) => entry.id === at && !entry.handedOver && !entry.popped)) return data;
+  if (url != null && new URL(url, window.location.href).pathname !== window.location.pathname) return data;
+  return { ...(data as object | null), [OVERLAY_KEY]: at };
+}
+
 /**
  * Call just before a control inside an overlay navigates to another page: the overlay's entry stays
  * behind instead of being popped, so the navigation is never undone. Back later steps over it.
@@ -124,6 +171,8 @@ function onPop() {
   if (silent > 0) {
     silent -= 1;
     markStep();
+    // After this event's other listeners.
+    if (silent === 0) window.setTimeout(runIfLanded, 0);
     return;
   }
   const at = stateOf()[OVERLAY_KEY];
@@ -164,6 +213,11 @@ export function listen() {
   if (listening) return;
   listening = true;
   window.addEventListener('popstate', onPop);
+  // Wrapped like the leave guard's own: whichever loads later calls the other.
+  const replace = window.history.replaceState;
+  window.history.replaceState = function replaceState(data: unknown, unused: string, url?: string | URL | null) {
+    replace.call(window.history, keepingMark(data, url), unused, url);
+  };
   // A reload keeps the entry's state: an overlay that is no longer open leaves no mark on it.
   if (OVERLAY_KEY in stateOf()) {
     const state = { ...stateOf() };
@@ -233,9 +287,8 @@ export function useOverlayHistory(open: boolean, onBack: () => void, options: { 
         if (entryRef.current === mine) entryRef.current = null;
         const at = stack.indexOf(mine);
         if (at !== -1) stack.splice(at, 1);
-        if (mine.popped || mine.handedOver || left || leaving) return;
         // Only the overlay whose entry is current goes back, so a page that moved on is never undone.
-        if (stateOf()[OVERLAY_KEY] !== mine.id) return;
+        if (mine.popped || mine.handedOver || left || leaving || stateOf()[OVERLAY_KEY] !== mine.id) return runIfLanded();
         silent += 1;
         window.history.back();
       }, 0);

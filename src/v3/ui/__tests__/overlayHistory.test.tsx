@@ -2,10 +2,12 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { STEP_KEY } from '@/v3/draft/leave/guard';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { StrictMode, useState } from 'react';
 import { Dialog } from '../Dialog';
 import {
+  afterOverlayStep,
   isOverlayStep,
   leavingWithOverlay,
   NoOverlayEntry,
@@ -266,5 +268,146 @@ describe('steps other features take while an overlay is open (review of #376)', 
       window.history.replaceState(window.history.state, '', '/services/1?tab=team');
     });
     expect(openOverlayCount()).toBe(1);
+  });
+});
+
+/** What the app router's HistoryUpdater does on a late server answer: its own keys only. */
+const routerReplace = (url = window.location.href) => window.history.replaceState({ __NA: true, __PRIVATE_NEXTJS_INTERNALS_TREE: [] }, '', url);
+
+describe("the app router rewrites an open overlay's entry (issue 759)", () => {
+  // Past the second that leavingWithOverlay() holds, set by a test above.
+  beforeAll(() => new Promise((resolve) => setTimeout(resolve, 1050)));
+  const open = () => {
+    render(<Two />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open outer' }));
+    return marked();
+  };
+  const closeOuter = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Close outer' }));
+    await tick();
+  };
+
+  it('keeps the mark, so closing still steps back to the entry under it', async () => {
+    window.history.replaceState({ under: true }, '');
+    const id = open();
+    act(() => routerReplace());
+    expect(marked()).toBe(id);
+    // The leave guard's own wrapping of replaceState still numbers the entry.
+    expect(window.history.state).toMatchObject({ __NA: true, [STEP_KEY]: expect.any(Number) });
+    await closeOuter();
+    expect(window.history.state).toMatchObject({ under: true });
+    expect(marked()).toBeUndefined();
+  });
+
+  it.each<[string, () => void]>([
+    ['to another page', () => routerReplace('/services/2')],
+    ['on an entry pushed without the mark', () => (window.history.pushState(withoutOverlay(window.history.state), '', '?view=bulk'), routerReplace())],
+    ['once the entry was released', () => (releaseOverlayEntry(), routerReplace())],
+  ])('adds no mark to a replace %s', async (_name, replace) => {
+    open();
+    const goBack = jest.spyOn(window.history, 'back');
+    act(replace);
+    expect(marked()).toBeUndefined();
+    await closeOuter();
+    expect(goBack).not.toHaveBeenCalled();
+    goBack.mockRestore();
+  });
+
+  it('adds no mark between a close and its step back', async () => {
+    open();
+    const goBack = jest.spyOn(window.history, 'back');
+    fireEvent.click(screen.getByRole('button', { name: 'Close outer' }));
+    routerReplace();
+    expect(marked()).toBeUndefined();
+    await tick();
+    expect(goBack).not.toHaveBeenCalled();
+    goBack.mockRestore();
+  });
+
+  it('adds no mark once the overlay was closed by Back', async () => {
+    open();
+    await back();
+    act(() => routerReplace());
+    expect(marked()).toBeUndefined();
+  });
+});
+
+describe('an action that waits for the step back of a closed overlay (issue 759)', () => {
+  const openAndClose = () => {
+    render(<Two />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open outer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close outer' }));
+  };
+  const wait = (ms: number) => act(async () => new Promise((resolve) => setTimeout(resolve, ms)));
+
+  it('runs at once with no step pending', () => {
+    const action = jest.fn();
+    afterOverlayStep(action);
+    expect(action).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits from the close, and runs after every listener of the step's popstate", async () => {
+    const order: string[] = [];
+    const router = () => order.push('router');
+    openAndClose();
+    window.addEventListener('popstate', router);
+    afterOverlayStep(() => order.push('action'));
+    expect(order).toEqual([]);
+    await tick();
+    window.removeEventListener('popstate', router);
+    expect(order).toEqual(['router', 'action']);
+  });
+
+  it('runs once the close turns out to need no step', async () => {
+    const action = jest.fn();
+    render(<Two />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open outer' }));
+    leavingWithOverlay();
+    fireEvent.click(screen.getByRole('button', { name: 'Close outer' }));
+    afterOverlayStep(action);
+    expect(action).not.toHaveBeenCalled();
+    await wait(0);
+    expect(action).toHaveBeenCalledTimes(1);
+    // leavingWithOverlay() holds for a second: the next test starts after it.
+    await wait(1050);
+  });
+
+  it('runs only the later of two, and neither once dropped', async () => {
+    const first = jest.fn();
+    const second = jest.fn();
+    const third = jest.fn();
+    openAndClose();
+    const dropFirst = afterOverlayStep(first);
+    afterOverlayStep(second);
+    // Dropping the replaced one leaves the later one waiting.
+    dropFirst();
+    await tick();
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledTimes(1);
+    cleanup();
+    openAndClose();
+    afterOverlayStep(third)();
+    await tick();
+    expect(third).not.toHaveBeenCalled();
+  });
+
+  it('runs once anyway when the step never lands, and not again if it lands late', async () => {
+    const real = window.history.back.bind(window.history);
+    const never = jest.spyOn(window.history, 'back').mockImplementation(() => undefined);
+    const action = jest.fn();
+    openAndClose();
+    afterOverlayStep(action);
+    await wait(600);
+    expect(action).not.toHaveBeenCalled();
+    await wait(600);
+    expect(action).toHaveBeenCalledTimes(1);
+    never.mockRestore();
+    const popped = nextPopState();
+    real();
+    await act(async () => {
+      await popped;
+    });
+    await tick();
+    expect(action).toHaveBeenCalledTimes(1);
   });
 });
