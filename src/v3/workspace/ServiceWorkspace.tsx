@@ -22,7 +22,7 @@ import {
   TrashIcon,
   ViewColumnsIcon,
 } from '@heroicons/react/24/outline';
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type SetStateAction } from 'react';
 import { createPortal } from 'react-dom';
 import { SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
 import { isRichTextEmpty } from '@/lib/richText';
@@ -71,7 +71,7 @@ import { useViewportFlags } from '@/v3/live-edit/useViewport';
 import { ReadingRow, WorkspaceBar, type ReorderBarProps, type WorkspaceBarState } from '@/v3/live-edit/WorkspaceBar';
 import { HINT_TIPS, MotionProvider, useMotion, type MotionPreference } from '@/v3/motion';
 import { Button, Dialog, Dot, LiveRegion, Menu, PanelRightIcon, Tag, Toast, VisuallyHidden, type MenuItem, type RowSyncState } from '@/v3/ui';
-import { isOverlayStep, useOverlayHistory, leavingWithOverlay } from '@/v3/ui/overlayHistory';
+import { afterOverlayStep, isOverlayStep, useOverlayHistory, leavingWithOverlay } from '@/v3/ui/overlayHistory';
 import { ApplyLine, dayWords } from '@/v3/apply/ApplyLine';
 import { ApplyContext } from '@/v3/apply/useApply';
 import { restoreScroll } from '@/v3/shell/scrollMemory';
@@ -476,6 +476,9 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
   );
 }
 
+/** The open editor is playing its way out: it takes no taps, and it closes whatever is opened in it. */
+const editorLeaving = () => document.querySelector('.v3-ws-editor > .v3-ed[inert]') !== null;
+
 /** What a control is called, to find it again on a header drawn anew: its words, else its spoken name. */
 const controlName = (el: Element) => el.textContent?.trim() || el.getAttribute('aria-label') || null;
 
@@ -574,9 +577,15 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     () => plan.activities.find((a) => a.id === initial?.confirmDelete) ?? null,
   );
   // T11: initialEditingId. A link from compare opens its activity's editor only where editing is on now.
-  const [editingId, setEditingId] = useState<number | null>(
+  const [editingId, putEditingId] = useState<number | null>(
     () => props.initialEditingId ?? (editorAllowed && !bulk && props.focusActivityId !== undefined ? props.focusActivityId : null),
   );
+  // An editor on its way out would close what is opened in it, so that opens in a new one.
+  const [editorRound, setEditorRound] = useState(0);
+  const setEditingId = useCallback((next: SetStateAction<number | null>) => {
+    if (typeof next === 'number' && editorLeaving()) setEditorRound((round) => round + 1);
+    putEditingId(next);
+  }, []);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   // Issue 351: the text cell open in the grid (for the bar's format tools).
@@ -1805,7 +1814,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const sectionSheet = sectionsOn ? sections.sheet(draftEditor && { rows: draftEditor.draft.rows, set: draft.set }) : null;
   /** The open editor, over the draft. */
   const editorNode = (activity: PlanActivity, close: () => void): ReactNode => (
-    <HistoryContext.Provider value={history}>
+    <HistoryContext.Provider key={editorRound} value={history}>
       <EditorDraftContext.Provider value={draftEditor?.draft ?? null}>
         <SectionEditorContext.Provider value={{ clockShift: shift, openTiming: sectionsOn ? () => openSheet(draft.resolve(activity.id), 'timing') : undefined }}>
           {renderEditor?.(activity, close)}
@@ -1826,6 +1835,9 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   // With unsaved changes Back asks first, and the editor keeps its history entry meanwhile.
   useOverlayHistory(editing !== undefined, closeOnBack, { canClose: () => draft.canClose(closeOnBack) });
   const openEditor = (id: number) => draft.openEditor(id);
+  // Drops the tap on a compared service that still waits for a closed editor's step back.
+  const dropWaitingOpen = useRef<(() => void) | null>(null);
+  useEffect(() => () => dropWaitingOpen.current?.(), []);
   // From the walk, not the last row: the last section's set end is the runsheet's end (#255).
   const plannedEnd = walkRows(shownRows, plan.serviceStartMinutes).plannedEndMinutes;
   const entitledNotes = notes;
@@ -2175,36 +2187,41 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     const openService: OpenService = (id, activityId, from) => {
       const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       // The activity already in the editor is not left.
-      if (id === plan.channelId && activityId !== undefined && activityId === editingId) return;
+      if (id === plan.channelId && activityId !== undefined && activityId === editingId && !editorLeaving()) return;
       draft.ask(() => goToService(id, activityId, from, opener));
     };
     const goToService = (id: number, activityId: number | undefined, from: Parameters<OpenService>[2], opener: HTMLElement | null) => {
+      // The latest tap wins over one still waiting.
+      dropWaitingOpen.current?.();
       if (id === plan.channelId && activityId !== undefined && editorAllowed && renderEditor) {
         editorOpener.current = opener;
         setEditingId(activityId);
         return;
       }
-      const others = compare.slots.filter((slot) => slot.service.channelId !== plan.channelId).map((slot) => slot.service);
-      const key = rememberCompare({
-        from: plan.channelId,
-        to: id,
-        with: others,
-        scrollY: window.scrollY,
-        at: activityId !== undefined ? { channelId: id, activityId, title: from?.title ?? '' } : undefined,
-        control: from?.control,
-        selfName: compactTime(compare.self.time) || compare.self.title,
-        otherNames: others.map((service) => compactName(service, compare.self)),
+      // Leaving compare writes history, so it waits for a closed editor's own step back (issue 759).
+      dropWaitingOpen.current = afterOverlayStep(() => {
+        const others = compare.slots.filter((slot) => slot.service.channelId !== plan.channelId).map((slot) => slot.service);
+        const key = rememberCompare({
+          from: plan.channelId,
+          to: id,
+          with: others,
+          scrollY: window.scrollY,
+          at: activityId !== undefined ? { channelId: id, activityId, title: from?.title ?? '' } : undefined,
+          control: from?.control,
+          selfName: compactTime(compare.self.time) || compare.self.title,
+          otherNames: others.map((service) => compactName(service, compare.self)),
+        });
+        if (id === plan.channelId) {
+          if (key) stepToOwnTimeline(key);
+          if (activityId !== undefined && !bulk) revealId.current = activityId;
+          compare.clear();
+          return;
+        }
+        props.flushSaves?.();
+        const href = key ? withParam(serviceHref(id, activityId), BACK_PARAM, key) : serviceHref(id, activityId);
+        if (props.navigate) props.navigate(href);
+        else window.location.assign(href);
       });
-      if (id === plan.channelId) {
-        if (key) stepToOwnTimeline(key);
-        if (activityId !== undefined && !bulk) revealId.current = activityId;
-        compare.clear();
-        return;
-      }
-      props.flushSaves?.();
-      const href = key ? withParam(serviceHref(id, activityId), BACK_PARAM, key) : serviceHref(id, activityId);
-      if (props.navigate) props.navigate(href);
-      else window.location.assign(href);
     };
     return (
       <div className="v3-ws v3-ws-cmp" data-phase={phase} data-tiny={viewport.tiny || undefined} data-landscape={viewport.landscape || undefined}>
