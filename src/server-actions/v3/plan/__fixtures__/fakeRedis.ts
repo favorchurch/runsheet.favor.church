@@ -52,4 +52,8 @@ export const fakeRedisClient = {
     }
     return 1;
   },
+  redisCommandWithAvailability: async (command: Array<string | number>): Promise<{ available: boolean; value: unknown }> => ({
+    available: !fakeRedis.down,
+    value: await fakeRedisClient.redisCommand(command),
+  }),
 };

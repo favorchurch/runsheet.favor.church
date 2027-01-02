@@ -19,7 +19,7 @@ import {
   ROCK_CACHE_TTL_SECONDS,
   ROCK_CACHE_VERSION_TTL_SECONDS,
 } from '@/constants/server';
-import { isRedisEnabled, redisCommand } from '@/server-actions/internal/redisClient';
+import { isRedisEnabled, redisCommand, redisCommandWithAvailability } from '@/server-actions/internal/redisClient';
 import type { RockQueryParams } from '@/types/RockQueryParams';
 
 const CACHE_NAMESPACE = `${REDIS_KEY_PREFIX}rock:object-cache`;
@@ -80,7 +80,10 @@ async function getRockObjectCacheVersion(): Promise<string | null> {
     return localVersionCache.value;
   }
 
-  const version = (await redisCommand<string>(['GET', CACHE_VERSION_KEY])) || '0';
+  // Without an answer the version is unknown, and nothing is read from the cache or kept in it.
+  const answer = await redisCommandWithAvailability<string>(['GET', CACHE_VERSION_KEY]);
+  if (!answer.available) return null;
+  const version = answer.value || '0';
   localVersionCache = {
     value: version,
     expiresAt: now + ROCK_CACHE_VERSION_TTL_SECONDS * 1000,
@@ -173,7 +176,13 @@ export async function bustRockObjectCache(): Promise<void> {
   if (!isRockObjectCacheEnabled()) return;
 
   try {
-    const nextVersion = String((await redisCommand<number>(['INCR', CACHE_VERSION_KEY])) ?? 1);
+    const raised = await redisCommand<number>(['INCR', CACHE_VERSION_KEY], { mustArrive: true });
+    if (raised === null) {
+      localVersionCache = null;
+      console.warn('[rock-cache] Redis did not confirm the new version; older answers can show until it arrives or they expire');
+      return;
+    }
+    const nextVersion = String(raised);
     localVersionCache = {
       value: nextVersion,
       expiresAt: Date.now() + ROCK_CACHE_VERSION_TTL_SECONDS * 1000,

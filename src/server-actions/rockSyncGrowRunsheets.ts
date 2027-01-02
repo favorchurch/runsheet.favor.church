@@ -1,5 +1,6 @@
 'use server';
 
+import { randomUUID } from 'node:crypto';
 import { CallerRefused } from '@/auth0-hooks/server/callerSession';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { REDIS_KEY_PREFIX } from '@/constants/server';
@@ -24,7 +25,9 @@ export async function resetGrowSyncLockForTests(): Promise<void> {
 
 async function acquireLock(): Promise<boolean> {
   if (isRedisEnabled()) {
-    return (await redisCommand<string>(['SET', LOCK_KEY, '1', 'NX', 'EX', LOCK_TTL_SECONDS])) === 'OK';
+    const token = randomUUID();
+    const undo = ['EVAL', "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) else return 0 end", 1, LOCK_KEY, token];
+    return (await redisCommand<string>(['SET', LOCK_KEY, token, 'NX', 'EX', LOCK_TTL_SECONDS], { undo })) === 'OK';
   }
   const now = Date.now();
   if (now < memoryLockUntil) return false;
