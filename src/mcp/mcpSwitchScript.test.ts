@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { createClient } from 'redis';
@@ -95,6 +95,30 @@ redisSuite('mcp-switch', () => {
     expect(await stored()).toEqual({ all: true });
   });
 
+  /** The prefix the app itself works out from the same settings. */
+  function appPrefix(env: Record<string, string>): string {
+    const before = process.env;
+    process.env = { ...before, ...env };
+    try {
+      let prefix = '';
+      jest.isolateModules(() => {
+        prefix = (jest.requireActual('@/constants/server') as { REDIS_KEY_PREFIX: string }).REDIS_KEY_PREFIX;
+      });
+      return prefix;
+    } finally {
+      process.env = before;
+    }
+  }
+
+  it.each([
+    ['production', { VERCEL_ENV: 'production', REDIS_KEY_PREFIX: '' }],
+    ['a preview', { VERCEL_ENV: 'preview', REDIS_KEY_PREFIX: '', VERCEL_GIT_COMMIT_REF: 'feat/Made_up' }],
+    ['a deployment with its own prefix', { VERCEL_ENV: 'production', REDIS_KEY_PREFIX: 'made-up-own:' }],
+  ])('writes where the app reads on %s', async (_what, env) => {
+    expect((await run(['close', 'all'], env, ['production'])).code).toBe(0);
+    expect(await client.keys('*')).toEqual([`${appPrefix(env)}mcp:switch`]);
+  });
+
   it('cannot open a step the settings do not name', async () => {
     await client.set(KEY, JSON.stringify({ steps: [1, 2, 3] }));
     const only = { APP_MCP: 'on', APP_MCP_STEPS: '1' };
@@ -106,9 +130,9 @@ redisSuite('mcp-switch', () => {
   it.each([
     ['production', { VERCEL_ENV: 'production' }, PREFIX],
     ['a deployment it cannot tell', { VERCEL_ENV: '' }, PREFIX],
-    ['the keys of production under another name', { VERCEL_ENV: 'preview', REDIS_KEY_PREFIX: 'connect:prod:' }, 'connect:prod:'],
+    ['the keys of production under another name', { VERCEL_ENV: 'preview', REDIS_KEY_PREFIX: 'runsheet:prod:' }, 'runsheet:prod:'],
     ['a prefix that does not say it is a preview', { VERCEL_ENV: 'preview', REDIS_KEY_PREFIX: 'made-up-prefix:' }, 'made-up-prefix:'],
-    ['the keys production has with no prefix set', { VERCEL_ENV: 'production', REDIS_KEY_PREFIX: '' }, 'connect:prod:'],
+    ['the keys production has with no prefix set', { VERCEL_ENV: 'production', REDIS_KEY_PREFIX: '' }, 'runsheet:prod:'],
   ])('asks for the word production before %s', async (_what, env, prefix) => {
     const key = `${prefix}mcp:switch`;
     for (const typed of [[], ['yes']]) {

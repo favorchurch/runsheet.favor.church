@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { createClient } from 'redis';
 
 const TIMEOUT_MS = 10_000;
-const PRODUCTION_PREFIX = 'connect:prod:';
+const PRODUCTION_PREFIX = 'runsheet:prod:';
 const PREVIEW_PREFIX = 'connect:preview:';
 const USAGE = `Usage: node scripts/mcp-switch.mjs show
        node scripts/mcp-switch.mjs close all
