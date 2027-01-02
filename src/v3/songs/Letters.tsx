@@ -4,10 +4,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import { LETTERS, type LetterPlaces } from '@/lib/v3/songs/letters';
 import { PAGE_SIZE } from '@/lib/v3/songs/query';
 import { cx } from '@/v3/ui';
-import { useMedia } from './frame';
+import { TALL, useMedia } from './frame';
 
-/** Under 900 the letters stand in a tall bar at the right edge, which a thumb drags along. On a low screen they are a row, as from 900. */
-const TALL = '(max-width: 899px) and (min-height: 560px)';
 /** The click that a lifted finger still gives comes well within this. */
 const CLICK_MS = 500;
 const ROWS = '[data-letter]';
@@ -38,6 +36,7 @@ export interface LettersProps {
  * the first row in view is marked. One with no entry does nothing.
  */
 export function Letters({ places, list, page, held, loading, rows, online, what, onPage }: LettersProps) {
+  /** Under 900 the letters stand in a tall bar at the right edge, which a thumb drags along. On a low screen they are a row, as from 900. */
   const tall = useMedia(TALL, false);
   const [current, setCurrent] = useState<string>();
   /** The letter under the finger that came first, and how far down the bar it is. */

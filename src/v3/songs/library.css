@@ -90,7 +90,7 @@
 
 /* ---------- A to Z (issue 800): look A under 900, look B from 900. Rico, 2 January 2027: "A mobile, B desktop" ---------- */
 /* --sg-line: where the list starts, under the bars that stay. A row gone to by its letter stops there (./Letters.tsx reads it). */
-.v3 .sg-page { --sg-strip: 0px; --sg-line: calc(var(--bar-h) + var(--sg-strip)); }
+.v3 .sg-page { --sg-none: calc(var(--s1) * 0); --sg-strip: var(--sg-none); --sg-line: calc(var(--bar-h) + var(--sg-strip)); }
 @media (max-width: 899px) { .v3 .v3-main:has(> .v3-offline-strip) .sg-page { --sg-strip: calc(var(--s2) * 2 + var(--t-s) * 1.4); } }
 .v3 .sg-page:has(.sg-letters-row) { --sg-line: calc(var(--bar-h) + var(--sg-strip) + var(--touch) + var(--hair)); }
 .v3 .sg-letters ol { display: flex; margin: 0; padding: 0; list-style: none; }
@@ -117,7 +117,7 @@
 .v3 .sg-letters-tall i { width: calc(var(--s5) - var(--s1) / 2); height: min(calc(var(--s5) - var(--s1) / 2), 100%); }
 .v3 .sg-letters-big { position: absolute; right: calc(100% + var(--s3)); display: grid; place-items: center; width: var(--row-min); height: var(--row-min); transform: translateY(-50%); border-radius: var(--r2); background: var(--nav-bg); color: var(--nav-ink); box-shadow: var(--shadow); font-size: var(--t-3xl); font-weight: 700; line-height: 1; pointer-events: none; }
 .v3 .sg-letters-big.sg-letters-none { background: var(--sunk); color: var(--muted); }
-.v3 .sg-page:has(.sg-letters-tall) > :is(.sg-list, .sg-note, .v3-svcs-err) { margin-right: max(0px, var(--touch) - var(--s4) - var(--s2) - max(0px, (100vw - var(--page-max)) / 2)); }
+.v3 .sg-page:has(.sg-letters-tall) > :is(.sg-list, .sg-note, .v3-svcs-err) { margin-right: max(var(--sg-none), var(--touch) - var(--s4) - var(--s2) - max(var(--sg-none), (100vw - var(--page-max)) / 2)); }
 
 /* look A: a raised white band for each letter, its heading under the bar while its rows scroll */
 .v3 .sg-band { margin-left: calc(var(--s4) * -1); }
@@ -134,7 +134,7 @@
 .v3 .sg-who-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-m); font-weight: 700; }
 .v3 .sg-who-c { font-size: var(--t-s); white-space: nowrap; font-variant-numeric: tabular-nums; }
 /* whole titles on one line: one with no room goes to the next line, which is not shown, and one longer than the line is cut */
-.v3 .sg-who-s { grid-column: 1 / -1; display: flex; flex-wrap: wrap; height: 1.4em; overflow: hidden; color: var(--muted); font-size: var(--t-s); line-height: 1.4; }
+.v3 .sg-who-s { grid-column: 1 / -1; display: flex; flex-wrap: wrap; height: calc(var(--t-s) * 1.4); overflow: hidden; color: var(--muted); font-size: var(--t-s); line-height: 1.4; }
 .v3 .sg-who-s > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .v3 .sg-who-s > span + span::before { content: '·'; margin: 0 var(--s1); }
 @media (hover: hover) { .v3 .sg-who:hover { background: var(--sunk); } }
