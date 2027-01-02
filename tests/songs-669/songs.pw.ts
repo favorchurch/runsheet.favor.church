@@ -361,6 +361,8 @@ test.describe('pages', () => {
       await expect(range(page)).toHaveText('51–100 of 120');
       await page.evaluate(() => window.scrollTo(0, 700));
       await expect.poll(() => scrolled(page)).toBe(700);
+      // The page hears of the scroll in the next frame, and notes the place then.
+      await page.evaluate(() => new Promise((heard) => requestAnimationFrame(() => requestAnimationFrame(heard))));
 
       await page.reload();
       await expect(range(page)).toHaveText('51–100 of 120');
