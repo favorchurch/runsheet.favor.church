@@ -42,7 +42,7 @@ async function optionsActOnTheRange(page: Page) {
   await expect(marked(page)).toHaveCount(6);
   await expect(blockMenu(page)).toHaveAccessibleName('6 selected cells');
   const before = await words(page);
-  await blockMenu(page).getByRole('button', { name: 'Clear', exact: true }).tap();
+  await blockMenu(page).getByRole('button', { name: 'Clear contents', exact: true }).tap();
   for (const at of ['5:1', '6:1', '7:1']) await expect.poll(() => holds(page, at)).toMatch(/^0 /);
   for (const at of ['5:2', '6:2', '7:2']) await expect(cell(page, at)).toContainText('–');
   await page.keyboard.press('ControlOrMeta+z');

@@ -35,6 +35,8 @@ export interface TableDraft {
   /** A new activity directly after another (null: first). Its draft id, or null when none was added. */
   add: (after: number | null) => number | null;
   remove: (itemId: number) => void;
+  /** Several rows as one step for Undo (runsheet 756). */
+  removeMany: (itemIds: readonly number[]) => void;
   restore: (itemId: number) => void;
   /** Puts an activity directly after another (null: first). */
   move: (itemId: number, after: number | null) => void;

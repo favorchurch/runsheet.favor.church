@@ -10,6 +10,7 @@ const transition = () => import('./TabTransition');
 const services = () => import('@/v3/services/fixtures/ServicesFixtures');
 const avatarPhoto = () => import('./AvatarPhoto');
 const connectedAssistants = () => import('./ConnectedAssistants');
+const songsMenu = () => import('./SongsMenu');
 
 /** Shell and sign-in renders (SPEC section 9) for /dev/v3/[render]. */
 export const shellFixtures: Record<string, ComponentType> = {
@@ -66,4 +67,8 @@ export const shellFixtures: Record<string, ComponentType> = {
   'S3-switched': dynamic(() => connectedAssistants().then((m) => m.S3Switched)),
   'S3-unread': dynamic(() => connectedAssistants().then((m) => m.S3Unread)),
   'S3-empty': dynamic(() => connectedAssistants().then((m) => m.S3Empty)),
+  // Songs in the Account window (issue 766): with no Connect AI, the earlier one, and the app's own button.
+  'SM766-account': dynamic(() => songsMenu().then((m) => m.SM766AccountNone)),
+  'SM766-account-legacy': dynamic(() => songsMenu().then((m) => m.SM766AccountLegacy)),
+  'SM766-account-own': dynamic(() => songsMenu().then((m) => m.SM766AccountOwn)),
 };

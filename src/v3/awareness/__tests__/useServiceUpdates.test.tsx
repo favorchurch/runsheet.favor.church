@@ -10,7 +10,7 @@ import { POLL_HIDDEN_MS, POLL_VISIBLE_MS } from '../model';
 import type { AwarenessClient } from '../types';
 import { useServiceUpdates, type ServiceUpdatesOptions } from '../useServiceUpdates';
 
-const activities = fixturePlan({ canEdit: true }).activities;
+const { activities, columns } = fixturePlan({ canEdit: true });
 const ME = 1;
 const PAOLO = 2;
 
@@ -112,7 +112,7 @@ function setup(s: FakeStore, extra: Partial<ServiceUpdatesOptions> = {}) {
   const client = fakeClient(s);
   const onRemoteChange = jest.fn();
   const hook = renderHook((props: Partial<ServiceUpdatesOptions>) =>
-    useServiceUpdates({ channelId: 7, activities, client, onRemoteChange, ...extra, ...props }),
+    useServiceUpdates({ channelId: 7, activities, columns, client, onRemoteChange, ...extra, ...props }),
   );
   return { client, onRemoteChange, hook };
 }
@@ -152,7 +152,7 @@ describe('opening a service', () => {
       return result;
     });
     const onRemoteChange = jest.fn();
-    const hook = renderHook(() => useServiceUpdates({ channelId: 7, activities, client, onRemoteChange }));
+    const hook = renderHook(() => useServiceUpdates({ channelId: 7, activities, columns, client, onRemoteChange }));
     await flush();
     expect(onRemoteChange).toHaveBeenCalledTimes(1);
     expect(hook.result.current.toast).toBe('Paolo Reyes changed MC2.');
@@ -174,7 +174,7 @@ describe('opening a service', () => {
     });
     s.current = 2;
     const onRemoteChange = jest.fn();
-    const hook = renderHook(() => useServiceUpdates({ channelId: 7, activities, client, onRemoteChange }));
+    const hook = renderHook(() => useServiceUpdates({ channelId: 7, activities, columns, client, onRemoteChange }));
     await flush();
     expect(onRemoteChange).not.toHaveBeenCalled();
     expect(hook.result.current.toast).toBeNull();
@@ -255,7 +255,7 @@ describe('opening a service', () => {
     expect(client.markSeen).toHaveBeenCalledTimes(1);
     land(s, entry(5, PAOLO, ACT.sermon));
     await advance(POLL_VISIBLE_MS);
-    act(() => hook.result.current.markSeen());
+    hook.unmount();
     await flush();
     // The revision-5 write waits for the revision-4 one, so the store ends on 5.
     expect(client.markSeen).toHaveBeenCalledTimes(1);
@@ -450,7 +450,7 @@ describe('leaving or switching mid-request', () => {
       await gate.promise;
       return realAwareness(id);
     });
-    const hook = renderHook(() => useServiceUpdates({ channelId: 7, activities, client }));
+    const hook = renderHook(() => useServiceUpdates({ channelId: 7, activities, columns, client }));
     await flush();
     hook.unmount();
     gate.resolve();
@@ -471,7 +471,7 @@ describe('leaving or switching mid-request', () => {
       if (channel === 7) await gate.promise;
       return channel === 7 ? realChanges(channel, since) : { success: true, available: true, currentRevision: 4, entries: [] };
     });
-    const hook = renderHook((props: { channelId: number }) => useServiceUpdates({ channelId: props.channelId, activities, client }), {
+    const hook = renderHook((props: { channelId: number }) => useServiceUpdates({ channelId: props.channelId, activities, columns, client }), {
       initialProps: { channelId: 7 },
     });
     await flush();
@@ -499,19 +499,6 @@ describe('presence', () => {
 });
 
 describe('clearing marks', () => {
-  it('Mark as seen clears the marks and moves the seen marker to the latest revision', async () => {
-    const s = store({ lastSeen: 0 });
-    land(s, entry(1, PAOLO, ACT.mc2));
-    const { client, hook } = setup(s);
-    await flush();
-    land(s, entry(2, PAOLO, ACT.sermon));
-    await advance(POLL_VISIBLE_MS);
-    expect(hook.result.current.changes?.items).toHaveLength(2);
-    act(() => hook.result.current.changes?.onMarkSeen?.());
-    expect(hook.result.current.changes).toBeUndefined();
-    expect(client.markSeen).toHaveBeenLastCalledWith({ channelId: 7, revision: 2 });
-  });
-
   it('leaving the service marks everything seen and drops presence', async () => {
     const s = store({ lastSeen: 0 });
     land(s, entry(3, PAOLO, ACT.mc2));
@@ -526,13 +513,20 @@ describe('clearing marks', () => {
   });
 
   it('closing the tab also counts as leaving, once', async () => {
-    const s = store();
+    const s = store({ lastSeen: 0 });
+    land(s, entry(3, PAOLO, ACT.mc2));
     const { client, hook } = setup(s);
     await flush();
+    // A change that arrives while the service is open was on screen too.
+    land(s, entry(4, PAOLO, ACT.sermon));
+    await advance(POLL_VISIBLE_MS);
+    expect(hook.result.current.changes?.items).toHaveLength(2);
+    expect(client.markSeen).not.toHaveBeenCalled();
     act(() => {
       window.dispatchEvent(new Event('pagehide'));
     });
     hook.unmount();
+    expect(client.markSeen.mock.calls).toEqual([[{ channelId: 7, revision: 4 }]]);
     expect(client.leave).toHaveBeenCalledTimes(1);
   });
 });
@@ -546,7 +540,7 @@ describe('one request per poll tick (client.poll)', () => {
     }));
     const polling = { ...client, poll } satisfies AwarenessClient;
     const onRemoteChange = jest.fn();
-    const hook = renderHook(() => useServiceUpdates({ channelId: 7, activities, client: polling, onRemoteChange }));
+    const hook = renderHook(() => useServiceUpdates({ channelId: 7, activities, columns, client: polling, onRemoteChange }));
     return { client, poll, onRemoteChange, hook };
   }
 

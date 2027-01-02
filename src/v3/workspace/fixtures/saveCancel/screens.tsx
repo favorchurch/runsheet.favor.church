@@ -35,7 +35,10 @@ export type CardsScene =
   | 'unkept'
   | 'invalid'
   | 'compare'
-  | 'compare-leaving';
+  | 'compare-leaving'
+  // Runsheet 542: the editor over Compare, opened from the other service's column and from this one's.
+  | 'compare-other'
+  | 'compare-own';
 
 export const PERSON = { personId: 7, campus: 'Manila' };
 const CHANGED_TITLE = 'MC2 and offering';
@@ -204,6 +207,19 @@ function begin(scene: CardsScene, screen: DraftScreen) {
           );
         });
       });
+    case 'compare-other':
+    case 'compare-own': {
+      const service = scene === 'compare-own' ? '9' : '11';
+      // Once the app router has marked the entry: the editor pushes its own (see useOpenOnceRouted).
+      return once(
+        () => (window.history.state?.__NA ? document.body : null),
+        () =>
+          once(named('button', /^Compare with /), (toggle) => {
+            toggle.click();
+            once(named('a', new RegExp(`, open MC2 in ${service}`)), (link) => link.click());
+          }),
+      );
+    }
     default:
       return undefined;
   }
@@ -223,7 +239,7 @@ function keptDevice(): DraftDevice {
 }
 
 export function CardsSceneScreen({ scene }: { scene: CardsScene }) {
-  const compared = scene === 'compare' || scene === 'compare-leaving';
+  const compared = scene.startsWith('compare');
   const draft = useMemo<DraftHost>(
     () => ({
       identity: scene === 'found' || scene === 'unkept' ? PERSON : null,

@@ -1,7 +1,7 @@
 'use client';
 
 import { ChevronDownIcon, ClockIcon, SignalIcon } from '@heroicons/react/24/outline';
-import { useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { CampusClock } from '@/lib/runsheetLiveProgress';
 import type { PlanActivity, SaveFieldResult, ServicePlan } from '@/lib/v3/plan/types';
 import '@/v3/actions/actions.css';
@@ -11,7 +11,7 @@ import { PresenceAvatars } from '@/v3/awareness/PresenceAvatars';
 import '@/v3/bulk/bulk.css';
 import '@/v3/editor/editor.css';
 import '@/v3/songs/key/key.css';
-import { useActivityEditing } from '@/v3/editor/useActivityEditing';
+import { EditingFixtureContext, useActivityEditing } from '@/v3/editor/useActivityEditing';
 import type { EditorServices } from '@/v3/editor/types';
 import { VersionHistory } from '@/v3/history/VersionHistory';
 import { HISTORY_NOW, HISTORY_TIME_ZONE, fixtureHistoryClient } from '@/v3/history/fixtures/data';
@@ -35,6 +35,8 @@ import { moveTo, timeChanges } from '@/v3/workspace/reorder';
 import type { MoveRecord } from '@/v3/workspace/useReorder';
 import { ServiceWorkspace, type TodayChoice } from '@/v3/workspace/ServiceWorkspace';
 import type { WorkspaceSong } from '@/v3/workspace/types';
+import type { AwarenessClient } from '@/v3/awareness/types';
+import { OtherEditorMount, type OtherEditorControls } from '@/v3/workspace/otherEditor/OtherEditorMount';
 import { WorkspaceSkeleton } from '@/v3/workspace/states';
 import '@/v3/workspace/workspace.css';
 import { serviceWindow, type ServiceSchedule } from '../lifecycle';
@@ -80,6 +82,16 @@ const CLOCKS = {
   after: { dateKey: TODAY, minutes: 11 * 60 + 20 },
 } satisfies Record<string, CampusClock>;
 type ClockId = keyof typeof CLOCKS;
+
+/** No change awareness for the other service's editor: there is no store. */
+const NO_STORE = { success: true, available: false } as const;
+const NO_AWARENESS: AwarenessClient = {
+  getAwareness: async () => NO_STORE,
+  getChanges: async () => ({ ...NO_STORE, entries: [] }),
+  heartbeat: async () => NO_STORE,
+  markSeen: async () => NO_STORE,
+  leave: async () => NO_STORE,
+};
 
 const MARA = { name: 'Mara Santos', initials: 'MS', campus: 'Manila', email: 'mara.santos@example.org' };
 const BEA = { name: 'Bea Villanueva', initials: 'BV', campus: 'Manila', email: 'bea.villanueva@example.org' };
@@ -194,7 +206,7 @@ export interface R6Options {
   reshape?: (plan: ServicePlan) => ServicePlan;
   /** Songs per activity instead of the fixture's. */
   songs?: Readonly<Record<number, readonly WorkspaceSong[]>>;
-  /** The 9:00 AM service without presence, the change bar and restricted notes. */
+  /** The 9:00 AM service without presence, change marks and restricted notes. */
   quiet?: boolean;
   /** Enables interactive song key editing (SONGKEYS field + made-up 4PM sibling offer) for /dev/v3/S251-edit. */
   songKeysEdit?: boolean;
@@ -476,7 +488,6 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [roles, setRoles] = useState(plan.keyRoles);
-  const [seen, setSeen] = useState(false);
   const offline = Boolean(options.offline);
   const save = useMemo<FieldSaveTransport>(() => {
     const transport = fixtureSave(options.saveFail ? 'fail' : options.conflict ? 'conflict' : 'ok');
@@ -572,6 +583,8 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
 
   const historyClient = useMemo(() => fixtureHistoryClient(), []);
   const api = useMemo(() => fixtureServiceApi(), []);
+  const otherServices = useContext(EditingFixtureContext)?.services;
+  const otherEditor = useRef<OtherEditorControls>(null);
   const [historyOpen, setHistoryOpen] = useState(Boolean(options.history));
   const historyItems = useMemo<MenuItem[]>(
     () => [{ id: 'history', label: 'Version history', icon: <ClockIcon aria-hidden="true" className="v3-ic" />, onSelect: () => setHistoryOpen(true) }],
@@ -597,6 +610,8 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
       >
         {(parts) => (
           <ServiceWorkspace
+            editOther={(...tap) => otherEditor.current?.editOther(...tap) ?? null}
+            onEditingChange={(id) => (id === null ? undefined : otherEditor.current?.close())}
             plan={{ ...plan, keyRoles: roles }}
             title={options.sections && service.schedule.dateKey === null ? 'Sunday with sections' : service.title}
             time={service.time}
@@ -617,8 +632,7 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
             picked={picked}
             presence={busy ? <PresenceAvatars people={PRESENCE} /> : undefined}
             editing={busy && options.editorOpen !== ACT.sermon ? { [ACT.sermon]: 'Paolo Reyes' } : undefined}
-            // The R6 grid renders start with the changes already seen (the prototype's grid has no change bar).
-            changes={service.busy && !seen && !options.bulk ? fixtureChanges(() => setSeen(true)) : undefined}
+            changes={service.busy && !options.bulk ? fixtureChanges() : undefined}
             headerTools={parts.headerTools}
             moreItems={parts.moreItems}
             initial={{
@@ -640,6 +654,8 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
           />
         )}
       </ServiceActionsHost>
+      {/* Runsheet 542: the route's own host for another service's editor, over the made-up services. */}
+      <OtherEditorMount controls={otherEditor} identity={null} services={otherServices} api={api} client={NO_AWARENESS} send={(input) => fixtureDraft!.send(input)} />
       <VersionHistory
         open={historyOpen}
         onClose={() => setHistoryOpen(false)}

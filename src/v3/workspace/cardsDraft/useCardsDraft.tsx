@@ -45,6 +45,7 @@ import { fieldKey, type FieldEntry, type FieldSyncSnapshot } from '@/v3/sync/fie
 import { applyLocalEdits, detailColumnKey, storedValue } from '@/v3/sync/overlay';
 import { SyncChip, type DraftChipState } from '@/v3/sync/SyncChip';
 import { retime } from '../model';
+import { keysCovered, namesActivity } from '../otherEditor/shared';
 import type { WorkspaceSong } from '../types';
 
 /** What the route (or a fixture) gives the workspace so that it can keep and save a draft. */
@@ -62,6 +63,11 @@ export interface DraftHost {
   legacy?: ReadLegacy;
   /** The draft waits while the person is on another service of the day (issue 670). */
   keep?: boolean;
+  /**
+   * An editor over another screen: the other service's, from Compare. Its ways out ask about this draft only,
+   * and a draft found later is left to that service's page.
+   */
+  over?: boolean;
   /** Fixtures: how long the Table's bar says "Saved". */
   savedMs?: number;
   /** Fixtures: runs once when the draft is ready, to put a scene on screen. */
@@ -523,7 +529,9 @@ export function useCardsDraft(options: CardsDraftOptions) {
     dirty,
     save,
     discard,
-    keeps: host.keep ? (href) => switchesTo(plan.channelId, href) : undefined,
+    // Compare's link to an activity is asked about by whoever follows it. Asked by the link itself, a Save could
+    // draw the link anew and turn the click into a page load.
+    keeps: (href) => namesActivity(href) || (Boolean(host.keep) && switchesTo(plan.channelId, href)),
     dialog: (question) => (
       <LeaveDialog
         open
@@ -537,7 +545,8 @@ export function useCardsDraft(options: CardsDraftOptions) {
     ),
   });
   /** Runs `action` at once when nothing is unsaved, else asks first. */
-  const ask = (action: () => void) => (on ? guard.ask(action) : action());
+  // Also for someone who may not change this runsheet: another service's editor over it may hold changes.
+  const ask = (action: () => void) => (host.over ? guard.askOwn(action) : guard.ask(action));
 
   // A draft from another tab has its own rows: none of them is one this page has stored.
   useEffect(() => {
@@ -574,6 +583,8 @@ export function useCardsDraft(options: CardsDraftOptions) {
     if (!on) return;
     const onKey = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 's') return;
+      // The other service's editor is over this screen: Save is about that service only.
+      if (keysCovered()) return;
       // The editor hears its own; here are the Table and reordering.
       if (latest.current.view !== 'table' && !latest.current.reorder.current?.active) return;
       event.preventDefault();
@@ -740,6 +751,7 @@ export function useCardsDraft(options: CardsDraftOptions) {
         return apply({ kind: 'add', after: after === null ? null : resolve(after), values: latest.current.newRow() }) ? nextId : null;
       },
       remove: (itemId) => void apply({ kind: 'delete', id: resolve(itemId) }),
+      removeMany: (itemIds) => void apply({ kind: 'delete-rows', ids: itemIds.map(resolve) }),
       restore: (itemId) => void apply({ kind: 'restore', id: resolve(itemId) }),
       move: (itemId, after) => void apply({ kind: 'move', id: resolve(itemId), after: after === null ? null : resolve(after) }),
       addSection: (before) => {
@@ -942,7 +954,7 @@ export function useCardsDraft(options: CardsDraftOptions) {
 
   const elements: ReactNode = on ? (
     <>
-      {guard.dialog}      {found ? (
+      {guard.dialog}      {found && !host.over ? (
         <FoundDialog
           open
           count={draftCount(found.draft)}
@@ -989,6 +1001,10 @@ export function useCardsDraft(options: CardsDraftOptions) {
     rows: listRows,
     dirty,
     saving: on && saving,
+    /** A draft from an earlier visit or another tab waits for Continue or Discard. */
+    found: on && found !== null,
+    /** A toast or a dialog of this draft is on screen. */
+    showing: on && ((movedNotice && moved) || reviewOpen || (discarded !== null && draft.past === discarded.past)),
     /** A draft is open, found or on its way: the Runsheet tab stays on its day. */
     open: on && (count > 0 || found !== null || saving),
     /** The device copy has been read, so whether a draft is open or found is known. */
@@ -1046,8 +1062,8 @@ export function useCardsDraft(options: CardsDraftOptions) {
     onKeySet: recordKeySet,
     otherServiceKeyTargets: offerKeyTargets,
     applyKeyToOtherService: host.applyKeyToOtherService,
-    /** A section change as one step of the draft. */
-    section: (change: SectionChange): boolean => apply(sectionOp(change, resolve)),
+    /** A section change as one step of the draft. `seen`: made over the values the person was looking at. */
+    section: (change: SectionChange, seen?: boolean): boolean => apply(sectionOp(change, resolve, seen)),
     /** A new section above the stored row `before` (null: at the end). Its draft id, or null when it was not added. */
     addSection(before: number | null): number | null {
       const { nextId } = controller.getSnapshot().draft;
@@ -1100,7 +1116,7 @@ export function useCardsDraft(options: CardsDraftOptions) {
       else {
         // WebKit moves the page to the popped entry's own scroll after this: the place is held meanwhile.
         holdScroll();
-        if (!controller.getSnapshot().saving) window.setTimeout(() => guard.ask(close), 0);
+        if (!controller.getSnapshot().saving) window.setTimeout(() => ask(close), 0);
       }
       return false;
     },

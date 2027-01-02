@@ -62,7 +62,7 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function releaseOnce(key: string, token: string): Promise<void> {
   if (isRedisEnabled()) {
-    await redisCommand(['EVAL', RELEASE_SCRIPT, 1, key, token]);
+    await redisCommand(['EVAL', RELEASE_SCRIPT, 1, key, token], { mustArrive: true });
     return;
   }
   if (memory.get(key)?.token === token) memory.delete(key);
@@ -74,7 +74,7 @@ export async function claimLease(name: string): Promise<LeaseClaim> {
   if (isRedisEnabled()) {
     for (let attempt = 1; ; attempt++) {
       // A rejected command counts as no answer: retried, then unavailable, never thrown to the caller.
-      const set = await redisCommand<string>(['SET', key, token, 'NX', 'PX', LEASE_TTL_MS]).catch(() => null);
+      const set = await redisCommand<string>(['SET', key, token, 'NX', 'PX', LEASE_TTL_MS], { undo: ['EVAL', RELEASE_SCRIPT, 1, key, token] }).catch(() => null);
       if (set === 'OK') break;
       // SET NX answers null both when the key is held and when Redis is down; GET tells them apart. Our own
       // token means a SET that Redis applied but whose answer was lost: the lease is ours.

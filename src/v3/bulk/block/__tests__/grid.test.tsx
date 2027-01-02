@@ -242,6 +242,46 @@ describe('selecting a block', () => {
   });
 });
 
+describe('a block that was clicked away from', () => {
+  const click = (at: string) => {
+    fireEvent.mouseDown(cell(at), { button: 0 });
+    fireEvent.mouseUp(cell(at));
+    fireEvent.click(cell(at));
+  };
+  const twoByTwo = () => {
+    render(<Harness />);
+    click('5:2');
+    key('5:2', 'ArrowDown', { shiftKey: true });
+    key('5:2', 'ArrowRight', { shiftKey: true });
+    expect(marked()).toHaveLength(4);
+  };
+
+  it('stays ended when its first cell is clicked again', () => {
+    twoByTwo();
+    click('8:4');
+    expect(marked()).toEqual([]);
+    click('5:2');
+    expect(marked()).toEqual([]);
+  });
+
+  it('stays ended after Enter has moved on and its first cell is clicked again', () => {
+    twoByTwo();
+    key('5:2', 'Enter');
+    click('8:4');
+    click('5:2');
+    expect(marked()).toEqual([]);
+  });
+
+  it('leaves its other cells alone when Delete is pressed on its first cell', () => {
+    twoByTwo();
+    const before = cell('6:3').textContent;
+    click('8:4');
+    click('5:2');
+    key('5:2', 'Delete');
+    expect(cell('6:3').textContent).toBe(before);
+  });
+});
+
 describe('copying a block', () => {
   it('writes tabbed text and a table at once, and marks the block as copied', () => {
     render(<Harness />);

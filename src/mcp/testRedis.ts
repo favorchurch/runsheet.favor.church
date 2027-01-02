@@ -52,7 +52,7 @@ export async function emptyRedis(): Promise<void> {
   client.destroy();
 }
 
-type Client = { destroy(): void };
+type Client = { isOpen: boolean; destroy(): void };
 const clients: Client[] = [];
 
 /** The `redis` module with every client it makes kept, so that the test can close them and Jest can end. */
@@ -96,7 +96,7 @@ export function redisSuite(title: string, body: (stop: () => Promise<void>) => v
       process.env.TEST_REDIS_URL = server.url;
     });
     afterAll(async () => {
-      for (const client of clients.splice(0)) client.destroy();
+      for (const client of clients.splice(0)) if (client.isOpen) client.destroy();
       delete process.env.TEST_REDIS_URL;
       await stop();
     });

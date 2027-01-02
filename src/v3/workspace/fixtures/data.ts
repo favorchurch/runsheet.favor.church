@@ -229,10 +229,8 @@ export const FIXTURE_SONGS: Record<number, WorkspaceSong[]> = {
   [ACT.slowSongs]: [SONG('s4', 'Steadfast', 'D', 68), SONG('s5', 'Anchor of My Soul', 'E', 72), SONG('s6', 'Even Here', 'C', 64)],
 };
 
-export function fixtureChanges(onMarkSeen?: () => void): WorkspaceChanges {
+export function fixtureChanges(): WorkspaceChanges {
   return {
-    latest: '12 min ago',
-    onMarkSeen,
     items: [
       { itemId: ACT.sermon, title: 'Sermon', text: 'Duration 42 min to 45 min', by: 'Paolo Reyes', when: '12 min ago' },
       { itemId: ACT.ministry, title: 'Ministry Time and Salvation Altar Call', text: 'Starts 10:29 AM, was 10:26 AM', by: 'Paolo Reyes', when: '12 min ago', shift: true },

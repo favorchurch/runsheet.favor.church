@@ -35,13 +35,15 @@ function scrollCell(cell: HTMLElement, by: number, partial = false): boolean {
 /**
  * Where the grid's menu panel floats beside its cell (issue 351 M3), for the cell menu and the block's: placed
  * before it shows and again whenever the cell or the window moves, focus on its first button, closed by a press
- * anywhere else.
+ * anywhere else. `bottomEdge` is the grid's measure of where a line stops showing at the bottom of the table.
  */
-export function useMenuPanel(cell: () => HTMLElement | null, onClose: (refocus: boolean) => void) {
+export function useMenuPanel(cell: () => HTMLElement | null, onClose: (refocus: boolean) => void, bottomEdge: (wrap: HTMLElement) => number) {
   const panel = useRef<HTMLElement>(null);
   const [place, setPlace] = useState<{ top: number; left: number; maxHeight?: number; end?: number } | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const bottomEdgeRef = useRef(bottomEdge);
+  bottomEdgeRef.current = bottomEdge;
 
   // The cell is scrolled to make room for the menu once, as it opens: a later scroll is the person's own.
   const scrolledFor = useRef<HTMLElement | null>(null);
@@ -52,9 +54,14 @@ export function useMenuPanel(cell: () => HTMLElement | null, onClose: (refocus: 
     // Its whole height, also while it scrolls inside a height of its own.
     const height = el.scrollHeight + el.offsetHeight - el.clientHeight;
     const size = { width: el.offsetWidth, height };
-    const frame = anchor.closest('.v3-bk-wrap');
+    const frame = anchor.closest<HTMLElement>('.v3-bk-wrap');
+    // A frame with no size yet has no edge to keep to.
     const place = () =>
-      placeMenu(anchor.getBoundingClientRect(), size, { width: window.innerWidth, height: window.innerHeight, top: frame ? stickyBottom(frame) : 0 });
+      placeMenu(anchor.getBoundingClientRect(), size, {
+        width: window.innerWidth,
+        height: Math.min(window.innerHeight, (frame && bottomEdgeRef.current(frame)) || window.innerHeight),
+        top: frame ? stickyBottom(frame) : 0,
+      });
     let next = place();
     // The menu is never drawn over its cell (M3). A cell nearly as tall as the window is scrolled to make room beside
     // it: up for room below it, else down for room above it. When no box can scroll that far, the menu scrolls inside

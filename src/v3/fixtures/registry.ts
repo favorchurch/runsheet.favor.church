@@ -25,6 +25,7 @@ import { n267Fixtures } from './gallery/n267';
 import { recoveryFixtures } from '@/v3/recovery/fixtureIndex';
 import { motionFixtures } from '@/v3/motion/fixtures';
 import { reorderFixtures } from '@/v3/live-edit/fixtures';
+import { keyboardBarFixtures } from '@/v3/live-edit/fixtures';
 import { uiFixtures } from '@/v3/ui/fixtures';
 import { eventFormFixtures } from '@/v3/events/fixtureIndex';
 import { rosterLeaderFixtures } from '@/v3/roster/leader/fixtureIndex';
@@ -118,4 +119,5 @@ export const fixtureRegistry: Record<string, ComponentType> = {
   ...s671PhoneFixtures,
   ...s671WordsFixtures,
   ...songsFixtures,
+  ...keyboardBarFixtures,
 };
