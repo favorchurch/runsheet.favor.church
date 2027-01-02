@@ -32,7 +32,7 @@ import { onKeptSettled } from '@/v3/draft/kept';
 import { legacyChanges } from '@/v3/draft/legacy';
 import { describeLostChanges } from '@/v3/draft/lost';
 import { LostChangesNote } from '@/v3/draft/ui/LostChangesNote';
-import { isAppOutdated } from '@/v3/recovery/appUpdate';
+import { isAppOutdated, reportActionError } from '@/v3/recovery/appUpdate';
 import { useLostChanges } from '@/v3/draft/useLostChanges';
 import { prepareDraftInput } from '@/v3/draft/prepare';
 import type { DraftHost } from './cardsDraft/useCardsDraft';
@@ -457,7 +457,8 @@ function OpenWorkspace({ plan: loaded, current, rosterMark, title, time, date, s
           const read = await getServicePlan(target.channelId);
           if (!read.success) return { ok: false, error: `Could not save key for ${target.time}.` };
           freshActivity = read.plan.activities.find((a) => a.id === target.itemId);
-        } catch {
+        } catch (error) {
+          reportActionError(error);
           return { ok: false, error: `Could not save key for ${target.time}.` };
         }
         if (!freshActivity) return { ok: false, error: `Could not save key for ${target.time}.` };

@@ -10,7 +10,7 @@ import type { PlanActivity, ServicePlan } from '@/lib/v3/plan/types';
 import type { ApplySectionChangeResult, SectionChange } from '@/lib/v3/sections/change/types';
 import type { HistoryStep, StepResult, TableHistory } from '@/v3/bulk/history/tableHistory';
 import { newOpId } from '@/v3/offline/draft';
-import { OUTDATED_CHANGE, reportActionError } from '@/v3/recovery/appUpdate';
+import { OUTDATED_CHANGE, OUTDATED_UNSURE, reportActionError } from '@/v3/recovery/appUpdate';
 import type { WorkspaceActions } from '@/v3/workspace/types';
 import { rowsAfter, type SheetMode, type SheetStart } from './model';
 import { SectionSheet, type SheetAnswer } from './SectionSheet';
@@ -54,6 +54,9 @@ export function useSectionChanges(options: SectionChangesOptions) {
   latest.current = options;
   const [ask, setAsk] = useState<SectionSheetAsk | null>(options.initial ?? null);
 
+  /** The request keys of changes Rock may hold: sent, and not answered or not confirmed. */
+  const unsure = useRef(new Set<string>());
+
   /** Sends one change and lays what was stored. Null when no answer came: Rock may hold it. */
   const send = async (change: SectionChange, requestKey: string): Promise<ApplySectionChangeResult | null> => {
     const { busyRef, setBusy, channelRef } = latest.current;
@@ -65,6 +68,8 @@ export function useSectionChanges(options: SectionChangesOptions) {
     const channel = channelRef.current;
     try {
       const result = await apply({ ...change, requestKey });
+      if (result.status === 'failed' && result.reason === 'rock-error') unsure.current.add(requestKey);
+      else unsure.current.delete(requestKey);
       // Another service is open now: the answer is not about what is on screen.
       if (channelRef.current !== channel) return null;
       if (result.status === 'saved') {
@@ -74,7 +79,8 @@ export function useSectionChanges(options: SectionChangesOptions) {
       return result;
     } catch (error) {
       // The reason is one that keeps the step of Undo, and is not shown.
-      if (reportActionError(error)) return { status: 'failed', reason: 'unauthorized', error: OUTDATED_CHANGE };
+      if (reportActionError(error)) return { status: 'failed', reason: 'unauthorized', error: unsure.current.has(requestKey) ? OUTDATED_UNSURE : OUTDATED_CHANGE };
+      unsure.current.add(requestKey);
       if (channelRef.current === channel) latest.current.actions?.refresh?.();
       return null;
     } finally {
@@ -154,7 +160,7 @@ export function useSectionChanges(options: SectionChangesOptions) {
     if (result.status === 'conflict') {
       return { status: 'failed', unanswered: false, message: `${result.by?.displayName ?? 'Someone else'} changed this since. Close this and open it again.` };
     }
-    if (result.status !== 'saved') return { status: 'failed', unanswered: result.reason === 'rock-error', message: result.error };
+    if (result.status !== 'saved') return { status: 'failed', unanswered: result.reason === 'rock-error' || result.error === OUTDATED_UNSURE, message: result.error };
     setAsk(null);
     if (result.inverse) {
       const step = record(id, change, result.inverse, result.insertedItemId);

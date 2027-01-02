@@ -12,11 +12,11 @@ import type { ChangePrepStartResult, ReadPrepStartResult, StoredPrepStart } from
 import { getPending, holdScroll, keepEditing } from '@/v3/draft/leave/guard';
 import { useLeaveGuard } from '@/v3/draft/leave/useLeaveGuard';
 import { LeaveDialog } from '@/v3/draft/ui/LeaveDialog';
-import { reportActionError } from '@/v3/recovery/appUpdate';
+import { isAppOutdated, OUTDATED_CHANGE, reportActionError } from '@/v3/recovery/appUpdate';
 import { Button, Dialog, Note, TextField } from '@/v3/ui';
 import { NoOverlayEntry, useOverlayHistory } from '@/v3/ui/overlayHistory';
 import { atEvent, fromInput, leadWords, moveBetween, plannedEnd, prepDay, shownClock, spanWords, toInput, type PrepTimes } from './model';
-import { isUnconfirmed, MAY_BE_SAVED, type PrepClash, type PrepSheetStart } from './types';
+import { isUnconfirmed, MAY_BE_SAVED, MAY_BE_SAVED_RELOAD, type PrepClash, type PrepSheetStart } from './types';
 
 type Saved = Extract<ChangePrepStartResult, { status: 'saved' }>;
 /** The start the change is made over. `stored` is unread until Rock has answered. */
@@ -73,7 +73,9 @@ export function PrepSheet(props: PrepSheetProps) {
   const refusal = dirty && next !== null && event !== null ? prepRefusal(next, event, clock(event)) : null;
   const canSave = next !== null && refusal === null && moved !== 0 && clash === null && !offline;
 
-  const unsure = error === MAY_BE_SAVED;
+  const unsure = error === MAY_BE_SAVED || error === MAY_BE_SAVED_RELOAD;
+  /** A Save from this sheet is still not known to be stored or not. */
+  const maybeStored = useRef(false);
   const latest = useRef({ ...props, base, dirty, next });
   latest.current = { ...props, base, dirty, next };
 
@@ -139,6 +141,7 @@ export function PrepSheet(props: PrepSheetProps) {
       }
       const result = await props.save(toInput(next), over.stored ?? null).catch(() => null);
       if (!result) {
+        maybeStored.current = true;
         setError(MAY_BE_SAVED);
         return false;
       }
@@ -147,10 +150,13 @@ export function PrepSheet(props: PrepSheetProps) {
         return true;
       }
       if (result.status === 'conflict') {
+        maybeStored.current = false;
         meet({ start: result.theirs.startMinutes, stored: result.theirs.stored }, result.by?.displayName ?? null);
         return false;
       }
-      setError(isUnconfirmed(result.error) ? MAY_BE_SAVED : result.error === NOT_SAVED ? NOTHING_CHANGED : result.error);
+      if (isUnconfirmed(result.error)) maybeStored.current = true;
+      if (result.error === OUTDATED_CHANGE && maybeStored.current) setError(MAY_BE_SAVED_RELOAD);
+      else setError(isUnconfirmed(result.error) ? MAY_BE_SAVED : result.error === NOT_SAVED ? NOTHING_CHANGED : result.error);
       return false;
     } finally {
       setSaving(false);
@@ -168,7 +174,7 @@ export function PrepSheet(props: PrepSheetProps) {
       <LeaveDialog
         open
         count={1}
-        copy={{ title: 'Save the prep start?', body: unsure ? MAY_BE_SAVED : `${next === null ? 'The new time' : clock(next)} is not stored yet, and nobody else sees it.` }}
+        copy={{ title: 'Save the prep start?', body: unsure ? error! : `${next === null ? 'The new time' : clock(next)} is not stored yet, and nobody else sees it.` }}
         canSave={canSave}
         saving={question.saving || saving}
         onKeep={question.keepEditing}
@@ -259,7 +265,7 @@ export function PrepSheet(props: PrepSheetProps) {
                   Cancel
                 </Button>
                 <Button variant="primary" busy={saving} busyLabel="Saving" disabled={!canSave} onClick={() => void save()}>
-                  {error ? 'Try again' : 'Save'}
+                  {error && !isAppOutdated() ? 'Try again' : 'Save'}
                 </Button>
               </>
             }

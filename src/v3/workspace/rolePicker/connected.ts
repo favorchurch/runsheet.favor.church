@@ -21,12 +21,14 @@ async function saveTypedRole(
   const failed: TypedRoleResult = { status: 'failed', error: TYPED_ROLE_REFUSAL };
   // For a failure that can follow a write: the runsheet may hold the name.
   const unconfirmed: TypedRoleResult = { status: 'failed', error: ROLE_UNCONFIRMED };
-  const [{ rockGetRunsheetDetails }, { isPersonColumn }, { VITAL_ROLES }, { isRestrictedColumn }] = await Promise.all([
-    loadActions(() => import('@/server-actions/rockGetRunsheetDetails')),
-    import('@/constants/runsheetColumns'),
-    import('@/lib/eventTeamRoster'),
-    import('@/lib/v3/plan/planModel'),
-  ]);
+  const [{ rockGetRunsheetDetails }, { isPersonColumn }, { VITAL_ROLES }, { isRestrictedColumn }] = await loadActions(() =>
+    Promise.all([
+      import('@/server-actions/rockGetRunsheetDetails'),
+      import('@/constants/runsheetColumns'),
+      import('@/lib/eventTeamRoster'),
+      import('@/lib/v3/plan/planModel'),
+    ]),
+  );
   const details = await rockGetRunsheetDetails(channelId);
   if (!details.success || !details.data) return failed;
 

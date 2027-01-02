@@ -4,12 +4,15 @@ const CHECK_MS = 5000;
 
 /** True when the server answers that the file does not exist. No answer is not that: the connection may be down. */
 async function isGone(file: string): Promise<boolean> {
-  const late = new Promise<false>((resolve) => setTimeout(() => resolve(false), CHECK_MS));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<false>((resolve) => {
+    timer = setTimeout(() => resolve(false), CHECK_MS);
+  });
   const asked = fetch(file, { method: 'HEAD', cache: 'no-store' }).then(
     (answer) => answer.status === 404,
     () => false,
   );
-  return Promise.race([asked, late]);
+  return Promise.race([asked, late]).finally(() => clearTimeout(timer));
 }
 
 /**

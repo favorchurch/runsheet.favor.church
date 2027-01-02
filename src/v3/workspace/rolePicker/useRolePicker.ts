@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { KEY_ROLE_TEAM_UNREADABLE, ROLE_UNCONFIRMED, type KeyRoleChangeOp, type KeyRolePerson } from '@/lib/v3/keyRoles';
 import type { PlanKeyRole } from '@/lib/v3/plan/types';
+import { reportActionError } from '@/v3/recovery/appUpdate';
 import {
   matchesName,
   sameName,
@@ -130,7 +131,8 @@ export function useRolePicker({
       try {
         const result = await latest.current.source.saveTyped(roleName, op, storableName(name));
         return result.status === 'saved' ? { people: typedPeople(result.names), mine: !result.unchanged } : { error: result.error };
-      } catch {
+      } catch (error) {
+        reportActionError(error);
         return { error: ROLE_UNCONFIRMED };
       }
     },
@@ -146,7 +148,8 @@ export function useRolePicker({
         if (result.status === 'failed') return { error: result.error };
         setTeam({ status: 'typed' });
         return saveTyped(op, person.name);
-      } catch {
+      } catch (error) {
+        reportActionError(error);
         // The answer was lost, not necessarily the change. Rock can show that it was made, but not that it
         // was refused: the server may still be writing it, or have taken the person off one slot of two.
         const now = await rock.readTeam(roleName).catch(() => null);

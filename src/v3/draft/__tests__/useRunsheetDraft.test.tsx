@@ -279,6 +279,17 @@ describe('the draft controller', () => {
     expect(reloaded.getSnapshot().found?.draft.edits.cells[`${ACT.mc1}|DURATION`]).toMatchObject({ value: '4' });
   });
 
+  it('does not say nothing was changed when an earlier Save got no answer (issue 795)', async () => {
+    const world = await ready();
+    world.send.mockRejectedValueOnce(new Error('network')).mockRejectedValueOnce(new UnrecognizedActionError('gone'));
+    world.controller.apply(EDIT);
+    await world.controller.save();
+    await world.controller.save();
+    resetAppUpdateForTests();
+    expect(world.controller.getSnapshot().outcome).toEqual({ status: 'failed', outdated: true });
+    expect(world.controller.getSnapshot().draft.unanswered).not.toEqual([]);
+  });
+
   it('sends nothing while something cannot be saved or waits for a pick', async () => {
     const world = await ready();
     world.controller.apply({ kind: 'set', id: ACT.mc1, field: 'DURATION', value: 'abc' });

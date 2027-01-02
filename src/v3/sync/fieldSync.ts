@@ -1,4 +1,5 @@
 import type { LastEditor, SaveFieldResult } from '@/lib/v3/plan/types';
+import { reportActionError } from '@/v3/recovery/appUpdate';
 import type { RowSyncState } from '@/v3/ui';
 
 /**
@@ -193,7 +194,8 @@ export function createFieldSync(options: FieldSyncOptions): FieldSync {
         value: sent,
         ...(entry.songItemId !== undefined ? { songItemId: entry.songItemId } : {}),
       });
-    } catch {
+    } catch (error) {
+      reportActionError(error);
       result = null;
     }
 

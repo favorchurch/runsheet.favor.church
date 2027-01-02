@@ -436,6 +436,22 @@ describe('Convert to section and Section timing (M2)', () => {
     resetAppUpdateForTests();
   });
 
+  it.each([
+    ['no answer', async (): Promise<ApplySectionChangeResult> => Promise.reject(new Error('network'))],
+    ['a Rock error', async (): Promise<ApplySectionChangeResult> => ({ status: 'failed', reason: 'rock-error', error: 'Rock did not answer.' })],
+  ])('does not say nothing was changed on an older tab when the try before got %s (issue 806)', async (_what, first) => {
+    const w = world();
+    await show(w);
+    await openMenu('Slow Songs', 'Section timing');
+    fireEvent.click(inSheet().getByRole('button', { name: 'No set time' }));
+    w.applySection.mockImplementationOnce(first).mockImplementationOnce(async () => Promise.reject(new UnrecognizedActionError('gone')));
+    await pressSheet('Save');
+    await pressSheet('Try again');
+    expect(inSheet().getByText('An earlier try may have been saved. Reload the page first.')).toBeInTheDocument();
+    expect(inSheet().queryByRole('button', { name: 'Try again' })).toBeNull();
+    resetAppUpdateForTests();
+  });
+
   it('keeps Try again on when the reload already shows the change that got no answer', async () => {
     const w = world();
     const screenOf = (plan: ServicePlan) => <Screen world={{ ...w, plan }} />;

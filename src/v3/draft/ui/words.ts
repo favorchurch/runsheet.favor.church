@@ -17,6 +17,9 @@ export const NO_ANSWER = { lead: 'No answer', rest: ', so it may have been saved
 /** A Save from a tab older than the app (issue 795): trying again cannot work, so nothing says to. */
 export const OUTDATED_SAVE = { lead: 'Not saved', rest: ', reload the page first' } as const;
 
+/** The same after an earlier Save that got no answer: that one may have been stored. */
+export const OUTDATED_UNSURE_SAVE = { lead: 'It may have been saved', rest: ', reload the page first' } as const;
+
 /** What the Table's one bar is saying. */
 export type DraftBarState =
   | { kind: 'changed'; count: number }
@@ -42,7 +45,7 @@ export function barText(state: DraftBarState): { lead: string; rest?: string; st
     case 'saved':
       return { lead: 'Saved' };
     case 'failed':
-      if (state.outdated) return { lead: OUTDATED_SAVE.lead, rest: OUTDATED_SAVE.rest, stays: true };
+      if (state.outdated) return { ...(state.unanswered ? OUTDATED_UNSURE_SAVE : OUTDATED_SAVE), stays: true };
       if (state.unanswered) return { lead: NO_ANSWER.lead, rest: NO_ANSWER.rest, stays: true };
       return { lead: 'Could not save', rest: ` · ${changes(state.count)} ${state.count === 1 ? 'is' : 'are'} still here` };
     case 'partly':

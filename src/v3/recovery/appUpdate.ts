@@ -36,6 +36,9 @@ export function reportActionError(error: unknown): boolean {
  */
 export const OUTDATED_CHANGE = 'Nothing was changed. Reload the page first.';
 
+/** The same, for a change whose earlier try got no answer: that one may have been made. */
+export const OUTDATED_UNSURE = 'An earlier try may have been saved. Reload the page first.';
+
 export function isAppOutdated(): boolean {
   return outdated;
 }

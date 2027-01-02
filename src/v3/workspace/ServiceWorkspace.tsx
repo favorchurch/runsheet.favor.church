@@ -48,7 +48,7 @@ import { phaseWord, servicePhase, type ServiceWindow } from '@/v3/live-edit/life
 import { ServicePicker } from '@/v3/live-edit/ServicePicker';
 import { campusTimeLine, earlierSummary, elapsedCount } from '@/v3/live-edit/timeline';
 import type { LiveService } from '@/v3/live-edit/useLiveService';
-import { OUTDATED_CHANGE, reportActionError } from '@/v3/recovery/appUpdate';
+import { OUTDATED_CHANGE, OUTDATED_UNSURE, reportActionError } from '@/v3/recovery/appUpdate';
 import { SectionEditorContext } from '@/v3/sections/sheet/editorContext';
 import { removalMoves, rowsUnder } from '@/v3/sections/sheet/model';
 import { useSectionChanges, type SectionSheetAsk } from '@/v3/sections/sheet/useSectionChanges';
@@ -1315,12 +1315,12 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
    * have reached Rock, so the plan reloads before the planner tries again. A row change of Bulk edit
    * or of an undo step (`row`) reloads after a refusal too (issue 351), so the table shows what Rock holds.
    * `unconfirmed` runs when no answer came, for a restore or a move that can be settled later: its Undo stays. An answer for a service
-   * that is no longer open is dropped.
+   * that is no longer open is dropped. `unsure`: an earlier try of this change got no answer, so it may be stored.
    */
   const write = async (
     work: () => Promise<{ status: string; reason?: string; error?: string }>,
     failText: string,
-    { row = false, unconfirmed, conflict }: { row?: boolean; unconfirmed?: () => void; conflict?: () => void } = {},
+    { row = false, unsure = false, unconfirmed, conflict }: { row?: boolean; unsure?: boolean; unconfirmed?: () => void; conflict?: () => void } = {},
   ) => {
     if (!actions || busyRef.current) return null;
     busyRef.current = true;
@@ -1344,7 +1344,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       const outdated = reportActionError(error);
       if (channelRef.current !== channel) return null;
       if (outdated) {
-        fail(`${failText} ${OUTDATED_CHANGE}`);
+        fail(`${failText} ${unsure ? OUTDATED_UNSURE : OUTDATED_CHANGE}`);
         rowFailure();
         return null;
       }
@@ -1502,6 +1502,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       },
       `Could not bring back "${name}".`,
       {
+        // Held once: a call got no answer, or a Rock error that may still be writing.
+        unsure: attempt.heldUntil > 0,
         unconfirmed: () => {
           attempt.unanswered = true;
           hold();
@@ -1537,6 +1539,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     let changed = false;
     const result = await write(() => actions!.moveActivity({ itemId, direction, ...(passing && { passing, whole: true }) }), `Could not move "${label(activity)}".`, {
       row: true,
+      unsure: outdatedRows.current,
       // No answer: it may be stored, so the step waits for the reload and reads Rock's order (issue 467).
       unconfirmed:
         passing &&
