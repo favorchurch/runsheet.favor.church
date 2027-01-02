@@ -174,7 +174,7 @@ describe('loadHomeSections', () => {
     const { changes } = await loadHomeSections({ campus: 'MNL', today: TODAY, assignments: [], now: NOW });
 
     expect(changes.state === 'ready' && changes.items.map((c) => c.summary)).toEqual([
-      'Set Anchor / Preacher on "Welcome" to "Unknown person". Paolo Reyes, 12 min ago.',
+      'Set People on "Welcome" to "Unknown person". Paolo Reyes, 12 min ago.',
     ]);
   });
 

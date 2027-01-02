@@ -7,6 +7,7 @@ import fs from 'fs';
 import path from 'path';
 import { Harness, MANILA, clearMedia, mockMedia } from '@/v3/bulk/__fixtures__/harness';
 import { CellBar, draftCellLabel, keyboardInset } from '..';
+import { usePress } from '../press';
 
 jest.mock('@/v3/editor/styles', () => ({}));
 
@@ -14,8 +15,8 @@ const bar = () => screen.queryByRole('toolbar', { name: 'Cell navigation' });
 const grid = () => screen.getByRole('table', { name: 'Table grid' });
 const frame = () => document.querySelector('.v3-bk') as HTMLElement;
 /** jsdom has no PointerEvent: a pointer event of the given type, as a browser sends it. */
-const pointer = (target: Element, type: 'pointerdown' | 'pointerup', pointerType: string) => {
-  const event = new MouseEvent(type, { bubbles: true, cancelable: true });
+const pointer = (target: Element, type: 'pointerdown' | 'pointerup', pointerType: string, clientX = 0) => {
+  const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX });
   Object.defineProperty(event, 'pointerType', { value: pointerType });
   return fireEvent(target, event);
 };
@@ -179,3 +180,37 @@ describe('C9 the cell bar in the grid', () => {
     }
   });
 });
+
+describe('the cell bar with the tools for selected words (issue 671 G)', () => {
+  it('shows those tools in place of the name and the arrows, and keeps Done', () => {
+    const onMove = jest.fn();
+    render(<CellBar column="Detail" state="" activity="Fast Songs" bottom={0} wordTools={<div role="toolbar" aria-label="Format the selected words"><button type="button">Bold</button></div>} onMove={onMove} />);
+    const toolbar = bar()!;
+    expect(within(toolbar).getByRole('toolbar', { name: 'Format the selected words' })).toBeInTheDocument();
+    expect(within(toolbar).queryByRole('button', { name: 'Previous cell' })).toBeNull();
+    expect(within(toolbar).queryByRole('button', { name: 'Next cell' })).toBeNull();
+    expect(toolbar).not.toHaveTextContent('Fast Songs');
+    fireEvent.click(within(toolbar).getByRole('button', { name: 'Hide keyboard' }));
+    expect(onMove).toHaveBeenLastCalledWith('done');
+  });
+
+  it('presses a tool on a tap, and nothing for a touch that moved: that is a scroll of the row', () => {
+    const now = jest.spyOn(Date, 'now').mockReturnValue(10_000);
+    const run = jest.fn();
+    render(<CellBar column="Detail" state="" activity="Fast Songs" bottom={0} wordTools={<PressedTool run={run} />} onMove={() => undefined} />);
+    const italic = within(bar()!).getByRole('button', { name: 'Italic' });
+    pointer(italic, 'pointerdown', 'touch', 0);
+    pointer(italic, 'pointerup', 'touch', 40);
+    expect(run).not.toHaveBeenCalled();
+    pointer(italic, 'pointerdown', 'touch', 100);
+    pointer(italic, 'pointerup', 'touch', 103);
+    expect(run).toHaveBeenCalledTimes(1);
+    now.mockRestore();
+  });
+});
+
+/** A tool of the bar, pressed the way the phone's word tools press. */
+function PressedTool({ run }: { run: () => void }) {
+  const press = usePress();
+  return <button type="button" aria-label="Italic" {...press(run)} />;
+}
