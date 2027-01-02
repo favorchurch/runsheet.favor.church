@@ -1153,7 +1153,9 @@ describe("the other service's editor closes while a server action of its own is 
     await compare(...times);
     await openTapped();
   }
+  const table = () => document.querySelector<HTMLElement>('.v3-cmp-xs')!;
   async function openTapped() {
+    table().scrollLeft = 37;
     tap('11AM');
     await opened();
     await settle();
@@ -1204,17 +1206,21 @@ describe("the other service's editor closes while a server action of its own is 
     await closedAndHeld(close, backs());
   });
 
-  it.each(closes)('holds only the step back of %s for a delayed song read', async (_name, close) => {
-    // 4PM's MC2 made a song, whose details are read as its editor opens.
+  async function openWithASongReadOut(...times: string[]) {
+    // MC2 made a song, whose details are read as its editor opens.
     const other = planOf(OTHER);
     mockPlans[OTHER] = { ...other, activities: other.activities.map((a) => (a.id === ACT.mc2 ? { ...a, songItemId: 555 } : a)) };
     show();
-    await compare();
+    await compare(...times);
     // Compare has named its songs: the next read is the editor's own.
     await settle();
     mockLoadSong.mockImplementationOnce(unanswered({ success: false as const, song: null }));
     await openTapped();
     expect(owed).toHaveLength(1);
+  }
+
+  it.each(closes)('holds only the step back of %s for a delayed song read', async (_name, close) => {
+    await openWithASongReadOut();
     await closedAndHeld(close, backs());
   });
 
@@ -1381,17 +1387,70 @@ describe("the other service's editor closes while a server action of its own is 
     await waitFor(() => expect(screen.getByRole('list', { name: 'Service flow' })).toBeInTheDocument());
   });
 
-  it('steps back after 5 s when the answer never comes', async () => {
-    await openWithAPollOut();
+  /** 11AM's editor open with one call of the kind out. */
+  const late: [string, (...times: string[]) => Promise<void>][] = [
+    ['a heartbeat', async (...times) => { holdBack(client.heartbeat, answers.heartbeat); await openOther(...times); }],
+    ['a poll', openWithAPollOut],
+    ['a song read', openWithASongReadOut],
+  ];
+  /** The answers come 6 s after the close: the cap has passed by then. */
+  async function answerAt6s(closedAt: number) {
+    await settle(closedAt + 6_000 - Date.now());
+    for (const name of ['heartbeat', 'getAwareness', 'getChanges'] as const) (client[name] as jest.Mock).mockImplementation(usual[name]!);
+    await answerAll();
+    await settle(300);
+  }
+
+  it.each(late)('gives the step back up at the cap for %s answered after 6 s: never made, and Compare stays put', async (_name, openWithOneOut) => {
+    await openWithOneOut();
+    const box = table();
+    box.scrollLeft = 0;
+    const search = window.location.search;
     const back = backs();
     const closedAt = Date.now();
     press('Close editor');
     await waitFor(() => expect(editor()).toBeNull());
-    await settle(4_000);
+    // What waits for the step runs as it is given up.
+    await waitFor(() => expect(left()).toEqual([[OTHER]]), { timeout: 7_000 });
+    expect(Date.now() - closedAt).toBeGreaterThanOrEqual(4_900);
     expect(back).not.toHaveBeenCalled();
-    await waitFor(() => expect(back).toHaveBeenCalledTimes(1), { timeout: 3_000 });
-    expect(Date.now() - closedAt).toBeLessThan(7_000);
-    await waitFor(() => expect(left()).toEqual([[OTHER]]));
-    expect(window.location.search).toContain('view=compare');
+    expect(mark()).toBeUndefined();
+    await answerAt6s(closedAt);
+    expect(back).not.toHaveBeenCalled();
+    expect(editor()).toBeNull();
+    expect(window.location.search).toBe(search);
+    expect(control()).toHaveFocus();
+    expect(box.scrollLeft).toBe(37);
+    expect(window.scrollTo).not.toHaveBeenCalled();
+  }, 20_000);
+
+  it.each(late)('opens a time tapped while held once, at the cap, for %s; closing it once answered steps over its own entry only', async (_name, openWithOneOut) => {
+    await openWithOneOut('11AM', '4PM');
+    const search = window.location.search;
+    const back = backs();
+    const closedAt = Date.now();
+    press('Close editor');
+    await waitFor(() => expect(editor()).toBeNull());
+    await settle();
+    tap('4PM');
+    await settle(4_000);
+    expect(editor()).toBeNull();
+    await waitFor(() => expect(heading()).toBe('Edit activity · 4PM'), { timeout: 3_000 });
+    await answerAt6s(closedAt);
+    await opened('Edit activity · 4PM');
+    expect(document.querySelectorAll('.v3-ed')).toHaveLength(1);
+    expect(back).not.toHaveBeenCalled();
+    press('Close editor');
+    await waitFor(() => expect(back).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(editor()).toBeNull());
+    await settle(300);
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(window.location.search).toBe(search);
+    // The accepted cost: one more Back lands on the same Compare, and the one after it leaves.
+    await act(async () => window.history.go(-1));
+    await settle(200);
+    expect(window.location.search).toBe(search);
+    await act(async () => window.history.go(-1));
+    await waitFor(() => expect(window.location.search).not.toBe(search));
   }, 20_000);
 });

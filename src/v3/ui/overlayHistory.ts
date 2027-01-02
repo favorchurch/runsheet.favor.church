@@ -56,7 +56,7 @@ let waitingCap: number | undefined;
 const onLanded = new Map<() => void, () => void>();
 /** Server actions a step back waits for: one in flight at its popstate makes the app router load the page anew. */
 const inFlight = new Set<Promise<void>>();
-/** An answer that never comes holds a step no longer than this. */
+/** A step held this long is given up, never made: its popstate would still find the call in flight. */
 const HOLD_CAP_MS = 5000;
 /** The closed overlay whose step back waits for them. It stays in `closing`, and keeps its mark. */
 let held: { entry: Entry; href: string; stays: boolean } | null = null;
@@ -135,8 +135,8 @@ function capWaits(): void {
 }
 
 /**
- * Keeps a closed overlay's step back waiting until `action`, a server action of its own, has settled, for
- * HOLD_CAP_MS at most. Returns `action`.
+ * Keeps a closed overlay's step back waiting until `action`, a server action of its own, has settled. After
+ * HOLD_CAP_MS that step is given up (giveUpHeld), and `action` still holds the later ones. Returns `action`.
  */
 export function holdStepsFor<T>(action: Promise<T>): Promise<T> {
   const done = () => {
@@ -166,10 +166,7 @@ function takeStep(entry: Entry): void {
   }
   closing.set(entry.id, entry);
   held = { entry, href: window.location.href, stays: false };
-  holdCap = window.setTimeout(() => {
-    inFlight.clear();
-    releaseHeld();
-  }, HOLD_CAP_MS);
+  holdCap = window.setTimeout(giveUpHeld, HOLD_CAP_MS);
   document.addEventListener('click', stayForLink, true);
   capWaits();
 }
@@ -193,6 +190,15 @@ function releaseHeld(): void {
   if (was.stays || leaving || stateOf()[OVERLAY_KEY] !== was.entry.id) return runIfLanded();
   stepOver();
   capWaits();
+}
+
+/** At the cap: the held step is never made, and what waits for it runs. */
+function giveUpHeld(): void {
+  // Its entry stays, as one released: no longer the overlay's, and the router hears of no navigation. One whose
+  // step was already dropped for a navigation keeps its mark, so a later Back steps over it.
+  if (held && !held.stays && stateOf()[OVERLAY_KEY] === held.entry.id) releaseOverlayEntry();
+  endHold();
+  runIfLanded();
 }
 
 /** A link to another page, followed while a step is held: that step would cancel it, so the entry stays. */

@@ -493,6 +493,49 @@ describe('a step back held for work still in flight (issue 759)', () => {
     expect(window.history.state).toMatchObject({ under: true });
   });
 
+  it('gives the step up at the cap: never made, no mark, what waits runs, and the call still out holds the next one too', async () => {
+    await held();
+    const action = jest.fn();
+    const left = jest.fn();
+    const router = jest.fn();
+    afterOverlayStep(action);
+    onceStepsLand(left);
+    window.addEventListener('popstate', router);
+    await wait(5_100);
+    window.removeEventListener('popstate', router);
+    expect(action).toHaveBeenCalledTimes(1);
+    expect(left).toHaveBeenCalledTimes(1);
+    expect(router).not.toHaveBeenCalled();
+    expect(goBack).not.toHaveBeenCalled();
+    expect(marked()).toBeUndefined();
+    expect(openOverlayCount()).toBe(0);
+    press('Open outer');
+    press('Close outer');
+    await wait();
+    expect(goBack).not.toHaveBeenCalled();
+    expect(marked()).toEqual(expect.any(String));
+    await wait(5_100);
+    expect(marked()).toBeUndefined();
+    await answer();
+    expect(goBack).not.toHaveBeenCalled();
+  }, 20_000);
+
+  it('leaves an entry closed under the given-up one where it is, for a later Back to step over', async () => {
+    render(<Two />);
+    press('Open outer');
+    press('Open inner');
+    press('Close inner');
+    await wait();
+    press('Close outer');
+    await wait(5_100);
+    await answer();
+    expect(goBack).not.toHaveBeenCalled();
+    // The person's Back, and the step over what it lands on.
+    await ownBack();
+    expect(goBack).toHaveBeenCalledTimes(2);
+    expect(window.history.state).toMatchObject({ under: true });
+  }, 15_000);
+
   it("keeps the entry's mark through the app router's rewrite, so the step is still made", async () => {
     const id = await held();
     act(() => routerReplace());
