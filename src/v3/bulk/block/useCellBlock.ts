@@ -15,12 +15,14 @@ export interface CellBlockOptions {
   /** The selected cell: a block is one only while it starts from it. */
   sel: { id: number; col: number } | null;
   editing: boolean;
+  /** A question about the block is up (runsheet 756): a press on it, or beside it, leaves the block. */
+  held: boolean;
   tableRef: RefObject<HTMLTableElement | null>;
   wrapRef: RefObject<HTMLDivElement | null>;
 }
 
 /** The block of cells and the copied mark of the grid (issue 671 A), both held by activity and column key. */
-export function useCellBlock({ rows, table, sel, editing, tableRef, wrapRef }: CellBlockOptions) {
+export function useCellBlock({ rows, table, sel, editing, held, tableRef, wrapRef }: CellBlockOptions) {
   const [block, setBlock] = useState<CellBlock | null>(null);
   const [copied, setCopied] = useState<CellBlock | null>(null);
   const startsHere = block !== null && sel !== null && !editing && block.anchor.id === sel.id && block.anchor.key === table[sel.col]?.key;
@@ -41,7 +43,7 @@ export function useCellBlock({ rows, table, sel, editing, tableRef, wrapRef }: C
   // A press anywhere but a cell ends the block; a press on a cell is that cell's own business.
   const shown = rect !== null;
   useEffect(() => {
-    if (!shown) return;
+    if (!shown || held) return;
     const onDown = (event: PointerEvent) => {
       const target = event.target as Element | null;
       // The frame itself is its scroll bar.
@@ -51,7 +53,7 @@ export function useCellBlock({ rows, table, sel, editing, tableRef, wrapRef }: C
     };
     document.addEventListener('pointerdown', onDown, true);
     return () => document.removeEventListener('pointerdown', onDown, true);
-  }, [shown, tableRef, wrapRef]);
+  }, [shown, held, tableRef, wrapRef]);
 
   return { rect, corner, span, end, copied, setCopied, copiedRect: copied ? blockRect(copied, rows, table) : null };
 }

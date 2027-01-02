@@ -28,6 +28,7 @@ async function setup() {
   const srv = { saveField: jest.fn(), actions: { ...fixtureActions(plan), refresh: jest.fn() }, applyBatch: jest.fn(), loadPlan: jest.fn(async () => plan) };
   const send = jest.fn(async (input: SaveDraftInput): Promise<SaveDraftResult> => stored(input));
   const device = await openDraftDevice(createFakeIndexedDb());
+  const read = jest.spyOn(device, 'load');
   const props = {
     plan,
     title: 'Sunday Service',
@@ -41,6 +42,9 @@ async function setup() {
     initialEditingId: ACT.sermon,
   };
   const view = render(<OfflineWorkspace {...props} offline={false} />);
+  // What is typed before the kept draft has been read is dropped, and a loaded machine reads it late.
+  await waitFor(() => expect(read).toHaveBeenCalled());
+  await act(async () => void (await read.mock.results[0].value));
   await pause();
   const nothingSent = () => {
     expect(send).not.toHaveBeenCalled();

@@ -1,6 +1,7 @@
 import dynamic from 'next/dynamic';
 import type { ComponentType } from 'react';
 import { ACT } from '@/v3/workspace/fixtures/data';
+import type { KeyboardBar757Scene } from './keyboardBar757';
 import type { R6Options } from './screens';
 
 // Loaded on demand: these fixtures import stylesheets, which Jest cannot parse, and the registry
@@ -64,6 +65,17 @@ export const liveEditFixtures: Record<string, ComponentType> = {
   'R6-E05': screen({ service: 'sun27' }),
   'R6-P18': dynamic(() => screens().then((m) => m.R6NoServiceToday)),
   'R6-P19': dynamic(() => screens().then((m) => m.R6Loading)),
+};
+
+/** Issue 757: the live Table and Cards for tests/keyboard-bar-757, loaded on demand like the rest. */
+const keyboardBar = (scene: KeyboardBar757Scene): ComponentType =>
+  dynamic(() => import('./keyboardBar757').then((m) => ({ default: () => <m.KeyboardBar757Screen scene={scene} /> })));
+
+export const keyboardBarFixtures: Record<string, ComponentType> = {
+  'K757-table': keyboardBar('table'),
+  'K757-cards': keyboardBar('cards'),
+  'K757-failed': keyboardBar('failed'),
+  'K757-offline': keyboardBar('offline'),
 };
 
 /**

@@ -69,8 +69,12 @@ function menu(name: string, action: string) {
   fireEvent.contextMenu(titleCell(name));
   fireEvent.click(screen.getByRole('button', { name: action }));
 }
-/** With a draft, Delete asks nothing. */
-const deleteRow = (name: string) => menu(name, 'Delete activity');
+/** Answers the Table's question before a delete. */
+const answerDelete = (label = 'Delete row') => fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: label }));
+const deleteRow = (name: string, label = 'Delete row') => {
+  menu(name, label);
+  answerDelete(label);
+};
 
 const keys = (key: string, more: { shiftKey?: boolean } = {}) =>
   fireEvent.keyDown(document.querySelector('.v3-bk-grid [data-selected]') ?? document.body, { key, ctrlKey: true, ...more });
@@ -476,7 +480,8 @@ describe('Delete in the Table', () => {
       () => {
         act(() => titleCell('Just A Minute').focus());
         fireEvent.keyDown(titleCell('Just A Minute'), { key: 'F10', shiftKey: true });
-        fireEvent.click(screen.getByRole('button', { name: 'Delete activity' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Delete row' }));
+        answerDelete();
       },
     ],
     [
@@ -486,11 +491,11 @@ describe('Delete in the Table', () => {
         deleteRow('Just A Minute');
       },
     ],
-  ])('from %s asks nothing and strikes the row through at once', (_name, remove) => {
+  ])('from %s asks first, then strikes the row through', (_name, remove) => {
     const w = world();
     show(w);
     remove();
-    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(struck()).toBe(true);
     expect(barText()).toBe('1 change not saved');
     expect(w.requests()).toBe(0);
@@ -514,11 +519,13 @@ describe('Delete in the Table', () => {
     expect(w.requests()).toBe(0);
   });
 
-  it('asks nothing, and its menu row has no dots', () => {
+  it('asks before anything changes, and its menu row has no dots', () => {
     const w = world();
     show(w);
-    menu('Just A Minute', 'Delete activity');
-    expect(screen.queryByRole('alertdialog')).toBeNull();
+    menu('Just A Minute', 'Delete row');
+    expect(screen.getByRole('dialog', { name: 'Delete this row?' })).toBeInTheDocument();
+    expect(struck()).toBe(false);
+    answerDelete();
     expect(struck()).toBe(true);
     expect(w.requests()).toBe(0);
   });
@@ -886,7 +893,7 @@ describe('beside the draft', () => {
     show(w);
     menu('Slow Songs', 'Move up');
     const moved = names().indexOf('Slow Songs');
-    deleteRow('Slow Songs');
+    deleteRow('Slow Songs', 'Delete section');
     fireEvent.click(within(rowNamed('Slow Songs')).getByRole('button', { name: 'Restore' }));
     expect(names().indexOf('Slow Songs')).toBe(moved);
     await save();
