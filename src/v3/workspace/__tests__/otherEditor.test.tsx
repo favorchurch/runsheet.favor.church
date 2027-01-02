@@ -16,6 +16,7 @@ import { createDraftTabs, type DraftTabs, type TabChannel } from '@/v3/draft/tab
 import { createDraftController } from '@/v3/draft/useRunsheetDraft';
 import { offlineKey } from '@/v3/offline/store';
 import { OVERLAY_KEY } from '@/v3/ui/overlayHistory';
+import { loadUnsaved, saveUnsaved, unsavedKey } from '@/v3/sync/unsavedStore';
 import { rememberDay } from '@/v3/service-day/day';
 import { forgetKept, keep } from '@/v3/draft/kept';
 import { applyDraft, createDraft } from '@/v3/draft/model';
@@ -894,5 +895,90 @@ describe('a time tapped while an editor over Compare is still closing (runsheet 
     await settle(300);
     expect(mockPush).not.toHaveBeenCalled();
     expect(heading()).toBe('Edit activity · 11AM');
+  });
+});
+
+describe('what may not be lost or opened late (runsheet 542)', () => {
+  const retitledPlan = (value: string, loadedAt: string): ServicePlan => {
+    const other = planOf(OTHER);
+    return { ...other, loadedAt, activities: other.activities.map((a) => (a.id === ACT.mc2 ? { ...a, title: value, titleText: value, fields: { ...a.fields, [TITLE_FIELD_KEY]: value } } : a)) };
+  };
+  const columnHas = (text: string) => within(screen.getByRole('table')).queryAllByText(text, { exact: false }).length > 0;
+
+  it('asks again for a read that a Save overtook, so the values from before it never come back', async () => {
+    const client = jest.mocked(awarenessClient);
+    show();
+    await compare();
+    tap('11AM');
+    await opened();
+    await settle();
+    type('THEIRS SAVED');
+    let answer!: () => void;
+    mockLoadPlan.mockClear();
+    // Asked before the Save and answered after it, stamped later than what the editor holds: the old values.
+    mockLoadPlan.mockImplementationOnce(() => new Promise((resolve) => (answer = () => resolve({ success: true, plan: { ...planOf(OTHER), loadedAt: '2026-12-13T00:05:00.000Z' } }))));
+    mockPlans[OTHER] = retitledPlan('THEIRS SAVED', '2026-12-13T00:06:00.000Z');
+    client.getChanges.mockImplementation(async (channelId: number) => ({
+      success: true,
+      available: true,
+      currentRevision: 1,
+      entries: channelId === OTHER ? [{ channelId, revision: 1, itemId: ACT.sermon, personId: 2, displayName: 'Paolo Reyes', changedAt: '2026-12-13T00:04:00.000Z', kind: 'updated', field: TITLE_FIELD_KEY } as never] : [],
+    }));
+    await act(async () => void document.dispatchEvent(new Event('visibilitychange')));
+    await waitFor(() => expect(mockLoadPlan).toHaveBeenCalledTimes(1));
+    // Saved on the way to another activity of the same service, so the editor stays.
+    tap('11AM', 'Sermon');
+    await waitFor(() => expect(leaveDialog()).toBeInTheDocument());
+    fireEvent.click(within(leaveDialog()!).getByRole('button', { name: /^save/i }));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(columnHas('THEIRS SAVED')).toBe(true));
+    await act(async () => answer());
+    await waitFor(() => expect(mockLoadPlan).toHaveBeenCalledTimes(2));
+    await settle();
+    expect(columnHas('THEIRS SAVED')).toBe(true);
+    client.getChanges.mockImplementation(async () => ({ success: true, available: true, currentRevision: 0, entries: [] }) as never);
+  });
+
+  it('drops an editor still loading when a time that may not be edited is tapped after it', async () => {
+    mockPlans[2293] = { ...planOf(2293), canEdit: false };
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const load = mockDevice.load.bind(mockDevice);
+    const spy = jest.spyOn(mockDevice, 'load').mockImplementation(async (...args) => {
+      await held;
+      return load(...args);
+    });
+    show();
+    await compare('11AM', '4PM');
+    tap('11AM');
+    const reads = () => spy.mock.calls.filter(([, channelId]) => channelId === OTHER).length;
+    await waitFor(() => expect(reads()).toBe(1));
+    tap('4PM');
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith(expect.stringMatching(/^\/services\/2293\?activity=/)));
+    await act(async () => release());
+    await settle(1500);
+    // Only the look for a waiting draft: an editor that went on would read the device for its own draft.
+    expect(reads()).toBe(1);
+    expect(editor()).toBeNull();
+    expect(mockPush).toHaveBeenCalledTimes(1);
+    // The next tap still opens here.
+    tap('11AM');
+    await opened();
+  });
+
+  it("goes to that service's page when an older version left changes of it, and keeps them", async () => {
+    const key = unsavedKey(PERSON.personId, OTHER);
+    saveUnsaved(window.localStorage, key, [{ itemId: ACT.mc2, field: TITLE_FIELD_KEY, value: 'LEFT OVER', base: titleOf(OTHER, ACT.mc2) }]);
+    const before = loadUnsaved(window.localStorage, key);
+    expect(before).toHaveLength(1);
+    show();
+    await compare('11AM', '4PM');
+    tap('11AM');
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith(expect.stringMatching(/^\/services\/2292\?activity=/)));
+    expect(editor()).toBeNull();
+    expect(loadUnsaved(window.localStorage, key)).toEqual(before);
+    // A service with nothing left over still opens here.
+    tap('4PM');
+    await opened('Edit activity · 4PM');
   });
 });
