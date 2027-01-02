@@ -75,7 +75,7 @@ function countLabel(count: number): string {
   return count === 1 ? '1 needs a response' : `${count} need a response`;
 }
 
-/** The four destinations, or the fifth Runsheet link of the selected service. */
+/** The three destinations, or the fourth Runsheet link of the selected service. */
 export type ActiveNavigation = DestinationId | 'runsheet';
 
 /**
@@ -363,7 +363,7 @@ export function AppShell({ user: signedIn, confirmed = null, readAt, children, p
         </div>
         {user.pending ? null : (
           <AssistantDotContext.Provider value={assistantDot}>
-            <AccountDialog open={accountOpen} onClose={() => setAccountOpen(false)} user={user} connectAi={buttonMode === 'legacy'} ownButton={buttonMode === 'own'} assistants={assistants} />
+            <AccountDialog open={accountOpen} onClose={() => setAccountOpen(false)} user={user} connectAi={buttonMode === 'legacy'} ownButton={buttonMode === 'own'} assistants={assistants} onSongs={destination === 'songs'} />
           </AssistantDotContext.Provider>
         )}
         {/* Here, not in the runsheet: it is asked on whatever screen follows the service with the changes (issue 670). */}

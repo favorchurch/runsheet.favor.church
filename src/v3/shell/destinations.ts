@@ -15,13 +15,15 @@ export interface Destination {
   Icon: ComponentType<SVGProps<SVGSVGElement>>;
 }
 
-/** The four destinations everyone gets, in order. A service's runsheet opens from Services or Home. */
+/** The three tabs everyone gets, in order. A service's runsheet opens from Services or Home. */
 export const DESTINATIONS: readonly Destination[] = [
   { id: 'home', label: 'Home', href: '/', Icon: HomeIcon },
   { id: 'roster', label: 'Roster', href: '/roster', Icon: CalendarDaysIcon },
   { id: 'services', label: 'Services', href: '/services', Icon: QueueListIcon },
-  { id: 'songs', label: 'Songs', href: '/songs', Icon: MusicalNoteIcon },
 ];
+
+/** Songs has no tab. The Account window opens it (issue 766), and its page is still a destination for what is current. */
+export const SONGS: Destination = { id: 'songs', label: 'Songs', href: '/songs', Icon: MusicalNoteIcon };
 
 function under(pathname: string, base: string): boolean {
   return pathname === base || pathname.startsWith(`${base}/`);
@@ -36,7 +38,7 @@ export function destinationFor(pathname: string | null | undefined): Destination
   const path = (pathname || '/').split(/[?#]/)[0].replace(/\/+$/, '') || '/';
   if (path === '/') return 'home';
   if (path === '/runsheet') return 'services';
-  for (const { id, href } of DESTINATIONS) {
+  for (const { id, href } of [...DESTINATIONS, SONGS]) {
     if (href !== '/' && under(path, href)) return id;
   }
   return null;

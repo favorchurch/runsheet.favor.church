@@ -379,14 +379,14 @@ describe('the block menu', () => {
   };
   const press = (name: string) => fireEvent.click(within(blockMenu()!).getByRole('button', { name }));
 
-  it('holds Cut, Copy, Paste, the format tools and Clear', () => {
+  it('holds Cut, Copy, Paste, the format tools, Clear contents and the delete entry', () => {
     const panel = open();
     const names = within(panel)
       .getAllByRole('button')
       .map((button) => button.getAttribute('aria-label') ?? button.textContent);
     expect(names.slice(0, 3)).toEqual(['Cut', 'Copy', 'Paste']);
     expect(names).toEqual(expect.arrayContaining(['Bold', 'Italic', 'Underline', 'Strikethrough', 'Bulleted list', 'Align centre', 'Clear formatting']));
-    expect(names[names.length - 1]).toBe('Clear');
+    expect(names.slice(-2)).toEqual(['Clear contents', 'Delete 2 rows']);
     expect(names).not.toContain('Insert below');
   });
 
@@ -395,7 +395,7 @@ describe('the block menu', () => {
     block('5:1', '6:2');
     fireEvent.contextMenu(cell('6:2'));
     expect(within(blockMenu()!).queryByRole('button', { name: 'Bold' })).not.toBeInTheDocument();
-    expect(within(blockMenu()!).getByRole('button', { name: 'Clear' })).toBeInTheDocument();
+    expect(within(blockMenu()!).getByRole('button', { name: 'Clear contents' })).toBeInTheDocument();
   });
 
   it('formats every text cell, stays open, and shows the tool pressed only when all have it', () => {
@@ -426,7 +426,7 @@ describe('the block menu', () => {
     undo('5:3');
     expect(cell('6:3')).toHaveTextContent('Welcome');
     fireEvent.contextMenu(cell('6:4'));
-    press('Clear');
+    press('Clear contents');
     expect(blockMenu()).not.toBeInTheDocument();
     expect(cell('6:3')).not.toHaveTextContent('Welcome');
     expect(marked()).toBe(4);
@@ -537,7 +537,8 @@ describe('while a Save is on its way', () => {
 describe('a deleted row in a block', () => {
   const deleteMc1 = () => {
     fireEvent.contextMenu(cell('6:3'));
-    fireEvent.click(screen.getByRole('button', { name: 'Delete activity' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete row' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete row' }));
   };
 
   it('is left alone, and its name is not counted', () => {

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { TOUCH_KEYBOARD_QUERY, keyboardInset } from './state';
+import { TOUCH_KEYBOARD_QUERY, keyboardInset, keyboardOpen } from './state';
 
 function subscribe(onChange: () => void): () => void {
   if (typeof window.matchMedia !== 'function') return () => undefined;
@@ -17,6 +17,27 @@ export function useTouchKeyboard(): boolean {
     () => typeof window.matchMedia === 'function' && window.matchMedia(TOUCH_KEYBOARD_QUERY).matches,
     () => false,
   );
+}
+
+function subscribeView(onChange: () => void): () => void {
+  const vv = window.visualViewport;
+  vv?.addEventListener('resize', onChange);
+  window.addEventListener('resize', onChange);
+  return () => {
+    vv?.removeEventListener('resize', onChange);
+    window.removeEventListener('resize', onChange);
+  };
+}
+
+/** True while the on-screen keyboard of a touch keyboard device is up, whatever has the focus. */
+export function useKeyboardOpen(): boolean {
+  const touch = useTouchKeyboard();
+  const open = useSyncExternalStore(
+    subscribeView,
+    () => keyboardOpen(window),
+    () => false,
+  );
+  return touch && open;
 }
 
 /** The keyboard's height over the layout viewport while `active`, kept current from the visual viewport. */

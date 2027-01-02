@@ -89,7 +89,7 @@ describe('rockSyncGrowRunsheets', () => {
     jest.mocked(redisCommand).mockResolvedValue(null as any);
     mockSession.mockResolvedValue({ rolesMap: { growEditor: ['19108'] } } as any);
     expect(await rockSyncGrowRunsheets()).toEqual({ success: true, created: 0 });
-    expect(redisCommand).toHaveBeenCalledWith(['SET', `${REDIS_KEY_PREFIX}runsheet:grow-sync`, '1', 'NX', 'EX', 600]);
+    expect(redisCommand).toHaveBeenCalledWith(['SET', `${REDIS_KEY_PREFIX}runsheet:grow-sync`, expect.any(String), 'NX', 'EX', 600], { undo: expect.arrayContaining(['EVAL']) });
   });
 });
 

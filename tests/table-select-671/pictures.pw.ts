@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'fs';
 import path from 'path';
 import { chromium, expect, test, type Browser, type Page } from 'playwright/test';
-import { HEIGHTS, blockMenu, cell, centre, dot, dragDot, edge, hold, holds, marked, note, pasted, playedKey, press, ready, room, saveBar, scrolled, sideways, toService, useCleanPages, zoomOf, zoomTo } from './helpers';
+import { HEIGHTS, blockMenu, cell, centre, dot, dragDot, edge, footBelow, hold, holds, marked, note, pasted, playedKey, press, ready, room, saveBar, scrolled, sideways, toService, useCleanPages, zoomOf, zoomTo } from './helpers';
 
 /**
  * Issue 671: the pictures of the states the scripted scenes do not show, each made with real presses and checked
@@ -269,7 +269,7 @@ test('U9: a scrolled block, and a drag held at an edge', async ({ browser, baseU
   const drag = await table(browser, baseURL, 1440);
   const start = await centre(drag, '0:1');
   const wrap = (await drag.locator('.v3-bk-wrap').boundingBox())!;
-  const foot = (await drag.locator('.v3-bk-foot').boundingBox())!;
+  const foot = await footBelow(drag);
   await drag.mouse.move(start.x, start.y);
   await drag.mouse.down();
   await drag.mouse.move(wrap.x + wrap.width - 4, Math.min(wrap.y + wrap.height, foot.y) - 4, { steps: 8 });
@@ -355,7 +355,7 @@ test('U10 820: a block, its menu and the cleared state on a tablet', async ({ br
   for (const end of ['start', 'end'] as const) await expect(dot(page, end)).toHaveCount(0);
   shots.push(['820x1180: press and hold. Rule: the menu of the block, dots hidden.', await shot(page)]);
   const name = await holds(page, '5:0');
-  await blockMenu(page).getByRole('button', { name: 'Clear', exact: true }).tap();
+  await blockMenu(page).getByRole('button', { name: 'Clear contents', exact: true }).tap();
   await expect(note(page)).toHaveText('Activity names stay.');
   await expect.poll(() => holds(page, '5:1')).toMatch(/^0 /);
   await expect(cell(page, '6:3')).not.toContainText('Welcome');
@@ -368,15 +368,16 @@ test('U10 820: a block, its menu and the cleared state on a tablet', async ({ br
 
 /**
  * The editor's Table both before and after this change has: the three services of the same day (issue 670). `before`
- * is what it measured at the merge base with main, ccad4980, and `now` on this branch. ROOM_BEFORE_URL, a server of
+ * is what it measured at the merge base with main, ccad4980, and `now` on this branch: 61px more since issue 758 took
+ * away the strip that counted changes above the table. ROOM_BEFORE_URL, a server of
  * that commit, measures `before` again and draws the two side by side.
  */
 const NUMBERS = path.resolve(__dirname, '../..', '.scratch/table-select-671');
 const ROOM_SCENE = '/dev/v3/S670-tabs?view=bulk';
 const ROOM: Record<number, Record<'before' | 'now', { room: number; whole: number }>> = {
-  390: { before: { room: 512, whole: 6 }, now: { room: 512, whole: 6 } },
-  820: { before: { room: 848, whole: 10 }, now: { room: 848, whole: 10 } },
-  1440: { before: { room: 564, whole: 8 }, now: { room: 564, whole: 8 } },
+  390: { before: { room: 512, whole: 6 }, now: { room: 573, whole: 7 } },
+  820: { before: { room: 848, whole: 10 }, now: { room: 909, whole: 10 } },
+  1440: { before: { room: 564, whole: 8 }, now: { room: 625, whole: 8 } },
 };
 
 /** AC2's numbers of the handoff for /dev/v3/S671-table, which the merge base does not have, as select.pw.ts holds them. */
@@ -503,7 +504,8 @@ test('U11 1440: a deleted row is left alone by Clear and bold, and a new row in 
   await expect(cell(page, '8:3').locator('li').first()).toBeVisible();
   const original = await row(page, 6);
   await cell(page, '6:0').click({ button: 'right', position: { x: 8, y: 8 } });
-  await actions(page).getByRole('button', { name: 'Delete activity' }).click();
+  await actions(page).getByRole('button', { name: 'Delete row' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete row' }).click();
   await expect(page.locator('.v3-bk-grid tbody tr[data-row]').nth(6)).toHaveClass(/v3-dm-deleted/);
   const deleted = await row(page, 6);
   const boldIn = (at: number) => page.locator('.v3-bk-grid tbody tr[data-row]').nth(at).locator('strong').count();

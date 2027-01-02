@@ -44,6 +44,19 @@
   border: 0;
   box-shadow: none;
 }
+/* While the on-screen keyboard is open (issue 757) the bar takes no room. Its live region stays in the page, unseen:
+   taken out of it, the same message would be read again when the bar comes back. */
+.v3 .v3-dbar[data-keyboard] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  clip-path: inset(50%);
+}
 .v3 .v3-dbar-msg {
   position: relative;
   display: flex;
@@ -90,14 +103,14 @@
 }
 /* Under 900 the text and eye buttons, and any message, move up by the bar's height. */
 @media (max-width: 899px) {
-  .v3:has(.v3-dbar:not([data-tone='none'])) :is(.v3-ws-fab, .tc-float, .v3-toast) {
+  .v3:has(.v3-dbar:not([data-tone='none'], [data-keyboard])) :is(.v3-ws-fab, .tc-float, .v3-toast) {
     margin-bottom: var(--v3-dbar-h);
   }
 }
 
 /* From 900 a message keeps above the bar as well as the foot. */
 @media (min-width: 900px) {
-  .v3:has(.v3-ws-bulk .v3-dbar:not([data-tone='none'])) .v3-toast {
+  .v3:has(.v3-ws-bulk .v3-dbar:not([data-tone='none'], [data-keyboard])) .v3-toast {
     margin-bottom: var(--v3-dbar-h);
   }
 }

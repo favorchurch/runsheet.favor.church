@@ -210,5 +210,12 @@ describe('what a delete of a heading moves', () => {
     expect(removalMoves(rows, SECTION_ROW.message, START)).toBe('Planned end moves to 9:38 AM.');
     const free = plan('free').activities;
     expect(removalMoves(free, SECTION_ROW.fastSongs, START)).toMatch(/and what follows start 2 min earlier/);
+    // Several rows at once (runsheet 756): what moves once all of them are out, said once.
+    expect(removalMoves(rows, [SECTION_ROW.message], START)).toBe(removalMoves(rows, SECTION_ROW.message, START));
+    const last = rows.slice(-3).map((row) => row.id);
+    const end = removalMoves(rows, last, START);
+    expect(end).toMatch(/^Planned end moves to /);
+    expect(end).not.toBe(removalMoves(rows, last[2], START));
+    expect(removalMoves(rows, [], START)).toBe('');
   });
 });

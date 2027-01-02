@@ -234,7 +234,7 @@ Media queries may use only the widths listed in tokens.test.ts. The main ones:
 |---|---|
 | under 600 | Phone. 16 px gutters. Dialogs are bottom sheets with a grabber. Page title 28 px. |
 | 600 and up | Dialogs are centred cards. Page title 36 px. |
-| under 900 | Bottom tab bar, 60 px plus the safe area: four tabs, and a fifth, Runsheet, while a service is open or running. Page bars are deep green, edge to edge. |
+| under 900 | Bottom tab bar, 60 px plus the safe area: three tabs, and a fourth, Runsheet, while a service is open or running. Page bars are deep green, edge to edge. |
 | 900 and up | Left rail, 240 px, collapsing to 72 px. Page bars sit on the sage ground with a rule under them. The service header is two dark bars, 60 and 48 px. |
 | 1180 and up | The service workspace gets a right column, 320 px wide. |
 | 1440 and up | The right column is 400 px. |
@@ -298,6 +298,8 @@ Rules that shape the components:
 8. Opening the app shows shapes and then the last saved screen, never a full-screen wait. Rico, 29 December 2026: "can you show instead skeleton view of signed in runsheet with a more subtle signing in with loading icon somewhere?"
 9. Align by eye: a title centres on the logo beside it (`--title-cap-shift`). Rico, 30 December 2026: "make sure the center of the H is aligned with the center of the logo."
 10. Icons are Heroicons 24 outline, drawn at 16, 20 or 24 px.
+11. In the Table's cell menus, "Clear contents" empties the selected cells and sits above the line. The red entry under the line, "Delete row", "Delete 3 rows" or "Delete section", asks first. The question names the rows and says what moves, and it opens on Cancel. Rico, 2 January 2027: "add a "Clear contents" (so that it's easy to remove contents of one cell) and change Delete Activity to Delete row (or x rows for multiple) with confirm."
+12. While the on-screen keyboard is open, the Save bar takes no room and shows no buttons. In the Table only the cell bar with Done stays above the keyboard. Cancel and Save come back when the keyboard closes. Rico, 2 January 2027: "When keyboard is open, can you only show the "Done" part and save/cancel only shows up when keyboard is out of focus".
 
 ### Rules kept from built feature designs
 
@@ -327,7 +329,7 @@ There is none. The root sets `color-scheme: light`. The choice people have is th
 
 ## Words and labels
 
-- The product is "Runsheet Studio". The nav reads Home, Roster, Services, Songs. The rail also has a Runsheet link, and the phone tab bar shows it while a service is open or running. While a service runs, that link is marked live in orange. Plain job nouns: Rico, 13 December 2026: "Calendar change it to Roster. Live change it to Runsheet".
+- The product is "Runsheet Studio". The nav reads Home, Roster, Services. Songs opens from the account window. The rail also has a Runsheet link, and the phone tab bar shows it while a service is open or running. While a service runs, that link is marked live in orange. Plain job nouns: Rico, 13 December 2026: "Calendar change it to Roster. Live change it to Runsheet".
 - The views are Cards and Table. The looks are Rosemary and Classic. "Green" is only the stored value. Rico, 25 December 2026: "rosemary is the green (yes rename it)" and, on 21 December, "Don't call it plain: call it classic."
 - Times follow Favor style: no space before the meridian (6AM), campus shortcodes (MNL), and the Manila reference time in orange. Rico, 20 December 2026: "use shortcode like MNL and times ... (no space between time and meridian 6AM)". Roster and Global times are written this way; activity times are not yet (see Known differences).
 - Live and Ended are bold words in the text colour.
