@@ -33,8 +33,8 @@ interface RowsProps {
 function ArtistBands({ artists, onOpen }: RowsProps) {
   return (
     <div className="sg-artists">
-      {inBands(artists, letterOfArtist).map(({ letter, rows }) => (
-        <section className="sg-band" key={letter ?? NO_ARTIST}>
+      {inBands(artists, letterOfArtist).map(({ key, letter, rows }) => (
+        <section className="sg-band" key={key}>
           {letter ? <h2 className="sg-band-h">{letter}</h2> : null}
           <ul className="sg-band-rows">
             {rows.map((artist) => (
@@ -111,6 +111,9 @@ export function ArtistsView({ load, at, onShow, onOpen, opened, access = '', onl
   const query = useMemo<ArtistsQuery | null>(() => (ready ? { find, page: address.page } : null), [ready, find, address.page]);
   const { got, held, loading, failure, retry } = useSongsPage(load, query, access, 0, online);
   const shown = got?.answer;
+  // What was sung, and so which songs stand under a name, depends on the person's access: nothing of it from an earlier one.
+  const earlier = got !== undefined && got.access !== access;
+  const artists = useMemo(() => (earlier ? shown?.artists.map(({ name, songs }) => ({ name, songs, recent: [] })) : shown?.artists) ?? [], [earlier, shown]);
   const answeredPage = held ? shown?.page : undefined;
   useEffect(() => {
     if (answeredPage !== undefined && answeredPage !== address.page) settlePage(answeredPage);
@@ -159,13 +162,13 @@ export function ArtistsView({ load, at, onShow, onOpen, opened, access = '', onl
       {shown && listed ? (
         <>
           {shown.letters.length > 1 ? (
-            <Letters places={shown.letters} list={list} page={shown.page} held={held} rows={shown} online={online} what={ARTISTS.many} onPage={turnTo} />
+            <Letters places={shown.letters} list={list} page={shown.page} held={held} loading={loading} rows={shown} online={online} what={ARTISTS.many} onPage={turnTo} />
           ) : null}
           <div className="sg-list" ref={list} aria-busy={loading || undefined}>
             {inWindow ? (
-              <ArtistCards artists={shown.artists} onOpen={onOpen} year={(now ?? new Date()).getFullYear()} counted={!shown.usageFailed} />
+              <ArtistCards artists={artists} onOpen={onOpen} year={(now ?? new Date()).getFullYear()} counted={!shown.usageFailed} />
             ) : (
-              <ArtistBands artists={shown.artists} onOpen={onOpen} />
+              <ArtistBands artists={artists} onOpen={onOpen} />
             )}
           </div>
           <SongPages shown={{ ...shown, count: shown.artists.length }} page={pageFrom} online={online} onPage={turnTo} />

@@ -262,3 +262,26 @@ it('says when the one song of a card was sung, and nothing when that could not b
   expect(await line({ artists: answer({}) })).toEqual(['Amber', 'Not sung yet']);
   expect(await line({ artists: answer({}, { usageFailed: true }) })).toEqual(['Amber']);
 });
+
+it.each([1440, 390])('shows nothing of what was sung from an earlier access while the list is read again, at %i', async (width) => {
+  windowOfWidth(width);
+  window.history.replaceState(window.history.state, '', '/songs?view=songwriters');
+  let give: (() => void) | undefined;
+  const last = { date: '2026-12-27', campus: 'MNL' };
+  const answer = (recent: string) => ({ ok: true as const, artists: [{ name: 'Solo Writer', songs: 1, recent: [recent], theme: 'Grace', last }], total: 1, page: 1, pages: 1, artistCount: 1, letters: [] });
+  const loaders: SongsLoaders = {
+    page: async (query) => fixturePage(true, query, made),
+    artists: jest.fn().mockResolvedValueOnce(answer('Amber')).mockReturnValueOnce(new Promise((done) => (give = () => done(answer('Cedar'))))),
+    usage: async (ids) => fixturePageUsage(ids, made),
+  };
+  const { rerender } = render(<SongsScreen loaders={loaders} online access="all" />);
+  await artists();
+  const row = () => document.querySelector('[data-artist]')!;
+  expect(row()).toHaveTextContent('Amber');
+  rerender(<SongsScreen loaders={loaders} online access="less" />);
+  expect(row().textContent).toBe('Solo Writer1 song');
+  expect(row().className).not.toContain('v3-tone');
+  await waitFor(() => expect(give).toBeDefined());
+  await act(async () => give!());
+  expect(row()).toHaveTextContent('Cedar');
+});

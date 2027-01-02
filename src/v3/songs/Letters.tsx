@@ -23,6 +23,8 @@ export interface LettersProps {
   page: number;
   /** What is on screen is what was asked for. */
   held: boolean;
+  /** What was asked for is on its way. */
+  loading: boolean;
   /** Another value with other rows. */
   rows: unknown;
   online: boolean;
@@ -35,16 +37,16 @@ export interface LettersProps {
  * A to Z beside a list (issue 800). A letter puts its first entry at the top, on another page too. The letter of
  * the first row in view is marked. One with no entry does nothing.
  */
-export function Letters({ places, list, page, held, rows, online, what, onPage }: LettersProps) {
+export function Letters({ places, list, page, held, loading, rows, online, what, onPage }: LettersProps) {
   const tall = useMedia(TALL, false);
   const [current, setCurrent] = useState<string>();
-  /** The letter under the finger, and how far down the bar it is. */
-  const [drag, setDrag] = useState<{ letter: string; y: number } | null>(null);
+  /** The letter under the finger that came first, and how far down the bar it is. */
+  const [drag, setDrag] = useState<{ finger: number; letter: string; y: number } | null>(null);
   /** The letter that Tab comes to, while the focus is on another than the marked one. */
   const [stop, setStop] = useState<string>();
   const bar = useRef<HTMLOListElement>(null);
   const lifted = useRef(-CLICK_MS);
-  /** A letter of a page that is on its way. */
+  /** A letter of a page that is on its way. When that page was not read it waits for "Try again". */
   const coming = useRef<{ letter: string; page: number; places: string; focus: boolean } | null>(null);
   /** The letter gone to last. Near the end of a page its first entry cannot come to the top: it is marked until the next scroll. */
   const chosen = useRef<{ letter: string; y: number } | null>(null);
@@ -72,13 +74,14 @@ export function Letters({ places, list, page, held, rows, online, what, onPage }
       return;
     }
     coming.current = { letter, page: pageOf(letter), places: signature, focus };
+    chosen.current = null;
     setCurrent(letter);
     onPage(pageOf(letter));
   };
 
   const mark = useRef(() => undefined as void);
   mark.current = () => {
-    if (coming.current) return;
+    if (coming.current && loading) return;
     if (chosen.current && Math.abs(window.scrollY - chosen.current.y) <= 1) return;
     chosen.current = null;
     const all = Array.from(list.current?.querySelectorAll<HTMLElement>(ROWS) ?? []);
@@ -100,6 +103,11 @@ export function Letters({ places, list, page, held, rows, online, what, onPage }
     // The rows say when: with them come the page and the places.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, held]);
+
+  // The page did not come: the mark is again on what is on screen.
+  useEffect(() => {
+    if (!loading && !held) mark.current();
+  }, [loading, held]);
 
   // A page that was still held shows in the same step as the address changes, and the list then goes to its top (useListTop).
   useEffect(() => {
@@ -132,10 +140,10 @@ export function Letters({ places, list, page, held, rows, online, what, onPage }
     row.scrollLeft = letter.offsetLeft - (row.clientWidth - letter.offsetWidth) / 2;
   }, [current, tall]);
 
-  const under = (event: PointerEvent): { letter: string; y: number } => {
+  const under = (event: PointerEvent) => {
     const box = bar.current!.getBoundingClientRect();
     const y = Math.min(Math.max(event.clientY - box.top, 0), Math.max(box.height - 1, 0));
-    return { letter: LETTERS[Math.min(Math.floor((y / (box.height || 1)) * LETTERS.length), LETTERS.length - 1)], y };
+    return { finger: event.pointerId, letter: LETTERS[Math.min(Math.floor((y / (box.height || 1)) * LETTERS.length), LETTERS.length - 1)], y };
   };
   const dragging = tall
     ? {
@@ -144,14 +152,14 @@ export function Letters({ places, list, page, held, rows, online, what, onPage }
           event.currentTarget.setPointerCapture?.(event.pointerId);
           setDrag(under(event));
         },
-        onPointerMove: (event: PointerEvent) => drag && setDrag(under(event)),
+        onPointerMove: (event: PointerEvent) => drag?.finger === event.pointerId && setDrag(under(event)),
         onPointerUp: (event: PointerEvent) => {
-          if (!drag) return;
+          if (drag?.finger !== event.pointerId) return;
           setDrag(null);
           lifted.current = event.timeStamp;
           go(under(event).letter, false);
         },
-        onPointerCancel: () => setDrag(null),
+        onPointerCancel: (event: PointerEvent) => drag?.finger === event.pointerId && setDrag(null),
       }
     : {};
 
@@ -204,14 +212,21 @@ export function Letters({ places, list, page, held, rows, online, what, onPage }
   );
 }
 
+export interface Band<T> {
+  /** A letter can come twice: a title changed a moment ago is still at its old place, and "#" is before A and after Z. */
+  key: string;
+  letter: string | undefined;
+  rows: T[];
+}
+
 /** The rows in runs of one letter, in the order they are in. */
-export function inBands<T>(rows: readonly T[], letterOfRow: (row: T) => string | undefined): Array<{ letter: string | undefined; rows: T[] }> {
-  const bands: Array<{ letter: string | undefined; rows: T[] }> = [];
+export function inBands<T>(rows: readonly T[], letterOfRow: (row: T) => string | undefined): Array<Band<T>> {
+  const bands: Array<Band<T>> = [];
   for (const row of rows) {
     const letter = letterOfRow(row);
     const last = bands[bands.length - 1];
     if (last && last.letter === letter) last.rows.push(row);
-    else bands.push({ letter, rows: [row] });
+    else bands.push({ key: `${letter ?? ''} ${bands.filter((band) => band.letter === letter).length}`, letter, rows: [row] });
   }
   return bands;
 }

@@ -8,6 +8,7 @@ import { act, cleanup, createEvent, fireEvent, render, screen, waitFor } from '@
 import { letterOf } from '@/lib/v3/songs/letters';
 import { fixtureArtists, fixturePage, fixturePageUsage, writtenLibrary } from '../fixtures/data';
 import { windowOfWidth } from '../fixtures/width';
+import { SongList } from '../SongList';
 import { SongsScreen, type SongsLoaders } from '../SongsScreen';
 
 jest.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(window.location.search) }));
@@ -183,6 +184,50 @@ it('goes to the letter asked for last, whatever comes after', async () => {
   expect(range()).toBe('1–50 of 120');
 });
 
+it('marks what is on screen again when the page of a letter was not read, and goes there on Try again', async () => {
+  let fail = true;
+  mount('', { page: async (query) => (query.page !== 1 && fail ? { ok: false, error: 'No.' } : fixturePage(true, query, made)) });
+  await bar();
+  fireEvent.click(letter('Z'));
+  const again = await screen.findByRole('button', { name: 'Try again' });
+  expect(marked()).toBe('A');
+  scrollTo(placeOf(rowsOf('C')[0]) + 5);
+  fireEvent.scroll(window);
+  await frame();
+  expect(marked()).toBe('C');
+  fail = false;
+  fireEvent.click(again);
+  await waitFor(() => expect(rowsOf('Z').length).toBeGreaterThan(0));
+  expect(window.scrollTo).toHaveBeenLastCalledWith(0, placeOf(rowsOf('Z')[0]));
+  expect(marked()).toBe('Z');
+});
+
+it.each([true, false])('leaves no row behind when a letter came twice, narrow: %p', (narrow) => {
+  const list = (...titles: string[]) => (
+    <SongList
+      songs={titles.map((title) => ({ id: title.charCodeAt(0) * 100 + title.length, title, themes: [], archived: false }))}
+      usage={{}}
+      selected={null}
+      sort="az"
+      onSort={jest.fn()}
+      onOpen={jest.fn()}
+      canEdit
+      narrow={narrow}
+      letters
+      bands
+      year={2027}
+    />
+  );
+  const complaints = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+  const titles = () => Array.from(document.querySelectorAll<HTMLElement>('[data-song-id]'), (el) => el.textContent);
+  // A title changed a moment ago is still at its old place.
+  const { rerender } = render(list('Amber', 'Zion', 'Arbors', 'Bright'));
+  expect(titles()).toHaveLength(4);
+  rerender(list('Dawn', 'Echo'));
+  expect(titles()).toEqual([expect.stringContaining('Dawn'), expect.stringContaining('Echo')]);
+  expect(complaints).not.toHaveBeenCalled();
+});
+
 it('is one stop for Tab, with the arrows inside, and Enter takes the focus to the entry', async () => {
   mount('?view=songwriters');
   await bar();
@@ -205,9 +250,9 @@ it('is one stop for Tab, with the arrows inside, and Enter takes the focus to th
 
 describe('on a phone', () => {
   /** jsdom has no PointerEvent with a place. */
-  const pointer = (type: 'pointerDown' | 'pointerMove' | 'pointerUp' | 'pointerCancel', on: Element, clientY = 0) => {
+  const pointer = (type: 'pointerDown' | 'pointerMove' | 'pointerUp' | 'pointerCancel', on: Element, clientY = 0, pointerId = 1) => {
     const event = createEvent[type](on);
-    Object.entries({ isPrimary: true, button: 0, pointerId: 1, clientX: 370, clientY }).forEach(([name, value]) => Object.defineProperty(event, name, { value }));
+    Object.entries({ isPrimary: pointerId === 1, button: 0, pointerId, clientX: 370, clientY }).forEach(([name, value]) => Object.defineProperty(event, name, { value }));
     fireEvent(on, event);
   };
   /** 27 letters of 20 px, from 100. */
@@ -245,6 +290,22 @@ describe('on a phone', () => {
     pointer('pointerUp', nav, at('B'));
     expect(big()).toBeUndefined();
     expect(window.scrollTo).not.toHaveBeenCalled();
+  });
+
+  it('follows the first finger alone', async () => {
+    windowOfWidth(390);
+    mount('?view=songwriters');
+    const nav = await bar();
+    (window.scrollTo as jest.Mock).mockClear();
+    pointer('pointerDown', nav, at('B'));
+    pointer('pointerDown', nav, at('D'), 2);
+    pointer('pointerMove', nav, at('E'), 2);
+    pointer('pointerUp', nav, at('E'), 2);
+    pointer('pointerCancel', nav, 0, 2);
+    expect(big()).toBe('B');
+    expect(window.scrollTo).not.toHaveBeenCalled();
+    pointer('pointerUp', nav, at('C'));
+    expect(marked()).toBe('C');
   });
 
   it('does not turn the page when a finger goes sideways over the letters', async () => {

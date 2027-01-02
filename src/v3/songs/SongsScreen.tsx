@@ -439,7 +439,7 @@ function SongsView({ loaders, access = '', renderSong, initialSungOpen = false, 
       list = (
         <>
           {letters ? (
-            <Letters places={letters} list={listRef} page={shown.page} held={held} rows={shown} online={online} what="songs" onPage={turnTo} />
+            <Letters places={letters} list={listRef} page={shown.page} held={held} loading={loading} rows={shown} online={online} what="songs" onPage={turnTo} />
           ) : null}
           <div className="sg-list" ref={listRef} aria-busy={loading || undefined}>
             <SongList

@@ -150,13 +150,13 @@ export function SongList({ songs, usage, selected, sort, onSort, onOpen, canEdit
     year,
     letter: letters ? letterOf(song.title) : undefined,
   });
-  const parts = bands ? inBands(songs, (song) => letterOf(song.title)) : [{ letter: undefined, rows: songs }];
+  const parts = bands ? inBands(songs, (song) => letterOf(song.title)) : [{ key: '', letter: undefined, rows: songs }];
 
   if (narrow) {
     return (
       <div className="sg-rows">
-        {parts.map(({ letter, rows }) => (
-          <section className={cx(letter && 'sg-band')} key={letter ?? ''}>
+        {parts.map(({ key, letter, rows }) => (
+          <section className={cx(letter && 'sg-band')} key={key}>
             {letter ? <h2 className="sg-band-h">{letter}</h2> : null}
             <ul className={letter ? 'sg-band-rows' : 'v3-list'}>
               {rows.map((song) => (
@@ -202,8 +202,8 @@ export function SongList({ songs, usage, selected, sort, onSort, onOpen, canEdit
           </tr>
         </thead>
         <tbody>
-          {parts.map(({ letter, rows }) => (
-            <Fragment key={letter ?? ''}>
+          {parts.map(({ key, letter, rows }) => (
+            <Fragment key={key}>
               {letter ? (
                 <tr className="sg-band-tr">
                   <th colSpan={8} scope="colgroup">
