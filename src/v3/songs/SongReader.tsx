@@ -20,6 +20,8 @@ const WEEKDAY_UPPER = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'] as const
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
 const CAMPUSES: readonly RunsheetCampusCode[] = ['MNL', 'BNE', 'SEL'];
 const PAST_PREVIEW = 5;
+/** The band or performer, only where a song has one. It has a row of its own. */
+const ARTIST = 'Artist';
 /** Formats campus and service time without trailing spaces or dangling separators. */
 function ServiceWhere({ campus, time }: { campus: RunsheetCampusCode | null; time: string }) {
   if (campus && time) {
@@ -168,6 +170,7 @@ function SongReaderBody({
   } else {
     const song = page;
     const facts: Array<[string, string | undefined]> = [
+      ...(song.performer ? [[ARTIST, song.performer] as [string, string]] : []),
       ['Original key', song.key],
       ['BPM', song.bpm],
       ['Time', song.time],
@@ -412,7 +415,7 @@ function SongReaderBody({
 
         <dl className="sg-facts">
           {facts.map(([label, value]) => (
-            <div key={label} className="sg-fact">
+            <div key={label} className={cx('sg-fact', label === ARTIST && 'sg-fact-w')}>
               <dt className="v3-muted">{label}</dt>
               <dd>{value ?? <EmptyValue label="Not set" />}</dd>
             </div>

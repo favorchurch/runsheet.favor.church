@@ -119,6 +119,7 @@ export const pick = (song: SongChanges, details: readonly SongDetail[]): SongCha
 export const DETAIL_LABEL: Record<SongDetail, string> = {
   title: 'Title',
   artist: 'Songwriter',
+  performer: 'Artist',
   key: 'Original key',
   bpm: 'BPM',
   time: 'Time',
