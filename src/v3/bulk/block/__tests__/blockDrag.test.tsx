@@ -22,7 +22,7 @@ function room(scrollbars: boolean, rowsEnd = BOX.bottom) {
   const cell = (at: string) => {
     const td = document.createElement('td');
     td.setAttribute('data-cell', at);
-    table.append(td);
+    table.insertRow().append(td);
     return td;
   };
   const near = cell('0:0');

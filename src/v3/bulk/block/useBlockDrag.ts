@@ -91,8 +91,13 @@ export function useBlockDrag({ wrapRef, tableRef, pinnedWidth, bottomEdge }: Blo
 
     /** Where the table's last row ends. */
     const rowsEnd = () => {
-      const cells = tableRef.current?.querySelectorAll('[data-cell]');
-      return cells?.length ? cells[cells.length - 1].getBoundingClientRect().bottom : Infinity;
+      const rows = tableRef.current?.rows;
+      // From the end up: a drag asks on every step, and a table can be long.
+      for (let i = (rows?.length ?? 0) - 1; i >= 0; i--) {
+        const cell = rows![i].querySelector('[data-cell]');
+        if (cell) return cell.getBoundingClientRect().bottom;
+      }
+      return Infinity;
     };
 
     const scroll = () => {
