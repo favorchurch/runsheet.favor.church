@@ -71,7 +71,7 @@ interface CellSteps {
   tool?: string;
   /** Open the cell menu with a right-click on the cell. */
   menu?: boolean;
-  /** Then press Delete activity in the menu. */
+  /** Then press the delete entry in the menu, which asks. */
   remove?: boolean;
   /** Then press Add song / Change song in the menu. */
   song?: boolean;

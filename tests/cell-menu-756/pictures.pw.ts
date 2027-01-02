@@ -135,6 +135,24 @@ for (const { width, height, touch } of WIDTHS) {
     if (await page.locator('.v3-bk-foot').evaluate((el) => getComputedStyle(el).bottom === '0px')) bars.push(await box(page.locator('.v3-bk-foot')));
     const over = await box(menu);
     for (const bar of bars) expect(over.y + over.height).toBeLessThanOrEqual(bar.y);
+
+    // A block's menu, on a low cell too.
+    await page.keyboard.press('Escape');
+    const beside = at.split(':')[0] + ':1';
+    if (touch) {
+      // The cell is still selected: its corner dot draws the block.
+      await dragDot(page, 'chromium', 'end', beside);
+      await expect(marked(page)).not.toHaveCount(0);
+      await hold(page, 'chromium', at);
+    } else {
+      await cell(page, beside).click({ position: { x: 8, y: 8 } });
+      await cell(page, at).click({ position: { x: 8, y: 8 }, modifiers: ['Shift'] });
+      await cell(page, at).click({ button: 'right', position: { x: 8, y: 8 } });
+    }
+    const many = blockMenu(page);
+    await keepsClear(page, many, at);
+    const low = await box(many);
+    for (const bar of bars) expect(low.y + low.height).toBeLessThanOrEqual(bar.y);
   });
 }
 

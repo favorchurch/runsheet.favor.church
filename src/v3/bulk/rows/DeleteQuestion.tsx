@@ -16,12 +16,14 @@ export interface DeleteQuestionProps {
   serviceStart: number;
   /** What takes the focus when the question closes. */
   returnFocusRef: RefObject<HTMLElement | null>;
+  /** A Save is on its way, or the draft is another tab's: nothing can be deleted now. */
+  locked: boolean;
   onCancel: () => void;
   onDelete: () => void;
 }
 
 /** The question before the Table deletes rows (runsheet 756). It opens on Cancel. */
-export function DeleteQuestion({ live, gone, serviceStart, returnFocusRef, onCancel, onDelete }: DeleteQuestionProps) {
+export function DeleteQuestion({ live, gone, serviceStart, returnFocusRef, locked, onCancel, onDelete }: DeleteQuestionProps) {
   const cancel = useRef<HTMLButtonElement>(null);
   const stay = keptUnder(live, gone);
   const moves = removalMoves(
@@ -41,7 +43,7 @@ export function DeleteQuestion({ live, gone, serviceStart, returnFocusRef, onCan
           <Button ref={cancel} onClick={onCancel}>
             Cancel
           </Button>
-          <Button variant="danger" icon={<TrashIcon aria-hidden="true" className="v3-ic" />} onClick={onDelete}>
+          <Button variant="danger" icon={<TrashIcon aria-hidden="true" className="v3-ic" />} disabled={locked} onClick={onDelete}>
             {deleteLabel(gone)}
           </Button>
         </>

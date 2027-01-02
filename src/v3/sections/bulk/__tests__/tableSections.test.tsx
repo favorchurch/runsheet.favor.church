@@ -559,6 +559,25 @@ describe('deleting rows with headings among them (runsheet 756)', () => {
     expect(words()).not.toMatch(/stays?\./);
   });
 
+  it('says nothing of staying, nor counts them as moving, when the activities under it are deleted already', () => {
+    open();
+    deleteRow('Angels Medley', 'Delete row');
+    deleteRow('The Joy', 'Delete row');
+    rowAction('Fast Songs', 'Delete section');
+    expect(words()).not.toMatch(/stays?\./);
+    expect(words()).not.toMatch(/Angels Medley|The Joy/);
+  });
+
+  it('calls a row with no name as the grid does, also where it says what moves', () => {
+    open();
+    rowAction('Angels Medley', 'Insert below');
+    const box = title('New activity').querySelector('textarea')!;
+    fireEvent.change(box, { target: { value: '' } });
+    key(box, 'Enter');
+    rowAction('Angels Medley', 'Delete row');
+    expect(words()).toMatch(/Untitled activity and what follows start 5 min earlier, /);
+  });
+
   it('takes a stored section, an unsaved one and an activity in one step, and brings all back', async () => {
     const { send } = open();
     rowAction('MC1', 'Insert section above');

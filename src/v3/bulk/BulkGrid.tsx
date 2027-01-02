@@ -2325,6 +2325,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
               gone={askedAbout}
               serviceStart={plan.serviceStartMinutes + shift}
               returnFocusRef={askedFrom}
+              locked={locked}
               onCancel={() => setAsking(null)}
               onDelete={deleteAsked}
             />,

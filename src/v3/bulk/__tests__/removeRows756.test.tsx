@@ -157,10 +157,11 @@ describe('Clear contents on one cell', () => {
   it('is a step apart from the typing just before it', () => {
     show();
     typeInto('6:0', 'MC one');
-    openMenu('6:3');
+    openMenu('6:0');
     press('Clear contents');
-    undo('6:3');
-    expect(cell('6:3')).toHaveTextContent('Welcome');
+    fireEvent.keyDown(cell('6:0').querySelector('textarea')!, { key: 'Enter' });
+    expect(reads('6:0')).toBe('');
+    undo('0:0');
     expect(reads('6:0')).toBe('MC one');
   });
 
@@ -250,7 +251,8 @@ describe('the question before a delete', () => {
     show();
     ask();
     expect(dialog()).toHaveAccessibleName('Delete 5 rows?');
-    expect(words()).toMatch(/^Fast Songs, MC1, Slow Songs and 2 more\. .*(start .* earlier, .*|Planned end moves to .*)\.$/);
+    // All five go: 15, 3, 20, 5 and 1 minutes. One row alone would move the rest by far less.
+    expect(words()).toBe('Fast Songs, MC1, Slow Songs and 2 more. Sermon and what follows start 44 min earlier, 9:00 AM.');
     expect(inDialog('Cancel')).toHaveFocus();
     expect(inDialog('Delete 5 rows')).toHaveClass('v3-btn-danger');
     expect(struck()).toEqual([]);
@@ -334,6 +336,32 @@ describe('the question before a delete', () => {
     expect(struck()).toEqual(['Slow Songs']);
   });
 
+  it('closes once none of its rows is left, and the block keys work again', async () => {
+    const plan = fixturePlan({ canEdit: true });
+    const send = draftSend();
+    const view = render(<Harness plan={plan} send={send} />);
+    block('6:1', '7:3');
+    openMenu('6:1');
+    press('Delete 2 rows');
+    const without = { ...plan, loadedAt: new Date(Date.parse(plan.loadedAt) + 60_000).toISOString(), activities: plan.activities.filter((row) => !['MC1', 'Slow Songs'].includes(row.titleText)) };
+    await act(async () => view.rerender(<Harness plan={without} send={send} />));
+    expect(dialog()).toBeNull();
+    block('2:1', '3:3');
+    expect(marked()).toBe(6);
+    fireEvent.pointerDown(document.body);
+    expect(marked()).toBe(0);
+  });
+
+  it('closes when editing is taken away', async () => {
+    const send = draftSend();
+    const view = render(<Harness plan={fixturePlan({ canEdit: true })} send={send} />);
+    openMenu('6:0');
+    press('Delete row');
+    await act(async () => view.rerender(<Harness plan={fixturePlan({ canEdit: false })} send={send} />));
+    expect(dialog()).toBeNull();
+    expect(struck()).toEqual([]);
+  });
+
   it('deletes nothing once a Save has locked the draft', async () => {
     const send = jest.fn(() => new Promise<SaveDraftResult>(() => undefined));
     render(<Harness send={send} />);
@@ -344,9 +372,11 @@ describe('the question before a delete', () => {
       fireEvent.click(within(saveBar()).getByRole('button', { name: 'Save', hidden: true }));
     });
     await waitFor(() => expect(send).toHaveBeenCalled());
+    expect(inDialog('Delete row')).toBeDisabled();
     answer('Delete row');
-    expect(dialog()).toBeNull();
     expect(struck()).toEqual([]);
+    answer('Cancel');
+    expect(dialog()).toBeNull();
   });
 });
 
@@ -439,6 +469,24 @@ describe('a confirmed delete', () => {
     expect(marked()).toBe(0);
     undo('3:1');
     expect(struck()).toEqual([]);
+  });
+});
+
+describe('every row, asked from a new row that goes without a trace', () => {
+  it('lands on a row still shown', async () => {
+    show();
+    openMenu('6:3');
+    press('Insert below');
+    await tick();
+    const title = cell('7:0').querySelector('textarea')!;
+    fireEvent.keyDown(title, { key: 'Enter' });
+    block('0:0', LAST + 1 + ':2');
+    openMenu('7:1');
+    const count = PLAN.activities.length + 1;
+    press(`Delete ${count} rows`);
+    answer(`Delete ${count} rows`);
+    await waitFor(() => expect(cell('0:1')).toHaveFocus());
+    expect(struck()).toHaveLength(PLAN.activities.length);
   });
 });
 
