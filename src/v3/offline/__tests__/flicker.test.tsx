@@ -20,15 +20,21 @@ jest.mock('../styles', () => ({}));
 const MARA = { personId: 4021, campus: 'MNL' };
 const editor = () => screen.getByRole('region', { name: 'Edit activity' });
 const title = () => within(editor()).getByLabelText('Title');
+const fields = () => title().closest('.v3-ed-b')!;
 const save = () => within(editor()).getByRole('button', { name: 'Save' });
 const pause = (ms = 40) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
 
-async function setup() {
+async function setup(readMs = 0) {
   const plan = fixturePlan({ canEdit: true });
   const srv = { saveField: jest.fn(), actions: { ...fixtureActions(plan), refresh: jest.fn() }, applyBatch: jest.fn(), loadPlan: jest.fn(async () => plan) };
   const send = jest.fn(async (input: SaveDraftInput): Promise<SaveDraftResult> => stored(input));
   const device = await openDraftDevice(createFakeIndexedDb());
+  const load = device.load.bind(device);
   const read = jest.spyOn(device, 'load');
+  if (readMs > 0) read.mockImplementationOnce(async (...args) => {
+    await new Promise((resolve) => setTimeout(resolve, readMs));
+    return load(...args);
+  });
   const props = {
     plan,
     title: 'Sunday Service',
@@ -42,8 +48,9 @@ async function setup() {
     initialEditingId: ACT.sermon,
   };
   const view = render(<OfflineWorkspace {...props} offline={false} />);
-  // What is typed before the kept draft has been read is dropped, and a loaded machine reads it late.
   await waitFor(() => expect(read).toHaveBeenCalled());
+  // The fields take nothing until the kept draft has been read. jsdom types into an inert field all the same.
+  const whileReading = fields().hasAttribute('inert');
   await act(async () => void (await read.mock.results[0].value));
   await pause();
   const nothingSent = () => {
@@ -55,6 +62,7 @@ async function setup() {
   return {
     view,
     send,
+    whileReading,
     nothingSent,
     kept,
     goOffline: () => view.rerender(<OfflineWorkspace {...props} offline />),
@@ -86,6 +94,18 @@ describe('a phone that loses the network while typing', () => {
     await waitFor(async () => expect(await w.kept()).toEqual(['Sermon part 4']));
     act(() => w.goOnline());
     await pause(100);
+    w.nothingSent();
+  });
+});
+
+describe('a phone that reads the kept draft slowly', () => {
+  it('takes no typing until it is read, and keeps what is typed then', async () => {
+    const w = await setup(150);
+    expect(w.whileReading).toBe(true);
+    expect(fields()).not.toHaveAttribute('inert');
+    fireEvent.change(title(), { target: { value: 'Typed after the read' } });
+    await waitFor(async () => expect(await w.kept()).toEqual(['Typed after the read']));
+    expect(save()).toBeEnabled();
     w.nothingSent();
   });
 });
