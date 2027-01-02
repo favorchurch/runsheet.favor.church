@@ -6,6 +6,7 @@
 import {
   allowedAddress,
   appliedSort,
+  ARTISTS,
   EMPTY_ADDRESS,
   facetsOf,
   forEveryone,
@@ -16,8 +17,9 @@ import {
   visibleSongs,
   type SongUsage,
 } from '@/v3/songs/view';
+import { artistNorm, artistsOf } from './artists';
 import { doubleIds, titleNorm, type ParsedLibrary } from './library';
-import type { LibrarySong, SongsQuery } from './types';
+import type { ArtistsQuery, LibrarySong, SongsQuery } from './types';
 
 export const PAGE_SIZE = 50;
 
@@ -28,11 +30,24 @@ const NAME_MAX = 200;
 const text = (value: unknown, max: number) => (typeof value === 'string' ? value.slice(0, max) : '');
 const oneOf = <T extends string>(value: unknown, allowed: readonly T[]): T | undefined => allowed.find((candidate) => candidate === value);
 
+const pageNumber = (value: unknown) => {
+  const page = typeof value === 'number' || typeof value === 'string' ? Math.floor(Number(value)) : 1;
+  return page >= 1 ? page : 1;
+};
+const fieldsOf = (raw: unknown) => (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
+
+/** The rows of one page, and which of how many it is. */
+function cut<T>(rows: readonly T[], wanted: number) {
+  const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const page = Math.min(wanted, pages);
+  return { rows: rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), total: rows.length, page, pages };
+}
+
 /** A request as it came, made safe: what is not understood is left out, and a page that is no number is 1. */
 export function asSongsQuery(raw: unknown): Required<SongsQuery> {
-  const asked = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
-  const page = typeof asked.page === 'number' || typeof asked.page === 'string' ? Math.floor(Number(asked.page)) : 1;
+  const asked = fieldsOf(raw);
   return {
+    artist: text(asked.artist, NAME_MAX),
     find: text(asked.find, FIND_MAX),
     key: text(asked.key, NAME_MAX),
     tempo: oneOf(asked.tempo, TEMPOS.map(([band]) => band)) ?? '',
@@ -40,8 +55,13 @@ export function asSongsQuery(raw: unknown): Required<SongsQuery> {
     sort: oneOf(asked.sort, SORTS.map(([sort]) => sort)) ?? 'az',
     missing: oneOf(asked.missing, GAPS) ?? '',
     archived: asked.archived === true,
-    page: page >= 1 ? page : 1,
+    page: pageNumber(asked.page),
   };
+}
+
+export function asArtistsQuery(raw: unknown): Required<ArtistsQuery> {
+  const asked = fieldsOf(raw);
+  return { find: text(asked.find, FIND_MAX), page: pageNumber(asked.page) };
 }
 
 /** The library as this person may have it, with the marks `songsFor` gives: see library.ts. */
@@ -56,17 +76,22 @@ export function pageOfSongs({ songs, words }: ParsedLibrary, asked: Required<Son
   const { page: wanted, ...filters } = asked;
   const address = allowedAddress({ ...EMPTY_ADDRESS, ...filters }, canEdit);
   const rows = visibleSongs(seen, address, searchIndex(seen, words), usage);
-  const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
-  const page = Math.min(wanted, pages);
+  const { rows: shown, ...of } = cut(rows, wanted);
   return {
-    songs: rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
-    total: rows.length,
-    page,
-    pages,
+    songs: shown,
+    ...of,
     songCount: seen.filter((song) => !song.archived).length,
     facets: facetsOf(seen),
     sort: appliedSort(address.sort, usage),
   };
+}
+
+/** Archived songs are not counted for anyone, so it is the same list for every person. */
+export function pageOfArtists({ songs }: Pick<ParsedLibrary, 'songs'>, { find, page }: Required<ArtistsQuery>) {
+  const all = artistsOf(songs);
+  const wanted = find.trim() ? artistNorm(find) : '';
+  const { rows, ...of } = cut(wanted ? all.filter(({ name }) => artistNorm(name ?? ARTISTS.none).includes(wanted)) : all, page);
+  return { artists: rows, ...of, artistCount: all.filter(({ name }) => name !== null).length };
 }
 
 /** The numbers of these songs alone. A song that was never sung and is not coming has none. */

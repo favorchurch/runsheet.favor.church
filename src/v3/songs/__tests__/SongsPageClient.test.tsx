@@ -30,6 +30,9 @@ jest.mock('@/v3/offline/store', () => ({
 jest.mock('@/server-actions/v3/songs/readSongsPage', () => ({
   readSongsPage: (query: object) => mockAnswer('page', () => mockData().fixturePage(mockCanEdit, query))(),
 }));
+jest.mock('@/server-actions/v3/songs/readArtistsPage', () => ({
+  readArtistsPage: (query: object) => mockAnswer('artists', () => mockData().fixtureArtists(query))(),
+}));
 jest.mock('@/server-actions/v3/songs/checkSongTitle', () => ({ checkSongTitle: async () => ({ ok: true }) }));
 jest.mock('@/server-actions/v3/songs/readSong', () => ({
   readSong: (id: number) => mockAnswer('song', () => ({ ok: true, canEdit: mockCanEdit, song: mockData().fixtureSong(id, mockCanEdit) }))(),

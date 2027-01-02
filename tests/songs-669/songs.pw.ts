@@ -508,6 +508,62 @@ test.describe('pages on a phone', () => {
   });
 });
 
+/** The artists of the library (issue 793): 61 made-up people, and the songs with none. */
+test.describe('artists', () => {
+  const artistRows = (page: Page) => page.locator('.sg-artists .sg-row');
+  const scrolled = (page: Page) => page.evaluate(() => window.scrollY);
+  const top = (page: Page, y: number) => page.evaluate((to) => window.scrollTo(0, to), y);
+
+  for (const size of [SMALL, PHONE, TABLET, DESKTOP]) {
+    test(`at ${size.width}: the switch, an artist's songs, and the way back to the same place`, async ({ page }) => {
+      await open(page, 'library-pages', size);
+      await ready(page);
+      await button(page, 'Artists').click();
+      await expect(artistRows(page).first()).toBeVisible();
+      expect(param(page, 'view')).toBe('artists');
+
+      await open(page, 'artists', size);
+      await expect(artistRows(page)).toHaveCount(50);
+      await button(page, 'Next page').click();
+      await expect(artistRows(page)).toHaveCount(12);
+      await expect(artistRows(page).last()).toContainText('No artist');
+      await page.goBack();
+      await expect(artistRows(page)).toHaveCount(50);
+      await top(page, 700);
+      await expect.poll(() => scrolled(page)).toBe(700);
+      // The page hears of the scroll in the next frame.
+      await page.evaluate(() => new Promise((heard) => requestAnimationFrame(() => requestAnimationFrame(heard))));
+      const low = await artistRows(page).first().evaluate((el) => el.getBoundingClientRect().height);
+      expect(low).toBeGreaterThanOrEqual(44);
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+
+      for (const back of [() => button(page, 'All artists').click(), () => page.goBack()]) {
+        await page.evaluate(() => document.querySelectorAll<HTMLElement>('[data-artist]')[20].click());
+        await ready(page);
+        const name = param(page, 'artist')!;
+        await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+        await expect.poll(() => scrolled(page)).toBe(0);
+        expect(await sideways(page)).toBeLessThanOrEqual(0);
+        await back();
+        await expect(artistRows(page)).toHaveCount(50);
+        await expect.poll(() => scrolled(page)).toBe(700);
+        await expect(artistRows(page).nth(20)).toBeFocused();
+      }
+    });
+  }
+
+  test('a reload keeps the artists, their page and the place', async ({ page }) => {
+    await open(page, 'artists', PHONE, 'view=artists');
+    await expect(artistRows(page)).toHaveCount(50);
+    await top(page, 500);
+    await expect.poll(() => scrolled(page)).toBe(500);
+    await page.evaluate(() => new Promise((heard) => requestAnimationFrame(() => requestAnimationFrame(heard))));
+    await page.reload();
+    await expect(artistRows(page)).toHaveCount(50);
+    await expect.poll(() => scrolled(page)).toBe(500);
+  });
+});
+
 /** One width of each table layout: from 600, from 900 beside the side menu, and from 1180 with every column. */
 const TABLES = [TABLET, { width: 1000, height: 900 }, DESKTOP];
 

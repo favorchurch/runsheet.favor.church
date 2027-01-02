@@ -11,6 +11,7 @@ import type { ShellUser } from '@/v3/shell/shellUser';
 import { SongsScreen, type SongsLoaders, type SongsScreenProps } from '../SongsScreen';
 import {
   FIXTURE_NOW,
+  fixtureArtists,
   fixtureEditing,
   fixtureHistory,
   fixturePage,
@@ -20,6 +21,7 @@ import {
   manyLibrary,
   mockLibrary,
   pagedLibrary,
+  writtenLibrary,
   type MadeLibrary,
 } from './data';
 import '@/v3/shell/shell.css';
@@ -49,6 +51,7 @@ function loaders(
   const held = () => (canEdit ? editing.library(made) : made);
   return {
     page: async (query) => fixturePage(canEdit, query, held()),
+    artists: async (query) => fixtureArtists(query, held()),
     usage: async (ids) => fixturePageUsage(ids, held()),
     song: async (songId) => {
       const song = fixtureSong(songId, canEdit);
@@ -77,6 +80,8 @@ const HISTORY_FAILED = loaders(true, {
 const SONG_FAILED = loaders(true, { song: async () => ({ ok: false, error: 'Could not load this song. Try again.' }) });
 const FIVE_HUNDRED = loaders(true, {}, manyLibrary(500));
 const PAGES = loaders(true, {}, pagedLibrary());
+const WRITTEN = loaders(true, {}, writtenLibrary());
+const ARTISTS_FAILED = loaders(true, { artists: async () => ({ ok: false, error: 'Could not load songs from Rock. Try again.' }) });
 
 const NOT_SAVED = loaders(true, {}, mockLibrary(), { lost: 1 });
 const CHANGED_MEANWHILE = loaders(true, {}, mockLibrary(), { other: { key: 'A', bpm: '96' } });
@@ -169,6 +174,8 @@ export const LibraryUsageLoading = () => <Scene data={USAGE_LOADING} />;
 export const LibraryUsageError = () => <Scene data={USAGE_FAILED} />;
 export const LibraryFiveHundred = () => <Scene data={FIVE_HUNDRED} />;
 export const LibraryPages = () => <Scene data={PAGES} />;
+export const Artists = () => <Scene data={WRITTEN} view="view=artists" />;
+export const ArtistsError = () => <Scene data={ARTISTS_FAILED} view="view=artists" />;
 
 export const SongAdmin = () => <Scene view="song=1001" />;
 export const SongEditor = () => <Scene user={EDITOR} view="song=1001" />;

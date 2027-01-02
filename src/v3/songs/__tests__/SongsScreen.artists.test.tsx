@@ -1,0 +1,182 @@
+/**
+ * @jest-environment jsdom
+ *
+ * The artists of Songs (issue 793), over the made-up server of the fixtures: 61 people and the songs with none.
+ */
+import '@testing-library/jest-dom';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fixtureArtists, fixturePage, fixturePageUsage, writtenLibrary } from '../fixtures/data';
+import { windowOfWidth } from '../fixtures/width';
+import { SongsScreen, type SongsLoaders } from '../SongsScreen';
+import { ARTISTS } from '../view';
+
+jest.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(window.location.search) }));
+
+const made = writtenLibrary();
+function mount(search = '', over: Partial<SongsLoaders> = {}, online = true) {
+  window.history.replaceState(window.history.state, '', '/songs' + search);
+  const loaders = {
+    page: jest.fn(async (query: Parameters<SongsLoaders['page']>[0]) => fixturePage(true, query, made)),
+    artists: jest.fn(async (query: { find?: string; page?: number }) => fixtureArtists(query, made)),
+    usage: async (ids: number[]) => fixturePageUsage(ids, made),
+    ...over,
+  };
+  render(
+    <div className="v3 v3-main">
+      <SongsScreen loaders={loaders} online={online} />
+    </div>,
+  );
+  return loaders;
+}
+
+const names = () => Array.from(document.querySelectorAll('.sg-artists .v3-row-t'), (el) => el.textContent);
+const titles = () => document.querySelectorAll('.sg-tbl .sg-t');
+const params = () => Object.fromEntries(new URLSearchParams(window.location.search));
+const button = (name: string | RegExp) => screen.getByRole('button', { name });
+const artists = () => waitFor(() => expect(names().length).toBeGreaterThan(0));
+const songs = () => waitFor(() => expect(titles().length).toBeGreaterThan(0));
+const range = () => document.querySelector('.sg-pages-of')?.textContent;
+async function goBack() {
+  await act(async () => {
+    const popped = new Promise((resolve) => window.addEventListener('popstate', resolve, { once: true }));
+    window.history.back();
+    await popped;
+  });
+}
+const scrolledTo = (y: number) => Object.defineProperty(window, 'scrollY', { configurable: true, value: y });
+
+beforeEach(() => {
+  window.history.pushState(null, '', '/songs');
+  window.sessionStorage.clear();
+  windowOfWidth(1440);
+  window.scrollTo = jest.fn() as unknown as typeof window.scrollTo;
+  Object.defineProperty(document.documentElement, 'scrollHeight', { configurable: true, value: 5000 });
+});
+afterEach(() => {
+  cleanup();
+  scrolledTo(0);
+  Reflect.deleteProperty(document.documentElement, 'scrollHeight');
+});
+
+it('switches to the artists and back, each a step for Back, with the focus on the switch', async () => {
+  mount('?key=G');
+  await songs();
+  expect(button('Songs')).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(button(ARTISTS.tab));
+  await artists();
+  expect(params()).toEqual({ view: 'artists' });
+  expect(button(ARTISTS.tab)).toHaveAttribute('aria-pressed', 'true');
+  expect(button(ARTISTS.tab)).toHaveFocus();
+  expect(screen.queryByRole('button', { name: /^Filters/ })).toBeNull();
+  await goBack();
+  await songs();
+  expect(params()).toEqual({ key: 'G' });
+});
+
+it('lists 50 artists A to Z with their numbers of songs, and the songs with none last', async () => {
+  mount('?view=artists');
+  await artists();
+  expect(names()).toHaveLength(50);
+  expect(names()[0]).toBe('Ana Alcaraz');
+  expect(screen.getByText(`61 ${ARTISTS.many} · one library for every campus`)).toBeInTheDocument();
+  expect(range()).toBe('1–50 of 62');
+  fireEvent.click(button('Next page'));
+  await waitFor(() => expect(range()).toBe('51–62 of 62'));
+  expect(names().at(-1)).toBe(ARTISTS.none);
+  expect(button(new RegExp(`^${ARTISTS.none}`))).toHaveTextContent('2 songs');
+});
+
+it('opens the songs of an artist, and goes back to the same page, place and row', async () => {
+  const loaders = mount('?view=artists&page=2');
+  await artists();
+  await waitFor(() => expect(window.history.state?.songsShown).toBe(true));
+  scrolledTo(300);
+  fireEvent.scroll(window);
+  const row = document.querySelectorAll<HTMLElement>('[data-artist]')[3];
+  const name = row.dataset.artist!;
+  const count = Number.parseInt(row.querySelector('.sg-row-end')!.textContent!, 10);
+  fireEvent.click(row);
+  await songs();
+  expect(params()).toEqual({ artist: name });
+  expect(titles()).toHaveLength(count);
+  expect(loaders.page).toHaveBeenLastCalledWith(expect.objectContaining({ artist: name }));
+  expect(screen.getByRole('heading', { name })).toBeInTheDocument();
+  expect(button(ARTISTS.all)).toHaveFocus();
+  expect(window.scrollTo).toHaveBeenLastCalledWith(0, 0);
+
+  fireEvent.click(button(ARTISTS.all));
+  await artists();
+  expect(params()).toEqual({ view: 'artists', page: '2' });
+  await waitFor(() => expect(window.scrollTo).toHaveBeenLastCalledWith(0, 300));
+  expect(document.activeElement).toHaveAttribute('data-artist', name);
+});
+
+it('goes back to the artists by Back too, and to all songs by the switch', async () => {
+  mount('?view=artists');
+  await artists();
+  fireEvent.click(document.querySelectorAll('[data-artist]')[0]);
+  await songs();
+  await goBack();
+  await artists();
+  fireEvent.click(document.querySelectorAll('[data-artist]')[0]);
+  await songs();
+  fireEvent.click(button('Songs'));
+  await waitFor(() => expect(range()).toBe('1–50 of 120'));
+  expect(params()).toEqual({});
+});
+
+it('keeps the artist while the songs are filtered, and clears the filter alone', async () => {
+  mount('?artist=Ana+Alcaraz&find=zzz');
+  await screen.findByText('No songs match “zzz”.');
+  fireEvent.click(button('Clear filter'));
+  await songs();
+  expect(params()).toEqual({ artist: 'Ana Alcaraz' });
+});
+
+it('finds artists by a part of the name, and says when there is none', async () => {
+  mount('?view=artists&page=2');
+  await artists();
+  const field = screen.getByRole('searchbox', { name: ARTISTS.find });
+  fireEvent.change(field, { target: { value: 'ekstrom' } });
+  await waitFor(() => expect(names()).toHaveLength(10));
+  expect(names()[0]).toBe('Ana Ekström');
+  expect(params()).toEqual({ view: 'artists', find: 'ekstrom' });
+  fireEvent.change(field, { target: { value: 'nobody here' } });
+  expect(await screen.findByText(`No ${ARTISTS.many} match “nobody here”.`)).toBeInTheDocument();
+});
+
+it('shows the songs with no artist', async () => {
+  mount('?artist=none');
+  await songs();
+  expect(titles()).toHaveLength(2);
+  expect(screen.getByRole('heading', { name: ARTISTS.none })).toBeInTheDocument();
+});
+
+it('says so for an artist with no songs, and when the artists cannot be read', async () => {
+  mount('?artist=Nobody');
+  expect(await screen.findByText(`No songs of this ${ARTISTS.one}.`)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Clear filter' })).toBeNull();
+  cleanup();
+  let fail = true;
+  mount('?view=artists', { artists: async (query) => (fail ? { ok: false, error: 'No.' } : fixtureArtists(query, made)) });
+  const again = await screen.findByRole('button', { name: 'Try again' });
+  fail = false;
+  fireEvent.click(again);
+  await artists();
+});
+
+it('opens a song over the artist’s songs, and closes back to them', async () => {
+  mount('?artist=Ana+Alcaraz');
+  await songs();
+  const title = titles()[0] as HTMLElement;
+  fireEvent.click(title);
+  await waitFor(() => expect(params()).toEqual({ artist: 'Ana Alcaraz', song: title.dataset.songId }));
+  await goBack();
+  expect(params()).toEqual({ artist: 'Ana Alcaraz' });
+});
+
+it('has no switch where artists cannot be read, and then shows the songs for their address', async () => {
+  mount('?view=artists', { artists: undefined });
+  await songs();
+  expect(screen.queryByRole('button', { name: ARTISTS.tab })).toBeNull();
+});

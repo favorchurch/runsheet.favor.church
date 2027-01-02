@@ -123,6 +123,8 @@ describe('the form in the address', () => {
 describe('the address', () => {
   it('reads every filter, the sort and the open song', () => {
     expect(readSongsAddress('?find=grace&key=G&tempo=slow&theme=Joy&sort=most&missing=original+key&archived=1&song=1004')).toEqual({
+      view: 'songs',
+      artist: '',
       find: 'grace',
       key: 'G',
       tempo: 'slow',
@@ -134,6 +136,14 @@ describe('the address', () => {
       song: 1004,
       form: '',
     });
+  });
+
+  it('holds the list of artists, or the songs of one, and a song is open over songs alone', () => {
+    expect(readSongsAddress('?view=artists&find=ana&page=2')).toMatchObject({ view: 'artists', artist: '', find: 'ana', page: 2 });
+    expect(readSongsAddress('?view=artists&artist=Ana+Cruz')).toMatchObject({ view: 'songs', artist: 'Ana Cruz' });
+    expect(readSongsAddress('?view=artists&song=7')).toMatchObject({ view: 'songs', song: 7 });
+    expect(writeSongsAddress('https://x.test/songs?key=G', at({ view: 'artists' }))).toBe('/songs?view=artists');
+    expect(writeSongsAddress('https://x.test/songs?view=artists', at({ artist: 'Ana & Ben' }))).toBe('/songs?artist=Ana+%26+Ben');
   });
 
   it('ignores values it does not know', () => {
