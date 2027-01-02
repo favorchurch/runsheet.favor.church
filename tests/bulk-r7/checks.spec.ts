@@ -109,9 +109,11 @@ test.describe('Bulk edit R7 checks (port of R7/tools/checks.mjs)', () => {
     await p.keyboard.type('New item');
     await p.keyboard.press('Escape');
     await p.click(cell(3, 0), { button: 'right' });
-    await p.click('.v3-bk-menu >> text=Delete activity');
-    await p.waitForSelector('.v3-bk-confirm');
-    await p.click('.v3-bk-confirm >> text=Delete activity');
+    await p.click('.v3-bk-menu >> text=Delete row');
+    await p.waitForSelector('.v3-sheet[role="dialog"]');
+    await p.click('.v3-sheet[role="dialog"] >> button:has-text("Delete row")');
+    // The question takes no keys back until its leaving picture is gone.
+    await p.waitForFunction(() => !document.querySelector('[aria-modal="true"]'));
     await p.waitForTimeout(200);
     check('Delete asks first, then removes the row', (await rowCount(p)) === before);
     await p.keyboard.press(ctrlZ);
@@ -251,14 +253,18 @@ test.describe('Bulk edit R7 checks (port of R7/tools/checks.mjs)', () => {
     await p.keyboard.press('ControlOrMeta+v');
     await p.waitForTimeout(200);
     check('Ctrl/Cmd+C then Ctrl/Cmd+V copies a title to the next row', (await title(p, 2)) === (await title(p, 1)) && (await title(p, 1)).length > 0, await title(p, 2));
+    // A copy made here is a block: what does not fit stays as it was, and the note at the block says so.
+    const note = async () => (await p.locator('.v3-bk-said').allTextContents()).join('');
     await p.keyboard.press('ArrowRight');
+    const minutes = await durationText(p, 2);
     await p.keyboard.press('ControlOrMeta+v');
     await p.waitForTimeout(200);
-    check('Pasting text that is not a duration is refused with a message', (await p.locator(cell(2, 1) + ' .v3-bk-problem').count()) === 1);
+    check('Pasting text that is not a duration is refused with a message', (await note()) === '1 duration was not a time. Left as it was.' && /\d/.test(minutes) && (await durationText(p, 2)) === minutes, await note());
     await p.keyboard.press('ArrowRight');
+    const people = await text(p, 2, 2);
     await p.keyboard.press('ControlOrMeta+v');
     await p.waitForTimeout(200);
-    check('Pasting text into People is refused with a message', (await p.locator(cell(2, 2) + ' .v3-bk-problem').count()) === 1);
+    check('Pasting text into People is refused with a message', (await note()) === '1 cell takes no paste. Left as it was.' && (await text(p, 2, 2)) === people, await note());
     await p.click(cell(2, 2), { button: 'right' });
     await p.waitForSelector('.v3-bk-menu');
     check('People cell menu has Cut, Copy, Paste and no Format', (await p.locator('.v3-bk-menu .v3-bk-mstrip > button').count()) === 3 && (await p.locator('.v3-bk-menu .tc-bar').count()) === 0);

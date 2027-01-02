@@ -69,23 +69,25 @@ const measureBar = (page: Page) =>
   });
 
 test.describe('navigation', () => {
-  test('Songs is the fourth tab and the fourth rail link, and current', async ({ page }) => {
+  test('Songs has no tab and no rail link, and no other one is marked (issue 766)', async ({ page }) => {
     await open(page, 'library', PHONE);
     await ready(page);
-    expect(await tabNames(page)).toEqual(['Home', 'Roster', 'Services', 'Songs']);
-    await expect(page.locator('.v3-tabbar [aria-current=page]')).toContainText('Songs');
+    expect(await tabNames(page)).toEqual(['Home', 'Roster', 'Services']);
+    await expect(page.locator('.v3-tabbar [aria-current=page]')).toHaveCount(0);
     await open(page, 'library', DESKTOP);
-    await expect(page.locator('.v3-rail .v3-nav .v3-tab').nth(3)).toHaveText('Songs');
-    await expect(page.locator('.v3-rail [aria-current=page]')).toContainText('Songs');
+    await expect(page.locator('.v3-rail .v3-nav')).toContainText('Services');
+    await expect(page.locator('.v3-rail .v3-nav')).not.toContainText('Songs');
+    await expect(page.locator('.v3-rail [aria-current=page]')).toHaveCount(0);
   });
 
-  test('while a service is running, five tabs with Runsheet last', async ({ page }) => {
+  test('while a service is running, four tabs with Runsheet last', async ({ page }) => {
     for (const size of [SMALL, PHONE]) {
       await open(page, 'library-live', size);
       await expect(page.locator('.v3-tabbar .v3-live-dot')).toBeVisible();
       const bar = await measureBar(page);
-      expect(bar.names).toEqual(['Home', 'Roster', 'Services', 'Songs', 'Runsheet']);
-      expect(bar).toMatchObject({ current: 'Songs', small: 0, cut: 0, countText: '1' });
+      expect(bar.names).toEqual(['Home', 'Roster', 'Services', 'Runsheet']);
+      expect(bar.current).toBeUndefined();
+      expect(bar).toMatchObject({ small: 0, cut: 0, countText: '1' });
       expect(await sideways(page)).toBeLessThanOrEqual(0);
     }
   });
@@ -94,10 +96,10 @@ test.describe('navigation', () => {
     test(`inside ${live ? 'a running' : 'an open'} service, Runsheet is the marked tab and nothing is cut`, async ({ page }) => {
       for (const size of [SMALL, PHONE, TABLET]) {
         await open(page, live ? 'service-live' : 'service', size);
-        await expect(page.locator('.v3-tabbar .v3-tab')).toHaveCount(5);
+        await expect(page.locator('.v3-tabbar .v3-tab')).toHaveCount(4);
         await expect(page.locator('.v3-tabbar .v3-tab-live')).toHaveCount(live ? 1 : 0);
         const bar = await measureBar(page);
-        expect(bar.names).toEqual(['Home', 'Roster', 'Services', 'Songs', 'Runsheet']);
+        expect(bar.names).toEqual(['Home', 'Roster', 'Services', 'Runsheet']);
         expect(bar).toMatchObject({ current: 'Runsheet', small: 0, cut: 0, countText: '1' });
         expect(bar.count!.inside).toBe(true);
         expect(bar.count!.w).toBeGreaterThanOrEqual(14);
@@ -219,6 +221,41 @@ test.describe('the library', () => {
       expect(box.width).toBe(size.width);
       expect(box.height).toBeGreaterThanOrEqual(52);
       expect(box.height).toBeLessThanOrEqual(56);
+    }
+  });
+
+  test('a muted note stands before every title, and all of a name starts at the title', async ({ page }) => {
+    for (const size of [SMALL, PHONE, TABLET, { width: 1000, height: 900 }, DESKTOP]) {
+      const where = `at ${size.width}`;
+      await open(page, 'library-pages', size);
+      await expect(rows(page)).toHaveCount(50);
+      const names = await page.locator('.sg-name').evaluateAll((all) =>
+        all.map((name) => {
+          const note = name.querySelector('.sg-note')!;
+          const title = name.querySelector('.sg-t, .v3-row-t')!;
+          const words = document.createRange();
+          words.selectNodeContents(title);
+          const [icon, line] = [note.getBoundingClientRect(), words.getClientRects()[0]];
+          const under = [...name.querySelectorAll('.sg-under, .v3-row-m')].filter((el) => el.getClientRects().length);
+          return {
+            size: [icon.width, icon.height],
+            gap: line.left - icon.right,
+            high: (icon.top + icon.bottom) / 2 - (line.top + line.bottom) / 2,
+            left: line.left,
+            under: under.map((el) => el.getBoundingClientRect().left - line.left),
+            quiet: getComputedStyle(note).color === getComputedStyle(document.querySelector('.v3-row-m, .sg-tbl thead th:last-child')!).color,
+          };
+        }),
+      );
+      expect(names, where).toHaveLength(50);
+      for (const name of names) {
+        expect(name.size, where).toEqual([14, 14]);
+        expect(Math.abs(name.gap - 4), where).toBeLessThanOrEqual(0.5);
+        expect(Math.abs(name.high), where).toBeLessThanOrEqual(1.5);
+        expect(Math.abs(name.left - names[0].left), where).toBeLessThanOrEqual(0.5);
+        for (const off of name.under) expect(Math.abs(off), where).toBeLessThanOrEqual(0.5);
+        expect(name.quiet, where).toBe(true);
+      }
     }
   });
 

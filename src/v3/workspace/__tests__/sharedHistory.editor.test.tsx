@@ -275,8 +275,15 @@ describe('Compare', () => {
     await screen.findByRole('table');
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
     fireEvent.click((await screen.findAllByRole('link', { name: /, open Sermon in 9AM$/ }))[0]);
-    retype('Title', 'Message');
-    await saveEditor();
+    // Over Compare the heading names this service too (runsheet 542).
+    const panel = await screen.findByRole('region', { name: 'Edit activity · 9AM' });
+    const title = within(panel).getByRole('textbox', { name: 'Title' });
+    act(() => title.focus());
+    fireEvent.change(title, { target: { value: 'Message' } });
+    await act(async () => {
+      fireEvent.click(within(panel).getByRole('button', { name: 'Save' }));
+    });
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Edit activity · 9AM' })).toBeNull());
     expect(send).toHaveBeenCalledTimes(1);
     expect(save).not.toHaveBeenCalled();
     expect(await key()).toBe(true);

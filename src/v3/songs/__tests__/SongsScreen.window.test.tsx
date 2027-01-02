@@ -121,6 +121,19 @@ describe('the window', () => {
     expect(await songWindow()).toBeInTheDocument();
   });
 
+  it('stays closed when the second press of the double click that closed it lands on a row', async () => {
+    mount();
+    await listed();
+    fireEvent.click(button('Anchor Deep'), { detail: 1 });
+    await songWindow();
+    await stepped(() => void fireEvent.click(document.querySelector('.v3-scrim')!, { detail: 1 }));
+    const title = button('Anchor Deep');
+    fireEvent.click(title, { detail: 2 });
+    fireEvent.click(title.closest('tr')!, { detail: 2 });
+    expect(address()).toBe('/songs');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('keeps Tab inside', async () => {
     mount('?song=1002&edit=1');
     fireEvent.change(await screen.findByLabelText('Artist'), { target: { value: 'Someone' } });

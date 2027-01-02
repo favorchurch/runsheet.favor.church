@@ -56,6 +56,20 @@ const turn = async (name: 'Next page' | 'Previous page', expected: string) => {
   await waitFor(() => expect(range()).toBe(expected));
 };
 
+/** The songs whose name does not start with the one hidden note. */
+const withoutNote = () =>
+  Array.from(document.querySelectorAll('.sg-tbl tbody tr, .sg-row'), (row) => {
+    const notes = row.querySelectorAll('svg.sg-note[aria-hidden="true"]');
+    return notes.length === 1 && row.querySelector('.sg-name')?.firstElementChild === notes[0] ? null : row.textContent;
+  }).filter((name) => name !== null);
+
+it.each([1440, 390])('at %i every song has a music note before its title, which is not read out', async (width) => {
+  windowOfWidth(width);
+  mount();
+  await waitFor(() => expect(document.querySelectorAll('.sg-t, .sg-row')).toHaveLength(50));
+  expect(withoutNote()).toEqual([]);
+});
+
 function choose(chip: RegExp, option: RegExp) {
   if (!screen.queryByRole('group', { name: 'Show only' })) fireEvent.click(button(/^Filters/));
   fireEvent.click(button(chip));

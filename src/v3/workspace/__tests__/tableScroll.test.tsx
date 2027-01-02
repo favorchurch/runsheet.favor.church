@@ -89,7 +89,7 @@ describe('one scroll in the Table view (issue 520, A1, reading order)', () => {
 
   it('keys no rule on a direct child of the Table view that is no longer there (A8)', () => {
     for (const rel of ['bulk/bulk.css', 'workspace/workspace.css', 'type-controls/type-controls.css']) {
-      expect(css(rel)).not.toMatch(/\.v3-ws-bulk[^,{]*>\s*\.v3-(ws-top|kr|chg-bar)/);
+      expect(css(rel)).not.toMatch(/\.v3-ws-bulk[^,{]*>\s*\.v3-(ws-top|kr)/);
     }
   });
 

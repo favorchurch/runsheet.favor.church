@@ -1,6 +1,6 @@
 'use client';
 
-import { ChevronDownIcon, ChevronUpIcon } from '@heroicons/react/24/outline';
+import { ChevronDownIcon, ChevronUpIcon, MusicalNoteIcon } from '@heroicons/react/24/outline';
 import { memo, type ReactNode } from 'react';
 import type { LibrarySong, SongUsageSummary } from '@/lib/v3/songs/types';
 import { formatDayMonth } from '@/v3/services/model';
@@ -40,27 +40,34 @@ function Mark({ song, canEdit }: { song: LibrarySong; canEdit: boolean }) {
   return text ? <span className="sg-mark">{text}</span> : null;
 }
 
+/** The note that a song's line has in a runsheet too (bulk/songs/SongLine). Rico, 2 January 2027: before every song. */
+const Note = <MusicalNoteIcon aria-hidden="true" className="sg-note" />;
+
 const TableRow = memo(function TableRow({ song, summary, counted, selected, onOpen, canEdit, year }: RowProps) {
   const last = summary?.last;
   const dash = (value: string | undefined, label: string) => value ?? <EmptyValue label={label} />;
   return (
-    // The title button is the keyboard's way in; the row is a larger target for the pointer.
+    // The title button is the keyboard's way in; the row is a larger target for the pointer. The second press of a
+    // double click that closed a song's window lands here: it opens nothing (a key press has detail 0).
     // eslint-disable-next-line jsx-a11y/click-events-have-key-events
-    <tr className={cx(song.archived && 'sg-off')} aria-selected={selected || undefined} onClick={() => onOpen(song.id)}>
+    <tr className={cx(song.archived && 'sg-off')} aria-selected={selected || undefined} onClick={(event) => event.detail <= 1 && onOpen(song.id)}>
       <th scope="row">
-        <button
-          type="button"
-          className="sg-t"
-          data-song-id={song.id}
-          onClick={(event) => {
-            event.stopPropagation();
-            onOpen(song.id);
-          }}
-        >
-          {song.title}
-        </button>
-        <Mark song={song} canEdit={canEdit} />
-        <span className="sg-under">{song.artist ?? ''}</span>
+        <div className="sg-name">
+          {Note}
+          <button
+            type="button"
+            className="sg-t"
+            data-song-id={song.id}
+            onClick={(event) => {
+              event.stopPropagation();
+              if (event.detail <= 1) onOpen(song.id);
+            }}
+          >
+            {song.title}
+          </button>
+          <Mark song={song} canEdit={canEdit} />
+          <span className="sg-under">{song.artist ?? ''}</span>
+        </div>
       </th>
       <td className="sg-c-artist">{dash(song.artist, 'No artist')}</td>
       <td>{dash(song.key, 'No original key')}</td>
@@ -100,7 +107,8 @@ const PhoneRow = memo(function PhoneRow({ song, summary, counted, selected, onOp
   return (
     <li>
       <button type="button" className={cx('sg-row', song.archived && 'sg-off')} data-song-id={song.id} aria-current={selected || undefined} onClick={() => onOpen(song.id)}>
-        <span className="sg-row-main">
+        <span className="sg-row-main sg-name">
+          {Note}
           <span className="v3-row-t">
             {song.title}
             {song.archived ? null : <Mark song={song} canEdit={canEdit} />}

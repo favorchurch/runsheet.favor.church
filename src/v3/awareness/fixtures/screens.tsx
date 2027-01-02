@@ -35,8 +35,8 @@ const fixtureSave: FieldSaveTransport = async (request): Promise<SaveFieldResult
 const MARA = { name: 'Mara Santos', initials: 'MS', campus: 'Manila', email: 'mara.santos@example.org' };
 
 /**
- * D14 "Remote change arrives": MC2 gets its dot and change line, the toast names who changed it, the
- * bar counts 4. Nothing tints and no row moves (SPEC 14.9). reveal scrolls that activity under the
+ * D14 "Remote change arrives": MC2 gets its dot and change line and the toast names who changed
+ * it. Nothing tints and no row moves (SPEC 14.9). reveal scrolls that activity under the
  * header (MG-17).
  */
 export function D14RemoteChangeArrives({ reveal, order, done }: { reveal?: number; order?: 'remote-move'; done?: boolean } = {}) {
@@ -50,7 +50,7 @@ export function D14RemoteChangeArrives({ reveal, order, done }: { reveal?: numbe
   const [roles, setRoles] = useState(plan.keyRoles);
   // As on the real route: while the order is rearranged the toast for someone else's change waits (SPEC 14.9).
   const [reordering, setReordering] = useState(false);
-  const updates = useServiceUpdates({ channelId: plan.channelId, activities: plan.activities, client, toastMs: Infinity, pollMs: 300, hold: reordering });
+  const updates = useServiceUpdates({ channelId: plan.channelId, activities: plan.activities, columns: plan.columns, client, toastMs: Infinity, pollMs: 300, hold: reordering });
   useEffect(() => {
     if (order !== 'remote-move') return;
     const click = (find: () => HTMLElement | undefined) => () => find()?.click();

@@ -18,6 +18,7 @@ import {
 import {
   extractChannelTime,
   extractChannelTitleDisplay,
+  splitTrailingMonthDay,
 } from './runsheetDate';
 import { readCampusClock } from './runsheetLiveProgress';
 
@@ -387,6 +388,11 @@ export function normalizeEventTitle(rawTitle: string, campus?: RunsheetCampusCod
   return tokenizeNormalized(withoutCampus).join(' ');
 }
 
+function normalizeDatedEventTitle(title: string, campus: RunsheetCampusCode, date: string): string {
+  const suffix = splitTrailingMonthDay(title);
+  return normalizeEventTitle(suffix.monthDay === date.slice(5) ? suffix.text : title, campus);
+}
+
 function composeEventPrefix(campus: RunsheetCampusCode, rawTitle: string): string {
   if (!isCampusCode(campus)) {
     throw new Error(`Invalid campus "${campus}". Expected one of: ${RUNSHEET_CAMPUS_CODES.join(', ')}.`);
@@ -496,7 +502,7 @@ function parseChannelIdentityFields(
   if (!date) return null;
 
   const displayTitle = collapseWhitespace(extractChannelTitleDisplay(name));
-  const normalizedTitle = normalizeEventTitle(displayTitle, campus);
+  const normalizedTitle = normalizeDatedEventTitle(displayTitle, campus, date);
   if (!normalizedTitle) return null;
 
   return {
@@ -618,7 +624,7 @@ function parseSessionIdentity(
   const date = parseCampusLocalIsoDate(descriptor.date, descriptor.campus, referenceDate);
   if (!date) return null;
 
-  const normalizedTitle = normalizeEventTitle(prefix, descriptor.campus);
+  const normalizedTitle = normalizeDatedEventTitle(prefix, descriptor.campus, date);
   if (!normalizedTitle) return null;
 
   const parsedTime = normalizeSessionTime(descriptor.time);
@@ -724,14 +730,16 @@ function scoreDateProximity(
   };
 }
 
-function parseRockOccurrenceBase(occ: RockEventOccurrenceInput): {
+function parseRockOccurrenceBase(occ: RockEventOccurrenceInput, date: string): {
   baseTitle: string;
   rawTime: string;
   normalizedTime: string;
   timeSignature: string;
   dateSuffix: string | null;
 } {
-  const { text, dateSuffix } = stripTrailingDateSuffix(collapseWhitespace(occ.name));
+  const name = collapseWhitespace(occ.name);
+  const suffix = splitTrailingMonthDay(name);
+  const { text, dateSuffix } = stripTrailingDateSuffix(suffix.monthDay === date.slice(5) ? suffix.text : name);
   const m = text.match(TRAILING_SCHEDULE_TIME_PATTERN);
   const trailingValidTime = m && normalizeSessionTime(m[2]) !== null ? m[2] : '';
   const baseTitle = trailingValidTime && m ? m[1].trim() : text;
@@ -868,8 +876,10 @@ export function findEventMatches(input: FindEventMatchesInput): EventMatch[] {
     if (!resolveRockOccurrenceCampus(occ, campus)) continue;
     const occDate = parseCampusLocalIsoDate(occ.date, campus, referenceDate);
     if (!occDate) continue;
+    const monthDay = splitTrailingMonthDay(occ.name).monthDay;
+    if (monthDay && monthDay !== occDate.slice(5)) continue;
 
-    const parsed = parseRockOccurrenceBase(occ);
+    const parsed = parseRockOccurrenceBase(occ, occDate);
     if (parsed.dateSuffix && parsed.dateSuffix !== occDate) continue;
 
     const normalizedTitle = normalizeEventTitle(parsed.baseTitle, campus);

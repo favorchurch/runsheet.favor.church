@@ -105,7 +105,7 @@ export async function clearSessionCache(primaryId: number, unionIds: number[]): 
   }
 
   try {
-    await redisCommand(['DEL', key]);
+    await redisCommand(['DEL', key], { mustArrive: true });
   } catch (error) {
     console.warn('[session-cache] delete failed', error);
   }

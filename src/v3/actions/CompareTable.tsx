@@ -605,6 +605,8 @@ export function CompareTable({ slots: given, self: givenSelf, viewId, songTitle,
   const others = comparison.ready.slice(1);
   const scroller = useRef<HTMLDivElement>(null);
   const columnInView = useColumnInView();
+  // The right that makes a service's times open the editor, in any column.
+  const mayEdit = slots.some((slot) => slot.status === 'ready' && slot.plan.canEdit);
 
   let strip: ReactNode;
   if (comparison.ready.length < 2) {
@@ -684,7 +686,7 @@ export function CompareTable({ slots: given, self: givenSelf, viewId, songTitle,
           </tbody>
         </table>
       </div>
-      <p className="v3-cmp-end">Read only. To change something, open that service.</p>
+      <p className="v3-cmp-end">{mayEdit ? 'To edit an activity, tap its start time.' : 'Read only. To change something, open that service.'}</p>
     </div>
   );
 }

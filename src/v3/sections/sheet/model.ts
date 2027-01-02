@@ -238,7 +238,7 @@ function movesText(rows: readonly Row[], after: readonly Row[], serviceStart: nu
   const at = after.findIndex((row, i) => !row.section && !skip.has(row.id) && before.has(row.id) && Math.abs(now.rows[i].plannedStartMinutes - before.get(row.id)!) >= SHIFT_EPSILON);
   if (at >= 0) {
     const by = now.rows[at].plannedStartMinutes - before.get(after[at].id)!;
-    return `${after[at].titleText} and what follows start ${formatShift(by)} ${by > 0 ? 'later' : 'earlier'}, ${formatClock(now.rows[at].plannedStartMinutes)}.`;
+    return `${after[at].titleText || 'Untitled activity'} and what follows start ${formatShift(by)} ${by > 0 ? 'later' : 'earlier'}, ${formatClock(now.rows[at].plannedStartMinutes)}.`;
   }
   return Math.abs(now.plannedEndMinutes - was.plannedEndMinutes) >= SHIFT_EPSILON ? `Planned end moves to ${formatClock(now.plannedEndMinutes)}.` : '';
 }
@@ -328,11 +328,12 @@ export function evaluate(rows: readonly Row[], id: number, mode: SheetMode, serv
   };
 }
 
-/** What moves when the row is taken out, as a sentence, else nothing. */
-export function removalMoves(rows: readonly Row[], id: number, serviceStart: number): string {
+/** What moves when the row, or the rows, are taken out, as a sentence, else nothing. */
+export function removalMoves(rows: readonly Row[], ids: number | readonly number[], serviceStart: number): string {
+  const gone = new Set(typeof ids === 'number' ? [ids] : ids);
   return movesText(
     rows,
-    rows.filter((row) => row.id !== id),
+    rows.filter((row) => !gone.has(row.id)),
     serviceStart,
     new Set(),
   );

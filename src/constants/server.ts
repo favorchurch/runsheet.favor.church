@@ -34,12 +34,12 @@ export const REDIS_URL = process.env.REDIS_URL || '';
 /**
  * Derive the Redis key prefix so caches are isolated per environment/branch and
  * never collide. Honors an explicit REDIS_KEY_PREFIX, otherwise namespaces by
- * Vercel env: `connect:prod:`, `connect:preview:<branch>:`, or `connect:local:`.
+ * Vercel env: `runsheet:prod:`, `connect:preview:<branch>:`, or `connect:local:`.
  */
 function deriveRedisKeyPrefix(): string {
   if (process.env.REDIS_KEY_PREFIX) return process.env.REDIS_KEY_PREFIX;
   const vercelEnv = process.env.VERCEL_ENV; // 'production' | 'preview' | undefined
-  if (vercelEnv === 'production') return 'connect:prod:';
+  if (vercelEnv === 'production') return 'runsheet:prod:';
   if (vercelEnv === 'preview') {
     const branch = process.env.VERCEL_GIT_COMMIT_REF?.replace(/[^a-z0-9-]/gi, '-').toLowerCase();
     return branch ? `connect:preview:${branch}:` : 'connect:preview:';

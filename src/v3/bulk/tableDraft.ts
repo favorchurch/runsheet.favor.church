@@ -24,6 +24,8 @@ export interface TableDraft {
   set: (itemId: number, field: string, value: string) => void;
   /** Several cells of one activity as one step for Undo. */
   setMany: (itemId: number, writes: ReadonlyArray<readonly [string, string]>) => void;
+  /** Cells of any activities as one step for Undo (issue 671: a block cleared, cut, formatted or pasted). */
+  setCells: (writes: ReadonlyArray<readonly [itemId: number, field: string, value: string]>) => void;
   /** Ends the step being typed into. */
   seal: () => void;
   /** Takes note of the draft as a cell opens. The answer drops what was typed since (Escape). */
@@ -33,6 +35,8 @@ export interface TableDraft {
   /** A new activity directly after another (null: first). Its draft id, or null when none was added. */
   add: (after: number | null) => number | null;
   remove: (itemId: number) => void;
+  /** Several rows as one step for Undo (runsheet 756). */
+  removeMany: (itemIds: readonly number[]) => void;
   restore: (itemId: number) => void;
   /** Puts an activity directly after another (null: first). */
   move: (itemId: number, after: number | null) => void;
@@ -48,7 +52,11 @@ export interface TableDraft {
   /** A heading only the draft holds: it has a title and a set time, and takes people and notes after a Save. */
   newHeading: (itemId: number) => boolean;
   songs: Readonly<Record<number, readonly WorkspaceSong[]>>;
+  /** Rock holds a service key for the row, also where the draft shows none. */
+  holdsKey: (itemId: number) => boolean;
   onSongPicked: (song: WorkspaceSong) => void;
+  /** A song a paste brought: its name and original key count only for a song nothing is known of yet. */
+  onSongPasted: (song: WorkspaceSong) => void;
   onKeySet?: (itemId: number, songItemId: number | null, nextKeys: string) => void;
   otherServiceKeyTargets?: (songItemId: number, itemId: number, currentKeys?: string) => readonly OtherServiceKeyTarget[];
   applyKeyToOtherService?: (target: OtherServiceKeyTarget, keys: string) => Promise<OtherServiceKeyResult>;

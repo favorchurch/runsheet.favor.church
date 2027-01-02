@@ -716,7 +716,7 @@ it('shows only "Song key update" in version history, recent changes and Home', a
   const now = new Date('2026-12-31T09:00:00Z');
 
   expect(groupVersions(entries).map((v: any) => v.by)).toEqual([AUTHOR]);
-  const recent = toWorkspaceChanges(entries, [], now.getTime()).items;
+  const recent = toWorkspaceChanges(entries, { columns: [], activities: [] }, now.getTime()).items;
   expect(recent.length).toBeGreaterThan(0);
   expect(new Set(recent.map((item: any) => item.by))).toEqual(new Set([AUTHOR]));
   expect(changeSummary(entries, now)).toContain(`${AUTHOR}, `);
