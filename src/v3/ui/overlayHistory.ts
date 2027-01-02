@@ -52,6 +52,8 @@ const STEP_CAP_MS = 1000;
 /** What waits for this module's own step to land. Only the latest is kept. */
 let waiting: (() => void) | null = null;
 let waitingCap: number | undefined;
+/** What else waits for the step (onceStepsLand): unlike `waiting`, every one runs. */
+const onLanded = new Set<() => void>();
 let listening = false;
 let seq = 0;
 
@@ -123,7 +125,9 @@ function runWaiting(): void {
 }
 
 function runIfLanded(): void {
-  if (!stepPending()) runWaiting();
+  if (stepPending()) return;
+  for (const run of [...onLanded]) run();
+  runWaiting();
 }
 
 /**
@@ -140,6 +144,27 @@ export function afterOverlayStep(action: () => void): () => void {
   return () => {
     if (waiting === action) waiting = null;
   };
+}
+
+/**
+ * Runs `action` once a step back due now has landed, for work such a step must not find in flight, as a server
+ * action: the app router then loads the page anew. Every caller's runs, and none takes the place of what waits in
+ * afterOverlayStep. It looks a microtask later, so an overlay closing in the same commit counts. Leaving the page
+ * runs it at once.
+ */
+export function onceStepsLand(action: () => void): void {
+  queueMicrotask(() => {
+    if (!stepPending()) return action();
+    const run = () => {
+      onLanded.delete(run);
+      window.clearTimeout(cap);
+      window.removeEventListener('pagehide', run);
+      action();
+    };
+    const cap = window.setTimeout(run, STEP_CAP_MS);
+    onLanded.add(run);
+    window.addEventListener('pagehide', run);
+  });
 }
 
 /**

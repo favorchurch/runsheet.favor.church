@@ -24,7 +24,7 @@ import { offlineKey } from '@/v3/offline/store';
 import type { OfflineIdentity } from '@/v3/offline/types';
 import { SectionEditorContext } from '@/v3/sections/sheet/editorContext';
 import { SectionSheet } from '@/v3/sections/sheet/SectionSheet';
-import { afterOverlayStep, useOverlayHistory } from '@/v3/ui/overlayHistory';
+import { afterOverlayStep, onceStepsLand, useOverlayHistory } from '@/v3/ui/overlayHistory';
 import { useCardsDraft, type DraftHost, type ReorderHandle } from '../cardsDraft/useCardsDraft';
 import type { WorkspaceSong } from '../types';
 import { useOnline } from '../useOnline';
@@ -43,6 +43,8 @@ type OtherEditorProps = OtherEditorDeps & {
 const DEVICE_WAIT_MS = 5_000;
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+const stepsLanded = () => new Promise<void>((resolve) => onceStepsLand(resolve));
 
 /** The route's Save, made with the columns of the service being saved. */
 const serverSend: NonNullable<OtherEditorDeps['send']> = async (input, columns) => {
@@ -165,6 +167,9 @@ function DraftedOtherEditor({ request, handle, identity, services, api, client, 
   const reload = async (): Promise<void> => {
     // A read made around a Save may hold the values from before it: it is asked for after.
     while (savingRef.current && !gone.current) await sleep(100);
+    // Nor asked while a closed editor still steps back, or once it is gone.
+    await stepsLanded();
+    if (gone.current) return;
     const before = stores.current;
     const result = await api.loadPlan(channelId).catch(() => null);
     if (!result?.success || gone.current) return;
@@ -310,7 +315,18 @@ function DraftedOtherEditor({ request, handle, identity, services, api, client, 
  * is never written: the person has not seen that service's changes.
  */
 function Presence({ plan, itemId, client, onRemoteChange }: { plan: ServicePlan; itemId: number; client: AwarenessClient; onRemoteChange: () => void }) {
-  const unseen = useMemo<AwarenessClient>(() => ({ ...client, markSeen: async () => ({ success: true, available: true, seenMarker: null }) }), [client]);
-  useServiceUpdates({ channelId: plan.channelId, activities: plan.activities, columns: plan.columns, client: unseen, editingItemId: itemId, loadedAt: plan.loadedAt, onRemoteChange });
+  const mine = useMemo<AwarenessClient>(
+    () => ({
+      ...client,
+      markSeen: async () => ({ success: true, available: true, seenMarker: null }),
+      // Closing the editor leaves and steps back over its history entry at once: the step goes first.
+      leave: async (channelId) => {
+        await stepsLanded();
+        return client.leave(channelId);
+      },
+    }),
+    [client],
+  );
+  useServiceUpdates({ channelId: plan.channelId, activities: plan.activities, columns: plan.columns, client: mine, editingItemId: itemId, loadedAt: plan.loadedAt, onRemoteChange });
   return null;
 }

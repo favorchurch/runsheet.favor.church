@@ -982,3 +982,112 @@ describe('what may not be lost or opened late (runsheet 542)', () => {
     await opened('Edit activity · 4PM');
   });
 });
+
+describe("the other service's editor closes with no server action under its step back (runsheet 542, issue 759)", () => {
+  const client = jest.mocked(awarenessClient);
+  /** The other service's own: this one's leaves too when the page is left. */
+  const left = () => client.leave.mock.calls.filter(([channelId]) => channelId !== SELF);
+  /** history.back() that lands late, noting what had been sent when it was called and as it was about to land. */
+  function watchedBack(ms: number, sent: () => number) {
+    const real = window.history.back.bind(window.history);
+    const seen: number[] = [];
+    let landed = false;
+    const spy = jest.spyOn(window.history, 'back').mockImplementation(() => {
+      seen.push(sent());
+      window.addEventListener('popstate', () => setTimeout(() => (landed = true), 0), { once: true });
+      setTimeout(() => {
+        seen.push(sent());
+        real();
+      }, ms);
+    });
+    return { spy, seen, settled: () => waitFor(() => expect(landed).toBe(true)) };
+  }
+  const announced = () => waitFor(() => expect(client.heartbeat).toHaveBeenCalledWith({ channelId: OTHER, mode: 'editing', editingItemId: ACT.mc2 }));
+  async function openOther(...times: string[]) {
+    show();
+    await compare(...times);
+    tap('11AM');
+    await opened();
+    await announced();
+    await settle();
+    // The last test's editor, torn down with its page, may only now have sent its own.
+    client.leave.mockClear();
+  }
+
+  it.each([
+    ['Close', async () => { press('Close editor'); }],
+    ['Cancel', async () => { press('Cancel'); }],
+    ['Escape', async () => { fireEvent.keyDown(titleBox(), { key: 'Escape' }); }],
+    ['Save', async () => { type('THEIRS'); await saveEditor(); }],
+  ])('sends leave only after the step back of %s has landed', async (_name, leave) => {
+    await openOther();
+    const back = watchedBack(200, () => left().length);
+    await leave();
+    await waitFor(() => expect(back.spy).toHaveBeenCalled());
+    await back.settled();
+    await settle();
+    expect(back.seen).toEqual([0, 0]);
+    expect(left()).toEqual([[OTHER]]);
+  });
+
+  it('opens the editor of a time tapped in the other column while closing, and still sends leave', async () => {
+    await openOther('11AM', '4PM');
+    const back = watchedBack(300, () => left().length);
+    press('Close editor');
+    await waitFor(() => expect(back.spy).toHaveBeenCalled());
+    tap('4PM');
+    await back.settled();
+    await opened('Edit activity · 4PM');
+    await settle();
+    expect(back.seen).toEqual([0, 0]);
+    expect(left()).toEqual([[OTHER]]);
+  });
+
+  it('sends leave at once when the page is left, also while a step back is still on its way', async () => {
+    await openOther();
+    const back = watchedBack(500, () => left().length);
+    press('Close editor');
+    await waitFor(() => expect(back.spy).toHaveBeenCalled());
+    expect(left()).toEqual([]);
+    await act(async () => {
+      window.dispatchEvent(new Event('pagehide'));
+    });
+    expect(left()).toEqual([[OTHER]]);
+    await back.settled();
+    await settle();
+    expect(left()).toEqual([[OTHER]]);
+  });
+
+  it("does not read the service again for someone else's change once a Save has closed the editor", async () => {
+    let answer!: (result: SaveDraftResult) => void;
+    send.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    await openOther();
+    mockLoadPlan.mockClear();
+    type('THEIRS');
+    fireEvent.click(within(editor()!).getByRole('button', { name: /^save$/i }));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    const quiet = client.getChanges.getMockImplementation()!;
+    let told = false;
+    client.getChanges.mockImplementation(async (channelId: number) => {
+      told ||= channelId === OTHER;
+      return {
+        success: true,
+        available: true,
+        currentRevision: 1,
+        entries: channelId === OTHER ? [{ channelId, revision: 1, itemId: ACT.mc1, personId: 2, displayName: 'Paolo Reyes', changedAt: '2026-12-13T00:04:00.000Z', kind: 'updated', field: TITLE_FIELD_KEY } as never] : [],
+      };
+    });
+    try {
+      await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await waitFor(() => expect(told).toBe(true));
+      await act(async () => answer(stored(send.mock.calls[0][0])));
+      await waitFor(() => expect(editor()).toBeNull());
+      await settle(300);
+      expect(mockLoadPlan).not.toHaveBeenCalledWith(OTHER);
+    } finally {
+      client.getChanges.mockImplementation(quiet);
+    }
+  });
+});

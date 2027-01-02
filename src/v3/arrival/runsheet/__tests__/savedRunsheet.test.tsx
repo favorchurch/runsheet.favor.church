@@ -542,6 +542,8 @@ describe('the saved runsheet of a service link', () => {
     expect(screen.getByRole('complementary', { name: 'Edit activity' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cards' })).toHaveAttribute('aria-pressed', 'true');
     expect(window.scrollTo).toHaveBeenCalledWith(0, saved ? 332 : 132);
+    // The tapped time left an overlay, so for a second no overlay steps back: the next test starts after it.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 1_000)));
   });
 
   it.each([
