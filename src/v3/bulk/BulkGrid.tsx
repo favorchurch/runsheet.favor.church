@@ -1738,7 +1738,8 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
   // From 900 the bar sits on top of the pinned foot, so with a draft the foot stands below the scroller.
   const { narrow } = useViewportFlags();
   const footBelow = Boolean(draft) && narrow === false;
-  const selDraft = draftCellLabel(draft && selColumn && selActivity ? draft.cellMarks.get(fieldKey(selActivity.id, selColumn.key)) : undefined);
+  const selMark = draft && selColumn && selActivity ? draft.cellMarks.get(fieldKey(selActivity.id, selColumn.key)) : undefined;
+  const selDraft = draftCellLabel(selMark, draft?.bar.state?.kind);
 
   const header = (column: TableColumn) => {
     const emphasis = teamEmphasis(column, view);
