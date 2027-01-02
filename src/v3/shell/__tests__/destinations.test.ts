@@ -1,18 +1,22 @@
 import { CalendarDaysIcon, HomeIcon, MusicalNoteIcon, QueueListIcon } from '@heroicons/react/24/outline';
-import { DESTINATIONS, destinationFor } from '../destinations';
+import { DESTINATIONS, SONGS, destinationFor } from '../destinations';
 
 describe('destinations', () => {
-  it('lists Home, Roster, Services and Songs in order, with no Runsheet tab', () => {
+  it('lists Home, Roster and Services in order, with no Songs and no Runsheet tab', () => {
     expect(DESTINATIONS.map((d) => [d.label, d.href])).toEqual([
       ['Home', '/'],
       ['Roster', '/roster'],
       ['Services', '/services'],
-      ['Songs', '/songs'],
     ]);
   });
 
-  it('uses the Heroicons outline set, Songs with the music note', () => {
-    expect(DESTINATIONS.map((d) => d.Icon)).toEqual([HomeIcon, CalendarDaysIcon, QueueListIcon, MusicalNoteIcon]);
+  it('uses the Heroicons outline set for the tabs', () => {
+    expect(DESTINATIONS.map((d) => d.Icon)).toEqual([HomeIcon, CalendarDaysIcon, QueueListIcon]);
+  });
+
+  it('keeps Songs out of the tabs: the Account window opens it, with the music note', () => {
+    expect([SONGS.label, SONGS.href, SONGS.Icon]).toEqual(['Songs', '/songs', MusicalNoteIcon]);
+    expect(DESTINATIONS).not.toContain(SONGS);
   });
 
   it.each([

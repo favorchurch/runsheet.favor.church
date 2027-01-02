@@ -156,7 +156,7 @@ describe('Connect AI in the shell', () => {
 });
 
 describe('AppShell navigation', () => {
-  it('renders the four destinations in both bars, and the rail always adds Runsheet (#280)', () => {
+  it('renders the three destinations in both bars, and the rail always adds Runsheet (#280)', () => {
     renderShell();
     const navs = screen.getAllByRole('navigation', { name: 'Main' });
     expect(navs).toHaveLength(2);
@@ -165,11 +165,10 @@ describe('AppShell navigation', () => {
       ['Home', '/'],
       ['Roster', '/roster'],
       ['Services', '/services'],
-      ['Songs', '/songs'],
     ];
-    // Rail (desktop): with no selected service the fifth link opens the Runsheet tab.
+    // Rail (desktop): with no selected service the fourth link opens the Runsheet tab.
     expect(links[0]).toEqual([...destinations, ['Runsheet', '/runsheet']]);
-    // Tab bar (mobile): four tabs until a service is selected (#243).
+    // Tab bar (mobile): three tabs until a service is selected (#243).
     expect(links[1]).toEqual(destinations);
   });
 
