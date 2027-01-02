@@ -10,8 +10,8 @@ import type { LibrarySong, MissingDetail, SongUsageSummary } from '@/lib/v3/song
 /** Why a control that changes a song is off. */
 export const OFFLINE_NOTE = 'Songs need a connection.';
 
-/** What the second list of Songs is called, in this one place. Rock holds mostly the songwriters there. */
-export const ARTISTS = { tab: 'Artists', all: 'All artists', none: 'No artist', find: 'Find artists', one: 'artist', many: 'artists' };
+/** What the list of artists is called on screen, in this one place: Rock's artist line names the songwriters. Rico, 2 January 2027. */
+export const ARTISTS = { tab: 'Songwriters', all: 'All songwriters', none: 'No songwriter', find: 'Find songwriters', one: 'songwriter', many: 'songwriters' };
 
 export const SORTS = [
   ['az', 'Title, A to Z'],
@@ -67,9 +67,9 @@ export function readSongsAddress(search: string): SongsAddress {
   const page = Number(q.get('page'));
   const isNew = q.get('new') === '1';
   const song = !isNew && Number.isSafeInteger(id) && id > 0 ? id : null;
-  const artist = q.get('artist') ?? '';
+  const artist = q.get('songwriter') ?? '';
   return {
-    view: q.get('view') === 'artists' && !artist && !isNew && song === null ? 'artists' : 'songs',
+    view: q.get('view') === 'songwriters' && !artist && !isNew && song === null ? 'artists' : 'songs',
     artist,
     find: q.get('find') ?? '',
     key: q.get('key') ?? '',
@@ -87,9 +87,9 @@ export function readSongsAddress(search: string): SongsAddress {
 /** The same address with this view in its query. Other parameters stay. */
 export function writeSongsAddress(href: string, address: SongsAddress): string {
   const url = new URL(href);
-  const values: Record<Exclude<keyof SongsAddress, 'form'> | 'edit' | 'new', string> = {
-    view: address.view === 'songs' ? '' : address.view,
-    artist: address.artist,
+  const values: Record<Exclude<keyof SongsAddress, 'form' | 'artist'> | 'songwriter' | 'edit' | 'new', string> = {
+    view: address.view === 'songs' ? '' : 'songwriters',
+    songwriter: address.artist,
     find: address.find,
     key: address.key,
     tempo: address.tempo,

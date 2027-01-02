@@ -518,15 +518,15 @@ test.describe('artists', () => {
     test(`at ${size.width}: the switch, an artist's songs, and the way back to the same place`, async ({ page }) => {
       await open(page, 'library-pages', size);
       await ready(page);
-      await button(page, 'Artists').click();
+      await button(page, 'Songwriters').click();
       await expect(artistRows(page).first()).toBeVisible();
-      expect(param(page, 'view')).toBe('artists');
+      expect(param(page, 'view')).toBe('songwriters');
 
       await open(page, 'artists', size);
       await expect(artistRows(page)).toHaveCount(50);
       await button(page, 'Next page').click();
       await expect(artistRows(page)).toHaveCount(12);
-      await expect(artistRows(page).last()).toContainText('No artist');
+      await expect(artistRows(page).last()).toContainText('No songwriter');
       await page.goBack();
       await expect(artistRows(page)).toHaveCount(50);
       await top(page, 700);
@@ -537,11 +537,15 @@ test.describe('artists', () => {
       expect(low).toBeGreaterThanOrEqual(44);
       expect(await sideways(page)).toBeLessThanOrEqual(0);
 
-      for (const back of [() => button(page, 'All artists').click(), () => page.goBack()]) {
+      for (const back of [() => button(page, 'All songwriters').click(), () => page.goBack()]) {
         await page.evaluate(() => document.querySelectorAll<HTMLElement>('[data-artist]')[20].click());
         await ready(page);
-        const name = param(page, 'artist')!;
+        const name = param(page, 'songwriter')!;
         await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+        // Both start where the page's own text does.
+        const edge = (await box(page, '.sg-switch')).left;
+        for (const part of ['.sg-switch .v3-seg', '.sg-artist-all svg']) expect(Math.abs((await box(page, part)).left - edge), part).toBeLessThanOrEqual(3);
+        if (size.width < 600) expect(edge).toBe(16);
         await expect.poll(() => scrolled(page)).toBe(0);
         expect(await sideways(page)).toBeLessThanOrEqual(0);
         await back();
@@ -553,7 +557,7 @@ test.describe('artists', () => {
   }
 
   test('a reload keeps the artists, their page and the place', async ({ page }) => {
-    await open(page, 'artists', PHONE, 'view=artists');
+    await open(page, 'artists', PHONE, 'view=songwriters');
     await expect(artistRows(page)).toHaveCount(50);
     await top(page, 500);
     await expect.poll(() => scrolled(page)).toBe(500);

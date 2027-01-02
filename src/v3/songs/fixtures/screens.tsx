@@ -174,8 +174,8 @@ export const LibraryUsageLoading = () => <Scene data={USAGE_LOADING} />;
 export const LibraryUsageError = () => <Scene data={USAGE_FAILED} />;
 export const LibraryFiveHundred = () => <Scene data={FIVE_HUNDRED} />;
 export const LibraryPages = () => <Scene data={PAGES} />;
-export const Artists = () => <Scene data={WRITTEN} view="view=artists" />;
-export const ArtistsError = () => <Scene data={ARTISTS_FAILED} view="view=artists" />;
+export const Artists = () => <Scene data={WRITTEN} view="view=songwriters" />;
+export const ArtistsError = () => <Scene data={ARTISTS_FAILED} view="view=songwriters" />;
 
 export const SongAdmin = () => <Scene view="song=1001" />;
 export const SongEditor = () => <Scene user={EDITOR} view="song=1001" />;

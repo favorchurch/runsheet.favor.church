@@ -86,8 +86,10 @@
 .v3 .sg-artist-n { margin: 0; font-size: var(--t-b); overflow-wrap: anywhere; }
 .v3 .sg-artists .sg-row { min-height: var(--touch); }
 @media (min-width: 600px) { .v3 .sg-artists { background: var(--surface); border: var(--hair) solid var(--rule); border-radius: var(--r2); overflow: hidden; } .v3 .sg-artists li:last-child { border-bottom: 0; } }
-@media (max-width: 599px) { .v3 .sg-switch { padding-inline: var(--s4); } .v3 .sg-switch .v3-seg { display: grid; grid-auto-columns: 1fr; } }
+@media (max-width: 599px) { .v3 .sg-switch .v3-seg { display: grid; grid-auto-columns: 1fr; } }
 @media (hover: hover) { .v3 .sg-artists .sg-row:hover { background: var(--sunk); } }
+
+.v3 .sg-artist .sg-artist-all { padding-left: 0; }
 
 /* ---------- two-line rows, under 600 ---------- */
 .v3 .sg-rows { margin-top: var(--s3); }
