@@ -281,6 +281,21 @@ describe.each(Object.entries(SHAPES))('the performer, %s', (_shape, content) => 
   });
 });
 
+describe.each([
+  ['no songwriters', USUAL.replace(`${FACTS.artist}\n`, '')],
+  ['an empty line for the songwriters', USUAL.replace(FACTS.artist, '**Artist:**')],
+  ['the songwriters last', USUAL.replace(facts, [...Object.values(FACTS).slice(1), FACTS.artist].join('\n'))],
+  ['no facts', `${lyrics}\n---\n${video}`],
+])('the performer where there is %s', (_shape, content) => {
+  it.each(['Tidewater Worship', "The $& Tide, Ana's **Friends**"])('%s is one new line, and clearing it gives the same string back', (name) => {
+    const added = change(content, 'performer', name);
+    expect(added).toContain(`**Performer:** ${name}`);
+    expect(lineDiff(content, added).removed).toEqual([]);
+    expect(read(added)).toEqual({ ...read(content), performer: name });
+    expect(change(added, 'performer', '')).toBe(content);
+  });
+});
+
 describe('the usual layout', () => {
   it('appends a section before the divider of the video', () => {
     expect(change(USUAL, 'sections', [...read(USUAL).sections, { title: 'Outro', content: 'Home' }])).toBe(
