@@ -219,3 +219,13 @@ describe('runsheetDate', () => {
     });
   });
 });
+
+describe('splitTrailingMonthDay', () => {
+  it('reads only a valid terminal month and day after whitespace', () => {
+    const { splitTrailingMonthDay } = require('../../../src/lib/runsheetDate');
+    expect(splitTrailingMonthDay('MNL Hall 1/3')).toEqual({ text: 'MNL Hall', monthDay: '01-03' });
+    for (const title of ['MNL 24/7', 'MNL 01/03/2027', 'MNL 02/30', 'MNL 13/01', 'MNL01/03', 'MNL 01/03 extra']) {
+      expect(splitTrailingMonthDay(title)).toEqual({ text: title, monthDay: null });
+    }
+  });
+});

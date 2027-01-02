@@ -694,3 +694,23 @@ describe('changeKeyRole', () => {
     expect(mockSession).not.toHaveBeenCalled();
   });
 });
+
+it('saves against each month/day schedule', async () => {
+  jest.useFakeTimers().setSystemTime(new Date('2027-01-02T00:00:00Z'));
+  try {
+    for (const [time, id] of [['10AM', 1109], ['4PM', 1110]] as const) {
+      clearRosterScheduleMapCache();
+      let opened = false;
+      attendances = [];
+      mockGet.mockImplementation(async (path: string, params?: any) => {
+        if (path === `/ContentChannels/${MNL_CHANNEL}`) return { Id: MNL_CHANNEL, Name: `MNL Metrotent 01/03 // January 3, 2027 // ${time}`, ContentChannelTypeId: 13 } as any;
+        if (path === '/GroupLocations') return [{ GroupId: 19100, LocationId: 475, Schedules: [{ Id: 1109, Name: 'MNL Metrotent 10AM 01/03' }, { Id: 1110, Name: 'MNL Metrotent 4PM 01/03' }] }] as any;
+        if (path === '/AttendanceOccurrences' && !opened) return [] as any;
+        return fakeRockGet(path, params);
+      });
+      mockPost.mockImplementation(async () => { opened = true; return OCCURRENCE as any; });
+      expect(await changeKeyRole({ channelId: MNL_CHANNEL, roleTitle: DIRECTOR, op: 'add', personId: 20 })).toMatchObject({ status: 'saved' });
+      expect(mockPost).toHaveBeenLastCalledWith('/AttendanceOccurrences', expect.objectContaining({ ScheduleId: id }));
+    }
+  } finally { jest.useRealTimers(); }
+});

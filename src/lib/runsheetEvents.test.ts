@@ -1013,3 +1013,39 @@ describe('findEventMatches', () => {
     expect(matches.map((m) => m.key)).toEqual(expectedKeys);
   });
 });
+
+describe('month/day event suffixes', () => {
+  it('joins matching Rock sessions and keeps another date apart', () => {
+    const matches = findEventMatches({ campus: 'MNL', query: 'Metrotent', date: '2027-01-03', runsheetChannels: [
+      { id: 42, name: 'MNL Metrotent 01/03 // January 3, 2027 // 10AM' },
+      { id: 43, name: 'MNL Metrotent 01/03 // January 3, 2027 // 4PM' },
+    ], rockOccurrences: [
+      { scheduleId: 1109, name: 'MNL Metrotent 10AM 01/03', date: '2027-01-03' },
+      { scheduleId: 1110, name: 'MNL Metrotent 4PM 01/03', date: '2027-01-03' },
+      { scheduleId: 1113, name: 'MNL Metrotent 10AM 01/24', date: '2027-01-03' },
+    ] });
+    const rock = matches.find(m => m.source === 'rock' && m.sessions.some(s => s.scheduleId === 1109));
+    expect(rock?.sessions.map(s => [s.scheduleId, s.hasRunsheet, s.channelId])).toEqual([[1109, true, 42], [1110, true, 43]]);
+    expect(matches.flatMap(m => m.sessions).find(s => s.scheduleId === 1113)?.hasRunsheet).not.toBe(true);
+  });
+  it('finds dated and undated titles as duplicate sessions', () => {
+    const existing = 'MNL Metrotent // January 3, 2027 // 10AM';
+    expect(findDuplicateSession('MNL Metrotent 01/03 // January 3, 2027 // 10AM', existing)).toBe(existing);
+  });
+});
+
+it('keeps undated normalization and identity keys stable for a month/day title', () => {
+  const { normalizeEventTitle } = require('./runsheetEvents');
+  const { eventSessionGuid } = require('./eventRunsheetIdentity');
+  const { buildSuggestionDedupeKey } = require('./eventSuggestions');
+  expect(normalizeEventTitle('MNL Metrotent 01/03', 'MNL')).toBe('metrotent 01 03');
+  expect(buildSuggestionDedupeKey('MNL', '2027-01-03', 'MNL Metrotent 01/03')).toBe('MNL|2027-01-03|metrotent 01 03');
+  expect(eventSessionGuid({ campus: 'MNL', title: 'Metrotent 01/03', date: '2027-01-03', time: '10AM' })).toBe('d54df39c-a80e-8f84-a7ad-f1727aad9bb6');
+});
+
+it('never joins a Rock occurrence whose month/day conflicts with its date', () => {
+  const matches = findEventMatches({ campus: 'MNL', query: 'Metrotent', date: '2027-01-03', runsheetChannels: [
+    { id: 42, name: 'MNL Metrotent 10AM 01/24 // January 3, 2027 // 10AM' },
+  ], rockOccurrences: [{ scheduleId: 1113, name: 'MNL Metrotent 10AM 01/24', date: '2027-01-03', time: '10AM' }] });
+  expect(matches.flatMap(m => m.sessions).find(s => s.scheduleId === 1113)?.hasRunsheet).not.toBe(true);
+});
