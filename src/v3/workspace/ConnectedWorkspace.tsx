@@ -64,6 +64,7 @@ import type { AwarenessClient } from '@/v3/awareness/types';
 import { VersionHistory } from '@/v3/history';
 import { historyClient } from '@/v3/history/client';
 import { Toast, type MenuItem } from '@/v3/ui';
+import { releaseOverlayEntry } from '@/v3/ui/overlayHistory';
 // end T12
 // Issue 308: apply this visit's saves to the day's other services.
 import { ApplySheet } from '@/v3/apply/ApplySheet';
@@ -249,6 +250,8 @@ function OpenWorkspace({ plan: loaded, current, rosterMark, title, time, date, s
   const flushRef = useRef<(() => void) | undefined>(undefined);
   const goToNewDay = useCallback(() => {
     flushRef.current?.();
+    // The replace below stays on this path, so an open editor's entry would keep its mark (issue 759).
+    releaseOverlayEntry();
     // The new day's service is chosen afresh: the pinned one is not today's any more.
     router.replace('/runsheet', { scroll: false });
   }, [router]);
@@ -284,7 +287,11 @@ function OpenWorkspace({ plan: loaded, current, rosterMark, title, time, date, s
   const onPickService = useCallback(
     (id: number) => {
       if (id === channelId && explicitSelection) return;
-      if (id !== channelId) pickedService = id;
+      if (id !== channelId) {
+        pickedService = id;
+        // As for a new day: closing the editor with this service must not step back over the pick.
+        releaseOverlayEntry();
+      }
       router.replace(`/runsheet?service=${id}`, { scroll: false });
     },
     [channelId, explicitSelection, router],

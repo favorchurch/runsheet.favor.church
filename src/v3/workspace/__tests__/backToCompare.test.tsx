@@ -487,18 +487,26 @@ describe('Back to compare on a phone, from a column the table has to scroll to',
 describe('a compared time tapped while a closed editor is still stepping back (issue 759)', () => {
   const OTHER_TIME = () => screen.getAllByRole('link', { name: /, open Sermon in 4PM$/ })[0];
   const OWN_TIME = () => screen.getAllByRole('link', { name: /, open Sermon in 9AM$/ })[0];
-  const wait = (ms: number) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const marked = () => (window.history.state as Record<string, unknown> | null)?.[OVERLAY_KEY];
 
-  /** history.back() that lands `ms` late. `called` runs in the same task as the real call. */
+  /**
+   * history.back() that lands `ms` late. `called` runs in the same task as the real call, and `landed`
+   * settles once that step, and whatever waited on it, has run.
+   */
   function lateBack(ms: number, called: () => void = () => undefined) {
     const real = window.history.back.bind(window.history);
-    return jest.spyOn(window.history, 'back').mockImplementation(() => {
+    let land = () => {};
+    const landed = new Promise<void>((resolve) => (land = resolve));
+    const spy = jest.spyOn(window.history, 'back').mockImplementation(() => {
+      // Added after the module's own listener, so its timer runs after the one that does the waiting work.
+      window.addEventListener('popstate', () => setTimeout(land, 0), { once: true });
       if (ms === 0) real();
       else setTimeout(real, ms);
       called();
     });
+    return { spy, landed };
   }
+  const called = (back: ReturnType<typeof lateBack>) => waitFor(() => expect(back.spy).toHaveBeenCalled());
 
   /** 9AM compared with 4PM, the editor of 9AM's own Sermon open over it. */
   async function editorOverCompare() {
@@ -535,10 +543,10 @@ describe('a compared time tapped while a closed editor is still stepping back (i
     const opened = await editorOverCompare();
     const back = lateBack(ms);
     close();
-    await waitFor(() => expect(back).toHaveBeenCalled());
+    await called(back);
     fireEvent.click(OTHER_TIME());
     expect(opened.navigate).not.toHaveBeenCalled();
-    await wait(ms + 100);
+    await act(() => back.landed);
     await expectArrived(opened);
   });
 
@@ -546,8 +554,8 @@ describe('a compared time tapped while a closed editor is still stepping back (i
     const opened = await editorOverCompare();
     const back = lateBack(0, () => fireEvent.click(OTHER_TIME()));
     close();
-    await waitFor(() => expect(back).toHaveBeenCalled());
-    await wait(100);
+    await called(back);
+    await act(() => back.landed);
     await expectArrived(opened);
   });
 
@@ -555,10 +563,10 @@ describe('a compared time tapped while a closed editor is still stepping back (i
     const opened = await editorOverCompare();
     const back = lateBack(60);
     close();
-    await waitFor(() => expect(back).toHaveBeenCalled());
+    await called(back);
     fireEvent.click(OTHER_TIME());
     fireEvent.click(screen.getByRole('link', { name: 'Edit 4PM service' }));
-    await wait(160);
+    await act(() => back.landed);
     expect(opened.navigate).toHaveBeenCalledTimes(1);
     expect(opened.navigate.mock.calls[0][0]).toMatch(/^\/services\/3303\?back=\w+$/);
   });
@@ -567,11 +575,11 @@ describe('a compared time tapped while a closed editor is still stepping back (i
     const opened = await editorOverCompare();
     const back = lateBack(60);
     close();
-    await waitFor(() => expect(back).toHaveBeenCalled());
+    await called(back);
     fireEvent.click(OTHER_TIME());
     fireEvent.click(OWN_TIME());
     expect(screen.getByRole('button', { name: 'Close editor' })).toBeInTheDocument();
-    await wait(160);
+    await act(() => back.landed);
     expect(opened.navigate).not.toHaveBeenCalled();
   });
 
@@ -579,10 +587,10 @@ describe('a compared time tapped while a closed editor is still stepping back (i
     const opened = await editorOverCompare();
     const back = lateBack(60);
     close();
-    await waitFor(() => expect(back).toHaveBeenCalled());
+    await called(back);
     fireEvent.click(OTHER_TIME());
     opened.unmount();
-    await wait(160);
+    await act(() => back.landed);
     expect(opened.navigate).not.toHaveBeenCalled();
     expect(window.location.search).not.toContain('compare=');
   });

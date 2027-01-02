@@ -51,10 +51,13 @@ describe('compare in the workspace (issue 303, Rico compare R4)', () => {
   it('scrolls a read-first planner to the activity instead of the saved reading anchor without opening an editor', () => {
     const plan = sourcePlan(true);
     const scroll = jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    const restore = jest.fn();
+    window.scrollBy = restore;
     const carry = { read: null, taken: { channelId: plan.channelId, expanded: [], disclosures: [], view: 'all' as const, anchor: { id: plan.activities[0].id, top: 100 } } };
     const live = { phase: 'running', readFirst: true, editing: false, setEditing: () => undefined, clock: null, schedule: { dateKey: '2026-12-13', timeZone: 'Asia/Manila', campusName: 'Manila' } } as unknown as ServiceWorkspaceProps['live'];
     render(<CarryContext.Provider value={carry}><Workspace plan={plan} actions={fixtureActions(plan)} live={live} focusActivityId={plan.activities[1].id} renderEditor={() => <aside aria-label="Edit activity" />} /></CarryContext.Provider>);
     expect(scroll).toHaveBeenCalled();
+    expect(restore).not.toHaveBeenCalled();
     expect(screen.queryByRole('complementary', { name: 'Edit activity' })).not.toBeInTheDocument();
     scroll.mockRestore();
   });

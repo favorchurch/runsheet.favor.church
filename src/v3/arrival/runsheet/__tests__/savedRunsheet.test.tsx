@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom';
 import fs from 'fs';
 import path from 'path';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Suspense, lazy, useInsertionEffect, type ComponentType, type ReactElement, type ReactNode } from 'react';
 import { hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server.node';
@@ -56,6 +56,7 @@ let mockStore: OfflineStore;
 let mockArea: KeyValueArea;
 let mockPath = '/services/2291';
 const mockRefresh = jest.fn();
+const mockReplace = jest.fn();
 /** Every server action or fetch that ran, by name. */
 const mockSent: string[] = [];
 /** A server action module in which every action is only written down. A declaration: the mocks below are hoisted. */
@@ -131,8 +132,11 @@ jest.mock('@/v3/history/client', () => ({ historyClient: {} }));
 jest.mock('next/navigation', () => ({
   usePathname: () => mockPath,
   useParams: () => ({ channelId: mockPath.split('/')[2] }),
-  useRouter: () => ({ prefetch: jest.fn(), refresh: mockRefresh, push: jest.fn(), replace: jest.fn() }),
+  useRouter: () => ({ prefetch: jest.fn(), refresh: mockRefresh, push: jest.fn(), replace: mockReplace }),
 }));
+
+// The compare tests render both services: on a busy machine that takes more than the default second.
+configure({ asyncUtilTimeout: 5000 });
 
 /** Sunday 13 December in Manila. 7:00, before the service; 9:47, while it runs. The copy was read at 6:41. */
 const BEFORE = new Date('2026-12-12T23:00:00.000Z');
@@ -549,7 +553,7 @@ describe('the saved runsheet of a service link', () => {
     const id = plan.activities[0].id;
     rememberDay(2291, [{ channelId: 2290, text: '8AM' }, { channelId: 2291, text: '9AM' }]);
     const stop = trackPlace(2290, () => ({ layout: 'timeline', team: 'all', zoom: createZoomStore(), cards: null, table: null }));
-    cleanups.push(stop);
+    cleanups.push(stop, () => rememberDay(2291, []));
     window.history.replaceState(null, '', '/services/2290?view=compare&compare=source');
     jest.mocked(requireV3User).mockResolvedValue(RINA);
     jest.mocked(getServicePlan).mockResolvedValue({ success: true, plan });
@@ -673,13 +677,14 @@ describe('the saved runsheet of a service link', () => {
     const title = () => within(aside()).getAllByRole('textbox')[0];
     const before = (title() as HTMLInputElement).value;
     const other = screen.getAllByRole('link', { name: /, open .* in 9AM$/ }).find((a) => !a.getAttribute('aria-label')?.includes('Sermon') && !a.textContent?.includes('Sermon'))!;
+    const tapped = /, open (.+) in 9AM$/.exec(other.getAttribute('aria-label')!)![1];
     close();
     fireEvent.click(which === 'the same activity' ? time('9AM') : other);
     await settle();
     await land();
     expect(section()).not.toHaveAttribute('inert');
     if (which === 'the same activity') expect(title()).toHaveValue(before);
-    else expect(title()).not.toHaveValue(before);
+    else expect(title()).toHaveValue(tapped);
   });
 
   it('swaps the copy for the fresh runsheet without fading it, and fades the page after it (issue 653)', async () => {
@@ -1267,6 +1272,35 @@ describe('the saved runsheet of the Runsheet tab', () => {
     expect(getServicePlan).toHaveBeenCalledTimes(1);
     expect(rockGetAvailableRunsheetChannels).toHaveBeenCalledTimes(1);
     expect(mockRefresh).not.toHaveBeenCalled();
+  });
+
+  it.each(['another service is picked', 'a new campus day starts'])('keeps the address the tab moves to when %s with the editor open (issue 759)', async (how) => {
+    const names: Record<number, string> = { 2291: NAME, 2292: NAME.replace('9AM', '11AM') };
+    jest.mocked(rockGetAvailableRunsheetChannels).mockResolvedValue({ success: true, channels: Object.entries(names).map(([id, name]) => ({ id: Number(id), name })) } as never);
+    jest.mocked(getServicePlan).mockImplementation(async (channelId: number) => ({ success: true, plan: { ...planOf({ channelId }), name: names[channelId] } }));
+    window.history.replaceState(null, '', '/runsheet?service=2291');
+    const view = await open(tab(await RunsheetTabContent({ user: RINA, searchParams: Promise.resolve({ service: '2291' }) })));
+    fireEvent.click(row('Doors Open'));
+    fireEvent.click(screen.getAllByRole('button', { name: /^Edit/ })[0]);
+    await settle();
+    expect(window.history.state).toHaveProperty(OVERLAY_KEY);
+    const back = jest.spyOn(window.history, 'back');
+    // Next's HistoryUpdater writes the new address as the move commits, before the editor it replaces has gone.
+    mockReplace.mockImplementationOnce((href: string) => window.history.replaceState({ __NA: true }, '', href));
+    if (how === 'another service is picked') {
+      fireEvent.click(screen.getByRole('button', { name: /Choose another service today$/ }));
+      fireEvent.click(screen.getByRole('menuitemradio', { checked: false }));
+    } else {
+      jest.setSystemTime(new Date('2026-12-13T23:00:00.000Z'));
+      act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    }
+    await settle();
+    expect(mockReplace).toHaveBeenCalledTimes(1);
+    const moved = window.location.href;
+    view.unmount();
+    await settle();
+    expect(back).not.toHaveBeenCalled();
+    expect(window.location.href).toBe(moved);
   });
 
   it.each([

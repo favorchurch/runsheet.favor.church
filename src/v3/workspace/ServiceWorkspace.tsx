@@ -1041,8 +1041,9 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       // Fresh data in place of the saved copy is no new open: the reader stays where they were, at the top
       // too, so neither the time line nor the picker moves the page. Only a compare link's activity does.
       const { anchor } = carried;
-      if (props.focusActivityId !== undefined) scrollToRow(props.focusActivityId);
-      else if (anchor) restoreReadingAnchor(anchor, rowRefs.current.get(anchor.id)?.closest('li'), (dy) => window.scrollBy(0, dy));
+      // An activity that has gone since its link was made leaves the reader where they were.
+      const found = props.focusActivityId !== undefined && scrollToRow(props.focusActivityId);
+      if (!found && anchor) restoreReadingAnchor(anchor, rowRefs.current.get(anchor.id)?.closest('li'), (dy) => window.scrollBy(0, dy));
       return;
     }
     // A link from compare opens at its activity, whatever the phase.

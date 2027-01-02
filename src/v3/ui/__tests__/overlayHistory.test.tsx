@@ -313,6 +313,17 @@ describe("the app router rewrites an open overlay's entry (issue 759)", () => {
     goBack.mockRestore();
   });
 
+  it('adds no mark between a close and its step back', async () => {
+    open();
+    const goBack = jest.spyOn(window.history, 'back');
+    fireEvent.click(screen.getByRole('button', { name: 'Close outer' }));
+    routerReplace();
+    expect(marked()).toBeUndefined();
+    await tick();
+    expect(goBack).not.toHaveBeenCalled();
+    goBack.mockRestore();
+  });
+
   it('adds no mark once the overlay was closed by Back', async () => {
     open();
     await back();
