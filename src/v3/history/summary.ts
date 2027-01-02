@@ -1,4 +1,4 @@
-import { FALLBACK_RUNSHEET_COLUMNS, LEGACY_FIELD_BY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
+import { FALLBACK_RUNSHEET_COLUMNS, isPersonColumn, LEGACY_FIELD_BY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
 import { htmlToPlainText, isRichTextEmpty } from '@/lib/richText';
 import { canonicalFieldKey } from '@/lib/v3/plan/fields';
 import { SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
@@ -38,7 +38,10 @@ function standardName(key: string): string | undefined {
   return field && FALLBACK_RUNSHEET_COLUMNS.find((col) => LEGACY_FIELD_BY_ATTRIBUTE_KEY[col.key] === field)?.name;
 }
 
-/** "ACTIVITYTITLE" is the database key; people see "Title". Team columns use their own names. */
+/**
+ * "ACTIVITYTITLE" is the database key; people see "Title". Team columns use their own names. The one person column is
+ * "People", as the Table heads it, whatever Rock calls it; where a runsheet has several, each goes by its own name.
+ */
 export function fieldLabel(fieldKey: string, plan: PlanLike | undefined): string {
   const key = canonicalFieldKey(fieldKey);
   if (key === TITLE_FIELD_KEY) return 'Title';
@@ -47,6 +50,8 @@ export function fieldLabel(fieldKey: string, plan: PlanLike | undefined): string
   if (key === SONG_KEYS_FIELD_KEY) return 'Song key';
   if (key === SECTION_FIELD_KEY) return 'Section time';
   const column = plan?.columns.find((col) => col.key === key);
+  const people = plan?.columns.filter((col) => col.kind === 'person') ?? [];
+  if (column ? column.kind === 'person' && people.length === 1 : people.length === 0 && isPersonColumn({ key })) return 'People';
   const name = column?.name || standardName(key);
   if (name) return name;
   const words = key.replace(/[_-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').trim().toLowerCase();

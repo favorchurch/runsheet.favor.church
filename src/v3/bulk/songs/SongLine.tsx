@@ -31,7 +31,7 @@ export interface SongLineProps {
   offline?: boolean;
   onOpen?: () => void;
   /** Opens the song's details: from the song itself as the Table is read, from the small button beside it for editors. */
-  onDetails?: ((song: SongRef) => void) | null;
+  onDetails?: ((song: SongRef, button?: HTMLElement) => void) | null;
   onKeyChange?: (nextKeys: string) => void;
   /** Optional "Also set for 4PM" control rendered right after the key picker. */
   afterKey?: ReactNode;
@@ -169,13 +169,10 @@ export function SongLine({
                 className="v3-bk-song-i"
                 aria-label={songDetailsName(song.title)}
                 title="Song details"
-                onMouseDown={stop}
                 onDoubleClick={stop}
                 onClick={(event) => {
                   event.stopPropagation();
-                  // Safari gives a pressed button no focus: the details give it back to what had it.
-                  event.currentTarget.focus({ preventScroll: true });
-                  details({ ...song, activityTitle, songKeys });
+                  details({ ...song, activityTitle, songKeys }, event.currentTarget);
                 }}
               >
                 <InformationCircleIcon aria-hidden="true" />

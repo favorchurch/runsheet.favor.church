@@ -1161,8 +1161,11 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
   };
 
   /** The small button beside a song (issue 251). An open cell closes, its text kept, and the details take its history step over. */
-  const openDetails = (song: SongRef) => {
-    if (!openSongDetails || heldByDuration()) return;
+  const openDetails = (song: SongRef, button?: HTMLElement) => {
+    // The click that ends a held finger is no press on the button: the cell's menu is open.
+    if (!openSongDetails || longPress.swallow() || heldByDuration()) return;
+    // Safari gives a pressed button no focus: the details give it back to what had it.
+    button?.focus({ preventScroll: true });
     giveCellStep();
     close(false);
     openSongDetails(song);

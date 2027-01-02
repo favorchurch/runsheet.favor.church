@@ -8,6 +8,7 @@ import { DURATION_FIELD_KEY, type SaveFieldResult, type ServicePlan } from '@/li
 import { fixtureServiceApi, FIXTURE_NOW, STEADFAST } from '@/v3/actions/fixtures/data';
 import { ServiceActionsHost } from '@/v3/actions/ServiceActions';
 import type { ServiceActionsApi } from '@/v3/actions/types';
+import { LONG_PRESS_MS } from '@/v3/bulk/menu/useLongPress';
 import { useActivityEditing } from '@/v3/editor/useActivityEditing';
 import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
 import { editor, expand, openEditorOn } from '../__fixtures__/cardsDraft';
@@ -216,6 +217,57 @@ it.each([0, 1, 2, 3])('Table, editing: details closed, a title opened and detail
   expect(sheet(LANTERN)).toBeInTheDocument();
   fireEvent.click(within(sheet(LANTERN)!).getByRole('button', { name: 'Close' }));
   await act(async () => new Promise((done) => setTimeout(done, 100)));
+});
+
+it('Table, editing: the small button leaves a selected block as it is', async () => {
+  render(<Runsheet canEdit />);
+  fireEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: /Table/ }));
+  const grid = screen.getByRole('table', { name: 'Table grid' });
+  const block = () => [...grid.querySelectorAll('[data-rg]')].map((cell) => cell.getAttribute('data-cell'));
+  const first = grid.querySelector<HTMLElement>('[data-cell="1:1"]')!;
+  fireEvent.click(first);
+  for (const key of ['ArrowDown', 'ArrowRight']) fireEvent.keyDown(first, { key, shiftKey: true });
+  const before = block();
+  expect(before).toHaveLength(4);
+
+  const small = nameOf(LANTERN, grid);
+  fireEvent.mouseDown(small);
+  const away = small.closest('tr')!.nextElementSibling!.querySelector('[data-cell]')!;
+  fireEvent.mouseMove(away, { buttons: 1 });
+  fireEvent.mouseUp(small);
+  fireEvent.click(small);
+  expect(await screen.findByRole('dialog', { name: LANTERN.title })).toBeInTheDocument();
+  expect(block()).toEqual(before);
+  fireEvent.click(within(sheet(LANTERN)!).getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(sheet(LANTERN)).not.toBeInTheDocument());
+  expect(small).toHaveFocus();
+  expect(block()).toEqual(before);
+  // The closed sheet's own step back lands before the next test.
+  await act(async () => new Promise((done) => setTimeout(done, 100)));
+});
+
+it('Table, editing: a finger held on the small button opens the cell menu, and its lift opens no details', async () => {
+  render(<Runsheet canEdit />);
+  fireEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: /Table/ }));
+  const small = nameOf(LANTERN, screen.getByRole('table', { name: 'Table grid' }));
+  const finger = (type: string) => {
+    const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 10, clientY: 10, button: 0 });
+    Object.defineProperties(event, { pointerId: { value: 1 }, pointerType: { value: 'touch' }, isPrimary: { value: true } });
+    act(() => void small.dispatchEvent(event));
+  };
+  const menu = () => screen.queryByRole('group', { name: /cell and row actions for Opening/ });
+  finger('pointerdown');
+  await act(async () => new Promise((done) => setTimeout(done, LONG_PRESS_MS + 100)));
+  expect(menu()).toBeInTheDocument();
+  finger('pointerup');
+  // A refused press takes no focus, which would close the menu.
+  expect(fireEvent.mouseDown(small)).toBe(false);
+  fireEvent.mouseUp(small);
+  fireEvent.click(small);
+  expect(sheet(LANTERN)).not.toBeInTheDocument();
+  expect(menu()).toBeInTheDocument();
+  await back();
+  await waitFor(() => expect(menu()).not.toBeInTheDocument());
 });
 
 it('Table, editing: the song keeps opening its picker, not the details', () => {
