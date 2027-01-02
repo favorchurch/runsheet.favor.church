@@ -48,6 +48,8 @@ import type { OfflineIdentity } from '@/v3/offline/types';
 import type { FieldSaveTransport } from '@/v3/sync/fieldSync';
 import { CHANGE_AWARENESS_ON, ServiceWorkspace, type ServiceWorkspaceProps, type TodayChoice } from './ServiceWorkspace';
 import type { GlobalViewerTime } from './globalTime';
+import { OtherEditorMount, type OtherEditorControls } from './otherEditor/OtherEditorMount';
+import type { EditOther } from './otherEditor/shared';
 import { connectKeyRoleSource } from './rolePicker/connected';
 import { KeyRoleSourceContext } from './rolePicker/source';
 import type { OnRoleSaved } from './rolePicker/useRolePicker';
@@ -204,6 +206,15 @@ function OpenWorkspace({ plan: loaded, current, rosterMark, title, time, date, s
     draftOpen.current = open;
     setHasDraft(open);
   }, []);
+  // Runsheet 542: another service's editor over compare. Its unsaved draft holds the tab on its day too.
+  const otherEditor = useRef<OtherEditorControls>(null);
+  const otherDraftOpen = useRef(false);
+  const [hasOtherDraft, setHasOtherDraft] = useState(false);
+  const onOtherDraftChange = useCallback((open: boolean) => {
+    otherDraftOpen.current = open;
+    setHasOtherDraft(open);
+  }, []);
+  const editOther = useCallback<EditOther>((...tap) => otherEditor.current?.editOther(...tap) ?? null, []);
   const reload = useCallback(() => {
     if (!dayHeld.current) router.refresh();
   }, [router]);
@@ -256,17 +267,17 @@ function OpenWorkspace({ plan: loaded, current, rosterMark, title, time, date, s
     router.replace('/runsheet', { scroll: false });
   }, [router]);
   const onNewDay = useCallback(() => {
-    if (!draftOpen.current) return goToNewDay();
+    if (!draftOpen.current && !otherDraftOpen.current) return goToNewDay();
     dayHeld.current = true;
     setDayDue(true);
   }, [goToNewDay]);
   // Saved or discarded: the tab moves on now.
   useEffect(() => {
-    if (!dayDue || hasDraft) return;
+    if (!dayDue || hasDraft || hasOtherDraft) return;
     dayHeld.current = false;
     setDayDue(false);
     goToNewDay();
-  }, [dayDue, hasDraft, goToNewDay]);
+  }, [dayDue, hasDraft, hasOtherDraft, goToNewDay]);
   const live = useLiveService({
     serviceId: channelId,
     canEdit: plan.canEdit,
@@ -645,6 +656,11 @@ function OpenWorkspace({ plan: loaded, current, rosterMark, title, time, date, s
 
   // T12: poll for others' changes and presence while open; a landed change reloads the plan.
   const [editingItemId, setEditingItemId] = useState<number | null>(null);
+  const onEditingChange = useCallback((id: number | null) => {
+    // Only one editor is on screen.
+    if (id !== null) otherEditor.current?.close();
+    setEditingItemId(id);
+  }, []);
   // SPEC 14.9: while the order is being rearranged the toast for someone else's change waits for Done.
   const [reordering, setReordering] = useState(false);
   const awareness = useServiceUpdates({
@@ -752,7 +768,8 @@ function OpenWorkspace({ plan: loaded, current, rosterMark, title, time, date, s
             changes: awareness.changes,
             flash: CHANGE_AWARENESS_ON,
             editing: awareness.editing,
-            onEditingChange: setEditingItemId,
+            onEditingChange,
+            editOther,
             moreItems: parts.moreItems,
             compare: parts.compare,
             copied: parts.copied,
@@ -795,6 +812,16 @@ function OpenWorkspace({ plan: loaded, current, rosterMark, title, time, date, s
         readFirst={live.readFirst}
       />
       {/* end T12 */}
+      {/* Runsheet 542: nothing of it goes through this service's draft, Undo or Apply list. */}
+      <OtherEditorMount
+        controls={otherEditor}
+        identity={draftHost.identity}
+        services={EDITOR_SERVICES}
+        api={api}
+        client={held ? HELD_AWARENESS : awarenessClient}
+        running={live.phase === 'running'}
+        onDraftChange={onOtherDraftChange}
+      />
       <ApplySheet apply={apply} />
     </RosterMarkContext.Provider>
     </KeyRoleSourceContext.Provider>

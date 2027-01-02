@@ -141,6 +141,7 @@ import { applyStoredSideCollapsed, setSideCollapsed, useSideCollapsed } from './
 import { compactName, compactTime } from '@/v3/actions/compareModel';
 import type { CompareSet } from '@/v3/actions/useCompareSet';
 import { CompareSheet } from '@/v3/actions/CompareSheet';
+import { columnName, EditorServiceContext, keysCovered, type EditOther } from './otherEditor/shared';
 import { ServiceTabs } from '@/v3/service-day/ServiceTabs';
 import { dayOf, rememberDay, servicesOfDay, switchesTo } from '@/v3/service-day/day';
 import { findRow, placeFor, rowName, trackPlace, type GridPlace, type Place } from '@/v3/service-day/place';
@@ -213,6 +214,8 @@ export interface ServiceWorkspaceProps {
    * timeline or the grid, under the same header. Its service list also names the day's tabs.
    */
   compare?: CompareSet;
+  /** Runsheet 542: opens another service's activity in an editor here, over compare. */
+  editOther?: EditOther;
   /** Sends a step of Undo that has not left yet (before another service replaces this one). */
   flushSaves?: () => void;
   // end T21
@@ -1143,7 +1146,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     // The draft is another tab's: a step would change nothing here, and the person is told so.
     refused: () => tableDraft !== undefined && draft.elsewhere(),
     // Inside a draft editor the keys undo typing only (D2).
-    blocked: () => stepsWait || editorIsSheet() || Boolean(applyDay?.isOpen()) || Boolean(document.activeElement?.closest('.v3-ed')),
+    blocked: () => stepsWait || keysCovered() || editorIsSheet() || Boolean(applyDay?.isOpen()) || Boolean(document.activeElement?.closest('.v3-ed')),
   });
   const tableUndo = stepsWait ? { ...steps, canUndo: false, canRedo: false } : steps;
   const changeByItem = useMemo(() => {
@@ -2189,7 +2192,19 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       // The activity already in the editor is not left.
       if (id === plan.channelId && activityId !== undefined && activityId === editingId && !editorLeaving()) return;
-      draft.ask(() => goToService(id, activityId, from, opener));
+      const go = () => draft.ask(() => goToService(id, activityId, from, opener));
+      // Runsheet 542: told of every tap, so that the latest one wins over an editor still being opened. Another
+      // service's activity is edited here: this service is not left, so only its open editor is asked about.
+      const edit = props.editOther?.(compare, id, activityId, from?.control);
+      if (!edit) return go();
+      // The latest tap wins over one still waiting.
+      dropWaitingOpen.current?.();
+      const open = () => {
+        setEditingId(null);
+        edit(go);
+      };
+      if (editingId === null) open();
+      else draft.ask(open);
     };
     const goToService = (id: number, activityId: number | undefined, from: Parameters<OpenService>[2], opener: HTMLElement | null) => {
       // The latest tap wins over one still waiting.
@@ -2245,12 +2260,14 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
         {toastEl}
         {editing && renderEditor ? (
           <aside className="v3-svc-side v3-ws-editor v3-ws-cmp-ed" aria-label="Edit activity">
-            {editorNode(editing, () => {
-              setEditingId(null);
-              const opener = editorOpener.current;
-              editorOpener.current = null;
-              if (opener?.isConnected) opener.focus({ preventScroll: true });
-            })}
+            <EditorServiceContext.Provider value={columnName(compare.slots[0], compare.slots[0].service)}>
+              {editorNode(editing, () => {
+                setEditingId(null);
+                const opener = editorOpener.current;
+                editorOpener.current = null;
+                if (opener?.isConnected) opener.focus({ preventScroll: true });
+              })}
+            </EditorServiceContext.Provider>
           </aside>
         ) : null}
         {sectionSheet}

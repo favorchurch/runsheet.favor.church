@@ -44,6 +44,29 @@ function activityRows(title: string): HTMLTableRowElement[] {
 }
 const fieldRow = (title: string, label: string) => activityRows(title).find((tr) => tr.querySelector('th.v3-cmp-f')?.textContent === label)!;
 
+describe('the line under compare says how to edit only to who may (runsheet 542)', () => {
+  const EDIT = 'To edit an activity, tap its start time.';
+  const READ_ONLY = 'Read only. To change something, open that service.';
+  async function line(mine: boolean, theirs: boolean) {
+    const [other] = await plans();
+    const slots: CompareSlot[] = [
+      { service: NINE, status: 'ready', plan: { ...diffSourcePlan(), canEdit: mine } },
+      { service: OTHERS[0], status: 'ready', plan: { ...other, canEdit: theirs } },
+      { service: OTHERS[1], status: 'loading' },
+    ];
+    render(<CompareTable slots={slots} self={NINE} viewId="all" songTitle={() => ''} onOpen={jest.fn()} onRetry={() => undefined} editable={mine} />);
+    return document.querySelector('p.v3-cmp-end')?.textContent;
+  }
+
+  it.each([
+    ['this service', true, false, EDIT],
+    ['only the other one', false, true, EDIT],
+    ['neither', false, false, READ_ONLY],
+  ])('may edit %s', async (_name, mine, theirs, said) => {
+    await expect(line(mine, theirs)).resolves.toBe(said);
+  });
+});
+
 describe('CompareTable with three other services (Rico: more than two services a day)', () => {
   it('has one column per service, each heading its time with a quiet Edit icon that links to it (issue 330)', async () => {
     await setup();
