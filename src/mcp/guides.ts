@@ -29,7 +29,7 @@ export const GUIDES: GuideSource[] = [
 
 ## Finding a service
 
-1. runsheet_services lists today and what comes after. Give a campus, a kind or words to narrow it.
+1. runsheet_services lists today and what comes after. Give a campus, a kind, a day or words to narrow it. Events that have no runsheet yet stand apart: they take place, so name them and say that their runsheet is not there yet.
 2. Take the serviceId in the brackets. Never guess one.
 3. runsheet_order gives the times. runsheet_service_details gives everything, or one team with view.
 
