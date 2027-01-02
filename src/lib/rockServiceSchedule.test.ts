@@ -177,3 +177,10 @@ describe('month/day schedule suffixes', () => {
     expect(matchRockSchedule('MNL Family Night // January 3, 2027', [{ scheduleId: 1, name: 'MNL Family Night 01/03' }])?.scheduleId).toBe(1);
   });
 });
+
+
+it.each([['(2027-01-03)', '01/03'], ['01/03', '(2027-01-03)']])('matches both Metrotent slots with Rock %s and runsheets %s', (rockSuffix, sheetSuffix) => {
+  const schedules = [{ scheduleId: 1109, name: `MNL Metrotent 10AM ${rockSuffix}` }, { scheduleId: 1110, name: `MNL Metrotent 4PM ${rockSuffix}` }];
+  expect(matchRockSchedule(`MNL Metrotent ${sheetSuffix} // January 3, 2027 // 10AM`, schedules)).toEqual({ scheduleId: 1109, isoDate: '2027-01-03' });
+  expect(matchRockSchedule(`MNL Metrotent ${sheetSuffix} // January 3, 2027 // 4PM`, schedules)).toEqual({ scheduleId: 1110, isoDate: '2027-01-03' });
+});

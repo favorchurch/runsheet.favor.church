@@ -1049,3 +1049,17 @@ it('never joins a Rock occurrence whose month/day conflicts with its date', () =
   ], rockOccurrences: [{ scheduleId: 1113, name: 'MNL Metrotent 10AM 01/24', date: '2027-01-03', time: '10AM' }] });
   expect(matches.flatMap(m => m.sessions).find(s => s.scheduleId === 1113)?.hasRunsheet).not.toBe(true);
 });
+
+
+it.each([['(2027-01-03)', '01/03'], ['01/03', '(2027-01-03)']])('joins both sessions with Rock %s and runsheets %s', (rockSuffix, sheetSuffix) => {
+  const matches = findEventMatches({ campus: 'MNL', query: 'Metrotent', date: '2027-01-03', runsheetChannels: [
+    { id: 42, name: `MNL Metrotent ${sheetSuffix} // January 3, 2027 // 10AM` },
+    { id: 43, name: `MNL Metrotent ${sheetSuffix} // January 3, 2027 // 4PM` },
+  ], rockOccurrences: [
+    { scheduleId: 1109, name: `MNL Metrotent 10AM ${rockSuffix}`, date: '2027-01-03' },
+    { scheduleId: 1110, name: `MNL Metrotent 4PM ${rockSuffix}`, date: '2027-01-03' },
+  ] });
+  const sessions = matches.filter(m => m.source === 'rock').flatMap(m => m.sessions);
+  expect(sessions.map(s => [s.scheduleId, s.hasRunsheet, s.channelId])).toEqual([[1109, true, 42], [1110, true, 43]]);
+  expect(matches.flatMap(m => m.sessions).every(s => s.hasRunsheet)).toBe(true);
+});
