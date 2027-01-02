@@ -66,8 +66,8 @@
 
 /* ---------- a song's name, with the note of a runsheet's song line before it (bulk.css, v3-bk-song) ---------- */
 /* Everything in it starts at the title: a second line, the artist, and a mark on a line of its own. */
-.v3 .sg-name { --sg-note: calc(var(--s3) + var(--hair) * 2); position: relative; padding-left: calc(var(--sg-note) + var(--s1)); }
-.v3 .sg-note { position: absolute; left: 0; top: calc((var(--t-m) * 1.3 - var(--sg-note)) / 2); width: var(--sg-note); height: var(--sg-note); color: var(--muted); }
+.v3 .sg-name { --sg-name-i: calc(var(--s3) + var(--hair) * 2); position: relative; padding-left: calc(var(--sg-name-i) + var(--s1)); }
+.v3 .sg-name-i { position: absolute; left: 0; top: calc((var(--t-m) * 1.3 - var(--sg-name-i)) / 2); width: var(--sg-name-i); height: var(--sg-name-i); color: var(--muted); }
 
 /* ---------- two-line rows, under 600 ---------- */
 .v3 .sg-rows { margin-top: var(--s3); }

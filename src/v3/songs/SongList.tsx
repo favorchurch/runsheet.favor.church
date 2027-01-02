@@ -41,7 +41,7 @@ function Mark({ song, canEdit }: { song: LibrarySong; canEdit: boolean }) {
 }
 
 /** The note that a song's line has in a runsheet too (bulk/songs/SongLine). Rico, 2 January 2027: before every song. */
-const Note = <MusicalNoteIcon aria-hidden="true" className="sg-note" />;
+const Note = <MusicalNoteIcon aria-hidden="true" className="sg-name-i" />;
 
 const TableRow = memo(function TableRow({ song, summary, counted, selected, onOpen, canEdit, year }: RowProps) {
   const last = summary?.last;

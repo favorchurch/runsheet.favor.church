@@ -59,7 +59,7 @@ const turn = async (name: 'Next page' | 'Previous page', expected: string) => {
 /** The songs whose name does not start with the one hidden note. */
 const withoutNote = () =>
   Array.from(document.querySelectorAll('.sg-tbl tbody tr, .sg-row'), (row) => {
-    const notes = row.querySelectorAll('svg.sg-note[aria-hidden="true"]');
+    const notes = row.querySelectorAll('svg.sg-name-i[aria-hidden="true"]');
     return notes.length === 1 && row.querySelector('.sg-name')?.firstElementChild === notes[0] ? null : row.textContent;
   }).filter((name) => name !== null);
 

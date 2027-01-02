@@ -231,7 +231,7 @@ test.describe('the library', () => {
       await expect(rows(page)).toHaveCount(50);
       const names = await page.locator('.sg-name').evaluateAll((all) =>
         all.map((name) => {
-          const note = name.querySelector('.sg-note')!;
+          const note = name.querySelector('.sg-name-i')!;
           const title = name.querySelector('.sg-t, .v3-row-t')!;
           const words = document.createRange();
           words.selectNodeContents(title);
@@ -297,6 +297,21 @@ test.describe('the library', () => {
     await open(page, 'library-usage-error', DESKTOP);
     await ready(page);
     await expect(page.getByText('Could not load when songs were sung.')).toHaveCount(1);
+  });
+
+  test('a message over the list keeps its own place above the first row', async ({ page }) => {
+    for (const size of [PHONE, DESKTOP]) {
+      for (const [scene, words] of [['library-offline', 'Search and pages need a connection.'], ['library-usage-error', 'Could not load when songs were sung.']]) {
+        await open(page, scene, size);
+        await ready(page);
+        const message = await box(page, `.sg-note:has-text("${words}")`);
+        const list = await box(page, '.sg-tbl-wrap, .sg-rows');
+        const where = `${scene} at ${size.width}`;
+        expect(message.bottom, where).toBeLessThanOrEqual(list.top);
+        // In the page's column: beside the side menu, and with a phone's gutter.
+        expect(message.left, where).toBeGreaterThanOrEqual(size === PHONE ? 16 : (await box(page, '.v3-rail')).right);
+      }
+    }
   });
 
   test('500 songs are ten pages of 50', async ({ page }) => {
