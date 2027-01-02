@@ -2,10 +2,13 @@
 
 import { ChevronLeftIcon, ChevronRightIcon } from '@heroicons/react/24/outline';
 import { PAGE_SIZE } from '@/lib/v3/songs/query';
-import { IconButton } from '@/v3/ui';
+import { IconButton, VisuallyHidden } from '@/v3/ui';
 import type { SongsPageRead } from './useSongsPage';
 
-/** The one page control, under the list: which songs of how many, and a step each way. Not there for one page. */
+/**
+ * The one page control: a step each way, and between them which songs of how many. Under 900 it floats over the
+ * list, with the number of the page, until the list ends above it. Not there for one page.
+ */
 export function SongPages({
   shown,
   page,
@@ -31,6 +34,10 @@ export function SongPages({
       />
       <span className="sg-pages-of">
         {first}–{first + shown.songs.length - 1} of {shown.total}
+      </span>
+      <span className="sg-pages-n">
+        <VisuallyHidden>Page </VisuallyHidden>
+        {shown.page} of {shown.pages}
       </span>
       <IconButton
         label="Next page"
