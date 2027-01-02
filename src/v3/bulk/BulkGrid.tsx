@@ -21,7 +21,7 @@ import { embedCellUrl, extractCellUrl, isRichTextEmpty } from '@/lib/richText';
 import { durationInputText } from '@/lib/v3/plan/duration';
 import { SECTION_FIELD_KEY, walkRows } from '@/lib/v3/plan/sections';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
-import { CellBar, draftCellLabel, useKeyboardInset, useTouchKeyboard, type CellBarMove } from '@/v3/cell-bar';
+import { CellBar, draftCellLabel, useKeyboardInset, useKeyboardOpen, useTouchKeyboard, type CellBarMove } from '@/v3/cell-bar';
 import type { DraftCellMark } from '@/v3/draft/model';
 import { CELL_MARK_CLASS, CellNote, ROW_MARK_CLASS, RowTag } from '@/v3/draft/ui/marks';
 import { SaveBar } from '@/v3/draft/ui/SaveBar';
@@ -1739,7 +1739,9 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
   const { narrow } = useViewportFlags();
   const footBelow = Boolean(draft) && narrow === false;
   const selMark = draft && selColumn && selActivity ? draft.cellMarks.get(fieldKey(selActivity.id, selColumn.key)) : undefined;
-  const selDraft = draftCellLabel(selMark, draft?.bar.state?.kind);
+  // With the Save bar in view, it says itself that a Save failed or cannot be sent.
+  const saveBarAway = useKeyboardOpen();
+  const selDraft = draftCellLabel(selMark, saveBarAway ? draft?.bar.state?.kind : undefined);
 
   const header = (column: TableColumn) => {
     const emphasis = teamEmphasis(column, view);
