@@ -191,6 +191,11 @@ export function ghostOut(el: HTMLElement, host: Element | null | undefined, play
     node.removeAttribute('id');
     node.removeAttribute('tabindex');
   });
+  // A copy of a frame would load its page again. Its box and its ground stay.
+  ghost.querySelectorAll('iframe').forEach((frame) => {
+    frame.removeAttribute('src');
+    frame.removeAttribute('srcdoc');
+  });
   ghost.style.pointerEvents = 'none';
   host.appendChild(ghost);
   const handle = play(ghost);

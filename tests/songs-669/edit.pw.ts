@@ -38,6 +38,7 @@ const facts = (page: Page) => page.locator('.sg-facts');
 
 test('edit: a song found on a phone is corrected, the list knows it, and Back keeps the filter', async ({ page }) => {
   await open(page, 'library-editor', PHONE);
+  await button(page, 'Find').click();
   await page.getByRole('searchbox').fill('anchor');
   await expect(rows(page)).toHaveCount(1);
   await rows(page).first().click();
@@ -57,10 +58,10 @@ test('edit: a song found on a phone is corrected, the list knows it, and Back ke
   await expect(page.locator('.sg-pane')).toHaveCount(0);
   await expect(rows(page)).toHaveCount(1);
   await expect(rows(page).first()).toContainText('original E · 96 BPM');
-  await expect(page.getByRole('searchbox')).toHaveValue('anchor');
+  await expect(page.locator('input[type=search]')).toHaveValue('anchor');
 });
 
-test('leave with changes: Back, another song, a tab and Cancel ask; Keep editing keeps, Discard goes', async ({ page }) => {
+test('leave with changes: Back, a click outside, Close, Escape and Cancel ask; Keep editing keeps, Discard goes', async ({ page }) => {
   await open(page, 'library-editor', DESKTOP);
   await page.locator('.sg-t').first().click();
   await button(page, 'Edit').click();
@@ -71,7 +72,9 @@ test('leave with changes: Back, another song, a tab and Cancel ask; Keep editing
   await button(page, 'Keep editing').click();
   await expect(question(page)).toHaveCount(0);
   await expect(field(page, 'Artist')).toHaveValue('Someone Else');
-  await page.locator('.v3-rail .v3-nav').getByRole('link', { name: 'Services' }).click();
+  // The list and the navigation are under the window: a click on them is a click outside.
+  const services = (await page.locator('.v3-rail .v3-nav').getByRole('link', { name: 'Services' }).boundingBox())!;
+  await page.mouse.click(services.x + 10, services.y + 10);
   await expect(question(page)).toBeVisible();
   // Back with the question open is Keep editing.
   await page.goBack();
@@ -80,13 +83,22 @@ test('leave with changes: Back, another song, a tab and Cancel ask; Keep editing
   await expect(question(page)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(field(page, 'Artist')).toHaveValue('Someone Else');
-  await page.locator('.sg-t').nth(2).click();
-  await expect(question(page)).toBeVisible();
+  for (const ask of [() => page.keyboard.press('Escape'), () => button(page, 'Close').click()]) {
+    await ask();
+    await expect(question(page)).toBeVisible();
+    await button(page, 'Keep editing').click();
+    await expect(question(page)).toHaveCount(0);
+    await expect(field(page, 'Artist')).toHaveValue('Someone Else');
+    expect(param(page, 'edit')).toBe('1');
+  }
+  await button(page, 'Close').click();
   await button(page, 'Discard').click();
-  await expect(page.locator('.sg-bar h1')).toHaveText('Bright Morning');
+  await expect(facts(page)).toBeVisible();
+  await expect(button(page, 'Edit')).toBeFocused();
   // The form left no step behind: Back is the list.
   await page.goBack();
-  await expect(page.locator('.sg-pane')).toHaveCount(0);
+  await expect(page.locator('.sg-pane:not([inert])')).toHaveCount(0);
+  await expect(page.locator('.sg-t').first()).toBeFocused();
 });
 
 test('leave with changes: Back in the same moment as the first change asks too', async ({ page }) => {
@@ -229,7 +241,7 @@ test('without a connection New song, Edit and Save are off and say why', async (
   await expect(page.locator('.sg-reason')).toHaveText('Songs need a connection.');
   await open(page, 'library-offline', PHONE);
   await expect(button(page, 'New song')).toBeDisabled();
-  await expect(page.locator('.v3-svcs-acts')).toContainText('Songs need a connection.');
+  await expect(button(page, 'New song')).toHaveAccessibleDescription('Songs need a connection.');
   await open(page, 'edit-offline', DESKTOP);
   await field(page, 'Artist').fill('Someone Else');
   await expect(save(page)).toBeDisabled();
@@ -268,7 +280,7 @@ test('nothing scrolls sideways at 360, 390, 820 or 1440, and no field makes iOS 
   for (const size of [SMALL, PHONE, TABLET, DESKTOP]) {
     for (const scene of ['edit', 'new', 'edit-check', 'edit-offline', 'song-editor', 'library-offline']) {
       await open(page, scene, size);
-      await expect(page.locator(scene === 'library-offline' ? '.v3-svcs-new' : scene === 'song-editor' ? '.sg-facts' : '.sg-save')).toBeVisible();
+      await expect(page.locator(scene === 'library-offline' ? '.sg-new' : scene === 'song-editor' ? '.sg-facts' : '.sg-save')).toBeVisible();
       expect(await sideways(page), `${scene} at ${size.width}`).toBeLessThanOrEqual(0);
       if (scene !== 'edit-check') continue;
       const sizes = await page.locator('.sg-form :is(input, select, textarea)').evaluateAll((all) => all.map((el) => parseFloat(getComputedStyle(el).fontSize)));
@@ -280,6 +292,36 @@ test('nothing scrolls sideways at 360, 390, 820 or 1440, and no field makes iOS 
     await save(page).click();
     await expect(page.locator('.sg-conf-o')).toBeVisible();
     expect(await sideways(page), `a choice at ${size.width}`).toBeLessThanOrEqual(0);
+  }
+});
+
+test('in the window the head and the save bar stay in sight, and every field is clear of them', async ({ page }) => {
+  for (const size of [{ width: 900, height: 700 }, DESKTOP]) {
+    await open(page, 'edit', size);
+    const fields = page.locator('.sg-form :is(input, select, textarea)');
+    await expect(fields.first()).toBeVisible();
+    for (let i = 0; i < (await fields.count()); i += 1) {
+      await fields.nth(i).focus();
+      // Long lyrics are taller than the room: their first line is what has to be clear.
+      const hidden = await fields.nth(i).evaluate((node) => {
+        const r = node.getBoundingClientRect();
+        return r.height < 100 && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) !== node ? node.getAttribute('aria-label') ?? node.id : null;
+      });
+      expect(hidden).toBeNull();
+      await expect(page.locator('.sg-bar')).toBeInViewport({ ratio: 1 });
+      await expect(page.locator('.sg-save')).toBeInViewport({ ratio: 1 });
+    }
+  }
+});
+
+test('a resize past 900 keeps what was typed', async ({ page }) => {
+  await open(page, 'edit', DESKTOP);
+  await field(page, 'Artist').fill('Someone Else');
+  for (const size of [PHONE, DESKTOP]) {
+    await page.setViewportSize(size);
+    await expect(page.locator(size === PHONE ? '.v3-svc-top' : '[role=dialog]')).toBeVisible();
+    await expect(field(page, 'Artist')).toHaveValue('Someone Else');
+    await expect(field(page, 'Artist')).toBeFocused();
   }
 });
 

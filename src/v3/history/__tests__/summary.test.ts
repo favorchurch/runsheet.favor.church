@@ -97,7 +97,16 @@ it('names a standard team column as people see it when no plan is at hand', () =
   const line = (fieldKey: string) => readableSummary({ fieldKey, itemId: 1, beforeValue: null, afterValue: '<p>Keys</p>', summary: `Set ${fieldKey} on "MC1" to "<p>Keys</p>"` } as V3ChangeLogEntry);
   expect(line('MAININSTRUMENT')).toBe('Set Main Instrument on "MC1" to "Keys"');
   expect(line('DETIAL')).toBe('Set Detail on "MC1" to "Keys"');
-  expect(line('ANCHORPREACHER')).toBe('Set Anchor / Preacher on "MC1" to "Keys"');
+  expect(line('ANCHORPREACHER')).toBe('Set People on "MC1" to "Keys"');
+});
+
+it('says People for the one person column, as the Table does, and its own name where there are several', () => {
+  const base = fixturePlan({ canEdit: true });
+  const columns = base.columns.map((col) => (col.key === 'PLATFORM' ? { ...col, name: 'PLATFORM' } : col));
+  const line = (plan: typeof base) =>
+    readableSummary({ fieldKey: 'PLATFORM', itemId: null, beforeValue: null, afterValue: 'Ana Lopez', summary: 'Set PLATFORM on "MC1" to "Ana Lopez"' } as V3ChangeLogEntry, plan);
+  expect(line({ ...base, columns })).toBe('Set People on "MC1" to "Ana Lopez"');
+  expect(line({ ...base, columns: [...columns, { key: 'HOST', name: 'Host', kind: 'person' as const }] })).toBe('Set PLATFORM on "MC1" to "Ana Lopez"');
 });
 
 it('names a song as its card does, without the key typed in its title', () => {
@@ -117,5 +126,5 @@ it('shows no stored person key, though an editor\'s entry holds it', () => {
   const key = '0f8fad5b-d9cb-469f-a165-70867728950e';
   const [forEditor] = entriesForReader([entry('PLATFORM', null, key)], true);
   expect(forEditor.afterValue).toBe(key);
-  expect(readableSummary(forEditor, plan)).toBe('Set Anchor / Preacher on "Sermon" to "Unknown person"');
+  expect(readableSummary(forEditor, plan)).toBe('Set People on "Sermon" to "Unknown person"');
 });

@@ -23,6 +23,7 @@ export const songsFixtures: Record<string, ComponentType> = {
   'S669-library-usage-loading': dynamic(() => screens().then((m) => m.LibraryUsageLoading)),
   'S669-library-usage-error': dynamic(() => screens().then((m) => m.LibraryUsageError)),
   'S669-library-500': dynamic(() => screens().then((m) => m.LibraryFiveHundred)),
+  'S669-library-pages': dynamic(() => screens().then((m) => m.LibraryPages)),
   'S669-song': dynamic(() => screens().then((m) => m.SongAdmin)),
   'S669-song-editor': dynamic(() => screens().then((m) => m.SongEditor)),
   'S669-song-reader': dynamic(() => screens().then((m) => m.SongReaderScene)),

@@ -27,10 +27,10 @@ jest.mock('@/v3/offline/store', () => ({
   ...jest.requireActual('@/v3/offline/store'),
   getOfflineStore: () => new Promise(() => undefined),
 }));
-jest.mock('@/server-actions/v3/songs/readLibrary', () => ({
-  readLibrary: () => mockAnswer('library', () => ({ ok: true, canEdit: mockCanEdit, songs: mockData().fixtureLibrary(mockCanEdit) }))(),
+jest.mock('@/server-actions/v3/songs/readSongsPage', () => ({
+  readSongsPage: (query: object) => mockAnswer('page', () => mockData().fixturePage(mockCanEdit, query))(),
 }));
-jest.mock('@/server-actions/v3/songs/readLibraryWords', () => ({ readLibraryWords: async () => ({ ok: true, words: {} }) }));
+jest.mock('@/server-actions/v3/songs/checkSongTitle', () => ({ checkSongTitle: async () => ({ ok: true }) }));
 jest.mock('@/server-actions/v3/songs/readSong', () => ({
   readSong: (id: number) => mockAnswer('song', () => ({ ok: true, canEdit: mockCanEdit, song: mockData().fixtureSong(id, mockCanEdit) }))(),
 }));
@@ -38,7 +38,7 @@ jest.mock('@/server-actions/v3/songs/readSongForm', () => ({
   readSongForm: (id: number) => mockAnswer('form', () => ({ ok: true, form: mockData().fixtureForm(id) }))(),
 }));
 jest.mock('@/server-actions/v3/songs/readSongUsage', () => ({
-  readSongUsage: () => mockAnswer('usage', () => ({ ok: true, usage: mockData().fixtureUsage() }))(),
+  readPageUsage: (ids: number[]) => mockAnswer('usage', () => mockData().fixturePageUsage(ids))(),
   readSongHistory: (id: number) => mockAnswer('history', () => ({ ok: true, history: mockData().fixtureHistory(id) }))(),
 }));
 jest.mock('@/server-actions/v3/songs/saveSong', () => ({
@@ -92,12 +92,12 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-it('keeps the library through a refresh with the same access, and reads nothing again', async () => {
+it('keeps the list through a refresh with the same access, and reads nothing again', async () => {
   const next = await show(page('rina.all', 1));
   expect(listed()).toBe(35);
   await next(page('rina.all', 2));
   expect(listed()).toBe(35);
-  expect(asked('library')).toBe(1);
+  expect(asked('page')).toBe(1);
 });
 
 it('reads everything again when the access of the same person changed, and drops at once what only the earlier one gave', async () => {
@@ -115,13 +115,13 @@ it('reads everything again when the access of the same person changed, and drops
   expect(screen.queryByText(/^Sung 11 times/)).toBeNull();
   expect(listed()).toBe(35);
   await release();
-  expect(asked('library')).toBe(2);
+  expect(asked('page')).toBe(2);
   expect(asked('usage')).toBe(2);
   expect(asked('history')).toBe(2);
   expect(screen.queryByRole('button', { name: /^(New song|Edit|Missing|Archived)$/ })).toBeNull();
 });
 
-it('shows no archived song of the earlier access while the library is read again', async () => {
+it('shows no archived song of the earlier access while the list is read again', async () => {
   window.history.replaceState(null, '', '/songs?archived=1');
   const next = await show(page('rina.all', 1));
   expect(listed()).toBe(3);
@@ -137,7 +137,7 @@ it('shows no archived song of the earlier access while the library is read again
 it('keeps the open song, its place and a playing video when the access changes, also while the page is refused', async () => {
   window.history.replaceState(null, '', '/songs?song=1001');
   const next = await show(page('rina.all', 1));
-  fireEvent.click(screen.getByRole('button', { name: /^Play All My Days/ }));
+  await screen.findByTitle('All My Days on YouTube');
   const video = document.querySelector('.sg-pane iframe');
   const body = document.querySelector('.sg-pane .sg-body')!;
   body.scrollTop = 300;
@@ -150,7 +150,7 @@ it('keeps the open song, its place and a playing video when the access changes, 
   expect(document.querySelector('.sg-pane iframe')).toBe(video);
   expect(document.querySelector('.sg-pane .sg-body')).toBe(body);
   expect(body.scrollTop).toBe(300);
-  expect(asked('library')).toBe(2);
+  expect(asked('page')).toBe(2);
 });
 
 it('keeps what was typed when the person may not edit any more, and the save says so', async () => {
@@ -181,7 +181,7 @@ it('shows no songs under the name of an earlier person once the page was read fo
   const next = await show(page('rina.all', 1));
   await next(page('bea.all', 2, { stamp: 'rina.all', read: 1 }));
   expect(listed()).toBe(0);
-  expect(asked('library')).toBe(1);
+  expect(asked('page')).toBe(1);
 });
 
 it('shows the loading shapes, with the Find line, for a first read with earlier access than the newest one', async () => {
