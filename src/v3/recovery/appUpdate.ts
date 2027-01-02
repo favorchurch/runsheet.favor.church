@@ -21,6 +21,12 @@ export function reportActionError(error: unknown): boolean {
   return true;
 }
 
+/**
+ * Why a change was not made in an outdated tab: the server does not know the call, so none of it ran. Never said
+ * of a change that got no answer, which may have been made.
+ */
+export const OUTDATED_CHANGE = 'Nothing was changed. Reload the page first.';
+
 export function isAppOutdated(): boolean {
   return outdated;
 }

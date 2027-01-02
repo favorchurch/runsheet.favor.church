@@ -3,6 +3,7 @@
  */
 import '@testing-library/jest-dom';
 import { configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { UnrecognizedActionError } from 'next/dist/client/components/unrecognized-action-error';
 import ServiceWorkspacePage from '@/app/(v3)/services/[channelId]/page';
 import ServiceWorkspaceLoading from '@/app/(v3)/services/loading';
 import { viewerStamp } from '@/lib/v3/offline/accessStamp';
@@ -11,6 +12,7 @@ import { requireV3User } from '@/v3/signin/gate';
 import { fixturePlan } from '../fixtures/data';
 import { loadWorkspaceSongs } from '../loadSongs';
 import { takeHistoryStep } from '@/v3/home/homeReturn';
+import { reportActionError, resetAppUpdateForTests } from '@/v3/recovery/appUpdate';
 import { WorkspaceError } from '../states';
 
 // Async waits get headroom for a loaded machine; the default 1s flaked under heavy parallel load.
@@ -267,7 +269,7 @@ describe('/services/[channelId]', () => {
     expect(await screen.findByText('Could not save.')).toBeInTheDocument();
   });
 
-  it('reloads the plan from Rock after a Save lands', async () => {
+  it.each([false, true])('reloads the plan from Rock after a Save lands, unless the tab is older than the app (%s)', async (outdated) => {
     const { duplicateActivity } = jest.requireMock('@/server-actions/v3/plan/activities');
     const { saveDraft } = jest.requireMock('@/server-actions/v3/plan/saveDraft');
     saveDraft.mockImplementation(async (input: { newRows: Array<{ clientId: string }> }) => ({
@@ -284,8 +286,13 @@ describe('/services/[channelId]', () => {
     fireEvent.click(screen.getByRole('button', { name: 'More actions for MC1' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Duplicate' }));
     expect(mockRefresh).not.toHaveBeenCalled();
+    if (outdated) reportActionError(new UnrecognizedActionError('gone'));
     pressSave();
-    await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
+    if (outdated) await waitFor(() => expect(document.querySelector('.v3-ed')).toBeNull());
+    else await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
+    // There a refresh is a full page load, which would take every message with it (issue 806).
+    if (outdated) expect(mockRefresh).not.toHaveBeenCalled();
+    resetAppUpdateForTests();
     expect(saveDraft).toHaveBeenCalledWith(expect.objectContaining({ newRows: [expect.objectContaining({ afterItemId: 7 })] }));
     expect(duplicateActivity).not.toHaveBeenCalled();
   });

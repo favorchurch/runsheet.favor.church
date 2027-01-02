@@ -300,7 +300,7 @@ function DraftedEditor({ activity, plan, services, onSongPicked, onClose, pose, 
           dirty={draft.review !== null || (draft.dirty && !draft.offline)}
           phase={draft.saving ? 'saving' : draft.failure ? 'failed' : 'idle'}
           note={draft.failure}
-          saveLabel={draft.review ? 'Review' : undefined}
+          saveLabel={draft.review ? 'Review' : draft.outdated ? 'Save' : undefined}
           onCancel={cancel}
           onSave={() => void save()}
         />

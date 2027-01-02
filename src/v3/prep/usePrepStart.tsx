@@ -12,6 +12,7 @@ import type { ChangePrepStartResult, StoredPrepStart } from '@/server-actions/v3
 import type { HistoryStep, StepResult, TableHistory } from '@/v3/bulk/history/tableHistory';
 import { DiscardedToast } from '@/v3/draft/ui/DiscardedToast';
 import { FoundDialog } from '@/v3/draft/ui/FoundDialog';
+import { OUTDATED_CHANGE, reportActionError } from '@/v3/recovery/appUpdate';
 import type { GlobalViewerTime } from '@/v3/workspace/globalTime';
 import { forgetPrep, keepPrep, keptPrepKey, loadPrep, type KeptPrep } from './kept';
 import { fromInput, prepDay, shownClock, spanWords, toInput, type PrepTimes } from './model';
@@ -129,8 +130,9 @@ export function usePrepStart(options: PrepStartOptions) {
     try {
       const result = await work();
       return latest.current.channelId === channelId ? result : null;
-    } catch {
-      return null;
+    } catch (error) {
+      // The reason is one that keeps the step of Undo, and is not shown.
+      return reportActionError(error) ? { status: 'failed', reason: 'unauthorized', error: OUTDATED_CHANGE } : null;
     } finally {
       busyRef.current = false;
       setBusy(false);

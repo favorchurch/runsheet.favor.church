@@ -12,6 +12,7 @@ import type { ChangePrepStartResult, ReadPrepStartResult, StoredPrepStart } from
 import { getPending, holdScroll, keepEditing } from '@/v3/draft/leave/guard';
 import { useLeaveGuard } from '@/v3/draft/leave/useLeaveGuard';
 import { LeaveDialog } from '@/v3/draft/ui/LeaveDialog';
+import { reportActionError } from '@/v3/recovery/appUpdate';
 import { Button, Dialog, Note, TextField } from '@/v3/ui';
 import { NoOverlayEntry, useOverlayHistory } from '@/v3/ui/overlayHistory';
 import { atEvent, fromInput, leadWords, moveBetween, plannedEnd, prepDay, shownClock, spanWords, toInput, type PrepTimes } from './model';
@@ -91,7 +92,10 @@ export function PrepSheet(props: PrepSheetProps) {
 
   /** Rock's start, as the one the change is made over. Null when it is another one than the person saw, or unread. */
   const readBase = useCallback(async (): Promise<{ base: Base } | { failed: string } | null> => {
-    const held = await latest.current.read().catch(() => null);
+    const held = await latest.current.read().catch((error) => {
+      reportActionError(error);
+      return null;
+    });
     if (held?.status !== 'ready') return { failed: held?.status === 'failed' ? held.error : NOT_READ };
     const now = latest.current;
     // Read by an earlier call, or picked in a clash, meanwhile.

@@ -31,6 +31,7 @@ import { onKeptSettled } from '@/v3/draft/kept';
 import { legacyChanges } from '@/v3/draft/legacy';
 import { describeLostChanges } from '@/v3/draft/lost';
 import { LostChangesNote } from '@/v3/draft/ui/LostChangesNote';
+import { isAppOutdated } from '@/v3/recovery/appUpdate';
 import { useLostChanges } from '@/v3/draft/useLostChanges';
 import { prepareDraftInput } from '@/v3/draft/prepare';
 import type { DraftHost } from './cardsDraft/useCardsDraft';
@@ -216,7 +217,8 @@ function OpenWorkspace({ plan: loaded, current, rosterMark, title, time, date, s
   }, []);
   const editOther = useCallback<EditOther>((...tap) => otherEditor.current?.editOther(...tap) ?? null, []);
   const reload = useCallback(() => {
-    if (!dayHeld.current) router.refresh();
+    // In an outdated tab a refresh is a full page load, which would take the message and the Reload notice with it (issue 806).
+    if (!dayHeld.current && !isAppOutdated()) router.refresh();
   }, [router]);
   const plan = useMemo(() => (storedStart?.plan === loaded ? withStart(current, storedStart.start) : current), [loaded, current, storedStart]);
   const shell = useShell();

@@ -7,7 +7,7 @@ import { isAppOutdated, reportActionError, subscribeAppUpdate } from './appUpdat
 
 /** `kept`: the draft is on the device. Null while that is not known, and then nothing is said of the changes. */
 export function UpdateToast({ onReload, kept = true }: { onReload: () => void; kept?: boolean | null }) {
-  const changes = kept ? 'Your unsaved changes are kept. Reload.' : 'Save your changes before you reload.';
+  const changes = kept ? 'Your unsaved changes are kept. Reload.' : 'Copy your unsaved changes before you reload.';
   return (
     <div className="v3-update">
       <Toast action={<Button onClick={onReload}>Reload</Button>}>

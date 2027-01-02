@@ -3,6 +3,8 @@
  */
 import '@testing-library/jest-dom';
 import { screen, waitFor, within } from '@testing-library/react';
+import { UnrecognizedActionError } from 'next/dist/client/components/unrecognized-action-error';
+import { isAppOutdated, resetAppUpdateForTests } from '@/v3/recovery/appUpdate';
 import { copyFromServer } from '@/v3/actions/fixtures/copyFromServer';
 import { COPY_FROM, contents, copyIn, inSheet, press as click, renderCopy, settle, toast, toastUndo } from '@/v3/actions/fixtures/copyFromHarness';
 import { barText, draftSend, pressSave } from '@/v3/bulk/__fixtures__/harness';
@@ -101,6 +103,19 @@ describe("the message's Undo takes the whole copy back at once", () => {
     expect(added()).toEqual(['Baptism Video']);
     await toastUndo('Could not undo the copy. Rock did not answer.');
     await waitFor(() => expect(contents(server)).toEqual(before));
+  });
+
+  it('asks for a reload when the tab is older than the app, and does not say it is reloading (issue 806)', async () => {
+    const { server } = renderCopy();
+    await copy();
+    jest.spyOn(server.client, 'read').mockRejectedValueOnce(new UnrecognizedActionError('gone'));
+    await toastUndo(COPIED);
+    expect(await screen.findByText('Could not undo the copy. It may not have finished. Reload the page first.')).toBeInTheDocument();
+    expect(isAppOutdated()).toBe(true);
+    resetAppUpdateForTests();
+    await toastUndo('Could not undo the copy. It may not have finished. Reload the page first.');
+    await waitFor(() => expect(added()).toEqual([]));
+    expect(server.writes.length).toBeGreaterThan(0);
   });
 
   it('waits for a connection', async () => {

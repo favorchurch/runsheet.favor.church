@@ -4,6 +4,7 @@
 import '@testing-library/jest-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { silentStepPending } from '@/v3/ui/overlayHistory';
+import { UnrecognizedActionError } from 'next/dist/client/components/unrecognized-action-error';
 import { useState } from 'react';
 import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import type { SaveFieldResult, ServicePlan } from '@/lib/v3/plan/types';
@@ -12,6 +13,7 @@ import { useActivityEditing } from '@/v3/editor/useActivityEditing';
 import { sectionToStored } from '@/lib/v3/plan/sections';
 import { DURATION_FIELD_KEY } from '@/lib/v3/plan/types';
 import { sectionPlan, SECTION_ROW, type SectionScene } from '@/v3/sections/fixtures/rows';
+import { isAppOutdated, resetAppUpdateForTests } from '@/v3/recovery/appUpdate';
 import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
 import { editor, expand, flow, press, rowMenu, rowOf, stored, titles, type } from '../../__fixtures__/cardsDraft';
 import type { DraftHost } from '../../cardsDraft/useCardsDraft';
@@ -420,6 +422,18 @@ describe('Convert to section and Section timing (M2)', () => {
     await pressSheet('Try again');
     expect(sheet()).toBeNull();
     expect(sentChange(w, 1)).toEqual(sentChange(w, 0));
+  });
+
+  it('says nothing was changed after a Save from a tab older than the app, and asks for a reload (issue 806)', async () => {
+    const w = world();
+    await show(w);
+    await openMenu('Slow Songs', 'Section timing');
+    fireEvent.click(inSheet().getByRole('button', { name: 'No set time' }));
+    w.applySection.mockImplementationOnce(async () => Promise.reject(new UnrecognizedActionError('gone')));
+    await pressSheet('Save');
+    expect(inSheet().getByText('Nothing was changed. Reload the page first.')).toBeInTheDocument();
+    expect(isAppOutdated()).toBe(true);
+    resetAppUpdateForTests();
   });
 
   it('keeps Try again on when the reload already shows the change that got no answer', async () => {

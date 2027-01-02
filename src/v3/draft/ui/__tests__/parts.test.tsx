@@ -78,6 +78,11 @@ describe('editor parts (issue 542)', () => {
     expect(screen.getByRole('alert').textContent).toBe('No answer, so it may have been saved. Press Try again to check.');
   });
 
+  it('says a Save from a tab older than the app was not stored, and does not say to try again', () => {
+    render(<SaveFailedNote outdated />);
+    expect(screen.getByRole('alert').textContent).toBe('Not saved, reload the page first.');
+  });
+
   it('marks a changed field with the dot and the word', () => {
     const { container } = render(<FieldChanged />);
     expect(container.textContent).toBe('Changed');

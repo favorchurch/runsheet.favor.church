@@ -14,13 +14,16 @@ export function changes(count: number): string {
  */
 export const NO_ANSWER = { lead: 'No answer', rest: ', so it may have been saved' } as const;
 
+/** A Save from a tab older than the app (issue 795): trying again cannot work, so nothing says to. */
+export const OUTDATED_SAVE = { lead: 'Not saved', rest: ', reload the page first' } as const;
+
 /** What the Table's one bar is saying. */
 export type DraftBarState =
   | { kind: 'changed'; count: number }
   | { kind: 'saving'; count: number }
   | { kind: 'saved' }
   /** `unanswered`: no answer came, so the server may hold the changes. */
-  | { kind: 'failed'; count: number; unanswered?: boolean }
+  | { kind: 'failed'; count: number; unanswered?: boolean; outdated?: boolean }
   | { kind: 'partly'; notSaved: number; saved: number }
   | { kind: 'review'; review: number; count: number }
   /** `unkept`: the device does not hold the draft, so only this page does. */
@@ -39,6 +42,7 @@ export function barText(state: DraftBarState): { lead: string; rest?: string; st
     case 'saved':
       return { lead: 'Saved' };
     case 'failed':
+      if (state.outdated) return { lead: OUTDATED_SAVE.lead, rest: OUTDATED_SAVE.rest, stays: true };
       if (state.unanswered) return { lead: NO_ANSWER.lead, rest: NO_ANSWER.rest, stays: true };
       return { lead: 'Could not save', rest: ` · ${changes(state.count)} ${state.count === 1 ? 'is' : 'are'} still here` };
     case 'partly':

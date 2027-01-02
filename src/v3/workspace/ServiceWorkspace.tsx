@@ -48,6 +48,7 @@ import { phaseWord, servicePhase, type ServiceWindow } from '@/v3/live-edit/life
 import { ServicePicker } from '@/v3/live-edit/ServicePicker';
 import { campusTimeLine, earlierSummary, elapsedCount } from '@/v3/live-edit/timeline';
 import type { LiveService } from '@/v3/live-edit/useLiveService';
+import { OUTDATED_CHANGE, reportActionError } from '@/v3/recovery/appUpdate';
 import { SectionEditorContext } from '@/v3/sections/sheet/editorContext';
 import { removalMoves, rowsUnder } from '@/v3/sections/sheet/model';
 import { useSectionChanges, type SectionSheetAsk } from '@/v3/sections/sheet/useSectionChanges';
@@ -1339,8 +1340,14 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
         return null;
       }
       return result;
-    } catch {
+    } catch (error) {
+      const outdated = reportActionError(error);
       if (channelRef.current !== channel) return null;
+      if (outdated) {
+        fail(`${failText} ${OUTDATED_CHANGE}`);
+        rowFailure();
+        return null;
+      }
       unconfirmed?.();
       fail(`${failText} ${unconfirmed ? 'It could not be confirmed.' : 'It may not have saved.'} Reloading from Rock.`);
       rowFailure();
@@ -2789,7 +2796,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
               : draft.conflictCount > 0
                 ? { kind: 'review', review: draft.conflictCount, count: draft.count }
                 : draft.failed
-                  ? { kind: 'failed', count: draft.count, unanswered: draft.unanswered }
+                  ? { kind: 'failed', count: draft.count, unanswered: draft.unanswered, outdated: draft.outdated }
                   : offline
                     ? { kind: 'offline', count: draft.count }
                     : { kind: 'changed', count: draft.count }
