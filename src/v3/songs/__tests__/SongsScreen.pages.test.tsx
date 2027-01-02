@@ -177,6 +177,52 @@ describe('a swipe on a phone', () => {
     expect(params().get('page')).toBe('2');
   });
 
+  it.each(['touchEnd', 'touchCancel'] as const)('whose row goes away under the finger, as the next page arrives, still ends: %s', async (last) => {
+    const { asked, page, give } = held();
+    windowOfWidth(390);
+    mount('', { page });
+    await waitFor(() => expect(asked).toHaveLength(1));
+    await give(0);
+    swipe(left);
+    await waitFor(() => expect(asked).toHaveLength(2));
+    const row = document.querySelectorAll('.sg-row')[5];
+    const list = document.querySelector<HTMLElement>('.sg-list')!;
+    fireEvent.touchStart(row, { touches: finger(300, 300), changedTouches: finger(300, 300) });
+    fireEvent.touchMove(row, { touches: finger(200, 300), changedTouches: finger(200, 300) });
+    expect(list.style.translate).not.toBe('');
+    await give(1);
+    expect(row.isConnected).toBe(false);
+    fireEvent[last](row, { touches: [], changedTouches: finger(180, 300) });
+    await waitFor(() => expect(list.style.translate).toBe(''));
+    expect(params().get('page')).toBe(last === 'touchEnd' ? '3' : '2');
+    await pause(100);
+    fireEvent.click(button(/^Filters/));
+    expect(screen.getByRole('group', { name: 'Show only' })).toBeInTheDocument();
+  });
+
+  it('with a menu open leaves the page', async () => {
+    await phone('?page=2');
+    fireEvent.click(button(/^Filters/));
+    fireEvent.click(button(/^Key/));
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    swipe(left);
+    expect(params().get('page')).toBe('2');
+  });
+
+  it('after a page that was not read, asks for it again', async () => {
+    const { asked, page } = held();
+    windowOfWidth(390);
+    mount('', { page });
+    await waitFor(() => expect(asked).toHaveLength(1));
+    await act(async () => asked[0].answer(fixturePage(true, asked[0].query, pagedLibrary())));
+    swipe(left);
+    await waitFor(() => expect(asked).toHaveLength(2));
+    await act(async () => asked[1].answer({ ok: false, error: 'Could not load songs from Rock. Try again.' }));
+    swipe(left);
+    await waitFor(() => expect(asked).toHaveLength(3));
+    expect(asked[2].query.page).toBe(2);
+  });
+
   it('does not open the song under the finger, and the next press does', async () => {
     await phone();
     const row = document.querySelectorAll('.sg-row')[5];

@@ -43,7 +43,7 @@ export function useSwipePages(
 
   useEffect(() => {
     if (!on) return;
-    let drag: { id: number; x: number; y: number; locked: boolean; samples: { t: number; x: number }[] } | null = null;
+    let drag: { id: number; on: EventTarget; x: number; y: number; locked: boolean; samples: { t: number; x: number }[] } | null = null;
     let offset = 0;
     let spring: { stop(): void } | null = null;
 
@@ -51,10 +51,16 @@ export function useSwipePages(
       offset = x;
       if (list.current) list.current.style.translate = x ? `${x}px 0` : '';
     };
-    const letGo = () => {
-      const moved = drag?.locked;
+    const end = () => {
+      const ended = drag;
       drag = null;
-      if (!moved) return;
+      ended?.on.removeEventListener('touchmove', onMove as EventListener);
+      ended?.on.removeEventListener('touchend', onEnd as EventListener);
+      ended?.on.removeEventListener('touchcancel', letGo);
+      return ended?.locked;
+    };
+    const letGo = () => {
+      if (!end()) return;
       spring = uiMotion.springTo({ from: offset, to: 0, velocity: 0, set: draw, done: () => draw(0) });
     };
 
@@ -65,11 +71,16 @@ export function useSwipePages(
     const allowPress = () => document.removeEventListener('click', stopPress, { capture: true });
 
     const onStart = (event: TouchEvent) => {
+      letGo();
       // A second finger is a pinch.
-      if (event.touches.length !== 1) return letGo();
+      if (event.touches.length !== 1 || !event.target) return;
       const { identifier, clientX: x, clientY: y } = event.touches[0];
       if (x < SWIPE_EDGE || x > window.innerWidth - SWIPE_EDGE || !isOnPage(event.target) || isBusy()) return;
-      drag = { id: identifier, x, y, locked: false, samples: [{ t: event.timeStamp, x }] };
+      // On what the finger is on: a page that arrives takes the row away, and its touch no longer reaches the document.
+      event.target.addEventListener('touchmove', onMove as EventListener, { passive: true });
+      event.target.addEventListener('touchend', onEnd as EventListener, { passive: true });
+      event.target.addEventListener('touchcancel', letGo, { passive: true });
+      drag = { id: identifier, on: event.target, x, y, locked: false, samples: [{ t: event.timeStamp, x }] };
     };
     const fingerOf = (event: TouchEvent) => Array.from(event.changedTouches).find((touch) => touch.identifier === drag?.id);
     const onMove = (event: TouchEvent) => {
@@ -78,8 +89,8 @@ export function useSwipePages(
       const across = finger.clientX - drag.x;
       if (!drag.locked) {
         const lock = lockDirection(across, finger.clientY - drag.y);
-        if (lock === 'scroll') drag = null;
-        if (lock !== 'swipe' || !drag) return;
+        if (lock === 'scroll') end();
+        if (lock !== 'swipe') return;
         drag.locked = true;
         spring?.stop();
       }
@@ -108,14 +119,9 @@ export function useSwipePages(
     };
 
     document.addEventListener('touchstart', onStart, { passive: true });
-    document.addEventListener('touchmove', onMove, { passive: true });
-    document.addEventListener('touchend', onEnd, { passive: true });
-    document.addEventListener('touchcancel', letGo, { passive: true });
     return () => {
       document.removeEventListener('touchstart', onStart);
-      document.removeEventListener('touchmove', onMove);
-      document.removeEventListener('touchend', onEnd);
-      document.removeEventListener('touchcancel', letGo);
+      end();
       allowPress();
       spring?.stop();
       draw(0);

@@ -103,7 +103,8 @@
 .v3 .sg-tbl thead th { position: sticky; top: var(--bar-h); z-index: 2; background: var(--sg-head-bg); color: var(--muted); font-size: var(--t-xs); font-weight: 700; white-space: nowrap; border-bottom-color: var(--rule-2); }
 @media (max-width: 899px) { .v3 .v3-main:has(> .v3-offline-strip) .sg-tbl thead th { top: calc(var(--bar-h) + var(--s2) * 2 + var(--t-s) * 1.4); } }
 /* a row that takes the focus stays clear of both */
-.v3 .sg-t, .v3 .sg-row { scroll-margin-top: calc(var(--bar-h) + var(--s7) * 2); scroll-margin-bottom: calc(var(--tab-h) + env(safe-area-inset-bottom) + var(--touch) + var(--s5)); }
+.v3 .sg-t, .v3 .sg-row { scroll-margin-top: calc(var(--bar-h) + var(--s7) * 2); scroll-margin-bottom: calc(var(--tab-h) + var(--s2)); }
+@media (max-width: 899px) { .v3 .sg-t, .v3 .sg-row { scroll-margin-bottom: calc(var(--tab-h) + env(safe-area-inset-bottom) + var(--touch) + var(--s5)); } }
 .v3 .sg-tbl thead th:first-child { border-top-left-radius: var(--r2); }
 .v3 .sg-tbl thead th:last-child { border-top-right-radius: var(--r2); }
 .v3 .sg-tbl thead button { display: inline-flex; align-items: center; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
