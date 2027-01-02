@@ -1,5 +1,5 @@
 import { expect, test, type Page } from 'playwright/test';
-import { blockMenu, cell, centre, dot, dragDot, edge, hold, holds, marked, note, pasted, playedKey, press, ready, room, saveBar, scrolled, sideways, status, toService, useCleanPages, zoomTo } from './helpers';
+import { blockMenu, cell, centre, dot, dragDot, edge, footBelow, hold, holds, marked, note, pasted, playedKey, press, ready, room, saveBar, scrolled, sideways, status, toService, useCleanPages, zoomTo } from './helpers';
 
 /**
  * Issue 671: a block of cells selected by mouse, keys and touch, copied, cleared, cut and formatted. Over /dev/v3/S671-table (three
@@ -177,7 +177,7 @@ for (const [width, scale] of [[1440, 1], [1000, 0.6], [1440, 2]] as const) {
       await page.locator('.v3-bk-wrap').evaluate((el) => el.scrollTo(0, 0));
       const start = await centre(page, '0:1');
       const wrap = (await page.locator('.v3-bk-wrap').boundingBox())!;
-      const foot = (await page.locator('.v3-bk-foot').boundingBox())!;
+      const foot = await footBelow(page);
       const low = Math.min(wrap.y + wrap.height, foot.y) - 4;
       await page.mouse.move(start.x, start.y);
       await page.mouse.down();

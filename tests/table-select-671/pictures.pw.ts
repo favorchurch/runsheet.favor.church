@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'fs';
 import path from 'path';
 import { chromium, expect, test, type Browser, type Page } from 'playwright/test';
-import { HEIGHTS, blockMenu, cell, centre, dot, dragDot, edge, hold, holds, marked, note, pasted, playedKey, press, ready, room, saveBar, scrolled, sideways, toService, useCleanPages, zoomOf, zoomTo } from './helpers';
+import { HEIGHTS, blockMenu, cell, centre, dot, dragDot, edge, footBelow, hold, holds, marked, note, pasted, playedKey, press, ready, room, saveBar, scrolled, sideways, toService, useCleanPages, zoomOf, zoomTo } from './helpers';
 
 /**
  * Issue 671: the pictures of the states the scripted scenes do not show, each made with real presses and checked
@@ -269,7 +269,7 @@ test('U9: a scrolled block, and a drag held at an edge', async ({ browser, baseU
   const drag = await table(browser, baseURL, 1440);
   const start = await centre(drag, '0:1');
   const wrap = (await drag.locator('.v3-bk-wrap').boundingBox())!;
-  const foot = (await drag.locator('.v3-bk-foot').boundingBox())!;
+  const foot = await footBelow(drag);
   await drag.mouse.move(start.x, start.y);
   await drag.mouse.down();
   await drag.mouse.move(wrap.x + wrap.width - 4, Math.min(wrap.y + wrap.height, foot.y) - 4, { steps: 8 });
