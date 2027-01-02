@@ -3,6 +3,7 @@
 import { ExclamationTriangleIcon } from '@heroicons/react/24/outline';
 import type { ReactNode } from 'react';
 import { Button, Dot, Note } from '@/v3/ui';
+import { NO_ANSWER } from './words';
 
 /** What the activity editor shows for a draft (issue 542, D2 and D4). */
 
@@ -23,7 +24,7 @@ function fieldList(labels: readonly string[]): string {
 }
 
 /** The note above the foot after a Save that did not fully work. With `partly` it names the fields. */
-export function SaveFailedNote({ partly }: { partly?: { notSaved: readonly string[]; saved: readonly string[] } }) {
+export function SaveFailedNote({ partly, unanswered }: { partly?: { notSaved: readonly string[]; saved: readonly string[] }; unanswered?: boolean }) {
   const split = partly && partly.notSaved.length > 0 && partly.saved.length > 0 ? partly : null;
   const savedList = split ? fieldList(split.saved) : '';
   return (
@@ -36,6 +37,11 @@ export function SaveFailedNote({ partly }: { partly?: { notSaved: readonly strin
             </b>{' '}
             The {/^[A-Z][a-z]/.test(savedList) ? savedList[0].toLowerCase() + savedList.slice(1) : savedList}{' '}
             {split.saved.length === 1 ? 'is' : 'are'} saved.
+          </>
+        ) : unanswered ? (
+          <>
+            <b>{NO_ANSWER.lead}</b>
+            {NO_ANSWER.rest}
           </>
         ) : (
           <>

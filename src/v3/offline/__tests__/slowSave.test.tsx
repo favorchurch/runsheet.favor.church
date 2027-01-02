@@ -147,7 +147,7 @@ describe('a slow Save in the Table view', () => {
     type('MC2', '7');
     press('Save');
     await wait(4100);
-    expect(barText()).toMatch(/^Could not save/);
+    expect(barText()).toBe('No answer, so it may have been saved. Press Try again to check.');
     expect(within(saveBar()).getByRole('button', { name: 'Try again' })).toBeEnabled();
     press('Try again');
     await wait(4100);

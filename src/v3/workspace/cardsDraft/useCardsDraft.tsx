@@ -721,7 +721,7 @@ export function useCardsDraft(options: CardsDraftOptions) {
     else if (conflicts.length > 0) state = { kind: 'review', review: conflicts.length, count };
     else if (count === 0 || found !== null) state = barSaved ? { kind: 'saved' } : null;
     else if (offline) state = { kind: 'offline', count, unkept: !draftState.kept };
-    else if (outcome?.status === 'failed') state = { kind: 'failed', count };
+    else if (outcome?.status === 'failed') state = { kind: 'failed', count, unanswered: outcome.error === undefined };
     else if (outcome?.status === 'partial') state = { kind: 'partly', notSaved: outcome.notStored, saved: outcome.stored };
     else state = { kind: 'changed', count };
 
@@ -812,7 +812,7 @@ export function useCardsDraft(options: CardsDraftOptions) {
     const mine = conflicts.filter((conflict) => conflict.itemId === id);
 
     let failure: ReactNode = null;
-    if (outcome?.status === 'failed') failure = <SaveFailedNote />;
+    if (outcome?.status === 'failed') failure = <SaveFailedNote unanswered={outcome.error === undefined} />;
     else if (outcome?.status === 'partial') {
       const items = (last?.items ?? []).flatMap((item) => (item.target.kind === 'field' && item.target.itemId === id ? [{ state: item.state, label: fieldLabel(base, item.target.field) }] : []));
       failure = (
