@@ -1,4 +1,4 @@
-/* favor-app-mcp 0.5.8 sha256:7aaa0146d7025ea80672938b725cd419489365b4b9771ec1716b64ab13aa38db. Generated: do not edit. */
+/* favor-app-mcp 0.5.9 sha256:603fcdf1374bffb615121bf0c18b31e9bac1be2516c6a9fe3009cf847cb71540. Generated: do not edit. */
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 var TimedOut = class extends Error {
 };
@@ -710,7 +710,7 @@ async function answerAuthorize(context, request2) {
   if (!open.ok) return consentAnswer(context, 503, { state: "unavailable" });
   const limited = await overLimit(context, request2, "authorize", 60, 60);
   if (limited) return limited;
-  const params = new URL(request2.url).searchParams;
+  const params = new URL(request2.clone().url).searchParams;
   const clientId = params.get("client_id") ?? "";
   const redirectUri = params.get("redirect_uri") ?? "";
   const refused = () => consentAnswer(context, 400, { state: "refused" });
