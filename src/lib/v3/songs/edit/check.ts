@@ -65,6 +65,7 @@ export function checkSong(next: SongChanges, base?: SongChanges): SongErrors {
   const checks: { [K in SongDetail]: (value: NonNullable<SongChanges[K]>) => string | undefined } = {
     title: (title) => (title ? oneLine(title) : 'Give the song a title.'),
     artist: oneLine,
+    performer: oneLine,
     key: (key) => (!key || KEYS.has(key) ? undefined : 'Pick a key from the list.'),
     bpm: (bpm) =>
       !bpm || (/^\d+(\.\d+)?$/.test(bpm) && Number(bpm) >= 30 && Number(bpm) <= 300)

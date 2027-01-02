@@ -986,13 +986,13 @@ redisSuite('the tools, role by role', () => {
     it('marks an archived song for editors, and does not give it to viewers', async () => {
       const editor = await (await connected('campus-editor'))('runsheet_songs', { query: 'made-up' });
       expect(dataOf(editor).songs).toEqual([
-        { songId: 901, title: 'Made-up Song', artist: null },
-        { songId: 902, title: 'Made-up Old Song', artist: null, archived: true },
+        { songId: 901, title: 'Made-up Song', songwriter: null, artist: null },
+        { songId: 902, title: 'Made-up Old Song', songwriter: null, artist: null, archived: true },
       ]);
       expect(said(editor)).toContain('- Made-up Old Song, archived [songId 902]');
       const ask = await connected('campus-viewer');
       const viewer = await ask('runsheet_songs', { query: 'made-up' });
-      expect(dataOf(viewer).songs).toEqual([{ songId: 901, title: 'Made-up Song', artist: null }]);
+      expect(dataOf(viewer).songs).toEqual([{ songId: 901, title: 'Made-up Song', songwriter: null, artist: null }]);
       expect(JSON.stringify(viewer.body)).not.toMatch(/archived|Old Song/i);
       // One archived song opens for everyone, as on the page: a service may still show it.
       expect(dataOf(await ask('runsheet_songs', { songId: 902 })).song.title).toBe('Made-up Old Song');
@@ -1007,9 +1007,21 @@ redisSuite('the tools, role by role', () => {
       }
       const all = await ask('runsheet_songs', {});
       expect(idsIn(all)).toEqual([911, 912]);
-      expect(said(all)).toContain('- You’re Near (Live), Harbor Example [songId 912]');
+      expect(said(all)).toContain('- You’re Near (Live), songwriter Harbor Example [songId 912]');
       expect(JSON.stringify(all.body)).not.toContain('secret words');
       expect(said(await ask('runsheet_songs', { query: 'secret words' }))).toBe('No song fits. Lyrics are not searched here.');
+    });
+
+    it('says who wrote a song and who performs it, each by its own word', async () => {
+      const content = '**Artist:** Ana Example, Ben Example\n**Performer:** Tidewater Example\n**Key:** G\n---\n';
+      useRock(roleRock({ songs: [song(931, 'Made-up Tide', { Content: content })] }));
+      const ask = await connected('campus-viewer');
+      const found = await ask('runsheet_songs', { query: 'tidewater' });
+      expect(dataOf(found).songs).toEqual([{ songId: 931, title: 'Made-up Tide', songwriter: 'Ana Example, Ben Example', artist: 'Tidewater Example' }]);
+      expect(said(found)).toContain('- Made-up Tide, songwriter Ana Example, Ben Example, artist Tidewater Example [songId 931]');
+      const one = await ask('runsheet_songs', { songId: 931 });
+      expect(dataOf(one).song).toMatchObject({ songwriter: 'Ana Example, Ben Example', artist: 'Tidewater Example' });
+      expect(said(one)).toContain('Songwriter: Ana Example, Ben Example\nArtist: Tidewater Example');
     });
 
     it('gives at most 50, and says how many more fit', async () => {

@@ -48,8 +48,8 @@ export function doubleIds(songs: ReadonlyArray<Pick<LibrarySong, 'id' | 'title' 
 }
 
 /** What Find searches, in lower case. `words` are the lyrics, from `wordsById`. */
-export function searchText(song: Pick<LibrarySong, 'title' | 'artist' | 'ccli' | 'themes'>, words = ''): string {
-  return [song.title, song.artist, song.ccli, song.themes.join(' '), words].join(' ').toLowerCase();
+export function searchText(song: Pick<LibrarySong, 'title' | 'artist' | 'performer' | 'ccli' | 'themes'>, words = ''): string {
+  return [song.title, song.artist, song.ccli, song.themes.join(' '), words, song.performer].join(' ').toLowerCase();
 }
 
 const BARE_URL = /https?:\/\/\S+/g;
@@ -87,6 +87,7 @@ export function toSongPage(item: RockSongItem): SongPage {
     id: item.Id,
     title: details.title.trim(),
     artist: details.artist || undefined,
+    performer: details.performer || undefined,
     key: details.key || undefined,
     bpm: details.bpm || undefined,
     time: details.timeSignature || undefined,

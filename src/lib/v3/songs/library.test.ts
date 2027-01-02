@@ -59,6 +59,14 @@ describe('toSongPage', () => {
     });
   });
 
+  it('reads the performer beside the songwriters, and lacks nothing without one', () => {
+    const song = toSongPage(item({ Content: '**Artist:** Ana Cruz, Ben Ode\n**Performer:** Tidewater Worship\n**Key:** G\n' }));
+    expect(song).toMatchObject({ artist: 'Ana Cruz, Ben Ode', performer: 'Tidewater Worship', key: 'G' });
+    expect(searchText(song)).toContain('tidewater worship');
+    expect(toSongPage(item()).performer).toBeUndefined();
+    expect(toSongPage(item()).missing).toEqual([]);
+  });
+
   it('keeps only sections with words, not a video or chart link on its own', () => {
     expect(toSongPage(item()).sections.map((section) => section.title)).toEqual(['Verse 1', 'Chorus']);
   });

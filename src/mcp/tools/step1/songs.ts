@@ -24,7 +24,8 @@ async function oneSong(songId: number) {
   const facts = {
     songId: song.id,
     title: oneLine(song.title),
-    artist: oneLine(song.artist) || null,
+    songwriter: oneLine(song.artist) || null,
+    artist: oneLine(song.performer) || null,
     libraryKey: oneLine(song.key) || null,
     bpm: oneLine(song.bpm) || null,
     timeSignature: oneLine(song.timeSignature) || null,
@@ -38,6 +39,7 @@ async function oneSong(songId: number) {
     `${facts.title} [songId ${facts.songId}]`,
     ...(
       [
+        ['Songwriter', facts.songwriter],
         ['Artist', facts.artist],
         ['Key in the library', facts.libraryKey],
         ['BPM', facts.bpm],
@@ -69,11 +71,12 @@ async function search(query: string | undefined, session: CallerSession) {
   const found = fitting.slice(0, MOST).map((song) => ({
     songId: song.id,
     title: oneLine(song.title),
-    artist: oneLine(song.artist) || null,
+    songwriter: oneLine(song.artist) || null,
+    artist: oneLine(song.performer) || null,
     ...(song.archived ? { archived: true } : {}),
   }));
   const left = fitting.length - found.length;
-  const lines = found.map((song) => `- ${[song.title, song.artist, song.archived && 'archived'].filter(Boolean).join(', ')} [songId ${song.songId}]`);
+  const lines = found.map((song) => `- ${[song.title, song.songwriter && `songwriter ${song.songwriter}`, song.artist && `artist ${song.artist}`, song.archived && 'archived'].filter(Boolean).join(', ')} [songId ${song.songId}]`);
   return {
     text: [
       ...(lines.length ? written(lines) : ['No song fits. Lyrics are not searched here.']),
@@ -89,13 +92,13 @@ export const songs: McpTool<CallerSession, Input> = {
   name: 'runsheet_songs',
   title: 'Songs',
   description:
-    'Finds songs of the church song library by words in the title, artist, themes or CCLI number, at most 50, or gives one song by songId: artist, library key, tempo, themes, its parts, sheet music and video links. It does not give lyrics, and it does not say when a song is sung: use runsheet_service_details for the songs of a service.',
+    'Finds songs of the church song library by words in the title, songwriter, artist (the band or performer), themes or CCLI number, at most 50, or gives one song by songId: songwriter, artist, library key, tempo, themes, its parts, sheet music and video links. It does not give lyrics, and it does not say when a song is sung: use runsheet_service_details for the songs of a service.',
   step: 1,
   class: 'read',
   inputSchema: {
     type: 'object',
     properties: {
-      query: { type: 'string', maxLength: 100, description: 'Words as they stand in the title, artist, themes or CCLI number. Left out with no songId: the first songs by title.' },
+      query: { type: 'string', maxLength: 100, description: 'Words as they stand in the title, songwriter, artist, themes or CCLI number. Left out with no songId: the first songs by title.' },
       songId: { type: 'integer', minimum: 1, description: 'One song, from an earlier answer or from runsheet_service_details.' },
     },
     additionalProperties: false,
