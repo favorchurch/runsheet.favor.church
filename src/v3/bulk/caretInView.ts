@@ -99,3 +99,46 @@ export function caretPlace(): { line: Span; lastLine: boolean } | null {
   if (!line) return null;
   return { line, lastLine: isLastLine(editor, sel.focusNode, sel.focusOffset) };
 }
+
+/**
+ * How far to scroll the table, down positive, so the selected words clear the swatches that have opened over them: the last
+ * line's bottom ends CARET_GAP above the swatches' top. Never so far that the first line goes above the header, so words
+ * whose first line is already there do not move. Words already clear of the swatches do not move the table.
+ */
+export function swatchScroll(words: Span, swatch: number, head: number): number {
+  const by = words.bottom - (swatch - CARET_GAP);
+  const limit = words.top - (head + CARET_GAP);
+  return Math.max(0, Math.min(by, limit));
+}
+
+/** The box of the selected words in `root`, from the top of the first line to the bottom of the last. Null without words there. */
+export function selectedWords(root: Element): Span | null {
+  const selection = document.getSelection();
+  if (!selection || selection.rangeCount === 0) return null;
+  const range = selection.getRangeAt(0);
+  const within = range.commonAncestorContainer;
+  if (!root.contains(within)) return null;
+  const texts: Node[] = [];
+  if (within.nodeType === Node.TEXT_NODE) texts.push(within);
+  else {
+    const walk = document.createTreeWalker(within, NodeFilter.SHOW_TEXT);
+    for (let node = walk.nextNode(); node; node = walk.nextNode()) texts.push(node);
+  }
+  let top = Infinity;
+  let bottom = -Infinity;
+  for (const node of texts) {
+    if (!range.intersectsNode(node)) continue;
+    // Only the part of a text node that is selected: a block's own box would reach past its first and last line.
+    const part = document.createRange();
+    part.selectNodeContents(node);
+    if (node === range.startContainer) part.setStart(node, range.startOffset);
+    if (node === range.endContainer) part.setEnd(node, range.endOffset);
+    for (const box of Array.from(part.getClientRects())) {
+      if (box.height > 0) {
+        top = Math.min(top, box.top);
+        bottom = Math.max(bottom, box.bottom);
+      }
+    }
+  }
+  return bottom > top ? { top, bottom } : null;
+}
