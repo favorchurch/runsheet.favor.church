@@ -210,6 +210,8 @@ export function useCardsDraft(options: CardsDraftOptions) {
   const moved = on && draftState.moved;
   const count = on ? draftState.count : 0;
   const dirty = on && count > 0 && found === null;
+  /** The last Save got no answer (issue 786): the server may hold the changes. */
+  const unanswered = outcome?.status === 'failed' && outcome.error === undefined;
   const conflicts = on ? draftState.conflicts : [];
 
   const latest = useRef(options);
@@ -721,7 +723,7 @@ export function useCardsDraft(options: CardsDraftOptions) {
     else if (conflicts.length > 0) state = { kind: 'review', review: conflicts.length, count };
     else if (count === 0 || found !== null) state = barSaved ? { kind: 'saved' } : null;
     else if (offline) state = { kind: 'offline', count, unkept: !draftState.kept };
-    else if (outcome?.status === 'failed') state = { kind: 'failed', count, unanswered: outcome.error === undefined };
+    else if (outcome?.status === 'failed') state = { kind: 'failed', count, unanswered };
     else if (outcome?.status === 'partial') state = { kind: 'partly', notSaved: outcome.notStored, saved: outcome.stored };
     else state = { kind: 'changed', count };
 
@@ -812,7 +814,8 @@ export function useCardsDraft(options: CardsDraftOptions) {
     const mine = conflicts.filter((conflict) => conflict.itemId === id);
 
     let failure: ReactNode = null;
-    if (outcome?.status === 'failed') failure = <SaveFailedNote unanswered={outcome.error === undefined} />;
+    // A later read can show that an unanswered Save was stored: nothing is left to try again.
+    if (outcome?.status === 'failed' && (dirty || !unanswered)) failure = <SaveFailedNote unanswered={unanswered} />;
     else if (outcome?.status === 'partial') {
       const items = (last?.items ?? []).flatMap((item) => (item.target.kind === 'field' && item.target.itemId === id ? [{ state: item.state, label: fieldLabel(base, item.target.field) }] : []));
       failure = (
@@ -1125,6 +1128,7 @@ export function useCardsDraft(options: CardsDraftOptions) {
     cancelReorder,
     movedCount: draft.edits.placed.filter((place) => place.id > 0).length,
     failed: outcome?.status === 'failed' || outcome?.status === 'partial',
+    unanswered,
     chip,
     elements,
   };

@@ -8,8 +8,11 @@ export function changes(count: number): string {
   return `${count} ${count === 1 ? 'change' : 'changes'}`;
 }
 
-/** A Save that got no answer (issue 786). Try again sends the same Save, which stores nothing twice. */
-export const NO_ANSWER = { lead: 'No answer', rest: ', so it may have been saved. Press Try again to check.' } as const;
+/**
+ * A Save that got no answer (issue 786). Try again sends the same Save, which stores nothing twice. The bar leaves
+ * the last sentence out: its button says it, and on a phone the words then fit beside the buttons.
+ */
+export const NO_ANSWER = { lead: 'No answer', rest: ', so it may have been saved' } as const;
 
 /** What the Table's one bar is saying. */
 export type DraftBarState =

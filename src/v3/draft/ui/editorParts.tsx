@@ -41,7 +41,7 @@ export function SaveFailedNote({ partly, unanswered }: { partly?: { notSaved: re
         ) : unanswered ? (
           <>
             <b>{NO_ANSWER.lead}</b>
-            {NO_ANSWER.rest}
+            {NO_ANSWER.rest}. Press Try again to check.
           </>
         ) : (
           <>

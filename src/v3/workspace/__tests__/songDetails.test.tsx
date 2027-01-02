@@ -306,3 +306,18 @@ it('Edit activity: details open over the editor, lose nothing typed, save nothin
   expect(send).not.toHaveBeenCalled();
   expect(fieldSave).not.toHaveBeenCalled();
 });
+
+it('Cards: a key changed in the list whose Save got no answer says it may have been saved, a refused one that it was not', async () => {
+  render(<Runsheet canEdit />);
+  expand('Opening');
+  fireEvent.click(screen.getAllByRole('button', { name: /^Change key Bb-B/ })[0]);
+  fireEvent.click(within(await screen.findByRole('dialog', { name: 'Key for this service' })).getByRole('button', { name: 'E' }));
+  const bar = await screen.findByRole('region', { name: 'Unsaved changes' });
+  send.mockRejectedValueOnce(new Error('network'));
+  await act(async () => void fireEvent.click(within(bar).getByRole('button', { name: 'Save' })));
+  expect(within(bar).getByRole('status')).toHaveTextContent('No answer, so it may have been saved');
+  send.mockResolvedValueOnce({ status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' });
+  await act(async () => void fireEvent.click(within(bar).getByRole('button', { name: 'Try again' })));
+  expect(within(bar).getByRole('status')).toHaveTextContent('Could not save');
+  expect(send.mock.calls[1][0].saveKey).toBe(send.mock.calls[0][0].saveKey);
+});
