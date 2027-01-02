@@ -50,6 +50,7 @@ jest.mock('next/navigation', () => ({ redirect: (to: string) => { throw new Erro
 jest.mock('@/v3/home/home-day.css', () => ({}));
 jest.mock('@/v3/roster/roster.css', () => ({}));
 jest.mock('@/v3/workspace/workspace.css', () => ({}));
+jest.mock('@/v3/editor/styles', () => ({}));
 jest.mock('@/v3/actions/actions.css', () => ({}));
 jest.mock('@/v3/arrival/home/HomeArrival', () => ({ HomeArrival: () => null }));
 jest.mock('@/v3/arrival/runsheet/RunsheetStage', () => ({ RunsheetArrived: () => null, RunsheetReadFailed: () => null }));

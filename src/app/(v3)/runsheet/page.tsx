@@ -2,6 +2,8 @@ import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import '@/v3/workspace/workspace.css';
 import '@/v3/actions/actions.css';
+// The Table and the editor: asked for later, they come after a quick press and the Table shows without them (issue 802).
+import '@/v3/editor/styles';
 import { RunsheetTabContent, type RunsheetTabSearchParams } from '@/v3/runsheet-tab/RunsheetTabContent';
 import { RunsheetTabSkeleton } from '@/v3/runsheet-tab/states';
 import { requireV3User } from '@/v3/signin/gate';

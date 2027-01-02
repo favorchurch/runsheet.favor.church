@@ -1,5 +1,5 @@
-// Loaded on demand by useActivityEditing: Jest cannot parse stylesheets, and the route page loads
-// only the workspace's own. Fixtures import the same files directly.
+// The pages that show a runsheet load these with the page, so that the Table is never seen without them (issue 802).
+// useActivityEditing asks for them too, for any other place. On their own, as Jest cannot parse stylesheets.
 import './editor.css';
 import '@/v3/bulk/bulk.css';
 import '@/v3/songs/key/key.css';
