@@ -1185,6 +1185,77 @@
   min-width: 0;
   padding: 0;
 }
+/*
+ * The small button beside the song opens its details (issue 251). It stands in the cell's right margin, out of the flow:
+ * what the margin gains, the gap before the key gives up, so a name and key that fitted on one line still do.
+ */
+.v3 .v3-bk-song-row-i {
+  position: relative;
+  column-gap: var(--v3-bk-nudge);
+  padding-right: calc(var(--s4) + var(--v3-bk-nudge));
+}
+.v3 .v3-bk-grid button.v3-bk-song-i {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: calc(var(--s4) + var(--v3-bk-nudge));
+  height: calc(var(--s4) + var(--s1));
+  padding: 0;
+  border: 0;
+  border-radius: var(--r1);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.v3 .v3-bk-grid button.v3-bk-song-i svg {
+  width: calc(var(--s3) + var(--v3-bk-nudge));
+  height: calc(var(--s3) + var(--v3-bk-nudge));
+}
+.v3 .v3-bk-grid button.v3-bk-song-i:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: calc(var(--v3-bk-nudge) * -1);
+}
+@media (hover: hover) {
+  .v3 .v3-bk-grid button.v3-bk-song-i:hover {
+    color: var(--ink);
+  }
+}
+/* Touch from 600px: as tall as the song's line there, and a little wider than its margin; the icon stays where it is. */
+@media (hover: none) and (min-width: 600px) {
+  .v3 .v3-bk-grid button.v3-bk-song-i {
+    justify-content: end;
+    width: var(--s5);
+    height: var(--touch);
+    padding-right: var(--v3-bk-nudge);
+  }
+}
+/* A phone: on the key's line, which is 44px tall already. It takes the room of its icon and the cell's margin; the 44px by 44px it is pressed in reaches left of that. */
+@media (max-width: 599px) {
+  .v3 .v3-bk-song-row-i {
+    padding-right: var(--s3);
+  }
+  .v3 .v3-bk-grid button.v3-bk-song-i {
+    position: relative;
+    justify-content: start;
+    width: calc((var(--touch) + var(--ic)) / 2);
+    height: var(--touch);
+    margin: 0 calc(var(--s3) * -1) 0 auto;
+  }
+  .v3 .v3-bk-grid button.v3-bk-song-i::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: var(--touch);
+    height: var(--touch);
+  }
+  .v3 .v3-bk-grid button.v3-bk-song-i svg {
+    width: var(--ic);
+    height: var(--ic);
+  }
+}
 .v3 .v3-bk-song-pop .v3-bk-prole {
   padding-bottom: var(--s3);
 }
