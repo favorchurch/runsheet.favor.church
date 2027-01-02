@@ -234,7 +234,7 @@ Media queries may use only the widths listed in tokens.test.ts. The main ones:
 |---|---|
 | under 600 | Phone. 16 px gutters. Dialogs are bottom sheets with a grabber. Page title 28 px. |
 | 600 and up | Dialogs are centred cards. Page title 36 px. |
-| under 900 | Bottom tab bar, 60 px plus the safe area: four tabs, and a fifth, Runsheet, while a service is open or running. Page bars are deep green, edge to edge. |
+| under 900 | Bottom tab bar, 60 px plus the safe area: three tabs, and a fourth, Runsheet, while a service is open or running. Page bars are deep green, edge to edge. |
 | 900 and up | Left rail, 240 px, collapsing to 72 px. Page bars sit on the sage ground with a rule under them. The service header is two dark bars, 60 and 48 px. |
 | 1180 and up | The service workspace gets a right column, 320 px wide. |
 | 1440 and up | The right column is 400 px. |
@@ -329,7 +329,7 @@ There is none. The root sets `color-scheme: light`. The choice people have is th
 
 ## Words and labels
 
-- The product is "Runsheet Studio". The nav reads Home, Roster, Services, Songs. The rail also has a Runsheet link, and the phone tab bar shows it while a service is open or running. While a service runs, that link is marked live in orange. Plain job nouns: Rico, 13 December 2026: "Calendar change it to Roster. Live change it to Runsheet".
+- The product is "Runsheet Studio". The nav reads Home, Roster, Services. Songs opens from the account window. The rail also has a Runsheet link, and the phone tab bar shows it while a service is open or running. While a service runs, that link is marked live in orange. Plain job nouns: Rico, 13 December 2026: "Calendar change it to Roster. Live change it to Runsheet".
 - The views are Cards and Table. The looks are Rosemary and Classic. "Green" is only the stored value. Rico, 25 December 2026: "rosemary is the green (yes rename it)" and, on 21 December, "Don't call it plain: call it classic."
 - Times follow Favor style: no space before the meridian (6AM), campus shortcodes (MNL), and the Manila reference time in orange. Rico, 20 December 2026: "use shortcode like MNL and times ... (no space between time and meridian 6AM)". Roster and Global times are written this way; activity times are not yet (see Known differences).
 - Live and Ended are bold words in the text colour.
