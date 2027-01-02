@@ -8,6 +8,7 @@ import { DURATION_FIELD_KEY, type SaveFieldResult, type ServicePlan } from '@/li
 import { fixtureServiceApi, FIXTURE_NOW, STEADFAST } from '@/v3/actions/fixtures/data';
 import { ServiceActionsHost } from '@/v3/actions/ServiceActions';
 import type { ServiceActionsApi } from '@/v3/actions/types';
+import { LONG_PRESS_MS } from '@/v3/bulk/menu/useLongPress';
 import { useActivityEditing } from '@/v3/editor/useActivityEditing';
 import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
 import { editor, expand, openEditorOn } from '../__fixtures__/cardsDraft';
@@ -110,11 +111,173 @@ it('Table, reading: a volunteer opens the details from the song under the title'
   expect(sheet(LANTERN)).not.toBeInTheDocument();
 });
 
+it('Table, editing: the small button opens the details over the draft and saves nothing', async () => {
+  render(<Runsheet canEdit />);
+  fireEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: /Table/ }));
+  const grid = screen.getByRole('table', { name: 'Table grid' });
+  const small = within(grid).getByRole('button', { name: /^Song details/ });
+  fireEvent.click(small);
+  const dialog = await screen.findByRole('dialog', { name: LANTERN.title });
+  expect(await within(dialog).findByText('You are steadfast, You remain')).toBeInTheDocument();
+  expect(within(dialog).getByText('Key for this service').parentElement).toHaveTextContent('Bb-B');
+  expect(document.querySelector('.v3-bk-song-pop')).not.toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+  expect(sheet(LANTERN)).not.toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: 'Unsaved changes' })).not.toBeInTheDocument();
+  expect(send).not.toHaveBeenCalled();
+  expect(fieldSave).not.toHaveBeenCalled();
+});
+
+it('Table, editing: with a cell open for typing the details open and stay, the text is kept, and Back closes only them', async () => {
+  render(<Runsheet canEdit />);
+  fireEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: /Table/ }));
+  const grid = screen.getByRole('table', { name: 'Table grid' });
+  const title = within(grid).getByDisplayValue('Opening');
+  fireEvent.doubleClick(title);
+  await waitFor(() => expect(title).not.toHaveAttribute('readonly'));
+  fireEvent.change(title, { target: { value: 'Opening set' } });
+  const small = nameOf(LANTERN, grid);
+  fireEvent.click(small);
+  expect(await screen.findByRole('dialog', { name: LANTERN.title })).toBeInTheDocument();
+  // Past every history step: the closed cell's must not take the details' with it.
+  await act(async () => new Promise((done) => setTimeout(done, 300)));
+  expect(sheet(LANTERN)).toBeInTheDocument();
+  expect(title).toHaveAttribute('readonly');
+  expect(title).toHaveValue('Opening set');
+
+  await back();
+  await waitFor(() => expect(sheet(LANTERN)).not.toBeInTheDocument());
+  expect(small).toHaveFocus();
+  expect(title).toHaveValue('Opening set');
+  expect(send).not.toHaveBeenCalled();
+});
+
+it('Table, editing: the details of a song need no browser step to open from an open cell', async () => {
+  render(<Runsheet canEdit />);
+  fireEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: /Table/ }));
+  const grid = screen.getByRole('table', { name: 'Table grid' });
+  const title = within(grid).getByDisplayValue('Opening');
+  const before = window.history.length;
+  fireEvent.doubleClick(title);
+  await waitFor(() => expect(title).not.toHaveAttribute('readonly'));
+  const stepBack = jest.spyOn(window.history, 'back').mockImplementation(() => undefined);
+  fireEvent.click(nameOf(LANTERN, grid));
+  expect(sheet(LANTERN)).toBeInTheDocument();
+  expect(stepBack).not.toHaveBeenCalled();
+  // The details stand on the cell's step: one Back closes them and no dead step is left.
+  expect(window.history.length).toBe(before + 1);
+  stepBack.mockRestore();
+  await back();
+  await waitFor(() => expect(sheet(LANTERN)).not.toBeInTheDocument());
+  expect(title).toHaveAttribute('readonly');
+});
+
+it.each(['cell', 'sheet'])('Table, editing: details pressed while the step of a closed %s is still on its way back open and stay, and Back closes them', async (closed) => {
+  render(<Runsheet canEdit />);
+  fireEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: /Table/ }));
+  const grid = screen.getByRole('table', { name: 'Table grid' });
+  const title = within(grid).getByDisplayValue('Opening');
+  const small = nameOf(LANTERN, grid);
+  const settle = (ms = 50) => act(async () => new Promise((done) => setTimeout(done, ms)));
+  const realBack = window.history.back.bind(window.history);
+  const before = window.history.state;
+  if (closed === 'cell') {
+    fireEvent.doubleClick(title);
+    await waitFor(() => expect(title).not.toHaveAttribute('readonly'));
+  } else {
+    fireEvent.click(small);
+    expect(sheet(LANTERN)).toBeInTheDocument();
+  }
+  // A slow browser: the step is asked for and lands later.
+  const held = jest.spyOn(window.history, 'back').mockImplementation(() => undefined);
+  if (closed === 'cell') fireEvent.keyDown(title, { key: 'Escape' });
+  else fireEvent.click(within(sheet(LANTERN)!).getByRole('button', { name: 'Close' }));
+  await settle();
+  expect(held).toHaveBeenCalledTimes(1);
+  fireEvent.click(small);
+  expect(sheet(LANTERN)).toBeInTheDocument();
+  held.mockRestore();
+  await act(async () => realBack());
+  await settle(200);
+  expect(sheet(LANTERN)).toBeInTheDocument();
+  await back();
+  await waitFor(() => expect(sheet(LANTERN)).not.toBeInTheDocument());
+  await settle();
+  expect(Object.keys(window.history.state ?? {}).sort()).toEqual(Object.keys(before ?? {}).sort());
+});
+
+it.each([0, 1, 2, 3])('Table, editing: details closed, a title opened and details pressed again at once stay open, whatever step is still on its way (%i tasks between)', async (tasks) => {
+  const wait = () => act(async () => new Promise((done) => setTimeout(done, 0)));
+  render(<Runsheet canEdit />);
+  fireEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: /Table/ }));
+  const grid = screen.getByRole('table', { name: 'Table grid' });
+  const small = nameOf(LANTERN, grid);
+  fireEvent.click(small);
+  fireEvent.click(within(await screen.findByRole('dialog', { name: LANTERN.title })).getByRole('button', { name: 'Close' }));
+  for (let i = 0; i < tasks; i += 1) await wait();
+  fireEvent.doubleClick(within(grid).getByDisplayValue('Opening'));
+  fireEvent.click(small);
+  await act(async () => new Promise((done) => setTimeout(done, 300)));
+  expect(sheet(LANTERN)).toBeInTheDocument();
+  fireEvent.click(within(sheet(LANTERN)!).getByRole('button', { name: 'Close' }));
+  await act(async () => new Promise((done) => setTimeout(done, 100)));
+});
+
+it('Table, editing: the small button leaves a selected block as it is', async () => {
+  render(<Runsheet canEdit />);
+  fireEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: /Table/ }));
+  const grid = screen.getByRole('table', { name: 'Table grid' });
+  const block = () => [...grid.querySelectorAll('[data-rg]')].map((cell) => cell.getAttribute('data-cell'));
+  const first = grid.querySelector<HTMLElement>('[data-cell="1:1"]')!;
+  fireEvent.click(first);
+  for (const key of ['ArrowDown', 'ArrowRight']) fireEvent.keyDown(first, { key, shiftKey: true });
+  const before = block();
+  expect(before).toHaveLength(4);
+
+  const small = nameOf(LANTERN, grid);
+  fireEvent.mouseDown(small);
+  const away = small.closest('tr')!.nextElementSibling!.querySelector('[data-cell]')!;
+  fireEvent.mouseMove(away, { buttons: 1 });
+  fireEvent.mouseUp(small);
+  fireEvent.click(small);
+  expect(await screen.findByRole('dialog', { name: LANTERN.title })).toBeInTheDocument();
+  expect(block()).toEqual(before);
+  fireEvent.click(within(sheet(LANTERN)!).getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(sheet(LANTERN)).not.toBeInTheDocument());
+  expect(small).toHaveFocus();
+  expect(block()).toEqual(before);
+  // The closed sheet's own step back lands before the next test.
+  await act(async () => new Promise((done) => setTimeout(done, 100)));
+});
+
+it('Table, editing: a finger held on the small button opens the cell menu, and its lift opens no details', async () => {
+  render(<Runsheet canEdit />);
+  fireEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: /Table/ }));
+  const small = nameOf(LANTERN, screen.getByRole('table', { name: 'Table grid' }));
+  const finger = (type: string) => {
+    const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 10, clientY: 10, button: 0 });
+    Object.defineProperties(event, { pointerId: { value: 1 }, pointerType: { value: 'touch' }, isPrimary: { value: true } });
+    act(() => void small.dispatchEvent(event));
+  };
+  const menu = () => screen.queryByRole('group', { name: /cell and row actions for Opening/ });
+  finger('pointerdown');
+  await act(async () => new Promise((done) => setTimeout(done, LONG_PRESS_MS + 100)));
+  expect(menu()).toBeInTheDocument();
+  finger('pointerup');
+  // A refused press takes no focus, which would close the menu.
+  expect(fireEvent.mouseDown(small)).toBe(false);
+  fireEvent.mouseUp(small);
+  fireEvent.click(small);
+  expect(sheet(LANTERN)).not.toBeInTheDocument();
+  expect(menu()).toBeInTheDocument();
+  await back();
+  await waitFor(() => expect(menu()).not.toBeInTheDocument());
+});
+
 it('Table, editing: the song keeps opening its picker, not the details', () => {
   render(<Runsheet canEdit />);
   fireEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: /Table/ }));
   const grid = screen.getByRole('table', { name: 'Table grid' });
-  expect(within(grid).queryByRole('button', { name: /^Song details/ })).not.toBeInTheDocument();
   fireEvent.click(within(grid).getByRole('button', { name: `Change or remove song ${LANTERN.title}` }));
   expect(sheet(LANTERN)).not.toBeInTheDocument();
   expect(loadSong).not.toHaveBeenCalled();

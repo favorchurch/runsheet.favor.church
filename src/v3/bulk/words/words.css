@@ -1,0 +1,182 @@
+/* Issue 671 F: the small formatting bar beside the selected words. Its sizes are fixed: it follows neither the
+   Runsheet text size nor the table zoom, so that it stays a target. */
+.v3 .v3-wb {
+  position: fixed;
+  z-index: var(--z-pop);
+  width: max-content;
+  padding: var(--s1);
+  border: 1px solid var(--rule-2);
+  border-radius: calc(var(--r1) + var(--s1));
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  font-family: var(--font-inter), Arial, sans-serif;
+}
+.v3 .v3-wb-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.v3 .v3-wb-more {
+  margin-top: var(--s1);
+  padding-top: var(--s1);
+  border-top: 1px solid var(--rule);
+}
+.v3 .v3-wb-row > button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--s6);
+  height: var(--s6);
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r1);
+  background: none;
+  color: var(--ink);
+  font-size: var(--t-m);
+  line-height: 1;
+  text-align: center;
+}
+.v3 .v3-wb-row > button > svg {
+  width: var(--t-l);
+  height: var(--t-l);
+}
+.v3 .v3-wb-row > button:is([aria-pressed='true'], [aria-expanded='true']) {
+  background: var(--sunk);
+}
+.v3 .v3-wb-row > button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: calc(var(--ring-offset) * -1);
+}
+@media (hover: hover) {
+  .v3 .v3-wb-row > button:hover {
+    background: var(--sunk);
+  }
+}
+.v3 .v3-wb-sep {
+  flex: none;
+  width: 1px;
+  height: var(--s5);
+  margin: 0 2px;
+  background: var(--rule);
+}
+/* The swatches are the workspace bar's own, hung from the button. */
+.v3 .v3-wb .v3-pop {
+  position: fixed;
+  padding: var(--s2);
+  min-width: 0;
+}
+
+/* Issue 671 G and H: on a phone the tools for the selected words take the place of the cell's name and arrows in the cell
+   bar above the keyboard (52px). Done stays. The buttons are 44px with 20px icons; the row scrolls sideways, first tools
+   first, without moving the page or the table, and ends softly before Done while more tools are to the right. As in the
+   pictures, the row starts 4px from the edge and its buttons stand 2px apart. */
+.v3 .v3-cb > .v3-cb-tools {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  min-width: 0;
+  height: var(--touch);
+  margin-left: calc(var(--s1) - var(--s4));
+}
+.v3 .v3-cb-scroll {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  min-width: 0;
+  height: var(--touch);
+  overflow-x: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-x;
+  scrollbar-width: none;
+  gap: 2px;
+}
+.v3 .v3-cb-scroll::-webkit-scrollbar {
+  display: none;
+}
+.v3 .v3-cb-tools[data-more] .v3-cb-scroll {
+  -webkit-mask-image: linear-gradient(to right, var(--ink) calc(100% - var(--s6)), transparent);
+  mask-image: linear-gradient(to right, var(--ink) calc(100% - var(--s6)), transparent);
+}
+.v3 .v3-cb-scroll > button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--touch);
+  min-width: var(--touch);
+  height: var(--touch);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r1);
+  background: none;
+  color: var(--ink);
+  /* The letters keep their size at every Runsheet text size: --tc-l is the Default step, --t-l scales with the text. */
+  font-size: var(--tc-l);
+  line-height: 1;
+}
+.v3 .v3-cb-scroll > button > svg {
+  width: var(--ic);
+  height: var(--ic);
+}
+.v3 .v3-cb-scroll > button:is([aria-pressed='true'], [aria-expanded='true']) {
+  background: var(--sunk);
+}
+.v3 .v3-cb-scroll > button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: calc(var(--ring-offset) * -1);
+}
+/* The swatches open upwards from their button, outside the scrolling row. */
+.v3 .v3-cb-tools .v3-pop {
+  position: fixed;
+  padding: var(--s2);
+  min-width: 0;
+}
+
+/* Issue 671, the phone pictures: a plain keyboard drawn at the foot of the screen, as high as the one they were taken
+   with (the fixture sets the height). A test aid, not design: its greys are named colours, as the viewer fixtures' scenery is. */
+.v3 .v3-pk {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: var(--z-scrim);
+  padding: var(--s2) var(--s1) 0;
+  background: lightgray;
+  pointer-events: none;
+}
+.v3 .v3-pk-row {
+  display: flex;
+  justify-content: center;
+  gap: var(--tc-gap);
+  margin-bottom: var(--s3);
+}
+.v3 .v3-pk-row:nth-child(2) {
+  padding: 0 var(--s4);
+}
+.v3 .v3-pk-key {
+  flex: 1 1 0;
+  max-width: var(--cell);
+  height: var(--cell);
+  display: grid;
+  place-items: center;
+  border-radius: var(--r1);
+  background: white;
+  box-shadow: 0 1px 0 gray;
+  color: black;
+  font: 400 var(--t-xl) / 1 var(--f-ui);
+}
+.v3 .v3-pk-fn {
+  flex: 1.4 1 0;
+  background: darkgray;
+  font-size: var(--t-b);
+}
+.v3 .v3-pk-wide {
+  flex: 2.4 1 0;
+  max-width: none;
+  font-size: var(--t-b);
+}
+.v3 .v3-pk-space {
+  flex: 5.5 1 0;
+  max-width: none;
+  font-size: var(--t-b);
+}

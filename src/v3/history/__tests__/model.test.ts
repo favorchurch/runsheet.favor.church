@@ -157,7 +157,7 @@ describe('readable history lines (#357)', () => {
       plan,
     );
     expect(versions.map((v) => v.summary)).toEqual([
-      'Cleared Anchor / Preacher.',
+      'Cleared People.',
       'Set Mctalkingpoints to "We\'ll be doing it"',
       'Updated Title on "The Joy x Joy"',
     ]);
