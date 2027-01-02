@@ -78,6 +78,9 @@ const LEGACY_LINK = '/legacy-link';
 /** Where a person allows an assistant. Its query names the request, and its form is posted back to it. */
 const CONSENT_PATH = '/connect-ai/allow';
 
+/** Where a person says yes to a change an assistant asked for. Its form is posted back to it. */
+const CONFIRM_PATH = /^\/connect-ai\/confirm\/[^/]+$/;
+
 /** The request, rewritten to another path with its query kept. */
 function rewriteTo(req: NextRequest, pathname: string): URL {
   const url = req.nextUrl.clone();
@@ -114,16 +117,17 @@ export function middleware(req: NextRequest) {
   const canonicalRedirect = maybeRedirectToCanonicalHost(req, expectedUrl);
   if (canonicalRedirect) return canonicalRedirect;
 
-  const consent = req.nextUrl.pathname === CONSENT_PATH;
+  const { pathname } = req.nextUrl;
+  const assistantPage = pathname === CONSENT_PATH || CONFIRM_PATH.test(pathname);
 
-  // Not on the consent page: its request is tied to the browser that started it, and a posted form would be lost.
-  const facebookRedirect = consent ? null : maybeRedirectFacebookApp(req, expectedUrl);
+  // Not on those two pages: their request is tied to the browser that opened it, and a posted form would be lost.
+  const facebookRedirect = assistantPage ? null : maybeRedirectFacebookApp(req, expectedUrl);
   if (facebookRedirect) return facebookRedirect;
 
-  // Not on the consent page: the sign-out drops the path to come back to, and the cookie that ties the request to this
+  // Not on those two pages: the sign-out drops the path to come back to, and the cookie that ties the request to this
   // browser. The version cookie is left as it is there, so the next page of the website still makes the check.
   const cookieMajorVersion = req.cookies.get(APP_MAJOR_VERSION_COOKIE)?.value;
-  if (!consent && hasMajorVersionMismatch(cookieMajorVersion)) {
+  if (!assistantPage && hasMajorVersionMismatch(cookieMajorVersion)) {
     // Refresh the version cookie on the redirect itself. Logout never touches it, and this branch
     // is the only place it is rewritten, so without this the request that comes back from logout
     // still carries the stale value and redirects to logout again, forever.
@@ -148,7 +152,7 @@ export function middleware(req: NextRequest) {
   // Only when the browser lacks the current value. A Set-Cookie on every response made Next treat each
   // server action as one that changed cookies: its answer carried a fresh render of the page and the
   // client dropped its router cache, so Home re-ran its mount effects and looped.
-  if (!consent && cookieMajorVersion !== CURRENT_APP_MAJOR_VERSION) setCurrentMajorVersionCookie(response);
+  if (!assistantPage && cookieMajorVersion !== CURRENT_APP_MAJOR_VERSION) setCurrentMajorVersionCookie(response);
 
   return response;
 }
