@@ -734,3 +734,22 @@ describe('rockSyncRosterRole', () => {
     });
   });
 });
+
+it('saves against each month/day schedule', async () => {
+  jest.useFakeTimers().setSystemTime(new Date('2027-01-02T00:00:00Z'));
+  try {
+    for (const [time, id] of [['10AM', 1109], ['4PM', 1110]] as const) {
+      jest.resetAllMocks();
+      clearRosterScheduleMapCache();
+      mockSession.mockResolvedValue(EDITOR);
+      mockClaimLease.mockResolvedValue({ status: 'held', lease: { renew: jest.fn(async () => 'ok' as const), release: jest.fn(async () => undefined) } });
+      mockRockGet.mockImplementation(async (path: string) => path === '/GroupLocations' ? [{ GroupId: 19100, LocationId: 475, Schedules: [{ Id: 1109, Name: 'MNL Metrotent 10AM 01/03' }, { Id: 1110, Name: 'MNL Metrotent 4PM 01/03' }] }] as any : [] as any);
+      jest.mocked(rockPost).mockResolvedValue(100 as any);
+      mockRockPut.mockResolvedValue({} as any);
+      const result = await rockSyncRosterRole({ channelName: `MNL Metrotent 01/03 // January 3, 2027 // ${time}`, roleTitle: 'Roster: Service Director', personIds: [20] });
+      expect(result.success).toBe(true);
+      expect(jest.mocked(rockPost)).toHaveBeenCalledWith('/AttendanceOccurrences', expect.objectContaining({ ScheduleId: id }));
+      expect(mockRockPut).toHaveBeenCalledWith('/Attendances/ScheduledPersonAddConfirmed', expect.objectContaining({ personId: 20 }));
+    }
+  } finally { jest.useRealTimers(); }
+});
