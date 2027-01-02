@@ -201,6 +201,44 @@ describe('a swipe on a phone', () => {
     expect(screen.getByRole('group', { name: 'Show only' })).toBeInTheDocument();
   });
 
+  it("while the page's loading state hides the list, leaves the list straight", async () => {
+    windowOfWidth(390);
+    const Wait = ({ read }: { read?: Promise<void> }) => {
+      if (read) use(read);
+      return null;
+    };
+    const loaders: SongsLoaders = {
+      page: async (query) => fixturePage(true, query, pagedLibrary()),
+      usage: async (ids) => fixturePageUsage(ids, pagedLibrary()),
+    };
+    const view = (read?: Promise<void>) => (
+      <Suspense fallback={<p>Loading the page</p>}>
+        <Wait read={read} />
+        <div className="v3 v3-main">
+          <SongsScreen loaders={loaders} />
+        </div>
+      </Suspense>
+    );
+    const { rerender } = render(view());
+    await waitFor(() => expect(document.querySelectorAll('.sg-row')).toHaveLength(50));
+    const row = document.querySelectorAll('.sg-row')[5];
+    const list = document.querySelector<HTMLElement>('.sg-list')!;
+    fireEvent.touchStart(row, { touches: finger(300, 300), changedTouches: finger(300, 300) });
+    fireEvent.touchMove(row, { touches: finger(270, 300), changedTouches: finger(270, 300) });
+    fireEvent.touchMove(row, { touches: finger(240, 300), changedTouches: finger(240, 300) });
+    expect(list.style.translate).toMatch(/px/);
+    let done = () => undefined as void;
+    const read = new Promise<void>((resolve) => (done = resolve));
+    await act(async () => rerender(view(read)));
+    expect(screen.getByText('Loading the page')).toBeInTheDocument();
+    fireEvent.touchEnd(row, { touches: [], changedTouches: finger(290, 300) });
+    await pause(1500);
+    await act(async () => done());
+    await waitFor(() => expect(screen.queryByText('Loading the page')).toBeNull());
+    expect(document.querySelector('.sg-list')).toBe(list);
+    expect(list.style.translate).toBe('');
+  });
+
   it('with a menu open leaves the page', async () => {
     await phone('?page=2');
     fireEvent.click(button(/^Filters/));

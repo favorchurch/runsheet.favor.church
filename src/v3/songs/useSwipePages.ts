@@ -45,11 +45,14 @@ export function useSwipePages(
     if (!on) return;
     let drag: { id: number; on: EventTarget; x: number; y: number; locked: boolean; samples: { t: number; x: number }[] } | null = null;
     let offset = 0;
+    /** The list that moved. The page's loading state hides it, and React lets go of `list` until it shows again. */
+    let moved: HTMLElement | null = null;
     let spring: { stop(): void } | null = null;
 
     const draw = (x: number) => {
       offset = x;
-      if (list.current) list.current.style.translate = x ? `${x}px 0` : '';
+      moved = list.current ?? moved;
+      if (moved) moved.style.translate = x ? `${x}px 0` : '';
     };
     const end = () => {
       const ended = drag;
