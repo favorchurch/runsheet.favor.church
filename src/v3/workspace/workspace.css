@@ -531,7 +531,6 @@
 /* ---------- under 600: 16px gutters, expanded content full width ---------- */
 @media (max-width: 599px) {
   .v3 .v3-ws .v3-act-h,
-  .v3 .v3-ws .v3-chg-bar,
   .v3 .v3-ws-disc-h,
   .v3 .v3-ws-add,
   .v3 .v3-ws-end {
