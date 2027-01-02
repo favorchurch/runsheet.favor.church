@@ -1,6 +1,8 @@
 import { describe, expect, it } from '@jest/globals';
 import { extractRunsheetCampus, extractRunsheetCampuses, type RunsheetCampusCode } from './runsheetCampus';
 import { extractChannelDate, extractChannelTime } from './runsheetDate';
+import { eventSessionGuid } from './eventRunsheetIdentity';
+import { buildSuggestionDedupeKey } from './eventSuggestions';
 import {
   buildEventSessionTitle,
   findDuplicateSession,
@@ -10,6 +12,7 @@ import {
   groupRunsheetEvents,
   isDuplicateSession,
   normalizeSessionTime,
+  normalizeEventTitle,
   parseCampusLocalIsoDate,
   type ChannelLike,
   type RockEventOccurrenceInput,
@@ -1035,9 +1038,6 @@ describe('month/day event suffixes', () => {
 });
 
 it('keeps undated normalization and identity keys stable for a month/day title', () => {
-  const { normalizeEventTitle } = require('./runsheetEvents');
-  const { eventSessionGuid } = require('./eventRunsheetIdentity');
-  const { buildSuggestionDedupeKey } = require('./eventSuggestions');
   expect(normalizeEventTitle('MNL Metrotent 01/03', 'MNL')).toBe('metrotent 01 03');
   expect(buildSuggestionDedupeKey('MNL', '2027-01-03', 'MNL Metrotent 01/03')).toBe('MNL|2027-01-03|metrotent 01 03');
   expect(eventSessionGuid({ campus: 'MNL', title: 'Metrotent 01/03', date: '2027-01-03', time: '10AM' })).toBe('d54df39c-a80e-8f84-a7ad-f1727aad9bb6');
