@@ -14,6 +14,7 @@ import { fixturePlan } from '@/v3/workspace/fixtures/data';
 import { loadWorkspaceSongs } from '@/v3/workspace/loadSongs';
 
 jest.mock('@/v3/workspace/workspace.css', () => ({}));
+jest.mock('@/v3/editor/styles', () => ({}));
 jest.mock('@/v3/actions/actions.css', () => ({}));
 // The service actions bind server actions that need a Node runtime; their sheets are not opened here.
 jest.mock('@/v3/actions/connected', () => ({ connectServiceActions: () => ({}) }));
