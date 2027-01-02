@@ -2,7 +2,7 @@ import 'server-only';
 
 import { randomUUID } from 'crypto';
 import { REDIS_KEY_PREFIX } from '@/constants/server';
-import { isRedisEnabled, redisCommand } from '@/server-actions/internal/redisClient';
+import { isRedisEnabled, redisCommand, type RedisCommandOptions } from '@/server-actions/internal/redisClient';
 
 /** Redis SET NX coordinates instances; the in-process lock is only the fallback when Redis is not configured. */
 const TTL_SECONDS = 60;
@@ -14,11 +14,11 @@ const locks = new Map<string, { token: string; expires: number }>();
 const RENEW = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('pexpire', KEYS[1], ARGV[2]) else return 0 end";
 const RELEASE = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end";
 
-async function boundedCommand<T>(command: Array<string | number>, waitMs: number): Promise<T | null> {
+async function boundedCommand<T>(command: Array<string | number>, waitMs: number, options?: RedisCommandOptions): Promise<T | null> {
   let timeout: ReturnType<typeof setTimeout>;
   const limit = new Promise<null>((resolve) => { timeout = setTimeout(() => resolve(null), waitMs); });
   try {
-    return await Promise.race([redisCommand<T>(command).catch(() => null), limit]);
+    return await Promise.race([redisCommand<T>(command, options).catch(() => null), limit]);
   } finally {
     clearTimeout(timeout!);
   }
@@ -27,10 +27,10 @@ async function boundedCommand<T>(command: Array<string | number>, waitMs: number
 async function claimRedis(key: string, token: string, deadline: number): Promise<boolean> {
   let expired = false;
   let timeout: ReturnType<typeof setTimeout>;
-  const command = redisCommand<string>(['SET', key, token, 'NX', 'EX', TTL_SECONDS]).then(async (result) => {
+  const command = redisCommand<string>(['SET', key, token, 'NX', 'EX', TTL_SECONDS], { undo: ['EVAL', RELEASE, 1, key, token] }).then(async (result) => {
     if (result !== 'OK') return false;
     if (expired || Date.now() >= deadline) {
-      await redisCommand(['EVAL', RELEASE, 1, key, token]);
+      await redisCommand(['EVAL', RELEASE, 1, key, token], { mustArrive: true });
       return false;
     }
     return true;
@@ -50,10 +50,11 @@ export type FieldLock = (() => Promise<void>) & { renew: () => Promise<boolean> 
 export async function acquireFieldLock(channelId: number, itemId: number, field: string): Promise<FieldLock | null> {
   // `claimLease` puts the same prefix before the same name, so both kinds of lock hold each other off.
   const key = `${REDIS_KEY_PREFIX}runsheet:v3:field:${channelId}:${itemId}:${field}`;
-  const token = randomUUID();
   const redis = isRedisEnabled();
   const deadline = Date.now() + WAIT_MS;
   do {
+    // A new token each time: giving back an earlier claim never touches a later one.
+    const token = randomUUID();
     let acquired = false;
     if (redis) {
       acquired = await claimRedis(key, token, deadline);
@@ -83,7 +84,7 @@ export async function acquireFieldLock(channelId: number, itemId: number, field:
       timer.unref?.();
       const release = async () => {
         clearInterval(timer);
-        if (redis) await boundedCommand(['EVAL', RELEASE, 1, key, token], RELEASE_WAIT_MS);
+        if (redis) await boundedCommand(['EVAL', RELEASE, 1, key, token], RELEASE_WAIT_MS, { mustArrive: true });
         else if (locks.get(key)?.token === token) locks.delete(key);
       };
       return Object.assign(release, { renew });

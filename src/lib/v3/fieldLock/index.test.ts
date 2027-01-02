@@ -121,7 +121,7 @@ describe('field lock ownership', () => {
     holder = 'new-holder';
     finish('OK');
     await jest.advanceTimersByTimeAsync(0);
-    expect(jest.mocked(redisCommand)).toHaveBeenCalledWith(['EVAL', expect.stringContaining("redis.call('get', KEYS[1]) == ARGV[1]"), 1, expect.any(String), expect.any(String)]);
+    expect(jest.mocked(redisCommand)).toHaveBeenCalledWith(['EVAL', expect.stringContaining("redis.call('get', KEYS[1]) == ARGV[1]"), 1, expect.any(String), expect.any(String)], { mustArrive: true });
     expect(holder).toBe('new-holder');
   });
 

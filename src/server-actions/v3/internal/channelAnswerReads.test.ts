@@ -12,9 +12,8 @@ import { SharedPlanNotFoundError } from './sharedPlanSource';
 jest.mock('@/auth0-hooks/server/assertAuthenticated', () => ({ assertAuthenticated: jest.fn(async () => undefined) }));
 jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn() }));
 jest.mock('next/cache', () => jest.requireActual<any>('../plan/__fixtures__/fakeDataCache').nextCacheMock);
-jest.mock('@/server-actions/internal/redisClient', () => ({
-  isRedisEnabled: () => true,
-  redisCommand: jest.fn(async ([command, key, ttl, value]: [string, string, number, string]) => {
+jest.mock('@/server-actions/internal/redisClient', () => {
+  const redisCommand = jest.fn(async ([command, key, ttl, value]: [string, string, number, string]) => {
     if (command === 'SETEX') mockStored.set(key, { value, until: Date.now() + ttl * 1000 });
     if (command === 'INCR') {
       const next = Number(mockStored.get(key)?.value ?? 0) + 1;
@@ -23,8 +22,13 @@ jest.mock('@/server-actions/internal/redisClient', () => ({
     }
     const entry = mockStored.get(key);
     return command === 'GET' && entry && entry.until > Date.now() ? entry.value : null;
-  }),
-}));
+  });
+  return {
+    isRedisEnabled: () => true,
+    redisCommand,
+    redisCommandWithAvailability: async (command: [string, string, number, string]) => ({ available: true, value: await redisCommand(command) }),
+  };
+});
 
 const mockStored = new Map<string, { value: string; until: number }>();
 const RIGHT = { Id: 42, Name: 'MNL Example // December 20, 2026 // 10AM', ContentChannelTypeId: 13 };
