@@ -520,6 +520,15 @@ describe('a step back held for work still in flight (issue 759)', () => {
     expect(goBack).not.toHaveBeenCalled();
   }, 20_000);
 
+  it('keeps the mark of a step already dropped for a navigation, also past the cap', async () => {
+    const id = await held();
+    act(() => leavingWithOverlay());
+    await wait(5_100);
+    await answer();
+    expect(marked()).toBe(id);
+    expect(goBack).not.toHaveBeenCalled();
+  }, 15_000);
+
   it('leaves an entry closed under the given-up one where it is, for a later Back to step over', async () => {
     render(<Two />);
     press('Open outer');
