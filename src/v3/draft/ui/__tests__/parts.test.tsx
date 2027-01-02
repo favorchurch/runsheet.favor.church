@@ -73,6 +73,11 @@ describe('editor parts (issue 542)', () => {
     expect(screen.getByRole('alert').textContent).toBe(words);
   });
 
+  it('says a Save that got no answer may have been stored', () => {
+    render(<SaveFailedNote unanswered />);
+    expect(screen.getByRole('alert').textContent).toBe('No answer, so it may have been saved. Press Try again to check.');
+  });
+
   it('marks a changed field with the dot and the word', () => {
     const { container } = render(<FieldChanged />);
     expect(container.textContent).toBe('Changed');
