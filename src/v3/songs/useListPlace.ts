@@ -34,7 +34,8 @@ export const keepListPlace = () => store({ ...places(), [listHref()]: window.scr
 /**
  * Where the list was left. Under 900 an open song, or a form, takes the list's place: it opens at its top, and
  * closing it, by any way, puts the list back. So does a page made wide enough to be a window over the list. A
- * reload, and a return from another page, put the list back too once its rows are there.
+ * reload, and a return from another page, put the list back too once its rows are there. So does the end of the
+ * page's loading state, which takes the list away while the app router reads the page again.
  */
 export function useListPlace(place: string, inWindow: boolean, listed: boolean) {
   const left = useRef(0);
@@ -42,6 +43,8 @@ export function useListPlace(place: string, inWindow: boolean, listed: boolean) 
   const wasPage = useRef(false);
   /** The place to return to once the rows are in. */
   const back = useRef(0);
+  /** How far down the page was when its loading state took it away. The browser then goes to the top. */
+  const hiddenAt = useRef(0);
   const remember = useCallback(() => {
     const query = new URLSearchParams(window.location.search);
     if (!query.has('song') && !query.has('new')) left.current = window.scrollY;
@@ -81,12 +84,24 @@ export function useListPlace(place: string, inWindow: boolean, listed: boolean) 
     }
   });
 
+  // React ends the layout effects of what it hides, and starts them all again when it shows it.
+  useLayoutEffect(
+    () => () => {
+      hiddenAt.current = window.scrollY;
+    },
+    [],
+  );
+
   useLayoutEffect(() => {
     const isPage = place !== '' && !inWindow;
     const before = wasPage.current;
     wasPage.current = isPage;
+    const hidden = hiddenAt.current;
+    hiddenAt.current = 0;
     if (isPage) window.scrollTo(0, 0);
-    else if (before && left.current > 0) return restoreScroll(left.current);
+    else if (before) {
+      if (left.current > 0) return restoreScroll(left.current);
+    } else if (hidden > 0) window.scrollTo(0, hidden);
   }, [place, inWindow]);
 
   useLayoutEffect(() => {

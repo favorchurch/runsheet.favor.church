@@ -14,6 +14,7 @@ import {
   type SongUsage,
 } from '@/v3/songs/view';
 import { parseLibrary, songsFor, toLibrarySong, wordsById, type RockSongItem } from './library';
+import { letterOf } from './letters';
 import { asSongsQuery, PAGE_SIZE, pageOfSongs, twinOf, usageOfSongs } from './query';
 import type { SongsQuery } from './types';
 
@@ -130,6 +131,22 @@ describe.each([
     }
     expect(pageOfSongs(library, asSongsQuery({ find: 'no such words', page: 7 }), canEdit)).toMatchObject({ page: 1, pages: 1, total: 0, songs: [] });
   });
+});
+
+it('says where each letter starts over every page, and only of a list by title', () => {
+  const asked = (query: object, usage?: SongUsage) => pageOfSongs(library, asSongsQuery(query), true, usage);
+  const { all } = everyPage(true, {});
+  const rows = all.flatMap((page) => page.songs);
+  const { letters } = asked({ page: 2 });
+  expect(letters!.length).toBeGreaterThan(2);
+  for (const [letter, at] of letters!) {
+    expect(letterOf(rows[at].title)).toBe(letter);
+    expect(rows.slice(0, at).some((song) => letterOf(song.title) === letter)).toBe(false);
+  }
+  expect(asked({ sort: 'new' })).not.toHaveProperty('letters');
+  expect(asked({ sort: 'most' }, USAGE)).not.toHaveProperty('letters');
+  expect(asked({ sort: 'most' })).toHaveProperty('letters');
+  expect(asked({ find: 'no such words' }).letters).toEqual([]);
 });
 
 describe('a reader', () => {

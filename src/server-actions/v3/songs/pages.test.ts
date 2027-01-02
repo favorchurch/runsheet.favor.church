@@ -137,6 +137,24 @@ describe('usage with a page', () => {
     expect(page).not.toHaveProperty('usage');
   });
 
+  it('orders the songs of each artist, and without it the artists still come', async () => {
+    expect(await readArtistsPage()).toMatchObject({
+      ok: true,
+      artists: [{ name: null, songs: 2, recent: ['Harbor Light', 'Harbor Light (Live)'], last: { date: '2020-12-06', campus: 'MNL' } }],
+      letters: [],
+    });
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    fakeDataCache.reset();
+    const working = rock.getMockImplementation()!;
+    rock.mockImplementation((async (path: string, params: Record<string, string>) => {
+      if (path === '/AttributeValues') throw new Error('Rock API error: 500');
+      return working(path, params);
+    }) as never);
+    const page = await readArtistsPage();
+    expect(page).toMatchObject({ ok: true, usageFailed: true, artists: [{ songs: 2 }] });
+    expect(JSON.stringify(page)).not.toContain('last');
+  });
+
   it('is given for the songs of a page, and for nothing else', async () => {
     expect(await readPageUsage([1, 2])).toMatchObject({ ok: true, usage: { 1: { sung: 1 } } });
     expect(await readPageUsage([2])).toEqual({ ok: true, usage: {} });
