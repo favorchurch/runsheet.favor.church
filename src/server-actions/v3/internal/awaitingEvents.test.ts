@@ -291,3 +291,27 @@ describe('the reads', () => {
     }
   });
 });
+
+
+describe('mixed date suffixes in campus services', () => {
+  it.each([['(2027-01-03)', '01/03'], ['01/03', '(2027-01-03)']])('matches Rock %s with runsheets %s and keeps January 24', async (rockSuffix, sheetSuffix) => {
+    schedules = [
+      { Id: 1109, Name: `MNL Metrotent 10AM ${rockSuffix}`, CategoryId: 417, iCalendarContent: event('DTSTART:20270103T100000') },
+      { Id: 1110, Name: `MNL Metrotent 4PM ${rockSuffix}`, CategoryId: 417, iCalendarContent: event('DTSTART:20270103T160000') },
+      { Id: 1113, Name: 'MNL Metrotent 10AM 01/24', CategoryId: 417, iCalendarContent: event('DTSTART:20270124T100000') },
+    ];
+    const channels = [
+      { Id: 42, Name: `MNL Metrotent ${sheetSuffix} // January 3, 2027 // 10AM` },
+      { Id: 43, Name: `MNL Metrotent ${sheetSuffix} // January 3, 2027 // 4PM` },
+      { Id: 44, Name: 'MNL Metrotent 01/24 // January 24, 2027 // 4PM' },
+    ];
+    const rows = await list(editorOf('MNL'), channels);
+    expect(rows.map(row => [row.date, row.awaiting?.scheduleId])).toEqual([['2027-01-24', 1113]]);
+  });
+
+  it('keeps a conflicting suffix in the compared name', async () => {
+    schedules = [{ Id: 1109, Name: 'MNL Metrotent 10AM 01/03', CategoryId: 417, iCalendarContent: event('DTSTART:20270103T100000') }];
+    const rows = await list(editorOf('MNL'), [{ Id: 44, Name: 'MNL Metrotent 01/24 // January 3, 2027 // 10AM' }]);
+    expect(rows.map(row => row.awaiting?.scheduleId)).toEqual([1109]);
+  });
+});

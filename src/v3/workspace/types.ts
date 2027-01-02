@@ -30,11 +30,7 @@ export interface WorkspaceChange {
 }
 
 export interface WorkspaceChanges {
-  items: WorkspaceChange[];
-  /** Relative time of the newest change, e.g. "12 min ago". */
-  latest: string;
-  onMarkSeen?: () => void;
-}
+  items: WorkspaceChange[];}
 
 /**
  * Structural plan writes the timeline offers to editors. The real route binds the V3 plan server

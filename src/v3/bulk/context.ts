@@ -28,7 +28,7 @@ export interface BulkGridContextValue {
   zoom?: ZoomStore;
   /**
    * Issue 520: the page's blocks above the table, which the grid draws at the start of its own scroller, so they
-   * scroll away with it: the service header, then Key roles and the change bar.
+   * scroll away with it: the service header, then Key roles.
    */
   lead?: { header: ReactNode; below: ReactNode };
   /** Short date shown when prep starts on another date than the event (issue 645). */

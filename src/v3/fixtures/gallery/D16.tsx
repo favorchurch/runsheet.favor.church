@@ -21,7 +21,6 @@ import {
   ActivityRow,
   Avatar,
   Button,
-  Dot,
   IconButton,
   Menu,
   RunsheetIcon,
@@ -137,15 +136,6 @@ export function D16KeyboardFocusRing() {
 
           <div className="v3-svc-body">
             <section className="v3-tl" aria-label="Cards">
-              <div className="v3-chg-bar">
-                <Dot />
-                <span>
-                  <b>{svc.changes.count} changes</b> since you last opened. Latest {svc.changes.latest}.
-                </span>
-                <button type="button" className="v3-btn v3-btn-quiet">
-                  Mark as seen
-                </button>
-              </div>
               <ul>
                 {svc.activities.map((act, index) => (
                   <ActivityRow
