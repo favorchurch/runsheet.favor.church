@@ -27,7 +27,7 @@ const isBusy = () =>
   window.getSelection()?.isCollapsed === false;
 
 const isOnPage = (target: EventTarget | null) =>
-  target instanceof Element && target.closest('.v3-main') !== null && !target.closest('.v3-top, .v3-toast, input, textarea, select');
+  target instanceof Element && target.closest('.v3-main') !== null && !target.closest('.v3-top, .v3-toast, .sg-letters, input, textarea, select');
 
 /** A clear swipe to the left opens the next page of the list, one to the right the page before. The list gives a little under the finger. */
 export function useSwipePages(
@@ -45,11 +45,14 @@ export function useSwipePages(
     if (!on) return;
     let drag: { id: number; on: EventTarget; x: number; y: number; locked: boolean; samples: { t: number; x: number }[] } | null = null;
     let offset = 0;
+    /** The list that moved. The page's loading state hides it, and React lets go of `list` until it shows again. */
+    let moved: HTMLElement | null = null;
     let spring: { stop(): void } | null = null;
 
     const draw = (x: number) => {
       offset = x;
-      if (list.current) list.current.style.translate = x ? `${x}px 0` : '';
+      moved = list.current ?? moved;
+      if (moved) moved.style.translate = x ? `${x}px 0` : '';
     };
     const end = () => {
       const ended = drag;

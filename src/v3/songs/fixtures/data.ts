@@ -443,7 +443,7 @@ export function writtenLibrary(): MadeLibrary {
 
 /** One page of artists as `readArtistsPage` answers it. */
 export function fixtureArtists(query: ArtistsQuery, made: MadeLibrary = mockLibrary()): Extract<ArtistsPageAnswer, { ok: true }> {
-  return { ok: true, ...pageOfArtists(made, asArtistsQuery(query)) };
+  return { ok: true, ...pageOfArtists(made, asArtistsQuery(query), made.usage) };
 }
 
 /** One page as `readSongsPage` answers it: the server's own rules over the made-up songs. */

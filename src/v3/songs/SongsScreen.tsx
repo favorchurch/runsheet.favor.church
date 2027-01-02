@@ -22,6 +22,7 @@ import { NoOverlayEntry } from '@/v3/ui/overlayHistory';
 import { ArtistsView } from './ArtistsView';
 import { Frame, ListSwitch, LOADING, NotRead, PHONE, SUB, useListTop, useMedia, WINDOW, clock } from './frame';
 import { SongForm, type SongEditing, type SongFormProps } from './edit/SongForm';
+import { Letters } from './Letters';
 import { SongList } from './SongList';
 import { SongPages } from './SongPages';
 import { SongPaneBar } from './SongPaneBar';
@@ -429,12 +430,17 @@ function SongsView({ loaders, access = '', renderSong, initialSungOpen = false, 
     );
   } else {
     let list: ReactNode = null;
+    // By title alone, and not for the few songs of one artist.
+    const letters = shown.letters && shown.letters.length > 1 && !address.artist ? shown.letters : undefined;
     if (earlier && (address.archived || address.missing)) {
       // Only for people who can edit: it waits for the new answer.
       list = LOADING;
     } else if (rows.length > 0) {
       list = (
         <>
+          {letters ? (
+            <Letters places={letters} list={listRef} page={shown.page} held={held} loading={loading} rows={shown} online={online} what="songs" onPage={turnTo} />
+          ) : null}
           <div className="sg-list" ref={listRef} aria-busy={loading || undefined}>
             <SongList
               songs={rows}
@@ -445,6 +451,8 @@ function SongsView({ loaders, access = '', renderSong, initialSungOpen = false, 
               onOpen={openSong}
               canEdit={canEdit}
               narrow={phone}
+              letters={letters !== undefined}
+              bands={letters !== undefined && !inWindow}
               year={year}
             />
           </div>

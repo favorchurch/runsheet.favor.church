@@ -29,7 +29,7 @@ function mount(search = '', over: Partial<SongsLoaders> = {}, online = true) {
   return loaders;
 }
 
-const names = () => Array.from(document.querySelectorAll('.sg-artists .v3-row-t'), (el) => el.textContent);
+const names = () => Array.from(document.querySelectorAll('.sg-artists .sg-who-n'), (el) => el.textContent);
 const titles = () => document.querySelectorAll('.sg-tbl .sg-t');
 const params = () => Object.fromEntries(new URLSearchParams(window.location.search));
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
@@ -94,7 +94,7 @@ it('opens the songs of an artist, and goes back to the same page, place and row'
   fireEvent.scroll(window);
   const row = document.querySelectorAll<HTMLElement>('[data-artist]')[3];
   const name = row.dataset.artist!;
-  const count = Number.parseInt(row.querySelector('.sg-row-end')!.textContent!, 10);
+  const count = Number.parseInt(row.querySelector('.sg-who-c')!.textContent!, 10);
   fireEvent.click(row);
   await songs();
   expect(params()).toEqual({ songwriter: name });
@@ -230,4 +230,58 @@ it('has no switch where artists cannot be read, and then shows the songs for the
   mount('?view=songwriters', { artists: undefined });
   await songs();
   expect(screen.queryByRole('button', { name: ARTISTS.tab })).toBeNull();
+});
+
+it('shows the songs sung last under each name, on cards from 900 and in letter bands under it', async () => {
+  const first = fixtureArtists({}, made).artists[0];
+  mount('?view=songwriters');
+  await artists();
+  const card = document.querySelector<HTMLElement>('[data-artist="Ana Alcaraz"]')!;
+  expect(Array.from(card.querySelectorAll('.sg-card-s'), (line) => line.textContent)).toEqual(first.recent.slice(0, 2));
+  expect(card).toHaveTextContent(`${first.songs} songs`);
+  cleanup();
+  windowOfWidth(390);
+  mount('?view=songwriters');
+  await artists();
+  const row = document.querySelector<HTMLElement>('[data-artist="Ana Alcaraz"]')!;
+  expect(Array.from(row.querySelectorAll('.sg-who-s > span'), (title) => title.textContent)).toEqual(first.recent);
+});
+
+it('says when the one song of a card was sung, and nothing when that could not be read', async () => {
+  const one = { name: 'Solo Writer', songs: 1, recent: ['Amber'] };
+  const answer = (artist: object, more = {}) => async () =>
+    ({ ok: true as const, artists: [{ ...one, ...artist }], total: 1, page: 1, pages: 1, artistCount: 1, letters: [['S', 0]] as Array<[string, number]>, ...more });
+  const line = async (over: Partial<SongsLoaders>) => {
+    mount('?view=songwriters', over);
+    await artists();
+    const lines = Array.from(document.querySelectorAll('.sg-card-s'), (el) => el.textContent);
+    cleanup();
+    return lines;
+  };
+  expect(await line({ artists: answer({ last: { date: '2026-12-27', campus: 'MNL' } }) })).toEqual(['Amber', expect.stringMatching(/^Sung 27 Dec.* · MNL$/)]);
+  expect(await line({ artists: answer({}) })).toEqual(['Amber', 'Not sung yet']);
+  expect(await line({ artists: answer({}, { usageFailed: true }) })).toEqual(['Amber']);
+});
+
+it.each([1440, 390])('shows nothing of what was sung from an earlier access while the list is read again, at %i', async (width) => {
+  windowOfWidth(width);
+  window.history.replaceState(window.history.state, '', '/songs?view=songwriters');
+  let give: (() => void) | undefined;
+  const last = { date: '2026-12-27', campus: 'MNL' };
+  const answer = (recent: string) => ({ ok: true as const, artists: [{ name: 'Solo Writer', songs: 1, recent: [recent], theme: 'Grace', last }], total: 1, page: 1, pages: 1, artistCount: 1, letters: [] });
+  const loaders: SongsLoaders = {
+    page: async (query) => fixturePage(true, query, made),
+    artists: jest.fn().mockResolvedValueOnce(answer('Amber')).mockReturnValueOnce(new Promise((done) => (give = () => done(answer('Cedar'))))),
+    usage: async (ids) => fixturePageUsage(ids, made),
+  };
+  const { rerender } = render(<SongsScreen loaders={loaders} online access="all" />);
+  await artists();
+  const row = () => document.querySelector('[data-artist]')!;
+  expect(row()).toHaveTextContent('Amber');
+  rerender(<SongsScreen loaders={loaders} online access="less" />);
+  expect(row().textContent).toBe('Solo Writer1 song');
+  expect(row().className).not.toContain('v3-tone');
+  await waitFor(() => expect(give).toBeDefined());
+  await act(async () => give!());
+  expect(row()).toHaveTextContent('Cedar');
 });

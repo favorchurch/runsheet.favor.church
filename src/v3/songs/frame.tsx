@@ -17,6 +17,9 @@ const WINDOW_MIN_WIDTH = 900;
 const PHONE_MAX_WIDTH = 599;
 export const WINDOW = `(min-width: ${WINDOW_MIN_WIDTH}px)`;
 export const PHONE = `(max-width: ${PHONE_MAX_WIDTH}px)`;
+/** Room for the tall bar of letters: under the window's width, and not on a phone on its side. */
+const TALL_MIN_HEIGHT = 560;
+export const TALL = `(max-width: ${WINDOW_MIN_WIDTH - 1}px) and (min-height: ${TALL_MIN_HEIGHT}px)`;
 
 const media = (query: string) => (typeof window.matchMedia === 'function' ? window.matchMedia(query) : null);
 
