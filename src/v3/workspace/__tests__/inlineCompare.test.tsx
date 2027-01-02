@@ -11,6 +11,7 @@ import { useState } from 'react';
 import type { ServicePlan } from '@/lib/v3/plan/types';
 import { fixtureActions } from '../fixtures/data';
 import { ServiceWorkspace, type ServiceWorkspaceProps } from '../ServiceWorkspace';
+import { CarryContext } from '../savedView';
 import { StubGrid } from '@/v3/workspace/__fixtures__/stubGrid';
 
 configure({ asyncUtilTimeout: 5000 });
@@ -47,6 +48,29 @@ const toggles = dayBar;
 const layoutIcons = () => within(screen.getByRole('group', { name: 'View' })).getAllByRole('button');
 
 describe('compare in the workspace (issue 303, Rico compare R4)', () => {
+  it('scrolls a read-first planner to the activity instead of the saved reading anchor without opening an editor', () => {
+    const plan = sourcePlan(true);
+    const scroll = jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    const restore = jest.fn();
+    window.scrollBy = restore;
+    const carry = { read: null, taken: { channelId: plan.channelId, expanded: [], disclosures: [], view: 'all' as const, anchor: { id: plan.activities[0].id, top: 100 } } };
+    const live = { phase: 'running', readFirst: true, editing: false, setEditing: () => undefined, clock: null, schedule: { dateKey: '2026-12-13', timeZone: 'Asia/Manila', campusName: 'Manila' } } as unknown as ServiceWorkspaceProps['live'];
+    render(<CarryContext.Provider value={carry}><Workspace plan={plan} actions={fixtureActions(plan)} live={live} focusActivityId={plan.activities[1].id} renderEditor={() => <aside aria-label="Edit activity" />} /></CarryContext.Provider>);
+    expect(scroll).toHaveBeenCalled();
+    expect(restore).not.toHaveBeenCalled();
+    expect(screen.queryByRole('complementary', { name: 'Edit activity' })).not.toBeInTheDocument();
+    scroll.mockRestore();
+  });
+
+  it('keeps the saved reading place when the focused activity has gone since its link was made', () => {
+    const plan = sourcePlan(true);
+    const restore = jest.fn();
+    window.scrollBy = restore;
+    const carry = { read: null, taken: { channelId: plan.channelId, expanded: [], disclosures: [], view: 'all' as const, anchor: { id: plan.activities[0].id, top: 100 } } };
+    render(<CarryContext.Provider value={carry}><Workspace plan={plan} actions={fixtureActions(plan)} focusActivityId={999999} /></CarryContext.Provider>);
+    expect(restore).toHaveBeenCalledWith(0, -100);
+  });
+
   it('puts the same-day toggles in the second bar of Cards; a toggle shows the whole run as one table in place of the timeline', async () => {
     setup();
     const group = await toggles();

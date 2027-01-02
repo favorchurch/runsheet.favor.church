@@ -179,3 +179,35 @@ describe('M3 the cell menu never covers its cell', () => {
     }
   });
 });
+
+describe('placeMenu over a bar at the foot of the table (runsheet 756)', () => {
+  const size = { width: 228, height: 300 };
+  /** The Save bar's top is at 700: nothing of the menu goes under it. */
+  const view = { width: 390, height: 700, top: 100 };
+  const bottomOf = (place: ReturnType<typeof placeMenu>, height: number) => place.end ?? place.top + Math.min(height, place.maxHeight ?? height);
+
+  it.each([
+    ['a low cell', cellAt(640, 10, 44, 120)],
+    ['a high cell', cellAt(120, 10, 44, 120)],
+    ['a cell under the bar', cellAt(760, 10, 44, 120)],
+  ])('stays above it beside %s', (_name, cell) => {
+    const place = placeMenu(cell, size, view);
+    expect(bottomOf(place, size.height)).toBeLessThanOrEqual(view.height - MENU_MARGIN);
+    expect(place.top).toBeGreaterThanOrEqual(view.top);
+  });
+
+  it('scrolls inside itself when taller than both sides, never past the bar and never over the cell', () => {
+    const tall = { width: 228, height: 900 };
+    const cell = cellAt(400, 10, 44, 370);
+    const place = placeMenu(cell, tall, view);
+    expect(place.maxHeight).toBeLessThan(tall.height);
+    expect(bottomOf(place, tall.height)).toBeLessThanOrEqual(view.height - MENU_MARGIN);
+    expect(bottomOf(place, tall.height) <= cell.top || place.top >= cell.bottom).toBe(true);
+  });
+
+  it('scrolls inside the room beside a cell that has a side free', () => {
+    const tall = { width: 228, height: 900 };
+    const place = placeMenu(cellAt(400, 10, 44, 100), tall, { width: 1440, height: 700 });
+    expect(place.maxHeight).toBe(700 - 2 * MENU_MARGIN);
+  });
+});

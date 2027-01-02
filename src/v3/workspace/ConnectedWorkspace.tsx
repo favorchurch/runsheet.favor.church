@@ -3,7 +3,7 @@
 import { ClockIcon } from '@heroicons/react/24/outline';
 import { PrefetchKind } from 'next/dist/client/components/router-reducer/router-reducer-types';
 import { useRouter } from 'next/navigation';
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import type { CampusClock } from '@/lib/runsheetLiveProgress';
 import { sendAsMine } from '@/v3/offline/deviceTurn';
 import { prepareSaveFieldInput } from '@/lib/v3/plan/clientSave';
@@ -64,6 +64,7 @@ import type { AwarenessClient } from '@/v3/awareness/types';
 import { VersionHistory } from '@/v3/history';
 import { historyClient } from '@/v3/history/client';
 import { Toast, type MenuItem } from '@/v3/ui';
+import { releaseOverlayEntry } from '@/v3/ui/overlayHistory';
 // end T12
 // Issue 308: apply this visit's saves to the day's other services.
 import { ApplySheet } from '@/v3/apply/ApplySheet';
@@ -249,6 +250,8 @@ function OpenWorkspace({ plan: loaded, current, rosterMark, title, time, date, s
   const flushRef = useRef<(() => void) | undefined>(undefined);
   const goToNewDay = useCallback(() => {
     flushRef.current?.();
+    // The replace below stays on this path, so an open editor's entry would keep its mark (issue 759).
+    releaseOverlayEntry();
     // The new day's service is chosen afresh: the pinned one is not today's any more.
     router.replace('/runsheet', { scroll: false });
   }, [router]);
@@ -284,7 +287,11 @@ function OpenWorkspace({ plan: loaded, current, rosterMark, title, time, date, s
   const onPickService = useCallback(
     (id: number) => {
       if (id === channelId && explicitSelection) return;
-      if (id !== channelId) pickedService = id;
+      if (id !== channelId) {
+        pickedService = id;
+        // As for a new day: closing the editor with this service must not step back over the pick.
+        releaseOverlayEntry();
+      }
       router.replace(`/runsheet?service=${id}`, { scroll: false });
     },
     [channelId, explicitSelection, router],
@@ -304,8 +311,8 @@ function OpenWorkspace({ plan: loaded, current, rosterMark, title, time, date, s
   }, [entry, channelId, explicitSelection]);
 
   // A link from compare names an activity once; the address drops it so a reload opens the service
-  // as usual, without a navigation.
-  useEffect(() => {
+  // as usual, without a navigation. Drop it before the editor pushes its history entry.
+  useLayoutEffect(() => {
     if (openActivityId === undefined) return;
     const url = new URL(window.location.href);
     if (!url.searchParams.has('activity')) return;

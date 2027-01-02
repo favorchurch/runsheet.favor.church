@@ -197,3 +197,16 @@ export function partitionRunsheetChannelsByRecency<T extends { name: string }>(
   }
   return { upcoming, past };
 }
+
+/** Reads a valid month/day suffix without assigning it a year. */
+export function splitTrailingMonthDay(value: string): { text: string; monthDay: string | null } {
+  const match = value.match(/\s+(\d{1,2})\/(\d{1,2})\s*$/);
+  if (!match) return { text: value.trim(), monthDay: null };
+  const month = Number(match[1]);
+  const day = Number(match[2]);
+  const date = new Date(Date.UTC(2000, month - 1, day));
+  if (month < 1 || month > 12 || day < 1 || date.getUTCMonth() !== month - 1) {
+    return { text: value.trim(), monthDay: null };
+  }
+  return { text: value.slice(0, match.index).trim(), monthDay: `${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}` };
+}

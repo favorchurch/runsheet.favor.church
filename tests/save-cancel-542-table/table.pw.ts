@@ -207,9 +207,10 @@ test('every way of changing the Table joins one draft, and nothing is sent', asy
   await page.mouse.move(grip.x + grip.width / 2, target.y + target.height - 4, { steps: 8 });
   await page.mouse.up();
   await expect(table(page).locator('tr.v3-dm-moved')).toHaveCount(2);
-  // With a draft, Delete asks nothing.
-  await menu(page, 4, 'Delete activity');
-  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  // Delete asks first (runsheet 756).
+  await menu(page, 4, 'Delete row');
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete row' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(rows(page).nth(4)).toHaveClass(/v3-dm-deleted/);
 
   await hideAndWait(page);
