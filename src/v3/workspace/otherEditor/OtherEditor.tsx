@@ -107,6 +107,10 @@ function DraftedOtherEditor({ request, handle, identity, services, api, client, 
     setPlan(request.plan);
   }, [request.plan]);
 
+  const aside = useRef<HTMLElement>(null);
+  /** The editor is playing its way out: its close, and the step back over it, are still to come. */
+  const onTheWayOut = () => Boolean(aside.current?.querySelector('.v3-ed[inert]'));
+
   const sendRef = useRef(send);
   sendRef.current = send;
   const personId = identity?.personId;
@@ -165,9 +169,9 @@ function DraftedOtherEditor({ request, handle, identity, services, api, client, 
 
   /** Someone else's change landed: a newer read reaches the draft, which says where the two differ. */
   const reload = async (): Promise<void> => {
-    // A read made around a Save may hold the values from before it: it is asked for after.
-    while (savingRef.current && !gone.current) await sleep(100);
-    // Nor asked while a closed editor still steps back, or once it is gone.
+    // A read made around a Save may hold the values from before it: it is asked for after. Nor is one asked
+    // on the editor's way out, as it would still be in flight at the step back, or once the editor is gone.
+    while ((savingRef.current || onTheWayOut()) && !gone.current) await sleep(100);
     await stepsLanded();
     if (gone.current) return;
     const before = stores.current;
@@ -215,14 +219,13 @@ function DraftedOtherEditor({ request, handle, identity, services, api, client, 
 
   /** An editor on its way out would close what is opened in it, so that opens in a new one. */
   const [round, setRound] = useState(0);
-  const aside = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!draft.ready || opened.current === request.seq) return;
     // A closed editor's step back lands first: an entry added before that would be the one it leaves. A later
     // tap anywhere in compare replaces what waits here.
     return afterOverlayStep(() => {
       opened.current = request.seq;
-      if (aside.current?.querySelector('.v3-ed[inert]')) setRound((was) => was + 1);
+      if (onTheWayOut()) setRound((was) => was + 1);
       draft.openEditor(request.activityId);
     });
     // Once for each tap.

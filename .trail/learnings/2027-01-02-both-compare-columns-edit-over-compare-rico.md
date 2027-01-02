@@ -26,7 +26,7 @@ Clearing Compare and then opening the editor over the Timeline: Close then lande
 A fixed delay before the other editor's presence leave, or queueing it in afterOverlayStep's single slot: a delay guesses at a slow browser, and a tap waiting to open an editor uses that slot.
 
 ## Watch out
-No server action just before an overlay's step back: a Back with one in flight makes the app router drop it and load the page anew, losing scroll and focus. Use onceStepsLand. An action already in flight at a close (heartbeat, song read, presence poll) still does this.
+No server action just before an overlay's step back: a Back with one in flight makes the app router drop it and load the page anew, losing scroll and focus. Use onceStepsLand. Under 1180px the editor animates out before it closes, so such work must also wait while .v3-ed[inert]. An action already in flight at a close (heartbeat, song read, presence poll) still does this.
 Don't reset this service's editor on mount when Compare is off, or a ?activity= deep link loses its editor.
 At 1180px and up Compare has no timeline grid, so its editor needs its own fixed-drawer rule.
 A test after one that follows a link out of an overlay must wait a second: no overlay steps back until then.

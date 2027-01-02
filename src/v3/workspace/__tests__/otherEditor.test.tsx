@@ -759,19 +759,19 @@ describe('what stays apart, and what comes back (runsheet 542)', () => {
   });
 });
 
+/** A phone, whose editor plays its way out: the animation never reports finished, so it closes at the cap. */
+function phoneWithMotion() {
+  const width = window.innerWidth;
+  window.innerWidth = 390;
+  const animate = Object.getOwnPropertyDescriptor(Element.prototype, 'animate');
+  Element.prototype.animate = () => ({ finished: new Promise(() => undefined), cancel: () => undefined }) as unknown as Animation;
+  return () => {
+    window.innerWidth = width;
+    if (animate) Object.defineProperty(Element.prototype, 'animate', animate);
+    else delete (Element.prototype as { animate?: unknown }).animate;
+  };
+}
 describe('a time tapped while an editor over Compare is still closing (runsheet 542, issue 759)', () => {
-  /** A phone, whose editor plays its way out: the animation never reports finished, so it closes at the cap. */
-  function phoneWithMotion() {
-    const width = window.innerWidth;
-    window.innerWidth = 390;
-    const animate = Object.getOwnPropertyDescriptor(Element.prototype, 'animate');
-    Element.prototype.animate = () => ({ finished: new Promise(() => undefined), cancel: () => undefined }) as unknown as Animation;
-    return () => {
-      window.innerWidth = width;
-      if (animate) Object.defineProperty(Element.prototype, 'animate', animate);
-      else delete (Element.prototype as { animate?: unknown }).animate;
-    };
-  }
   /** history.back() that lands `ms` late, as on a slow browser. */
   function lateBack(ms: number) {
     const real = window.history.back.bind(window.history);
@@ -1058,7 +1058,8 @@ describe("the other service's editor closes with no server action under its step
     expect(left()).toEqual([[OTHER]]);
   });
 
-  it("does not read the service again for someone else's change once a Save has closed the editor", async () => {
+  /** A Save on its way, and someone else's change read about meanwhile: the read of the plan waits on the Save. */
+  async function savingOverAChange() {
     let answer!: (result: SaveDraftResult) => void;
     send.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
     await openOther();
@@ -1077,17 +1078,38 @@ describe("the other service's editor closes with no server action under its step
         entries: channelId === OTHER ? [{ channelId, revision: 1, itemId: ACT.mc1, personId: 2, displayName: 'Paolo Reyes', changedAt: '2026-12-13T00:04:00.000Z', kind: 'updated', field: TITLE_FIELD_KEY } as never] : [],
       };
     });
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await waitFor(() => expect(told).toBe(true));
+    client.getChanges.mockImplementation(quiet);
+    return () => act(async () => answer(stored(send.mock.calls[0][0])));
+  }
+  const reads = () => mockLoadPlan.mock.calls.filter(([channelId]) => channelId === OTHER).length;
+
+  it("does not read the service again for someone else's change once a Save has closed the editor", async () => {
+    const saved = await savingOverAChange();
+    await saved();
+    await waitFor(() => expect(editor()).toBeNull());
+    await settle(300);
+    expect(reads()).toBe(0);
+  });
+
+  it("does not read the service again for someone else's change while the saved editor plays its way out", async () => {
+    const restore = phoneWithMotion();
     try {
-      await act(async () => {
-        document.dispatchEvent(new Event('visibilitychange'));
-      });
-      await waitFor(() => expect(told).toBe(true));
-      await act(async () => answer(stored(send.mock.calls[0][0])));
-      await waitFor(() => expect(editor()).toBeNull());
-      await settle(300);
-      expect(mockLoadPlan).not.toHaveBeenCalledWith(OTHER);
+      const saved = await savingOverAChange();
+      const back = watchedBack(200, reads);
+      await saved();
+      expect(document.querySelector('.v3-ed[inert]')).not.toBeNull();
+      // Longer than the read's wait on the Save, shorter than the way out.
+      await settle(400);
+      expect(reads()).toBe(0);
+      await waitFor(() => expect(back.spy).toHaveBeenCalled(), { timeout: 5000 });
+      await back.settled();
+      expect(back.seen).toEqual([0, 0]);
     } finally {
-      client.getChanges.mockImplementation(quiet);
+      restore();
     }
   });
 });

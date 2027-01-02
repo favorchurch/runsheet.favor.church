@@ -11,6 +11,7 @@ import {
   isOverlayStep,
   leavingWithOverlay,
   NoOverlayEntry,
+  onceStepsLand,
   openOverlayCount,
   OVERLAY_KEY,
   releaseOverlayEntry,
@@ -389,6 +390,30 @@ describe('an action that waits for the step back of a closed overlay (issue 759)
     afterOverlayStep(third)();
     await tick();
     expect(third).not.toHaveBeenCalled();
+  });
+
+  it('runs every onceStepsLand caller anyway, once each, when the step never lands', async () => {
+    const real = window.history.back.bind(window.history);
+    const never = jest.spyOn(window.history, 'back').mockImplementation(() => undefined);
+    const first = jest.fn();
+    const second = jest.fn();
+    openAndClose();
+    onceStepsLand(first);
+    onceStepsLand(second);
+    await wait(600);
+    expect(first).not.toHaveBeenCalled();
+    await wait(600);
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).toHaveBeenCalledTimes(1);
+    never.mockRestore();
+    const popped = nextPopState();
+    real();
+    await act(async () => {
+      await popped;
+    });
+    await tick();
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).toHaveBeenCalledTimes(1);
   });
 
   it('runs once anyway when the step never lands, and not again if it lands late', async () => {
