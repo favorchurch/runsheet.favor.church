@@ -2789,7 +2789,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
               : draft.conflictCount > 0
                 ? { kind: 'review', review: draft.conflictCount, count: draft.count }
                 : draft.failed
-                  ? { kind: 'failed', count: draft.count }
+                  ? { kind: 'failed', count: draft.count, unanswered: draft.unanswered }
                   : offline
                     ? { kind: 'offline', count: draft.count }
                     : { kind: 'changed', count: draft.count }

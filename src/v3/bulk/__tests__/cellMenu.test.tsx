@@ -674,7 +674,7 @@ describe('row actions join the draft and are undoable', () => {
     fireEvent.keyDown(titleBox(8), { key: 'Escape' });
     await pressSave();
     expect(titles()[7]).toBe('New activity');
-    expect(barText()).toContain('Could not save');
+    expect(barText()).toContain('No answer');
     expect(within(saveBar()).getByRole('button', { name: 'Try again' })).toBeEnabled();
   });
 });

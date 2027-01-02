@@ -13,7 +13,7 @@ export const PERSON = { id: 505, firstName: 'Ada', lastName: 'Editor', email: 'a
 const ADMIN_GROUP = 2;
 
 /** One entry per version appended to the store. */
-export const versions: Array<{ channelId: number; entries: unknown[] }> = [];
+export const versions: Array<{ channelId: number; entries: unknown[]; snapshot?: unknown }> = [];
 
 /** Every write that reached Rock or the version store. */
 export const writes = () => [...rock.writes().map((request) => `${request.method} ${request.url}`), ...versions.map((version) => `version ${version.channelId}`)];
@@ -44,10 +44,17 @@ async function answerRock(method: string, path: string, params: Record<string, s
   return null;
 }
 
-/** Appends are versions; every other read or write of the store finds nothing. */
-function answerStore(path: string, body: any): unknown {
+/** Appends are versions, and a service's versions can be read back; every other read or write finds nothing. */
+function answerStore(path: string, params: URLSearchParams, body: any): unknown {
+  if (path.endsWith('version_snapshots')) {
+    const channelId = Number(params.get('channel_id')?.replace('eq.', ''));
+    return versions
+      .map((version, index) => ({ id: index + 1, channel_id: version.channelId, revision: index + 1, actor_person_id: PERSON.id, actor_display_name: PERSON.firstName, created_at: new Date().toISOString(), summary: '', snapshot: version.snapshot }))
+      .filter((version) => version.channel_id === channelId)
+      .reverse();
+  }
   if (!path.includes('/rpc/') || !Array.isArray(body?.p_entries)) return [];
-  versions.push({ channelId: body.p_channel_id, entries: body.p_entries });
+  versions.push({ channelId: body.p_channel_id, entries: body.p_entries, snapshot: body.p_snapshot });
   const revision = versions.length;
   return body.p_entries.map((entry: object, index: number) => ({
     id: revision * 1000 + index,
@@ -73,7 +80,7 @@ export function startFake(port: number): Promise<() => Promise<void>> {
         response.writeHead(status, { 'content-type': 'application/json' });
         response.end(JSON.stringify(value ?? null));
       };
-      if (url.pathname.startsWith('/store/')) return respond(200, answerStore(url.pathname, body));
+      if (url.pathname.startsWith('/store/')) return respond(200, answerStore(url.pathname, url.searchParams, body));
       const path = url.pathname.replace(/^\/api/, '');
       answerRock(request.method ?? 'GET', path, Object.fromEntries(url.searchParams), body).then(
         (value) => respond(200, value),
