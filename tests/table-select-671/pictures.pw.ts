@@ -368,15 +368,16 @@ test('U10 820: a block, its menu and the cleared state on a tablet', async ({ br
 
 /**
  * The editor's Table both before and after this change has: the three services of the same day (issue 670). `before`
- * is what it measured at the merge base with main, ccad4980, and `now` on this branch. ROOM_BEFORE_URL, a server of
+ * is what it measured at the merge base with main, ccad4980, and `now` on this branch: 61px more since issue 758 took
+ * away the strip that counted changes above the table. ROOM_BEFORE_URL, a server of
  * that commit, measures `before` again and draws the two side by side.
  */
 const NUMBERS = path.resolve(__dirname, '../..', '.scratch/table-select-671');
 const ROOM_SCENE = '/dev/v3/S670-tabs?view=bulk';
 const ROOM: Record<number, Record<'before' | 'now', { room: number; whole: number }>> = {
-  390: { before: { room: 512, whole: 6 }, now: { room: 512, whole: 6 } },
-  820: { before: { room: 848, whole: 10 }, now: { room: 848, whole: 10 } },
-  1440: { before: { room: 564, whole: 8 }, now: { room: 564, whole: 8 } },
+  390: { before: { room: 512, whole: 6 }, now: { room: 573, whole: 7 } },
+  820: { before: { room: 848, whole: 10 }, now: { room: 909, whole: 10 } },
+  1440: { before: { room: 564, whole: 8 }, now: { room: 625, whole: 8 } },
 };
 
 /** AC2's numbers of the handoff for /dev/v3/S671-table, which the merge base does not have, as select.pw.ts holds them. */
