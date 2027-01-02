@@ -1029,7 +1029,7 @@ describe('month/day event suffixes', () => {
     ] });
     const rock = matches.find(m => m.source === 'rock' && m.sessions.some(s => s.scheduleId === 1109));
     expect(rock?.sessions.map(s => [s.scheduleId, s.hasRunsheet, s.channelId])).toEqual([[1109, true, 42], [1110, true, 43]]);
-    expect(matches.flatMap(m => m.sessions).find(s => s.scheduleId === 1113)?.hasRunsheet).not.toBe(true);
+    expect(matches.flatMap(m => m.sessions).find(s => s.scheduleId === 1113)).toBeUndefined();
   });
   it('finds dated and undated titles as duplicate sessions', () => {
     const existing = 'MNL Metrotent // January 3, 2027 // 10AM';
