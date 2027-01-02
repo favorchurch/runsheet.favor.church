@@ -69,23 +69,25 @@ const measureBar = (page: Page) =>
   });
 
 test.describe('navigation', () => {
-  test('Songs is the fourth tab and the fourth rail link, and current', async ({ page }) => {
+  test('Songs has no tab and no rail link, and no other one is marked (issue 766)', async ({ page }) => {
     await open(page, 'library', PHONE);
     await ready(page);
-    expect(await tabNames(page)).toEqual(['Home', 'Roster', 'Services', 'Songs']);
-    await expect(page.locator('.v3-tabbar [aria-current=page]')).toContainText('Songs');
+    expect(await tabNames(page)).toEqual(['Home', 'Roster', 'Services']);
+    await expect(page.locator('.v3-tabbar [aria-current=page]')).toHaveCount(0);
     await open(page, 'library', DESKTOP);
-    await expect(page.locator('.v3-rail .v3-nav .v3-tab').nth(3)).toHaveText('Songs');
-    await expect(page.locator('.v3-rail [aria-current=page]')).toContainText('Songs');
+    await expect(page.locator('.v3-rail .v3-nav')).toContainText('Services');
+    await expect(page.locator('.v3-rail .v3-nav')).not.toContainText('Songs');
+    await expect(page.locator('.v3-rail [aria-current=page]')).toHaveCount(0);
   });
 
-  test('while a service is running, five tabs with Runsheet last', async ({ page }) => {
+  test('while a service is running, four tabs with Runsheet last', async ({ page }) => {
     for (const size of [SMALL, PHONE]) {
       await open(page, 'library-live', size);
       await expect(page.locator('.v3-tabbar .v3-live-dot')).toBeVisible();
       const bar = await measureBar(page);
-      expect(bar.names).toEqual(['Home', 'Roster', 'Services', 'Songs', 'Runsheet']);
-      expect(bar).toMatchObject({ current: 'Songs', small: 0, cut: 0, countText: '1' });
+      expect(bar.names).toEqual(['Home', 'Roster', 'Services', 'Runsheet']);
+      expect(bar.current).toBeUndefined();
+      expect(bar).toMatchObject({ small: 0, cut: 0, countText: '1' });
       expect(await sideways(page)).toBeLessThanOrEqual(0);
     }
   });
@@ -94,10 +96,10 @@ test.describe('navigation', () => {
     test(`inside ${live ? 'a running' : 'an open'} service, Runsheet is the marked tab and nothing is cut`, async ({ page }) => {
       for (const size of [SMALL, PHONE, TABLET]) {
         await open(page, live ? 'service-live' : 'service', size);
-        await expect(page.locator('.v3-tabbar .v3-tab')).toHaveCount(5);
+        await expect(page.locator('.v3-tabbar .v3-tab')).toHaveCount(4);
         await expect(page.locator('.v3-tabbar .v3-tab-live')).toHaveCount(live ? 1 : 0);
         const bar = await measureBar(page);
-        expect(bar.names).toEqual(['Home', 'Roster', 'Services', 'Songs', 'Runsheet']);
+        expect(bar.names).toEqual(['Home', 'Roster', 'Services', 'Runsheet']);
         expect(bar).toMatchObject({ current: 'Runsheet', small: 0, cut: 0, countText: '1' });
         expect(bar.count!.inside).toBe(true);
         expect(bar.count!.w).toBeGreaterThanOrEqual(14);
