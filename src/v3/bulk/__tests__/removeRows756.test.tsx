@@ -5,6 +5,7 @@ import '@testing-library/jest-dom';
 import { StrictMode } from 'react';
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
+import { silentStepPending } from '@/v3/ui/overlayHistory';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
 import { Harness, barText, clearMedia, draftSend, pressSave, saveBar, type HarnessProps } from '../__fixtures__/harness';
 
@@ -88,6 +89,9 @@ afterEach(async () => {
   delete (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo;
   jest.restoreAllMocks();
   await tick();
+  // A closed question steps back over its history entry later. Still queued, the next test's push would cancel it,
+  // and its Back would be taken for that step.
+  await waitFor(() => expect(silentStepPending()).toBe(false));
 });
 
 describe('Clear contents on one cell', () => {

@@ -38,11 +38,15 @@ async function setup(offline: boolean) {
   const store = new OfflineStore(createMemoryArea());
   const device = await openDraftDevice(createFakeIndexedDb());
   const send = draftSend();
+  const read = jest.spyOn(device, 'load');
   const draft = { identity: MARA, device, send };
   const host = (shown: typeof plan, away: boolean) => (
     <OfflineWorkspace plan={shown} title="Sunday Service" sub="Sun 13 Dec · Manila" identity={MARA} server={server} store={store} draft={draft} debounceMs={5} offline={away} />
   );
   const view = render(host(plan, offline));
+  // What is done before the kept draft has been read is dropped, and a loaded machine reads it late.
+  await waitFor(() => expect(read).toHaveBeenCalled());
+  await act(async () => void (await read.mock.results[0].value));
   await tick();
   /** The connection changes, with the plan as last loaded. */
   const connect = (online: boolean, activities = plan.activities) => view.rerender(host({ ...plan, activities }, !online));
