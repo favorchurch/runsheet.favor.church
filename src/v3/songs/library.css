@@ -80,6 +80,17 @@
 .v3 .sg-name { --sg-name-i: calc(var(--s3) + var(--hair) * 2); position: relative; padding-left: calc(var(--sg-name-i) + var(--s1)); }
 .v3 .sg-name-i { position: absolute; left: 0; top: calc((var(--t-m) * 1.3 - var(--sg-name-i)) / 2); width: var(--sg-name-i); height: var(--sg-name-i); color: var(--muted); }
 
+/* ---------- songs or artists (issue 793) ---------- */
+.v3 .sg-switch { margin-bottom: var(--s3); }
+.v3 .sg-artist { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s3); margin-top: var(--s2); }
+.v3 .sg-artist-n { margin: 0; font-size: var(--t-b); overflow-wrap: anywhere; }
+.v3 .sg-artists .sg-row { min-height: var(--touch); }
+@media (min-width: 600px) { .v3 .sg-artists { background: var(--surface); border: var(--hair) solid var(--rule); border-radius: var(--r2); overflow: hidden; } .v3 .sg-artists li:last-child { border-bottom: 0; } }
+@media (max-width: 599px) { .v3 .sg-switch .v3-seg { display: grid; grid-auto-columns: 1fr; } }
+@media (hover: hover) { .v3 .sg-artists .sg-row:hover { background: var(--sunk); } }
+
+.v3 .sg-artist .sg-artist-all { padding-left: 0; }
+
 /* ---------- two-line rows, under 600 ---------- */
 .v3 .sg-rows { margin-top: var(--s3); }
 .v3 .sg-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s3); align-items: center; width: 100%; min-height: var(--row-quiet); padding: var(--s2) var(--s4); border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }

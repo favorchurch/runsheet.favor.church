@@ -2,6 +2,7 @@
 
 import { Fragment, useRef } from 'react';
 import { checkSongTitle } from '@/server-actions/v3/songs/checkSongTitle';
+import { readArtistsPage } from '@/server-actions/v3/songs/readArtistsPage';
 import { readSong } from '@/server-actions/v3/songs/readSong';
 import { readSongForm } from '@/server-actions/v3/songs/readSongForm';
 import { readSongsPage } from '@/server-actions/v3/songs/readSongsPage';
@@ -15,6 +16,7 @@ import { SongsPending, SongsScreen, type SongsLoaders } from './SongsScreen';
 
 const LOADERS: SongsLoaders = {
   page: readSongsPage,
+  artists: readArtistsPage,
   usage: readPageUsage,
   song: readSong,
   history: readSongHistory,

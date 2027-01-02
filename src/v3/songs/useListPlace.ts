@@ -7,7 +7,7 @@ import { readSongsAddress, writeSongsAddress } from './view';
 /** In sessionStorage: how far down each list was left, by its address. */
 const STORE = 'v3-songs-places';
 /** Marks a history entry that has shown the list, so a reload or a return to it goes back to its place. */
-const SHOWN = 'songsShown';
+export const LIST_SHOWN = 'songsShown';
 
 /** The list's own part of the address on screen: no open song and no form. */
 const listHref = () => writeSongsAddress(window.location.href, { ...readSongsAddress(window.location.search), song: null, form: '' });
@@ -19,6 +19,17 @@ function places(): Record<string, number> {
     return {};
   }
 }
+
+function store(all: Record<string, number>): void {
+  try {
+    window.sessionStorage.setItem(STORE, JSON.stringify(all));
+  } catch {
+    // The list then opens at its top.
+  }
+}
+
+/** Keeps the place of the list on screen, for the way back to it. */
+export const keepListPlace = () => store({ ...places(), [listHref()]: window.scrollY });
 
 /**
  * Where the list was left. Under 900 an open song, or a form, takes the list's place: it opens at its top, and
@@ -41,7 +52,7 @@ export function useListPlace(place: string, inWindow: boolean, listed: boolean) 
 
   useEffect(() => {
     const path = window.location.pathname;
-    if (window.history.state?.[SHOWN]) {
+    if (window.history.state?.[LIST_SHOWN]) {
       const y = places()[listHref()] ?? 0;
       if (y > 0) left.current = back.current = y;
     }
@@ -52,11 +63,7 @@ export function useListPlace(place: string, inWindow: boolean, listed: boolean) 
     };
     const keep = () => {
       if (!seen) return;
-      try {
-        window.sessionStorage.setItem(STORE, JSON.stringify({ ...places(), [seen[0]]: seen[1] }));
-      } catch {
-        // The list then opens at its top.
-      }
+      store({ ...places(), [seen[0]]: seen[1] });
     };
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('pagehide', keep);
@@ -68,10 +75,10 @@ export function useListPlace(place: string, inWindow: boolean, listed: boolean) 
   }, []);
 
   useEffect(() => {
-    if (!listed || window.history.state?.[SHOWN]) return;
+    if (!listed || window.history.state?.[LIST_SHOWN]) return;
     try {
       // With the app router's own marks: an entry without them makes it load the page again on the way back.
-      window.history.replaceState({ ...window.history.state, [SHOWN]: true }, '');
+      window.history.replaceState({ ...window.history.state, [LIST_SHOWN]: true }, '');
     } catch {
       // A reload then opens at the top.
     }

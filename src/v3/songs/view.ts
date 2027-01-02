@@ -2,12 +2,16 @@
  * The library screen's rules (issue 669): what the address holds, which songs show and in what
  * order, and the counts in the menus. Pure.
  */
+import { byArtist } from '@/lib/v3/songs/artists';
 import { searchText, tempoOf, type TempoBand } from '@/lib/v3/songs/library';
 import { MAJOR_KEYS, MINOR_KEYS } from '@/lib/v3/songs/serviceKey';
 import type { LibrarySong, MissingDetail, SongUsageSummary } from '@/lib/v3/songs/types';
 
 /** Why a control that changes a song is off. */
 export const OFFLINE_NOTE = 'Songs need a connection.';
+
+/** What the list of artists is called on screen, in this one place: Rock's artist line names the songwriters. Rico, 2 January 2027. */
+export const ARTISTS = { tab: 'Songwriters', all: 'All songwriters', none: 'No songwriter', find: 'Find songwriters', one: 'songwriter', many: 'songwriters' };
 
 export const SORTS = [
   ['az', 'Title, A to Z'],
@@ -33,6 +37,10 @@ const KEY_ORDER: readonly string[] = [...MAJOR_KEYS, ...MINOR_KEYS];
 export const NO_KEY = 'none';
 
 export interface SongsAddress {
+  /** The list of songs, or of artists. A song or a form is open over the songs alone. */
+  view: 'songs' | 'artists';
+  /** Only the songs of this artist: a name, or `NO_ARTIST`. */
+  artist: string;
   find: string;
   key: string;
   tempo: TempoBand | '';
@@ -48,7 +56,7 @@ export interface SongsAddress {
   form: 'edit' | 'new' | '';
 }
 
-export const EMPTY_ADDRESS: SongsAddress = { find: '', key: '', tempo: '', theme: '', sort: 'az', missing: '', archived: false, page: 1, song: null, form: '' };
+export const EMPTY_ADDRESS: SongsAddress = { view: 'songs', artist: '', find: '', key: '', tempo: '', theme: '', sort: 'az', missing: '', archived: false, page: 1, song: null, form: '' };
 
 const oneOf = <T extends string>(value: string | null, allowed: readonly T[]): T | undefined =>
   allowed.find((candidate) => candidate === value);
@@ -59,7 +67,10 @@ export function readSongsAddress(search: string): SongsAddress {
   const page = Number(q.get('page'));
   const isNew = q.get('new') === '1';
   const song = !isNew && Number.isSafeInteger(id) && id > 0 ? id : null;
+  const artist = q.get('songwriter') ?? '';
   return {
+    view: q.get('view') === 'songwriters' && !artist && !isNew && song === null ? 'artists' : 'songs',
+    artist,
     find: q.get('find') ?? '',
     key: q.get('key') ?? '',
     tempo: oneOf(q.get('tempo'), TEMPOS.map(([band]) => band)) ?? '',
@@ -76,7 +87,9 @@ export function readSongsAddress(search: string): SongsAddress {
 /** The same address with this view in its query. Other parameters stay. */
 export function writeSongsAddress(href: string, address: SongsAddress): string {
   const url = new URL(href);
-  const values: Record<Exclude<keyof SongsAddress, 'form'> | 'edit' | 'new', string> = {
+  const values: Record<Exclude<keyof SongsAddress, 'form' | 'artist'> | 'songwriter' | 'edit' | 'new', string> = {
+    view: address.view === 'songs' ? '' : 'songwriters',
+    songwriter: address.artist,
     find: address.find,
     key: address.key,
     tempo: address.tempo,
@@ -124,6 +137,7 @@ export const CLEARED: Partial<SongsAddress> = { find: '', key: '', tempo: '', th
 
 export function emptyMessage(address: SongsAddress): string {
   const find = address.find.trim();
+  if (address.artist && !isFiltering(address)) return `No songs of this ${ARTISTS.one}.`;
   if (address.archived && !find) return 'No archived songs.';
   return find ? `No songs match “${find}”.` : 'No songs match these filters.';
 }
@@ -166,9 +180,11 @@ export function visibleSongs(
   usage: SongUsage | undefined,
 ): LibrarySong[] {
   const find = plain(address.find.trim().toLowerCase());
+  const isTheirs = address.artist ? byArtist(address.artist) : undefined;
   return songs
     .filter(
       (song) =>
+        (!isTheirs || isTheirs(song)) &&
         song.archived === address.archived &&
         (!find || (index.get(song.id) ?? '').includes(find)) &&
         (!address.key || (address.key === NO_KEY ? !song.key : song.key === address.key)) &&
