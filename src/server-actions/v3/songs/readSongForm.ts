@@ -1,7 +1,7 @@
 'use server';
 
 import { editableSong } from '@/lib/v3/songs/edit';
-import { SONG_CHANNEL_ID } from '@/lib/v3/songs/library';
+import { APPROVED_STATUS, SONG_CHANNEL_ID } from '@/lib/v3/songs/library';
 import type { SongFormAnswer } from '@/lib/v3/songs/types';
 import { asViewer, isSongId, SONG_EDIT_DENIED, SONG_NOT_FOUND } from './internal/asViewer';
 import { readSongItemNow } from './internal/songItems';
@@ -12,6 +12,8 @@ export async function readSongForm(songId: number): Promise<SongFormAnswer> {
     if (!canEdit) return SONG_EDIT_DENIED;
     if (!isSongId(songId)) return SONG_NOT_FOUND;
     const item = await readSongItemNow(`Id eq ${songId}`);
-    return item?.ContentChannelId === SONG_CHANNEL_ID ? { ok: true, form: editableSong(item) } : SONG_NOT_FOUND;
+    if (item?.ContentChannelId !== SONG_CHANNEL_ID) return SONG_NOT_FOUND;
+    const archived = Number(item.Status) !== APPROVED_STATUS;
+    return { ok: true, form: editableSong(item), ...(archived ? { archived } : {}) };
   });
 }

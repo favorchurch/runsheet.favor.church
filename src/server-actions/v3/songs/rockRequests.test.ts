@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { editorOf, viewerOf } from '@/lib/v3/services/testSessions';
 import { rockGet } from '@/server-actions/internal/rockFetch';
+import { parseLibrary } from '@/lib/v3/songs/library';
 
 jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn() }));
 jest.mock('@/server-actions/internal/rockFetch', () => ({ rockGet: jest.fn() }));
@@ -94,7 +95,7 @@ describe('what comes back', () => {
     expect(answer.song).not.toHaveProperty('missing');
   });
 
-  it('gives Find the words only, in lower case and on one line, and no song without words', async () => {
+  it('gives Find the words only, in lower case and on one line, and no song without words', () => {
     songs = [
       {
         Id: 1,
@@ -104,9 +105,6 @@ describe('what comes back', () => {
       },
       { Id: 2, Title: 'Empty', Status: 2, Content: '' },
     ];
-    expect(await action('./readLibraryWords', 'readLibraryWords')()).toEqual({
-      ok: true,
-      words: { 1: 'first light over the wall' },
-    });
+    expect(parseLibrary(songs as never).words).toEqual({ 1: 'first light over the wall' });
   });
 });

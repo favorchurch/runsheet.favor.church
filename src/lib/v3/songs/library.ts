@@ -47,7 +47,7 @@ export function doubleIds(songs: ReadonlyArray<Pick<LibrarySong, 'id' | 'title' 
   return new Set([...byTitle.values()].filter((ids) => ids.length > 1).flat());
 }
 
-/** What Find searches, in lower case. `words` are the lyrics, from `readLibraryWords`. */
+/** What Find searches, in lower case. `words` are the lyrics, from `wordsById`. */
 export function searchText(song: Pick<LibrarySong, 'title' | 'artist' | 'ccli' | 'themes'>, words = ''): string {
   return [song.title, song.artist, song.ccli, song.themes.join(' '), words].join(' ').toLowerCase();
 }
@@ -125,6 +125,22 @@ export function songFor(items: readonly RockSongItem[], songId: number, canEdit:
 /** A song without what only its page shows. */
 export function toLibrarySong({ sections: _sections, sheets: _sheets, youtubeUrl: _youtube, changed: _changed, ...song }: SongPage): LibrarySong {
   return song;
+}
+
+/** The words of each song's lyrics by song id, as Find searches them. A song with no lyrics is not in it. */
+export function wordsById(songs: ReadonlyArray<Pick<SongPage, 'id' | 'sections'>>): Record<number, string> {
+  return Object.fromEntries(songs.map((song) => [song.id, lyricWords(song.sections)] as const).filter(([, words]) => words));
+}
+
+/** Every song's row and the words of its lyrics. Nothing in it depends on who asks: `query.ts` decides that. */
+export interface ParsedLibrary {
+  songs: LibrarySong[];
+  words: Record<number, string>;
+}
+
+export function parseLibrary(items: readonly RockSongItem[]): ParsedLibrary {
+  const pages = items.map(toSongPage);
+  return { songs: pages.map(toLibrarySong), words: wordsById(pages) };
 }
 
 /** The words of the lyrics as one lower-case line, so a phrase is found across line ends. */

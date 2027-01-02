@@ -5,7 +5,8 @@ import '@testing-library/jest-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { SIGNED_OUT_MESSAGE } from '@/lib/signedOut';
-import { fixtureLibrary, fixtureUsage, fixtureWords, FIXTURE_NOW, manySongs } from '../fixtures/data';
+import { fixtureLibrary, fixturePage, fixturePageUsage, fixtureUsage, FIXTURE_NOW, manyLibrary } from '../fixtures/data';
+import type { SongsQuery } from '@/lib/v3/songs/types';
 import { SongsScreen, type OpenSong, type SongsLoaders } from '../SongsScreen';
 
 jest.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(window.location.search) }));
@@ -14,9 +15,8 @@ const never = () => new Promise<never>(() => undefined);
 
 function makeLoaders(canEdit = true, over: Partial<SongsLoaders> = {}) {
   return {
-    library: jest.fn(over.library ?? (async () => ({ ok: true as const, canEdit, songs: fixtureLibrary(canEdit) }))),
-    words: jest.fn(over.words ?? (async () => ({ ok: true as const, words: fixtureWords() }))),
-    usage: jest.fn(over.usage ?? (async () => ({ ok: true as const, usage: fixtureUsage() }))),
+    page: jest.fn(over.page ?? (async (query: SongsQuery) => fixturePage(canEdit, query))),
+    usage: jest.fn(over.usage ?? (async (ids: number[]) => fixturePageUsage(ids))),
   };
 }
 
@@ -49,7 +49,7 @@ beforeEach(() => window.history.replaceState(null, '', '/songs'));
 afterEach(cleanup);
 
 describe('loading the library', () => {
-  it('asks for the library and the numbers once each in strict mode, and for no lyrics', async () => {
+  it('asks for the page and its numbers once each in strict mode', async () => {
     const loaders = makeLoaders();
     render(
       <StrictMode>
@@ -58,14 +58,12 @@ describe('loading the library', () => {
     );
     await listed();
     await waitFor(() => expect(row('All My Days')).toHaveTextContent('6 Dec · MNL'));
-    expect(loaders.library).toHaveBeenCalledTimes(1);
+    expect(loaders.page).toHaveBeenCalledTimes(1);
     expect(loaders.usage).toHaveBeenCalledTimes(1);
-    expect(loaders.words).not.toHaveBeenCalled();
     expect(screen.getByText('35 songs · one library for every campus')).toBeInTheDocument();
   });
 
-  it('shows the list before the numbers, keeps their cells quiet and keeps title order for Last sung', async () => {
-    window.history.replaceState(null, '', '/songs?sort=last');
+  it('shows the list before the numbers and keeps their cells quiet', async () => {
     render(<SongsScreen loaders={makeLoaders(true, { usage: never })} now={FIXTURE_NOW} />);
     await listed();
     expect(titles().slice(0, 2)).toEqual(['All My Days', 'Anchor Deep']);
@@ -95,31 +93,30 @@ describe('loading the library', () => {
   it('says it could not load, and Try again reads again', async () => {
     const answers = [false, true];
     const loaders = makeLoaders(true, {
-      library: async () => (answers.shift() ? { ok: true, canEdit: true, songs: fixtureLibrary(true) } : Promise.reject(new Error('network'))),
+      page: async (query) => (answers.shift() ? fixturePage(true, query) : Promise.reject(new Error('network'))),
     });
-    answers.splice(0, 2, false, true);
     render(<SongsScreen loaders={loaders} />);
     expect(await screen.findByText('Could not load the songs.')).toBeInTheDocument();
     expect(loaders.usage).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await listed();
-    expect(loaders.library).toHaveBeenCalledTimes(2);
+    expect(loaders.page).toHaveBeenCalledTimes(2);
   });
 
   it('says a signed-out person is signed out', async () => {
-    render(<SongsScreen loaders={makeLoaders(true, { library: async () => ({ ok: false, error: SIGNED_OUT_MESSAGE }) })} />);
+    render(<SongsScreen loaders={makeLoaders(true, { page: async () => ({ ok: false, error: SIGNED_OUT_MESSAGE }) })} />);
     expect(await screen.findByText(SIGNED_OUT_MESSAGE)).toBeInTheDocument();
   });
 
   it('shows one loading line under the header row, whose Find and Filters wait', async () => {
-    render(<SongsScreen loaders={makeLoaders(true, { library: never })} />);
+    render(<SongsScreen loaders={makeLoaders(true, { page: never })} />);
     expect(screen.getByRole('status', { name: 'Loading songs' })).toBeInTheDocument();
     expect(find()).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Filters' })).toBeDisabled();
   });
 
   it('says there are no songs yet, and offline keeps the list under the strip', async () => {
-    render(<SongsScreen loaders={makeLoaders(true, { library: async () => ({ ok: true, canEdit: true, songs: [] }) })} />);
+    render(<SongsScreen loaders={makeLoaders(true, { page: async (query) => fixturePage(true, query, { songs: [], words: {}, usage: {} }) })} />);
     expect(await screen.findByText('No songs yet.')).toBeInTheDocument();
     cleanup();
     render(<SongsScreen loaders={makeLoaders()} online={false} now={FIXTURE_NOW} />);
@@ -167,7 +164,7 @@ describe('the address and Back', () => {
     await choose(/^Key$/, /^G/);
     expect(search().get('key')).toBe('G');
     expect(screen.getByRole('button', { name: 'Key: Original G' })).toHaveClass('sg-chip-on');
-    expect(titles().length).toBeLessThan(all);
+    await waitFor(() => expect(titles().length).toBeLessThan(all));
     await choose(/^Sort$/, /^Most sung/);
     expect(search().get('sort')).toBe('most');
     await goBack();
@@ -175,7 +172,7 @@ describe('the address and Back', () => {
     expect(search().get('key')).toBe('G');
     await goBack();
     expect(search().get('key')).toBeNull();
-    expect(titles()).toHaveLength(all);
+    await waitFor(() => expect(titles()).toHaveLength(all));
   });
 
   it('opens a link with filters on that view', async () => {
@@ -194,22 +191,18 @@ describe('the address and Back', () => {
     const steps = window.history.length;
     for (const value of ['a', 'an', 'anc', 'anch']) fireEvent.change(find(), { target: { value } });
     expect(find()).toHaveValue('anch');
-    expect(titles()).toEqual(['Anchor Deep']);
+    await waitFor(() => expect(titles()).toEqual(['Anchor Deep']));
     await waitFor(() => expect(search().get('find')).toBe('anch'));
     expect(window.history.length).toBe(steps);
   });
 
-  it('finds a song by its lyrics, asked for once, and does not say nothing was found while they are read', async () => {
-    let answer: (value: { ok: true; words: Record<number, string> }) => void = () => undefined;
-    const loaders = makeLoaders(true, { words: () => new Promise((resolve) => (answer = resolve)) });
-    render(<SongsScreen loaders={loaders} />);
+  it('finds a song by its lyrics, and does not say nothing was found while it asks', async () => {
+    render(<SongsScreen loaders={makeLoaders()} />);
     await listed();
-    fireEvent.change(find(), { target: { value: 'harbour' } });
-    expect(screen.queryByText(/No songs match/)).toBeNull();
     fireEvent.change(find(), { target: { value: 'harbour wall' } });
-    await act(async () => answer({ ok: true, words: fixtureWords() }));
+    expect(screen.queryByText(/No songs match/)).toBeNull();
+    await waitFor(() => expect(titles()).not.toContain('Rest in This'));
     expect(titles().length).toBeGreaterThan(20);
-    expect(loaders.words).toHaveBeenCalledTimes(1);
   });
 
   it('says nothing was found, and Clear filter shows every song again', async () => {
@@ -217,7 +210,7 @@ describe('the address and Back', () => {
     render(<SongsScreen loaders={makeLoaders()} />);
     expect(await screen.findByText('No songs match “zzz”.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Clear filter' }));
-    expect(titles()).toHaveLength(35);
+    await waitFor(() => expect(titles()).toHaveLength(35));
     expect(search().get('find')).toBeNull();
   });
 
@@ -262,29 +255,11 @@ describe('the address and Back', () => {
 });
 
 describe('500 songs', () => {
-  it('shows the result of a filter change within 200 ms, on and off', async () => {
-    const songs = fixtureLibrary(true, manySongs(500));
-    render(<SongsScreen loaders={makeLoaders(true, { library: async () => ({ ok: true, canEdit: true, songs }) })} />);
-    await waitFor(() => expect(titles()).toHaveLength(500), { timeout: 30_000 });
-    await waitFor(() => expect(document.querySelector('.sg-num')).not.toBeEmptyDOMElement());
-    const timed = (change: () => void) => {
-      const from = performance.now();
-      act(change);
-      return performance.now() - from;
-    };
-    const narrow: number[] = [];
-    const widen: number[] = [];
-    for (let round = 0; round < 3; round += 1) {
-      narrow.push(timed(() => void fireEvent.change(find(), { target: { value: 'anchor' } })));
-      expect(titles().length).toBeLessThan(30);
-      widen.push(timed(() => void fireEvent.change(find(), { target: { value: '' } })));
-      expect(titles()).toHaveLength(500);
-    }
-    const all = (readings: number[]) => readings.map((ms) => ms.toFixed(0)).join(', ');
-    console.info(`500 songs: filter on ${all(narrow)} ms, off ${all(widen)} ms`);
-    // The fastest counts: a slow machine can slow one reading, slow code slows all three.
-    expect(Math.min(...narrow)).toBeLessThan(200);
-    // Putting 480 rows back costs jsdom far more than a browser; tests/songs-669 times both in one.
-    expect(Math.min(...widen)).toBeLessThan(1500);
-  }, 120_000);
+  it('draws 50 of them, with one page control', async () => {
+    const made = manyLibrary(500);
+    render(<SongsScreen loaders={makeLoaders(true, { page: async (query) => fixturePage(true, query, made) })} />);
+    await waitFor(() => expect(titles()).toHaveLength(50));
+    expect(screen.getAllByRole('navigation', { name: 'Pages' })).toHaveLength(1);
+    expect(screen.getByText('1–50 of 500')).toBeInTheDocument();
+  });
 });

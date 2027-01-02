@@ -224,6 +224,41 @@ test.describe('the library', () => {
     }
   });
 
+  test('a muted note stands before every title, and all of a name starts at the title', async ({ page }) => {
+    for (const size of [SMALL, PHONE, TABLET, { width: 1000, height: 900 }, DESKTOP]) {
+      const where = `at ${size.width}`;
+      await open(page, 'library-pages', size);
+      await expect(rows(page)).toHaveCount(50);
+      const names = await page.locator('.sg-name').evaluateAll((all) =>
+        all.map((name) => {
+          const note = name.querySelector('.sg-name-i')!;
+          const title = name.querySelector('.sg-t, .v3-row-t')!;
+          const words = document.createRange();
+          words.selectNodeContents(title);
+          const [icon, line] = [note.getBoundingClientRect(), words.getClientRects()[0]];
+          const under = [...name.querySelectorAll('.sg-under, .v3-row-m')].filter((el) => el.getClientRects().length);
+          return {
+            size: [icon.width, icon.height],
+            gap: line.left - icon.right,
+            high: (icon.top + icon.bottom) / 2 - (line.top + line.bottom) / 2,
+            left: line.left,
+            under: under.map((el) => el.getBoundingClientRect().left - line.left),
+            quiet: getComputedStyle(note).color === getComputedStyle(document.querySelector('.v3-row-m, .sg-tbl thead th:last-child')!).color,
+          };
+        }),
+      );
+      expect(names, where).toHaveLength(50);
+      for (const name of names) {
+        expect(name.size, where).toEqual([14, 14]);
+        expect(Math.abs(name.gap - 4), where).toBeLessThanOrEqual(0.5);
+        expect(Math.abs(name.high), where).toBeLessThanOrEqual(1.5);
+        expect(Math.abs(name.left - names[0].left), where).toBeLessThanOrEqual(0.5);
+        for (const off of name.under) expect(Math.abs(off), where).toBeLessThanOrEqual(0.5);
+        expect(name.quiet, where).toBe(true);
+      }
+    }
+  });
+
   test('each menu counts its choices and narrows the list', async ({ page }) => {
     await open(page, 'library', PHONE);
     await ready(page);
@@ -264,52 +299,235 @@ test.describe('the library', () => {
     await expect(page.getByText('Could not load when songs were sung.')).toHaveCount(1);
   });
 
-  for (const [name, size] of [
-    ['table', DESKTOP],
-    ['phone rows', PHONE],
-  ] as const) {
-    test(`500 songs: a filter or sort change is on screen within 200 ms (${name})`, async ({ page }) => {
-      await open(page, 'library-500', size);
-      await expect(rows(page)).toHaveCount(500);
-      // The numbers are in: a sort by them now reorders the rows.
-      await expect(page.locator('.sg-num, .sg-row-end').first()).not.toBeEmpty();
-      /** From the change to the first frame that shows \`count\` rows, or two seconds. */
-      const timed = (find: string, count: number) =>
-        page.evaluate(
-          async ([value, expected]) => {
-            const input = document.querySelector<HTMLInputElement>('input[type=search]')!;
-            const shown = () => document.querySelectorAll('.sg-tbl tbody tr, .sg-row').length;
-            const from = performance.now();
-            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
-            input.dispatchEvent(new Event('input', { bubbles: true }));
-            while (shown() !== expected && performance.now() - from < 2000) await new Promise((done) => requestAnimationFrame(done));
-            return { ms: performance.now() - from, rows: shown() };
-          },
-          [find, count] as const,
-        );
-      // "Anchor Deep" is one of the mock's 38 songs, so it comes up 14 times in 500.
-      const narrow = await timed('anchor', 14);
-      const widen = await timed('', 500);
-      expect([narrow.rows, widen.rows]).toEqual([14, 500]);
-      console.log(`500 songs, ${name}, ${page.context().browser()!.browserType().name()}: on ${narrow.ms.toFixed(0)} ms, off ${widen.ms.toFixed(0)} ms`);
-      expect(narrow.ms).toBeLessThan(200);
-      expect(widen.ms).toBeLessThan(200);
-      if (size === DESKTOP) {
-        const sorted = await page.evaluate(async () => {
-          const top = () => document.querySelector('.sg-t')!.textContent;
-          const first = top();
-          const from = performance.now();
-          [...document.querySelectorAll<HTMLButtonElement>('.sg-tbl thead button')].find((b) => b.textContent === 'Sung')!.click();
-          while (top() === first && performance.now() - from < 2000) await new Promise((done) => requestAnimationFrame(done));
-          return { ms: performance.now() - from, first, then: top() };
-        });
-        expect(sorted.then).not.toBe(sorted.first);
-        await expect(page.locator('.sg-tbl [aria-sort]')).toContainText('Sung');
-        console.log(`500 songs sorted by most sung, ${page.context().browser()!.browserType().name()}: ${sorted.ms.toFixed(0)} ms`);
-        // A sort moves every row. 200 ms is the bar for a filter change; a sort in WebKit, on the
-        // development build, is given room for a busy machine.
-        expect(sorted.ms).toBeLessThan(500);
+  test('a message over the list keeps its own place above the first row', async ({ page }) => {
+    for (const size of [PHONE, DESKTOP]) {
+      for (const [scene, words] of [['library-offline', 'Search and pages need a connection.'], ['library-usage-error', 'Could not load when songs were sung.']]) {
+        await open(page, scene, size);
+        await ready(page);
+        const message = await box(page, `.sg-note:has-text("${words}")`);
+        const list = await box(page, '.sg-tbl-wrap, .sg-rows');
+        const where = `${scene} at ${size.width}`;
+        expect(message.bottom, where).toBeLessThanOrEqual(list.top);
+        // In the page's column: beside the side menu, and with a phone's gutter.
+        expect(message.left, where).toBeGreaterThanOrEqual(size === PHONE ? 16 : (await box(page, '.v3-rail')).right);
       }
+    }
+  });
+
+  test('500 songs are ten pages of 50', async ({ page }) => {
+    await open(page, 'library-500', PHONE);
+    await expect(rows(page)).toHaveCount(50);
+    await expect(page.locator('.sg-pages-of')).toHaveText('1–50 of 500');
+  });
+});
+
+/** 120 songs, so three pages. The last one A to Z is the only one whose lyrics say "cobalt". */
+test.describe('pages', () => {
+  const pager = (page: Page) => page.getByRole('navigation', { name: 'Pages' });
+  const range = (page: Page) => page.locator('.sg-pages-of');
+  const scrolled = (page: Page) => page.evaluate(() => window.scrollY);
+
+  for (const size of [PHONE, DESKTOP]) {
+    test(`at ${size.width}: 50 songs and one page control, and each page is a step for Back`, async ({ page }) => {
+      await open(page, 'library-pages', size);
+      await expect(rows(page)).toHaveCount(50);
+      await expect(range(page)).toHaveText('1–50 of 120');
+      await expect(pager(page)).toHaveCount(1);
+      await expect(button(page, 'Previous page')).toBeDisabled();
+      for (const name of ['Previous page', 'Next page']) {
+        const at = (await button(page, name).boundingBox())!;
+        expect(at.width, name).toBeGreaterThanOrEqual(44);
+        expect(at.height, name).toBeGreaterThanOrEqual(44);
+      }
+      // Pressing at the foot of the list starts the next page at its top.
+      await button(page, 'Next page').click();
+      await expect(range(page)).toHaveText('51–100 of 120');
+      expect(param(page, 'page')).toBe('2');
+      await expect.poll(() => scrolled(page)).toBe(0);
+      await button(page, 'Next page').click();
+      await expect(range(page)).toHaveText('101–120 of 120');
+      await expect(rows(page)).toHaveCount(20);
+      await expect(button(page, 'Next page')).toBeDisabled();
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+      await page.goBack();
+      await expect(range(page)).toHaveText('51–100 of 120');
+      await page.goBack();
+      await expect(range(page)).toHaveText('1–50 of 120');
+      expect(param(page, 'page')).toBeNull();
+    });
+
+    test(`at ${size.width}: a reload, a return and a closed song keep the page and the place`, async ({ page }) => {
+      await open(page, 'library-pages', size, 'page=2');
+      await expect(range(page)).toHaveText('51–100 of 120');
+      await page.evaluate(() => window.scrollTo(0, 700));
+      await expect.poll(() => scrolled(page)).toBe(700);
+
+      await page.reload();
+      await expect(range(page)).toHaveText('51–100 of 120');
+      await expect.poll(() => scrolled(page)).toBe(700);
+
+      // Away to another page, and Back.
+      await page.goto('/dev/v3/S669-service');
+      await expect(page.locator('.v3-shell')).toBeVisible();
+      await page.goBack();
+      await expect(range(page)).toHaveText('51–100 of 120');
+      await expect.poll(() => scrolled(page)).toBe(700);
+
+      // Pressed in the page, so that nothing scrolls the row into view first.
+      await page.evaluate(() => document.querySelectorAll<HTMLElement>('.sg-t, .sg-row')[12].click());
+      await expect(page.locator('.sg-facts')).toBeVisible();
+      expect(param(page, 'page')).toBe('2');
+      await page.locator('.sg-bar').getByRole('button').click();
+      await expect(page.locator('.sg-pane:not([inert])')).toHaveCount(0);
+      await expect.poll(() => scrolled(page)).toBe(700);
+      expect(param(page, 'page')).toBe('2');
+    });
+
+    test(`at ${size.width}: a search finds a song of the last page, by its title and by its lyrics`, async ({ page }) => {
+      await open(page, 'library-pages', size);
+      await expect(rows(page)).toHaveCount(50);
+      await expect(rows(page).filter({ hasText: 'Zion Lantern' })).toHaveCount(0);
+      if (size === PHONE) await button(page, 'Find').click();
+      for (const text of ['zion', 'cobalt bells']) {
+        await find(page).fill(text);
+        await expect(rows(page)).toHaveCount(1);
+        await expect(rows(page)).toContainText('Zion Lantern');
+        await expect(pager(page)).toHaveCount(0);
+        await find(page).fill('');
+        await expect(rows(page)).toHaveCount(50);
+      }
+    });
+  }
+});
+
+/** One width of each table layout: from 600, from 900 beside the side menu, and from 1180 with every column. */
+const TABLES = [TABLET, { width: 1000, height: 900 }, DESKTOP];
+
+test.describe('the table', () => {
+  const headers = (page: Page) =>
+    page.locator('.sg-tbl thead th').evaluateAll((all) =>
+      all
+        .filter((th) => getComputedStyle(th).display !== 'none')
+        .map((th) => {
+          const { left, width } = th.getBoundingClientRect();
+          return { name: th.textContent!.trim(), left, width };
+        }),
+    );
+  const sameColumns = (now: Awaited<ReturnType<typeof headers>>, first: typeof now, where: string) => {
+    expect(now.map((column) => column.name), where).toEqual(first.map((column) => column.name));
+    now.forEach((column, i) => {
+      expect(Math.abs(column.left - first[i].left), `${column.name} left, ${where}`).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(column.width - first[i].width), `${column.name} width, ${where}`).toBeLessThanOrEqual(0.5);
+    });
+  };
+  const counted = (page: Page) => expect(page.locator('.sg-tbl tbody .sg-num').first()).not.toBeEmpty();
+  /** The texts, icons and pills that leave their cell, and the pills that cut their word off. */
+  const spills = (page: Page) =>
+    page.evaluate(() => {
+      const found: string[] = [];
+      for (const cell of document.querySelectorAll<HTMLElement>('.sg-tbl th, .sg-tbl td')) {
+        const box = cell.getBoundingClientRect();
+        if (!box.width) continue;
+        const outside = (r: DOMRect) => r.left < box.left - 0.5 || r.right > box.right + 0.5;
+        const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+        const range = document.createRange();
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          // Words for a screen reader alone are not drawn.
+          if (node.parentElement!.closest('.v3-vh')) continue;
+          range.selectNodeContents(node);
+          if ([...range.getClientRects()].some(outside)) found.push(node.textContent!);
+        }
+        for (const el of cell.querySelectorAll<HTMLElement>('svg, .v3-pill, .sg-mark')) {
+          const cut = el instanceof HTMLElement && el.scrollWidth > el.clientWidth + 1;
+          if (cut || outside(el.getBoundingClientRect())) found.push(el.textContent || el.tagName);
+        }
+      }
+      return found;
+    });
+
+  /** The longest contents a row may have, put into the first one. */
+  const lengthen = (page: Page) =>
+    page.locator('.sg-tbl tbody tr').first().evaluate((row) => {
+      const long = 'Averyveryverylongwordwithoutasinglespaceinit'.repeat(2);
+      row.querySelector('.sg-t')!.textContent = long;
+      row.querySelector('.sg-under')!.textContent = long;
+      row.querySelector('.sg-c-artist')!.textContent = long;
+      row.querySelector('.sg-themes')!.innerHTML = ['Thanksgiving', 'Invitation', long]
+        .map((theme) => `<span class="v3-pill v3-tone-1">${theme}</span>`)
+        .join('');
+      row.querySelector('.sg-last')!.textContent = '30 Sep 2025 · MNL';
+    });
+
+  test('nothing leaves its column at the narrowest of each layout, also with the side menu folded', async ({ page }) => {
+    for (const [width, folded] of [[600, false], [900, false], [1180, false], [900, true], [1180, true]] as const) {
+      const where = `at ${width}${folded ? ', menu folded' : ''}`;
+      await open(page, 'library-pages', { width, height: 900 });
+      await counted(page);
+      // The menu stays folded from one page load to the next.
+      const fold = button(page, 'Collapse sidebar');
+      if (folded && (await fold.isVisible())) await fold.click();
+      if (folded) await expect.poll(async () => (await box(page, '.v3-rail')).width).toBe(72);
+      expect(await spills(page), where).toEqual([]);
+      await lengthen(page);
+      expect(await spills(page), `${where}, long contents`).toEqual([]);
+      expect(await sideways(page), where).toBeLessThanOrEqual(0);
+    }
+  });
+
+  for (const size of TABLES) {
+    test(`at ${size.width}: the columns are the same on every page, with one result and with the longest contents`, async ({ page }) => {
+      await open(page, 'library-pages', size);
+      await expect(rows(page)).toHaveCount(50);
+      await counted(page);
+      const first = await headers(page);
+      // Title keeps its share of the table.
+      const table = (await box(page, '.sg-tbl')).width;
+      expect(Math.abs(first[0].width / table - (size.width >= 1180 ? 0.24 : 0.34))).toBeLessThanOrEqual(0.005);
+      expect(await spills(page)).toEqual([]);
+      for (const range of ['51–100 of 120', '101–120 of 120']) {
+        await button(page, 'Next page').click();
+        await expect(page.locator('.sg-pages-of')).toHaveText(range);
+        sameColumns(await headers(page), first, range);
+        expect(await spills(page), range).toEqual([]);
+      }
+      await find(page).fill('zion');
+      await expect(rows(page)).toHaveCount(1);
+      sameColumns(await headers(page), first, 'one result');
+
+      // The Sung header also carries the sort's arrow.
+      await find(page).fill('');
+      await expect(rows(page)).toHaveCount(50);
+      await page.locator('.sg-tbl thead').getByRole('button', { name: 'Sung', exact: true }).click();
+      await expect(page.locator('.sg-tbl thead [aria-sort]')).toHaveText('Sung');
+      sameColumns(await headers(page), first, 'sorted by Sung');
+      await lengthen(page);
+      sameColumns(await headers(page), first, 'long contents');
+      expect(await spills(page), 'long contents').toEqual([]);
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+
+      await open(page, 'library-usage-loading', size);
+      await ready(page);
+      sameColumns(await headers(page), first, 'while the numbers load');
+    });
+
+    test(`at ${size.width}: a mark on a line of its own starts where its title does`, async ({ page }) => {
+      await open(page, 'library-pages', size, 'page=2');
+      const row = page.locator('.sg-tbl tbody tr', { hasText: 'Morning By Morning (Live) 2' });
+      await expect(row.locator('.sg-mark')).toBeVisible();
+      const { beside, under } = await row.evaluate((tr) => {
+        const title = tr.querySelector('.sg-t')!;
+        const edges = (words: string) => {
+          title.textContent = words;
+          const [a, b] = [title.getBoundingClientRect(), tr.querySelector('.sg-mark')!.getBoundingClientRect()];
+          return { title: a.left, mark: b.left, gap: b.left - a.right, wrapped: b.top >= a.bottom - 1 };
+        };
+        return { beside: edges('Short'), under: edges('A title long enough to run over more than one line of its column, at every width of the table') };
+      });
+      // Beside its title the mark keeps its gap.
+      expect(beside.wrapped).toBe(false);
+      expect(Math.abs(beside.gap - 8)).toBeLessThanOrEqual(0.5);
+      expect(under.wrapped).toBe(true);
+      expect(Math.abs(under.mark - under.title)).toBeLessThanOrEqual(0.5);
     });
   }
 });
@@ -537,6 +755,8 @@ test.describe('closing a song', () => {
   test('a song far down the list, closed after its link, gets the focus without moving the list', async ({ page }) => {
     await open(page, 'library', DESKTOP, 'song=1038');
     await expect(page.getByRole('dialog', { name: 'Yours Forever' })).toBeVisible();
+    // The window is painted a few ms before it listens for keys. Its step in the history comes with the listeners.
+    await expect.poll(() => page.evaluate(() => Boolean(window.history.state?.songsOpened))).toBe(true);
     await page.keyboard.press('Escape');
     await expect(page.locator('.sg-pane:not([inert])')).toHaveCount(0);
     const row = page.locator('.sg-t', { hasText: 'Yours Forever' });

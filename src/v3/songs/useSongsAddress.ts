@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { STEP_KEY } from '@/v3/draft/leave/guard';
 import { ownState } from '@/v3/services/filter/FilterLine';
 import { isOverlayStep, withoutOverlay } from '@/v3/ui/overlayHistory';
-import { EMPTY_ADDRESS, readSongsAddress, sameAddress, writeSongsAddress, type SongsAddress } from './view';
+import { EMPTY_ADDRESS, readSongsAddress, sameAddress, sameList, writeSongsAddress, type SongsAddress } from './view';
 
 /** Safari refuses more than 100 history writes in 10 seconds, so fast typing is written in steps. */
 const TYPING_WRITE_MS = 400;
@@ -46,7 +46,12 @@ function write(method: 'pushState' | 'replaceState', address: SongsAddress, stat
 
 export interface SongsAddressApi {
   address: SongsAddress;
-  /** Typing in Find rewrites the current history step. Anything else adds one, for Back. */
+  /** The address has been read: until then `address` is the empty one. */
+  ready: boolean;
+  /**
+   * Typing in Find rewrites the current history step. Anything else adds one, for Back. Another search, filter or
+   * sort starts at the first page.
+   */
   change: (patch: Partial<SongsAddress>) => void;
   /** Closes the open song, or the form of a new one. */
   closeSong: () => void;
@@ -54,11 +59,14 @@ export interface SongsAddressApi {
   closeForm: () => void;
   /** Puts the list one step under a song or form that its link opened, so that Back closes its window. */
   putListUnder: () => void;
+  /** Writes the page the server answered with, when the one asked for is past the end. No step of its own. */
+  settlePage: (page: number) => void;
 }
 
 /** The view is in the address (issue 669): filters, sort, the open song and its form. */
 export function useSongsAddress(): SongsAddressApi {
   const [address, setAddress] = useState(EMPTY_ADDRESS);
+  const [ready, setReady] = useState(false);
   /** Typed text that is not in the address yet. */
   const pending = useRef<{ from: string; next: SongsAddress; timer: number } | null>(null);
   const lastWrite = useRef(0);
@@ -93,6 +101,7 @@ export function useSongsAddress(): SongsAddressApi {
 
   useEffect(() => {
     sync();
+    setReady(true);
     const onPop = () => {
       steppedBack.current = -Infinity;
       if (isOverlayStep()) return;
@@ -138,8 +147,9 @@ export function useSongsAddress(): SongsAddressApi {
     (patch: Partial<SongsAddress>) => {
       const was = current();
       const next = { ...was, ...patch };
+      if (!sameList(was, { ...next, page: was.page })) next.page = 1;
       if (sameAddress(was, next)) return;
-      if (sameAddress(was, { ...next, find: was.find })) {
+      if (next.find !== was.find && sameAddress(was, { ...next, find: was.find, page: was.page })) {
         drop();
         const wait = lastWrite.current + TYPING_WRITE_MS - Date.now();
         const now = () => {
@@ -216,5 +226,15 @@ export function useSongsAddress(): SongsAddressApi {
     write('pushState', now, { ...state, [OPENED]: true });
   }, [current, flush]);
 
-  return { address, change, closeSong, closeForm, putListUnder };
+  const settlePage = useCallback(
+    (page: number) => {
+      const next = { ...current(), page };
+      if (pending.current?.from === window.location.href) pending.current.next = next;
+      else write('replaceState', next, entryState());
+      setAddress(next);
+    },
+    [current],
+  );
+
+  return { address, ready, change, closeSong, closeForm, putListUnder, settlePage };
 }

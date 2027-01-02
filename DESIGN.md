@@ -276,6 +276,7 @@ Shared pieces are in [src/v3/ui](src/v3/ui). Use them before writing a new one.
 | Avatar | 44 px circle with initials, 24 px small | A photo covers the initials once it has loaded |
 | Popover and menu | White, ink border, 12 px radius, shadow, options 44 px high | Checked option is bold. Danger option is red. |
 | Dialog | Under 600 a bottom sheet, up to 92 % of the height, with a grabber. From 600 a centred card with an ink border. A full sheet is a right side panel from 600. | Footer buttons fill the width on a phone and sit right from 600 |
+| Songs list row | A muted 14 px music note before every title, as on a song's line in a runsheet. Second lines, the artist and the Double and Archived labels start at the title. 50 songs per page. Rico, 2 January 2027: "Where's the song emoji beside the title?" | |
 | Song window | From 900 px a centred window, 896 px wide and 50 to 90 % of the height, over the Songs list. Deep green head, white body in two columns: lyrics left; charts, video and Sung right. Under 900 px the song is a page. | Edit opens in the same window, with Cancel and Save at its foot |
 | Song video | A YouTube frame, full width, 16:9, 12 px radius, with a small link to YouTube under it, at every width | |
 | Toast | Ink fill, bottom right, above the tab bar under 900 | Its action keeps a 44 px target |
@@ -381,6 +382,6 @@ Don't:
 
 - This pass read the code on `main`. It did not open the production site in a browser, so a difference between `main` and what is deployed would not show here.
 - Exact pixel sizes of dialogs (built with `calc()` from spacing tokens in v3.css) were not measured.
-- The Table is being changed in open pull requests, and so is the Songs list (pages of 50 songs, issue 669). This file covers the Table only through the shared tokens and components.
+- The Table is being changed in open pull requests. This file covers it only through the shared tokens and components.
 - The contrast ratios named in code comments were not re-measured.
 - One of Rico's rules is not met everywhere in the code: not every create action is a whole row with a plus (component rule 2). "New template", for one, is a normal button.
