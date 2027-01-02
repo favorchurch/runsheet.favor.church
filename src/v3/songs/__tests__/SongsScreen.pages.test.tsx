@@ -4,6 +4,7 @@
  * The Songs list in pages (issue 669), over the made-up server of the fixtures: 120 songs, so three pages.
  */
 import '@testing-library/jest-dom';
+import { Suspense, use } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { SIGNED_OUT_MESSAGE } from '@/lib/signedOut';
 import type { SongsPageAnswer, SongsQuery } from '@/lib/v3/songs/types';
@@ -582,6 +583,46 @@ describe('coming back to the list', () => {
     await waitFor(() => expect(document.querySelector('.sg-row')).not.toBeNull());
     await pause(50);
     expect(window.scrollTo).not.toHaveBeenCalledWith(0, 700);
+  });
+
+  it.each([
+    ['in its window', 1440, true],
+    ['as a page', 390, true],
+    ['not open', 1440, false],
+  ])('after the page\'s loading state, is where it was: a song %s, closed meanwhile', async (_, width, opens) => {
+    tall();
+    windowOfWidth(width);
+    const Until = ({ read }: { read?: Promise<void> }) => {
+      if (read) use(read);
+      return null;
+    };
+    const page = async (query: SongsQuery) => fixturePage(true, query, pagedLibrary());
+    const loaders: SongsLoaders = { page, usage: async (ids) => fixturePageUsage(ids, pagedLibrary()) };
+    const view = (read?: Promise<void>) => (
+      <Suspense fallback={<p>Loading the page</p>}>
+        <Until read={read} />
+        <SongsScreen loaders={loaders} />
+      </Suspense>
+    );
+    const { rerender } = render(view());
+    await waitFor(() => expect(document.querySelectorAll('.sg-t, .sg-row')).toHaveLength(50));
+    scrolledTo(700);
+    if (opens) {
+      fireEvent.click(document.querySelectorAll('.sg-t, .sg-row')[12]);
+      await waitFor(() => expect(params().get('song')).not.toBeNull());
+      // The song's own page is scrolled too: that is not the list's place.
+      if (width === 390) scrolledTo(300);
+    }
+    let done = () => undefined as void;
+    const read = new Promise<void>((resolve) => (done = resolve));
+    await act(async () => rerender(view(read)));
+    expect(screen.getByText('Loading the page')).toBeInTheDocument();
+    scrolledTo(0);
+    if (opens) await goBack();
+    (window.scrollTo as jest.Mock).mockClear();
+    await act(async () => done());
+    await waitFor(() => expect(screen.queryByText('Loading the page')).toBeNull());
+    expect(window.scrollTo).toHaveBeenLastCalledWith(0, 700);
   });
 
   it('on a new visit, starts at the top', async () => {

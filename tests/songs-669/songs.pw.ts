@@ -765,6 +765,36 @@ test.describe('closing a song', () => {
     expect(await scrolled(page)).toBe(0);
   });
 
+  for (const size of [PHONE, DESKTOP]) {
+    for (const when of ['before', 'while', 'after']) {
+      test(`Back at ${size.width}, ${when} the page is read again, keeps the place (issue 790)`, async ({ page }) => {
+        await open(page, 'library-refresh', size);
+        await ready(page);
+        await page.evaluate(() => window.scrollTo(0, 700));
+        await expect.poll(() => scrolled(page)).toBe(700);
+        // Pressed in the page, so that nothing scrolls the row into view first.
+        await page.evaluate(() => document.querySelectorAll<HTMLElement>('.sg-t, .sg-row')[12].click());
+        await expect(page.locator('.sg-facts')).toBeVisible();
+        const refresh = () => page.evaluate(() => window.dispatchEvent(new Event('fixture:refresh')));
+        const pending = page.getByText('Loading songs');
+        if (when !== 'before') await refresh();
+        if (when !== 'before') await expect(pending).toBeAttached();
+        if (when === 'after') await expect(pending).toHaveCount(0);
+        await page.goBack();
+        if (when === 'before') {
+          await expect(page.locator('.sg-pane:not([inert])')).toHaveCount(0);
+          await refresh();
+          await expect(pending).toBeAttached();
+        }
+        await expect(pending).toHaveCount(0);
+        await expect(page.locator('.sg-pane:not([inert])')).toHaveCount(0);
+        await expect.poll(() => scrolled(page)).toBe(700);
+        await page.waitForTimeout(300);
+        expect(await scrolled(page)).toBe(700);
+      });
+    }
+  }
+
   test('a double click on a row opens its song and leaves it open', async ({ page }) => {
     await open(page, 'library', DESKTOP);
     await ready(page);

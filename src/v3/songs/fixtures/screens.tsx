@@ -1,14 +1,14 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
-import { useLayoutEffect } from 'react';
+import { Suspense, use, useEffect, useLayoutEffect, useState } from 'react';
 import { SongSheet } from '@/v3/actions/SongSheet';
 import { AppShell } from '@/v3/shell/AppShell';
 import { PageHeader } from '@/v3/shell/PageHeader';
 import { useShellLiveNavScope } from '@/v3/shell/ShellContext';
 import type { ReadLiveNav } from '@/v3/shell/liveNavigation';
 import type { ShellUser } from '@/v3/shell/shellUser';
-import { SongsScreen, type SongsLoaders, type SongsScreenProps } from '../SongsScreen';
+import { SongsPending, SongsScreen, type SongsLoaders, type SongsScreenProps } from '../SongsScreen';
 import {
   FIXTURE_NOW,
   fixtureEditing,
@@ -117,6 +117,32 @@ function Scene({ user = ADMIN, data = EDITS, view, online, live = false, initial
   );
 }
 
+/** How long the page's loading state stands in the scene below. */
+const REFRESH_MS = 400;
+
+function Until({ read }: { read: Promise<void> | null }) {
+  if (read) use(read);
+  return null;
+}
+
+/** The list under the route's own loading state, as when the app router reads the page again: at a `fixture:refresh` event. */
+function RefreshScene() {
+  const [read, setRead] = useState<Promise<void> | null>(null);
+  useEffect(() => {
+    const refresh = () => setRead(new Promise((done) => setTimeout(done, REFRESH_MS)));
+    window.addEventListener('fixture:refresh', refresh);
+    return () => window.removeEventListener('fixture:refresh', refresh);
+  }, []);
+  return (
+    <AppShell user={ADMIN} rosterCount={1} current="songs" homeCampus={null}>
+      <Suspense fallback={<SongsPending />}>
+        <Until read={read} />
+        <SongsScreen loaders={PAGES} now={FIXTURE_NOW} />
+      </Suspense>
+    </AppShell>
+  );
+}
+
 /** What the real service route does: the open service names itself to the shell. */
 function NamesService({ id }: { id: number }) {
   useShellLiveNavScope(usePathname() ?? '', 'MNL', id);
@@ -169,6 +195,7 @@ export const LibraryUsageLoading = () => <Scene data={USAGE_LOADING} />;
 export const LibraryUsageError = () => <Scene data={USAGE_FAILED} />;
 export const LibraryFiveHundred = () => <Scene data={FIVE_HUNDRED} />;
 export const LibraryPages = () => <Scene data={PAGES} />;
+export const LibraryRefresh = () => <RefreshScene />;
 
 export const SongAdmin = () => <Scene view="song=1001" />;
 export const SongEditor = () => <Scene user={EDITOR} view="song=1001" />;
