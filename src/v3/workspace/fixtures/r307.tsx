@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo } from 'react';
 import '@/v3/actions/actions.css';
 import { ServiceActionsHost } from '@/v3/actions/ServiceActions';
 import { FIXTURE_NOW, SERVICES, fixtureServiceApi, laterPlan, sourcePlan } from '@/v3/actions/fixtures/data';
@@ -103,7 +103,6 @@ function Workspace({ toggles }: { toggles: boolean }) {
   const api = useMemo(() => fourServices(), []);
   const compare = useCompareSet({ plan, api, now: FIXTURE_NOW, offline: false });
   const editing = useActivityEditing({ plan, save: rock.save, songs: FIXTURE_SONGS, savedAt: '9:46 AM' });
-  const [seen, setSeen] = useState(false);
   useOneEdit(!toggles);
 
   return (
@@ -133,7 +132,7 @@ function Workspace({ toggles }: { toggles: boolean }) {
           sync={<SyncChip summary={{ kind: 'saved', at: null }} savedAt="9:46 AM" onRetry={() => undefined} />}
           entry="link"
           compare={toggles ? compare : undefined}
-          changes={seen ? undefined : fixtureChanges(() => setSeen(true))}
+          changes={fixtureChanges()}
           moreItems={parts.moreItems}
         />
       )}

@@ -168,12 +168,13 @@ describe('loadHomeSections', () => {
   it('quotes no raw person key in a change (issue 497)', async () => {
     mockList.mockResolvedValue({ ok: true, canPlan: true, campuses: ['MNL'], groups: [{ key: 'today', label: 'Today', services: [row(4101, TODAY)] }] });
     store({ 4101: 3 });
-    mockLog.mockResolvedValue([entry(5, 'Set PLATFORM on "Welcome" to "0f8fad5b-d9cb-469f-a165-70867728950e"', 12)]);
+    const key = '0f8fad5b-d9cb-469f-a165-70867728950e';
+    mockLog.mockResolvedValue([{ ...entry(5, `Set PLATFORM on "Welcome" to "${key}"`, 12), fieldKey: 'PLATFORM', afterValue: key }]);
 
     const { changes } = await loadHomeSections({ campus: 'MNL', today: TODAY, assignments: [], now: NOW });
 
     expect(changes.state === 'ready' && changes.items.map((c) => c.summary)).toEqual([
-      'Set PLATFORM on "Welcome" to "Unknown person". Paolo Reyes, 12 min ago.',
+      'Set Anchor / Preacher on "Welcome" to "Unknown person". Paolo Reyes, 12 min ago.',
     ]);
   });
 

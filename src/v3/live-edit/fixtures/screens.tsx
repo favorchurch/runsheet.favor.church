@@ -194,7 +194,7 @@ export interface R6Options {
   reshape?: (plan: ServicePlan) => ServicePlan;
   /** Songs per activity instead of the fixture's. */
   songs?: Readonly<Record<number, readonly WorkspaceSong[]>>;
-  /** The 9:00 AM service without presence, the change bar and restricted notes. */
+  /** The 9:00 AM service without presence, change marks and restricted notes. */
   quiet?: boolean;
   /** Enables interactive song key editing (SONGKEYS field + made-up 4PM sibling offer) for /dev/v3/S251-edit. */
   songKeysEdit?: boolean;
@@ -476,7 +476,6 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [roles, setRoles] = useState(plan.keyRoles);
-  const [seen, setSeen] = useState(false);
   const offline = Boolean(options.offline);
   const save = useMemo<FieldSaveTransport>(() => {
     const transport = fixtureSave(options.saveFail ? 'fail' : options.conflict ? 'conflict' : 'ok');
@@ -617,8 +616,7 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
             picked={picked}
             presence={busy ? <PresenceAvatars people={PRESENCE} /> : undefined}
             editing={busy && options.editorOpen !== ACT.sermon ? { [ACT.sermon]: 'Paolo Reyes' } : undefined}
-            // The R6 grid renders start with the changes already seen (the prototype's grid has no change bar).
-            changes={service.busy && !seen && !options.bulk ? fixtureChanges(() => setSeen(true)) : undefined}
+            changes={service.busy && !options.bulk ? fixtureChanges() : undefined}
             headerTools={parts.headerTools}
             moreItems={parts.moreItems}
             initial={{

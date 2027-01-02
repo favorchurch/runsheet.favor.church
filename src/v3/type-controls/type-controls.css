@@ -13,7 +13,7 @@ html[data-tc-size='1'] .v3 { --tc: 1.125; }
 html[data-tc-size='2'] .v3 { --tc: 1.25; }
 html[data-tc-size='3'] .v3 { --tc: 1.5; }
 
-/* Issue 346 (r3): the scaled tokens reach everything in the Timeline column (its column names, change bar,
+/* Issue 346 (r3): the scaled tokens reach everything in the Timeline column (its column names,
    rows, Add activity, planned end) and all of Bulk edit (formatting bar, grid header and body, footer), not
    only the rows and the table body, so no text there keeps a fixed size. */
 .v3 .v3-ws-tl,

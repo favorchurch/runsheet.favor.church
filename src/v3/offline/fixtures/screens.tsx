@@ -46,12 +46,11 @@ const MORE: MenuItem[] = [
   },
 ];
 
-/** Reading a runsheet with no connection: the kept copy, its strip and the change bar. `offline` unset follows the browser. */
+/** Reading a runsheet with no connection: the kept copy and its strip. `offline` unset follows the browser. */
 function ReadingFixture({ offline }: { offline?: boolean }) {
   const plan = useMemo(() => fixturePlan({ canEdit: false }), []);
   const server = useMemo(() => fixtureServer(plan), [plan]);
   const store = useMemo(() => new OfflineStore(createMemoryArea()), []);
-  const [seen, setSeen] = useState(false);
   return (
     <AppShell user={MARA} rosterCount={1} current="services">
       <OfflineWorkspace
@@ -63,7 +62,7 @@ function ReadingFixture({ offline }: { offline?: boolean }) {
         store={store}
         offline={offline}
         cachePlan={false}
-        changes={seen ? undefined : fixtureChanges(() => setSeen(true))}
+        changes={fixtureChanges()}
         moreItems={MORE}
         roleOptions={ROLE_OPTIONS}
       />

@@ -397,9 +397,9 @@ describe('nothing is applied under a finger or an open row (14.9)', () => {
     const { rerender } = setup({ plan });
     drag(slide('Fast Songs'), 300, [260, 200, 140]);
     rerender(<ServiceWorkspace {...HEADING} songs={FIXTURE_SONGS} offline={false} plan={plan} actions={spyActions(plan)} changes={fixtureChanges()} />);
-    expect(screen.queryByText(/changes since you last opened/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Changed 29 min ago/)).not.toBeInTheDocument();
     fireEvent.keyDown(document, { key: 'Escape' });
-    expect(screen.getByText(/changes since you last opened/)).toBeInTheDocument();
+    expect(screen.getByText(/Changed 29 min ago/)).toBeInTheDocument();
   });
 
   it('holds editing marks too, and shows them when the hold ends', () => {
