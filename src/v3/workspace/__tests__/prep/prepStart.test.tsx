@@ -352,6 +352,17 @@ it('a save and an Undo from a tab older than the app say nothing was changed and
   expect(rock.held()).toBeNull();
 });
 
+it('on a tab older than the app, a start that could not be read asks for a reload, not to try again (issue 806)', async () => {
+  const { rock } = show();
+  jest.spyOn(rock, 'read').mockRejectedValue(new UnrecognizedActionError('gone'));
+  await openSheet();
+  typeTime('07:30');
+  await click(button('Save'));
+  expect(within(sheet()).getByRole('alert').textContent).toContain('The runsheet could not be read. Reload the page first.');
+  expect(within(sheet()).queryByRole('button', { name: 'Try again' })).toBeNull();
+  resetAppUpdateForTests();
+});
+
 it('on a tab older than the app, a save or an Undo whose first try got no answer may have been stored (issue 806)', async () => {
   const { save, undo } = show();
   save.mockRejectedValueOnce(new Error('network')).mockRejectedValueOnce(new UnrecognizedActionError('gone'));

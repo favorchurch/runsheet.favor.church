@@ -28,6 +28,7 @@ interface Base {
 const NOT_SAVED = 'Could not save the prep start.';
 const NOTHING_CHANGED = 'Nothing was changed. Try again.';
 const NOT_READ = 'The runsheet could not be read. Try again.';
+const NOT_READ_RELOAD = 'The runsheet could not be read. Reload the page first.';
 
 export interface PrepSheetProps {
   /** The start and the rows as they are as the sheet opens. */
@@ -98,7 +99,7 @@ export function PrepSheet(props: PrepSheetProps) {
       reportActionError(error);
       return null;
     });
-    if (held?.status !== 'ready') return { failed: held?.status === 'failed' ? held.error : NOT_READ };
+    if (held?.status !== 'ready') return { failed: held?.status === 'failed' ? held.error : isAppOutdated() ? NOT_READ_RELOAD : NOT_READ };
     const now = latest.current;
     // Read by an earlier call, or picked in a clash, meanwhile.
     if (now.base.stored !== undefined) return { base: now.base };

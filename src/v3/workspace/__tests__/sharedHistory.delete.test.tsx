@@ -179,6 +179,32 @@ describe('undoing a delete', () => {
     resetAppUpdateForTests();
   });
 
+  it('does not say a delete changed nothing when its first try got no answer, from the menu and from Redo (issue 806)', async () => {
+    const actions = spyActions();
+    const remove = actions.deleteActivity as jest.Mock;
+    const fail = () => remove.mockRejectedValueOnce(new Error('network')).mockRejectedValueOnce(new UnrecognizedActionError('gone'));
+    timeline({ actions });
+    const before = titles();
+    fail();
+    menuDelete('MC2');
+    await screen.findByText('Could not delete "MC2". It may not have saved. Reloading from Rock.');
+    menuDelete('MC2');
+    await screen.findByText('Could not delete "MC2". An earlier try may have been saved. Reload the page first.');
+    resetAppUpdateForTests();
+
+    // One that is answered settles it.
+    menuDelete('MC2');
+    await screen.findByText('"MC2" deleted.');
+    await press('Undo');
+    await waitFor(() => expect(titles()).toEqual(before));
+    fail();
+    await press('Redo');
+    await screen.findByText('Could not take out "MC2". It may not have saved. Reloading from Rock.');
+    await press('Redo');
+    await screen.findByText('Could not take out "MC2". An earlier try may have been saved. Reload the page first.');
+    resetAppUpdateForTests();
+  });
+
   it('never makes a second copy once the activity an unanswered restore made has been deleted too', async () => {
     const actions = spyActions();
     const restore = actions.restoreActivity as jest.Mock;

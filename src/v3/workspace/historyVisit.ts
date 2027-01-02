@@ -27,12 +27,14 @@ export interface Visit {
    * answer at all: an answered failure also holds the key, but is not taken to have left an activity.
    */
   restores: Map<ActivitySnapshot, { key: string; heldUntil: number; unanswered?: boolean; before: ReadonlySet<number>; from: PlanActivity }>;
+  /** Writes Rock may hold, by what they change: they got no answer, or an error from Rock. */
+  unanswered: Set<string>;
   /** How the activities this visit put in read: as they were put in, and as a reload first showed them. */
   added: Map<number, { versions: PlanActivity[]; reloaded: boolean }>;
 }
 
 export function createVisit(channelId: number): Visit {
-  return { channelId, history: createTableHistory(), titles: new Map(), removed: new WeakMap(), restores: new Map(), added: new Map() };
+  return { channelId, history: createTableHistory(), titles: new Map(), removed: new WeakMap(), restores: new Map(), unanswered: new Set(), added: new Map() };
 }
 
 export function keptValues(
