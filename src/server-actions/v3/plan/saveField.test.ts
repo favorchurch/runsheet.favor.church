@@ -388,7 +388,7 @@ describe('saveField concurrency', () => {
       expect(await first).toMatchObject({ status: 'saved', value: '<p>First</p>' });
       expect(await second).toMatchObject({ status: 'conflict', theirs: '<p>First</p>' });
       expect(fakeRock.dataWrites()).toHaveLength(1);
-      if (redis) expect(jest.mocked(redisCommand)).toHaveBeenCalledWith(expect.arrayContaining(['NX', 'EX']));
+      if (redis) expect(jest.mocked(redisCommand)).toHaveBeenCalledWith(expect.arrayContaining(['NX', 'EX']), { undo: expect.arrayContaining(['EVAL']) });
     } finally { unblock(); fakeRock.patch = originalPatch; }
   });
 
@@ -471,7 +471,7 @@ describe('saveField concurrency', () => {
       const set = jest.mocked(redisCommand).mock.calls.find(([cmd]) => cmd[0] === 'SET')![0];
       finish('OK');
       await jest.advanceTimersByTimeAsync(0);
-      expect(jest.mocked(redisCommand)).toHaveBeenCalledWith(['EVAL', expect.stringContaining("redis.call('get', KEYS[1]) == ARGV[1]"), 1, set[1], set[2]]);
+      expect(jest.mocked(redisCommand)).toHaveBeenCalledWith(['EVAL', expect.stringContaining("redis.call('get', KEYS[1]) == ARGV[1]"), 1, set[1], set[2]], { mustArrive: true });
       expect(fakeRock.dataWrites()).toEqual([]);
     } finally { jest.useRealTimers(); }
   });
