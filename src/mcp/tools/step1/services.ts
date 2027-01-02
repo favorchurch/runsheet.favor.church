@@ -11,6 +11,7 @@ import type { ServiceGroup, ServiceGroupKey, ServiceRow } from '@/lib/v3/service
 import { listServices } from '@/server-actions/v3/services/listServices';
 import { readLiveNavigation } from '@/server-actions/v3/shell/readLiveNavigation';
 import { servicePhase } from '@/v3/live-edit/lifecycle';
+import { lacksTime } from '@/v3/services/model';
 import { PAGE_DEFAULT, ToolRefusal, type McpTool } from '../../kernel/app-mcp';
 import { rowWhen, SERVICES_TOOL, servicesAnswer } from '../../order';
 import { askedDate } from './askedDate';
@@ -59,6 +60,7 @@ const factsOf = (row: ServiceRow, group: string) => ({
   time: row.time,
   group,
   canEdit: row.canEdit,
+  ...(lacksTime(row) ? { timeNotSet: true } : {}),
   youServe: row.flags.youServe,
   ...(row.flags.teamOnly ? { teamOnly: row.flags.teamOnly } : {}),
   ...(row.global ? { shownOnClockOf: row.global.campus, manilaDate: row.global.manilaDate, manilaTime: row.global.manilaTime } : {}),
@@ -112,7 +114,8 @@ export const services: McpTool<CallerSession, Input> = {
     const events = (list.awaiting ?? [])
       .filter((row) => when !== 'now' && fits(row.group) && (!onDate || onDate(row)))
       .sort((a, b) => soonestFirst(a).localeCompare(soonestFirst(b)))
-      .map((row) => ({ ...row, name: oneLine(row.name) }));
+      // Rock keeps an event without a start time as one at midnight. That is no time to tell.
+      .map((row) => ({ ...row, name: oneLine(row.name), ...(lacksTime(row) ? { time: '' } : {}) }));
     let rows: { row: ServiceRow; group: ServiceGroup }[];
     if (withoutRunsheet) {
       rows = events.map((row) => ({ row, group: { key: row.group, label: EVENT_GROUP[row.group], services: [] } }));
@@ -131,7 +134,7 @@ export const services: McpTool<CallerSession, Input> = {
       }
       if (onDate) rows = rows.filter(({ row }) => onDate(row));
     }
-    if (runningUnread && !rows.length) throw new ToolRefusal('Runsheet could not tell just now whether a service of the day before still runs. Try again in a moment.');
+    if (runningUnread && !rows.length && !events.length) throw new ToolRefusal('Runsheet could not tell just now whether a service of the day before still runs. Try again in a moment.');
     rows = rows.map(({ row, group }) => ({ row: { ...row, name: oneLine(row.name) }, group }));
 
     const from = Number(page?.after ?? 0);
@@ -144,10 +147,12 @@ export const services: McpTool<CallerSession, Input> = {
     const besideShown = beside.slice(0, EVENTS_SHOWN);
     const besideLeft = beside.length - besideShown.length;
     const eventsUnread = withEvents && Boolean(list.awaitingUnread);
+    const eventMeta = (row: ServiceRow) => [rowWhen(row), lacksTime(row) && 'Time not set in Rock'].filter(Boolean).join(', ');
     const line = (row: ServiceRow, event = withoutRunsheet) =>
       [
         `- ${row.name}`,
         rowWhen(row),
+        lacksTime(row) && 'time not set in Rock',
         row.global ? `Global, shown on the clock of ${row.global.campus}` : row.campus,
         row.flags.youServe && 'you serve',
         row.canEdit && (event ? 'you may start its runsheet' : 'you may edit'),
@@ -205,7 +210,7 @@ export const services: McpTool<CallerSession, Input> = {
               refresh: undefined,
               groups: pageGroups.map(({ label, services: events }) => ({
                 label,
-                rows: events.map((row, at) => ({ id: `${label}-${at}`, title: row.name, meta: rowWhen(row) })),
+                rows: events.map((row, at) => ({ id: `${label}-${at}`, title: row.name, meta: eventMeta(row) })),
               })),
             }
           : {
@@ -213,7 +218,7 @@ export const services: McpTool<CallerSession, Input> = {
               groups: [
                 ...(screen.groups ?? []),
                 ...(beside.length
-                  ? [{ label: besideLeft ? `No runsheet yet (${besideLeft} more)` : 'No runsheet yet', rows: besideShown.map((row, at) => ({ id: `event-${at}`, title: row.name, meta: rowWhen(row) })) }]
+                  ? [{ label: besideLeft ? `No runsheet yet (${besideLeft} more)` : 'No runsheet yet', rows: besideShown.map((row, at) => ({ id: `event-${at}`, title: row.name, meta: eventMeta(row) })) }]
                   : []),
               ],
               ...(eventsUnread ? { notices: [{ tone: 'info' as const, text: EVENTS_UNREAD }] } : {}),

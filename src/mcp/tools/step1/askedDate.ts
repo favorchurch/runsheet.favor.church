@@ -3,12 +3,13 @@ import type { ServiceRow } from '@/lib/v3/services/serviceList';
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const MONTH =
   '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?';
-const WEEKDAY = '(?:(?:sun|mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?)(?:day)?,?\\s+)?';
+/** Words around a day that say no more than the day does. */
+const BESIDE_A_DAY = /^(?:(?:sun|mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?)(?:day)?|on|in|at|of|the|for)$/;
 const DAY = '(\\d{1,2})(?:st|nd|rd|th)?';
 const YEAR = '(?:,?\\s+(\\d{4}))?';
-const ISO = new RegExp(`\\b${WEEKDAY}(\\d{4})-(\\d{2})-(\\d{2})\\b`, 'i');
-const MONTH_FIRST = new RegExp(`\\b${WEEKDAY}${MONTH}\\s+${DAY}${YEAR}\\b`, 'i');
-const DAY_FIRST = new RegExp(`\\b${WEEKDAY}${DAY}\\s+${MONTH}${YEAR}\\b`, 'i');
+const ISO = new RegExp(`\\b(\\d{4})-(\\d{2})-(\\d{2})\\b`, 'i');
+const MONTH_FIRST = new RegExp(`\\b${MONTH}\\s+${DAY}${YEAR}\\b`, 'i');
+const DAY_FIRST = new RegExp(`\\b${DAY}\\s+(?:of\\s+)?${MONTH}${YEAR}\\b`, 'i');
 
 const monthDay = (month: string, day: string) => `${String(MONTHS.indexOf(month.slice(0, 3).toLowerCase()) + 1).padStart(2, '0')}-${day.padStart(2, '0')}`;
 
@@ -25,10 +26,19 @@ export function askedDate(query: string | undefined): ((row: ServiceRow) => bool
   if (!found) return null;
   const year = iso ? iso[1] : found[3];
   const day = iso ? `${iso[2]}-${iso[3]}` : monthFirst ? monthDay(monthFirst[1], monthFirst[2]) : monthDay(dayFirst![2], dayFirst![1]);
-  const words = query.replace(found[0], ' ').toLowerCase().split(/[\s,]+/).filter(Boolean);
+  const whole = query.toLowerCase();
+  const words = query
+    .replace(found[0], ' ')
+    .toLowerCase()
+    // A title has "3PM" for "3:00 pm".
+    .replace(/(\d)(?::00)?\s*([ap]m)\b/g, '$1$2')
+    .split(/[\s,.?!()]+/)
+    .filter((word) => word && !BESIDE_A_DAY.test(word));
   const onDay = (date: string | null | undefined) => Boolean(date && (year ? date === `${year}-${day}` : date.slice(5) === day));
   return (row) => {
     const text = `${row.title} ${row.time}`.toLowerCase();
+    // A name may hold a day of its own, such as "Camp 10-12 May".
+    if (row.name.toLowerCase().includes(whole)) return true;
     // A Global service is on its day in Manila too, as its title has it.
     return (onDay(row.date) || onDay(row.global?.manilaDate)) && words.every((word) => text.includes(word));
   };

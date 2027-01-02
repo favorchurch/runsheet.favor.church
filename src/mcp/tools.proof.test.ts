@@ -941,6 +941,32 @@ redisSuite('the tools, role by role', () => {
       expect(eventsOf(await (await connected('rostered-viewer'))('runsheet_services', { query: '2027-01-10' }))).toEqual([]);
     });
 
+    it('tells no time for an event that has none in Rock', async () => {
+      const allDay = { id: 9, name: 'MNL Day Away', categoryId: 1, iCalendarContent: 'BEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20270112\r\nEND:VEVENT' };
+      schedules.mockResolvedValue({ global: [], campus: [{ schedule: allDay, campus: 'MNL', type: 'events', daysAhead: Infinity }] });
+      const ask = await connected('campus-editor');
+      for (const args of [{ query: 'January 12' }, { withoutRunsheet: true }]) {
+        const answer = await ask('runsheet_services', args);
+        const [event] = (dataOf(answer).eventsWithoutRunsheet ?? dataOf(answer).events) as unknown[];
+        expect(event).toMatchObject({ date: '2027-01-12', time: '', timeNotSet: true });
+        expect(said(answer)).toContain('Jan 12, 2027, time not set in Rock');
+        expect(JSON.stringify(answer.body)).toContain('Jan 12, 2027, Time not set in Rock');
+        expect(JSON.stringify(answer.body)).not.toContain('12AM');
+      }
+    });
+
+    it('still names them when a service of the day before could not be told, and keeps Kids events to their team', async () => {
+      const running = jest.spyOn(pastMidnight, 'markRunningPastMidnight').mockResolvedValue(true);
+      const kids = weekly(5, 'MNL Kids Crowne 9AM', 'MNL', '090000');
+      schedules.mockResolvedValue({ global: [], campus: [...SCHEDULES.campus, kids] });
+      const answer = await (await connected('campus-viewer'))('runsheet_services', { query: '2027-01-10' });
+      running.mockRestore();
+      expect(answer.body.result?.isError ?? false).toBe(false);
+      expect(eventsOf(answer)).toEqual(TENTH);
+      expect(JSON.stringify(answer.body)).not.toContain('Kids');
+      expect(said(answer)).toContain('Whether a service of the day before still runs could not be read');
+    });
+
     it('says so when they could not be read, beside the services and alone', async () => {
       schedules.mockResolvedValue({ global: [], campus: [], unread: true });
       const ask = await connected('campus-viewer');
