@@ -62,6 +62,15 @@ describe('compare in the workspace (issue 303, Rico compare R4)', () => {
     scroll.mockRestore();
   });
 
+  it('keeps the saved reading place when the focused activity has gone since its link was made', () => {
+    const plan = sourcePlan(true);
+    const restore = jest.fn();
+    window.scrollBy = restore;
+    const carry = { read: null, taken: { channelId: plan.channelId, expanded: [], disclosures: [], view: 'all' as const, anchor: { id: plan.activities[0].id, top: 100 } } };
+    render(<CarryContext.Provider value={carry}><Workspace plan={plan} actions={fixtureActions(plan)} focusActivityId={999999} /></CarryContext.Provider>);
+    expect(restore).toHaveBeenCalledWith(0, -100);
+  });
+
   it('puts the same-day toggles in the second bar of Cards; a toggle shows the whole run as one table in place of the timeline', async () => {
     setup();
     const group = await toggles();
