@@ -224,6 +224,24 @@ test.describe('composing, at 390 (Chromium: the only one of the two that can hol
         await tapStill(save(page));
         await expect.poll(() => sent(page)).toContain('ok salamat');
       });
+
+      test(`the letters still being composed in ${name} are dropped by Cancel after ${way}`, async ({ page }) => {
+        await openScene(page, 'table');
+        const words = page.locator(cell(row, col));
+        const before = await words.innerText();
+        await openCell(page, row, col);
+        await keyboardUp(page);
+        await page.keyboard.type(' ok ');
+        const input = await page.context().newCDPSession(page);
+        await input.send('Input.imeSetComposition', { text: 'salamat', selectionStart: 7, selectionEnd: 7 });
+        if (way === 'Done') await done(page).tap();
+        await keyboardDown(page);
+        await tapStill(cancel(page));
+        await expect(buttons(page)).toHaveCount(0);
+        await expect(words).toHaveText(before, { useInnerText: true });
+        await expect(words).not.toContainText('salamat');
+        expect(await sent(page)).toBe('');
+      });
     }
   }
 });

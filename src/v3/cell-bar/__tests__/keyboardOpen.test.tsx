@@ -3,7 +3,7 @@
  */
 import { act, render } from '@testing-library/react';
 import { clearMedia, mockMedia } from '@/v3/bulk/__fixtures__/harness';
-import { draftCellLabel, keyboardOpen, useKeyboardOpen } from '..';
+import { KEYBOARD_MIN_PX, draftCellLabel, keyboardOpen, useKeyboardOpen } from '..';
 
 const WINDOW = window.innerHeight;
 const view = (height: number, scale = 1, offsetTop = 0) => ({ innerHeight: 844, visualViewport: { height, scale, offsetTop } });
@@ -20,6 +20,12 @@ describe('keyboardOpen (issue 757)', () => {
     expect(keyboardOpen(view(500, 1, 344))).toBe(true);
     expect(keyboardOpen(view(844))).toBe(false);
     expect(keyboardOpen({ innerHeight: 844, visualViewport: null })).toBe(false);
+  });
+
+  it('draws the line between the two under the lowest keyboard, a phone’s on its side', () => {
+    expect(keyboardOpen(view(844 - 180))).toBe(true);
+    expect(keyboardOpen(view(844 - KEYBOARD_MIN_PX - 1))).toBe(true);
+    expect(keyboardOpen(view(844 - KEYBOARD_MIN_PX))).toBe(false);
   });
 
   it('takes neither a browser bar nor a pinch zoom for one', () => {

@@ -8,6 +8,7 @@ import path from 'path';
 import { useState } from 'react';
 import { clearMedia, mockMedia } from '@/v3/bulk/__fixtures__/harness';
 import { SaveBar } from '../SaveBar';
+import type { DraftBarState } from '../words';
 
 const WINDOW = window.innerHeight;
 const nothing = () => undefined;
@@ -63,27 +64,32 @@ describe('SaveBar under the on-screen keyboard (issue 757)', () => {
     expect(fireEvent.mouseDown(save)).toBe(true);
   });
 
-  it('on a touch screen takes no focus at the press, and runs the field’s blur before the Save', () => {
+  it.each<[string, DraftBarState]>([
+    ['Save', { kind: 'changed', count: 1 }],
+    ['Cancel', { kind: 'changed', count: 1 }],
+    ['Review', { kind: 'review', review: 1, count: 1 }],
+  ])('on a touch screen %s takes no focus at the press, and runs the field’s blur first', (name, state) => {
     mockMedia({ touch: true });
-    const saved = jest.fn();
+    const acted = jest.fn();
     function Typing() {
       const [words, setWords] = useState('composing');
+      const act = () => acted(words);
       return (
         <>
           <input aria-label="Cell" onBlur={() => setWords('committed')} />
-          <SaveBar state={{ kind: 'changed', count: 1 }} onCancel={nothing} onSave={() => saved(words)} onReview={nothing} />
+          <SaveBar state={state} onCancel={act} onSave={act} onReview={act} />
         </>
       );
     }
     render(<Typing />);
     const field = screen.getByRole('textbox', { name: 'Cell' });
     act(() => field.focus());
-    const save = screen.getByRole('button', { name: 'Save' });
-    expect(fireEvent.mouseDown(save)).toBe(false);
+    const button = screen.getByRole('button', { name });
+    expect(fireEvent.mouseDown(button)).toBe(false);
     expect(field).toHaveFocus();
-    fireEvent.click(save);
-    expect(save).toHaveFocus();
-    expect(saved).toHaveBeenCalledWith('committed');
+    fireEvent.click(button);
+    expect(button).toHaveFocus();
+    expect(acted).toHaveBeenCalledWith('committed');
   });
 
   it('takes no height, and nothing keeps room for it', () => {
