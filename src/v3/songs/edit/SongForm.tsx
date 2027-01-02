@@ -69,7 +69,7 @@ export interface SongFormProps extends PaneBarRefs {
 
 /** The place of an open song, as its form (issue 669, A4). */
 export function SongForm(props: SongFormProps) {
-  const { song, title, editing, onLeave, headingRef, backRef, closeRef, headingId } = props;
+  const { song, title, editing, onLeave, inWindow, outRef, headingRef, headingId } = props;
   // Said once, as it opens: the song is read after that.
   const [takeFocus] = useState(props.takeFocus);
   const isNew = song === 'new';
@@ -111,9 +111,9 @@ export function SongForm(props: SongFormProps) {
         sub={isNew ? undefined : ((answer?.ok ? answer.form.title : undefined) ?? title)}
         backLabel="Cancel"
         onClose={() => askToLeave(onLeave)}
+        inWindow={inWindow}
+        outRef={outRef}
         headingRef={headingRef}
-        backRef={backRef}
-        closeRef={closeRef}
         headingId={headingId}
       />
       {isNew || answer?.ok ? body : <div className="sg-body">{body}</div>}

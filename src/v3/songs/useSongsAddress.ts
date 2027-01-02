@@ -2,6 +2,7 @@
 
 import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { STEP_KEY } from '@/v3/draft/leave/guard';
 import { ownState } from '@/v3/services/filter/FilterLine';
 import { isOverlayStep, withoutOverlay } from '@/v3/ui/overlayHistory';
 import { EMPTY_ADDRESS, readSongsAddress, sameAddress, writeSongsAddress, type SongsAddress } from './view';
@@ -13,13 +14,31 @@ const OPENED = 'songsOpened';
 /** Marks the history step that opened the edit form of the song under it. */
 const EDITING = 'songsEditing';
 
+/** A step back lands well within this. Until then another one is the same press again. */
+const STEP_BACK_MS = 500;
+
 /** Something is in the open song's place. */
 const isOpen = (address: SongsAddress) => address.song !== null || address.form === 'new';
 const samePlace = (a: SongsAddress, b: SongsAddress) => a.song === b.song && a.form === b.form;
 
+/**
+ * The marks as they were written, by the number of their step. The app router drops them from the entry on screen
+ * when it reads the page again, and a song without its mark looks opened by its link.
+ */
+const written = new Map<unknown, { href: string; marks: Record<string, unknown> }>();
+
+/** The current entry's state, with its marks. */
+function entryState(): Record<string, unknown> {
+  const state = ownState();
+  const kept = written.get(state[STEP_KEY]);
+  return kept?.href === window.location.href ? { ...kept.marks, ...state } : state;
+}
+
 function write(method: 'pushState' | 'replaceState', address: SongsAddress, state: Record<string, unknown>): void {
   try {
     window.history[method](state, '', writeSongsAddress(window.location.href, address));
+    const marks = { ...(state[OPENED] ? { [OPENED]: true } : {}), ...(state[EDITING] ? { [EDITING]: true } : {}) };
+    written.set(window.history.state?.[STEP_KEY], { href: window.location.href, marks });
   } catch {
     // The list follows without the address.
   }
@@ -33,6 +52,8 @@ export interface SongsAddressApi {
   closeSong: () => void;
   /** Out of the form, to the song or the list it was opened from. */
   closeForm: () => void;
+  /** Puts the list one step under a song or form that its link opened, so that Back closes its window. */
+  putListUnder: () => void;
 }
 
 /** The view is in the address (issue 669): filters, sort, the open song and its form. */
@@ -43,6 +64,8 @@ export function useSongsAddress(): SongsAddressApi {
   const lastWrite = useRef(0);
   /** What takes the song's place once the step back out of its form has landed. */
   const afterBack = useRef<Partial<SongsAddress> | null>(null);
+  /** When the step back on its way was asked for. */
+  const steppedBack = useRef(-Infinity);
   const shown = useRef(address);
   shown.current = address;
 
@@ -59,7 +82,7 @@ export function useSongsAddress(): SongsAddressApi {
   const flush = useCallback(() => {
     const waiting = pending.current;
     drop();
-    if (waiting && waiting.from === window.location.href) write('replaceState', waiting.next, ownState());
+    if (waiting && waiting.from === window.location.href) write('replaceState', waiting.next, entryState());
   }, [drop]);
 
   /** Takes what the address says, when that is not what is shown already. */
@@ -71,6 +94,7 @@ export function useSongsAddress(): SongsAddressApi {
   useEffect(() => {
     sync();
     const onPop = () => {
+      steppedBack.current = -Infinity;
       if (isOverlayStep()) return;
       const patch = afterBack.current;
       afterBack.current = null;
@@ -79,7 +103,7 @@ export function useSongsAddress(): SongsAddressApi {
       // Out of a form, the list keeps the filters it got while the form was open.
       if (was.form && !next.form) next = { ...was, song: next.song, form: '' };
       next = { ...next, ...patch };
-      if (!sameAddress(next, current())) write('replaceState', next, ownState());
+      if (!sameAddress(next, current())) write('replaceState', next, entryState());
       sync();
     };
     window.addEventListener('popstate', onPop);
@@ -94,11 +118,21 @@ export function useSongsAddress(): SongsAddressApi {
     };
   }, [sync, flush, current]);
 
+  // Once Songs is left, another page may take a step of the same number.
+  useEffect(() => () => written.clear(), []);
+
   // A link to /songs pressed on a filtered /songs keeps the screen mounted and fires no popstate.
   const query = useSearchParams()?.toString();
   useEffect(() => {
     if (!isOverlayStep()) sync();
   }, [query, sync]);
+
+  const stepBack = useCallback(() => {
+    // A second press before the first has landed would leave Songs.
+    if (performance.now() - steppedBack.current < STEP_BACK_MS) return;
+    steppedBack.current = performance.now();
+    window.history.back();
+  }, []);
 
   const change = useCallback(
     (patch: Partial<SongsAddress>) => {
@@ -110,13 +144,13 @@ export function useSongsAddress(): SongsAddressApi {
         const wait = lastWrite.current + TYPING_WRITE_MS - Date.now();
         const now = () => {
           lastWrite.current = Date.now();
-          write('replaceState', next, ownState());
+          write('replaceState', next, entryState());
         };
         if (!next.find || wait <= 0) now();
         else pending.current = { from: window.location.href, next, timer: window.setTimeout(flush, wait) };
       } else {
         flush();
-        const state = withoutOverlay(ownState());
+        const state = withoutOverlay(entryState());
         if (was.form && samePlace(was, next)) {
           // A filter beside an open form is no step of its own, so that Back leaves the form for good.
           write('replaceState', next, state);
@@ -128,7 +162,7 @@ export function useSongsAddress(): SongsAddressApi {
           // place is one step back.
           if (state[EDITING]) {
             afterBack.current = { song: next.song, form: next.form };
-            window.history.back();
+            stepBack();
             return;
           }
           write('replaceState', next, state);
@@ -142,19 +176,19 @@ export function useSongsAddress(): SongsAddressApi {
       }
       setAddress(next);
     },
-    [current, drop, flush],
+    [current, drop, flush, stepBack],
   );
 
   const closeSong = useCallback(() => {
     flush();
-    if (window.history.state?.[OPENED]) {
-      window.history.back();
+    if (entryState()[OPENED]) {
+      stepBack();
       return;
     }
     const next: SongsAddress = { ...current(), song: null, form: '' };
-    write('replaceState', next, ownState());
+    write('replaceState', next, entryState());
     setAddress(next);
-  }, [current, flush]);
+  }, [current, flush, stepBack]);
 
   const closeForm = useCallback(() => {
     const was = current();
@@ -163,14 +197,24 @@ export function useSongsAddress(): SongsAddressApi {
       return;
     }
     flush();
-    if (window.history.state?.[EDITING]) {
-      window.history.back();
+    if (entryState()[EDITING]) {
+      stepBack();
       return;
     }
     const next: SongsAddress = { ...was, form: '' };
-    write('replaceState', next, ownState());
+    write('replaceState', next, entryState());
     setAddress(next);
-  }, [current, flush, closeSong]);
+  }, [current, flush, closeSong, stepBack]);
 
-  return { address, change, closeSong, closeForm };
+  const putListUnder = useCallback(() => {
+    flush();
+    const now = current();
+    // With the app router's own marks: an entry without them makes it load the page again on the way back.
+    const state: Record<string, unknown> = { ...window.history.state, ...entryState() };
+    if (!isOpen(now) || state[OPENED] || state[EDITING]) return;
+    write('replaceState', { ...now, song: null, form: '' }, state);
+    write('pushState', now, { ...state, [OPENED]: true });
+  }, [current, flush]);
+
+  return { address, change, closeSong, closeForm, putListUnder };
 }

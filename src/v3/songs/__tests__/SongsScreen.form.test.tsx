@@ -8,6 +8,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import type { SongChanges } from '@/lib/v3/songs/edit';
 import type { SongFormAnswer, SongSaveAnswer } from '@/lib/v3/songs/types';
 import { fixtureEditing, fixtureForm, fixtureHistory, fixtureLibrary, fixtureSong, fixtureUsage, fixtureWords, FIXTURE_NOW } from '../fixtures/data';
+import { stepped } from '../fixtures/steps';
 import { SongsScreen, type SongsLoaders, type SongsScreenProps } from '../SongsScreen';
 
 jest.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(window.location.search) }));
@@ -43,19 +44,13 @@ const params = () => new URLSearchParams(window.location.search);
 const field = (name: string) => screen.findByLabelText<HTMLInputElement>(name);
 const type = (el: HTMLElement, value: string) => fireEvent.change(el, { target: { value } });
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
-/** The bar's own Cancel. Its arrow, shown under 1180, has the same name. */
+/** The save bar's own Cancel. */
 const cancel = () => fireEvent.click(within(document.querySelector<HTMLElement>('.sg-save')!).getByRole('button', { name: 'Cancel' }));
 const save = () => act(async () => void fireEvent.click(button(/^(Save|Try again)$/)));
 const facts = () => document.querySelector('.sg-facts')?.textContent;
 const titles = () => Array.from(document.querySelectorAll('.sg-tbl .sg-t'), (el) => el.textContent);
 const paste = (el: HTMLElement, text: string) => fireEvent.paste(el, { clipboardData: { getData: () => text } });
 
-/** A step of the history, with the one the guard may take back. Its popstate is not heard here, so this waits. */
-const stepped = (action: () => void) =>
-  act(async () => {
-    action();
-    await new Promise((resolve) => setTimeout(resolve, 80));
-  });
 const goBack = () => stepped(() => window.history.back());
 
 beforeEach(() => {
@@ -82,7 +77,7 @@ describe('who gets it, and where', () => {
     cleanup();
     mount('?new=1', { canEdit: false });
     await waitFor(() => expect(titles()).toHaveLength(35));
-    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(editing.form).not.toHaveBeenCalled();
   });
 
@@ -119,7 +114,7 @@ describe('the address and the focus', () => {
     expect(button('Edit')).toHaveFocus();
     await goBack();
     expect(params().toString()).toBe('find=anchor');
-    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('Cancel goes back from a form opened by a press, and stays in Songs from a link', async () => {
@@ -144,12 +139,13 @@ describe('the address and the focus', () => {
     expect(button('New song')).toHaveFocus();
   });
 
-  it('a filter chosen beside the form stays, and Back does not open the form again', async () => {
+  it('a filter chosen under the form stays, and Back does not open the form again', async () => {
     mount('');
     await waitFor(() => expect(titles()).toHaveLength(35));
     fireEvent.click(button('Anchor Deep'));
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
     type(await field('BPM'), '96');
+    fireEvent.click(button('Filters'));
     fireEvent.click(button('Key'));
     fireEvent.click(screen.getByRole('menuitemradio', { name: /^D/ }));
     expect(await field('BPM')).toHaveValue('96');
@@ -158,7 +154,7 @@ describe('the address and the focus', () => {
     expect(facts()).toContain('BPM96');
     await goBack();
     expect(screen.queryByRole('form')).toBeNull();
-    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('another song taken from a form leaves no step of the form behind', async () => {
@@ -295,7 +291,7 @@ describe('changed by someone else', () => {
     await save();
     await waitFor(() => expect(facts()).toMatch(/^Original keyABPM90.*CCLI123$/));
     // What they did not touch is as the other person left it.
-    expect(document.querySelector('.sg-pane .v3-svc-sub')).toHaveTextContent('Another Band');
+    expect(document.querySelector('.sg-bar p')).toHaveTextContent('Another Band');
   });
 
   it('takes their lyrics and links where they are chosen, and never writes over them', async () => {
@@ -389,6 +385,7 @@ describe('leaving with changes', () => {
     mount('?song=1002&edit=1');
     const artist = await field('Artist');
     type(artist, 'Someone');
+    fireEvent.click(button('Filters'));
     fireEvent.click(button('Archived'));
     expect(asked()).toBeNull();
     expect(await field('Artist')).toHaveValue('Someone');
@@ -410,7 +407,7 @@ describe('leaving with changes', () => {
     expect(await field('Artist')).toHaveValue('');
     await goBack();
     expect(params().toString()).toBe('');
-    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   const saveThere = () => within(asked()!).getByRole('button', { name: 'Save' });

@@ -246,6 +246,7 @@ Smaller steps exist at 380, 420, 720, 760 and 820 px, and for landscape phones 5
 - The rail collapse button sits beside the logo and folds into the logo when the rail is collapsed. Rico, 13 December 2026: "a sidebar collapser like chatgpt beside the logo on desktop."
 - In the Table only the column header stays while scrolling. The service header, the tools and Key roles scroll away. Rico, 25 December 2026: "stop keeping upper 3 rows fixed."
 - The service title bar and toolbar are dark green on desktop too. The column header and section headings stay light. Rico, 31 December 2026: "I want top 2 bars here dark green on desktop too, like how mobile's is dark green".
+- On Songs, Find, Filters, New song and the account button share the page bar's one row with the title, and the row stays while the list scrolls. Filters and sort are folded behind Filters, which shows a number while one is on. The column header stays under the row. Rico, 1 January 2027: "keep it fixed above even while scrolling. preferrably it moves to the right same area as the "Songs" header with filters folded".
 - No empty bands on a phone: a page bar without a sub line is one row high.
 - A floating control on desktop sits at the right edge of the content and never covers the right column (Rico, 20 December 2026: "Desktop location should wrap the content's right still on desktop.").
 
@@ -275,6 +276,8 @@ Shared pieces are in [src/v3/ui](src/v3/ui). Use them before writing a new one.
 | Avatar | 44 px circle with initials, 24 px small | A photo covers the initials once it has loaded |
 | Popover and menu | White, ink border, 12 px radius, shadow, options 44 px high | Checked option is bold. Danger option is red. |
 | Dialog | Under 600 a bottom sheet, up to 92 % of the height, with a grabber. From 600 a centred card with an ink border. A full sheet is a right side panel from 600. | Footer buttons fill the width on a phone and sit right from 600 |
+| Song window | From 900 px a centred window, 896 px wide and 50 to 90 % of the height, over the Songs list. Deep green head, white body in two columns: lyrics left; charts, video and Sung right. Under 900 px the song is a page. | Edit opens in the same window, with Cancel and Save at its foot |
+| Song video | A YouTube frame, full width, 16:9, 12 px radius, with a small link to YouTube under it, at every width | |
 | Toast | Ink fill, bottom right, above the tab bar under 900 | Its action keeps a 44 px target |
 | List row | 64 px minimum, divided by rules, optional date tile | Hover: sunk |
 | Activity row | Time column 92 px at the default text size (80 px under 600), bold start time, muted length, title, people | Past: sunk ground and muted text. Open: chevron turns. |
@@ -300,6 +303,7 @@ Rules that shape the components:
 10. Icons are Heroicons 24 outline, drawn at 16, 20 or 24 px.
 11. In the Table's cell menus, "Clear contents" empties the selected cells and sits above the line. The red entry under the line, "Delete row", "Delete 3 rows" or "Delete section", asks first. The question names the rows and says what moves, and it opens on Cancel. Rico, 2 January 2027: "add a "Clear contents" (so that it's easy to remove contents of one cell) and change Delete Activity to Delete row (or x rows for multiple) with confirm."
 12. While the on-screen keyboard is open, the Save bar takes no room and shows no buttons. In the Table only the cell bar with Done stays above the keyboard. Cancel and Save come back when the keyboard closes. Rico, 2 January 2027: "When keyboard is open, can you only show the "Done" part and save/cancel only shows up when keyboard is out of focus".
+13. A song opens in a window over the list on a computer, not in a third column. Rico, 1 January 2027: "I see that it opens a third column. but actually i prefer a modal to open the song, similar to runsheet v1's". Its video plays in the window on a phone too. Rico, 1 January 2027: "Watch on Youtube for mobile should show embedded youtube frame too."
 
 ### Rules kept from built feature designs
 
@@ -377,6 +381,6 @@ Don't:
 
 - This pass read the code on `main`. It did not open the production site in a browser, so a difference between `main` and what is deployed would not show here.
 - Exact pixel sizes of dialogs (built with `calc()` from spacing tokens in v3.css) were not measured.
-- The Songs pages and the Table are being changed in open pull requests. This file covers them only through the shared tokens and components.
+- The Table is being changed in open pull requests, and so is the Songs list (pages of 50 songs, issue 669). This file covers the Table only through the shared tokens and components.
 - The contrast ratios named in code comments were not re-measured.
 - One of Rico's rules is not met everywhere in the code: not every create action is a whole row with a plus (component rule 2). "New template", for one, is a normal button.

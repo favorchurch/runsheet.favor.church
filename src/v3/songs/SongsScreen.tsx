@@ -18,7 +18,8 @@ import { OfflineStrip } from '@/v3/roster/OfflineStrip';
 import { useOnline } from '@/v3/services/useOnline';
 import { PageHeader } from '@/v3/shell/PageHeader';
 import { restoreScroll } from '@/v3/shell/scrollMemory';
-import { Button, MiniLoading, Note, Toast } from '@/v3/ui';
+import { Button, Dialog, MiniLoading, Note, Toast } from '@/v3/ui';
+import { NoOverlayEntry } from '@/v3/ui/overlayHistory';
 import { SongForm, type SongEditing, type SongFormProps } from './edit/SongForm';
 import { SongList } from './SongList';
 import { SongPaneBar } from './SongPaneBar';
@@ -35,9 +36,11 @@ import {
   facetsOf,
   forEveryone,
   isFiltering,
+  sameList,
   searchIndex,
   visibleSongs,
   withSaved,
+  type SongsAddress,
   type SongSort,
 } from './view';
 
@@ -71,6 +74,8 @@ export interface OpenSong {
   onClose: () => void;
   /** Opens the form. Absent for a person who cannot edit this song. */
   onEdit?: () => void;
+  /** The id of the heading that names the window or the page the song is in. */
+  headingId: string;
 }
 
 export interface SongsScreenProps {
@@ -80,7 +85,7 @@ export interface SongsScreenProps {
    * gave goes at once; the rest stays in place until the answer is in, with a form and a playing video.
    */
   access?: string;
-  /** The open song: its page under 1180, the panel beside the list from 1180. */
+  /** The open song: its page under 900, the window over the list from 900. */
   renderSong?: (open: OpenSong) => ReactNode;
   /** Fixtures: open the Sung section on the first song shown. */
   initialSungOpen?: boolean;
@@ -93,59 +98,73 @@ export interface SongsScreenProps {
 }
 
 const SUB = 'One library for every campus';
-/** A song opens beside the list from here, and as a page of its own under it. */
-const BESIDE_MIN_WIDTH = 1180;
+/** A song opens in a window over the list from here, and as a page of its own under it. */
+const WINDOW_MIN_WIDTH = 900;
 const PHONE_MAX_WIDTH = 599;
 const TOAST_MS = 4000;
-const BESIDE = `(min-width: ${BESIDE_MIN_WIDTH}px)`;
+const WINDOW = `(min-width: ${WINDOW_MIN_WIDTH}px)`;
 const PHONE = `(max-width: ${PHONE_MAX_WIDTH}px)`;
 
 const media = (query: string) => (typeof window.matchMedia === 'function' ? window.matchMedia(query) : null);
 
-function usePhone(): boolean {
-  return useSyncExternalStore(
-    (onChange) => {
-      const list = media(PHONE);
+/** `fallback`: on the server, and where widths cannot be asked. */
+function useMedia(query: string, fallback: boolean): boolean {
+  const subscribe = useCallback(
+    (onChange: () => void) => {
+      const list = media(query);
       list?.addEventListener('change', onChange);
       return () => list?.removeEventListener('change', onChange);
     },
-    () => media(PHONE)?.matches ?? false,
-    () => false,
+    [query],
+  );
+  return useSyncExternalStore(
+    subscribe,
+    () => media(query)?.matches ?? fallback,
+    () => fallback,
   );
 }
 
-const besideTheList = () => media(BESIDE)?.matches ?? true;
-
 /**
- * Under 1180 an open song, or a form, takes the list's place. It opens at its top, and closing it, by any way,
- * puts the list back where it was left.
+ * Under 900 an open song, or a form, takes the list's place. It opens at its top, and closing it, by any way,
+ * puts the list back where it was left. So does a page made wide enough to be a window over the list.
  */
-function useListPlace(place: string) {
+function useListPlace(place: string, inWindow: boolean) {
   const left = useRef(0);
-  const wasOpen = useRef(false);
+  /** The song or form had the list's place. */
+  const wasPage = useRef(false);
   const remember = useCallback(() => {
     const query = new URLSearchParams(window.location.search);
     if (!query.has('song') && !query.has('new')) left.current = window.scrollY;
   }, []);
   useLayoutEffect(() => {
-    const open = place !== '';
-    const before = wasOpen.current;
-    wasOpen.current = open;
-    if (besideTheList()) return;
-    if (open) window.scrollTo(0, 0);
+    const isPage = place !== '' && !inWindow;
+    const before = wasPage.current;
+    wasPage.current = isPage;
+    if (isPage) window.scrollTo(0, 0);
     else if (before && left.current > 0) return restoreScroll(left.current);
-  }, [place]);
+  }, [place, inWindow]);
   return remember;
+}
+
+/** Another filter, sort or search starts at its first row, so that row is not left under the bars. */
+function useListTop(address: SongsAddress, shown: boolean) {
+  const last = useRef<SongsAddress | null>(null);
+  useLayoutEffect(() => {
+    if (!shown) return;
+    const was = last.current;
+    last.current = address;
+    if (was && !sameList(was, address) && window.scrollY > 0) window.scrollTo(0, 0);
+  }, [address, shown]);
 }
 
 /** "9:41AM" */
 const clock = (at: Date) => at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(/\s/g, '');
 
-function Frame({ online, loadedAt, sub, children }: { online: boolean; loadedAt?: string; sub: string; children: ReactNode }) {
+function Frame({ online, loadedAt, sub, tools, children }: { online: boolean; loadedAt?: string; sub: string; tools: ReactNode; children: ReactNode }) {
   return (
     <>
       {online ? null : <OfflineStrip loadedAt={loadedAt} />}
-      <PageHeader title="Songs" sub={sub} />
+      <PageHeader title="Songs" sub={sub} actions={tools} slim />
       <div className="v3-page v3-svcs sg-page">{children}</div>
     </>
   );
@@ -153,35 +172,27 @@ function Frame({ online, loadedAt, sub, children }: { online: boolean; loadedAt?
 
 const LOADING = <MiniLoading label="Loading songs" rows={8} />;
 
-/** The page bar and the tools line, with one loading line where the list will be. */
-function Waiting() {
-  return (
-    <>
-      <SongsTools address={EMPTY_ADDRESS} onChange={() => undefined} facets={facetsOf([])} canEdit={false} waiting />
-      {LOADING}
-    </>
-  );
-}
 
 /** The Songs route's own loading state. */
 export function SongsPending() {
   return (
-    <Frame online sub={SUB}>
-      <Waiting />
+    <Frame online sub={SUB} tools={<SongsTools address={EMPTY_ADDRESS} onChange={() => undefined} facets={facetsOf([])} canEdit={false} waiting />}>
+      {LOADING}
     </Frame>
   );
 }
 
 /**
- * Songs (issue 669): one library for every campus, with Find, Key, Tempo, Theme and Sort, and for
- * people who can edit runsheets Missing and Archived. The list shows as soon as the library is read;
- * Last sung and Sung arrive after it. People who can edit get New song, and Edit in an open song: the form
- * (./edit) takes the song's place.
+ * Songs (issue 669): one library for every campus. The header row holds Find, Filters and, for people who can
+ * edit, New song (./SongsTools). The list shows as soon as the library is read; Last sung and Sung arrive after
+ * it. An open song is a window over the list from 900, and a page under it. Edit in it, and New song, open the
+ * form (./edit) in the same place.
  */
 export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen = false, typed, online: forcedOnline, now }: SongsScreenProps) {
   const online = useOnline(forcedOnline);
-  const phone = usePhone();
-  const { address: asked, change, closeSong, closeForm } = useSongsAddress();
+  const phone = useMedia(PHONE, false);
+  const inWindow = useMedia(WINDOW, true);
+  const { address: asked, change, closeSong, closeForm, putListUnder } = useSongsAddress();
   const [attempt, setAttempt] = useState(0);
 
   const version = `${access} ${attempt}`;
@@ -226,10 +237,10 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
   const loadedAt = useMemo(() => (songs ? clock(now ?? new Date()) : undefined), [songs, now]);
   const year = (now ?? new Date()).getFullYear();
 
-  const remember = useListPlace(asked.form === 'new' ? 'new' : asked.song === null ? '' : `${asked.form} ${asked.song}`);
+  const remember = useListPlace(asked.form === 'new' ? 'new' : asked.song === null ? '' : `${asked.form} ${asked.song}`, inWindow);
+  useListTop(address, songs !== undefined);
   const songHeadingId = useId();
-  const backRef = useRef<HTMLButtonElement | null>(null);
-  const closeRef = useRef<HTMLButtonElement | null>(null);
+  const outRef = useRef<HTMLButtonElement | null>(null);
   const headingRef = useRef<HTMLHeadingElement | null>(null);
   const focusPending = useRef(false);
   const returnToId = useRef<number | 'new' | null>(null);
@@ -257,18 +268,11 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
   }, [form]);
 
   const focusSongPane = useCallback(() => {
-    const target = besideTheList() ? closeRef.current : backRef.current;
-    (target ?? headingRef.current)?.focus();
+    (outRef.current ?? headingRef.current)?.focus();
   }, []);
 
   const openSong = useCallback(
     (songId: number) => {
-      if (address.song === songId && !address.form) {
-        returnToId.current = songId;
-        focusPending.current = false;
-        focusSongPane();
-        return;
-      }
       askToLeave(() => {
         remember();
         returnToId.current = songId;
@@ -277,7 +281,7 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
         else change({ song: songId, form: '' });
       });
     },
-    [remember, address.song, address.form, focusSongPane, change, closeForm],
+    [remember, address.song, change, closeForm],
   );
   const openNew = useCallback(
     () =>
@@ -323,48 +327,49 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
       if (was === `form ${address.song}` && editRef.current) editRef.current.focus();
       else if (wanted || was === `form ${address.song}`) focusSongPane();
     } else if (!place && was) {
-      const id = returnToId.current;
+      // Opened by its link, it came from no row: the song's own row is the nearest.
+      const id = String(returnToId.current ?? was.split(' ')[1]);
       returnToId.current = null;
-      if (id === 'new') newRef.current?.focus();
-      else if (id !== null) {
-        const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-song-id]'));
-        buttons.find((button) => button.dataset.songId === String(id))?.focus();
-      }
+      const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-song-id]'));
+      const from = id === 'new' ? newRef.current : buttons.find((button) => button.dataset.songId === id);
+      // A row that the filters now leave out is not there to take it.
+      (from ?? newRef.current)?.focus({ preventScroll: true });
     }
   }, [place, address.song, focusSongPane]);
 
-  // Crossing 1180px swaps which bar control (Back vs Close) is visible; keep focus on the visible one.
+  // Crossing 900 swaps Back for Close: the focus that was on the one goes to the other.
+  const wasInWindow = useRef(inWindow);
   useEffect(() => {
-    if (!place) return;
-    const list = media(BESIDE);
-    if (!list) return;
-    const onResize = (event: MediaQueryListEvent) => {
-      if (event.matches && document.activeElement === backRef.current) closeRef.current?.focus();
-      else if (!event.matches && document.activeElement === closeRef.current) backRef.current?.focus();
-    };
-    list.addEventListener('change', onResize);
-    return () => list.removeEventListener('change', onResize);
-  }, [place]);
+    if (wasInWindow.current === inWindow) return;
+    wasInWindow.current = inWindow;
+    if (place && document.activeElement === document.body) focusSongPane();
+  }, [inWindow, place, focusSongPane]);
 
-  // Escape closes the open song, or its form, when no dialog or menu above it handles Escape first.
+  // Back closes the window, also when its own link opened it.
   useEffect(() => {
-    if (!place) return;
-    const inForm = place.startsWith('form');
+    if (place && inWindow) putListUnder();
+  }, [place, inWindow, putListUnder]);
+
+  const leave = form === null ? closeSong : () => askToLeave(closeForm);
+  const leaveNow = useRef(leave);
+  leaveNow.current = leave;
+  // On its page Escape leaves it too, when no dialog or menu above it handles Escape first. The window does so itself.
+  useEffect(() => {
+    if (!place || inWindow) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       if (document.querySelector('[role="dialog"], [role="menu"]')) return;
       event.preventDefault();
-      if (inForm) askToLeave(closeForm);
-      else closeSong();
+      leaveNow.current();
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [place, closeSong, closeForm]);
+  }, [place, inWindow]);
 
   const sub = songs ? `${total} ${total === 1 ? 'song' : 'songs'} · one library for every campus` : SUB;
 
   let body: ReactNode;
-  if (library === undefined && !songs) body = <Waiting />;
+  if (library === undefined && !songs) body = LOADING;
   else if (library !== undefined && !library?.ok) {
     body = (
       <div className="v3-svcs-err" role="alert">
@@ -425,15 +430,6 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
     }
     body = (
       <>
-        <SongsTools
-          address={address}
-          onChange={change}
-          facets={facets}
-          canEdit={canEdit}
-          onNew={canEdit && editing ? openNew : undefined}
-          newRef={newRef}
-          online={online}
-        />
         {usageFailed ? (
           <div className="sg-note" role="status">
             <Note tone="warn">Could not load when songs were sung.</Note>
@@ -463,10 +459,11 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
           pages: pages.current,
           onClose: closeSong,
           onEdit: editing && canEdit ? openEdit : undefined,
+          headingId: songHeadingId,
         }
       : null;
 
-  const refs = { backRef, closeRef, headingRef, headingId: songHeadingId };
+  const refs = { inWindow, outRef, headingRef, headingId: songHeadingId };
   let pane: ReactNode = null;
   if (form !== null && editing) {
     pane = (
@@ -502,19 +499,39 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
       );
     } else pane = <SongPaneBar title={open?.title ?? 'Song'} onClose={closeSong} {...refs} />;
   }
-  const ownLabel = Boolean(renderSong) && form === null;
+  const tools = (
+    <SongsTools
+      address={address}
+      onChange={change}
+      facets={facets}
+      canEdit={canEdit}
+      waiting={!songs}
+      onNew={canEdit && editing && songs ? openNew : undefined}
+      newRef={newRef}
+      online={online}
+    />
+  );
 
   return (
     <>
-      <Frame online={online} loadedAt={loadedAt} sub={sub}>
+      <Frame online={online} loadedAt={loadedAt} sub={sub} tools={tools}>
         {body}
       </Frame>
-      {/* Under 1180 the song takes the screen: until the library is read, its loading and error states keep it. */}
-      {pane ? (
-        <aside className="sg-pane" aria-labelledby={ownLabel ? undefined : songHeadingId} aria-label={ownLabel ? (open?.title ?? 'Song') : undefined}>
+      {/* The song is a step of the address already, so its window takes none of its own. Until the library is read,
+          its loading and error states keep the screen. */}
+      <NoOverlayEntry.Provider value>
+        <Dialog
+          open={pane !== null}
+          onClose={leave}
+          size="song"
+          page={!inWindow}
+          className="sg-pane"
+          headingId={songHeadingId}
+          initialFocusRef={outRef}
+        >
           {pane}
-        </aside>
-      ) : null}
+        </Dialog>
+      </NoOverlayEntry.Provider>
       {toast ? <Toast key={toast.text}>{toast.text}</Toast> : null}
     </>
   );

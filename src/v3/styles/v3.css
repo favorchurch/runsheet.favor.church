@@ -659,6 +659,23 @@ textarea.v3-inp {
     border-bottom-right-radius: inherit;
   }
 }
+/* a song's window: 896 wide. Centred by its margins: with a translate, a dialog opened inside it would be placed by this box and not by the screen. */
+@media (min-width: 900px) {
+  .v3-sheet-song:not(.v3-sheet-full) {
+    inset: 0;
+    margin: auto;
+    translate: none;
+    width: min(calc(var(--s7) * 18 + var(--s6)), calc(100vw - var(--s7)));
+    height: fit-content;
+    min-height: 50dvh;
+    max-height: 90dvh;
+  }
+  /* The page keeps its place under it, and the width of its scrollbar. */
+  html:has(.v3-sheet-song:not([inert])) {
+    overflow: hidden;
+    scrollbar-gutter: stable;
+  }
+}
 .v3-toast {
   position: fixed;
   z-index: var(--z-toast);

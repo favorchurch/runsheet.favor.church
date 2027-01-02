@@ -33,6 +33,12 @@ const sideways = (page: Page) => page.evaluate(() => document.documentElement.sc
 const param = (page: Page, name: string) => new URL(page.url()).searchParams.get(name);
 const tabNames = (page: Page) => page.locator('.v3-tabbar .v3-tab .v3-lbl').allInnerTexts();
 const find = (page: Page) => page.getByRole('searchbox', { name: 'Find songs' });
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const filters = (page: Page) => page.getByRole('button', { name: /^Filters/ });
+const box = (page: Page, selector: string) => page.locator(selector).first().evaluate((el) => {
+  const r = el.getBoundingClientRect();
+  return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height };
+});
 
 /** What each tab of the bar measures. */
 const measureBar = (page: Page) =>
@@ -63,23 +69,25 @@ const measureBar = (page: Page) =>
   });
 
 test.describe('navigation', () => {
-  test('Songs is the fourth tab and the fourth rail link, and current', async ({ page }) => {
+  test('Songs has no tab and no rail link, and no other one is marked (issue 766)', async ({ page }) => {
     await open(page, 'library', PHONE);
     await ready(page);
-    expect(await tabNames(page)).toEqual(['Home', 'Roster', 'Services', 'Songs']);
-    await expect(page.locator('.v3-tabbar [aria-current=page]')).toContainText('Songs');
+    expect(await tabNames(page)).toEqual(['Home', 'Roster', 'Services']);
+    await expect(page.locator('.v3-tabbar [aria-current=page]')).toHaveCount(0);
     await open(page, 'library', DESKTOP);
-    await expect(page.locator('.v3-rail .v3-nav .v3-tab').nth(3)).toHaveText('Songs');
-    await expect(page.locator('.v3-rail [aria-current=page]')).toContainText('Songs');
+    await expect(page.locator('.v3-rail .v3-nav')).toContainText('Services');
+    await expect(page.locator('.v3-rail .v3-nav')).not.toContainText('Songs');
+    await expect(page.locator('.v3-rail [aria-current=page]')).toHaveCount(0);
   });
 
-  test('while a service is running, five tabs with Runsheet last', async ({ page }) => {
+  test('while a service is running, four tabs with Runsheet last', async ({ page }) => {
     for (const size of [SMALL, PHONE]) {
       await open(page, 'library-live', size);
       await expect(page.locator('.v3-tabbar .v3-live-dot')).toBeVisible();
       const bar = await measureBar(page);
-      expect(bar.names).toEqual(['Home', 'Roster', 'Services', 'Songs', 'Runsheet']);
-      expect(bar).toMatchObject({ current: 'Songs', small: 0, cut: 0, countText: '1' });
+      expect(bar.names).toEqual(['Home', 'Roster', 'Services', 'Runsheet']);
+      expect(bar.current).toBeUndefined();
+      expect(bar).toMatchObject({ small: 0, cut: 0, countText: '1' });
       expect(await sideways(page)).toBeLessThanOrEqual(0);
     }
   });
@@ -88,10 +96,10 @@ test.describe('navigation', () => {
     test(`inside ${live ? 'a running' : 'an open'} service, Runsheet is the marked tab and nothing is cut`, async ({ page }) => {
       for (const size of [SMALL, PHONE, TABLET]) {
         await open(page, live ? 'service-live' : 'service', size);
-        await expect(page.locator('.v3-tabbar .v3-tab')).toHaveCount(5);
+        await expect(page.locator('.v3-tabbar .v3-tab')).toHaveCount(4);
         await expect(page.locator('.v3-tabbar .v3-tab-live')).toHaveCount(live ? 1 : 0);
         const bar = await measureBar(page);
-        expect(bar.names).toEqual(['Home', 'Roster', 'Services', 'Songs', 'Runsheet']);
+        expect(bar.names).toEqual(['Home', 'Roster', 'Services', 'Runsheet']);
         expect(bar).toMatchObject({ current: 'Runsheet', small: 0, cut: 0, countText: '1' });
         expect(bar.count!.inside).toBe(true);
         expect(bar.count!.w).toBeGreaterThanOrEqual(14);
@@ -124,11 +132,17 @@ const SCENES = [
   'library-usage-error',
 ];
 
-test('nothing scrolls sideways at 360, 390, 820 or 1440, on any scene, or beside an open song', async ({ page }) => {
+test('nothing scrolls sideways at 360, 390, 820 or 1440, on any scene, or with an open song', async ({ page }) => {
   for (const scene of SCENES) {
     for (const size of [SMALL, PHONE, TABLET, DESKTOP]) {
       await open(page, scene, size);
-      await expect(page.locator('.v3-top-sub')).toBeVisible();
+      await expect(page.locator('.v3-top')).toBeVisible();
+      if (!/loading$|error$/.test(scene) || scene.startsWith('library-usage')) {
+        await expect(filters(page)).toBeEnabled();
+        await filters(page).click();
+        await expect(page.getByRole('group', { name: 'Show only' })).toBeVisible();
+        expect(await sideways(page), `${scene} with its filters at ${size.width}`).toBeLessThanOrEqual(0);
+      }
       expect(await sideways(page), `${scene} at ${size.width}`).toBeLessThanOrEqual(0);
     }
   }
@@ -143,6 +157,8 @@ test.describe('who sees what', () => {
   test('a reader gets no Missing, no Archived, no Double mark and no archived song', async ({ page }) => {
     await open(page, 'library-reader', DESKTOP, 'archived=1&missing=BPM');
     await ready(page);
+    await filters(page).click();
+    await expect(button(page, 'Sort')).toBeVisible();
     await expect(page.getByRole('button', { name: /Missing|Archived|New song|No BPM/ })).toHaveCount(0);
     await expect(page.locator('.sg-mark')).toHaveCount(0);
     await expect(rows(page)).toHaveCount(35);
@@ -151,7 +167,8 @@ test.describe('who sees what', () => {
   test('an editor gets Missing, Archived and the Double mark', async ({ page }) => {
     await open(page, 'library-editor');
     await ready(page);
-    await expect(page.getByRole('button', { name: 'Missing', exact: true })).toBeVisible();
+    await filters(page).click();
+    await expect(button(page, 'Missing')).toBeVisible();
     await expect(page.locator('.sg-mark', { hasText: 'Double' }).first()).toBeVisible();
     await page.getByRole('button', { name: 'Archived' }).click();
     await expect(rows(page)).toHaveCount(3);
@@ -165,7 +182,7 @@ test.describe('the library', () => {
   const ALL = ['Title', 'Artist', 'Original key', 'BPM', 'Time', 'Themes', 'Last sung', 'Sung'];
   const SHORT = ['Title', 'Original key', 'BPM', 'Last sung', 'Sung'];
 
-  test('from 1180 every column shows, in 40 px rows of 13 px cells; only the column header stays', async ({ page }) => {
+  test('from 1180 every column shows, in 40 px rows of 13 px cells', async ({ page }) => {
     await open(page, 'library');
     await ready(page);
     expect(await shownColumns(page)).toEqual(ALL);
@@ -173,31 +190,25 @@ test.describe('the library', () => {
     expect((await row.boundingBox())!.height).toBeLessThanOrEqual(41);
     expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(39);
     await expect(row.locator('td').nth(1)).toHaveCSS('font-size', '13px');
-    await page.mouse.wheel(0, 800);
-    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(300);
-    const head = await page.locator('.sg-tbl thead th').first().boundingBox();
-    expect(head!.y).toBeGreaterThanOrEqual(0);
-    expect(head!.y).toBeLessThan(120);
-    expect((await find(page).boundingBox())!.y).toBeLessThan(0);
   });
 
-  test('from 600 to 1179, and beside an open song, Time and Themes drop and the artist moves under the title', async ({ page }) => {
+  test('from 600 to 1179 Time and Themes drop and the artist moves under the title; an open song changes no column', async ({ page }) => {
     for (const width of [600, 820, 1179]) {
       await open(page, 'library', { width, height: 900 });
       await ready(page);
       expect(await shownColumns(page), `at ${width}`).toEqual(SHORT);
       await expect(page.locator('.sg-under').first()).toBeVisible();
     }
-    await open(page, 'library', DESKTOP, 'song=1001');
-    await ready(page);
-    expect(await shownColumns(page)).toEqual(['Title', 'Artist', 'Original key', 'BPM', 'Last sung', 'Sung']);
-    const pane = (await page.locator('.sg-pane').boundingBox())!;
-    expect(pane.width).toBe(400);
-    await expect(page.locator('.sg-tbl tr[aria-selected]')).toContainText('All My Days');
-    // At 1180 the song is beside the list already, and the artist keeps its column.
-    await open(page, 'library', { width: 1180, height: 800 }, 'song=1001');
-    await ready(page);
-    expect(await shownColumns(page)).toEqual(['Title', 'Artist', 'Original key', 'BPM', 'Last sung', 'Sung']);
+    for (const [width, columns] of [[900, SHORT], [1180, ALL], [1440, ALL]] as const) {
+      await open(page, 'library', { width, height: 900 });
+      await ready(page);
+      const alone = await box(page, '.sg-tbl');
+      await page.locator('.sg-t', { hasText: 'All My Days' }).click();
+      await expect(page.getByRole('dialog', { name: 'All My Days' })).toBeVisible();
+      expect(await shownColumns(page), `under a song at ${width}`).toEqual(columns);
+      expect(await box(page, '.sg-tbl')).toEqual(alone);
+      await expect(page.locator('.sg-tbl tr[aria-selected]')).toContainText('All My Days');
+    }
   });
 
   test('under 600, two-line rows of 52 px that touch the screen sides', async ({ page }) => {
@@ -216,8 +227,10 @@ test.describe('the library', () => {
   test('each menu counts its choices and narrows the list', async ({ page }) => {
     await open(page, 'library', PHONE);
     await ready(page);
+    await filters(page).click();
     await page.getByRole('button', { name: 'Key', exact: true }).click();
     await page.getByRole('menuitemradio', { name: /^G / }).click();
+    await expect(filters(page)).toHaveAccessibleName('Filters, 1 on');
     await expect(page.getByRole('button', { name: 'Key: Original G' })).toHaveClass(/sg-chip-on/);
     await expect(rows(page)).toHaveCount(8);
     await page.getByRole('button', { name: 'Tempo', exact: true }).click();
@@ -230,7 +243,8 @@ test.describe('the library', () => {
   test('the states say what they are', async ({ page }) => {
     await open(page, 'library-loading', PHONE);
     await expect(page.getByRole('status', { name: 'Loading songs' })).toBeVisible();
-    await expect(find(page)).toBeDisabled();
+    await expect(button(page, 'Find')).toBeDisabled();
+    await expect(filters(page)).toBeDisabled();
     await open(page, 'library-error', PHONE);
     await expect(page.locator('.v3-svcs-err')).toContainText('Could not load the songs.');
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
@@ -304,6 +318,7 @@ test.describe('the address and Back', () => {
   test('a filter is in the address and Back clears it', async ({ page }) => {
     await open(page, 'library', PHONE);
     await ready(page);
+    await filters(page).click();
     await page.getByRole('button', { name: 'Key', exact: true }).click();
     await page.getByRole('menuitemradio', { name: /^G / }).click();
     await expect(rows(page)).toHaveCount(8);
@@ -361,19 +376,211 @@ test.describe('the address and Back', () => {
     await page.goForward();
     await expect(page.locator('.sg-pane h1')).toHaveText(title);
   });
+});
 
-  test('beside the list another song opens without a step of its own, and Close leaves the song', async ({ page }) => {
-    await open(page, 'library', DESKTOP, 'key=D');
+/** The row at the top: fixed, with nothing under it that should be seen. */
+test.describe('the header row', () => {
+  const EDITOR_TOOLS = ['Find', 'Filters', 'New song', 'Account: Jo Reyes'];
+
+  for (const size of [SMALL, PHONE, TABLET, { width: 1180, height: 800 }, DESKTOP]) {
+    test(`at ${size.width} it stays at the top, and Find and Filters move no row`, async ({ page }) => {
+      await open(page, 'library-editor', size);
+      await ready(page);
+      const first = '.sg-tbl tbody tr, .sg-row';
+      const bar = await box(page, '.v3-top');
+      expect(bar.top).toBe(0);
+      const at = await box(page, first);
+      expect(at.top).toBeGreaterThanOrEqual(bar.bottom);
+
+      await filters(page).click();
+      await expect(page.getByRole('group', { name: 'Show only' })).toBeVisible();
+      expect(await box(page, first)).toEqual(at);
+      await page.keyboard.press('Escape');
+      if (size.width < 600) await button(page, 'Find').click();
+      else await find(page).focus();
+      await expect(find(page)).toBeFocused();
+      expect(await box(page, first)).toEqual(at);
+      expect(await box(page, '.v3-top')).toEqual(bar);
+      await page.keyboard.press('Escape');
+
+      await page.evaluate(() => window.scrollTo(0, 600));
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(300);
+      expect(await box(page, '.v3-top')).toEqual(bar);
+      await expect(filters(page)).toBeInViewport({ ratio: 1 });
+      if (size.width >= 600) expect(Math.abs((await box(page, '.sg-tbl thead th')).top - bar.bottom)).toBeLessThanOrEqual(1);
+
+      // Another filter starts at its first row.
+      await filters(page).click();
+      await button(page, 'Sort').click();
+      await page.getByRole('menuitemradio', { name: 'Newest in the library' }).click();
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+      expect((await box(page, first)).top).toBeGreaterThanOrEqual(bar.bottom);
+    });
+  }
+
+  test('on a phone it is one row of 44 px icons, and Find lies over it with a field that does not zoom', async ({ page }) => {
+    for (const size of [SMALL, PHONE]) {
+      await open(page, 'library-editor', size);
+      await ready(page);
+      const title = await box(page, '.v3-top .v3-page-title');
+      let left = title.right;
+      for (const name of EDITOR_TOOLS) {
+        const at = (await button(page, name).boundingBox())!;
+        expect(at.width, name).toBeGreaterThanOrEqual(44);
+        expect(at.height, name).toBeGreaterThanOrEqual(44);
+        expect(at.x, name).toBeGreaterThanOrEqual(left - 0.5);
+        expect(Math.abs(at.y + at.height / 2 - (title.top + title.bottom) / 2), name).toBeLessThan(6);
+        left = at.x + at.width;
+      }
+      expect(left).toBeLessThanOrEqual(size.width);
+      expect(await page.locator('.v3-top .v3-page-title').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+
+      await button(page, 'Find').click();
+      await expect(find(page)).toBeFocused();
+      expect(await find(page).evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16);
+      await find(page).fill('anchor');
+      await expect(rows(page)).toHaveCount(1);
+      await button(page, 'Close Find').click();
+      await expect(find(page)).toBeHidden();
+      await expect(button(page, 'Find: anchor')).toBeFocused();
+      await expect(page.locator('.sg-dot')).toBeVisible();
+      await expect(rows(page)).toHaveCount(1);
+    }
+  });
+
+  test('a reader has no New song, and the filters are behind one control that carries their number', async ({ page }) => {
+    for (const size of [PHONE, DESKTOP]) {
+      await open(page, 'library-reader', size, 'key=G&tempo=slow');
+      await ready(page);
+      await expect(button(page, 'New song')).toHaveCount(0);
+      await expect(page.locator('.sg-chip')).toHaveCount(0);
+      await expect(filters(page)).toHaveAccessibleName('Filters, 2 on');
+      await expect(page.locator('.sg-on')).toHaveText('2');
+      await filters(page).click();
+      await expect(page.locator('.sg-chip')).toHaveCount(4);
+      await button(page, 'Clear filter').click();
+      await expect(rows(page)).toHaveCount(35);
+      await expect(filters(page)).toHaveAccessibleName('Filters');
+    }
+  });
+
+  test('without a connection the strip and the column header stay under the row, and no row starts under them', async ({ page }) => {
+    for (const size of [PHONE, TABLET]) {
+      await open(page, 'library-offline', size);
+      await ready(page);
+      const strip = await box(page, '.v3-offline-strip');
+      expect((await box(page, '.sg-tbl thead th, .sg-row')).top).toBeGreaterThanOrEqual(strip.bottom);
+      await page.evaluate(() => window.scrollTo(0, 400));
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(200);
+      expect(await box(page, '.v3-offline-strip')).toEqual(strip);
+      if (size === TABLET) expect(Math.abs((await box(page, '.sg-tbl thead th')).top - strip.bottom)).toBeLessThanOrEqual(1);
+    }
+  });
+});
+
+/** Each way out of an open song, and the same place in the list after it. */
+test.describe('closing a song', () => {
+  const WAYS: Array<[string, (page: Page) => Promise<unknown>]> = [
+    ['Escape', (page) => page.keyboard.press('Escape')],
+    ['a click outside', (page) => page.mouse.click(20, 450)],
+    ['the close control', (page) => page.locator('.sg-bar').getByRole('button').click()],
+    ['Back', (page) => page.goBack()],
+  ];
+  const scrolled = (page: Page) => page.evaluate(() => window.scrollY);
+
+  for (const size of [PHONE, DESKTOP]) {
+    for (const [name, close] of WAYS) {
+      // A page has nothing outside it.
+      if (size === PHONE && name === 'a click outside') continue;
+      test(`${name} at ${size.width}, from the list: one press, the same place`, async ({ page }) => {
+        await open(page, 'library', size, 'sort=most');
+        await ready(page);
+        await expect(page.locator('.sg-num, .sg-row-end').nth(1)).not.toBeEmpty();
+        const before = await page.evaluate(() => {
+          window.scrollTo(0, 500);
+          document.querySelectorAll<HTMLElement>('.sg-t, .sg-row')[18].click();
+          return window.scrollY;
+        });
+        await expect(page.locator('.sg-facts')).toBeVisible();
+        if (size === DESKTOP) expect(await scrolled(page)).toBe(before);
+        await close(page);
+        await expect(page.locator('.sg-pane:not([inert])')).toHaveCount(0);
+        await expect.poll(() => scrolled(page)).toBe(before);
+        expect(param(page, 'song')).toBeNull();
+        expect(param(page, 'sort')).toBe('most');
+        await expect(page.locator('.sg-t, .sg-row').nth(18)).toBeFocused();
+      });
+
+      test(`${name} at ${size.width}, from a link`, async ({ page }) => {
+        await open(page, 'library-reader', size);
+        await open(page, 'library', size, 'key=D&song=1002');
+        await expect(page.locator('.sg-facts')).toBeVisible();
+        await close(page);
+        // On a phone the song is a page: Back from its link goes to the page before, as it always did.
+        if (size === PHONE && name === 'Back') {
+          await expect(page).toHaveURL(/S669-library-reader$/);
+          return;
+        }
+        await expect(page.locator('.sg-pane:not([inert])')).toHaveCount(0);
+        await ready(page);
+        expect(param(page, 'song')).toBeNull();
+        expect(param(page, 'key')).toBe('D');
+        expect(await scrolled(page)).toBe(0);
+        if (size === DESKTOP) {
+          await page.goBack();
+          await expect(page).toHaveURL(/S669-library-reader$/);
+        }
+      });
+    }
+  }
+
+  test('a song far down the list, closed after its link, gets the focus without moving the list', async ({ page }) => {
+    await open(page, 'library', DESKTOP, 'song=1038');
+    await expect(page.getByRole('dialog', { name: 'Yours Forever' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.sg-pane:not([inert])')).toHaveCount(0);
+    const row = page.locator('.sg-t', { hasText: 'Yours Forever' });
+    await expect(row).toBeFocused();
+    await expect(row).not.toBeInViewport();
+    expect(await scrolled(page)).toBe(0);
+  });
+
+  test('a double click on a row opens its song and leaves it open', async ({ page }) => {
+    await open(page, 'library', DESKTOP);
     await ready(page);
-    await page.locator('.sg-t').first().click();
-    await expect(page.locator('.sg-pane')).toBeVisible();
-    const steps = await page.evaluate(() => history.length);
-    await page.locator('.sg-t').nth(1).click();
-    expect(await page.evaluate(() => history.length)).toBe(steps);
-    await page.getByRole('button', { name: 'Close' }).click();
-    await expect(page.locator('.sg-pane')).toHaveCount(0);
-    expect(param(page, 'song')).toBeNull();
-    expect(param(page, 'key')).toBe('D');
+    await page.locator('.sg-t').first().dblclick();
+    await page.waitForTimeout(600);
+    await expect(page.locator('.sg-facts')).toBeVisible();
+  });
+
+  test('a resize past 900 with a song open keeps the place in the list', async ({ page }) => {
+    await open(page, 'library', TABLET);
+    await ready(page);
+    await page.evaluate(() => {
+      window.scrollTo(0, 300);
+      document.querySelectorAll<HTMLElement>('.sg-t')[14].click();
+    });
+    await expect(page.locator('.sg-facts')).toBeVisible();
+    await page.setViewportSize({ width: 1180, height: 800 });
+    await expect.poll(() => scrolled(page)).toBe(300);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.sg-pane:not([inert])')).toHaveCount(0);
+    expect(await scrolled(page)).toBe(300);
+  });
+
+  test('the list does not scroll under the window, and the head stays while the song scrolls', async ({ page }) => {
+    await open(page, 'song-history-open', DESKTOP);
+    await expect(page.locator('.sg-uses').first()).toBeVisible();
+    // After it has scaled up.
+    await page.locator('.sg-pane').evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
+    await page.mouse.move(20, 450);
+    await page.mouse.wheel(0, 400);
+    const head = await box(page, '.sg-bar');
+    await page.mouse.move(720, 450);
+    await page.mouse.wheel(0, 3000);
+    await expect.poll(() => page.locator('.sg-body').evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    expect(await scrolled(page)).toBe(0);
+    expect(await box(page, '.sg-bar')).toEqual(head);
   });
 });
 
@@ -397,23 +604,30 @@ const SONG_SCENES = [
 ];
 
 test.describe('one song', () => {
-  test('dark green top bar at every width, page under 1180 and 400 px panel from 1180', async ({ page }) => {
-    for (const size of [PHONE, TABLET]) {
+  test('a page with the dark green bar under 900, and a window of 896 px in two columns from there', async ({ page }) => {
+    for (const size of [PHONE, TABLET, { width: 899, height: 900 }]) {
       await open(page, 'song', size);
       await expect(page.locator('.sg-facts')).toBeVisible();
       await expect(page.locator('.sg-bar')).toHaveCSS('background-color', 'rgb(24, 41, 31)');
-      await expect(page.locator('.sg-bar .sg-back')).toBeVisible();
-      await expect(page.locator('.sg-bar .sg-x')).toBeHidden();
-      expect((await page.locator('.sg-pane').boundingBox())!.width).toBe(size.width);
+      await expect(button(page, 'Back to Songs')).toBeVisible();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      expect((await box(page, '.sg-pane')).width).toBe(size.width);
       expect(await sideways(page), `song at ${size.width}`).toBeLessThanOrEqual(0);
     }
-    for (const size of [{ width: 1180, height: 800 }, DESKTOP]) {
+    for (const size of [{ width: 900, height: 800 }, { width: 1180, height: 800 }, DESKTOP]) {
       await open(page, 'song', size);
+      await expect(page.getByRole('dialog', { name: 'All My Days' })).toBeVisible();
       await expect(page.locator('.sg-facts')).toBeVisible();
       await expect(page.locator('.sg-bar')).toHaveCSS('background-color', 'rgb(24, 41, 31)');
-      await expect(page.locator('.sg-bar .sg-back')).toBeHidden();
-      await expect(page.locator('.sg-bar .sg-x')).toBeVisible();
-      expect((await page.locator('.sg-pane').boundingBox())!.width).toBe(400);
+      await expect(page.locator('.sg-bar h2')).toHaveCSS('color', 'rgb(238, 243, 234)');
+      // After it has scaled up.
+      await expect.poll(async () => (await box(page, '.sg-pane')).width).toBe(Math.min(896, size.width - 48));
+      const pane = await box(page, '.sg-pane');
+      expect(pane.height).toBeLessThanOrEqual(size.height * 0.9 + 0.5);
+      expect(Math.abs(pane.left + pane.right - size.width)).toBeLessThanOrEqual(1);
+      const [words, rest] = [await box(page, '.sg-cols > :first-child'), await box(page, '.sg-cols > :last-child')];
+      expect(words.right).toBeLessThan(rest.left);
+      expect(words.top).toBe(rest.top);
       await expect(page.locator('.sg-tbl tr[aria-selected]')).toContainText('All My Days');
       expect(await sideways(page), `song at ${size.width}`).toBeLessThanOrEqual(0);
     }
@@ -429,12 +643,11 @@ test.describe('one song', () => {
     }
   });
 
-  test('Sung opens history, filters by campus, expands rows, and Video defers YouTube until first tap', async ({ page }) => {
+  test('Sung opens history, filters by campus, and expands rows', async ({ page }) => {
     await open(page, 'song', DESKTOP);
     await expect(page.locator('.sg-facts')).toContainText('Original key');
     const sungBtn = page.locator('.sg-sung-b');
     await expect(sungBtn).toHaveAttribute('aria-expanded', 'false');
-    await expect(page.locator('.sg-pane iframe')).toHaveCount(0);
 
     await sungBtn.click();
     await expect(sungBtn).toHaveAttribute('aria-expanded', 'true');
@@ -462,10 +675,6 @@ test.describe('one song', () => {
     await showAll.click();
     await expect(showAll).toHaveText('Show fewer');
     expect(await pastRows.count()).toBeGreaterThan(5);
-
-    await page.locator('button.sg-yt').scrollIntoViewIfNeeded();
-    await page.locator('button.sg-yt').click();
-    await expect(page.locator('.sg-pane iframe')).toHaveAttribute('src', /^https:\/\/www\.youtube-nocookie\.com\/embed\//);
   });
 
   test('archived song omits date and author, empty song says Not sung yet, and count error still opens', async ({ page }) => {
@@ -490,29 +699,24 @@ test.describe('one song', () => {
     const firstRow = page.locator('.sg-t').first();
     await firstRow.focus();
     await page.keyboard.press('Enter');
-    const closeBtn = page.locator('.sg-bar .sg-x');
+    const closeBtn = button(page, 'Close');
     await expect(closeBtn).toBeFocused();
     await expect(closeBtn).toHaveCSS('outline-style', 'solid');
     await expect(page.locator('.sg-facts')).toBeVisible();
 
     await page.keyboard.press('Escape');
-    await expect(page.locator('.sg-pane')).toHaveCount(0);
+    await expect(page.locator('.sg-pane:not([inert])')).toHaveCount(0);
     await expect(firstRow).toBeFocused();
   });
 
-  test('from 1180, heading, sub line, Find and table share one left edge with and without an open song', async ({ page }) => {
+  test('from 1180, heading, sub line and table share one left edge with and without an open song', async ({ page }) => {
     const leftEdges = async () =>
       page.evaluate(() => {
         const left = (selector: string) => document.querySelector(selector)!.getBoundingClientRect().left;
-        const topRight = document.querySelector('.v3-top')!.getBoundingClientRect().right;
-        const pane = document.querySelector('.sg-pane')?.getBoundingClientRect() ?? null;
         return {
           title: left('.v3-top .v3-page-title'),
           sub: left('.v3-top .v3-top-sub'),
-          find: left('.v3-fl-in'),
           table: left('.sg-tbl-wrap'),
-          topRight,
-          paneLeft: pane?.left ?? null,
         };
       });
 
@@ -527,11 +731,7 @@ test.describe('one song', () => {
         if (state === 'open') await expect(page.locator('.sg-facts')).toBeVisible();
         const edges = await leftEdges();
         expect(Math.abs(edges.title - edges.sub), `${state} title/sub at ${size.width}`).toBeLessThanOrEqual(1);
-        expect(Math.abs(edges.title - edges.find), `${state} title/find at ${size.width}`).toBeLessThanOrEqual(1);
         expect(Math.abs(edges.title - edges.table), `${state} title/table at ${size.width}`).toBeLessThanOrEqual(1);
-        if (state === 'open') {
-          expect(Math.abs(edges.topRight - edges.paneLeft!), `top meets pane at ${size.width}`).toBeLessThanOrEqual(1);
-        }
         expect(await sideways(page), `${state} sideways at ${size.width}`).toBeLessThanOrEqual(0);
       }
     }
@@ -566,6 +766,7 @@ test.describe('one song', () => {
   test('a filter in use stays readable under the mouse', async ({ page }) => {
     await open(page, 'library', DESKTOP, 'key=G');
     await ready(page);
+    await filters(page).click();
     const chip = page.locator('.sg-chip-on');
     await expect(chip).toHaveText(/Original G/);
     const colours = () => chip.evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).color]);
@@ -586,4 +787,43 @@ test.describe('one song', () => {
     await expect(archivedDialog.getByText('Archived in Songs')).toBeVisible();
     await expect(archivedDialog.getByRole('link', { name: 'Open in Songs' })).toHaveAttribute('href', '/songs?song=1004');
   });
+});
+
+test('a playing video goes on when a large phone is turned on its side and back', async ({ page }) => {
+  let loads = 0;
+  await page.route('https://www.youtube-nocookie.com/**', (route) => {
+    loads += 1;
+    return route.fulfill({ status: 200, contentType: 'text/html', body: '<html></html>' });
+  });
+  await open(page, 'library', { width: 430, height: 932 }, 'song=1001');
+  const frame = page.locator('.sg-pane iframe');
+  // The frame is lazy: it loads once it is near.
+  await frame.scrollIntoViewIfNeeded();
+  await expect.poll(() => loads).toBe(1);
+  await frame.evaluate((el) => el.setAttribute('data-first', ''));
+  for (const [width, height, role] of [[932, 430, 'dialog'], [430, 932, 'complementary']] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(page.getByRole(role, { name: 'All My Days' })).toBeVisible();
+    await frame.scrollIntoViewIfNeeded();
+    // Time for a second load to start.
+    await page.waitForTimeout(500);
+    await expect(frame).toHaveCount(1);
+    await expect(frame).toHaveAttribute('data-first', '');
+    expect(loads).toBe(1);
+  }
+});
+
+test('video frames fit song windows on phones', async ({ page }) => {
+  for (const size of [SMALL, PHONE]) {
+    for (const scene of ['library', 'song-sheet']) {
+      await open(page, scene, size, scene === 'library' ? 'song=1001' : '');
+      const frame = page.locator('iframe[src^="https://www.youtube-nocookie.com/embed/"]');
+      await expect(frame).toBeVisible();
+      const dimensions = await frame.evaluate(el => { const r = el.getBoundingClientRect(); return { width: r.width, height: r.height, left: r.left, right: r.right }; });
+      expect(dimensions.width / dimensions.height).toBeCloseTo(16 / 9, 1);
+      expect(dimensions.left).toBeGreaterThanOrEqual(0);
+      expect(dimensions.right).toBeLessThanOrEqual(size.width);
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+    }
+  }
 });
