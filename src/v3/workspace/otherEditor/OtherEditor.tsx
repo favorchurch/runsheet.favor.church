@@ -24,7 +24,7 @@ import { offlineKey } from '@/v3/offline/store';
 import type { OfflineIdentity } from '@/v3/offline/types';
 import { SectionEditorContext } from '@/v3/sections/sheet/editorContext';
 import { SectionSheet } from '@/v3/sections/sheet/SectionSheet';
-import { afterOverlayStep, onceStepsLand, useOverlayHistory } from '@/v3/ui/overlayHistory';
+import { afterOverlayStep, holdStepsFor, onceStepsLand, useOverlayHistory } from '@/v3/ui/overlayHistory';
 import { useCardsDraft, type DraftHost, type ReorderHandle } from '../cardsDraft/useCardsDraft';
 import type { WorkspaceSong } from '../types';
 import { useOnline } from '../useOnline';
@@ -45,6 +45,10 @@ const DEVICE_WAIT_MS = 5_000;
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 const stepsLanded = () => new Promise<void>((resolve) => onceStepsLand(resolve));
+
+const NEVER = new Promise<never>(() => undefined);
+
+type Tracked = <A extends unknown[], R>(action: (...args: A) => Promise<R>) => (...args: A) => Promise<R>;
 
 /** The route's Save, made with the columns of the service being saved. */
 const serverSend: NonNullable<OtherEditorDeps['send']> = async (input, columns) => {
@@ -92,7 +96,7 @@ export default function OtherEditor(props: OtherEditorProps) {
   return clear ? <DraftedOtherEditor {...props} /> : null;
 }
 
-function DraftedOtherEditor({ request, handle, identity, services, api, client, send = serverSend, device, running, onPlan, onDone, onDraftChange }: OtherEditorProps) {
+function DraftedOtherEditor({ request, handle, identity, services: lookups, api, client, send = serverSend, device, running, onPlan, onDone, onDraftChange }: OtherEditorProps) {
   const channelId = request.plan.channelId;
   const [plan, setPlan] = useState(request.plan);
   const planRef = useRef(plan);
@@ -110,6 +114,22 @@ function DraftedOtherEditor({ request, handle, identity, services, api, client, 
   const aside = useRef<HTMLElement>(null);
   /** The editor is playing its way out: its close, and the step back over it, are still to come. */
   const onTheWayOut = () => Boolean(aside.current?.querySelector('.v3-ed[inert]'));
+  /**
+   * One of the editor's server actions, which a step back waits for. None starts once closing has begun: one
+   * asked for on the way out waits for the editor to be opened again, and a closed editor's is never made.
+   */
+  const [tracked] = useState(() => <A extends unknown[], R>(action: (...args: A) => Promise<R>) => async (...args: A): Promise<R> => {
+    while (onTheWayOut()) await sleep(100);
+    return aside.current ? holdStepsFor(action(...args)) : NEVER;
+  });
+  const services = useMemo<OtherEditorDeps['services']>(
+    () =>
+      lookups && {
+        searchPeople: lookups.searchPeople && tracked(lookups.searchPeople),
+        searchSongs: lookups.searchSongs && tracked(lookups.searchSongs),
+      },
+    [lookups, tracked],
+  );
 
   const sendRef = useRef(send);
   sendRef.current = send;
@@ -120,7 +140,7 @@ function DraftedOtherEditor({ request, handle, identity, services, api, client, 
       identity: personId === undefined || campus === undefined ? null : { personId, campus },
       over: true,
       device,
-      send: (input) => sendRef.current(input, planRef.current.columns),
+      send: (input) => holdStepsFor(sendRef.current(input, planRef.current.columns)),
     }),
     [personId, campus, device],
   );
@@ -175,7 +195,7 @@ function DraftedOtherEditor({ request, handle, identity, services, api, client, 
     await stepsLanded();
     if (gone.current) return;
     const before = stores.current;
-    const result = await api.loadPlan(channelId).catch(() => null);
+    const result = await tracked(api.loadPlan)(channelId).catch(() => null);
     if (!result?.success || gone.current) return;
     if (savingRef.current || stores.current !== before) return reload();
     if (result.plan.loadedAt > planRef.current.loadedAt) take(result.plan);
@@ -253,14 +273,14 @@ function DraftedOtherEditor({ request, handle, identity, services, api, client, 
   const songId = editing?.songItemId ?? null;
   useEffect(() => {
     if (songId === null || songsById[songId]) return;
-    void api.loadSong({ songId, title: '' }).then(
+    void tracked(api.loadSong)({ songId, title: '' }).then(
       (result) => {
         const song = result.success ? result.song : null;
         if (song) setSongsById((was) => ({ ...was, [songId]: { id: songId, title: song.cleanTitle || song.title, key: song.key, bpm: song.bpm } }));
       },
       () => undefined,
     );
-  }, [songId, songsById, api]);
+  }, [songId, songsById, api, tracked]);
 
   // The editor's and the sheet's stylesheets; Jest cannot parse them.
   useEffect(() => {
@@ -307,7 +327,7 @@ function DraftedOtherEditor({ request, handle, identity, services, api, client, 
           />
         ) : null}
         {draft.elements}
-        {editing ? <Presence plan={plan} itemId={editing.id} client={client} onRemoteChange={reload} /> : null}
+        {editing ? <Presence plan={plan} itemId={editing.id} client={client} tracked={tracked} onRemoteChange={reload} /> : null}
       </div>
     </MotionProvider>
   );
@@ -317,18 +337,22 @@ function DraftedOtherEditor({ request, handle, identity, services, api, client, 
  * This person in the other service while its editor is open, and what others change there. The "seen" marker
  * is never written: the person has not seen that service's changes.
  */
-function Presence({ plan, itemId, client, onRemoteChange }: { plan: ServicePlan; itemId: number; client: AwarenessClient; onRemoteChange: () => void }) {
+function Presence({ plan, itemId, client, tracked, onRemoteChange }: { plan: ServicePlan; itemId: number; client: AwarenessClient; tracked: Tracked; onRemoteChange: () => void }) {
   const mine = useMemo<AwarenessClient>(
     () => ({
-      ...client,
+      getAwareness: tracked((channelId) => client.getAwareness(channelId)),
+      getChanges: tracked((channelId, since, wanted) => client.getChanges(channelId, since, wanted)),
+      heartbeat: tracked((input) => client.heartbeat(input)),
+      poll: client.poll && tracked((input) => client.poll!(input)),
       markSeen: async () => ({ success: true, available: true, seenMarker: null }),
-      // Closing the editor leaves and steps back over its history entry at once: the step goes first.
+      // Closing the editor leaves and steps back over its history entry at once: the step goes first. A
+      // later step waits for the leave like for any other.
       leave: async (channelId) => {
         await stepsLanded();
-        return client.leave(channelId);
+        return holdStepsFor(client.leave(channelId));
       },
     }),
-    [client],
+    [client, tracked],
   );
   useServiceUpdates({ channelId: plan.channelId, activities: plan.activities, columns: plan.columns, client: mine, editingItemId: itemId, loadedAt: plan.loadedAt, onRemoteChange });
   return null;

@@ -8,6 +8,7 @@ import { StrictMode, useState } from 'react';
 import { Dialog } from '../Dialog';
 import {
   afterOverlayStep,
+  holdStepsFor,
   isOverlayStep,
   leavingWithOverlay,
   NoOverlayEntry,
@@ -49,6 +50,9 @@ function Two() {
       </button>
       <button type="button" onClick={() => setOuter(false)}>
         Close outer
+      </button>
+      <button type="button" onClick={() => setInner(false)}>
+        Close inner
       </button>
       {outer ? <Sheet name="Outer" onBack={() => setOuter(false)} /> : null}
       {inner ? <Sheet name="Inner" onBack={() => setInner(false)} /> : null}
@@ -434,5 +438,165 @@ describe('an action that waits for the step back of a closed overlay (issue 759)
     });
     await tick();
     expect(action).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a step back held for work still in flight (issue 759)', () => {
+  // Past the second that leavingWithOverlay() holds, set by a test above.
+  beforeAll(() => new Promise((resolve) => setTimeout(resolve, 1050)));
+  const wait = (ms = 30) => act(async () => new Promise((resolve) => setTimeout(resolve, ms)));
+  const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  let answer: () => Promise<void>;
+  let goBack: jest.SpyInstance;
+  beforeEach(() => {
+    window.history.replaceState({ under: true }, '');
+    let settle!: () => void;
+    void holdStepsFor(new Promise<void>((resolve) => (settle = resolve)));
+    answer = async () => {
+      await act(async () => settle());
+      await wait();
+    };
+    const real = window.history.back.bind(window.history);
+    goBack = jest.spyOn(window.history, 'back').mockImplementation(() => real());
+  });
+  afterEach(async () => {
+    await answer();
+    goBack.mockRestore();
+  });
+
+  /** An overlay opened and closed, its step back held. */
+  const held = async () => {
+    render(<Two />);
+    press('Open outer');
+    const id = marked();
+    press('Close outer');
+    await wait();
+    expect(goBack).not.toHaveBeenCalled();
+    return id;
+  };
+
+  it('steps once the work has settled, and runs what waits only after it', async () => {
+    await held();
+    const action = jest.fn();
+    const left = jest.fn();
+    afterOverlayStep(action);
+    onceStepsLand(left);
+    // Longer than either gives a step it has made.
+    await wait(1_200);
+    expect(action).not.toHaveBeenCalled();
+    expect(left).not.toHaveBeenCalled();
+    await answer();
+    expect(goBack).toHaveBeenCalledTimes(1);
+    expect(action).toHaveBeenCalledTimes(1);
+    expect(left).toHaveBeenCalledTimes(1);
+    expect(marked()).toBeUndefined();
+    expect(window.history.state).toMatchObject({ under: true });
+  });
+
+  it("keeps the entry's mark through the app router's rewrite, so the step is still made", async () => {
+    const id = await held();
+    act(() => routerReplace());
+    expect(marked()).toBe(id);
+    await answer();
+    expect(goBack).toHaveBeenCalledTimes(1);
+  });
+
+  it.each<[string, () => void]>([
+    ['another page was pushed', () => window.history.pushState(null, '', '/services/2')],
+    ["the entry was rewritten to another address", () => routerReplace('?view=bulk')],
+    ['the entry was released', () => releaseOverlayEntry()],
+    ['a control navigates away', () => leavingWithOverlay()],
+    [
+      'a link to another page was followed',
+      () => {
+        const link = document.body.appendChild(Object.assign(document.createElement('a'), { href: '/roster', textContent: 'Roster' }));
+        link.addEventListener('click', (event) => event.preventDefault());
+        fireEvent.click(link);
+        link.remove();
+      },
+    ],
+  ])('makes no step once %s', async (_name, move) => {
+    await held();
+    act(() => move());
+    await wait(1_050);
+    await answer();
+    expect(goBack).not.toHaveBeenCalled();
+  });
+
+  it('still counts its entry for a Back that leaves the page', async () => {
+    await held();
+    expect(openOverlayCount()).toBe(1);
+    await answer();
+    expect(openOverlayCount()).toBe(0);
+  });
+
+  /** The person's Back off a held entry: nothing later on the page hears it. */
+  const ownBack = async () => {
+    await act(async () => window.history.back());
+    await wait(100);
+  };
+
+  it("drops what waited for the step once the person's own Back has taken it", async () => {
+    await held();
+    const action = jest.fn();
+    const left = jest.fn();
+    afterOverlayStep(action);
+    onceStepsLand(left);
+    await ownBack();
+    await answer();
+    await wait(1_100);
+    expect(action).not.toHaveBeenCalled();
+    // Presence still leaves.
+    expect(left).toHaveBeenCalledTimes(1);
+    expect(goBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets the router hear a move to another address while a step is held, and makes no step', async () => {
+    window.history.pushState({ under: true }, '', '/services/1?view=bulk');
+    await held();
+    const router = jest.fn();
+    window.addEventListener('popstate', router);
+    const popped = nextPopState();
+    await act(async () => {
+      window.history.go(-2);
+      await popped;
+    });
+    window.removeEventListener('popstate', router);
+    await answer();
+    expect(router).toHaveBeenCalledTimes(1);
+    expect(goBack).not.toHaveBeenCalled();
+    expect(window.location.search).toBe('');
+  });
+
+  it("holds the step over the entry below after the person's own Back took the one above", async () => {
+    render(<Two />);
+    press('Open outer');
+    press('Open inner');
+    press('Close inner');
+    await wait();
+    press('Close outer');
+    await wait();
+    // The person's Back: it takes the inner entry, and the outer one still waits for the work in flight.
+    await ownBack();
+    expect(goBack).toHaveBeenCalledTimes(1);
+    await answer();
+    await wait();
+    expect(goBack).toHaveBeenCalledTimes(2);
+    expect(window.history.state).toMatchObject({ under: true });
+  });
+
+  it('steps over both entries when an overlay closes under one whose step is held', async () => {
+    render(<Two />);
+    press('Open outer');
+    press('Open inner');
+    press('Close inner');
+    await wait();
+    press('Close outer');
+    await wait();
+    expect(goBack).not.toHaveBeenCalled();
+    await answer();
+    await wait();
+    expect(goBack).toHaveBeenCalledTimes(2);
+    expect(window.history.state).toMatchObject({ under: true });
   });
 });

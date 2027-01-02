@@ -45,6 +45,8 @@ jest.mock('@/v3/workspace/cardsDraft/useCardsDraft', () => {
 /** What Rock holds of each compared service, and when it was read. */
 let mockPlans: Record<number, ServicePlan>;
 const mockLoadPlan = jest.fn(async (channelId: number) => ({ success: true as const, plan: mockPlans[channelId] }));
+const mockLoadSong = jest.fn(async (_input?: unknown) => ({ success: false as const, song: null }));
+const mockSearchPeople = jest.fn(async (_query?: string) => [] as never[]);
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
 /** This service's Apply list, and the Runsheet tab's new campus day. */
@@ -77,6 +79,7 @@ jest.mock('@/v3/draft/device/store', () => ({
   ...jest.requireActual('@/v3/draft/device/store'),
   getDraftDevice: () => Promise.resolve(mockDevice),
 }));
+jest.mock('@/server-actions/searchRockPeople', () => ({ searchRockPeople: (query: string) => mockSearchPeople(query) }));
 jest.mock('@/server-actions/v3/plan/saveDraft', () => ({ saveDraft: jest.fn() }));
 jest.mock('@/server-actions/v3/plan/saveField', () => ({ saveField: jest.fn() }));
 jest.mock('@/server-actions/v3/plan/activities', () => ({
@@ -90,7 +93,7 @@ jest.mock('@/v3/actions/connected', () => ({
   connectServiceActions: () => ({
     listServices: async () => ({ success: true, services: jest.requireActual('@/v3/actions/fixtures/data').SERVICES }),
     loadPlan: (channelId: number) => mockLoadPlan(channelId),
-    loadSong: async () => ({ success: false, song: null }),
+    loadSong: (input: unknown) => mockLoadSong(input),
   }),
 }));
 jest.mock('next/navigation', () => {
@@ -1112,4 +1115,283 @@ describe("the other service's editor closes with no server action under its step
       restore();
     }
   });
+});
+
+describe("the other service's editor closes while a server action of its own is still unanswered (runsheet 542, issue 759)", () => {
+  const client = jest.mocked(awarenessClient);
+  const ok = { success: true, available: true } as const;
+  const left = () => client.leave.mock.calls.filter(([channelId]) => channelId !== SELF);
+  /** The answers still owed, so that none is left hanging for the next test. */
+  const owed: (() => void)[] = [];
+  /** An answer that comes only when the test sends it. */
+  const unanswered = <T,>(value: T) => () => new Promise<T>((resolve) => owed.push(() => resolve(value)));
+  const answerAll = () => act(async () => owed.splice(0).forEach((send) => send()));
+  /** Unanswered for the other service only: this service's own presence polls beside it. */
+  const holdBack = <T,>(mock: unknown, value: T) =>
+    (mock as jest.Mock).mockImplementation((input: number | { channelId: number }) =>
+      (typeof input === 'number' ? input : input.channelId) === SELF ? Promise.resolve(value) : unanswered(value)(),
+    );
+  const answers = {
+    heartbeat: { ...ok, entry: { personId: 7 }, activeUsers: [] },
+    getAwareness: { ...ok, awareness: { currentRevision: 0, seenMarker: null } },
+    getChanges: { ...ok, currentRevision: 0, entries: [] },
+  };
+  const usual = { heartbeat: client.heartbeat.getMockImplementation(), getAwareness: client.getAwareness.getMockImplementation(), getChanges: client.getChanges.getMockImplementation() };
+  afterEach(async () => {
+    await answerAll();
+    for (const name of ['heartbeat', 'getAwareness', 'getChanges'] as const) (client[name] as jest.Mock).mockImplementation(usual[name]!);
+  });
+
+  /** history.back(), counted and passed on. */
+  const backs = () => {
+    const real = window.history.back.bind(window.history);
+    return jest.spyOn(window.history, 'back').mockImplementation(() => real());
+  };
+  /** The editor of 11AM open, its presence under way; answers every other read at once. */
+  async function openOther(...times: string[]) {
+    show();
+    await compare(...times);
+    await openTapped();
+  }
+  async function openTapped() {
+    tap('11AM');
+    await opened();
+    await settle();
+    client.leave.mockClear();
+  }
+  /** The next poll's read stays unanswered: the editor is open with it in flight. */
+  async function openWithAPollOut(...times: string[]) {
+    await openOther(...times);
+    holdBack(client.getChanges, answers.getChanges);
+    await act(async () => void document.dispatchEvent(new Event('visibilitychange')));
+    await waitFor(() => expect(owed).toHaveLength(1));
+  }
+  const closes: [string, () => Promise<void>][] = [
+    ['Close', async () => { press('Close editor'); }],
+    ['Cancel', async () => { press('Cancel'); }],
+    ['Escape', async () => { fireEvent.keyDown(titleBox(), { key: 'Escape' }); }],
+    ['Save', async () => { type('THEIRS'); await saveEditor(); }],
+  ];
+  /** Closed at once on screen, focus back, and no step back until the answer has come. */
+  async function closedAndHeld(close: () => Promise<void>, back: jest.SpyInstance) {
+    await close();
+    await waitFor(() => expect(editor()).toBeNull());
+    expect(control()).toHaveFocus();
+    // Longer than the 1 s the waits for a step give up at.
+    await settle(1_200);
+    expect(back).not.toHaveBeenCalled();
+    expect(left()).toEqual([]);
+    await answerAll();
+    await waitFor(() => expect(back).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(left()).toEqual([[OTHER]]));
+    await settle();
+    expect(window.location.search).toContain('view=compare');
+    expect(back).toHaveBeenCalledTimes(1);
+  }
+
+  it.each(closes)('holds only the step back of %s for a delayed heartbeat, and starts nothing further', async (_name, close) => {
+    holdBack(client.heartbeat, answers.heartbeat);
+    await openOther();
+    const back = backs();
+    client.getAwareness.mockClear();
+    await closedAndHeld(close, back);
+    // The chain's next call, which the answer would have made.
+    expect(client.getAwareness.mock.calls.filter(([channelId]) => channelId === OTHER)).toEqual([]);
+  });
+
+  it.each(closes)('holds only the step back of %s for a delayed poll', async (_name, close) => {
+    await openWithAPollOut();
+    await closedAndHeld(close, backs());
+  });
+
+  it.each(closes)('holds only the step back of %s for a delayed song read', async (_name, close) => {
+    // 4PM's MC2 made a song, whose details are read as its editor opens.
+    const other = planOf(OTHER);
+    mockPlans[OTHER] = { ...other, activities: other.activities.map((a) => (a.id === ACT.mc2 ? { ...a, songItemId: 555 } : a)) };
+    show();
+    await compare();
+    // Compare has named its songs: the next read is the editor's own.
+    await settle();
+    mockLoadSong.mockImplementationOnce(unanswered({ success: false as const, song: null }));
+    await openTapped();
+    expect(owed).toHaveLength(1);
+    await closedAndHeld(close, backs());
+  });
+
+  /** The route's client makes one request a tick, `poll`: the editor open with that one unanswered. */
+  async function openWithOneRequestOut() {
+    const tick = { presence: answers.heartbeat, changes: answers.getChanges };
+    const poll = jest.fn(async (input: { channelId: number }) => (input.channelId === SELF ? tick : tick));
+    (client as { poll?: unknown }).poll = poll;
+    await openOther();
+    holdBack(poll, tick);
+    await act(async () => void document.dispatchEvent(new Event('visibilitychange')));
+    await waitFor(() => expect(owed).toHaveLength(1));
+    return poll;
+  }
+  afterEach(() => void delete (client as { poll?: unknown }).poll);
+
+  it.each(closes)("holds only the step back of %s for a delayed tick of the route's own poll", async (_name, close) => {
+    await openWithOneRequestOut();
+    await closedAndHeld(close, backs());
+  });
+
+  it.each(closes)('holds only the step back of %s for a delayed awareness read', async (_name, close) => {
+    holdBack(client.getAwareness, answers.getAwareness);
+    await openOther();
+    expect(owed).toHaveLength(1);
+    await closedAndHeld(close, backs());
+  });
+
+  it('holds the step for a delayed read of the plan, made for a change by someone else', async () => {
+    await openOther();
+    mockLoadPlan.mockImplementationOnce(unanswered({ success: true as const, plan: planOf(OTHER) }));
+    client.getChanges.mockImplementation((async (channelId: number) => ({
+      ...answers.getChanges,
+      currentRevision: 1,
+      entries: channelId === OTHER ? [{ channelId, revision: 1, itemId: ACT.mc1, personId: 2, displayName: 'Paolo Reyes', changedAt: '2026-12-13T00:04:00.000Z', kind: 'updated', field: TITLE_FIELD_KEY }] : [],
+    })) as never);
+    await act(async () => void document.dispatchEvent(new Event('visibilitychange')));
+    await waitFor(() => expect(owed).toHaveLength(1));
+    await closedAndHeld(async () => { press('Close editor'); }, backs());
+  });
+
+  it('holds the step for a delayed people search', async () => {
+    mockSearchPeople.mockImplementationOnce(unanswered([] as never[]));
+    await openOther();
+    fireEvent.click(within(editor()!).getAllByRole('button', { name: 'Add person' })[0]);
+    fireEvent.change(screen.getByPlaceholderText('Search by name'), { target: { value: 'Pa' } });
+    await waitFor(() => expect(owed).toHaveLength(1));
+    await closedAndHeld(async () => { press('Close editor'); }, backs());
+  });
+
+  it('holds a later step for a leave still unanswered', async () => {
+    client.leave.mockImplementationOnce(unanswered({ ...ok, entry: null }) as never);
+    await openOther();
+      const back = backs();
+    press('Close editor');
+    await waitFor(() => expect(owed).toHaveLength(1));
+    await settle();
+    tap('11AM');
+    await opened();
+    await settle();
+    back.mockClear();
+    press('Close editor');
+    await waitFor(() => expect(editor()).toBeNull());
+    await settle(300);
+    expect(back).not.toHaveBeenCalled();
+    await answerAll();
+    await waitFor(() => expect(back).toHaveBeenCalledTimes(1));
+  });
+
+  it('makes no further call once an answer comes on the way out, or once the editor has closed', async () => {
+    const width = window.innerWidth;
+    const animate = Object.getOwnPropertyDescriptor(Element.prototype, 'animate');
+    let finish!: () => void;
+    window.innerWidth = 390;
+    try {
+      holdBack(client.heartbeat, answers.heartbeat);
+      await openOther();
+      const finished = new Promise<void>((resolve) => (finish = resolve));
+      Element.prototype.animate = () => ({ finished, cancel: () => undefined }) as unknown as Animation;
+      client.getAwareness.mockClear();
+      press('Close editor');
+      expect(document.querySelector('.v3-ed[inert]')).not.toBeNull();
+      // The answer comes while the editor is still on its way out: the chain's next call waits.
+      await answerAll();
+      await settle(200);
+      expect(client.getAwareness.mock.calls.filter(([channelId]) => channelId === OTHER)).toEqual([]);
+      await act(async () => finish());
+      await waitFor(() => expect(editor()).toBeNull());
+      await settle(300);
+      expect(client.getAwareness.mock.calls.filter(([channelId]) => channelId === OTHER)).toEqual([]);
+    } finally {
+      window.innerWidth = width;
+      if (animate) Object.defineProperty(Element.prototype, 'animate', animate);
+      else delete (Element.prototype as { animate?: unknown }).animate;
+    }
+  });
+
+  it('starts no tick of the poll while the editor plays its way out', async () => {
+    const restore = phoneWithMotion();
+    try {
+      await openOther();
+      client.getChanges.mockClear();
+      press('Close editor');
+      expect(document.querySelector('.v3-ed[inert]')).not.toBeNull();
+      await act(async () => void document.dispatchEvent(new Event('visibilitychange')));
+      await settle(300);
+      expect(client.getChanges.mock.calls.filter(([channelId]) => channelId === OTHER)).toEqual([]);
+      expect(client.heartbeat.mock.calls.filter(([input]) => input.channelId === OTHER)).toHaveLength(1);
+    } finally {
+      restore();
+    }
+  });
+
+  const mark = () => (window.history.state as Record<string, unknown> | null)?.[OVERLAY_KEY];
+
+  it.each([
+    ['the other column', '4PM', 'Edit activity · 4PM'],
+    ["this service's column", '9AM', 'Edit activity · 9AM'],
+  ])('opens the editor of a time tapped in %s while the step is held, once, and keeps it', async (_name, time, name) => {
+    await openWithAPollOut('11AM', '4PM');
+    press('Close editor');
+    await waitFor(() => expect(editor()).toBeNull());
+    await settle();
+    tap(time);
+    await settle(1_200);
+    await answerAll();
+    await opened(name);
+    await settle(1_200);
+    expect(heading()).toBe(name);
+    expect(document.querySelectorAll('.v3-ed')).toHaveLength(1);
+    expect(mark()).toBeDefined();
+    // One Back closes it and Compare stays.
+    await act(async () => window.history.back());
+    await waitFor(() => expect(editor()).toBeNull());
+    await settle(200);
+    expect(window.location.search).toContain('view=compare');
+    expect(control()).not.toBeNull();
+    // No entry of the first editor is left behind: the next Back leaves Compare.
+    await act(async () => window.history.back());
+    await waitFor(() => expect(window.location.search).toBe('?view=compare&with=2292'));
+  });
+
+  it("makes no second step back after the person's own Back while the step is held, and the router does not hear it", async () => {
+    await openWithAPollOut();
+    press('Close editor');
+    await waitFor(() => expect(editor()).toBeNull());
+    await settle();
+    const back = backs();
+    const router = jest.fn();
+    window.addEventListener('popstate', router);
+    const real = window.history.go.bind(window.history);
+    await act(async () => real(-1));
+    await settle(200);
+    window.removeEventListener('popstate', router);
+    back.mockClear();
+    await answerAll();
+    await settle(200);
+    expect(back).not.toHaveBeenCalled();
+    expect(router).not.toHaveBeenCalled();
+    expect(window.location.search).toContain('view=compare');
+    await waitFor(() => expect(left()).toEqual([[OTHER]]));
+    // The next Back leaves Compare.
+    await act(async () => real(-1));
+    await waitFor(() => expect(screen.getByRole('list', { name: 'Service flow' })).toBeInTheDocument());
+  });
+
+  it('steps back after 5 s when the answer never comes', async () => {
+    await openWithAPollOut();
+    const back = backs();
+    const closedAt = Date.now();
+    press('Close editor');
+    await waitFor(() => expect(editor()).toBeNull());
+    await settle(4_000);
+    expect(back).not.toHaveBeenCalled();
+    await waitFor(() => expect(back).toHaveBeenCalledTimes(1), { timeout: 3_000 });
+    expect(Date.now() - closedAt).toBeLessThan(7_000);
+    await waitFor(() => expect(left()).toEqual([[OTHER]]));
+    expect(window.location.search).toContain('view=compare');
+  }, 20_000);
 });
