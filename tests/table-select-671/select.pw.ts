@@ -318,7 +318,7 @@ test('1440: Ctrl or Cmd+B and the menu tools format a block, each taken back by 
   await undone(page, before);
 
   await page.keyboard.press('Shift+F10');
-  await blockMenu(page).getByRole('button', { name: 'Clear', exact: true }).click();
+  await blockMenu(page).getByRole('button', { name: 'Clear contents', exact: true }).click();
   await expect(cell(page, '6:3')).not.toContainText('Welcome');
   await expect(marked(page)).toHaveCount(8);
   await undone(page, before);

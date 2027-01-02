@@ -13,6 +13,8 @@ export interface BlockMenuProps {
   /** "12 selected cells"; for someone who may only read, "Selected cells". */
   label: string;
   cell: () => HTMLElement | null;
+  /** Where the table's room ends at the bottom: the menu goes no lower. */
+  bottomEdge: (wrap: HTMLElement) => number;
   host: HTMLElement;
   onClip: (action: ClipAction) => void;
   /** For someone who may change the cells; without it the menu is Copy alone. */
@@ -21,6 +23,8 @@ export interface BlockMenuProps {
     texts: readonly TextCell[];
     onFormat: (calls: FormatCall[]) => void;
     onClear: () => void;
+    /** The delete entry, for the rows the block touches. */
+    delete: { label: string; disabled: boolean; onDelete: () => void };
   };
   onClose: (refocus: boolean) => void;
 }
@@ -44,10 +48,11 @@ function BlockFormat({ texts, onFormat }: { texts: readonly TextCell[]; onFormat
 
 /**
  * The menu of a block, and of any cell for someone who may only read (issue 671 B and I): the cell menu's own
- * panel, with Cut, Copy, Paste and the format tools in its top row and Clear under them.
+ * panel, with Cut, Copy, Paste and the format tools in its top row, then Clear contents and, under a line, the delete
+ * entry.
  */
-export function BlockMenu({ label, cell, host, onClip, edit, onClose }: BlockMenuProps) {
-  const { panel, style } = useMenuPanel(cell, onClose);
+export function BlockMenu({ label, cell, bottomEdge, host, onClip, edit, onClose }: BlockMenuProps) {
+  const { panel, style } = useMenuPanel(cell, onClose, bottomEdge);
   return createPortal(
     <section
       ref={panel}
@@ -75,7 +80,10 @@ export function BlockMenu({ label, cell, host, onClip, edit, onClose }: BlockMen
             {edit.texts.length > 0 ? <BlockFormat texts={edit.texts} onFormat={edit.onFormat} /> : null}
           </MenuStrip>
           <button type="button" className="v3-bk-mi" onClick={edit.onClear}>
-            Clear
+            Clear contents
+          </button>
+          <button type="button" className="v3-bk-mi v3-bk-mi-bad" disabled={edit.delete.disabled} onClick={edit.delete.onDelete}>
+            {edit.delete.label}
           </button>
         </>
       ) : (

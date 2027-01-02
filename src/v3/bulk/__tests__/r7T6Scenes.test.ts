@@ -84,10 +84,6 @@ describe('R7 T6 scenes (songs, links, viewer and save states)', () => {
     expect(bulk).toMatch(/\.v3 \.v3-bk-title\[data-cell\] \.v3-bk-view\s*\{\s*font-weight:\s*700;\s*\}/);
     expect(bulk).not.toMatch(/\.v3 \.v3-bk-title \.v3-bk-view\s*\{/);
 
-    // 201568 delete-confirm heading weight
-    const confirmH2 = bulk.match(/\.v3 \.v3-bk-confirm h2\s*\{[^}]*\}/)?.[0] ?? '';
-    expect(confirmH2).toMatch(/font-weight:\s*700;/);
-
     // 201569 link-chip line-height
     const chipBlock = bulk.match(/\.v3 \.v3-bk-grid \.v3-bk-chip\s*\{[^}]*\}/)?.[0] ?? '';
     expect(chipBlock).toMatch(/line-height:\s*1\.5;/);

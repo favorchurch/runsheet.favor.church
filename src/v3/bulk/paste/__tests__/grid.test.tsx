@@ -367,7 +367,8 @@ describe('where a paste lands', () => {
     select('8:3');
     key('8:3', 'c', { ctrlKey: true });
     fireEvent.contextMenu(cell('6:3'));
-    fireEvent.click(screen.getByRole('button', { name: 'Delete activity' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete row' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete row' }));
     const before = cell('6:3').textContent;
     await pasteAt('6:3');
     expect(cell('6:3').textContent).toBe(before);

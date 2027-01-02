@@ -109,9 +109,11 @@ test.describe('Bulk edit R7 checks (port of R7/tools/checks.mjs)', () => {
     await p.keyboard.type('New item');
     await p.keyboard.press('Escape');
     await p.click(cell(3, 0), { button: 'right' });
-    await p.click('.v3-bk-menu >> text=Delete activity');
-    await p.waitForSelector('.v3-bk-confirm');
-    await p.click('.v3-bk-confirm >> text=Delete activity');
+    await p.click('.v3-bk-menu >> text=Delete row');
+    await p.waitForSelector('.v3-sheet[role="dialog"]');
+    await p.click('.v3-sheet[role="dialog"] >> button:has-text("Delete row")');
+    // The question takes no keys back until its leaving picture is gone.
+    await p.waitForFunction(() => !document.querySelector('[aria-modal="true"]'));
     await p.waitForTimeout(200);
     check('Delete asks first, then removes the row', (await rowCount(p)) === before);
     await p.keyboard.press(ctrlZ);
