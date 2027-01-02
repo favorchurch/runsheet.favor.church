@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom';
 import fs from 'fs';
 import path from 'path';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Suspense, lazy, useInsertionEffect, type ComponentType, type ReactElement, type ReactNode } from 'react';
 import { hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server.node';
@@ -15,6 +15,8 @@ import { rememberDay } from '@/v3/service-day/day';
 import { trackPlace } from '@/v3/service-day/place';
 import { createZoomStore } from '@/v3/bulk/zoom/zoomStore';
 import { pressCompare, dayBar } from '@/v3/actions/__fixtures__/compareMenu';
+import { ActivityEditor } from '@/v3/editor/ActivityEditor';
+import { OVERLAY_KEY } from '@/v3/ui/overlayHistory';
 import { diffSourcePlan, diffServiceApi } from '@/v3/actions/fixtures/compareDiff';
 import { FIXTURE_NOW } from '@/v3/actions/fixtures/data';
 import { useCompareSet } from '@/v3/actions/useCompareSet';
@@ -54,6 +56,7 @@ let mockStore: OfflineStore;
 let mockArea: KeyValueArea;
 let mockPath = '/services/2291';
 const mockRefresh = jest.fn();
+const mockReplace = jest.fn();
 /** Every server action or fetch that ran, by name. */
 const mockSent: string[] = [];
 /** A server action module in which every action is only written down. A declaration: the mocks below are hoisted. */
@@ -129,8 +132,11 @@ jest.mock('@/v3/history/client', () => ({ historyClient: {} }));
 jest.mock('next/navigation', () => ({
   usePathname: () => mockPath,
   useParams: () => ({ channelId: mockPath.split('/')[2] }),
-  useRouter: () => ({ prefetch: jest.fn(), refresh: mockRefresh, push: jest.fn(), replace: jest.fn() }),
+  useRouter: () => ({ prefetch: jest.fn(), refresh: mockRefresh, push: jest.fn(), replace: mockReplace }),
 }));
+
+// The compare tests render both services: on a busy machine that takes more than the default second.
+configure({ asyncUtilTimeout: 5000 });
 
 /** Sunday 13 December in Manila. 7:00, before the service; 9:47, while it runs. The copy was read at 6:41. */
 const BEFORE = new Date('2026-12-12T23:00:00.000Z');
@@ -538,12 +544,16 @@ describe('the saved runsheet of a service link', () => {
     expect(window.scrollTo).toHaveBeenCalledWith(0, saved ? 332 : 132);
   });
 
-  it.each([false, true])('arrives at the focused editor from Compare without a saved copy (loading first: %s)', async (slow) => {
+  it.each([
+    [false, false],
+    [true, false],
+    [false, true],
+  ])('arrives at the focused editor from Compare without a saved copy (loading first: %s, late router answer: %s)', async (slow, late) => {
     const plan = planOf();
     const id = plan.activities[0].id;
     rememberDay(2291, [{ channelId: 2290, text: '8AM' }, { channelId: 2291, text: '9AM' }]);
     const stop = trackPlace(2290, () => ({ layout: 'timeline', team: 'all', zoom: createZoomStore(), cards: null, table: null }));
-    cleanups.push(stop);
+    cleanups.push(stop, () => rememberDay(2291, []));
     window.history.replaceState(null, '', '/services/2290?view=compare&compare=source');
     jest.mocked(requireV3User).mockResolvedValue(RINA);
     jest.mocked(getServicePlan).mockResolvedValue({ success: true, plan });
@@ -559,11 +569,122 @@ describe('the saved runsheet of a service link', () => {
     expect(screen.getByRole('complementary', { name: 'Edit activity' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cards' })).toHaveAttribute('aria-pressed', 'true');
     expect(window.scrollTo).toHaveBeenCalledWith(0, 132);
+    // Next's HistoryUpdater replaces the entry's state on a late server answer, with its own keys only.
+    if (late) act(() => window.history.replaceState({ __NA: true, __PRIVATE_NEXTJS_INTERNALS_TREE: [] }, '', window.location.href));
     fireEvent.click(screen.getByRole('button', { name: 'Close editor' }));
     await settle();
+    await waitFor(() => expect(window.history.state?.[OVERLAY_KEY]).toBeUndefined());
     expect(window.location.search).not.toContain('activity=');
     act(() => window.history.back());
     await waitFor(() => expect(window.location.search).toContain('compare=source'));
+  });
+
+  /** Every animation stays in flight until the returned call, as a leaving editor's does on screen. */
+  function holdAnimations() {
+    const held: Array<() => void> = [];
+    Element.prototype.animate = jest.fn(() => {
+      let done = () => {};
+      const finished = new Promise<unknown>((resolve) => (done = () => resolve(null)));
+      held.push(done);
+      return { finished, cancel: () => {} } as unknown as Animation;
+    });
+    cleanups.push(() => delete (Element.prototype as Partial<Element>).animate);
+    return async () => {
+      held.splice(0).forEach((done) => done());
+      await settle();
+    };
+  }
+
+  /** The selector of workspace.css's rule that takes the taps away from the editor's box, under 1180. */
+  function takesNoTaps(): string {
+    const css = fs.readFileSync(path.join(process.cwd(), 'src/v3/workspace/workspace.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const rules = [...css.matchAll(/@media \(max-width: 1179px\) \{\s*([^{}]*\.v3-ws-editor[^{}]*)\{\s*pointer-events: none;/g)];
+    expect(rules).toHaveLength(1);
+    return rules[0][1].trim();
+  }
+
+  /** 9AM compared with 4PM, the real editor open over it on 9AM's own Sermon. */
+  async function realEditorOverCompare() {
+    const source = diffSourcePlan();
+    const navigate = jest.fn((href: string) => window.history.pushState(null, '', href));
+    function Source() {
+      const compare = useCompareSet({ plan: source, api: diffServiceApi(''), now: FIXTURE_NOW, offline: false });
+      return (
+        <ServiceWorkspace
+          title="Sunday Service"
+          time="9:00 AM"
+          sub="Sun 13 Dec"
+          campus="Manila"
+          plan={source}
+          offline={false}
+          actions={fixtureActions(source)}
+          compare={compare}
+          navigate={navigate}
+          renderEditor={(activity, close) => <ActivityEditor activity={activity} plan={source} services={{}} onSongPicked={() => undefined} onClose={close} />}
+        />
+      );
+    }
+    window.history.replaceState(null, '', '/services/3301');
+    // The app's root carries .v3, which the stylesheet's rules start from.
+    const view = await open(
+      <div className="v3">
+        {shell(<Source />)}
+      </div>,
+    );
+    await dayBar();
+    pressCompare('MNL Sunday Service · 4:00 PM · today');
+    await screen.findByRole('link', { name: /, open Sermon in 4PM$/ });
+    const land = holdAnimations();
+    const time = (service: string, title = 'Sermon') => screen.getAllByRole('link', { name: new RegExp(`, open ${title} in ${service}$`) })[0];
+    fireEvent.click(time('9AM'));
+    await settle();
+    const aside = () => screen.getByRole('complementary', { name: 'Edit activity' });
+    const section = () => aside().querySelector('.v3-ed')!;
+    const close = () => fireEvent.click(screen.getByRole('button', { name: 'Close editor' }));
+    return { view, navigate, land, time, aside, section, close };
+  }
+
+  it('lets a compared time be tapped while the editor is leaving, and arrives with one editor and one Back to Compare (issue 759)', async () => {
+    const loaded = await diffServiceApi('').loadPlan(3303);
+    if (!loaded.success) throw new Error('fixture');
+    const { view, navigate, land, time, aside, section, close } = await realEditorOverCompare();
+    expect(aside().matches(takesNoTaps())).toBe(false);
+    close();
+    expect(section()).toHaveAttribute('inert');
+    expect(aside().matches(takesNoTaps())).toBe(true);
+
+    fireEvent.click(time('4PM'));
+    expect(navigate).toHaveBeenCalledTimes(1);
+    const id = new URL(window.location.href).searchParams.get('activity')!;
+    jest.mocked(requireV3User).mockResolvedValue(RINA);
+    jest.mocked(getServicePlan).mockResolvedValue({ success: true, plan: loaded.plan });
+    const answer = await ServiceWorkspacePage({ params: Promise.resolve({ channelId: '3303' }), searchParams: Promise.resolve({ activity: id }) });
+    rowsMove();
+    await view.show(await link(answer, 3303));
+    await land();
+    expect(screen.getAllByRole('complementary', { name: 'Edit activity' })).toHaveLength(1);
+
+    close();
+    await land();
+    await waitFor(() => expect(window.history.state?.[OVERLAY_KEY]).toBeUndefined());
+    act(() => window.history.back());
+    await waitFor(() => expect(window.location.search).toContain('compare='));
+    expect(window.location.pathname).toBe('/services/3301');
+  });
+
+  it.each(['the same activity', 'another activity'])("keeps an editor opened on %s while the last one is still leaving (issue 759)", async (which) => {
+    const { land, time, aside, section, close } = await realEditorOverCompare();
+    const title = () => within(aside()).getAllByRole('textbox')[0];
+    const before = (title() as HTMLInputElement).value;
+    const other = screen.getAllByRole('link', { name: /, open .* in 9AM$/ }).find((a) => !a.getAttribute('aria-label')?.includes('Sermon') && !a.textContent?.includes('Sermon'))!;
+    const tapped = /, open (.+) in 9AM$/.exec(other.getAttribute('aria-label')!)![1];
+    close();
+    fireEvent.click(which === 'the same activity' ? time('9AM') : other);
+    await settle();
+    await land();
+    expect(section()).not.toHaveAttribute('inert');
+    if (which === 'the same activity') expect(title()).toHaveValue(before);
+    else expect(title()).toHaveValue(tapped);
   });
 
   it('swaps the copy for the fresh runsheet without fading it, and fades the page after it (issue 653)', async () => {
@@ -1151,6 +1272,35 @@ describe('the saved runsheet of the Runsheet tab', () => {
     expect(getServicePlan).toHaveBeenCalledTimes(1);
     expect(rockGetAvailableRunsheetChannels).toHaveBeenCalledTimes(1);
     expect(mockRefresh).not.toHaveBeenCalled();
+  });
+
+  it.each(['another service is picked', 'a new campus day starts'])('keeps the address the tab moves to when %s with the editor open (issue 759)', async (how) => {
+    const names: Record<number, string> = { 2291: NAME, 2292: NAME.replace('9AM', '11AM') };
+    jest.mocked(rockGetAvailableRunsheetChannels).mockResolvedValue({ success: true, channels: Object.entries(names).map(([id, name]) => ({ id: Number(id), name })) } as never);
+    jest.mocked(getServicePlan).mockImplementation(async (channelId: number) => ({ success: true, plan: { ...planOf({ channelId }), name: names[channelId] } }));
+    window.history.replaceState(null, '', '/runsheet?service=2291');
+    const view = await open(tab(await RunsheetTabContent({ user: RINA, searchParams: Promise.resolve({ service: '2291' }) })));
+    fireEvent.click(row('Doors Open'));
+    fireEvent.click(screen.getAllByRole('button', { name: /^Edit/ })[0]);
+    await settle();
+    expect(window.history.state).toHaveProperty(OVERLAY_KEY);
+    const back = jest.spyOn(window.history, 'back');
+    // Next's HistoryUpdater writes the new address as the move commits, before the editor it replaces has gone.
+    mockReplace.mockImplementationOnce((href: string) => window.history.replaceState({ __NA: true }, '', href));
+    if (how === 'another service is picked') {
+      fireEvent.click(screen.getByRole('button', { name: /Choose another service today$/ }));
+      fireEvent.click(screen.getByRole('menuitemradio', { checked: false }));
+    } else {
+      jest.setSystemTime(new Date('2026-12-13T23:00:00.000Z'));
+      act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    }
+    await settle();
+    expect(mockReplace).toHaveBeenCalledTimes(1);
+    const moved = window.location.href;
+    view.unmount();
+    await settle();
+    expect(back).not.toHaveBeenCalled();
+    expect(window.location.href).toBe(moved);
   });
 
   it.each([

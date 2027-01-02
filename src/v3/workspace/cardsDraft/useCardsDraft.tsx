@@ -45,7 +45,7 @@ import { fieldKey, type FieldEntry, type FieldSyncSnapshot } from '@/v3/sync/fie
 import { applyLocalEdits, detailColumnKey, storedValue } from '@/v3/sync/overlay';
 import { SyncChip, type DraftChipState } from '@/v3/sync/SyncChip';
 import { retime } from '../model';
-import { keysCovered } from '../otherEditor/shared';
+import { keysCovered, namesActivity } from '../otherEditor/shared';
 import type { WorkspaceSong } from '../types';
 
 /** What the route (or a fixture) gives the workspace so that it can keep and save a draft. */
@@ -124,8 +124,6 @@ export interface CardsDraftOptions {
   reorder: MutableRefObject<ReorderHandle | null>;
   openTable: () => void;
   openCards: () => void;
-  /** An address that is opened over this screen, so following its link leaves nothing. */
-  opensHere?: (href: string) => boolean;
   /** The values a new activity of the Table starts with. */
   newRow: () => Record<string, string>;
 }
@@ -531,7 +529,9 @@ export function useCardsDraft(options: CardsDraftOptions) {
     dirty,
     save,
     discard,
-    keeps: (href) => Boolean(latest.current.opensHere?.(href)) || (Boolean(host.keep) && switchesTo(plan.channelId, href)),
+    // Compare's link to an activity is asked about by whoever follows it. Asked by the link itself, a Save could
+    // draw the link anew and turn the click into a page load.
+    keeps: (href) => namesActivity(href) || (Boolean(host.keep) && switchesTo(plan.channelId, href)),
     dialog: (question) => (
       <LeaveDialog
         open

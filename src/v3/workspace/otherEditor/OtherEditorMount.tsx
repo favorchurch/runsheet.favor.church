@@ -1,10 +1,10 @@
 'use client';
 
 /**
- * Keeps the other service's editor (runsheet 542) above everything Compare can take off the screen, such as on a
- * dropped connection. One at a time, keyed by its channel, and loaded on first use.
+ * The other service's editor (runsheet 542). The route mounts it beside the workspace, so it stays when Compare
+ * leaves the screen, such as on a dropped connection. One at a time, keyed by its channel, and loaded on first use.
  */
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useImperativeHandle, useRef, useState, type ComponentProps, type ComponentType, type Ref } from 'react';
 import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import type { ServicePlan } from '@/lib/v3/plan/types';
 import type { ServiceActionsApi } from '@/v3/actions/types';
@@ -13,7 +13,7 @@ import type { AwarenessClient } from '@/v3/awareness/types';
 import type { DraftDevice } from '@/v3/draft/device/store';
 import type { EditorServices } from '@/v3/editor/types';
 import type { OfflineIdentity } from '@/v3/offline/types';
-import { columnName, comparedActivity, type EditOther } from './shared';
+import { columnName, type EditOther } from './shared';
 
 /**
  * In place of an editor that could not be loaded (a dropped connection, a new release): the tap goes to the
@@ -41,8 +41,8 @@ export interface OtherEditorDeps {
   services?: EditorServices;
   api: Pick<ServiceActionsApi, 'loadPlan' | 'loadSong'>;
   client: AwarenessClient;
-  /** The one Save, with the columns of the service being saved. */
-  send: (input: SaveDraftInput, columns: ServicePlan['columns']) => Promise<SaveDraftResult>;
+  /** The one Save, with the columns of the service being saved; the server's when unset. */
+  send?: (input: SaveDraftInput, columns: ServicePlan['columns']) => Promise<SaveDraftResult>;
   device?: DraftDevice;
   /** This service is running: the editor moves as calmly as the rest of the screen. */
   running?: boolean;
@@ -67,32 +67,45 @@ export interface OtherEditorRequest {
 export interface OtherEditorHandle {
   /** Runs `action` once the open editor's own changes are answered for. */
   leaveFor: (action: () => void) => void;
+  /** A tap still waits for its editor to open. */
+  pending: () => boolean;
 }
 
-export interface OtherEditorSlot {
+/** What the route asks of the editor as the person moves about the workspace. */
+export interface OtherEditorControls {
   editOther: EditOther;
   /** This service's own editor opened: only one is on screen. */
   close: () => void;
 }
 
-export function OtherEditorMount({ compare, children, ...deps }: OtherEditorDeps & { compare: CompareSet | undefined; children: (other: OtherEditorSlot) => ReactNode }) {
+export function OtherEditorMount({ controls, ...deps }: OtherEditorDeps & { controls: Ref<OtherEditorControls> }) {
   const [request, setRequest] = useState<OtherEditorRequest | null>(null);
   const handle = useRef<OtherEditorHandle | null>(null);
-  const latest = useRef(compare);
-  latest.current = compare;
+  /** How the compare set of the last tap takes a plan as it now is. */
+  const update = useRef<CompareSet['update']>(undefined);
   const seq = useRef(0);
   // Stable: the editor's closing effects run when it closes, not at every render.
   const onDone = useCallback((done: OtherEditorRequest) => setRequest((current) => (current?.seq === done.seq ? null : current)), []);
+  const onPlan = useCallback((plan: ServicePlan) => update.current?.(plan), []);
   /** Runs `action` at once, or after the open editor has asked about its changes. */
   const after = (action: () => void) => (handle.current ? handle.current.leaveFor(action) : action());
 
-  const editOther: EditOther = (channelId, activityId) => {
-    const slot = compare?.slots.find((one) => one.service.channelId === channelId);
+  const editOther: EditOther = (compare, channelId, activityId, control) => {
+    const slot = channelId === compare.self.channelId ? undefined : compare.slots.find((one) => one.service.channelId === channelId);
     // Rights are the compared plan's own.
-    if (!compare || slot?.status !== 'ready' || !slot.plan.canEdit || !slot.plan.activities.some((row) => row.id === activityId)) return null;
+    if (activityId === undefined || slot?.status !== 'ready' || !slot.plan.canEdit || !slot.plan.activities.some((row) => row.id === activityId)) {
+      // The latest tap wins: an editor still being loaded is not opened over where it leads.
+      if (!handle.current || handle.current.pending()) setRequest(null);
+      return null;
+    }
     const self = compare.slots.find((one) => one.service.channelId === compare.self.channelId)?.service ?? compare.self;
-    return (opener, leave) => {
+    const opener = document.querySelector<HTMLElement>(`[data-cmp-return="${control}"]`);
+    // The link's address is another page's, which the shell would fade this one out for. Marked as the tap is
+    // told: a question about an open editor can come before the editor opens.
+    opener?.setAttribute('data-stays-on-page', '');
+    return (leave) => {
       const table = opener?.closest<HTMLElement>('.v3-cmp-xs') ?? null;
+      update.current = compare.update;
       seq.current += 1;
       const next: OtherEditorRequest = {
         seq: seq.current,
@@ -108,32 +121,11 @@ export function OtherEditorMount({ compare, children, ...deps }: OtherEditorDeps
       else after(() => setRequest(next));
     };
   };
+  useImperativeHandle(controls, () => ({ editOther, close: () => after(() => setRequest(null)) }));
 
-  /**
-   * The links of Compare's activities never leave this editor behind: the workspace asks about it as it follows
-   * one. Asked by the link itself, a Save could draw the link anew and turn the click into a page load.
-   */
-  const opensHere = (href: string) => {
-    const named = comparedActivity(href);
-    return named !== null && Boolean(latest.current?.slots.some((slot) => slot.service.channelId === named.channelId));
-  };
-
-  return (
-    <>
-      {children({ editOther, close: () => after(() => setRequest(null)) })}
-      {request ? (
-        <Suspense fallback={null}>
-          <OtherEditor
-            key={request.plan.channelId}
-            {...deps}
-            request={request}
-            handle={handle}
-            opensHere={opensHere}
-            onPlan={(plan) => latest.current?.update?.(plan)}
-            onDone={onDone}
-          />
-        </Suspense>
-      ) : null}
-    </>
-  );
+  return request ? (
+    <Suspense fallback={null}>
+      <OtherEditor key={request.plan.channelId} {...deps} request={request} handle={handle} onPlan={onPlan} onDone={onDone} />
+    </Suspense>
+  ) : null;
 }

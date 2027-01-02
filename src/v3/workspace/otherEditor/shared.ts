@@ -5,25 +5,19 @@
 import { createContext } from 'react';
 import { compactName, type CompareService, type CompareSlot } from '@/v3/actions/compareModel';
 import { formatServiceTime } from '@/v3/actions/services';
+import type { CompareSet } from '@/v3/actions/useCompareSet';
 
 /**
- * How a tap on another service's activity opens its editor here. Null when it cannot: the tap then goes to that
- * service's page. `leave` goes there after all, for changes that turn out to be waiting.
+ * Told of a tap in compare: which service, activity and control. It answers with how to open that activity's
+ * editor here, or null when the tap goes to the service's page as before. `leave` goes there after all, for
+ * changes that turn out to be waiting.
  */
-export type EditOther = (channelId: number, activityId: number) => ((opener: HTMLElement | null, leave: () => void) => void) | null;
+export type EditOther = (compare: CompareSet, channelId: number, activityId: number | undefined, control: string | undefined) => ((leave: () => void) => void) | null;
 
-/** The service and activity an activity's link on Compare names, else null. */
-export function comparedActivity(href: string): { channelId: number; activityId: number } | null {
+/** True for the address of one activity of a service, as compare links it. */
+export function namesActivity(href: string): boolean {
   const url = new URL(href, window.location.href);
-  const service = url.pathname.match(/^\/services\/(\d+)$/)?.[1];
-  const activity = url.searchParams.get('activity');
-  return service === undefined || activity === null ? null : { channelId: Number(service), activityId: Number(activity) };
-}
-
-/** True for a link to another service's activity whose editor opens here: following it leaves nothing. */
-export function opensOver(href: string, channelId: number, editOther: EditOther | undefined): boolean {
-  const named = comparedActivity(href);
-  return named !== null && named.channelId !== channelId && Boolean(editOther?.(named.channelId, named.activityId));
+  return /^\/services\/\d+$/.test(url.pathname) && url.searchParams.has('activity');
 }
 
 /** Over Compare the editor's heading names whose activity it is ("4PM"). Unset everywhere else. */

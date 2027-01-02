@@ -3,6 +3,7 @@
  */
 import '@testing-library/jest-dom';
 import { configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createRef } from 'react';
 import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import { SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
 import { TITLE_FIELD_KEY } from '@/lib/v3/plan/types';
@@ -12,7 +13,7 @@ import type { AwarenessClient } from '@/v3/awareness/types';
 import { stored } from '../__fixtures__/cardsDraft';
 import { ACT } from '../fixtures/data';
 import { formatClock } from '../model';
-import { OtherEditorMount } from '../otherEditor/OtherEditorMount';
+import { OtherEditorMount, type OtherEditorControls } from '../otherEditor/OtherEditorMount';
 
 /* Runsheet 542: a section heading of another service. Compare draws no control on a heading, so it is asked for as a tap would. */
 
@@ -38,14 +39,14 @@ it('drafts its timing into that service, on the clock its Compare column shows',
   const plan = { ...other, sectionsEnabled: true as const, activities: [...other.activities.slice(0, at), head, ...other.activities.slice(at)] };
   const compare = { self: { channelId: 2291 }, slots: [{ service: { channelId: OTHER, title: 'Sunday Service', time: '11AM', day: '' }, status: 'ready', plan }] } as unknown as CompareSet;
   const send = jest.fn(async (input: SaveDraftInput): Promise<SaveDraftResult> => stored(input));
+  const controls = createRef<OtherEditorControls>();
   render(
-    <OtherEditorMount compare={compare} identity={null} api={{ loadPlan: async () => ({ success: false, error: 'none' }), loadSong: async () => ({ success: false, song: null }) }} client={CLIENT} send={send}>
-      {(slot) => (
-        <button type="button" onClick={() => slot.editOther(OTHER, WORSHIP)?.(null, () => undefined)}>
-          Open Worship
-        </button>
-      )}
-    </OtherEditorMount>,
+    <>
+      <OtherEditorMount controls={controls} identity={null} api={{ loadPlan: async () => ({ success: false, error: 'none' }), loadSong: async () => ({ success: false, song: null }) }} client={CLIENT} send={send} />
+      <button type="button" onClick={() => controls.current!.editOther(compare, OTHER, WORSHIP, undefined)?.(() => undefined)}>
+        Open Worship
+      </button>
+    </>,
   );
   fireEvent.click(screen.getByRole('button', { name: 'Open Worship' }));
   const editor = () => document.querySelector<HTMLElement>('.v3-ed')!;

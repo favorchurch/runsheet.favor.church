@@ -15,14 +15,16 @@ import { getDraftDevice, type DraftDevice } from '@/v3/draft/device/store';
 import { keptDraft } from '@/v3/draft/kept';
 import { legacyChanges } from '@/v3/draft/legacy';
 import { draftCount, takeAnswer } from '@/v3/draft/model';
+import { prepareDraftInput } from '@/v3/draft/prepare';
 import { ActivityEditor } from '@/v3/editor/ActivityEditor';
 import { EditorDraftContext } from '@/v3/editor/draftContext';
 import { MotionProvider } from '@/v3/motion';
+import { sendAsMine } from '@/v3/offline/deviceTurn';
 import { offlineKey } from '@/v3/offline/store';
 import type { OfflineIdentity } from '@/v3/offline/types';
 import { SectionEditorContext } from '@/v3/sections/sheet/editorContext';
 import { SectionSheet } from '@/v3/sections/sheet/SectionSheet';
-import { silentStepPending, useOverlayHistory } from '@/v3/ui/overlayHistory';
+import { afterOverlayStep, useOverlayHistory } from '@/v3/ui/overlayHistory';
 import { useCardsDraft, type DraftHost, type ReorderHandle } from '../cardsDraft/useCardsDraft';
 import type { WorkspaceSong } from '../types';
 import { useOnline } from '../useOnline';
@@ -32,8 +34,6 @@ import { coverKeys, EditorServiceContext } from './shared';
 type OtherEditorProps = OtherEditorDeps & {
   request: OtherEditorRequest;
   handle: MutableRefObject<OtherEditorHandle | null>;
-  /** True for an address the workspace opens over this editor, asking about it itself. */
-  opensHere: (href: string) => boolean;
   /** What the service holds now, for its Compare column. */
   onPlan: (plan: ServicePlan) => void;
   onDone: (request: OtherEditorRequest) => void;
@@ -43,6 +43,12 @@ type OtherEditorProps = OtherEditorDeps & {
 const DEVICE_WAIT_MS = 5_000;
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** The route's Save, made with the columns of the service being saved. */
+const serverSend: NonNullable<OtherEditorDeps['send']> = async (input, columns) => {
+  const { saveDraft } = await import('@/server-actions/v3/plan/saveDraft');
+  return sendAsMine(() => saveDraft(prepareDraftInput({ columns }, input)));
+};
 
 /**
  * True when the service has unsaved changes waiting: a draft kept from its screen, one on the device (which is
@@ -70,9 +76,6 @@ export default function OtherEditor(props: OtherEditorProps) {
     let cancelled = false;
     void (async () => {
       const waiting = await waitingDraft(identity, latest.current.plan.channelId, device);
-      // This service's editor may have just closed: its step back over its history entry lands first.
-      do await sleep(20);
-      while (silentStepPending() && !cancelled);
       if (cancelled) return;
       if (!waiting) return setClear(true);
       onDone(latest.current);
@@ -87,7 +90,7 @@ export default function OtherEditor(props: OtherEditorProps) {
   return clear ? <DraftedOtherEditor {...props} /> : null;
 }
 
-function DraftedOtherEditor({ request, handle, identity, services, api, client, send, device, running, opensHere, onPlan, onDone, onDraftChange }: OtherEditorProps) {
+function DraftedOtherEditor({ request, handle, identity, services, api, client, send = serverSend, device, running, onPlan, onDone, onDraftChange }: OtherEditorProps) {
   const channelId = request.plan.channelId;
   const [plan, setPlan] = useState(request.plan);
   const planRef = useRef(plan);
@@ -146,7 +149,6 @@ function DraftedOtherEditor({ request, handle, identity, services, api, client, 
     reorder,
     openTable: () => undefined,
     openCards: () => undefined,
-    opensHere,
     newRow: () => ({}),
   });
   const savingRef = useRef(draft.saving);
@@ -170,6 +172,8 @@ function DraftedOtherEditor({ request, handle, identity, services, api, client, 
     if (result.plan.loadedAt > planRef.current.loadedAt) take(result.plan);
   };
 
+  /** The tap last answered with an editor. */
+  const opened = useRef(0);
   const shown = editingId === null ? undefined : draft.editor(editingId, draft.rows);
   const editing = shown?.activity;
   const open = editing !== undefined;
@@ -195,7 +199,7 @@ function DraftedOtherEditor({ request, handle, identity, services, api, client, 
   useOverlayHistory(open, close, { canClose: () => draft.canClose(close) });
   useEffect(() => (open ? coverKeys() : undefined), [open]);
   useLayoutEffect(() => {
-    const mine: OtherEditorHandle = { leaveFor: draft.ask };
+    const mine: OtherEditorHandle = { leaveFor: draft.ask, pending: () => opened.current !== latest.current.seq };
     handle.current = mine;
     return () => {
       if (handle.current === mine) handle.current = null;
@@ -204,11 +208,18 @@ function DraftedOtherEditor({ request, handle, identity, services, api, client, 
   useEffect(() => onDraftChange?.(draft.open), [onDraftChange, draft.open]);
   useEffect(() => () => onDraftChange?.(false), [onDraftChange]);
 
-  const opened = useRef(0);
+  /** An editor on its way out would close what is opened in it, so that opens in a new one. */
+  const [round, setRound] = useState(0);
+  const aside = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!draft.ready || opened.current === request.seq) return;
-    opened.current = request.seq;
-    draft.openEditor(request.activityId);
+    // A closed editor's step back lands first: an entry added before that would be the one it leaves. A later
+    // tap anywhere in compare replaces what waits here.
+    return afterOverlayStep(() => {
+      opened.current = request.seq;
+      if (aside.current?.querySelector('.v3-ed[inert]')) setRound((was) => was + 1);
+      draft.openEditor(request.activityId);
+    });
     // Once for each tap.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft.ready, request.seq]);
@@ -257,8 +268,8 @@ function DraftedOtherEditor({ request, handle, identity, services, api, client, 
       {/* The classes the editor, its sheet and its toasts are styled under; it takes no box of its own. */}
       <div className="v3-ws v3-ws-cmp" style={{ display: 'contents' }}>
         {shown && editing ? (
-          <aside className="v3-svc-side v3-ws-editor v3-ws-cmp-ed" aria-label="Edit activity">
-            <HistoryContext.Provider value={null}>
+          <aside ref={aside} className="v3-svc-side v3-ws-editor v3-ws-cmp-ed" aria-label="Edit activity">
+            <HistoryContext.Provider key={round} value={null}>
               <EditorDraftContext.Provider value={shown.draft}>
                 {/* Compare's columns read the runsheet's own clock, and so does the editor over them. */}
                 <SectionEditorContext.Provider value={{ clockShift: 0, openTiming: plan.sectionsEnabled ? () => setSheet(draft.resolve(editing.id)) : undefined }}>
@@ -300,6 +311,6 @@ function DraftedOtherEditor({ request, handle, identity, services, api, client, 
  */
 function Presence({ plan, itemId, client, onRemoteChange }: { plan: ServicePlan; itemId: number; client: AwarenessClient; onRemoteChange: () => void }) {
   const unseen = useMemo<AwarenessClient>(() => ({ ...client, markSeen: async () => ({ success: true, available: true, seenMarker: null }) }), [client]);
-  useServiceUpdates({ channelId: plan.channelId, activities: plan.activities, client: unseen, editingItemId: itemId, loadedAt: plan.loadedAt, onRemoteChange });
+  useServiceUpdates({ channelId: plan.channelId, activities: plan.activities, columns: plan.columns, client: unseen, editingItemId: itemId, loadedAt: plan.loadedAt, onRemoteChange });
   return null;
 }

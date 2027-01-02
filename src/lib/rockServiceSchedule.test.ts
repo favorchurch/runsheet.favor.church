@@ -147,3 +147,40 @@ describe('matchRockSchedule dated one-off services', () => {
     expect(matchRockSchedule('MNL Family Night // December 9, 2026 // 7PM', services)?.scheduleId).toBe(9);
   });
 });
+
+describe('month/day schedule suffixes', () => {
+  const services = [
+    { scheduleId: 1109, name: 'MNL Metrotent 10AM 01/03' },
+    { scheduleId: 1110, name: 'MNL Metrotent 4PM 01/03' },
+    { scheduleId: 1113, name: 'MNL Metrotent 10AM 01/24' },
+    { scheduleId: 1114, name: 'MNL Metrotent 4PM 01/24' },
+    { scheduleId: 1111, name: 'MNL Metrotent 10AM - Kids (2027-01-03)' },
+    { scheduleId: 1112, name: 'MNL Metrotent 4PM - Kids (2027-01-03)' },
+  ];
+  it.each([[3, '10AM', 1109], [3, '4PM', 1110], [24, '10AM', 1113], [24, '4PM', 1114]])('matches January %i at %s', (day, time, id) => {
+    const dd = String(day).padStart(2, '0');
+    expect(matchRockSchedule(`MNL Metrotent 01/${dd} // January ${day}, 2027 // ${time}`, services)).toEqual({ scheduleId: id, isoDate: `2027-01-${dd}` });
+  });
+  it.each(['', ' 01/03', ' (2027-01-03)'])('pairs title suffix %p with either schedule form', suffix => {
+    for (const ending of [' 1/3', ' (2027-01-03)']) {
+      expect(matchRockSchedule(`MNL Metrotent${suffix} // January 3, 2027 // 10AM`, [{ scheduleId: 1, name: `MNL Metrotent 10AM${ending}` }])?.scheduleId).toBe(1);
+    }
+  });
+  it('rejects mismatched dates and ambiguous schedules', () => {
+    const channel = 'MNL Metrotent // January 3, 2027 // 10AM';
+    expect(matchRockSchedule('MNL Metrotent 01/24 // January 3, 2027 // 10AM', services)).toBeNull();
+    expect(matchRockSchedule(channel, [services[2]])).toBeNull();
+    for (const other of ['MNL Metrotent 10AM 01/03', 'MNL Metrotent 10AM (2027-01-03)', 'MNL Metrotent 10AM']) {
+      expect(matchRockSchedule(channel, [services[0], { scheduleId: 99, name: other }])).toBeNull();
+    }
+    expect(matchRockSchedule('MNL Family Night // January 3, 2027', [{ scheduleId: 1, name: 'MNL Family Night 01/24' }])).toBeNull();
+    expect(matchRockSchedule('MNL Family Night // January 3, 2027', [{ scheduleId: 1, name: 'MNL Family Night 01/03' }])?.scheduleId).toBe(1);
+  });
+});
+
+
+it.each([['(2027-01-03)', '01/03'], ['01/03', '(2027-01-03)']])('matches both Metrotent slots with Rock %s and runsheets %s', (rockSuffix, sheetSuffix) => {
+  const schedules = [{ scheduleId: 1109, name: `MNL Metrotent 10AM ${rockSuffix}` }, { scheduleId: 1110, name: `MNL Metrotent 4PM ${rockSuffix}` }];
+  expect(matchRockSchedule(`MNL Metrotent ${sheetSuffix} // January 3, 2027 // 10AM`, schedules)).toEqual({ scheduleId: 1109, isoDate: '2027-01-03' });
+  expect(matchRockSchedule(`MNL Metrotent ${sheetSuffix} // January 3, 2027 // 4PM`, schedules)).toEqual({ scheduleId: 1110, isoDate: '2027-01-03' });
+});

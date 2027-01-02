@@ -197,7 +197,7 @@ function Workspace({ scene, mark = scene, editor }: ApplyScreenProps) {
             live={live}
             compare={compare}
             presence={busy ? <PresenceAvatars people={PRESENCE} /> : undefined}
-            changes={busy && scene !== 'bulk-edit' ? fixtureChanges(() => undefined) : undefined}
+            changes={busy && scene !== 'bulk-edit' ? fixtureChanges() : undefined}
             editing={busy ? { [ACT.sermon]: 'Paolo Reyes' } : undefined}
             headerTools={parts.headerTools}
             moreItems={parts.moreItems}

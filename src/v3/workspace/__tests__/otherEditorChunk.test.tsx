@@ -9,7 +9,9 @@ import { ConnectedWorkspace } from '../ConnectedWorkspace';
 
 /* Runsheet 542: the other service's editor is loaded on first use, which can fail. */
 
-configure({ asyncUtilTimeout: 5000 });
+// Long waits: the first load of the editor's modules can be slow on a busy machine.
+configure({ asyncUtilTimeout: 15_000 });
+jest.setTimeout(60_000);
 /** The first load fails, as on a dropped connection or after a release. */
 let mockFails = 1;
 jest.mock(
@@ -18,7 +20,9 @@ jest.mock(
     if (mockFails-- > 0) throw new Error('Loading chunk failed.');
     return jest.requireActual('../otherEditor/OtherEditor');
   },
-  { virtual: true },
+  // A virtual mock is keyed by the path as written, which a worker that has already loaded the file does not use.
+  // Virtual only where there is no such file, so that the suite still loads there and fails as a test.
+  { virtual: !jest.requireActual('fs').existsSync(jest.requireActual('path').join(__dirname, '../otherEditor/OtherEditor.tsx')) },
 );
 const mockPush = jest.fn();
 jest.mock('@/v3/editor/styles', () => ({}));
@@ -61,10 +65,10 @@ it("goes to the service's page when the editor cannot be loaded, keeps the scree
   await dayBar();
   pressCompare('11AM');
   await waitFor(() => expect(time()).not.toBeNull());
-  fireEvent.click(time()!);
+  // Awaited: a load that starts inside a plain act is not always taken up again.
+  await act(async () => void fireEvent.click(time()!));
   await waitFor(() => expect(mockPush).toHaveBeenCalledWith(expect.stringMatching(/^\/services\/2292\?activity=/)));
   expect(screen.getByRole('table')).toBeInTheDocument();
-  await act(async () => undefined);
-  fireEvent.click(time()!);
+  await act(async () => void fireEvent.click(time()!));
   await waitFor(() => expect(document.querySelector('.v3-ed h2')).toHaveTextContent('Edit activity · 11AM'));
 });

@@ -520,6 +520,13 @@
   display: block;
 }
 
+/* An editor playing its way out takes no taps, and neither does the fixed box around it (issue 759). */
+@media (max-width: 1179px) {
+  .v3 .v3-ws-editor:has(> .v3-ed[inert]) {
+    pointer-events: none;
+  }
+}
+
 /* Under 900 the header is one button high with or without one, so the skeleton, the saved copy and the fresh
    runsheet give the rows the same start (issue 624). */
 @media (max-width: 899px) {
@@ -531,7 +538,6 @@
 /* ---------- under 600: 16px gutters, expanded content full width ---------- */
 @media (max-width: 599px) {
   .v3 .v3-ws .v3-act-h,
-  .v3 .v3-ws .v3-chg-bar,
   .v3 .v3-ws-disc-h,
   .v3 .v3-ws-add,
   .v3 .v3-ws-end {

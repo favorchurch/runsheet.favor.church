@@ -51,7 +51,6 @@ const TIMELINE: [string, string, string][] = [
   ['notes', '.v3-act-note', 'm'],
   ['key badges', '.v3-act-key', 'xs'],
   ['column header strip', '.v3-ws-cols', 'xs'],
-  ['unseen change bar', '.v3-chg-bar', 's'],
   ['planned end', '.v3-ws-end', 's'],
   ['swipe buttons', '.v3-ws-act-b', 's'],
 ];
@@ -74,7 +73,7 @@ describe('text size reaches every text element in the Timeline and Bulk edit', (
   );
 
   it('defines the scaled tokens on the Timeline column and all of Bulk edit, not only on rows and cells', () => {
-    // Bulk edit's change bar and Key roles are inside .v3-bk (issue 520, tableScroll.test.tsx).
+    // Bulk edit's Key roles are inside .v3-bk (issue 520, tableScroll.test.tsx).
     const scope = typeCss.slice(0, typeCss.indexOf('--t-2xs:'));
     expect(scope).toContain('.v3 .v3-ws-tl,');
     expect(scope).toContain('.v3 .v3-bk,');

@@ -15,6 +15,7 @@ import { openDraftDevice, type DraftDevice } from '@/v3/draft/device/store';
 import { createDraftTabs, type DraftTabs, type TabChannel } from '@/v3/draft/tabs';
 import { createDraftController } from '@/v3/draft/useRunsheetDraft';
 import { offlineKey } from '@/v3/offline/store';
+import { OVERLAY_KEY } from '@/v3/ui/overlayHistory';
 import { rememberDay } from '@/v3/service-day/day';
 import { forgetKept, keep } from '@/v3/draft/kept';
 import { applyDraft, createDraft } from '@/v3/draft/model';
@@ -404,6 +405,17 @@ describe('ways out and keys while the other editor is open (runsheet 542)', () =
 });
 
 describe('what Compare shows, and where the person is left (runsheet 542)', () => {
+  it("keeps the page on screen behind the question about this service's editor", async () => {
+    show();
+    await compare();
+    tap('9AM');
+    await opened('Edit activity · 9AM');
+    type('MINE');
+    tap('11AM');
+    await waitFor(() => expect(leaveDialog()).toBeInTheDocument());
+    expect(document.querySelector('main')).not.toHaveAttribute('data-leaving');
+  });
+
   it("keeps the page on screen: the shell does not fade it out for the link's address", async () => {
     show();
     await compare();
@@ -743,5 +755,144 @@ describe('what stays apart, and what comes back (runsheet 542)', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(mockPush).not.toHaveBeenCalled();
     await expect(mockDevice.load(PERSON, OTHER)).resolves.toEqual(before);
+  });
+});
+
+describe('a time tapped while an editor over Compare is still closing (runsheet 542, issue 759)', () => {
+  /** A phone, whose editor plays its way out: the animation never reports finished, so it closes at the cap. */
+  function phoneWithMotion() {
+    const width = window.innerWidth;
+    window.innerWidth = 390;
+    const animate = Object.getOwnPropertyDescriptor(Element.prototype, 'animate');
+    Element.prototype.animate = () => ({ finished: new Promise(() => undefined), cancel: () => undefined }) as unknown as Animation;
+    return () => {
+      window.innerWidth = width;
+      if (animate) Object.defineProperty(Element.prototype, 'animate', animate);
+      else delete (Element.prototype as { animate?: unknown }).animate;
+    };
+  }
+  /** history.back() that lands `ms` late, as on a slow browser. */
+  function lateBack(ms: number) {
+    const real = window.history.back.bind(window.history);
+    let done = false;
+    const land = () => {
+      done = true;
+    };
+    const spy = jest.spyOn(window.history, 'back').mockImplementation(() => {
+      window.addEventListener('popstate', () => setTimeout(land, 0), { once: true });
+      setTimeout(real, ms);
+    });
+    return { spy, settled: () => waitFor(() => expect(done).toBe(true)) };
+  }
+  const leaving = () => document.querySelector('.v3-ed[inert]') !== null;
+  /** Longer than the way out takes at its cap. */
+  const pastTheWayOut = () => settle(1_100);
+
+  it.each([
+    ["this service's editor is closing, and the other column's time opens the second editor", '9AM', 'Edit activity · 9AM', '11AM', 'Edit activity · 11AM'],
+    ["the second editor is closing, and this service's time opens its own", '11AM', 'Edit activity · 11AM', '9AM', 'Edit activity · 9AM'],
+    ['the second editor is closing, and the same time is tapped again', '11AM', 'Edit activity · 11AM', '11AM', 'Edit activity · 11AM'],
+  ])('keeps the editor open when %s', async (_name, first, firstName, second, secondName) => {
+    const restore = phoneWithMotion();
+    try {
+      show();
+      await compare();
+      tap(first);
+      await opened(firstName);
+      press('Close editor');
+      expect(leaving()).toBe(true);
+      tap(second);
+      // The first load of the editor can take a while; then it must still be there after the way out would have ended.
+      await waitFor(() => expect(heading()).toBe(secondName));
+      await pastTheWayOut();
+      expect(heading()).toBe(secondName);
+      expect(leaving()).toBe(false);
+      expect(document.querySelectorAll('.v3-ed')).toHaveLength(1);
+    } finally {
+      restore();
+    }
+  });
+
+  it("opens the second editor after this one's step back has landed, on an entry of its own", async () => {
+    show();
+    await compare();
+    // Loaded once first, so that it is ready well before the late step back below lands.
+    tap('11AM');
+    await opened();
+    press('Close editor');
+    await waitFor(() => expect(editor()).toBeNull());
+    await settle(200);
+    tap('9AM');
+    await opened('Edit activity · 9AM');
+    const mark = () => (window.history.state as Record<string, unknown> | null)?.[OVERLAY_KEY];
+    const own = mark();
+    const back = lateBack(700);
+    press('Close editor');
+    await waitFor(() => expect(back.spy).toHaveBeenCalled());
+    tap('11AM');
+    // Not inside act, which would hold React's own work back until the step had landed.
+    await back.settled();
+    await opened();
+    back.spy.mockRestore();
+    // Not left standing on the closed editor's entry: an entry added before the step landed would be the one left.
+    expect(mark()).toBeDefined();
+    expect(mark()).not.toBe(own);
+    // One Back closes it and Compare stays.
+    await act(async () => window.history.back());
+    await waitFor(() => expect(editor()).toBeNull());
+    await settle();
+    expect(control()).not.toBeNull();
+    expect(window.location.search).toContain('view=compare');
+  });
+
+  it("closes this service's open editor as the other column's time opens the second", async () => {
+    show();
+    await compare();
+    tap('9AM');
+    await opened('Edit activity · 9AM');
+    tap('11AM');
+    await opened();
+    expect(document.querySelectorAll('.v3-ed')).toHaveLength(1);
+  });
+
+  it("keeps this service's editor open when it is opened during the second editor's step back", async () => {
+    show();
+    await compare();
+    tap('11AM');
+    await opened();
+    const back = lateBack(300);
+    press('Close editor');
+    await waitFor(() => expect(back.spy).toHaveBeenCalled());
+    tap('9AM');
+    await back.settled();
+    await opened('Edit activity · 9AM');
+    await settle();
+    expect(heading()).toBe('Edit activity · 9AM');
+  });
+
+  it("drops the other service's page still waiting to open when an editable time is tapped after it", async () => {
+    mockPlans[2293] = { ...planOf(2293), canEdit: false };
+    // The device answers after the step back has landed, as the editor's own wait must not be what drops it.
+    const load = mockDevice.load.bind(mockDevice);
+    jest.spyOn(mockDevice, 'load').mockImplementation(async (...args) => {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      return load(...args);
+    });
+    show();
+    await compare('11AM', '4PM');
+    tap('9AM');
+    await opened('Edit activity · 9AM');
+    const back = lateBack(250);
+    press('Close editor');
+    await waitFor(() => expect(back.spy).toHaveBeenCalled());
+    // 4PM may not be edited here: its page waits for the step back.
+    tap('4PM');
+    expect(mockPush).not.toHaveBeenCalled();
+    tap('11AM');
+    await back.settled();
+    await opened();
+    await settle(300);
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(heading()).toBe('Edit activity · 11AM');
   });
 });

@@ -483,3 +483,115 @@ describe('Back to compare on a phone, from a column the table has to scroll to',
     expect(document.querySelector('tr.v3-cmp-band[data-here]') !== null).toBe(marked);
   });
 });
+
+describe('a compared time tapped while a closed editor is still stepping back (issue 759)', () => {
+  const OTHER_TIME = () => screen.getAllByRole('link', { name: /, open Sermon in 4PM$/ })[0];
+  const OWN_TIME = () => screen.getAllByRole('link', { name: /, open Sermon in 9AM$/ })[0];
+  const marked = () => (window.history.state as Record<string, unknown> | null)?.[OVERLAY_KEY];
+
+  /**
+   * history.back() that lands `ms` late. `called` runs in the same task as the real call, and `landed`
+   * settles once that step, and whatever waited on it, has run.
+   */
+  function lateBack(ms: number, called: () => void = () => undefined) {
+    const real = window.history.back.bind(window.history);
+    let land = () => {};
+    const landed = new Promise<void>((resolve) => (land = resolve));
+    const spy = jest.spyOn(window.history, 'back').mockImplementation(() => {
+      // Added after the module's own listener, so its timer runs after the one that does the waiting work.
+      window.addEventListener('popstate', () => setTimeout(land, 0), { once: true });
+      if (ms === 0) real();
+      else setTimeout(real, ms);
+      called();
+    });
+    return { spy, landed };
+  }
+  const called = (back: ReturnType<typeof lateBack>) => waitFor(() => expect(back.spy).toHaveBeenCalled());
+
+  /** 9AM compared with 4PM, the editor of 9AM's own Sermon open over it. */
+  async function editorOverCompare() {
+    const navigate = jest.fn((href: string) => window.history.pushState(null, '', href));
+    const utils = renderService(diffSourcePlan(), {
+      navigate,
+      renderEditor: (_activity, close) => (
+        <button type="button" onClick={close}>
+          Close editor
+        </button>
+      ),
+    });
+    await compareWithFour();
+    const compareAt = window.location.search;
+    fireEvent.click(OWN_TIME());
+    const length = window.history.length;
+    return { ...utils, navigate, compareAt, length };
+  }
+  const close = () => fireEvent.click(screen.getByRole('button', { name: 'Close editor' }));
+
+  /** The other service stayed, directly on the marked compare entry, and one Back returns there. */
+  async function expectArrived({ compareAt, length, navigate }: Awaited<ReturnType<typeof editorOverCompare>>) {
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(window.location.pathname).toBe('/services/3303');
+    expect(window.history.length).toBe(length);
+    const key = new URLSearchParams(window.location.search).get('back')!;
+    act(() => window.history.go(-1));
+    await waitFor(() => expect(window.location.search).toBe(compareAt + '&compare=' + key));
+    expect(window.location.pathname).toBe('/services/3301');
+    expect(marked()).toBeUndefined();
+  }
+
+  it.each([60, 300])('waits for a step back that takes %i ms, then opens the other service on the compare entry', async (ms) => {
+    const opened = await editorOverCompare();
+    const back = lateBack(ms);
+    close();
+    await called(back);
+    fireEvent.click(OTHER_TIME());
+    expect(opened.navigate).not.toHaveBeenCalled();
+    await act(() => back.landed);
+    await expectArrived(opened);
+  });
+
+  it('waits for a step back called in the same task as the tap', async () => {
+    const opened = await editorOverCompare();
+    const back = lateBack(0, () => fireEvent.click(OTHER_TIME()));
+    close();
+    await called(back);
+    await act(() => back.landed);
+    await expectArrived(opened);
+  });
+
+  it('opens one service when tapped twice while waiting: the later time', async () => {
+    const opened = await editorOverCompare();
+    const back = lateBack(60);
+    close();
+    await called(back);
+    fireEvent.click(OTHER_TIME());
+    fireEvent.click(screen.getByRole('link', { name: 'Edit 4PM service' }));
+    await act(() => back.landed);
+    expect(opened.navigate).toHaveBeenCalledTimes(1);
+    expect(opened.navigate.mock.calls[0][0]).toMatch(/^\/services\/3303\?back=\w+$/);
+  });
+
+  it("drops the waiting time when this service's own editor is opened instead, at once", async () => {
+    const opened = await editorOverCompare();
+    const back = lateBack(60);
+    close();
+    await called(back);
+    fireEvent.click(OTHER_TIME());
+    fireEvent.click(OWN_TIME());
+    expect(screen.getByRole('button', { name: 'Close editor' })).toBeInTheDocument();
+    await act(() => back.landed);
+    expect(opened.navigate).not.toHaveBeenCalled();
+  });
+
+  it('opens nothing once the workspace has gone', async () => {
+    const opened = await editorOverCompare();
+    const back = lateBack(60);
+    close();
+    await called(back);
+    fireEvent.click(OTHER_TIME());
+    opened.unmount();
+    await act(() => back.landed);
+    expect(opened.navigate).not.toHaveBeenCalled();
+    expect(window.location.search).not.toContain('compare=');
+  });
+});

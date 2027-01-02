@@ -258,7 +258,8 @@ export function sanitizeSnapshotForStorage<T>(value: T): T {
 const PERSON_KEYS = /\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b/gi;
 /** Not blank: a blank would read as "cleared". */
 const NO_NAME = 'Unknown person';
-const withoutKeys = (text: string) => text.replace(PERSON_KEYS, NO_NAME);
+/** A text with every raw person key in it replaced. */
+export const withoutPersonKeys = (text: string) => text.replace(PERSON_KEYS, NO_NAME);
 
 /**
  * The change log as it is sent to someone. Nobody's summary quotes a raw person key, and the values of someone who may
@@ -267,20 +268,20 @@ const withoutKeys = (text: string) => text.replace(PERSON_KEYS, NO_NAME);
  */
 export function entriesForReader(entries: V3ChangeLogEntry[], canEdit: boolean): V3ChangeLogEntry[] {
   return entries.map((entry) => {
-    const summary = withoutKeys(entry.summary);
+    const summary = withoutPersonKeys(entry.summary);
     if (canEdit) return { ...entry, summary };
     return {
       ...entry,
       summary,
-      beforeValue: entry.beforeValue && withoutKeys(entry.beforeValue),
-      afterValue: entry.afterValue && withoutKeys(entry.afterValue),
+      beforeValue: entry.beforeValue && withoutPersonKeys(entry.beforeValue),
+      afterValue: entry.afterValue && withoutPersonKeys(entry.afterValue),
     };
   });
 }
 
 /** A saved version, or any part of one, for someone who may only view: no text in it holds a raw person key. */
 export function snapshotForViewer<T>(value: T): T {
-  if (typeof value === 'string') return withoutKeys(value) as T;
+  if (typeof value === 'string') return withoutPersonKeys(value) as T;
   if (Array.isArray(value)) return value.map((part) => snapshotForViewer(part)) as T;
   if (!isPlainRecord(value)) return value;
   return Object.fromEntries(Object.entries(value).map(([key, part]) => [key, snapshotForViewer(part)])) as T;
