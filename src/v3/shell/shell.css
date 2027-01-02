@@ -110,6 +110,15 @@
   text-align: center;
 }
 
+/* A bar with a field in its actions: they give way before the title does. */
+.v3 .v3-top-slim .v3-top-l {
+  flex: none;
+}
+.v3 .v3-top-slim .v3-top-r {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
 /* ---------- signing in: at the account's place (issue 624) ---------- */
 .v3 .v3-top-pend {
   display: inline-flex;
@@ -208,7 +217,7 @@
     height: calc(var(--tab-h) + env(safe-area-inset-bottom));
     padding-bottom: env(safe-area-inset-bottom);
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     background: var(--nav-bg);
     border-top: 1px solid var(--nav-rule);
   }
@@ -226,11 +235,11 @@
   .v3 .v3-tabbar .v3-tab:focus-visible {
     outline-offset: calc(var(--ring) * -1);
   }
-  /* The mark moves along the bar, one quarter of the bar per destination. */
+  /* The mark moves along the bar, one column of the bar per destination. */
   .v3 .v3-tabbar .v3-mark {
     top: calc(var(--s1) * -0.25);
     left: 0;
-    width: 25%;
+    width: calc(100% / 3);
     height: var(--mark);
     transform: translateX(calc(var(--i) * 100%));
   }
@@ -272,6 +281,22 @@
   .v3 .v3-top:not(:has(> .v3-top-sub)),
   .v3 .v3-main:has(> .v3-top):not(:has(> .v3-top > .v3-top-sub)) {
     --bar-h: var(--page-bar-h-row);
+  }
+
+  /* One row with its actions (Songs). The bar holds the notch area too, where the page is drawn under it. */
+  .v3 .v3-top.v3-top-slim,
+  .v3 .v3-main:has(> .v3-top-slim) {
+    --bar-h: calc(var(--page-bar-h-row) + env(safe-area-inset-top));
+  }
+  .v3 .v3-top.v3-top-slim {
+    padding-top: calc(var(--s4) + env(safe-area-inset-top));
+  }
+  .v3 .v3-top-slim > .v3-top-sub {
+    display: none;
+  }
+  .v3 .v3-top-slim .v3-top-av {
+    width: var(--touch);
+    height: var(--touch);
   }
 
   /* Page bar slot (14.3 C16, 14.21 T2): a page that shows the offline strip gets it directly
@@ -585,10 +610,10 @@
 
 @media (max-width: 899px) {
   .v3 .v3-tabbar[data-runsheet-tab] {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
   .v3 .v3-tabbar[data-runsheet-tab] .v3-mark {
-    width: 20%;
+    width: calc(100% / 4);
   }
 }
 
@@ -634,6 +659,28 @@
 @media (min-width: 900px) {
   .v3 .v3-acct-ai {
     display: none;
+  }
+}
+
+/* ---------- Songs in the Account sheet: the row above Connect AI, the same size as that row (issue 766) ---------- */
+.v3 .v3-acct-songs {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  width: 100%;
+  min-height: var(--touch);
+  margin-bottom: var(--s3);
+  padding: 0 var(--s3);
+  border-radius: var(--r1);
+  color: inherit;
+  font-size: var(--t-b);
+  font-weight: 400;
+  line-height: 1.4;
+  text-decoration: none;
+}
+@media (hover: hover) {
+  .v3 .v3-acct-songs:hover {
+    background: var(--sunk);
   }
 }
 

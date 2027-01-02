@@ -4,14 +4,16 @@
  * real, and nothing reads Rock.
  */
 import { changedDetails, emptySong, sameDetail, type EditableSong, type SongChanges } from '@/lib/v3/songs/edit';
-import { doubleIds, lyricWords } from '@/lib/v3/songs/library';
+import { doubleIds, lyricWords, toLibrarySong } from '@/lib/v3/songs/library';
+import { asArtistsQuery, pageOfArtists, asSongsQuery, pageOfSongs, twinOf, usageOfSongs } from '@/lib/v3/songs/query';
 import type { SongEditing } from '../edit/SongForm';
-import type { LibrarySong, MissingDetail, SongHistory, SongPage, SongUsageSummary } from '@/lib/v3/songs/types';
+import type { ArtistsPageAnswer, ArtistsQuery, LibrarySong, MissingDetail, SongHistory, SongPage, SongsPageAnswer, SongsQuery, SongUsageSummary } from '@/lib/v3/songs/types';
 import { historyOf, type SongUse } from '@/lib/v3/songs/usage';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import type { SheetMusicLink, SongDetails, SongSection } from '@/types/Song';
 
 export const FIXTURE_TODAY = '2026-12-31';
+const MANY_FROM = 5000;
 /** 9:41AM in Manila on the fixtures' day. */
 export const FIXTURE_NOW = new Date('2026-12-31T09:41:00+08:00');
 
@@ -66,6 +68,13 @@ const SECTIONS: SongSection[] = [
   { title: 'Verse 2', content: 'Made-up second verse line one\nMade-up second verse line two\nA third line for the mock\nAnd a last one to close' },
   { title: 'Bridge', content: 'Made-up bridge, sung twice\nMade-up bridge, sung twice' },
 ];
+
+/** The few made-up songs with a band or performer: most have none. */
+const PERFORMERS: Record<string, string> = {
+  'All My Days': 'Tidewater Worship',
+  'Bright Morning': 'Tidewater Worship',
+  'Even in the Valley': 'The Night Watch Collective and Friends of the Harbor Choir',
+};
 
 /** Archived already, as three songs of the real library are. */
 const ARCHIVED = ['Come and See', 'The Long Way Home', 'Light of the City'];
@@ -127,6 +136,7 @@ function seed(): Seed {
       id,
       title,
       artist,
+      ...(PERFORMERS[title] ? { performer: PERFORMERS[title] } : {}),
       key,
       bpm,
       time,
@@ -206,9 +216,20 @@ export function fixtureLibrary(canEdit: boolean, songs: LibrarySong[] = SEED.son
   }));
 }
 
+/** The song at the end of `pagedLibrary`, A to Z: only its lyrics hold "cobalt". */
+export const LAST_SONG: LibrarySong = { id: 9000, title: 'Zion Lantern', artist: 'Harbor Street', key: 'G', themes: ['Hope'], archived: false };
+SEED.sections.set(LAST_SONG.id, [{ title: 'Verse 1', content: 'Cobalt bells above the harbour\nRing the evening home' }]);
+
+/** One of the made-up songs, also of `manySongs` and `pagedLibrary`. */
+function madeSong(songId: number): LibrarySong | undefined {
+  if (songId === LAST_SONG.id) return LAST_SONG;
+  if (songId >= MANY_FROM && songId < LAST_SONG.id) return manySongs(songId - MANY_FROM + 1)[songId - MANY_FROM];
+  return SEED.songs.find((song) => song.id === songId);
+}
+
 /** One song page as `readSong` returns it. Archived songs open for everyone. */
 export function fixtureSong(songId: number, canEdit: boolean): SongPage | undefined {
-  const base = SEED.songs.find((song) => song.id === songId);
+  const base = madeSong(songId);
   if (!base) return undefined;
   const doubles = canEdit ? doubleIds(SEED.songs) : new Set<number>();
   return {
@@ -232,8 +253,8 @@ export function fixtureSong(songId: number, canEdit: boolean): SongPage | undefi
 export function fixtureForm(songId: number): EditableSong | undefined {
   const page = fixtureSong(songId, true);
   if (!page) return undefined;
-  const { title, artist = '', key = '', bpm = '', time = '', ccli = '', themes, sections, youtubeUrl = '', sheets } = page;
-  return { title, artist, key, bpm, time, ccli, themes, sections, youtubeUrl, sheets };
+  const { title, artist = '', performer = '', key = '', bpm = '', time = '', ccli = '', themes, sections, youtubeUrl = '', sheets } = page;
+  return { title, artist, performer, key, bpm, time, ccli, themes, sections, youtubeUrl, sheets };
 }
 
 function pageOf(id: number, form: EditableSong): SongPage {
@@ -242,6 +263,7 @@ function pageOf(id: number, form: EditableSong): SongPage {
     id,
     title: form.title,
     artist: filled(form.artist),
+    performer: filled(form.performer),
     key: filled(form.key),
     bpm: filled(form.bpm),
     time: filled(form.time),
@@ -249,7 +271,7 @@ function pageOf(id: number, form: EditableSong): SongPage {
     themes: form.themes,
     added: fixtureSong(id, true)?.added ?? FIXTURE_TODAY,
     changed: FIXTURE_TODAY,
-    archived: false,
+    archived: Boolean(madeSong(id)?.archived),
     sections: form.sections,
     sheets: form.sheets,
     youtubeUrl: filled(form.youtubeUrl),
@@ -271,14 +293,17 @@ export function fixtureEditing({
   lost = 0,
   other,
   ms = 0,
+  made = mockLibrary(),
 }: {
+  /** The library the titles are looked up in. */
+  made?: MadeLibrary;
   /** So many saves get no answer first. */
   lost?: number;
   /** What someone else changes once the form is open. */
   other?: SongChanges;
   /** How long an answer takes. */
   ms?: number;
-} = {}): SongEditing {
+} = {}): SongEditing & { library: (made: MadeLibrary) => MadeLibrary } {
   const stored = new Map<number, EditableSong>();
   const added = new Map<string, number>();
   let left = lost;
@@ -288,12 +313,27 @@ export function fixtureEditing({
     stored.set(songId, form);
     return { ok: true as const, song: pageOf(songId, form), form };
   };
+  /** The library with what was saved and added here. */
+  const library = (made: MadeLibrary): MadeLibrary => {
+    const songs = new Map(made.songs.map((song) => [song.id, song]));
+    const words = { ...made.words };
+    for (const [id, form] of stored) {
+      songs.set(id, toLibrarySong(pageOf(id, form)));
+      words[id] = lyricWords(form.sections);
+    }
+    return { ...made, songs: [...songs.values()], words };
+  };
   return {
+    library,
+    title: async (title) => {
+      const twin = twinOf(library(made).songs, title);
+      return twin ? { ok: true, twin } : { ok: true };
+    },
     form: async (songId) => {
       const form = held(songId);
       if (!form) return { ok: false, error: 'This song is not in the library.', notFound: true };
       if (other) stored.set(songId, { ...form, ...other });
-      return { ok: true, form };
+      return { ok: true, form, ...(madeSong(songId)?.archived ? { archived: true } : {}) };
     },
     save: async (songId, base, next) => {
       await wait();
@@ -359,16 +399,73 @@ export function manySongs(count: number): LibrarySong[] {
   return Array.from({ length: count }, (_, i) => {
     const song = SEED.songs[i % SEED.songs.length];
     const round = Math.floor(i / SEED.songs.length);
-    return { ...song, id: 5000 + i, title: round ? `${song.title} ${round + 1}` : song.title, archived: false };
+    return { ...song, id: MANY_FROM + i, title: round ? `${song.title} ${round + 1}` : song.title, archived: false };
   });
 }
 
-/** The numbers of `manySongs`: each copy was sung as often as the song it is a copy of. */
-export function manyUsage(count: number): Record<number, SongUsageSummary> {
-  const usage = fixtureUsage();
-  return Object.fromEntries(
-    Array.from({ length: count }, (_, i) => [5000 + i, usage[SEED.songs[i % SEED.songs.length].id]] as const).filter(([, summary]) => summary),
-  );
+/** What the made-up server holds: the rows, the words of their lyrics and their numbers. */
+export interface MadeLibrary {
+  songs: LibrarySong[];
+  words: Record<number, string>;
+  usage: Record<number, SongUsageSummary>;
+}
+
+/** The mock's own songs. */
+export function mockLibrary(): MadeLibrary {
+  return { songs: SEED.songs, words: fixtureWords(), usage: fixtureUsage() };
+}
+
+/** `manySongs`, each copy with the words and the numbers of the song it is a copy of. */
+export function manyLibrary(count: number): MadeLibrary {
+  const { words, usage } = mockLibrary();
+  const songs = manySongs(count);
+  const ofCopies = <T,>(byId: Record<number, T>) =>
+    Object.fromEntries(
+      songs.flatMap((song, i) => {
+        const value = byId[SEED.songs[i % SEED.songs.length].id];
+        return value === undefined ? [] : [[song.id, value] as const];
+      }),
+    );
+  return { songs, words: ofCopies(words), usage: ofCopies(usage) };
+}
+
+/** 120 songs, so three pages: `LAST_SONG` is the last of them A to Z. */
+export function pagedLibrary(): MadeLibrary {
+  const made = manyLibrary(119);
+  return { ...made, songs: [...made.songs, LAST_SONG], words: { ...made.words, [LAST_SONG.id]: fixtureWords()[LAST_SONG.id] } };
+}
+
+const FIRST_NAMES = ['Ana', 'Ben', 'Carla', 'Dan', 'Ella', 'Felix', 'Grace', 'Hugo', 'Iris', 'Jonas'];
+const LAST_NAMES = ['Alcaraz', 'Bright', 'Castillo', 'Dune', 'Ekström', 'Ferrer'];
+const WRITERS = LAST_NAMES.flatMap((last) => FIRST_NAMES.map((first) => `${first} ${last}`));
+
+/** 120 songs by 61 made-up people, several in one song, as Rock holds them: two pages of artists, and two songs with none. */
+export function writtenLibrary(): MadeLibrary {
+  const made = pagedLibrary();
+  const line = (at: number) => {
+    if (at < 2) return undefined;
+    if (at < 6) return at % 2 ? 'Joe L. Barnes' : 'Joe L Barnes | Ana Alcaraz';
+    return [...new Set([WRITERS[at % WRITERS.length], WRITERS[(at * 7) % 12]])].join(', ');
+  };
+  return { ...made, songs: made.songs.map((song, at) => ({ ...song, artist: line(at) })) };
+}
+
+/** One page of artists as `readArtistsPage` answers it. */
+export function fixtureArtists(query: ArtistsQuery, made: MadeLibrary = mockLibrary()): Extract<ArtistsPageAnswer, { ok: true }> {
+  return { ok: true, ...pageOfArtists(made, asArtistsQuery(query), made.usage) };
+}
+
+/** One page as `readSongsPage` answers it: the server's own rules over the made-up songs. */
+export function fixturePage(canEdit: boolean, query: SongsQuery, made: MadeLibrary = mockLibrary()): Extract<SongsPageAnswer, { ok: true }> {
+  const asked = asSongsQuery(query);
+  const bySung = asked.sort === 'last' || asked.sort === 'most';
+  const page = pageOfSongs({ songs: fixtureLibrary(true, made.songs), words: made.words }, asked, canEdit, bySung ? made.usage : undefined);
+  return { ok: true, canEdit, ...page, ...(bySung ? { usage: usageOfSongs(made.usage, page.songs.map((song) => song.id)) } : {}) };
+}
+
+/** The numbers of these songs, as `readPageUsage` answers them. */
+export function fixturePageUsage(songIds: number[], made: MadeLibrary = mockLibrary()) {
+  return { ok: true as const, usage: usageOfSongs(made.usage, songIds) };
 }
 
 export function fixtureWords(): Record<number, string> {

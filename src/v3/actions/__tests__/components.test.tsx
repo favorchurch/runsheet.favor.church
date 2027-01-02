@@ -24,7 +24,10 @@ configure({ asyncUtilTimeout: 5000 });
 // jsdom has no TextEncoder; browsers do, and the QR encoder needs it.
 Object.assign(global, { TextEncoder });
 
+const onlineDescriptor = Object.getOwnPropertyDescriptor(navigator, 'onLine');
 afterEach(() => {
+  if (onlineDescriptor) Object.defineProperty(navigator, 'onLine', onlineDescriptor);
+  else Reflect.deleteProperty(navigator, 'onLine');
   jest.restoreAllMocks();
   delete (window as { matchMedia?: unknown }).matchMedia;
 });
@@ -323,6 +326,7 @@ describe('SongSheet (M37)', () => {
     const song = { ...STEADFAST, youtubeUrl: 'https://www.youtube.com/watch?v=Ij-OyBWfwpQ' };
     const { unmount } = render(<SongSheet songId={4} title="Steadfast" api={api({ loadSong: async () => ({ success: true, song }) })} onClose={() => undefined} />);
     const video = await screen.findByRole('link', { name: 'Watch on YouTube' });
+    expect(await screen.findByTitle('Steadfast on YouTube')).toHaveAttribute('src', 'https://www.youtube-nocookie.com/embed/Ij-OyBWfwpQ');
     expect(video).toHaveAttribute('href', 'https://www.youtube.com/watch?v=Ij-OyBWfwpQ');
     expect(video).toHaveAttribute('target', '_blank');
     expect(video).toHaveAttribute('rel', 'noopener noreferrer');
@@ -331,6 +335,18 @@ describe('SongSheet (M37)', () => {
     render(<SongSheet songId={4} title="Steadfast" api={api({ loadSong: async () => ({ success: true, song: bad }) })} onClose={() => undefined} />);
     await screen.findByText('Favor Worship');
     expect(screen.queryByRole('link', { name: 'Watch on YouTube' })).not.toBeInTheDocument();
+  });
+
+  it('keeps song text offline and mounts the video after reconnecting', async () => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+    const song = { ...STEADFAST, youtubeUrl: 'https://www.youtube.com/watch?v=Ij-OyBWfwpQ' };
+    const { unmount } = render(<SongSheet songId={4} title="Steadfast" api={api({ loadSong: async () => ({ success: true, song }) })} onClose={() => undefined} />);
+    await screen.findByText('When the night is long and I cannot see');
+    expect(screen.queryByTitle('Steadfast on YouTube')).toBeNull();
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
+    fireEvent(window, new Event('online'));
+    expect(await screen.findByTitle('Steadfast on YouTube')).toBeInTheDocument();
+    unmount();
   });
 
   it('only opens web links', async () => {

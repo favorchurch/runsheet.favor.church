@@ -1,5 +1,7 @@
 import '@/v3/workspace/workspace.css';
 import '@/v3/actions/actions.css';
+// The Table and the editor: asked for later, they come after a quick press and the Table shows without them (issue 802).
+import '@/v3/editor/styles';
 import { runsheetHomeCampus } from '@/lib/runsheetChannelAccess';
 import { extractRunsheetCampus } from '@/lib/runsheetCampus';
 import { readCampusClock } from '@/lib/runsheetLiveProgress';

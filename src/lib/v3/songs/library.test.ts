@@ -2,6 +2,7 @@ import { describe, expect, it } from '@jest/globals';
 import {
   doubleIds,
   lyricWords,
+  parseLibrary,
   searchText,
   songsFor,
   tempoOf,
@@ -56,6 +57,14 @@ describe('toSongPage', () => {
       sheets: [{ label: 'Chord chart', url: 'https://files.example/chart.pdf' }],
       youtubeUrl: 'https://www.youtube.com/watch?v=abc123',
     });
+  });
+
+  it('reads the performer beside the songwriters, and lacks nothing without one', () => {
+    const song = toSongPage(item({ Content: '**Artist:** Ana Cruz, Ben Ode\n**Performer:** Tidewater Worship\n**Key:** G\n' }));
+    expect(song).toMatchObject({ artist: 'Ana Cruz, Ben Ode', performer: 'Tidewater Worship', key: 'G' });
+    expect(searchText(song)).toContain('tidewater worship');
+    expect(toSongPage(item()).performer).toBeUndefined();
+    expect(toSongPage(item()).missing).toEqual([]);
   });
 
   it('keeps only sections with words, not a video or chart link on its own', () => {
@@ -179,5 +188,21 @@ describe('Find', () => {
       expect(text).toContain(query);
     }
     expect(searchText(song)).not.toContain('harbour wall');
+  });
+});
+
+describe('parseLibrary', () => {
+  const items = [item(), item({ Id: 2, Title: 'All My Days (Live)', Status: 1, Content: '' })];
+  const parsed = parseLibrary(items);
+
+  it('gives every song its row, with what it lacks and no lyrics or marks', () => {
+    expect(parsed.songs).toEqual(songsFor(items, true).map(({ double: _double, ...song }) => toLibrarySong(song)));
+    expect(parsed.songs[1]).toMatchObject({ archived: true });
+    expect(parsed.songs[1].missing).toContain('lyrics');
+    expect(JSON.stringify(parsed.songs)).not.toContain('harbour wall');
+  });
+
+  it('gives the words of the lyrics by song, and no entry for a song without', () => {
+    expect(parsed.words).toEqual({ 1: lyricWords(toSongPage(item()).sections) });
   });
 });

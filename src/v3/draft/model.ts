@@ -113,6 +113,8 @@ export type DraftOp =
   | { kind: 'add'; after: number | null; values: Record<string, string> }
   | { kind: 'move'; id: number; after: number | null }
   | { kind: 'delete'; id: number }
+  /** Several rows as one change (runsheet 756), each as its own 'delete'. */
+  | { kind: 'delete-rows'; ids: readonly number[] }
   | { kind: 'restore'; id: number }
   | {
       kind: 'section';
@@ -520,11 +522,17 @@ function sectionChange(plan: Plan, edits: DraftEdits, id: number, op: Extract<Dr
   return next;
 }
 
+/** The edits with one row deleted, unchanged when it cannot be. A new row goes without a trace. */
+function deleteRow(plan: Plan, edits: DraftEdits, id: number): DraftEdits {
+  if (id < 0) return isDraftRow(edits, id) ? withoutRow(plan, edits, id) : edits;
+  const row = plan.activities.find((a) => a.id === id);
+  if (!row || removedIds(edits).has(id)) return edits;
+  return { ...edits, deleted: { ...edits.deleted, [id]: fieldsOf(plan, row) } };
+}
+
 /** The edits after one change, unchanged when the change does not apply. */
 function reduce(plan: Plan, draft: RunsheetDraft, op: DraftOp): DraftEdits {
   const { edits } = draft;
-  const opId = 'id' in op ? op.id : undefined;
-  const row = plan.activities.find((a) => a.id === opId);
   switch (op.kind) {
     case 'set':
       return setValues(plan, edits, [op]);
@@ -540,11 +548,10 @@ function reduce(plan: Plan, draft: RunsheetDraft, op: DraftOp): DraftEdits {
       if (!order.includes(op.id) || op.after === op.id || removedIds(edits).has(op.id)) return edits;
       return { ...edits, placed: placesFor(plan, edits, orderWith(order, op.id, op.after), op.id > 0 ? op.id : undefined) };
     }
-    case 'delete': {
-      if (op.id < 0) return isDraftRow(edits, op.id) ? withoutRow(plan, edits, op.id) : edits;
-      if (!row || removedIds(edits).has(op.id)) return edits;
-      return { ...edits, deleted: { ...edits.deleted, [op.id]: fieldsOf(plan, row) } };
-    }
+    case 'delete':
+      return deleteRow(plan, edits, op.id);
+    case 'delete-rows':
+      return op.ids.reduce((next, id) => deleteRow(plan, next, id), edits);
     case 'restore': {
       const deleted = { ...edits.deleted };
       delete deleted[op.id];

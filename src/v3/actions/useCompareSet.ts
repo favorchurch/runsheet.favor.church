@@ -98,6 +98,11 @@ export interface CompareSet {
   restore: (services: readonly CompareService[]) => void;
   /** Reads a service again after it failed. */
   retry: (channelId: number) => void;
+  /**
+   * What another service holds now, after a Save or a newer read of it: its column shows it at once, and no older
+   * read puts the earlier values back.
+   */
+  update?: (plan: ServicePlan) => void;
   /** Puts exactly these services in compare (Back, Forward or an address naming them). They are read once the service list is. */
   apply: (channelIds: readonly number[]) => void;
   /** `apply` is waiting for the service list. */
@@ -130,6 +135,8 @@ export function useCompareSet({ plan, api, now, offline, initial }: UseCompareSe
   const [songs, setSongs] = useState<Record<number, string>>({});
   const requested = useRef(new Set<number>());
   const reads = useRef(new Map<number, number>());
+  /** By service, what `update` was last given. */
+  const updated = useRef(new Map<number, ServicePlan>());
   const started = useRef(false);
   /** Services an address named, waiting for the listing that tells what they are. */
   const [wanted, setWanted] = useState<readonly number[] | null>(null);
@@ -187,12 +194,24 @@ export function useCompareSet({ plan, api, now, offline, initial }: UseCompareSe
       };
       settle({ service, status: 'loading' });
       api.loadPlan(id).then(
-        (result) => settleLatest(result.success ? { service, status: 'ready', plan: result.plan } : { service, status: 'failed' }),
+        (result) => {
+          if (!result.success) return settleLatest({ service, status: 'failed' });
+          // A read no later than what a Save left was made before it.
+          const held = updated.current.get(id);
+          settleLatest({ service, status: 'ready', plan: held && result.plan.loadedAt <= held.loadedAt ? held : result.plan });
+        },
         () => settleLatest({ service, status: 'failed' }),
       );
     },
     [api],
   );
+  const update = useCallback((next: ServicePlan) => {
+    const id = next.channelId;
+    updated.current.set(id, next);
+    // A read on its way was asked before this.
+    reads.current.set(id, (reads.current.get(id) ?? 0) + 1);
+    setSlots((prev) => prev.map((slot) => (slot.service.channelId === id ? { service: slot.service, status: 'ready', plan: next } : slot)));
+  }, []);
 
   const services = useMemo(
     () => (listing.state.status === 'ready' && listing.state.data.success ? listing.state.data.services : []),
@@ -327,6 +346,7 @@ export function useCompareSet({ plan, api, now, offline, initial }: UseCompareSe
     clear,
     restore,
     retry,
+    update,
     apply,
     settling: wanted !== null,
     songTitle,

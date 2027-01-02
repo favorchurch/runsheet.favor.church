@@ -18,7 +18,7 @@ const SCRIPT_SRC = [
 ].join(' ');
 
 /** The addresses that answer with their own policy, framing and referrer headers. */
-const OWN_HEADERS_PATHS = 'connect-ai/allow|api/mcp-auth/authorize';
+const OWN_HEADERS_PATHS = 'connect-ai/allow|connect-ai/confirm/[^/]+|api/mcp-auth/authorize';
 
 const SITE_HEADERS = [
   // security headers
@@ -139,7 +139,7 @@ const nextConfig = {
         source: '/.well-known/apple-app-site-association',
         headers: [{ key: 'Content-Type', value: 'application/json' }],
       },
-      // The consent page, and the address that leads to it, send their own policy, framing and referrer headers. A
+      // The consent and confirm pages, and the address that leads to the first, send their own policy, framing and referrer headers. A
       // header set here would take the place of theirs, so these three are left off them.
       { source: `/((?!(?:${OWN_HEADERS_PATHS})/?$).*)`, headers: SITE_HEADERS },
       {

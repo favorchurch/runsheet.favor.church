@@ -6,7 +6,6 @@ import { SATURDAY_5PM } from '@/server-actions/v3/services/testRock';
 import { rockGet } from '@/server-actions/internal/rockFetch';
 import { fetchGrowSchedules } from '@/server-actions/internal/rockGrowSchedules';
 import { readLibrary } from './readLibrary';
-import { readLibraryWords } from './readLibraryWords';
 import { readSong } from './readSong';
 import { readSongHistory, readSongUsage } from './readSongUsage';
 
@@ -96,7 +95,6 @@ afterEach(() => {
 
 const ACTIONS = {
   readLibrary: () => readLibrary(),
-  readLibraryWords: () => readLibraryWords(),
   readSong: () => readSong(1000),
   readSongUsage: () => readSongUsage(),
   readSongHistory: () => readSongHistory(1000),
@@ -139,7 +137,6 @@ describe('who may read', () => {
     expect(list.canEdit).toBe(canEdit);
     expect(list.songs.map((s) => s.id).includes(2000)).toBe(canEdit);
     expect(list.songs.some((s) => 'missing' in s)).toBe(canEdit);
-    expect('2000' in ok(await readLibraryWords()).words).toBe(canEdit);
     // An archived song opens by its id for everyone: a service that used it still shows it.
     expect(ok(await readSong(2000)).song).toMatchObject({ id: 2000, archived: true });
     expect(ok(await readSongHistory(2000)).history.past).toEqual([]);
@@ -167,13 +164,11 @@ describe('readLibrary', () => {
     expect(ok(await readLibrary()).songs.some((s) => 'double' in s)).toBe(false);
   });
 
-  it('shares one cached read with the words and one song', async () => {
+  it('shares one cached read with one song', async () => {
     await readLibrary();
-    await readLibraryWords();
     await readSong(1000);
-    expect(rock.mock.calls).toHaveLength(3);
+    expect(rock.mock.calls).toHaveLength(2);
     expect(rock.mock.calls[1]).toEqual(rock.mock.calls[0]);
-    expect(rock.mock.calls[2]).toEqual(rock.mock.calls[0]);
   });
 });
 

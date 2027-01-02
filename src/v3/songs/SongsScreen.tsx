@@ -1,51 +1,70 @@
 'use client';
 
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { SIGNED_OUT_MESSAGE } from '@/lib/signedOut';
-import { lyricWords } from '@/lib/v3/songs/library';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { NO_ARTIST } from '@/lib/v3/songs/artists';
+import { toLibrarySong } from '@/lib/v3/songs/library';
 import type {
-  LibraryAnswer,
+  ArtistsPageAnswer,
+  ArtistsQuery,
   LibrarySong,
-  LibraryWordsAnswer,
   SongAnswer,
   SongHistoryAnswer,
   SongPage,
+  SongsPageAnswer,
+  SongsQuery,
   SongUsageAnswer,
   SongUsageSummary,
 } from '@/lib/v3/songs/types';
 import { askToLeave } from '@/v3/draft/leave';
-import { OfflineStrip } from '@/v3/roster/OfflineStrip';
 import { useOnline } from '@/v3/services/useOnline';
-import { PageHeader } from '@/v3/shell/PageHeader';
-import { restoreScroll } from '@/v3/shell/scrollMemory';
-import { Button, MiniLoading, Note, Toast } from '@/v3/ui';
+import { Button, Dialog, Note, Toast, VisuallyHidden } from '@/v3/ui';
+import { NoOverlayEntry } from '@/v3/ui/overlayHistory';
+import { ArtistsView } from './ArtistsView';
+import { Frame, ListSwitch, LOADING, NotRead, PHONE, SUB, useListTop, useMedia, WINDOW, clock } from './frame';
 import { SongForm, type SongEditing, type SongFormProps } from './edit/SongForm';
+import { Letters } from './Letters';
 import { SongList } from './SongList';
+import { SongPages } from './SongPages';
 import { SongPaneBar } from './SongPaneBar';
 import { SongReader } from './SongReader';
 import { SongsTools } from './SongsTools';
 import { useAnswer } from './useAnswer';
-import { useSongsAddress } from './useSongsAddress';
+import { keepListPlace, LIST_SHOWN, useListPlace } from './useListPlace';
+import { useSongsAddress, type SongsAddressApi } from './useSongsAddress';
+import { useSongsPage } from './useSongsPage';
+import { useSwipePages } from './useSwipePages';
 import {
   allowedAddress,
-  appliedSort,
+  ARTISTS,
   CLEARED,
   EMPTY_ADDRESS,
   emptyMessage,
   facetsOf,
   forEveryone,
   isFiltering,
-  searchIndex,
-  visibleSongs,
-  withSaved,
+  type SongsAddress,
   type SongSort,
+  type SongUsage,
 } from './view';
+
+/** A song saved on this screen. */
+interface Saved {
+  access: string;
+  /** Which save it was. */
+  round: number;
+  page: SongPage;
+  /** The first list read after it. */
+  readBy?: SongsPageAnswer;
+}
 
 /** What the screen reads: the actions of the app, or a fixture's made-up songs. */
 export interface SongsLoaders {
-  library: () => Promise<LibraryAnswer>;
-  words: () => Promise<LibraryWordsAnswer>;
-  usage: () => Promise<SongUsageAnswer>;
+  /** One page of the library, searched, filtered and sorted over all of it. */
+  page: (query: SongsQuery) => Promise<SongsPageAnswer>;
+  /** One page of the artists. Without it there is no list of them. */
+  artists?: (query: ArtistsQuery) => Promise<ArtistsPageAnswer>;
+  /** How often and when these songs were sung. */
+  usage: (songIds: number[]) => Promise<SongUsageAnswer>;
   song?: (songId: number) => Promise<SongAnswer>;
   history?: (songId: number) => Promise<SongHistoryAnswer>;
   /** Without it nobody can change a song here. */
@@ -55,11 +74,11 @@ export interface SongsLoaders {
 /** What the slot for the open song is given. */
 export interface OpenSong {
   songId: number;
-  /** The song's row. Absent when the library this person gets does not hold it. */
+  /** The song's row. Absent when it is not on the page shown, or the library this person gets does not hold it. */
   song: LibrarySong | undefined;
   canEdit: boolean;
   online: boolean;
-  /** The list's numbers, so the open song does not read them again. */
+  /** The list's numbers, so the open song does not read them again. Of a song not on the page, read for it. */
   usage: 'loading' | 'failed' | 'ready';
   summary: SongUsageSummary | undefined;
   /** What was read before, when this changes, is read again. */
@@ -71,6 +90,8 @@ export interface OpenSong {
   onClose: () => void;
   /** Opens the form. Absent for a person who cannot edit this song. */
   onEdit?: () => void;
+  /** The id of the heading that names the window or the page the song is in. */
+  headingId: string;
 }
 
 export interface SongsScreenProps {
@@ -80,7 +101,7 @@ export interface SongsScreenProps {
    * gave goes at once; the rest stays in place until the answer is in, with a form and a playing video.
    */
   access?: string;
-  /** The open song: its page under 1180, the panel beside the list from 1180. */
+  /** The open song: its page under 900, the window over the list from 900. */
   renderSong?: (open: OpenSong) => ReactNode;
   /** Fixtures: open the Sung section on the first song shown. */
   initialSungOpen?: boolean;
@@ -92,144 +113,165 @@ export interface SongsScreenProps {
   now?: Date;
 }
 
-const SUB = 'One library for every campus';
-/** A song opens beside the list from here, and as a page of its own under it. */
-const BESIDE_MIN_WIDTH = 1180;
-const PHONE_MAX_WIDTH = 599;
 const TOAST_MS = 4000;
-const BESIDE = `(min-width: ${BESIDE_MIN_WIDTH}px)`;
-const PHONE = `(max-width: ${PHONE_MAX_WIDTH}px)`;
 
-const media = (query: string) => (typeof window.matchMedia === 'function' ? window.matchMedia(query) : null);
-
-function usePhone(): boolean {
-  return useSyncExternalStore(
-    (onChange) => {
-      const list = media(PHONE);
-      list?.addEventListener('change', onChange);
-      return () => list?.removeEventListener('change', onChange);
-    },
-    () => media(PHONE)?.matches ?? false,
-    () => false,
-  );
-}
-
-const besideTheList = () => media(BESIDE)?.matches ?? true;
-
-/**
- * Under 1180 an open song, or a form, takes the list's place. It opens at its top, and closing it, by any way,
- * puts the list back where it was left.
- */
-function useListPlace(place: string) {
-  const left = useRef(0);
-  const wasOpen = useRef(false);
-  const remember = useCallback(() => {
-    const query = new URLSearchParams(window.location.search);
-    if (!query.has('song') && !query.has('new')) left.current = window.scrollY;
-  }, []);
-  useLayoutEffect(() => {
-    const open = place !== '';
-    const before = wasOpen.current;
-    wasOpen.current = open;
-    if (besideTheList()) return;
-    if (open) window.scrollTo(0, 0);
-    else if (before && left.current > 0) return restoreScroll(left.current);
-  }, [place]);
-  return remember;
-}
-
-/** "9:41AM" */
-const clock = (at: Date) => at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(/\s/g, '');
-
-function Frame({ online, loadedAt, sub, children }: { online: boolean; loadedAt?: string; sub: string; children: ReactNode }) {
-  return (
-    <>
-      {online ? null : <OfflineStrip loadedAt={loadedAt} />}
-      <PageHeader title="Songs" sub={sub} />
-      <div className="v3-page v3-svcs sg-page">{children}</div>
-    </>
-  );
-}
-
-const LOADING = <MiniLoading label="Loading songs" rows={8} />;
-
-/** The page bar and the tools line, with one loading line where the list will be. */
-function Waiting() {
-  return (
-    <>
-      <SongsTools address={EMPTY_ADDRESS} onChange={() => undefined} facets={facetsOf([])} canEdit={false} waiting />
-      {LOADING}
-    </>
-  );
-}
 
 /** The Songs route's own loading state. */
 export function SongsPending() {
   return (
-    <Frame online sub={SUB}>
-      <Waiting />
+    <Frame online sub={SUB} tools={<SongsTools address={EMPTY_ADDRESS} onChange={() => undefined} facets={facetsOf([])} canEdit={false} waiting />}>
+      {LOADING}
     </Frame>
   );
 }
 
 /**
- * Songs (issue 669): one library for every campus, with Find, Key, Tempo, Theme and Sort, and for
- * people who can edit runsheets Missing and Archived. The list shows as soon as the library is read;
- * Last sung and Sung arrive after it. People who can edit get New song, and Edit in an open song: the form
- * (./edit) takes the song's place.
+ * Songs (issue 669): one library for every campus. The header row holds Find, Filters and, for people who can
+ * edit, New song (./SongsTools). The server searches, filters and sorts the whole library and gives one page of
+ * it (./useSongsPage); Last sung and Sung of its rows arrive after it. An open song is a window over the list
+ * from 900, and a page under it. Edit in it, and New song, open the form (./edit) in the same place.
  */
-export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen = false, typed, online: forcedOnline, now }: SongsScreenProps) {
+export function SongsScreen(props: SongsScreenProps) {
+  const at = useSongsAddress();
+  const { view, artist, find, sort, page } = at.address;
+  const isArtists = view === 'artists' && props.loaders.artists !== undefined;
+  /** The list of artists as it was left, for the way back to it. */
+  const artistsLeft = useRef<Partial<SongsAddress>>({});
+  const opened = useRef('');
+  useLayoutEffect(() => {
+    if (isArtists) artistsLeft.current = { find, sort, page };
+  }, [isArtists, find, sort, page]);
+
+  /** What was pressed is gone with its list: the focus goes to what stands for it in the next one. */
+  const toFocus = useRef('');
+  const list = `${isArtists} ${artist}`;
+  const lastList = useRef(list);
+  useLayoutEffect(() => {
+    if (lastList.current === list) return;
+    lastList.current = list;
+    if (!window.history.state?.[LIST_SHOWN]) window.scrollTo(0, 0);
+    if (toFocus.current) document.querySelector<HTMLElement>(toFocus.current)?.focus({ preventScroll: true });
+    toFocus.current = '';
+  }, [list]);
+
+  const { change } = at;
+  const show = useCallback(
+    (next: SongsAddress['view']) => {
+      // Pressed again, the list on screen keeps its search and filters.
+      if (next === (isArtists ? 'artists' : 'songs') && !artist) return;
+      toFocus.current = '.sg-switch [aria-pressed="true"]';
+      change({ ...CLEARED, view: next, artist: '' });
+    },
+    [change, isArtists, artist],
+  );
+  const openArtist = useCallback(
+    (name: string) => {
+      keepListPlace();
+      opened.current = name;
+      toFocus.current = '.sg-artist-all';
+      change({ ...CLEARED, view: 'songs', artist: name });
+    },
+    [change],
+  );
+  const allArtists = useCallback(() => {
+    opened.current = artist;
+    change({ ...CLEARED, view: 'artists', artist: '', page: 1, ...artistsLeft.current }, true);
+  }, [change, artist]);
+
+  return isArtists ? (
+    <ArtistsView {...props} load={props.loaders.artists!} at={at} onShow={show} onOpen={openArtist} opened={opened} />
+  ) : (
+    <SongsView {...props} at={at} onShow={show} onAllArtists={allArtists} />
+  );
+}
+
+interface SongsViewProps extends SongsScreenProps {
+  at: SongsAddressApi;
+  onShow: (view: SongsAddress['view']) => void;
+  onAllArtists: () => void;
+}
+
+/** The list of songs, all of them or one artist's, and the open song. */
+function SongsView({ loaders, access = '', renderSong, initialSungOpen = false, typed, online: forcedOnline, now, at, onShow, onAllArtists }: SongsViewProps) {
   const online = useOnline(forcedOnline);
-  const phone = usePhone();
-  const { address: asked, change, closeSong, closeForm } = useSongsAddress();
-  const [attempt, setAttempt] = useState(0);
+  const phone = useMedia(PHONE, false);
+  const inWindow = useMedia(WINDOW, true);
+  const { address: asked, ready, change, closeSong, closeForm, putListUnder, settlePage } = at;
 
-  const version = `${access} ${attempt}`;
-
-  const library = useAnswer(loaders.library, version);
-  /** The last library read. It stays while the next one is on its way, or got no answer. */
-  const lastLibrary = useRef<Extract<LibraryAnswer, { ok: true }> | undefined>(undefined);
-  if (library) lastLibrary.current = library.ok ? library : undefined;
-  const earlier = library ? undefined : lastLibrary.current;
-  const [savedSongs, setSavedSongs] = useState<ReadonlyMap<number, { version: string; page: SongPage }>>(new Map());
-  // What is read after the save holds it already.
-  const saved = useMemo(
-    () => [...savedSongs.values()].filter((one) => earlier || one.version === version).map((one) => one.page),
-    [savedSongs, earlier, version],
+  /** The songs saved here, and how many saves there were: after each the list is asked again. */
+  const [saves, setSaves] = useState<{ round: number; songs: ReadonlyMap<number, Saved> }>({ round: 0, songs: new Map() });
+  const query = useMemo<SongsQuery | null>(
+    () =>
+      ready
+        ? {
+            artist: asked.artist,
+            find: asked.find.trim(),
+            key: asked.key,
+            tempo: asked.tempo,
+            theme: asked.theme,
+            sort: asked.sort,
+            missing: asked.missing,
+            archived: asked.archived,
+            page: asked.page,
+          }
+        : null,
+    [ready, asked],
   );
-  const songs = useMemo(() => {
-    const read = library?.ok ? library.songs : earlier?.songs;
-    if (!read) return undefined;
-    const all = withSaved(read, saved);
+  const { got, held, loading, failure, retry } = useSongsPage(loaders.page, query, access, saves.round, online);
+  const shown = got?.answer;
+  // The first list read after a save is the one that save asked for.
+  useLayoutEffect(() => {
+    if (!got) return;
+    saves.songs.forEach((saved) => {
+      if (got.round >= saved.round) saved.readBy ??= got.answer;
+    });
+  }, [got, saves]);
+  /** Read with an earlier access, while it is read again with the one there is now. */
+  const earlier = got !== undefined && got.access !== access;
+  const rows = useMemo(() => {
+    if (!got) return [];
+    const all = got.answer.songs.map((row): LibrarySong => {
+      const saved = saves.songs.get(row.id);
+      // What is asked for after the save holds it already. Only the whole library knows which titles are doubled.
+      return saved && saved.round > got.round ? { ...(row.double ? { double: row.double } : {}), ...toLibrarySong(saved.page) } : row;
+    });
     return earlier ? forEveryone(all) : all;
-  }, [library, earlier, saved]);
-  const canEdit = (library?.ok ? library : earlier)?.canEdit ?? false;
+  }, [got, saves, earlier]);
+  const canEdit = shown?.canEdit ?? false;
   const address = useMemo(() => allowedAddress(asked, canEdit), [asked, canEdit]);
-  const usageAnswer = useAnswer(songs ? loaders.usage : null, version);
-  const usage = usageAnswer?.ok ? usageAnswer.usage : undefined;
-  const usageFailed = usageAnswer !== undefined && !usage;
-  // The lyrics are only for Find, so they are asked for when something is typed.
-  const finding = Boolean(address.find.trim());
-  const wordsAnswer = useAnswer(songs && finding ? loaders.words : null, version);
-  const lastWords = useRef<Record<number, string> | undefined>(undefined);
-  if (wordsAnswer) lastWords.current = wordsAnswer.ok ? wordsAnswer.words : undefined;
-  const wordsRead = lastWords.current;
-  const words = useMemo(
-    () => wordsRead && { ...wordsRead, ...Object.fromEntries(saved.map((page) => [page.id, lyricWords(page.sections)])) },
-    [wordsRead, saved],
-  );
+  const answeredPage = held ? shown?.page : undefined;
+  useEffect(() => {
+    if (answeredPage !== undefined && answeredPage !== asked.page) settlePage(answeredPage);
+  }, [answeredPage, asked.page, settlePage]);
 
-  const index = useMemo(() => searchIndex(songs ?? [], words), [songs, words]);
-  const facets = useMemo(() => facetsOf(songs ?? []), [songs]);
-  const rows = useMemo(() => visibleSongs(songs ?? [], address, index, usage), [songs, address, index, usage]);
-  const total = useMemo(() => (songs ?? []).filter((song) => !song.archived).length, [songs]);
-  const loadedAt = useMemo(() => (songs ? clock(now ?? new Date()) : undefined), [songs, now]);
+  // The numbers of the rows: with the page when it is sorted by them, and read after it otherwise.
+  const ids = useMemo(() => got?.answer.songs.map((song) => song.id) ?? [], [got]);
+  const needsNumbers = !earlier && ids.length > 0 && !shown?.usage && !shown?.usageFailed;
+  const numbersAnswer = useAnswer(needsNumbers ? () => loaders.usage(ids) : null, got?.keys[0] ?? '');
+  const numbers = shown?.usage ?? (numbersAnswer?.ok ? numbersAnswer.usage : undefined);
+  /** The last numbers read. They stay while a page with the same songs is read again. */
+  const counted = useRef<{ access: string; ids: ReadonlySet<number>; usage: SongUsage } | null>(null);
+  if (got && numbers) counted.current = { access: got.access, ids: new Set(ids), usage: numbers };
+  const last = counted.current;
+  const usage = last && last.access === access && ids.every((id) => last.ids.has(id)) ? last.usage : undefined;
+  const usageFailed = !earlier && !usage && Boolean(shown?.usageFailed || (numbersAnswer !== undefined && !numbersAnswer?.ok));
+  /** The open song is not on the page shown: its numbers are read for it alone. */
+  const apart = shown && address.song !== null && !ids.includes(address.song) ? address.song : null;
+  const apartAnswer = useAnswer(apart === null ? null : () => loaders.usage([apart]), `${access} ${apart}`);
+
+  const facets = useMemo(() => {
+    const read = shown?.facets ?? facetsOf([]);
+    // Only editors are given the Missing counts: those of an earlier access are not shown.
+    return earlier ? { ...read, missing: undefined } : read;
+  }, [shown, earlier]);
+  const themes = useMemo(() => facets.themes.map(([name]) => name), [facets]);
+  const loadedAt = useMemo(() => (got ? clock(now ?? new Date()) : undefined), [got, now]);
   const year = (now ?? new Date()).getFullYear();
 
-  const remember = useListPlace(asked.form === 'new' ? 'new' : asked.song === null ? '' : `${asked.form} ${asked.song}`);
+  const remember = useListPlace(asked.form === 'new' ? 'new' : asked.song === null ? '' : `${asked.form} ${asked.song}`, inWindow, rows.length > 0);
+  useListTop(address, shown !== undefined);
   const songHeadingId = useId();
-  const backRef = useRef<HTMLButtonElement | null>(null);
-  const closeRef = useRef<HTMLButtonElement | null>(null);
+  const outRef = useRef<HTMLButtonElement | null>(null);
   const headingRef = useRef<HTMLHeadingElement | null>(null);
   const focusPending = useRef(false);
   const returnToId = useRef<number | 'new' | null>(null);
@@ -244,12 +286,16 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
   }, [toast]);
 
   const { editing } = loaders;
-  const open = songs?.find((song) => song.id === address.song);
+  // A saved song stands for the open one until the list is read once more: Rock may hold another by then.
+  const savedSong = address.song === null ? undefined : saves.songs.get(address.song);
+  const savedOpen = savedSong && (!savedSong.readBy || savedSong.readBy === shown) ? savedSong : undefined;
+  const open = rows.find((song) => song.id === address.song) ?? (savedOpen && !earlier ? toLibrarySong(savedOpen.page) : undefined);
   /** The form holds something typed. */
   const dirty = useRef(false);
   const shownForm = useRef<number | 'new' | null>(null);
   const askedForm = address.form === 'new' ? 'new' : address.form === 'edit' ? address.song : null;
-  const mayEdit = Boolean(editing && canEdit && songs && (askedForm === 'new' || (open && !open.archived)));
+  // A song that is not on the page may be archived: its form finds that out, and closes.
+  const mayEdit = Boolean(editing && canEdit && !open?.archived);
   // What was typed outlives a change of the person's own access: a save then says what is wrong.
   const form = askedForm !== null && (mayEdit || (dirty.current && shownForm.current === askedForm)) ? askedForm : null;
   useLayoutEffect(() => {
@@ -257,18 +303,11 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
   }, [form]);
 
   const focusSongPane = useCallback(() => {
-    const target = besideTheList() ? closeRef.current : backRef.current;
-    (target ?? headingRef.current)?.focus();
+    (outRef.current ?? headingRef.current)?.focus();
   }, []);
 
   const openSong = useCallback(
     (songId: number) => {
-      if (address.song === songId && !address.form) {
-        returnToId.current = songId;
-        focusPending.current = false;
-        focusSongPane();
-        return;
-      }
       askToLeave(() => {
         remember();
         returnToId.current = songId;
@@ -277,7 +316,7 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
         else change({ song: songId, form: '' });
       });
     },
-    [remember, address.song, address.form, focusSongPane, change, closeForm],
+    [remember, address.song, change, closeForm],
   );
   const openNew = useCallback(
     () =>
@@ -294,10 +333,13 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
     focusPending.current = true;
     change({ form: 'edit' });
   }, [change]);
-  const versionNow = useRef(version);
-  versionNow.current = version;
+  const accessNow = useRef(access);
+  accessNow.current = access;
   const onSaved = (page: SongPage, leaving: boolean) => {
-    setSavedSongs((was) => new Map(was).set(page.id, { version: versionNow.current, page }));
+    setSaves(({ round, songs }) => ({
+      round: round + 1,
+      songs: new Map(songs).set(page.id, { access: accessNow.current, round: round + 1, page }),
+    }));
     setToast({ text: form === 'new' ? 'Song added for every campus' : 'Saved for every campus' });
     if (leaving) return;
     if (form === 'new') {
@@ -307,9 +349,18 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
     } else closeForm();
   };
   const sortBy = useCallback((sort: SongSort) => change({ sort }), [change]);
+  const turnTo = (page: number) => (page === address.page ? retry() : change({ page }));
+  /** After a page that was not read, the steps are from the one on screen: pressed again, it is asked again. */
+  const pageFrom = failure && shown ? shown.page : address.page;
+  const listRef = useRef<HTMLDivElement>(null);
 
-  const place = form !== null ? `form ${form}` : songs && address.song !== null ? `song ${address.song}` : '';
+  const place = form !== null ? `form ${form}` : shown && address.song !== null ? `song ${address.song}` : '';
   const lastPlace = useRef('');
+  const pagesCount = rows.length > 0 && shown ? shown.pages : 0;
+  useSwipePages(listRef, !inWindow && !place && pagesCount > 1, {
+    previous: online && pageFrom > 1 ? () => turnTo(pageFrom - 1) : undefined,
+    next: online && pageFrom < pagesCount ? () => turnTo(pageFrom + 1) : undefined,
+  });
 
   // Keyboard focus follows the song when the user opens or closes it, never on a direct link load.
   useEffect(() => {
@@ -323,94 +374,105 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
       if (was === `form ${address.song}` && editRef.current) editRef.current.focus();
       else if (wanted || was === `form ${address.song}`) focusSongPane();
     } else if (!place && was) {
-      const id = returnToId.current;
+      // Opened by its link, it came from no row: the song's own row is the nearest.
+      const id = String(returnToId.current ?? was.split(' ')[1]);
       returnToId.current = null;
-      if (id === 'new') newRef.current?.focus();
-      else if (id !== null) {
-        const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-song-id]'));
-        buttons.find((button) => button.dataset.songId === String(id))?.focus();
-      }
+      const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-song-id]'));
+      const from = id === 'new' ? newRef.current : buttons.find((button) => button.dataset.songId === id);
+      // A row that the filters now leave out is not there to take it.
+      (from ?? newRef.current)?.focus({ preventScroll: true });
     }
   }, [place, address.song, focusSongPane]);
 
-  // Crossing 1180px swaps which bar control (Back vs Close) is visible; keep focus on the visible one.
+  // Crossing 900 swaps Back for Close: the focus that was on the one goes to the other.
+  const wasInWindow = useRef(inWindow);
   useEffect(() => {
-    if (!place) return;
-    const list = media(BESIDE);
-    if (!list) return;
-    const onResize = (event: MediaQueryListEvent) => {
-      if (event.matches && document.activeElement === backRef.current) closeRef.current?.focus();
-      else if (!event.matches && document.activeElement === closeRef.current) backRef.current?.focus();
-    };
-    list.addEventListener('change', onResize);
-    return () => list.removeEventListener('change', onResize);
-  }, [place]);
+    if (wasInWindow.current === inWindow) return;
+    wasInWindow.current = inWindow;
+    if (place && document.activeElement === document.body) focusSongPane();
+  }, [inWindow, place, focusSongPane]);
 
-  // Escape closes the open song, or its form, when no dialog or menu above it handles Escape first.
+  // Back closes the window, also when its own link opened it.
   useEffect(() => {
-    if (!place) return;
-    const inForm = place.startsWith('form');
+    if (place && inWindow) putListUnder();
+  }, [place, inWindow, putListUnder]);
+
+  const leave = form === null ? closeSong : () => askToLeave(closeForm);
+  const leaveNow = useRef(leave);
+  leaveNow.current = leave;
+  // On its page Escape leaves it too, when no dialog or menu above it handles Escape first. The window does so itself.
+  useEffect(() => {
+    if (!place || inWindow) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       if (document.querySelector('[role="dialog"], [role="menu"]')) return;
       event.preventDefault();
-      if (inForm) askToLeave(closeForm);
-      else closeSong();
+      leaveNow.current();
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [place, closeSong, closeForm]);
+  }, [place, inWindow]);
 
-  const sub = songs ? `${total} ${total === 1 ? 'song' : 'songs'} · one library for every campus` : SUB;
+  const total = shown?.songCount;
+  const sub = total === undefined ? SUB : `${total} ${total === 1 ? 'song' : 'songs'} · one library for every campus`;
+  const offline = online ? null : <p className="sg-note v3-small v3-muted">Search and pages need a connection.</p>;
+  const notRead = (what: string) => <NotRead what={what} refusal={failure?.refusal} onRetry={retry} />;
 
   let body: ReactNode;
-  if (library === undefined && !songs) body = <Waiting />;
-  else if (library !== undefined && !library?.ok) {
-    body = (
-      <div className="v3-svcs-err" role="alert">
-        <Note tone="bad">
-          {library?.error === SIGNED_OUT_MESSAGE ? (
-            <span>{library.error}</span>
-          ) : (
-            <span>
-              <b>Could not load the songs.</b> Check your connection and try again.
-            </span>
-          )}
-        </Note>
-        <Button onClick={() => setAttempt((n) => n + 1)}>Try again</Button>
-      </div>
+  if (!shown) {
+    body = failure ? (
+      <>
+        {offline}
+        {notRead('Could not load the songs.')}
+      </>
+    ) : (
+      LOADING
     );
   } else {
-    let list: ReactNode;
+    let list: ReactNode = null;
+    // By title alone, and not for the few songs of one artist.
+    const letters = shown.letters && shown.letters.length > 1 && !address.artist ? shown.letters : undefined;
     if (earlier && (address.archived || address.missing)) {
       // Only for people who can edit: it waits for the new answer.
       list = LOADING;
     } else if (rows.length > 0) {
       list = (
-        <SongList
-          songs={rows}
-          usage={usage}
-          selected={address.song}
-          sort={appliedSort(address.sort, usage)}
-          onSort={sortBy}
-          onOpen={openSong}
-          canEdit={canEdit}
-          narrow={phone}
-          year={year}
-        />
+        <>
+          {letters ? (
+            <Letters places={letters} list={listRef} page={shown.page} held={held} loading={loading} rows={shown} online={online} what="songs" onPage={turnTo} />
+          ) : null}
+          <div className="sg-list" ref={listRef} aria-busy={loading || undefined}>
+            <SongList
+              songs={rows}
+              usage={usage}
+              selected={address.song}
+              sort={shown.sort}
+              onSort={sortBy}
+              onOpen={openSong}
+              canEdit={canEdit}
+              narrow={phone}
+              letters={letters !== undefined}
+              bands={letters !== undefined && !inWindow}
+              year={year}
+            />
+          </div>
+          <SongPages shown={{ ...shown, count: shown.songs.length }} page={pageFrom} online={online} onPage={turnTo} />
+        </>
       );
-    } else if (finding && wordsAnswer === undefined) {
-      // A song may still be found by its lyrics.
+    } else if (loading) {
+      // Nothing is known yet of what is asked for now.
       list = LOADING;
-    } else {
+    } else if (held) {
       list = (
         <div className="v3-svcs-empty">
-          {isFiltering(address) ? (
+          {isFiltering(address) || address.artist ? (
             <>
               <p className="v3-b">{emptyMessage(address)}</p>
-              <Button variant="quiet" className="v3-fl-clear" onClick={() => change(CLEARED)}>
-                Clear filter
-              </Button>
+              {isFiltering(address) ? (
+                <Button variant="quiet" className="v3-fl-clear" onClick={() => change(CLEARED)}>
+                  Clear filter
+                </Button>
+              ) : null}
             </>
           ) : (
             <>
@@ -425,49 +487,45 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
     }
     body = (
       <>
-        <SongsTools
-          address={address}
-          onChange={change}
-          facets={facets}
-          canEdit={canEdit}
-          onNew={canEdit && editing ? openNew : undefined}
-          newRef={newRef}
-          online={online}
-        />
+        {offline}
+        {failure && online ? notRead('Could not load these songs.') : null}
         {usageFailed ? (
           <div className="sg-note" role="status">
             <Note tone="warn">Could not load when songs were sung.</Note>
           </div>
         ) : null}
-        {finding && wordsAnswer !== undefined && !words ? (
-          <div className="sg-note" role="status">
-            <Note tone="warn">Could not search the lyrics.</Note>
-          </div>
-        ) : null}
+        <VisuallyHidden>
+          <span role="status">{loading ? 'Loading songs' : ''}</span>
+        </VisuallyHidden>
         {list}
       </>
     );
   }
 
+  const apartUsage = apartAnswer?.ok ? apartAnswer.usage : undefined;
+  const openUsage = apart === null ? usage : apartUsage;
+  const openUsageFailed = apart === null ? usageFailed : apartAnswer !== undefined && !apartUsage;
   const openSongProps: OpenSong | null =
-    address.song !== null && songs
+    address.song !== null && shown
       ? {
           songId: address.song,
           song: open,
           canEdit,
           online,
-          usage: usage ? 'ready' : usageFailed ? 'failed' : 'loading',
-          summary: usage?.[address.song],
-          version,
-          saved: earlier ? undefined : saved.find((page) => page.id === address.song),
+          usage: openUsage ? 'ready' : openUsageFailed ? 'failed' : 'loading',
+          summary: openUsage?.[address.song],
+          version: access,
+          saved: savedOpen?.access === access ? savedOpen.page : undefined,
           pages: pages.current,
           onClose: closeSong,
           onEdit: editing && canEdit ? openEdit : undefined,
+          headingId: songHeadingId,
         }
       : null;
 
-  const refs = { backRef, closeRef, headingRef, headingId: songHeadingId };
+  const refs = { inWindow, outRef, headingRef, headingId: songHeadingId };
   let pane: ReactNode = null;
+  // Which person may have a form is known with the first page.
   if (form !== null && editing) {
     pane = (
       <SongForm
@@ -475,7 +533,7 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
         song={form}
         title={open?.title}
         editing={editing}
-        songs={songs ?? []}
+        themes={themes}
         online={online}
         takeFocus={focusPending.current}
         dirty={dirty}
@@ -502,19 +560,46 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
       );
     } else pane = <SongPaneBar title={open?.title ?? 'Song'} onClose={closeSong} {...refs} />;
   }
-  const ownLabel = Boolean(renderSong) && form === null;
+  const tools = (
+    <SongsTools
+      address={address}
+      onChange={change}
+      facets={facets}
+      canEdit={canEdit}
+      waiting={!shown}
+      onNew={canEdit && editing ? openNew : undefined}
+      newRef={newRef}
+      online={online}
+    />
+  );
 
   return (
     <>
-      <Frame online={online} loadedAt={loadedAt} sub={sub}>
+      <Frame online={online} loadedAt={loadedAt} sub={sub} tools={tools}>
+        {loaders.artists ? (
+          <ListSwitch
+            value={address.artist ? 'artists' : 'songs'}
+            onChange={(next) => (next === 'artists' && address.artist ? onAllArtists() : onShow(next))}
+            artist={address.artist ? { name: address.artist === NO_ARTIST ? ARTISTS.none : address.artist, onAll: onAllArtists } : undefined}
+          />
+        ) : null}
         {body}
       </Frame>
-      {/* Under 1180 the song takes the screen: until the library is read, its loading and error states keep it. */}
-      {pane ? (
-        <aside className="sg-pane" aria-labelledby={ownLabel ? undefined : songHeadingId} aria-label={ownLabel ? (open?.title ?? 'Song') : undefined}>
+      {/* The song is a step of the address already, so its window takes none of its own. Until the library is read,
+          its loading and error states keep the screen. */}
+      <NoOverlayEntry.Provider value>
+        <Dialog
+          open={pane !== null}
+          onClose={leave}
+          size="song"
+          page={!inWindow}
+          className="sg-pane"
+          headingId={songHeadingId}
+          initialFocusRef={outRef}
+        >
           {pane}
-        </aside>
-      ) : null}
+        </Dialog>
+      </NoOverlayEntry.Provider>
       {toast ? <Toast key={toast.text}>{toast.text}</Toast> : null}
     </>
   );

@@ -61,6 +61,7 @@ export interface OfflineWorkspaceProps
     | 'editing'
     | 'onEditingChange'
     | 'compare'
+    | 'editOther'
     | 'focusActivityId'
     | 'navigate'
     // Issue 670: switching between the services of the day.
@@ -359,6 +360,7 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
         presence={props.presence}
         headerTools={props.headerTools}
         compare={online ? props.compare : undefined}
+        editOther={props.editOther}
         focusActivityId={props.focusActivityId}
         navigate={props.navigate}
         serviceHref={props.serviceHref}

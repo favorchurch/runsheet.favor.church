@@ -11,6 +11,7 @@ import { getServicePlanningOptions } from '@/server-actions/v3/services/planning
 import { rockGetSongDetails } from '@/server-actions/rockGetSongDetails';
 import { readLibrary } from '@/server-actions/v3/songs/readLibrary';
 import { v3GetChangeLog } from '@/server-actions/v3/store/changeLog';
+import * as awaitingEvents from '@/server-actions/v3/internal/awaitingEvents';
 import * as channelAccess from '@/server-actions/v3/internal/channelAccess';
 import * as pastMidnight from '@/server-actions/v3/internal/runningPastMidnight';
 import * as liveNavigation from '@/server-actions/v3/shell/readLiveNavigation';
@@ -871,6 +872,113 @@ redisSuite('the tools, role by role', () => {
     expect(said(itself)).toBe('with: name a service other than serviceId.');
   });
 
+  describe('services that have no runsheet yet', () => {
+    const weekly = (id: number, name: string, campus: 'MNL' | 'BNE', start: string) => ({
+      schedule: { id, name, categoryId: 1, iCalendarContent: `BEGIN:VEVENT\r\nDTSTART:20270103T${start}\r\nRRULE:FREQ=WEEKLY;COUNT=4;BYDAY=SU\r\nEND:VEVENT` },
+      campus,
+      type: 'sunday' as const,
+      daysAhead: 56,
+    });
+    const SCHEDULES = {
+      global: [],
+      campus: [
+        weekly(1, 'MNL Crowne 3PM', 'MNL', '150000'),
+        weekly(2, 'MNL Crowne 9AM', 'MNL', '090000'),
+        weekly(3, 'MNL Crowne 11:30AM', 'MNL', '113000'),
+        weekly(4, 'BNE 10AM Service', 'BNE', '100000'),
+      ],
+    };
+    let schedules: ReturnType<typeof jest.spyOn>;
+    beforeEach(() => {
+      schedules = jest.spyOn(awaitingEvents, 'readAwaitingSchedules').mockResolvedValue(SCHEDULES);
+    });
+    afterEach(() => schedules.mockRestore());
+    const eventsOf = (answer: Rpc) => (dataOf(answer).eventsWithoutRunsheet as { date: string; time: string }[]).map(({ date, time }) => `${date} ${time}`);
+    const TENTH = ['2027-01-10 9AM', '2027-01-10 11:30AM', '2027-01-10 3PM'];
+
+    it.each(['2027-01-10', 'January 10', 'Jan 10 2027', 'Sunday, January 10, 2027', '10 January 2027', 'Crowne Jan 10th', 'Sun 10 Jan'])(
+      'names them for the day "%s", soonest first, and never says that there is no service',
+      async (query) => {
+        const answer = await (await connected('campus-viewer'))('runsheet_services', { campus: 'MNL', query });
+        expect(eventsOf(answer)).toEqual(TENTH);
+        expect(dataOf(answer)).toMatchObject({ services: [], eventsWithoutRunsheetLeft: 0, eventsWithoutRunsheetUnread: false });
+        expect(said(answer)).toMatch(/^No service with a runsheet fits\.\nThese events take place, but have no runsheet yet:/);
+        expect(said(answer)).not.toContain('serviceId');
+        expect(JSON.stringify(answer.body)).toContain('"label":"No runsheet yet"');
+        expect(JSON.stringify(answer.body)).not.toContain('No service fits.');
+      },
+    );
+
+    it('finds a service with a runsheet by its day too, however the day is written', async () => {
+      const ask = await connected('campus-viewer');
+      for (const query of ['2026-12-27', 'Dec 27 2026', 'December 27']) {
+        const answer = await ask('runsheet_services', { query });
+        expect([query, (dataOf(answer).services as { serviceId: number }[]).some(({ serviceId }) => serviceId === 101), eventsOf(answer)]).toEqual([query, true, []]);
+      }
+      for (const query of ['2025-12-27', 'December 2', 'Central 2026-12-27']) {
+        expect([query, said(await ask('runsheet_services', { query }))]).toEqual([query, 'No service fits.']);
+      }
+    });
+
+    it('names ten at most, on the first page only, and counts the rest', async () => {
+      const ask = await connected('campus-viewer');
+      const first = await ask('runsheet_services', { limit: 1 });
+      expect(eventsOf(first)).toHaveLength(10);
+      expect(dataOf(first).eventsWithoutRunsheetLeft).toBe(2);
+      expect(said(first)).toContain('2 more without a runsheet.');
+      const { nextCursor } = dataOf(first);
+      expect(nextCursor).toBeTruthy();
+      expect(eventsOf(await ask('runsheet_services', { limit: 1, cursor: nextCursor }))).toEqual([]);
+    });
+
+    it('keeps them out of an answer about now or earlier, and gives each person their own campus', async () => {
+      const ask = await connected('campus-editor');
+      for (const when of ['now', 'earlier']) expect([when, eventsOf(await ask('runsheet_services', { when }))]).toEqual([when, []]);
+      expect(schedules).not.toHaveBeenCalled();
+      const viewer = await (await connected('campus-viewer'))('runsheet_services', { query: 'BNE' });
+      expect([eventsOf(viewer), said(viewer)]).toEqual([[], 'No service fits.']);
+      expect(eventsOf(await (await connected('other-campus'))('runsheet_services', { query: '2027-01-10' }))).toEqual(['2027-01-10 10AM']);
+      expect(eventsOf(await (await connected('rostered-viewer'))('runsheet_services', { query: '2027-01-10' }))).toEqual([]);
+    });
+
+    it('tells no time for an event that has none in Rock', async () => {
+      const allDay = { id: 9, name: 'MNL Day Away', categoryId: 1, iCalendarContent: 'BEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20270112\r\nEND:VEVENT' };
+      schedules.mockResolvedValue({ global: [], campus: [{ schedule: allDay, campus: 'MNL', type: 'events', daysAhead: Infinity }] });
+      const ask = await connected('campus-editor');
+      for (const args of [{ query: 'January 12' }, { withoutRunsheet: true }]) {
+        const answer = await ask('runsheet_services', args);
+        const [event] = (dataOf(answer).eventsWithoutRunsheet ?? dataOf(answer).events) as unknown[];
+        expect(event).toMatchObject({ date: '2027-01-12', time: '', timeNotSet: true });
+        expect(said(answer)).toContain('Jan 12, 2027, time not set in Rock');
+        expect(JSON.stringify(answer.body)).toContain('Jan 12, 2027, Time not set in Rock');
+        expect(JSON.stringify(answer.body)).not.toContain('12AM');
+      }
+    });
+
+    it('still names them when a service of the day before could not be told, and keeps Kids events to their team', async () => {
+      const running = jest.spyOn(pastMidnight, 'markRunningPastMidnight').mockResolvedValue(true);
+      const kids = weekly(5, 'MNL Kids Crowne 9AM', 'MNL', '090000');
+      schedules.mockResolvedValue({ global: [], campus: [...SCHEDULES.campus, kids] });
+      const answer = await (await connected('campus-viewer'))('runsheet_services', { query: '2027-01-10' });
+      running.mockRestore();
+      expect(answer.body.result?.isError ?? false).toBe(false);
+      expect(eventsOf(answer)).toEqual(TENTH);
+      expect(JSON.stringify(answer.body)).not.toContain('Kids');
+      expect(said(answer)).toContain('Whether a service of the day before still runs could not be read');
+    });
+
+    it('says so when they could not be read, beside the services and alone', async () => {
+      schedules.mockResolvedValue({ global: [], campus: [], unread: true });
+      const ask = await connected('campus-viewer');
+      for (const query of ['Crowne', '2027-01-10']) {
+        const answer = await ask('runsheet_services', { query });
+        expect([query, dataOf(answer).eventsWithoutRunsheetUnread]).toEqual([query, true]);
+        expect(said(answer)).toContain('Events that have no runsheet yet could not be read just now');
+        expect(said(answer)).not.toContain('No service fits.');
+      }
+    });
+  });
+
   describe('songs by words', () => {
     const song = (Id: number, Title: string, over: object = {}) => ({ Id, Title, Content: '', Status: 2, ...over });
     const idsIn = (answer: Rpc) => dataOf(answer).songs.map(({ songId }: { songId: number }) => songId);
@@ -878,13 +986,13 @@ redisSuite('the tools, role by role', () => {
     it('marks an archived song for editors, and does not give it to viewers', async () => {
       const editor = await (await connected('campus-editor'))('runsheet_songs', { query: 'made-up' });
       expect(dataOf(editor).songs).toEqual([
-        { songId: 901, title: 'Made-up Song', artist: null },
-        { songId: 902, title: 'Made-up Old Song', artist: null, archived: true },
+        { songId: 901, title: 'Made-up Song', songwriter: null, artist: null },
+        { songId: 902, title: 'Made-up Old Song', songwriter: null, artist: null, archived: true },
       ]);
       expect(said(editor)).toContain('- Made-up Old Song, archived [songId 902]');
       const ask = await connected('campus-viewer');
       const viewer = await ask('runsheet_songs', { query: 'made-up' });
-      expect(dataOf(viewer).songs).toEqual([{ songId: 901, title: 'Made-up Song', artist: null }]);
+      expect(dataOf(viewer).songs).toEqual([{ songId: 901, title: 'Made-up Song', songwriter: null, artist: null }]);
       expect(JSON.stringify(viewer.body)).not.toMatch(/archived|Old Song/i);
       // One archived song opens for everyone, as on the page: a service may still show it.
       expect(dataOf(await ask('runsheet_songs', { songId: 902 })).song.title).toBe('Made-up Old Song');
@@ -899,9 +1007,21 @@ redisSuite('the tools, role by role', () => {
       }
       const all = await ask('runsheet_songs', {});
       expect(idsIn(all)).toEqual([911, 912]);
-      expect(said(all)).toContain('- You’re Near (Live), Harbor Example [songId 912]');
+      expect(said(all)).toContain('- You’re Near (Live), songwriter Harbor Example [songId 912]');
       expect(JSON.stringify(all.body)).not.toContain('secret words');
       expect(said(await ask('runsheet_songs', { query: 'secret words' }))).toBe('No song fits. Lyrics are not searched here.');
+    });
+
+    it('says who wrote a song and who performs it, each by its own word', async () => {
+      const content = '**Artist:** Ana Example, Ben Example\n**Performer:** Tidewater Example\n**Key:** G\n---\n';
+      useRock(roleRock({ songs: [song(931, 'Made-up Tide', { Content: content })] }));
+      const ask = await connected('campus-viewer');
+      const found = await ask('runsheet_songs', { query: 'tidewater' });
+      expect(dataOf(found).songs).toEqual([{ songId: 931, title: 'Made-up Tide', songwriter: 'Ana Example, Ben Example', artist: 'Tidewater Example' }]);
+      expect(said(found)).toContain('- Made-up Tide, songwriter Ana Example, Ben Example, artist Tidewater Example [songId 931]');
+      const one = await ask('runsheet_songs', { songId: 931 });
+      expect(dataOf(one).song).toMatchObject({ songwriter: 'Ana Example, Ben Example', artist: 'Tidewater Example' });
+      expect(said(one)).toContain('Songwriter: Ana Example, Ben Example\nArtist: Tidewater Example');
     });
 
     it('gives at most 50, and says how many more fit', async () => {

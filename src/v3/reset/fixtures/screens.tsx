@@ -128,7 +128,6 @@ function Workspace({ scene }: { scene: ResetScene }) {
     [],
   );
   const untouched = server.entries().length === 0;
-  const [seen, setSeen] = useState(false);
 
   return (
     <ResetContext.Provider value={reset}>
@@ -161,7 +160,7 @@ function Workspace({ scene }: { scene: ResetScene }) {
             live={live}
             presence={plan.canEdit ? <PresenceAvatars people={PRESENCE} /> : undefined}
             compare={scene.isTemplate ? undefined : parts.compare}
-            changes={untouched && !seen && plan.canEdit ? fixtureChanges(() => setSeen(true)) : undefined}
+            changes={untouched && plan.canEdit ? fixtureChanges() : undefined}
             editing={scene.editing ? { 11: 'Paolo Reyes' } : undefined}
             headerTools={parts.headerTools}
             moreItems={parts.moreItems}

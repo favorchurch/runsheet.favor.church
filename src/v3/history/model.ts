@@ -1,17 +1,18 @@
-import { htmlToPlainText } from '@/lib/richText';
 import { readableValue } from '@/lib/v3/apply/fit';
 import { APPLY_DELETE_FIELD_KEY } from '@/lib/v3/apply/types';
 import { RESET_MARK_FIELD_KEY, RESET_POINT_FIELD_KEY } from '@/lib/v3/reset/types';
 import { canonicalFieldKey, fieldValuesEqual, resolveFieldKind, validateFieldValue } from '@/lib/v3/plan/fields';
 import { parseSection, SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
 import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
-import { sectionSummary } from '@/lib/v3/sections/change/words';
-import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type SaveFieldInput, type ServicePlan } from '@/lib/v3/plan/types';
+import { DURATION_FIELD_KEY, SONG_FIELD_KEY, type SaveFieldInput, type ServicePlan } from '@/lib/v3/plan/types';
 import { isRestrictedPreacherNoteField } from '@/lib/v3/store/redaction';
 import type { V3ChangeLogEntry } from '@/lib/v3/store/types';
 import { PREP_START_FIELD_KEY } from '@/server-actions/v3/prep/types';
 import { givenUpResets, isApplyRecord } from '@/v3/awareness/model';
+import { readableSummary, STORED_VALUE_MAX, type PlanLike } from './summary';
 import type { AppliedDeletes } from './types';
+
+export { fieldLabel, readableSummary, STORED_VALUE_MAX } from './summary';
 
 /** One saved version: every change recorded by one save (one revision). */
 export interface HistoryVersion {
@@ -20,9 +21,6 @@ export interface HistoryVersion {
   by: string;
   summary: string;
 }
-
-/** The store keeps at most this many characters of a value: a value this long may be cut short. */
-export const STORED_VALUE_MAX = 10_000;
 
 /** Changes to the activity list itself: Restore leaves these alone (Undo and Restore activity own them). */
 const STRUCTURAL_FIELDS = new Set(['activity', 'order']);
@@ -33,63 +31,7 @@ function sentence(text: string): string {
   return /[.!?…"”]$/.test(trimmed) ? trimmed : `${trimmed}.`;
 }
 
-type PlanLike = Pick<ServicePlan, 'columns' | 'activities'> & Partial<Pick<ServicePlan, 'serviceStartMinutes'>>;
-
-const GENERATED_SUMMARY = /^(Set|Updated|Cleared) /;
-/** The generated form for a SECTION entry, which would name the key and quote the stored value. */
-const GENERATED_SECTION_SUMMARY = /^(Set|Updated|Cleared) SECTION\b/;
-const PREVIEW_LENGTH = 80;
 const MERGE_WINDOW_MS = 2 * 60_000;
-
-function plain(html: string | null | undefined): string {
-  return htmlToPlainText(html ?? '').replace(/\s+/g, ' ').trim();
-}
-
-function preview(text: string): string {
-  return text.length <= PREVIEW_LENGTH ? text : `${text.slice(0, PREVIEW_LENGTH - 1)}…`;
-}
-
-/** "ACTIVITYTITLE" is the database key; people see "Title". Team columns use their own names. */
-export function fieldLabel(fieldKey: string, plan: PlanLike | undefined): string {
-  const key = canonicalFieldKey(fieldKey);
-  if (key === TITLE_FIELD_KEY) return 'Title';
-  if (key === DURATION_FIELD_KEY) return 'Duration';
-  if (key === SONG_FIELD_KEY) return 'Song';
-  if (key === SONG_KEYS_FIELD_KEY) return 'Song key';
-  if (key === SECTION_FIELD_KEY) return 'Section time';
-  const column = plan?.columns.find((col) => col.key === key);
-  if (column?.name) return column.name;
-  const words = key.replace(/[_-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').trim().toLowerCase();
-  return words ? words[0].toUpperCase() + words.slice(1) : 'Field';
-}
-
-/**
- * The line a version shows for one entry. Entries the app generated ("Updated ACTIVITYTITLE on ...",
- * "Set X to \"<p>...</p>\"") are rebuilt with the field's display name and plain text; a summary
- * someone wrote is shown as written.
- */
-export function readableSummary(entry: V3ChangeLogEntry, plan?: PlanLike): string {
-  if (!GENERATED_SUMMARY.test(entry.summary) || !entry.fieldKey || isRestrictedPreacherNoteField(entry.fieldKey)) return entry.summary;
-  // The server words a section change itself, and "Set section time on …" is already plain.
-  const section = canonicalFieldKey(entry.fieldKey) === SECTION_FIELD_KEY;
-  if (section && !GENERATED_SECTION_SUMMARY.test(entry.summary)) return entry.summary;
-  const label = fieldLabel(entry.fieldKey, plan);
-  const activity = entry.itemId === null ? undefined : plan?.activities.find((a) => a.id === entry.itemId);
-  const stored = /\son "(.*?)"(?:\sto\s|$)/.exec(entry.summary)?.[1];
-  const itemText = activity?.titleText || plain(stored);
-  if (section) return sectionSummary(preview(itemText), entry.beforeValue, entry.afterValue, plan?.serviceStartMinutes);
-  const itemSuffix = itemText ? ` on "${preview(itemText)}"` : '';
-  const before = plain(entry.beforeValue);
-  const after = plain(entry.afterValue);
-  if (canonicalFieldKey(entry.fieldKey) === SONG_KEYS_FIELD_KEY) {
-    if (!before && after) return `Set song key${itemSuffix} to ${preview(after)}`;
-    if (before && !after) return `Cleared song key${itemSuffix} (was ${preview(before)})`;
-    if (before && after) return `Song key${itemSuffix}: ${preview(before)} to ${preview(after)}`;
-  }
-  if (!before && after) return `Set ${label}${itemSuffix} to "${preview(after)}"`;
-  if (before && !after) return `Cleared ${label}${itemSuffix}`;
-  return `Updated ${label}${itemSuffix}`;
-}
 
 /** Whether this is the 0 minutes a convert gave its heading: the convert's own line says it. */
 function saidByConvert(entry: V3ChangeLogEntry, version: readonly V3ChangeLogEntry[]): boolean {

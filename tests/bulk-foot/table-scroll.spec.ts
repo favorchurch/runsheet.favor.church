@@ -1,7 +1,7 @@
 import { expect, test, type Page } from 'playwright/test';
 
 /**
- * Issue 520: the Table view has one scroller. The header (with undo and the view buttons), Key roles and the change bar
+ * Issue 520: the Table view has one scroller. The header (with undo and the view buttons) and Key roles
  * are at the start of the table's scroll and leave with it, the column headings and the notice strip stick, and the view
  * buttons say Cards and Table. Measured on the fixture routes, by element boxes:
  *
@@ -13,7 +13,7 @@ import { expect, test, type Page } from 'playwright/test';
 const OPEN = '/dev/v3/R301-table-key-roles-open';
 const FOLDED = '/dev/v3/R301-table-key-roles-closed-default';
 const VIEWER = '/dev/v3/R301-view-only-person-table';
-/** A viewer reading offline: the strip, and a change bar above the table. */
+/** A viewer reading offline: the strip above the table. */
 const OFFLINE = '/dev/v3/M24?view=bulk';
 /** The same, following the browser's own connection: the strip comes and goes with it. */
 const CONNECTION = '/dev/v3/M24-connection?view=bulk';
@@ -178,17 +178,16 @@ const scrollers = (page: Page) =>
 
 test.describe('one scroll (A1)', () => {
   for (const size of SIZES) {
-    for (const [name, route] of [['Key roles open', OPEN], ['Key roles folded', FOLDED], ['viewer', VIEWER], ['change bar and strip', OFFLINE]] as const) {
+    for (const [name, route] of [['Key roles open', OPEN], ['Key roles folded', FOLDED], ['viewer', VIEWER], ['offline strip', OFFLINE]] as const) {
       test(name + ' at ' + at(size) + ': the blocks above the table are in its scroller, leave downwards and stay put sideways', async ({ page }) => {
         await open(page, route, size);
         const rest = await measure(page);
         pageStays(rest, 'at rest');
         await expect(page.locator('.v3-bk-wrap .v3-kr')).toHaveCount(1);
         if (route === OFFLINE) {
-          await expect(page.locator('.v3-bk-wrap .v3-chg-bar')).toHaveCount(1);
           await expect(page.locator('.v3-bk-wrap .v3-off-strip')).toBeVisible();
         }
-        for (const block of ['.v3-ws-top', '.v3-kr', '.v3-chg-bar']) {
+        for (const block of ['.v3-ws-top', '.v3-kr']) {
           const outside = await page.evaluate((s) => [...document.querySelectorAll(s)].filter((el) => !el.closest('.v3-bk-wrap')).length, block);
           expect(outside, block + ' outside the scroller').toBe(0);
         }

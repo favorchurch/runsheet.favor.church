@@ -25,6 +25,7 @@ import { n267Fixtures } from './gallery/n267';
 import { recoveryFixtures } from '@/v3/recovery/fixtureIndex';
 import { motionFixtures } from '@/v3/motion/fixtures';
 import { reorderFixtures } from '@/v3/live-edit/fixtures';
+import { keyboardBarFixtures } from '@/v3/live-edit/fixtures';
 import { uiFixtures } from '@/v3/ui/fixtures';
 import { eventFormFixtures } from '@/v3/events/fixtureIndex';
 import { rosterLeaderFixtures } from '@/v3/roster/leader/fixtureIndex';
@@ -51,6 +52,8 @@ import { arrivalSkeletonFixtures } from '@/v3/arrival/skeleton/fixtureIndex';
 import { arrivalHomeFixtures } from '@/v3/arrival/home/fixtureIndex';
 import { arrivalRunsheetFixtures } from '@/v3/arrival/runsheet/fixtureIndex';
 import { resetFixtures } from '@/v3/reset/fixtures';
+import { s671PhoneFixtures } from '@/v3/bulk/words/s671PhoneIndex';
+import { s671WordsFixtures } from '@/v3/bulk/words/s671WordsIndex';
 import { songsFixtures } from '@/v3/songs/fixtures/fixtureIndex';
 
 /**
@@ -115,5 +118,8 @@ export const fixtureRegistry: Record<string, ComponentType> = {
   ...arrivalHomeFixtures,
   ...arrivalRunsheetFixtures,
   ...resetFixtures,
+  ...s671PhoneFixtures,
+  ...s671WordsFixtures,
   ...songsFixtures,
+  ...keyboardBarFixtures,
 };

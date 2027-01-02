@@ -8,12 +8,19 @@ export function changes(count: number): string {
   return `${count} ${count === 1 ? 'change' : 'changes'}`;
 }
 
+/**
+ * A Save that got no answer (issue 786). Try again sends the same Save, which stores nothing twice. The bar leaves
+ * the last sentence out: its button says it, and on a phone the words then fit beside the buttons.
+ */
+export const NO_ANSWER = { lead: 'No answer', rest: ', so it may have been saved' } as const;
+
 /** What the Table's one bar is saying. */
 export type DraftBarState =
   | { kind: 'changed'; count: number }
   | { kind: 'saving'; count: number }
   | { kind: 'saved' }
-  | { kind: 'failed'; count: number }
+  /** `unanswered`: no answer came, so the server may hold the changes. */
+  | { kind: 'failed'; count: number; unanswered?: boolean }
   | { kind: 'partly'; notSaved: number; saved: number }
   | { kind: 'review'; review: number; count: number }
   /** `unkept`: the device does not hold the draft, so only this page does. */
@@ -32,6 +39,7 @@ export function barText(state: DraftBarState): { lead: string; rest?: string; st
     case 'saved':
       return { lead: 'Saved' };
     case 'failed':
+      if (state.unanswered) return { lead: NO_ANSWER.lead, rest: NO_ANSWER.rest, stays: true };
       return { lead: 'Could not save', rest: ` · ${changes(state.count)} ${state.count === 1 ? 'is' : 'are'} still here` };
     case 'partly':
       return { lead: `${state.notSaved} not saved`, rest: ` · ${state.saved} saved` };

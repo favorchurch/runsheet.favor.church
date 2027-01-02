@@ -288,7 +288,7 @@ describe('reconnect', () => {
     openEditorOn('Sermon');
     type('Title', 'Sermon part 3');
     press('Save');
-    await waitFor(() => expect(within(editor()!).getByRole('alert')).toHaveTextContent('Could not save. Your changes are still here.'));
+    await waitFor(() => expect(within(editor()!).getByRole('alert')).toHaveTextContent('No answer, so it may have been saved. Press Try again to check.'));
     expect(field('Title')).toHaveValue('Sermon part 3');
     expect(await keptCells(w.device)).toEqual([expect.objectContaining({ value: 'Sermon part 3' })]);
     press('Try again');

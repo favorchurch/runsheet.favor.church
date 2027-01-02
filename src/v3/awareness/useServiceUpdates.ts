@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { PlanActivity } from '@/lib/v3/plan/types';
+import type { PlanActivity, PlanColumn } from '@/lib/v3/plan/types';
 import type { V3ChangeLogEntry, V3GetChangeLogResult, V3PresenceActionResult, V3PresenceEntry } from '@/lib/v3/store/types';
 import { reportActionError } from '@/v3/recovery/appUpdate';
 import type { WorkspaceChanges } from '@/v3/workspace/types';
@@ -21,7 +21,9 @@ import type { AwarenessClient } from './types';
 export interface ServiceUpdatesOptions {
   channelId: number;
   /** The plan's activities as shown now: names the changed activities and finds rows to tint. */
-  activities: readonly PlanActivity[];
+  activities: PlanActivity[];
+  /** The plan's columns: their names stand in the change lines. */
+  columns: PlanColumn[];
   client: AwarenessClient;
   /** Someone else's changes landed: reload the plan (expanded rows and the view are kept). */
   onRemoteChange?: (changes: readonly V3ChangeLogEntry[]) => void;
@@ -43,7 +45,7 @@ export interface ServiceUpdatesOptions {
 export interface ServiceUpdates {
   /** False until the store answers, and when it is not configured. */
   available: boolean;
-  /** Unseen changes by others, for the change bar, dots and Recent changes. */
+  /** Unseen changes by others, for the dots, change lines and Recent changes. */
   changes?: WorkspaceChanges;
   /** Activity id -> who else is editing it. */
   editing: Readonly<Record<number, string>>;
@@ -51,7 +53,6 @@ export interface ServiceUpdates {
   others: V3PresenceEntry[];
   /** "Paolo Reyes changed MC2." while it shows. */
   toast: string | null;
-  markSeen(): void;
 }
 
 /** The highest revision among the entries, or `floor` (no spread: a full log may be thousands long). */
@@ -66,13 +67,14 @@ function isVisible(): boolean {
 /**
  * Change awareness for an open service (SPEC "Change awareness", "Collaboration"): a presence
  * heartbeat and a change-log poll every 5 s while the page is visible, once a minute while hidden,
- * backing off on failures. Changes by others since the last visit are marks until "Mark as seen"
- * or leaving the service, which moves the seen marker. A change that lands while open tints its
+ * backing off on failures. Changes by others since the last visit are marks until
+ * leaving the service, which moves the seen marker. A change that lands while open tints its
  * row once, shows a toast and asks for a reload. No modal and no notifications.
  */
 export function useServiceUpdates({
   channelId,
   activities,
+  columns,
   client,
   onRemoteChange,
   editingItemId = null,
@@ -290,17 +292,12 @@ export function useServiceUpdates({
     return () => clearTimeout(timer);
   }, [toast, toastMs, hold]);
 
-  const markSeen = useCallback(() => {
-    setUnseen([]);
-    if (started.current) writeSeen(channelId, revision.current);
-  }, [channelId, writeSeen]);
-
   const changes = useMemo(
-    () => toWorkspaceChanges(unseen, activities, nowMs, markSeen),
-    [unseen, activities, nowMs, markSeen],
+    () => toWorkspaceChanges(unseen, { activities, columns }, nowMs),
+    [unseen, activities, columns, nowMs],
   );
   const editing = useMemo(() => editingByItem(presence, selfId), [presence, selfId]);
   const others = useMemo(() => otherPeople(presence, selfId), [presence, selfId]);
 
-  return { available, changes, editing, others, toast: hold ? null : (toast?.text ?? null), markSeen };
+  return { available, changes, editing, others, toast: hold ? null : (toast?.text ?? null) };
 }

@@ -1,25 +1,28 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
-import { useLayoutEffect } from 'react';
+import { Suspense, use, useEffect, useLayoutEffect, useState } from 'react';
 import { SongSheet } from '@/v3/actions/SongSheet';
 import { AppShell } from '@/v3/shell/AppShell';
 import { PageHeader } from '@/v3/shell/PageHeader';
 import { useShellLiveNavScope } from '@/v3/shell/ShellContext';
 import type { ReadLiveNav } from '@/v3/shell/liveNavigation';
 import type { ShellUser } from '@/v3/shell/shellUser';
-import { SongsScreen, type SongsLoaders, type SongsScreenProps } from '../SongsScreen';
+import { SongsPending, SongsScreen, type SongsLoaders, type SongsScreenProps } from '../SongsScreen';
 import {
   FIXTURE_NOW,
+  fixtureArtists,
   fixtureEditing,
   fixtureHistory,
-  fixtureLibrary,
+  fixturePage,
+  fixturePageUsage,
   fixtureSong,
   fixtureSongDetails,
-  fixtureUsage,
-  fixtureWords,
-  manySongs,
-  manyUsage,
+  manyLibrary,
+  mockLibrary,
+  pagedLibrary,
+  writtenLibrary,
+  type MadeLibrary,
 } from './data';
 import '@/v3/shell/shell.css';
 import '@/v3/workspace/workspace.css';
@@ -37,11 +40,19 @@ const SAVE_MS = 400;
 
 const never = () => new Promise<never>(() => undefined);
 
-function loaders(canEdit: boolean, over: Partial<SongsLoaders> = {}): SongsLoaders {
+function loaders(
+  canEdit: boolean,
+  over: Partial<SongsLoaders> = {},
+  made: MadeLibrary = mockLibrary(),
+  saving: Parameters<typeof fixtureEditing>[0] = {},
+): SongsLoaders {
+  const editing = fixtureEditing({ ms: SAVE_MS, made, ...saving });
+  /** With what was saved on this screen since it was opened. */
+  const held = () => (canEdit ? editing.library(made) : made);
   return {
-    library: async () => ({ ok: true, canEdit, songs: fixtureLibrary(canEdit) }),
-    words: async () => ({ ok: true, words: fixtureWords() }),
-    usage: async () => ({ ok: true, usage: fixtureUsage() }),
+    page: async (query) => fixturePage(canEdit, query, held()),
+    artists: async (query) => fixtureArtists(query, held()),
+    usage: async (ids) => fixturePageUsage(ids, held()),
     song: async (songId) => {
       const song = fixtureSong(songId, canEdit);
       return song ? { ok: true, canEdit, song } : { ok: false, error: 'Not found.', notFound: true };
@@ -50,16 +61,16 @@ function loaders(canEdit: boolean, over: Partial<SongsLoaders> = {}): SongsLoade
       const history = fixtureHistory(songId);
       return history ? { ok: true, history } : { ok: false, error: 'Not found.', notFound: true };
     },
-    ...(canEdit ? { editing: fixtureEditing({ ms: SAVE_MS }) } : {}),
+    ...(canEdit ? { editing } : {}),
     ...over,
   };
 }
 
 const EDITS = loaders(true);
 const READS = loaders(false);
-const LOADING = loaders(true, { library: never });
-const FAILED = loaders(true, { library: async () => ({ ok: false, error: 'Could not load songs from Rock. Try again.' }) });
-const EMPTY = loaders(true, { library: async () => ({ ok: true, canEdit: true, songs: [] }) });
+const LOADING = loaders(true, { page: never });
+const FAILED = loaders(true, { page: async () => ({ ok: false, error: 'Could not load songs from Rock. Try again.' }) });
+const EMPTY = loaders(true, {}, { songs: [], words: {}, usage: {} });
 const USAGE_LOADING = loaders(true, { usage: never });
 const USAGE_FAILED = loaders(true, { usage: async () => ({ ok: false, error: 'Could not load songs from Rock. Try again.' }) });
 const HISTORY_LOADING = loaders(true, { history: never });
@@ -67,13 +78,13 @@ const HISTORY_FAILED = loaders(true, {
   history: async () => ({ ok: false, error: 'Could not load where this song was sung. Try again.' }),
 });
 const SONG_FAILED = loaders(true, { song: async () => ({ ok: false, error: 'Could not load this song. Try again.' }) });
-const FIVE_HUNDRED = loaders(true, {
-  library: async () => ({ ok: true, canEdit: true, songs: fixtureLibrary(true, manySongs(500)) }),
-  usage: async () => ({ ok: true, usage: manyUsage(500) }),
-});
+const FIVE_HUNDRED = loaders(true, {}, manyLibrary(500));
+const PAGES = loaders(true, {}, pagedLibrary());
+const WRITTEN = loaders(true, {}, writtenLibrary());
+const ARTISTS_FAILED = loaders(true, { artists: async () => ({ ok: false, error: 'Could not load songs from Rock. Try again.' }) });
 
-const NOT_SAVED = loaders(true, { editing: fixtureEditing({ lost: 1, ms: SAVE_MS }) });
-const CHANGED_MEANWHILE = loaders(true, { editing: fixtureEditing({ other: { key: 'A', bpm: '96' }, ms: SAVE_MS }) });
+const NOT_SAVED = loaders(true, {}, mockLibrary(), { lost: 1 });
+const CHANGED_MEANWHILE = loaders(true, {}, mockLibrary(), { other: { key: 'A', bpm: '96' } });
 
 /** A service running all of today, so the live Runsheet tab shows on Songs as on every screen. */
 const runningService: ReadLiveNav = async () => [
@@ -107,6 +118,32 @@ function Scene({ user = ADMIN, data = EDITS, view, online, live = false, initial
   return (
     <AppShell user={user} rosterCount={1} current="songs" readLiveNav={live ? runningService : undefined} homeCampus={live ? 'MNL' : null}>
       <SongsScreen loaders={data} online={online} now={FIXTURE_NOW} initialSungOpen={initialSungOpen} typed={typed} />
+    </AppShell>
+  );
+}
+
+/** How long the page's loading state stands in the scene below. */
+const REFRESH_MS = 400;
+
+function Until({ read }: { read: Promise<void> | null }) {
+  if (read) use(read);
+  return null;
+}
+
+/** The list under the route's own loading state, as when the app router reads the page again: at a `fixture:refresh` event. */
+function RefreshScene() {
+  const [read, setRead] = useState<Promise<void> | null>(null);
+  useEffect(() => {
+    const refresh = () => setRead(new Promise((done) => setTimeout(done, REFRESH_MS)));
+    window.addEventListener('fixture:refresh', refresh);
+    return () => window.removeEventListener('fixture:refresh', refresh);
+  }, []);
+  return (
+    <AppShell user={ADMIN} rosterCount={1} current="songs" homeCampus={null}>
+      <Suspense fallback={<SongsPending />}>
+        <Until read={read} />
+        <SongsScreen loaders={PAGES} now={FIXTURE_NOW} />
+      </Suspense>
     </AppShell>
   );
 }
@@ -162,6 +199,10 @@ export const LibraryLive = () => <Scene live />;
 export const LibraryUsageLoading = () => <Scene data={USAGE_LOADING} />;
 export const LibraryUsageError = () => <Scene data={USAGE_FAILED} />;
 export const LibraryFiveHundred = () => <Scene data={FIVE_HUNDRED} />;
+export const LibraryPages = () => <Scene data={PAGES} />;
+export const LibraryRefresh = () => <RefreshScene />;
+export const Artists = () => <Scene data={WRITTEN} view="view=songwriters" />;
+export const ArtistsError = () => <Scene data={ARTISTS_FAILED} view="view=songwriters" />;
 
 export const SongAdmin = () => <Scene view="song=1001" />;
 export const SongEditor = () => <Scene user={EDITOR} view="song=1001" />;

@@ -1,3 +1,4 @@
+@import '../songs/song-video.css';
 /*
  * Service actions (SPEC "Other capabilities kept"): Share, Export PDF, Duplicate, Compare, Copy
  * changes, Delete and the song sheet. Values come only from tokens.css; the only literal lengths

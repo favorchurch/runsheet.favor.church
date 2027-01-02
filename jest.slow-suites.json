@@ -1,4 +1,5 @@
 [
   "src/v3/workspace/__tests__/ServiceWorkspace.test.tsx",
-  "src/v3/editor/__tests__/ActivityEditor.test.tsx"
+  "src/v3/editor/__tests__/ActivityEditor.test.tsx",
+  "src/v3/songs/__tests__/SongsScreen.form.test.tsx"
 ]

@@ -105,6 +105,26 @@ export function usesFor(sources: UsageSources, viewer: UsageViewer, onlySongId?:
   return uses;
 }
 
+/**
+ * Only what `usesFor` can count: the rows that link a song, their values and their runsheets. It gives the same
+ * uses as the whole of `sources`, and is a good deal smaller to keep.
+ */
+export function linkedSources(sources: UsageSources): UsageSources {
+  const linked = new Set(
+    sources.values
+      .filter((value) => value.AttributeId === sources.songFieldId && Number.parseInt(value.Value ?? '', 10) > 0)
+      .map((value) => value.EntityId),
+  );
+  const rows = sources.rows.filter((row) => linked.has(row.Id));
+  const withRows = new Set(rows.map((row) => row.ContentChannelId));
+  return {
+    ...sources,
+    rows,
+    values: sources.values.filter((value) => linked.has(value.EntityId)),
+    channels: sources.channels.filter((channel) => withRows.has(channel.Id)),
+  };
+}
+
 const when = (use: SongUse) => `${use.date}_${parseTimeToSortSignature(use.time) || '00:00:00'}`;
 const soonestFirst = (a: SongUse, b: SongUse) => when(a).localeCompare(when(b)) || a.serviceId - b.serviceId;
 

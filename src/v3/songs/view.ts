@@ -2,12 +2,16 @@
  * The library screen's rules (issue 669): what the address holds, which songs show and in what
  * order, and the counts in the menus. Pure.
  */
-import { doubleIds, searchText, tempoOf, toLibrarySong, type TempoBand } from '@/lib/v3/songs/library';
+import { byArtist } from '@/lib/v3/songs/artists';
+import { searchText, tempoOf, type TempoBand } from '@/lib/v3/songs/library';
 import { MAJOR_KEYS, MINOR_KEYS } from '@/lib/v3/songs/serviceKey';
-import type { LibrarySong, MissingDetail, SongPage, SongUsageSummary } from '@/lib/v3/songs/types';
+import type { LibrarySong, MissingDetail, SongUsageSummary } from '@/lib/v3/songs/types';
 
 /** Why a control that changes a song is off. */
 export const OFFLINE_NOTE = 'Songs need a connection.';
+
+/** What the list of artists is called on screen, in this one place: Rock's artist line names the songwriters. Rico, 2 January 2027. */
+export const ARTISTS = { tab: 'Songwriters', all: 'All songwriters', none: 'No songwriter', find: 'Find songwriters', one: 'songwriter', many: 'songwriters' };
 
 export const SORTS = [
   ['az', 'Title, A to Z'],
@@ -33,6 +37,10 @@ const KEY_ORDER: readonly string[] = [...MAJOR_KEYS, ...MINOR_KEYS];
 export const NO_KEY = 'none';
 
 export interface SongsAddress {
+  /** The list of songs, or of artists. A song or a form is open over the songs alone. */
+  view: 'songs' | 'artists';
+  /** Only the songs of this artist: a name, or `NO_ARTIST`. */
+  artist: string;
   find: string;
   key: string;
   tempo: TempoBand | '';
@@ -40,13 +48,15 @@ export interface SongsAddress {
   sort: SongSort;
   missing: MissingDetail | '';
   archived: boolean;
+  /** Of the list, from 1. */
+  page: number;
   /** The open song. */
   song: number | null;
   /** The form in the open song's place: of that song, or of a new one. */
   form: 'edit' | 'new' | '';
 }
 
-export const EMPTY_ADDRESS: SongsAddress = { find: '', key: '', tempo: '', theme: '', sort: 'az', missing: '', archived: false, song: null, form: '' };
+export const EMPTY_ADDRESS: SongsAddress = { view: 'songs', artist: '', find: '', key: '', tempo: '', theme: '', sort: 'az', missing: '', archived: false, page: 1, song: null, form: '' };
 
 const oneOf = <T extends string>(value: string | null, allowed: readonly T[]): T | undefined =>
   allowed.find((candidate) => candidate === value);
@@ -54,9 +64,13 @@ const oneOf = <T extends string>(value: string | null, allowed: readonly T[]): T
 export function readSongsAddress(search: string): SongsAddress {
   const q = new URLSearchParams(search);
   const id = Number(q.get('song'));
+  const page = Number(q.get('page'));
   const isNew = q.get('new') === '1';
   const song = !isNew && Number.isSafeInteger(id) && id > 0 ? id : null;
+  const artist = q.get('songwriter') ?? '';
   return {
+    view: q.get('view') === 'songwriters' && !artist && !isNew && song === null ? 'artists' : 'songs',
+    artist,
     find: q.get('find') ?? '',
     key: q.get('key') ?? '',
     tempo: oneOf(q.get('tempo'), TEMPOS.map(([band]) => band)) ?? '',
@@ -64,6 +78,7 @@ export function readSongsAddress(search: string): SongsAddress {
     sort: oneOf(q.get('sort'), SORTS.map(([sort]) => sort)) ?? 'az',
     missing: oneOf(q.get('missing'), GAPS) ?? '',
     archived: q.get('archived') === '1',
+    page: Number.isSafeInteger(page) && page > 1 ? page : 1,
     song,
     form: isNew ? 'new' : song !== null && q.get('edit') === '1' ? 'edit' : '',
   };
@@ -72,7 +87,9 @@ export function readSongsAddress(search: string): SongsAddress {
 /** The same address with this view in its query. Other parameters stay. */
 export function writeSongsAddress(href: string, address: SongsAddress): string {
   const url = new URL(href);
-  const values: Record<Exclude<keyof SongsAddress, 'form'> | 'edit' | 'new', string> = {
+  const values: Record<Exclude<keyof SongsAddress, 'form' | 'artist'> | 'songwriter' | 'edit' | 'new', string> = {
+    view: address.view === 'songs' ? '' : 'songwriters',
+    songwriter: address.artist,
     find: address.find,
     key: address.key,
     tempo: address.tempo,
@@ -80,6 +97,7 @@ export function writeSongsAddress(href: string, address: SongsAddress): string {
     sort: address.sort === 'az' ? '' : address.sort,
     missing: address.missing,
     archived: address.archived ? '1' : '',
+    page: address.page > 1 ? String(address.page) : '',
     song: address.song === null ? '' : String(address.song),
     edit: address.form === 'edit' ? '1' : '',
     new: address.form === 'new' ? '1' : '',
@@ -105,22 +123,23 @@ export function isFiltering(address: SongsAddress): boolean {
   return Boolean(address.find.trim() || address.key || address.tempo || address.theme || address.missing || address.archived);
 }
 
+/** How many filters are on. Find shows its own text, so it is not one of them, and nor is Sort. */
+export function filtersOn({ key, tempo, theme, missing, archived }: SongsAddress): number {
+  return [key, tempo, theme, missing, archived].filter(Boolean).length;
+}
+
+/** The same rows in the same order, as far as the address says. */
+export function sameList(a: SongsAddress, b: SongsAddress): boolean {
+  return sameAddress({ ...a, song: null, form: '' }, { ...b, song: null, form: '' });
+}
+
 export const CLEARED: Partial<SongsAddress> = { find: '', key: '', tempo: '', theme: '', missing: '', archived: false };
 
 export function emptyMessage(address: SongsAddress): string {
   const find = address.find.trim();
+  if (address.artist && !isFiltering(address)) return `No songs of this ${ARTISTS.one}.`;
   if (address.archived && !find) return 'No archived songs.';
   return find ? `No songs match “${find}”.` : 'No songs match these filters.';
-}
-
-/** The library with the songs saved since it was read. Which titles are doubled may have changed with them. */
-export function withSaved(songs: readonly LibrarySong[], saved: readonly SongPage[]): readonly LibrarySong[] {
-  if (!saved.length) return songs;
-  const rows = new Map(songs.map((song) => [song.id, song]));
-  for (const page of saved) rows.set(page.id, toLibrarySong(page));
-  const all = [...rows.values()];
-  const doubles = doubleIds(all);
-  return all.map(({ double: _was, ...song }) => (doubles.has(song.id) ? { ...song, double: true } : song));
 }
 
 /** What everyone who can open Runsheet may see of a library: no archived song, and no mark for editors. */
@@ -161,9 +180,11 @@ export function visibleSongs(
   usage: SongUsage | undefined,
 ): LibrarySong[] {
   const find = plain(address.find.trim().toLowerCase());
+  const isTheirs = address.artist ? byArtist(address.artist) : undefined;
   return songs
     .filter(
       (song) =>
+        (!isTheirs || isTheirs(song)) &&
         song.archived === address.archived &&
         (!find || (index.get(song.id) ?? '').includes(find)) &&
         (!address.key || (address.key === NO_KEY ? !song.key : song.key === address.key)) &&

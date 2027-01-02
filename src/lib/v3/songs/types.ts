@@ -4,7 +4,10 @@
  */
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import type { SheetMusicLink, SongSection } from '@/types/Song';
+import type { SongFacets, SongSort, SongsAddress } from '@/v3/songs/view';
+import type { Artist } from './artists';
 import type { EditableSong, SongChanges, SongErrors } from './edit';
+import type { LetterPlaces } from './letters';
 
 export type MissingDetail = 'artist' | 'original key' | 'BPM' | 'time' | 'CCLI' | 'themes' | 'lyrics';
 
@@ -12,7 +15,10 @@ export type MissingDetail = 'artist' | 'original key' | 'BPM' | 'time' | 'CCLI' 
 export interface LibrarySong {
   id: number;
   title: string;
+  /** The songwriters. */
   artist?: string;
+  /** The band or performer, "Artist" on screen. Most songs have none yet, so it is not a missing detail. */
+  performer?: string;
   /** The original key, as typed. */
   key?: string;
   bpm?: string;
@@ -46,12 +52,72 @@ export interface SongRefusal {
 
 export type LibraryAnswer = { ok: true; songs: LibrarySong[]; canEdit: boolean } | SongRefusal;
 
-/** The words of each song's lyrics, in lower case, by song id. A song with no lyrics is not in it. */
-export type LibraryWordsAnswer = { ok: true; words: Record<number, string> } | SongRefusal;
+/** What the Songs list asks the server for: the list part of its address, and which page. */
+export type SongsQuery = Partial<Pick<SongsAddress, 'artist' | 'find' | 'key' | 'tempo' | 'theme' | 'sort' | 'missing' | 'archived'>> & {
+  /** From 1. Past the end gives the last page. */
+  page?: number;
+};
+
+/** One page of the library, searched, filtered and sorted over all of it. */
+export type SongsPageAnswer =
+  | {
+      ok: true;
+      canEdit: boolean;
+      /** The rows of this page, at most 50. They carry no lyrics. */
+      songs: LibrarySong[];
+      /** How many songs fit the query. */
+      total: number;
+      page: number;
+      /** At least 1. */
+      pages: number;
+      /** How many songs are in use, whatever is asked for. */
+      songCount: number;
+      /** The counts in the menus, over the whole library. */
+      facets: SongFacets;
+      /** The order the rows are in: A to Z when usage was needed and could not be read. */
+      sort: SongSort;
+      /** Where each letter starts, over every page. Only of a list in order of title. */
+      letters?: LetterPlaces;
+      /** Of the songs of this page, when the list is sorted by usage. Otherwise ask `readPageUsage`. */
+      usage?: Record<number, SongUsageSummary>;
+      usageFailed?: true;
+    }
+  | SongRefusal;
+
+/** What the list of artists asks the server for. */
+export interface ArtistsQuery {
+  find?: string;
+  /** From 1. Past the end gives the last page. */
+  page?: number;
+}
+
+/** One page of the artists of the songs in use. */
+export type ArtistsPageAnswer =
+  | {
+      ok: true;
+      /** The rows of this page, at most 50. */
+      artists: Artist[];
+      /** How many rows fit the query. */
+      total: number;
+      page: number;
+      /** At least 1. */
+      pages: number;
+      /** How many names there are, whatever is asked for. */
+      artistCount: number;
+      /** Where each letter starts, over every page. */
+      letters: LetterPlaces;
+      /** When songs were sung could not be read: the songs of each artist are by title. */
+      usageFailed?: true;
+    }
+  | SongRefusal;
+
+/** The song in use that already has this title, when there is one. */
+export type SongTitleAnswer = { ok: true; twin?: Pick<LibrarySong, 'id' | 'title' | 'artist' | 'key'> } | SongRefusal;
 
 export type SongAnswer = { ok: true; song: SongPage; canEdit: boolean } | SongRefusal;
 
-export type SongFormAnswer = { ok: true; form: EditableSong } | SongRefusal;
+/** `archived`: the song is not in use, so its form is not opened. */
+export type SongFormAnswer = { ok: true; form: EditableSong; archived?: boolean } | SongRefusal;
 
 /** A save or an add that was not done. */
 export interface SongSaveRefusal extends SongRefusal {

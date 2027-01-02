@@ -1,13 +1,13 @@
 'use client';
 
 import { ChevronDownIcon, ChevronUpIcon, EllipsisHorizontalIcon, ExclamationCircleIcon, PlusIcon, TrashIcon, XMarkIcon } from '@heroicons/react/24/outline';
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from 'react';
 import { generateSiblingKey } from '@/lib/runsheetSiblingKey';
 import { SIGNED_OUT_MESSAGE } from '@/lib/signedOut';
 import { changedDetails, emptySong, SONG_DETAILS, type EditableSong, type SongChanges, type SongDetail } from '@/lib/v3/songs/edit';
 import { titleNorm } from '@/lib/v3/songs/library';
 import { MAJOR_KEYS, MINOR_KEYS } from '@/lib/v3/songs/serviceKey';
-import type { LibrarySong, SongFormAnswer, SongPage, SongSaveAnswer } from '@/lib/v3/songs/types';
+import type { SongFormAnswer, SongPage, SongSaveAnswer, SongTitleAnswer } from '@/lib/v3/songs/types';
 import { askToLeave, useLeaveGuard } from '@/v3/draft/leave';
 import { endScrollHold, getPending, keepEditing } from '@/v3/draft/leave/guard';
 import { LeaveDialog } from '@/v3/draft/ui/LeaveDialog';
@@ -43,6 +43,8 @@ export interface SongEditing {
   form: (songId: number) => Promise<SongFormAnswer>;
   save: (songId: number, base: SongChanges, next: SongChanges) => Promise<SongSaveAnswer>;
   add: (guid: string, song: SongChanges) => Promise<SongSaveAnswer>;
+  /** Whether a title is in the library already. */
+  title: (title: string) => Promise<SongTitleAnswer>;
 }
 
 export interface SongFormProps extends PaneBarRefs {
@@ -51,8 +53,8 @@ export interface SongFormProps extends PaneBarRefs {
   /** Its title, for the bar. */
   title?: string;
   editing: SongEditing;
-  /** The library, for known themes and titles already there. */
-  songs: readonly LibrarySong[];
+  /** The themes the library knows. */
+  themes: readonly string[];
   online: boolean;
   /** Focus goes into the form: it was opened by a press, not by its address. */
   takeFocus: boolean;
@@ -67,14 +69,25 @@ export interface SongFormProps extends PaneBarRefs {
   typed?: SongChanges;
 }
 
+/** A new title is looked up this long after the last key. */
+const TITLE_WAIT_MS = 300;
+
 /** The place of an open song, as its form (issue 669, A4). */
 export function SongForm(props: SongFormProps) {
-  const { song, title, editing, onLeave, headingRef, backRef, closeRef, headingId } = props;
+  const { song, title, editing, onLeave, inWindow, outRef, headingRef, headingId } = props;
   // Said once, as it opens: the song is read after that.
   const [takeFocus] = useState(props.takeFocus);
   const isNew = song === 'new';
   const [attempt, setAttempt] = useState(0);
   const answer = useAnswer(isNew ? null : () => editing.form(song), attempt);
+  const start = answer?.ok && !answer.archived ? answer.form : undefined;
+  // An archived song has no form: its address gives the song.
+  const archived = answer?.ok && answer.archived;
+  useEffect(() => {
+    if (archived) onLeave();
+    // Once, when the answer says so.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [archived]);
 
   // While the song is read there is no field yet: focus waits on the heading.
   useEffect(() => {
@@ -85,8 +98,8 @@ export function SongForm(props: SongFormProps) {
 
   let body: ReactNode;
   if (isNew) body = <Fields {...props} takeFocus={takeFocus} start={emptySong()} />;
-  else if (answer?.ok) body = <Fields {...props} takeFocus={takeFocus} start={answer.form} />;
-  else if (answer === undefined) body = <MiniLoading label="Loading song" rows={4} />;
+  else if (start) body = <Fields {...props} takeFocus={takeFocus} start={start} />;
+  else if (answer === undefined || answer?.ok) body = <MiniLoading label="Loading song" rows={4} />;
   else if (answer?.notFound) body = <Note>This song is not in the library.</Note>;
   else {
     body = (
@@ -111,12 +124,12 @@ export function SongForm(props: SongFormProps) {
         sub={isNew ? undefined : ((answer?.ok ? answer.form.title : undefined) ?? title)}
         backLabel="Cancel"
         onClose={() => askToLeave(onLeave)}
+        inWindow={inWindow}
+        outRef={outRef}
         headingRef={headingRef}
-        backRef={backRef}
-        closeRef={closeRef}
         headingId={headingId}
       />
-      {isNew || answer?.ok ? body : <div className="sg-body">{body}</div>}
+      {isNew || start ? body : <div className="sg-body">{body}</div>}
     </>
   );
 }
@@ -154,7 +167,7 @@ function FieldError({ id, children }: { id: string; children: ReactNode }) {
   );
 }
 
-function Fields({ song, editing, songs, online, takeFocus, dirty, onLeave, onOpenSong, onSaved, typed, start, headingRef }: SongFormProps & { start: EditableSong }) {
+function Fields({ song, editing, themes: knownThemes, online, takeFocus, dirty, onLeave, onOpenSong, onSaved, typed, start, headingRef }: SongFormProps & { start: EditableSong }) {
   const isNew = song === 'new';
   const id = useId();
   const form = useRef<HTMLFormElement>(null);
@@ -290,7 +303,6 @@ function Fields({ song, editing, songs, online, takeFocus, dirty, onLeave, onOpe
   });
 
   /* ---------- themes, chord sheets, sections ---------- */
-  const knownThemes = useMemo(() => [...new Set(songs.flatMap((one) => (one.archived ? [] : one.themes)))].sort(), [songs]);
   const addThemes = (text: string) => {
     if (held.current.busy) return;
     const { themes } = held.current.draft;
@@ -334,7 +346,25 @@ function Fields({ song, editing, songs, online, takeFocus, dirty, onLeave, onOpe
   };
 
   const norm = isNew ? titleNorm(draft.title) : '';
-  const twin = norm ? songs.find((one) => !one.archived && titleNorm(one.title) === norm) : undefined;
+  const [found, setFound] = useState<{ norm: string; twin: Extract<SongTitleAnswer, { ok: true }>['twin'] }>();
+  useEffect(() => {
+    if (!norm || !online) return;
+    let live = true;
+    const timer = window.setTimeout(() => {
+      // Without an answer nothing is pointed out: the form still saves.
+      editing.title(held.current.draft.title).then(
+        (answer) => live && answer.ok && setFound({ norm, twin: answer.twin }),
+        () => undefined,
+      );
+    }, TITLE_WAIT_MS);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+    // `norm` says what of the title matters, and the loader's identity is not a reason to ask again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [norm, online]);
+  const twin = found?.norm === norm ? found.twin : undefined;
 
   /* ---------- saving ---------- */
   const send = async (from: EditableSong, next: EditableSong): Promise<SongSaveAnswer> => {
@@ -402,7 +432,7 @@ function Fields({ song, editing, songs, online, takeFocus, dirty, onLeave, onOpe
   const changed = Boolean(theme.trim()) || draftText(draft) !== opened;
   const mine = conflict ? fromDraft(draft) : base;
   const differing = conflict ? SONG_DETAILS.filter((detail) => detail in conflict.now) : [];
-  const text = (detail: 'title' | 'artist') => ({
+  const text = (detail: 'title' | 'artist' | 'performer') => ({
     label: DETAIL_LABEL[detail],
     value: draft[detail],
     error: errors.fields[detail],
@@ -450,6 +480,7 @@ function Fields({ song, editing, songs, online, takeFocus, dirty, onLeave, onOpe
           </Note>
         ) : null}
         <TextField {...text('artist')} />
+        <TextField {...text('performer')} hint="The band or performer" />
         <div className="sg-two">
           <div className="sg-sel">
             <Select label={DETAIL_LABEL.key} value={draft.key} error={errors.fields.key} onChange={(event) => update({ key: event.target.value })}>

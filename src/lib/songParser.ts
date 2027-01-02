@@ -43,7 +43,10 @@ export const MARKDOWN_LINK = /\[((?:[^[\]\n]|\[[^[\]\n]*\])*)\]\(((?:[^()\n]|\([
 
 /** The labels one detail of a song is stored under. The first one with a value counts. */
 export const META_LABELS = {
+  /** The songwriters: that is who Rock's artist line names. */
   artist: ['artist', 'artists', 'author', 'writer'],
+  /** The band or performer, "Artist" on screen (issue 804). */
+  performer: ['performer'],
   version: ['version', 'arrangement'],
   key: ['key', 'original key'],
   bpm: ['bpm', 'tempo'],
@@ -197,6 +200,7 @@ export function parseRockSongContent(item: {
     title: rawTitle,
     cleanTitle: cleanTitleStr || rawTitle,
     artist: factOf(META_LABELS.artist),
+    performer: factOf(META_LABELS.performer),
     version: factOf(META_LABELS.version),
     versionNote,
     key: factOf(META_LABELS.key),

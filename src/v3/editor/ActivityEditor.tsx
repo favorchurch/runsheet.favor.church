@@ -28,6 +28,7 @@ import { getPending } from '@/v3/draft/leave/guard';
 import { EditorFoot, FieldChanged } from '@/v3/draft/ui/editorParts';
 import { EDITOR_WORDS } from '@/v3/draft/ui/words';
 import { Button, IconButton } from '@/v3/ui';
+import { EditorServiceContext } from '@/v3/workspace/otherEditor/shared';
 import type { WorkspaceSong } from '@/v3/workspace/types';
 import { EditorDraftContext, type EditorDraft } from './draftContext';
 import type { MorphPose } from './morph';
@@ -99,6 +100,7 @@ function DraftedEditor({ activity, plan, services, onSongPicked, onClose, pose, 
 
   useEffect(() => headingRef.current?.focus(), [activity.id]);
   const history = useContext(HistoryContext);
+  const service = useContext(EditorServiceContext);
   useFieldVisits(history, sectionRef, activity.id);
 
   /** The value on screen: the draft is laid over `activity` already. */
@@ -182,6 +184,7 @@ function DraftedEditor({ activity, plan, services, onSongPicked, onClose, pose, 
         <div className="v3-sheet-h v3-ed-h">
           <h2 id={`${ids}-h`} ref={headingRef} tabIndex={-1}>
             {isSection ? (draft.isNew ? 'New section' : 'Edit section') : draft.isNew ? EDITOR_WORDS.newTitle : 'Edit activity'}
+            {service ? ` · ${service}` : ''}
           </h2>
           <span className="v3-small v3-muted">
             {draft.offline ? (draft.kept ? EDITOR_WORDS.offlineSub : EDITOR_WORDS.unkeptSub) : draft.isNew ? EDITOR_WORDS.newSub : draft.dirty ? EDITOR_WORDS.changedSub : ''}

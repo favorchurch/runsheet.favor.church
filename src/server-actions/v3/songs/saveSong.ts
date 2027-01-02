@@ -20,6 +20,7 @@ import { rockPatch, rockPost } from '@/server-actions/internal/rockFetch';
 import { callerRefusal } from '@/server-actions/v3/plan/callerRefusal';
 import { relativeTime } from '@/v3/awareness/model';
 import { asViewer, isSongId, logFailure, SONG_EDIT_DENIED, SONG_NOT_FOUND } from './internal/asViewer';
+import { forgetSharedLibrary } from './internal/sharedSongs';
 import { readSongItemNow } from './internal/songItems';
 
 const refuse = (error: string): SongSaveRefusal => ({ ok: false, error });
@@ -110,7 +111,11 @@ export async function saveSong(songId: number, base: SongChanges, next: SongChan
         ...(pending.includes('title') ? { Title: normalizeSong(now).title! } : {}),
         ...(content !== (item.Content ?? '') ? { Content: content } : {}),
       };
-      if (!Object.keys(body).length) return saved(item);
+      if (!Object.keys(body).length) {
+        // Perhaps a save sent again: the first one may have ended before it dropped the shared list.
+        forgetSharedLibrary();
+        return saved(item);
+      }
       if (!(await lock.renew())) return BUSY;
 
       let writeError: unknown;
@@ -121,6 +126,8 @@ export async function saveSong(songId: number, base: SongChanges, next: SongChan
         logFailure('song save', error);
         writeError = error;
       }
+      // Also after a lost answer: the write may have landed.
+      forgetSharedLibrary();
       const after = await readBack('song save read back', `Id eq ${songId}`);
       if (!writeError) return saved(after?.item ?? { ...item, ...body });
       // The write may have landed without an answer, so what Rock holds decides.
@@ -154,7 +161,11 @@ export async function addSong(guid: string, song: SongChanges): Promise<SongSave
       } catch (error) {
         return failed('song add', error, NOT_REACHED);
       }
-      if (made) return made.ContentChannelId === SONG_CHANNEL_ID ? saved(made) : INVALID;
+      if (made) {
+        if (made.ContentChannelId !== SONG_CHANNEL_ID) return INVALID;
+        forgetSharedLibrary();
+        return saved(made);
+      }
 
       const item = { Title: full.title, Content: applySongEdit('', emptySong(), full), Status: APPROVED_STATUS };
       if (!(await lock.renew())) return BUSY;
@@ -169,6 +180,7 @@ export async function addSong(guid: string, song: SongChanges): Promise<SongSave
         logFailure('song add', error);
         writeError = error;
       }
+      forgetSharedLibrary();
       const after = await readBack('song add read back', byGuid);
       if (after?.item) return saved(after.item);
       if (!writeError && id > 0) return saved({ Id: id, ...item });

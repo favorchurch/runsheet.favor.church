@@ -1,11 +1,12 @@
 'use client';
 
 import { Fragment, useRef } from 'react';
-import { readLibrary } from '@/server-actions/v3/songs/readLibrary';
-import { readLibraryWords } from '@/server-actions/v3/songs/readLibraryWords';
+import { checkSongTitle } from '@/server-actions/v3/songs/checkSongTitle';
+import { readArtistsPage } from '@/server-actions/v3/songs/readArtistsPage';
 import { readSong } from '@/server-actions/v3/songs/readSong';
 import { readSongForm } from '@/server-actions/v3/songs/readSongForm';
-import { readSongHistory, readSongUsage } from '@/server-actions/v3/songs/readSongUsage';
+import { readSongsPage } from '@/server-actions/v3/songs/readSongsPage';
+import { readPageUsage, readSongHistory } from '@/server-actions/v3/songs/readSongUsage';
 import { addSong, saveSong } from '@/server-actions/v3/songs/saveSong';
 import type { PageRead } from '@/v3/arrival/AccessGate';
 import { useAccessCheck, useConfirmedViewer, useRefusedRead } from '@/v3/arrival/home/useSavedCopy';
@@ -14,12 +15,12 @@ import { useShell } from '@/v3/shell/ShellContext';
 import { SongsPending, SongsScreen, type SongsLoaders } from './SongsScreen';
 
 const LOADERS: SongsLoaders = {
-  library: readLibrary,
-  words: readLibraryWords,
-  usage: readSongUsage,
+  page: readSongsPage,
+  artists: readArtistsPage,
+  usage: readPageUsage,
   song: readSong,
   history: readSongHistory,
-  editing: { form: readSongForm, save: saveSong, add: addSong },
+  editing: { form: readSongForm, save: saveSong, add: addSong, title: checkSongTitle },
 };
 
 /**
