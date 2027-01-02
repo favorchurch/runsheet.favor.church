@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  */
-import { OVERLAY_KEY } from '@/v3/ui/overlayHistory';
+import { OVERLAY_KEY, silentStepPending, stepBackSilently } from '@/v3/ui/overlayHistory';
 import { sheetClosed } from '../historyStep';
 
 beforeEach(() => jest.useFakeTimers());
@@ -30,6 +30,23 @@ describe('waiting for the sheet’s history step', () => {
     window.dispatchEvent(new PopStateEvent('popstate'));
     await Promise.resolve();
     expect(done()).toBe(true);
+  });
+
+  it('waits for every step still on its way, also of an earlier sheet when this one holds no entry yet', async () => {
+    const back = jest.spyOn(window.history, 'back').mockImplementation(() => undefined);
+    window.history.replaceState({ other: 1 }, '');
+    stepBackSilently();
+    stepBackSilently();
+    const done = await settled(sheetClosed()!);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    await Promise.resolve();
+    expect(done()).toBe(false);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    await Promise.resolve();
+    expect(done()).toBe(true);
+    expect(silentStepPending()).toBe(false);
+    expect(sheetClosed()).toBeUndefined();
+    back.mockRestore();
   });
 
   it('does not hold the save when no step ever comes', async () => {

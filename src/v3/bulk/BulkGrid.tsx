@@ -51,6 +51,7 @@ import { peopleCellText, personRoles } from './people/peopleModel';
 import { CellLinkChip, CellLinkField } from './links/CellLink';
 import { songPickWrites } from '@/v3/songs/key/model';
 import { keyEditWrites, OtherServiceKeyOffer } from '@/v3/songs/key';
+import type { SongRef } from '@/v3/actions/ServiceActions';
 import { useSongDetails } from '@/v3/actions/songDetails';
 import { shownActivitySongs, SongLine } from './songs/SongLine';
 import { SONG_PICKER_ATTR, SongPicker } from './songs/SongPicker';
@@ -442,7 +443,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
   };
   const closeRef = useRef(close);
   closeRef.current = close;
-  useCellHistory(editing, () => closeRef.current(true));
+  const giveCellStep = useCellHistory(editing, () => closeRef.current(true));
 
   // The workspace bar knows the open cell: Undo closes it before it changes the table, and a text cell shows the format
   // tools there, only then (B2). A text cell is open before its editor is up: the tools show at once and take the
@@ -1182,6 +1183,17 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     select({ row: rowIndex, col: titleCol });
     if (onSong) onSong(activity);
     else setSongFor(activity.id);
+  };
+
+  /** The small button beside a song (issue 251). An open cell closes, its text kept, and the details take its history step over. */
+  const openDetails = (song: SongRef, button?: HTMLElement) => {
+    // The click that ends a held finger is no press on the button: the cell's menu is open.
+    if (!openSongDetails || longPress.swallow() || heldByDuration()) return;
+    // Safari gives a pressed button no focus: the details give it back to what had it.
+    button?.focus({ preventScroll: true });
+    giveCellStep();
+    close(false);
+    openSongDetails(song);
   };
 
   /** An activity with no song gets the Add song line (issue 251): not a heading, not a deleted row, not for a viewer. */
@@ -1929,6 +1941,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
             readOnly={isDeleted(activity)}
             offline={offline}
             onOpen={() => openSongFor(activity, rowIndex)}
+            onDetails={isDeleted(activity) || !openSongDetails ? null : openDetails}
             onKeyChange={(nextKeys) => applySongKey(activity, nextKeys)}
             afterKey={
               activity.songKeys && activity.songItemId !== null && draft?.otherServiceKeyTargets && draft?.applyKeyToOtherService ? (

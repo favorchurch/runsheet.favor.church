@@ -32,6 +32,8 @@ interface Entry {
   handedOver: boolean;
   /** Closed by Back: its entry is gone already. */
   popped: boolean;
+  /** Opened while a closed overlay's step was still on its way back: its entry goes in once that has landed. */
+  waits: boolean;
   /** Its cleanup is waiting to go back (cancelled when strict mode runs the effect again). */
   timer: number | undefined;
 }
@@ -39,8 +41,13 @@ interface Entry {
 const stack: Entry[] = [];
 /** Overlays whose close is waiting to step back, by entry id. */
 const closing = new Map<string, Entry>();
+/** The address of a page step its owner is done with, for the next overlay to take over (offerStep). */
+let offered: string | null = null;
 /** Steps this module made itself with history.back(). */
 let silent = 0;
+/** A step that has not landed by now was dropped by the browser (a page pushed meanwhile): nothing waits for it any longer. */
+const LOST_MS = 2000;
+let lostTimer: number | undefined;
 /** True while the current popstate is an overlay step (cleared after it). */
 let overlayStep = false;
 /** A navigation away was started with an overlay open: its close must not go back. */
@@ -106,6 +113,35 @@ export function releaseOverlayEntry(): void {
   window.history.replaceState(withoutOverlay(window.history.state), '', window.location.href);
 }
 
+/**
+ * The current entry was a page step (the Table's open cell) that is over as an overlay opens: the overlay takes the
+ * entry over instead of adding its own. Nothing steps back, so nothing waits for a step that may land late or not at all.
+ * Null takes the offer back.
+ */
+export function offerStep(href: string | null): void {
+  offered = href;
+}
+
+/**
+ * history.back() over an entry this app put in, counted here: no overlay reads it as the person's Back, and one that
+ * opens before it lands waits to put its own entry in. The Table's open cell takes its step back with it too.
+ */
+export function stepBackSilently(): void {
+  silent += 1;
+  window.clearTimeout(lostTimer);
+  lostTimer = window.setTimeout(stepsLanded, LOST_MS);
+  window.history.back();
+}
+
+/** No step is on its way any more: overlays that opened meanwhile put their entries in. */
+function stepsLanded() {
+  window.clearTimeout(lostTimer);
+  silent = 0;
+  stack.filter((entry) => entry.waits).forEach((entry) => placeEntry(entry));
+  // After this event's other listeners.
+  window.setTimeout(runIfLanded, 0);
+}
+
 function markStep() {
   overlayStep = true;
   window.dispatchEvent(new Event(OVERLAY_STEP_EVENT));
@@ -149,11 +185,6 @@ export function holdStepsFor<T>(action: Promise<T>): Promise<T> {
   return action;
 }
 
-function stepOver(): void {
-  silent += 1;
-  window.history.back();
-}
-
 /** Steps back over a closed overlay's entry, once nothing its popstate must not find in flight is left. */
 function takeStep(entry: Entry): void {
   // One still held here has handed its entry on, or lies under this one.
@@ -161,7 +192,7 @@ function takeStep(entry: Entry): void {
   if (earlier && !earlier.entry.handedOver) under.set(earlier.entry.id, earlier.entry);
   if (inFlight.size === 0) {
     closing.delete(entry.id);
-    stepOver();
+    stepBackSilently();
     return;
   }
   closing.set(entry.id, entry);
@@ -188,7 +219,7 @@ function releaseHeld(): void {
   if (!was) return;
   // Checked now: only while the closed overlay's entry is still the current one.
   if (was.stays || leaving || stateOf()[OVERLAY_KEY] !== was.entry.id) return runIfLanded();
-  stepOver();
+  stepBackSilently();
   capWaits();
 }
 
@@ -294,6 +325,26 @@ export function leavingWithOverlay(): void {
   }, LEAVING_MS);
 }
 
+/** Gives an open overlay its entry: a closing one's, or the page step offered (`taken`), or a new one once no step is on its way. */
+function placeEntry(entry: Entry, taken = false) {
+  const current = stateOf()[OVERLAY_KEY];
+  const previous = typeof current === 'string' ? closing.get(current) : undefined;
+  entry.waits = false;
+  if (taken || (previous && previous.href === entry.href)) {
+    // An overlay closing in this same moment hands its entry over, so no dead step is left behind.
+    if (previous) previous.handedOver = true;
+    if (previous && held?.entry === previous) {
+      endHold();
+      window.setTimeout(runIfLanded, 0);
+    }
+    window.history.replaceState({ ...ownState(), [OVERLAY_KEY]: entry.id }, '', window.location.href);
+  } else if (silent > 0) {
+    entry.waits = true;
+  } else {
+    window.history.pushState({ ...ownState(), [OVERLAY_KEY]: entry.id }, '', window.location.href);
+  }
+}
+
 function onPop(event: PopStateEvent) {
   if (silent > 0) {
     silent -= 1;
@@ -304,8 +355,7 @@ function onPop(event: PopStateEvent) {
       under.delete(next.id);
       takeStep(next);
     }
-    // After this event's other listeners.
-    if (silent === 0) window.setTimeout(runIfLanded, 0);
+    if (silent === 0) stepsLanded();
     return;
   }
   const at = stateOf()[OVERLAY_KEY];
@@ -358,9 +408,8 @@ function onPop(event: PopStateEvent) {
   if (closed) return;
   // An overlay's entry with no overlay open (left behind by a navigation or a reload): step over it.
   if (typeof at === 'string' && !stack.some((entry) => entry.id === at)) {
-    silent += 1;
     markStep();
-    window.history.back();
+    stepBackSilently();
   }
 }
 
@@ -419,23 +468,14 @@ export function useOverlayHistory(open: boolean, onBack: () => void, options: { 
         canClose: () => canCloseRef.current?.() ?? true,
         handedOver: false,
         popped: false,
+        waits: false,
         timer: undefined,
       };
       entryRef.current = entry;
       stack.push(entry);
-      const current = stateOf()[OVERLAY_KEY];
-      const previous = typeof current === 'string' ? closing.get(current) : undefined;
-      if (previous && previous.href === entry.href) {
-        // An overlay closing in this same moment hands its entry over, so no dead step is left behind.
-        previous.handedOver = true;
-        if (held?.entry === previous) {
-          endHold();
-          window.setTimeout(runIfLanded, 0);
-        }
-        window.history.replaceState({ ...ownState(), [OVERLAY_KEY]: entry.id }, '', window.location.href);
-      } else {
-        window.history.pushState({ ...ownState(), [OVERLAY_KEY]: entry.id }, '', window.location.href);
-      }
+      const taken = offered === entry.href;
+      offered = null;
+      placeEntry(entry, taken);
       window.dispatchEvent(new Event(OVERLAY_OPEN_EVENT));
     }
     const mine = entry;

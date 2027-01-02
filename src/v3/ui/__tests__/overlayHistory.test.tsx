@@ -16,6 +16,7 @@ import {
   openOverlayCount,
   OVERLAY_KEY,
   releaseOverlayEntry,
+  silentStepPending,
   useOverlayHistory,
   withoutOverlay,
 } from '../overlayHistory';
@@ -91,6 +92,36 @@ describe('Back closes the top overlay (issue 342)', () => {
     });
     expect(marked()).toBeUndefined();
     expect(marked()).not.toBe(id);
+  });
+
+  it.each(['lands late', 'never lands'])('an overlay opened while a closed one steps back gets its entry when that step %s, and one Back closes it', async (how) => {
+    render(<Two />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open outer' }));
+    const realBack = window.history.back.bind(window.history);
+    const held = jest.spyOn(window.history, 'back').mockImplementation(() => undefined);
+    fireEvent.click(screen.getByRole('button', { name: 'Close outer' }));
+    await tick();
+    expect(held).toHaveBeenCalledTimes(1);
+    expect(silentStepPending()).toBe(true);
+    const length = window.history.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Open inner' }));
+    expect(window.history.length).toBe(length);
+    held.mockRestore();
+    if (how === 'lands late') {
+      const popped = nextPopState();
+      realBack();
+      await act(async () => {
+        await popped;
+      });
+    } else {
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 2100)));
+    }
+    expect(silentStepPending()).toBe(false);
+    expect(screen.getByText('Inner open')).toBeInTheDocument();
+    expect(marked()).toEqual(expect.any(String));
+    await back();
+    expect(screen.queryByText('Inner open')).not.toBeInTheDocument();
+    expect(window.location.pathname).toBe('/services/1');
   });
 
   it('closes only the innermost of two overlays per Back', async () => {
@@ -634,6 +665,36 @@ describe('a step back held for work still in flight (issue 759)', () => {
     await answer();
     await wait();
     expect(goBack).toHaveBeenCalledTimes(2);
+    expect(window.history.state).toMatchObject({ under: true });
+  });
+
+  it('gives an overlay opened while a step is on its way the entry that step lands on, when that one is held in turn', async () => {
+    render(<Two />);
+    press('Open outer');
+    press('Open inner');
+    press('Close inner');
+    await wait();
+    press('Close outer');
+    await wait();
+    // The step over the inner entry is asked for, and slow.
+    goBack.mockImplementationOnce(() => undefined);
+    await answer();
+    expect(goBack).toHaveBeenCalledTimes(1);
+    expect(silentStepPending()).toBe(true);
+    let settle!: () => void;
+    void holdStepsFor(new Promise<void>((resolve) => (settle = resolve)));
+    press('Open inner');
+    await act(async () => window.History.prototype.back.call(window.history));
+    await wait(100);
+    // It landed on the outer's entry, whose own step is held: the overlay took that entry over.
+    expect(screen.getByText('Inner open')).toBeInTheDocument();
+    expect(marked()).toEqual(expect.any(String));
+    await act(async () => settle());
+    await wait(100);
+    expect(goBack).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Inner open')).toBeInTheDocument();
+    await ownBack();
+    expect(screen.queryByText('Inner open')).not.toBeInTheDocument();
     expect(window.history.state).toMatchObject({ under: true });
   });
 
