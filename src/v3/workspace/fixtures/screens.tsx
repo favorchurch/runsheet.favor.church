@@ -53,7 +53,6 @@ const SUNDAY_9 = { title: 'Sunday Service', time: '9:00 AM', sub: 'Sun 13 Dec ·
 function Workspace({ user, rosterCount, plan: planOptions, heading = SUNDAY_9, changes = true, initial, notice }: Screen) {
   const plan = useMemo(() => fixturePlan(planOptions), [planOptions]);
   const actions = useMemo(() => (plan.canEdit ? fixtureActions(plan) : undefined), [plan]);
-  const [seen, setSeen] = useState(false);
   const [roles, setRoles] = useState(plan.keyRoles);
   return (
     <AppShell user={user} rosterCount={rosterCount} current="services">
@@ -62,7 +61,7 @@ function Workspace({ user, rosterCount, plan: planOptions, heading = SUNDAY_9, c
         {...heading}
         savedAt="9:46 AM"
         songs={FIXTURE_SONGS}
-        changes={changes && !seen ? fixtureChanges(() => setSeen(true)) : undefined}
+        changes={changes ? fixtureChanges() : undefined}
         actions={actions}
         moreItems={plan.canEdit ? PLANNER_MORE : VIEWER_MORE}
         roleOptions={ROLE_OPTIONS}

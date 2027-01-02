@@ -16,6 +16,7 @@ import { listServices } from '@/server-actions/v3/services/listServices';
 import { entryDate, entryRows, groupEventCards } from '@/lib/v3/services/eventCards';
 import { entriesForReader } from '@/lib/v3/store/redaction';
 import { isApplyRecord } from '@/v3/awareness/model';
+import { readableSummary } from '@/v3/history/summary';
 import { formatClock } from '@/v3/services/model';
 import { LATER_LIMIT, type HomeChange, type HomeServiceItem, type SectionData } from './types';
 
@@ -49,7 +50,7 @@ export function changeSummary(entries: V3ChangeLogEntry[], now: Date): string {
   const latest = entries[0];
   const lines = entries
     .slice(0, SUMMARY_LIMIT)
-    .map((e) => e.summary.trim().replace(/\.$/, ''))
+    .map((e) => readableSummary(e).trim().replace(/\.$/, ''))
     .filter(Boolean);
   const more = entries.length > SUMMARY_LIMIT ? ` and ${entries.length - SUMMARY_LIMIT} more` : '';
   const who = latest ? ` ${latest.actorDisplayName}, ${agoLabel(latest.changedAt, now)}.` : '';
