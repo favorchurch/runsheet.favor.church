@@ -100,7 +100,7 @@ describe('the window', () => {
     act(refresh);
     if (over === 'form') {
       fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
-      await screen.findByLabelText('Artist');
+      await screen.findByLabelText('Songwriter');
       act(refresh);
       await stepped(() => void fireEvent.click(button('Close')));
       expect(address()).toBe('/songs?song=1002');
@@ -136,7 +136,7 @@ describe('the window', () => {
 
   it('keeps Tab inside', async () => {
     mount('?song=1002&edit=1');
-    fireEvent.change(await screen.findByLabelText('Artist'), { target: { value: 'Someone' } });
+    fireEvent.change(await screen.findByLabelText('Songwriter'), { target: { value: 'Someone' } });
     const [first, last] = [button('Close'), button('Save')];
     last.focus();
     fireEvent.keyDown(last, { key: 'Tab' });
@@ -230,14 +230,14 @@ describe('the window', () => {
     await listed();
     fireEvent.click(button('Anchor Deep'));
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
-    const artist = await screen.findByLabelText('Artist');
+    const artist = await screen.findByLabelText('Songwriter');
     fireEvent.change(artist, { target: { value: 'Someone' } });
     await stepped(close);
     expect(question()).not.toBeNull();
     // Escape on the question closes only the question.
     await stepped(() => void fireEvent.keyDown(document, { key: 'Escape' }));
     expect(question()).toBeNull();
-    expect(screen.getByLabelText('Artist')).toBe(artist);
+    expect(screen.getByLabelText('Songwriter')).toBe(artist);
     expect(artist).toHaveValue('Someone');
     expect(new URLSearchParams(window.location.search).get('edit')).toBe('1');
     await stepped(close);
@@ -248,7 +248,7 @@ describe('the window', () => {
 
   it('a form opened by its link goes back to the list', async () => {
     mount('?song=1002&edit=1');
-    await screen.findByLabelText('Artist');
+    await screen.findByLabelText('Songwriter');
     await stepped(() => window.history.back());
     expect(address()).toBe('/songs');
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -265,7 +265,7 @@ describe('the window', () => {
 
   it('Escape in a menu on top closes only the menu', async () => {
     mount('?song=1002&edit=1');
-    await screen.findByLabelText('Artist');
+    await screen.findByLabelText('Songwriter');
     fireEvent.click(button('More for Chorus'));
     await stepped(() => void fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' }));
     expect(screen.queryByRole('menu')).toBeNull();
@@ -274,7 +274,7 @@ describe('the window', () => {
 
   it('keeps what was typed, its field and the focus over a resize past 900, both ways', async () => {
     mount('?song=1002&edit=1');
-    const artist = await screen.findByLabelText('Artist');
+    const artist = await screen.findByLabelText('Songwriter');
     artist.focus();
     fireEvent.change(artist, { target: { value: 'Someone' } });
     for (const [width, role] of [[899, 'complementary'], [900, 'dialog']] as const) {

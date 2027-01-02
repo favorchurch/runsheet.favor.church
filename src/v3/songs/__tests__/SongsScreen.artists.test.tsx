@@ -111,6 +111,57 @@ it('opens the songs of an artist, and goes back to the same page, place and row'
   expect(document.activeElement).toHaveAttribute('data-artist', name);
 });
 
+it('goes back to the same place after another sort, and when the songs never came', async () => {
+  let answer = true;
+  mount('?view=songwriters&page=2', { page: async (query) => (answer ? fixturePage(true, query, made) : new Promise(() => undefined)) });
+  await artists();
+  for (const comes of [true, false]) {
+    answer = comes;
+    scrolledTo(300);
+    fireEvent.click(document.querySelectorAll('[data-artist]')[3]);
+    if (comes) {
+      await songs();
+      fireEvent.click(button('Sung'));
+      await waitFor(() => expect(params().sort).toBe('most'));
+    }
+    scrolledTo(0);
+    (window.scrollTo as jest.Mock).mockClear();
+    fireEvent.click(button(ARTISTS.all));
+    await artists();
+    expect(params()).toEqual({ view: 'songwriters', page: '2' });
+    await waitFor(() => expect(window.scrollTo).toHaveBeenLastCalledWith(0, 300));
+    expect(document.querySelectorAll('[data-artist]')[3]).toHaveFocus();
+  }
+});
+
+it('keeps the search and filters when the list on screen is pressed again', async () => {
+  mount('?key=G&find=a');
+  await songs();
+  fireEvent.click(button('Songs'));
+  expect(params()).toEqual({ key: 'G', find: 'a' });
+  cleanup();
+  mount('?view=songwriters&find=ana');
+  await artists();
+  fireEvent.click(button(ARTISTS.tab));
+  expect(params()).toEqual({ view: 'songwriters', find: 'ana' });
+});
+
+it('gives the focus to the switch when the name came by its link and is not on the page', async () => {
+  mount('?songwriter=Jonas+Ferrer');
+  await songs();
+  fireEvent.click(button(ARTISTS.all));
+  await artists();
+  expect(button(ARTISTS.tab)).toHaveFocus();
+});
+
+it('says Songwriter wherever a song names one', async () => {
+  mount('?missing=artist');
+  await waitFor(() => expect(screen.getByRole('button', { name: /^Filters/ })).toBeEnabled());
+  fireEvent.click(button(/^Filters/));
+  expect(button(/No songwriter/)).toBeInTheDocument();
+  expect(document.body.textContent).not.toMatch(/artist/i);
+});
+
 it('goes back to the artists by Back too, and to all songs by the switch', async () => {
   mount('?view=songwriters');
   await artists();
@@ -146,7 +197,7 @@ it('finds artists by a part of the name, and says when there is none', async () 
 });
 
 it('shows the songs with no artist', async () => {
-  mount('?songwriter=none');
+  mount('?songwriter=%7Cnone');
   await songs();
   expect(titles()).toHaveLength(2);
   expect(screen.getByRole('heading', { name: ARTISTS.none })).toBeInTheDocument();

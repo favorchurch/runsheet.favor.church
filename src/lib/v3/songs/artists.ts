@@ -1,11 +1,11 @@
 /**
  * The artists of the song library (issue 793). A song holds them as one line of text, several names split by a
- * comma or a "|". What is there is shown: no name is corrected, and nothing is stored. Pure.
+ * comma, a semicolon or a "|". What is there is shown: no name is corrected, and nothing is stored. Pure.
  */
 import type { LibrarySong } from './types';
 
-/** The address of the songs with no artist. */
-export const NO_ARTIST = 'none';
+/** The address of the songs with no artist. No name holds a "|", so it is never one. */
+export const NO_ARTIST = '|none';
 
 /** One spelling for what differs in case, accents, spaces or punctuation alone: "Joe L. Barnes" and "Joe L Barnes". */
 export function artistNorm(name: string): string {

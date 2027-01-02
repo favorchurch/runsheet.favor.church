@@ -47,7 +47,7 @@ function cut<T>(rows: readonly T[], wanted: number) {
 export function asSongsQuery(raw: unknown): Required<SongsQuery> {
   const asked = fieldsOf(raw);
   return {
-    artist: text(asked.artist, NAME_MAX),
+    artist: text(asked.artist, FIND_MAX),
     find: text(asked.find, FIND_MAX),
     key: text(asked.key, NAME_MAX),
     tempo: oneOf(asked.tempo, TEMPOS.map(([band]) => band)) ?? '',

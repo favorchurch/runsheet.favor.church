@@ -28,7 +28,7 @@ import { SongPaneBar } from './SongPaneBar';
 import { SongReader } from './SongReader';
 import { SongsTools } from './SongsTools';
 import { useAnswer } from './useAnswer';
-import { LIST_SHOWN, useListPlace } from './useListPlace';
+import { keepListPlace, LIST_SHOWN, useListPlace } from './useListPlace';
 import { useSongsAddress, type SongsAddressApi } from './useSongsAddress';
 import { useSongsPage } from './useSongsPage';
 import { useSwipePages } from './useSwipePages';
@@ -132,14 +132,14 @@ export function SongsPending() {
  */
 export function SongsScreen(props: SongsScreenProps) {
   const at = useSongsAddress();
-  const { view, artist, find, page } = at.address;
+  const { view, artist, find, sort, page } = at.address;
   const isArtists = view === 'artists' && props.loaders.artists !== undefined;
   /** The list of artists as it was left, for the way back to it. */
   const artistsLeft = useRef<Partial<SongsAddress>>({});
   const opened = useRef('');
   useLayoutEffect(() => {
-    if (isArtists) artistsLeft.current = { find, page };
-  }, [isArtists, find, page]);
+    if (isArtists) artistsLeft.current = { find, sort, page };
+  }, [isArtists, find, sort, page]);
 
   /** What was pressed is gone with its list: the focus goes to what stands for it in the next one. */
   const toFocus = useRef('');
@@ -156,20 +156,26 @@ export function SongsScreen(props: SongsScreenProps) {
   const { change } = at;
   const show = useCallback(
     (next: SongsAddress['view']) => {
+      // Pressed again, the list on screen keeps its search and filters.
+      if (next === (isArtists ? 'artists' : 'songs') && !artist) return;
       toFocus.current = '.sg-switch [aria-pressed="true"]';
       change({ ...CLEARED, view: next, artist: '' });
     },
-    [change],
+    [change, isArtists, artist],
   );
   const openArtist = useCallback(
     (name: string) => {
+      keepListPlace();
       opened.current = name;
       toFocus.current = '.sg-artist-all';
       change({ ...CLEARED, view: 'songs', artist: name });
     },
     [change],
   );
-  const allArtists = useCallback(() => change({ ...CLEARED, view: 'artists', artist: '', page: 1, ...artistsLeft.current }, true), [change]);
+  const allArtists = useCallback(() => {
+    opened.current = artist;
+    change({ ...CLEARED, view: 'artists', artist: '', page: 1, ...artistsLeft.current }, true);
+  }, [change, artist]);
 
   return isArtists ? (
     <ArtistsView {...props} load={props.loaders.artists!} at={at} onShow={show} onOpen={openArtist} opened={opened} />

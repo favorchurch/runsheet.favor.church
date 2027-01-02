@@ -59,9 +59,11 @@ export function ArtistsView({ load, at, onShow, onOpen, opened, access = '', onl
     if (!listed || !opened.current) return;
     const name = opened.current;
     opened.current = '';
-    if (document.activeElement && document.activeElement !== document.body) return;
+    // Safari gives a pressed button no focus: it is on the page's main then, around the list.
+    if (document.activeElement && !document.activeElement.contains(list.current)) return;
     const rows = Array.from(list.current?.querySelectorAll<HTMLElement>('[data-artist]') ?? []);
-    rows.find((row) => row.dataset.artist === name)?.focus({ preventScroll: true });
+    const row = rows.find((candidate) => candidate.dataset.artist === name);
+    (row ?? document.querySelector<HTMLElement>('.sg-switch [aria-pressed="true"]'))?.focus({ preventScroll: true });
   }, [listed, opened]);
 
   const count = shown?.artistCount;

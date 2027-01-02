@@ -3,8 +3,9 @@
 import { AdjustmentsHorizontalIcon, ArrowLeftIcon, ChevronDownIcon, MagnifyingGlassIcon, PlusIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
+import type { MissingDetail } from '@/lib/v3/songs/types';
 import { Button, cx, IconButton, Menu, VisuallyHidden, type MenuItem } from '@/v3/ui';
-import { CLEARED, filtersOn, GAPS, isFiltering, NO_KEY, OFFLINE_NOTE, SORTS, TEMPOS, type SongFacets, type SongsAddress } from './view';
+import { ARTISTS, CLEARED, filtersOn, GAPS, isFiltering, NO_KEY, OFFLINE_NOTE, SORTS, TEMPOS, type SongFacets, type SongsAddress } from './view';
 
 export interface SongsToolsProps {
   address: SongsAddress;
@@ -23,6 +24,8 @@ export interface SongsToolsProps {
   /** No Filters beside Find. */
   findOnly?: boolean;
 }
+
+const gapWord = (gap: MissingDetail) => (gap === 'artist' ? ARTISTS.one : gap);
 
 const counted = (word: ReactNode, count: number | undefined) =>
   count === undefined ? (
@@ -202,10 +205,10 @@ function Filters({ address, onChange, facets, canEdit, waiting }: Required<Pick<
             <>
               <Chip
                 word="Missing"
-                shown={missing ? 'No ' + missing : undefined}
+                shown={missing ? 'No ' + gapWord(missing) : undefined}
                 items={[
                   item('missing', '', 'Nothing chosen'),
-                  ...GAPS.map((gap) => item('missing', gap, counted(gap[0].toUpperCase() + gap.slice(1), facets.missing?.[gap]))),
+                  ...GAPS.map((gap) => item('missing', gap, counted(gapWord(gap)[0].toUpperCase() + gapWord(gap).slice(1), facets.missing?.[gap]))),
                 ]}
               />
               <button type="button" className="v3-fl-chip v3-fl-chip-last" aria-pressed={archived} onClick={() => onChange({ archived: !archived })}>

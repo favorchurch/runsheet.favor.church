@@ -3,8 +3,8 @@ import { artistNames, artistsOf, byArtist, NO_ARTIST } from './artists';
 const song = (artist?: string, archived = false) => ({ artist, archived });
 
 describe('artistNames', () => {
-  it('splits a line at commas and bars, and gives each name once', () => {
-    expect(artistNames('Ana Cruz, Ben Ode|Carl Uy ,, ana cruz')).toEqual(['Ana Cruz', 'Ben Ode', 'Carl Uy']);
+  it('splits a line at commas, semicolons and bars, and gives each name once', () => {
+    expect(artistNames('Ana Cruz, Ben Ode|Carl Uy ,, ana cruz; Dee Fox')).toEqual(['Ana Cruz', 'Ben Ode', 'Carl Uy', 'Dee Fox']);
     expect(artistNames('for King & Country')).toEqual(['for King & Country']);
     expect(artistNames(' , ')).toEqual([]);
     expect(artistNames(undefined)).toEqual([]);
@@ -29,7 +29,7 @@ describe('artistsOf', () => {
 });
 
 it('finds the songs of an artist by the whole name, and those with none', () => {
-  const songs = [song('Ana Cruz, Ben Ode'), song('Ana Cruzado'), song(''), song()];
+  const songs = [song('Ana Cruz, Ben Ode'), song('Ana Cruzado'), song(''), song(), song('none')];
   expect(songs.filter(byArtist('Ana Cruz'))).toEqual([songs[0]]);
   expect(songs.filter(byArtist(NO_ARTIST))).toEqual([songs[2], songs[3]]);
 });

@@ -65,13 +65,13 @@ test('leave with changes: Back, a click outside, Close, Escape and Cancel ask; K
   await open(page, 'library-editor', DESKTOP);
   await page.locator('.sg-t').first().click();
   await button(page, 'Edit').click();
-  await field(page, 'Artist').fill('Someone Else');
+  await field(page, 'Songwriter').fill('Someone Else');
   await page.goBack();
   await expect(question(page)).toContainText('Your changes to this song are not saved yet.');
   expect(param(page, 'edit')).toBe('1');
   await button(page, 'Keep editing').click();
   await expect(question(page)).toHaveCount(0);
-  await expect(field(page, 'Artist')).toHaveValue('Someone Else');
+  await expect(field(page, 'Songwriter')).toHaveValue('Someone Else');
   // The list and the navigation are under the window: a click on them is a click outside.
   const services = (await page.locator('.v3-rail .v3-nav').getByRole('link', { name: 'Services' }).boundingBox())!;
   await page.mouse.click(services.x + 10, services.y + 10);
@@ -82,13 +82,13 @@ test('leave with changes: Back, a click outside, Close, Escape and Cancel ask; K
   await cancel(page).click();
   await expect(question(page)).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(field(page, 'Artist')).toHaveValue('Someone Else');
+  await expect(field(page, 'Songwriter')).toHaveValue('Someone Else');
   for (const ask of [() => page.keyboard.press('Escape'), () => button(page, 'Close').click()]) {
     await ask();
     await expect(question(page)).toBeVisible();
     await button(page, 'Keep editing').click();
     await expect(question(page)).toHaveCount(0);
-    await expect(field(page, 'Artist')).toHaveValue('Someone Else');
+    await expect(field(page, 'Songwriter')).toHaveValue('Someone Else');
     expect(param(page, 'edit')).toBe('1');
   }
   await button(page, 'Close').click();
@@ -104,15 +104,15 @@ test('leave with changes: Back, a click outside, Close, Escape and Cancel ask; K
 test('leave with changes: Back in the same moment as the first change asks too', async ({ page }) => {
   await open(page, 'song-editor', PHONE);
   await button(page, 'Edit').click();
-  await expect(field(page, 'Artist')).toBeVisible();
+  await expect(field(page, 'Songwriter')).toBeVisible();
   await page.evaluate(() => {
-    const input = [...document.querySelectorAll('label')].find((label) => label.textContent === 'Artist')!.control as HTMLInputElement;
+    const input = [...document.querySelectorAll('label')].find((label) => label.textContent === 'Songwriter')!.control as HTMLInputElement;
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'Someone Else');
     input.dispatchEvent(new Event('input', { bubbles: true }));
     history.back();
   });
   await expect(question(page)).toBeVisible();
-  await expect(field(page, 'Artist')).toHaveValue('Someone Else');
+  await expect(field(page, 'Songwriter')).toHaveValue('Someone Else');
 });
 
 test('leave with changes: Save there saves and goes on; off for a wrong value; a failed one shows why', async ({ page }) => {
@@ -151,10 +151,10 @@ test('leave with changes: closing the page is asked about by the browser, and on
     void dialog.accept();
   });
   await open(page, 'edit', DESKTOP);
-  await field(page, 'Artist').click();
+  await field(page, 'Songwriter').click();
   await page.reload();
   expect(asked).toEqual([]);
-  await field(page, 'Artist').pressSequentially('x');
+  await field(page, 'Songwriter').pressSequentially('x');
   await page.reload();
   expect(asked).toEqual(['beforeunload']);
 });
@@ -243,7 +243,7 @@ test('without a connection New song, Edit and Save are off and say why', async (
   await expect(button(page, 'New song')).toBeDisabled();
   await expect(button(page, 'New song')).toHaveAccessibleDescription('Songs need a connection.');
   await open(page, 'edit-offline', DESKTOP);
-  await field(page, 'Artist').fill('Someone Else');
+  await field(page, 'Songwriter').fill('Someone Else');
   await expect(save(page)).toBeDisabled();
   await expect(page.locator('.sg-save-msg')).toHaveText('Songs need a connection.');
 });
@@ -316,12 +316,12 @@ test('in the window the head and the save bar stay in sight, and every field is 
 
 test('a resize past 900 keeps what was typed', async ({ page }) => {
   await open(page, 'edit', DESKTOP);
-  await field(page, 'Artist').fill('Someone Else');
+  await field(page, 'Songwriter').fill('Someone Else');
   for (const size of [PHONE, DESKTOP]) {
     await page.setViewportSize(size);
     await expect(page.locator(size === PHONE ? '.v3-svc-top' : '[role=dialog]')).toBeVisible();
-    await expect(field(page, 'Artist')).toHaveValue('Someone Else');
-    await expect(field(page, 'Artist')).toBeFocused();
+    await expect(field(page, 'Songwriter')).toHaveValue('Someone Else');
+    await expect(field(page, 'Songwriter')).toBeFocused();
   }
 });
 
@@ -338,7 +338,7 @@ test('above a phone keyboard every field that takes the focus is in sight', asyn
     });
     expect(hidden).toBeNull();
   }
-  await field(page, 'Artist').fill('Someone Else');
+  await field(page, 'Songwriter').fill('Someone Else');
   await save(page).click();
   await expect(facts(page)).toBeVisible();
 });

@@ -28,6 +28,9 @@ function store(all: Record<string, number>): void {
   }
 }
 
+/** Keeps the place of the list on screen, for the way back to it. */
+export const keepListPlace = () => store({ ...places(), [listHref()]: window.scrollY });
+
 /**
  * Where the list was left. Under 900 an open song, or a form, takes the list's place: it opens at its top, and
  * closing it, by any way, puts the list back. So does a page made wide enough to be a window over the list. A
@@ -49,9 +52,6 @@ export function useListPlace(place: string, inWindow: boolean, listed: boolean) 
     if (window.history.state?.[LIST_SHOWN]) {
       const y = places()[listHref()] ?? 0;
       if (y > 0) left.current = back.current = y;
-    } else {
-      const { [listHref()]: _old, ...others } = places();
-      store(others);
     }
     let seen: [href: string, y: number] | undefined;
     const onScroll = () => {

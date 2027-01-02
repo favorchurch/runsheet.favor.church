@@ -180,7 +180,7 @@ export function useSongsAddress(): SongsAddressApi {
         } else {
           delete state[OPENED];
           delete state[EDITING];
-          if (!returning && (was.view !== next.view || was.artist !== next.artist)) delete state[LIST_SHOWN];
+          if (was.view !== next.view || was.artist !== next.artist) state[LIST_SHOWN] = returning;
           if (!isOpen(was) && isOpen(next)) state[OPENED] = true;
           if (was.form !== 'edit' && next.form === 'edit') state[EDITING] = true;
           write('pushState', next, state);

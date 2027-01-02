@@ -179,7 +179,7 @@ test.describe('who sees what', () => {
 test.describe('the library', () => {
   const shownColumns = (page: Page) =>
     page.locator('.sg-tbl thead th').evaluateAll((all) => all.filter((th) => getComputedStyle(th).display !== 'none').map((th) => th.textContent!.trim()));
-  const ALL = ['Title', 'Artist', 'Original key', 'BPM', 'Time', 'Themes', 'Last sung', 'Sung'];
+  const ALL = ['Title', 'Songwriter', 'Original key', 'BPM', 'Time', 'Themes', 'Last sung', 'Sung'];
   const SHORT = ['Title', 'Original key', 'BPM', 'Last sung', 'Sung'];
 
   test('from 1180 every column shows, in 40 px rows of 13 px cells', async ({ page }) => {

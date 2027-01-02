@@ -118,7 +118,7 @@ export const pick = (song: SongChanges, details: readonly SongDetail[]): SongCha
 
 export const DETAIL_LABEL: Record<SongDetail, string> = {
   title: 'Title',
-  artist: 'Artist',
+  artist: 'Songwriter',
   key: 'Original key',
   bpm: 'BPM',
   time: 'Time',
@@ -131,7 +131,7 @@ export const DETAIL_LABEL: Record<SongDetail, string> = {
 
 const IN_A_SENTENCE = (detail: SongDetail) => (/^(BPM|CCLI|YouTube)/.test(DETAIL_LABEL[detail]) ? DETAIL_LABEL[detail] : DETAIL_LABEL[detail].toLowerCase());
 
-/** "the original key", "the original key and the BPM", "the title, the artist and the BPM" */
+/** "the original key", "the original key and the BPM", "the title, the songwriter and the BPM" */
 export function namesOf(details: readonly SongDetail[]): string {
   const names = details.map((detail) => `the ${IN_A_SENTENCE(detail)}`);
   return [names.slice(0, -1).join(', '), names[names.length - 1]].filter(Boolean).join(' and ');
