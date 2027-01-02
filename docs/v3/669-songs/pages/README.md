@@ -9,3 +9,7 @@ The numbers before and after are in [numbers.md](numbers.md).
   line in a runsheet has. This is the one change to the stamped list, and it is wanted: Rico, 2 January 2027, "Where's
   the song emoji beside the title?", and chose "Before every song". Titles, second lines, artists and labels all start
   at the title, not under the note.
+- **L4.** Under 900 px the page control floats above the tab bar with the number of the page, and a swipe left or right
+  turns the page (issue 792). Rico, 2 January 2027: "make it easier to navigate on mobile by keeping left right buttons
+  floating? Then a swipe left and right can navigate it too." A swipe counts from 72 px, or a flick from 32 px, twice as
+  far sideways as up or down, and not from the outer 32 px of the screen.

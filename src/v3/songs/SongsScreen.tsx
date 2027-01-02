@@ -29,6 +29,7 @@ import { useAnswer } from './useAnswer';
 import { useListPlace } from './useListPlace';
 import { useSongsAddress } from './useSongsAddress';
 import { useSongsPage } from './useSongsPage';
+import { useSwipePages } from './useSwipePages';
 import {
   allowedAddress,
   CLEARED,
@@ -333,9 +334,17 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
   };
   const sortBy = useCallback((sort: SongSort) => change({ sort }), [change]);
   const turnTo = (page: number) => (page === address.page ? retry() : change({ page }));
+  /** After a page that was not read, the steps are from the one on screen: pressed again, it is asked again. */
+  const pageFrom = failure && shown ? shown.page : address.page;
+  const listRef = useRef<HTMLDivElement>(null);
 
   const place = form !== null ? `form ${form}` : shown && address.song !== null ? `song ${address.song}` : '';
   const lastPlace = useRef('');
+  const pagesCount = rows.length > 0 && shown ? shown.pages : 0;
+  useSwipePages(listRef, !inWindow && !place && pagesCount > 1, {
+    previous: online && pageFrom > 1 ? () => turnTo(pageFrom - 1) : undefined,
+    next: online && pageFrom < pagesCount ? () => turnTo(pageFrom + 1) : undefined,
+  });
 
   // Keyboard focus follows the song when the user opens or closes it, never on a direct link load.
   useEffect(() => {
@@ -425,7 +434,7 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
     } else if (rows.length > 0) {
       list = (
         <>
-          <div className="sg-list" aria-busy={loading || undefined}>
+          <div className="sg-list" ref={listRef} aria-busy={loading || undefined}>
             <SongList
               songs={rows}
               usage={usage}
@@ -438,8 +447,7 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
               year={year}
             />
           </div>
-          {/* After a page that was not read, the steps are from the one on screen: pressed again, it is asked again. */}
-          <SongPages shown={shown} page={failure ? shown.page : address.page} online={online} onPage={turnTo} />
+          <SongPages shown={shown} page={pageFrom} online={online} onPage={turnTo} />
         </>
       );
     } else if (loading) {
