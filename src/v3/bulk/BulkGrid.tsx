@@ -170,7 +170,7 @@ function setFieldValue(el: HTMLInputElement | HTMLTextAreaElement, value: string
  * both ways inside its own frame, so the app never scrolls sideways. Column headers and Activity stay
  * put; a position bar, "Show more columns" and a soft edge say more columns are to the right.
  *
- * Issue 520: the frame is the page's one scroller. The header, Key roles and the change bar come before the
+ * Issue 520: the frame is the page's one scroller. The header and Key roles come before the
  * table inside it, so they leave on a scroll down and keep their place sideways.
  *
  * Issue 351, selecting and editing: a click or tap selects a cell (a 2px outline, no tools). Double-click,

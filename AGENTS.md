@@ -17,6 +17,13 @@ This is the one canonical testing section for agents. Details (tiers, Jest env s
 - **Receipts:** if a PR has a GitHub Actions test run, inspect that run. Otherwise quote the local command output with its exit code in the PR or issue.
 - **Ownership:** [rock-steward#157](https://github.com/favorchurch/rock-steward/issues/157) owns CI cadence, caching, runner and action permissions, required-check semantics and rollout. Do not add a second testing section here or in CLAUDE.md.
 
+## Design
+
+- Read [DESIGN.md](DESIGN.md) before you design or change any screen, and follow it.
+- If Rico decides something that conflicts, follow Rico, and update DESIGN.md in the same pull request with the date and his words.
+- A change to the look updates DESIGN.md in the same pull request. A gold-stamped design updates it when it is built, not before.
+- Finished docs are listed in [docs/history.jsonl](docs/history.jsonl). Read one with `git show <last_commit>:<path>`.
+
 <!-- favor-review-policy:start -->
 ## Recommended PR review
 

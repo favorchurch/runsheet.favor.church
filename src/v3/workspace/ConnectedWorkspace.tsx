@@ -643,6 +643,7 @@ function OpenWorkspace({ plan: loaded, current, rosterMark, title, time, date, s
   const awareness = useServiceUpdates({
     channelId,
     activities: plan.activities,
+    columns: plan.columns,
     client: held ? HELD_AWARENESS : awarenessClient,
     onRemoteChange: reload,
     editingItemId,
