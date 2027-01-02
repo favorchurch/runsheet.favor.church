@@ -3,7 +3,6 @@
 import { ChevronLeftIcon, ChevronRightIcon } from '@heroicons/react/24/outline';
 import { PAGE_SIZE } from '@/lib/v3/songs/query';
 import { IconButton, VisuallyHidden } from '@/v3/ui';
-import type { SongsPageRead } from './useSongsPage';
 
 /**
  * The one page control: a step each way, and between them which songs of how many. Under 900 it floats over the
@@ -15,8 +14,8 @@ export function SongPages({
   online,
   onPage,
 }: {
-  /** The page on screen. */
-  shown: SongsPageRead;
+  /** The page on screen, and how many rows it has. */
+  shown: { page: number; pages: number; total: number; count: number };
   /** The page the steps are from: the one asked for, which may still be on its way. */
   page: number;
   online: boolean;
@@ -33,7 +32,7 @@ export function SongPages({
         onClick={() => onPage(page - 1)}
       />
       <span className="sg-pages-of">
-        {first}–{first + shown.songs.length - 1} of {shown.total}
+        {first}–{first + shown.count - 1} of {shown.total}
       </span>
       <span className="sg-pages-n">
         <VisuallyHidden>Page </VisuallyHidden>

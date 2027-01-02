@@ -276,7 +276,7 @@ describe('one song reader', () => {
     render(<SongsScreen loaders={makeLoaders()} now={FIXTURE_NOW} />);
     const emptyPane = await screen.findByRole('dialog', { name: 'Rest in This' });
     expect(await within(emptyPane).findByText('Not sung yet')).toBeInTheDocument();
-    expect(within(emptyPane).getByText('No artist yet')).toBeInTheDocument();
+    expect(within(emptyPane).getByText('No songwriter yet')).toBeInTheDocument();
     expect(within(emptyPane).getByText('No lyrics yet.')).toBeInTheDocument();
     expect(within(emptyPane).queryByRole('button', { name: /Not sung yet|Sung/ })).toBeNull();
     expect(emptyPane.querySelectorAll('.sg-fact dd')[0]).toHaveTextContent('Not set');

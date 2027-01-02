@@ -1,9 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { SIGNED_OUT_MESSAGE } from '@/lib/signedOut';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { NO_ARTIST } from '@/lib/v3/songs/artists';
 import { toLibrarySong } from '@/lib/v3/songs/library';
 import type {
+  ArtistsPageAnswer,
+  ArtistsQuery,
   LibrarySong,
   SongAnswer,
   SongHistoryAnswer,
@@ -14,11 +16,11 @@ import type {
   SongUsageSummary,
 } from '@/lib/v3/songs/types';
 import { askToLeave } from '@/v3/draft/leave';
-import { OfflineStrip } from '@/v3/roster/OfflineStrip';
 import { useOnline } from '@/v3/services/useOnline';
-import { PageHeader } from '@/v3/shell/PageHeader';
-import { Button, Dialog, MiniLoading, Note, Toast, VisuallyHidden } from '@/v3/ui';
+import { Button, Dialog, Note, Toast, VisuallyHidden } from '@/v3/ui';
 import { NoOverlayEntry } from '@/v3/ui/overlayHistory';
+import { ArtistsView } from './ArtistsView';
+import { Frame, ListSwitch, LOADING, NotRead, PHONE, SUB, useListTop, useMedia, WINDOW, clock } from './frame';
 import { SongForm, type SongEditing, type SongFormProps } from './edit/SongForm';
 import { SongList } from './SongList';
 import { SongPages } from './SongPages';
@@ -26,19 +28,19 @@ import { SongPaneBar } from './SongPaneBar';
 import { SongReader } from './SongReader';
 import { SongsTools } from './SongsTools';
 import { useAnswer } from './useAnswer';
-import { useListPlace } from './useListPlace';
-import { useSongsAddress } from './useSongsAddress';
+import { keepListPlace, LIST_SHOWN, useListPlace } from './useListPlace';
+import { useSongsAddress, type SongsAddressApi } from './useSongsAddress';
 import { useSongsPage } from './useSongsPage';
 import { useSwipePages } from './useSwipePages';
 import {
   allowedAddress,
+  ARTISTS,
   CLEARED,
   EMPTY_ADDRESS,
   emptyMessage,
   facetsOf,
   forEveryone,
   isFiltering,
-  sameList,
   type SongsAddress,
   type SongSort,
   type SongUsage,
@@ -58,6 +60,8 @@ interface Saved {
 export interface SongsLoaders {
   /** One page of the library, searched, filtered and sorted over all of it. */
   page: (query: SongsQuery) => Promise<SongsPageAnswer>;
+  /** One page of the artists. Without it there is no list of them. */
+  artists?: (query: ArtistsQuery) => Promise<ArtistsPageAnswer>;
   /** How often and when these songs were sung. */
   usage: (songIds: number[]) => Promise<SongUsageAnswer>;
   song?: (songId: number) => Promise<SongAnswer>;
@@ -108,58 +112,7 @@ export interface SongsScreenProps {
   now?: Date;
 }
 
-const SUB = 'One library for every campus';
-/** A song opens in a window over the list from here, and as a page of its own under it. */
-const WINDOW_MIN_WIDTH = 900;
-const PHONE_MAX_WIDTH = 599;
 const TOAST_MS = 4000;
-const WINDOW = `(min-width: ${WINDOW_MIN_WIDTH}px)`;
-const PHONE = `(max-width: ${PHONE_MAX_WIDTH}px)`;
-
-const media = (query: string) => (typeof window.matchMedia === 'function' ? window.matchMedia(query) : null);
-
-/** `fallback`: on the server, and where widths cannot be asked. */
-function useMedia(query: string, fallback: boolean): boolean {
-  const subscribe = useCallback(
-    (onChange: () => void) => {
-      const list = media(query);
-      list?.addEventListener('change', onChange);
-      return () => list?.removeEventListener('change', onChange);
-    },
-    [query],
-  );
-  return useSyncExternalStore(
-    subscribe,
-    () => media(query)?.matches ?? fallback,
-    () => fallback,
-  );
-}
-
-/** Another page, filter, sort or search starts at its first row, so that row is not left under the bars. */
-function useListTop(address: SongsAddress, shown: boolean) {
-  const last = useRef<SongsAddress | null>(null);
-  useLayoutEffect(() => {
-    if (!shown) return;
-    const was = last.current;
-    last.current = address;
-    if (was && !sameList(was, address) && window.scrollY > 0) window.scrollTo(0, 0);
-  }, [address, shown]);
-}
-
-/** "9:41AM" */
-const clock = (at: Date) => at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(/\s/g, '');
-
-function Frame({ online, loadedAt, sub, tools, children }: { online: boolean; loadedAt?: string; sub: string; tools: ReactNode; children: ReactNode }) {
-  return (
-    <>
-      {online ? null : <OfflineStrip loadedAt={loadedAt} />}
-      <PageHeader title="Songs" sub={sub} actions={tools} slim />
-      <div className="v3-page v3-svcs sg-page">{children}</div>
-    </>
-  );
-}
-
-const LOADING = <MiniLoading label="Loading songs" rows={8} />;
 
 
 /** The Songs route's own loading state. */
@@ -177,11 +130,72 @@ export function SongsPending() {
  * it (./useSongsPage); Last sung and Sung of its rows arrive after it. An open song is a window over the list
  * from 900, and a page under it. Edit in it, and New song, open the form (./edit) in the same place.
  */
-export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen = false, typed, online: forcedOnline, now }: SongsScreenProps) {
+export function SongsScreen(props: SongsScreenProps) {
+  const at = useSongsAddress();
+  const { view, artist, find, sort, page } = at.address;
+  const isArtists = view === 'artists' && props.loaders.artists !== undefined;
+  /** The list of artists as it was left, for the way back to it. */
+  const artistsLeft = useRef<Partial<SongsAddress>>({});
+  const opened = useRef('');
+  useLayoutEffect(() => {
+    if (isArtists) artistsLeft.current = { find, sort, page };
+  }, [isArtists, find, sort, page]);
+
+  /** What was pressed is gone with its list: the focus goes to what stands for it in the next one. */
+  const toFocus = useRef('');
+  const list = `${isArtists} ${artist}`;
+  const lastList = useRef(list);
+  useLayoutEffect(() => {
+    if (lastList.current === list) return;
+    lastList.current = list;
+    if (!window.history.state?.[LIST_SHOWN]) window.scrollTo(0, 0);
+    if (toFocus.current) document.querySelector<HTMLElement>(toFocus.current)?.focus({ preventScroll: true });
+    toFocus.current = '';
+  }, [list]);
+
+  const { change } = at;
+  const show = useCallback(
+    (next: SongsAddress['view']) => {
+      // Pressed again, the list on screen keeps its search and filters.
+      if (next === (isArtists ? 'artists' : 'songs') && !artist) return;
+      toFocus.current = '.sg-switch [aria-pressed="true"]';
+      change({ ...CLEARED, view: next, artist: '' });
+    },
+    [change, isArtists, artist],
+  );
+  const openArtist = useCallback(
+    (name: string) => {
+      keepListPlace();
+      opened.current = name;
+      toFocus.current = '.sg-artist-all';
+      change({ ...CLEARED, view: 'songs', artist: name });
+    },
+    [change],
+  );
+  const allArtists = useCallback(() => {
+    opened.current = artist;
+    change({ ...CLEARED, view: 'artists', artist: '', page: 1, ...artistsLeft.current }, true);
+  }, [change, artist]);
+
+  return isArtists ? (
+    <ArtistsView {...props} load={props.loaders.artists!} at={at} onShow={show} onOpen={openArtist} opened={opened} />
+  ) : (
+    <SongsView {...props} at={at} onShow={show} onAllArtists={allArtists} />
+  );
+}
+
+interface SongsViewProps extends SongsScreenProps {
+  at: SongsAddressApi;
+  onShow: (view: SongsAddress['view']) => void;
+  onAllArtists: () => void;
+}
+
+/** The list of songs, all of them or one artist's, and the open song. */
+function SongsView({ loaders, access = '', renderSong, initialSungOpen = false, typed, online: forcedOnline, now, at, onShow, onAllArtists }: SongsViewProps) {
   const online = useOnline(forcedOnline);
   const phone = useMedia(PHONE, false);
   const inWindow = useMedia(WINDOW, true);
-  const { address: asked, ready, change, closeSong, closeForm, putListUnder, settlePage } = useSongsAddress();
+  const { address: asked, ready, change, closeSong, closeForm, putListUnder, settlePage } = at;
 
   /** The songs saved here, and how many saves there were: after each the list is asked again. */
   const [saves, setSaves] = useState<{ round: number; songs: ReadonlyMap<number, Saved> }>({ round: 0, songs: new Map() });
@@ -189,6 +203,7 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
     () =>
       ready
         ? {
+            artist: asked.artist,
             find: asked.find.trim(),
             key: asked.key,
             tempo: asked.tempo,
@@ -400,21 +415,7 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
   const total = shown?.songCount;
   const sub = total === undefined ? SUB : `${total} ${total === 1 ? 'song' : 'songs'} · one library for every campus`;
   const offline = online ? null : <p className="sg-note v3-small v3-muted">Search and pages need a connection.</p>;
-  /** What a page that was not read says, with its way to ask again. */
-  const notRead = (what: string) => (
-    <div className="v3-svcs-err" role="alert">
-      <Note tone="bad">
-        {failure?.refusal?.error === SIGNED_OUT_MESSAGE ? (
-          <span>{failure.refusal.error}</span>
-        ) : (
-          <span>
-            <b>{what}</b> Check your connection and try again.
-          </span>
-        )}
-      </Note>
-      <Button onClick={retry}>Try again</Button>
-    </div>
-  );
+  const notRead = (what: string) => <NotRead what={what} refusal={failure?.refusal} onRetry={retry} />;
 
   let body: ReactNode;
   if (!shown) {
@@ -447,7 +448,7 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
               year={year}
             />
           </div>
-          <SongPages shown={shown} page={pageFrom} online={online} onPage={turnTo} />
+          <SongPages shown={{ ...shown, count: shown.songs.length }} page={pageFrom} online={online} onPage={turnTo} />
         </>
       );
     } else if (loading) {
@@ -456,12 +457,14 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
     } else if (held) {
       list = (
         <div className="v3-svcs-empty">
-          {isFiltering(address) ? (
+          {isFiltering(address) || address.artist ? (
             <>
               <p className="v3-b">{emptyMessage(address)}</p>
-              <Button variant="quiet" className="v3-fl-clear" onClick={() => change(CLEARED)}>
-                Clear filter
-              </Button>
+              {isFiltering(address) ? (
+                <Button variant="quiet" className="v3-fl-clear" onClick={() => change(CLEARED)}>
+                  Clear filter
+                </Button>
+              ) : null}
             </>
           ) : (
             <>
@@ -565,6 +568,13 @@ export function SongsScreen({ loaders, access = '', renderSong, initialSungOpen 
   return (
     <>
       <Frame online={online} loadedAt={loadedAt} sub={sub} tools={tools}>
+        {loaders.artists ? (
+          <ListSwitch
+            value={address.artist ? 'artists' : 'songs'}
+            onChange={(next) => (next === 'artists' && address.artist ? onAllArtists() : onShow(next))}
+            artist={address.artist ? { name: address.artist === NO_ARTIST ? ARTISTS.none : address.artist, onAll: onAllArtists } : undefined}
+          />
+        ) : null}
         {body}
       </Frame>
       {/* The song is a step of the address already, so its window takes none of its own. Until the library is read,

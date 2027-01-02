@@ -6,7 +6,7 @@ import type { LibrarySong, SongUsageSummary } from '@/lib/v3/songs/types';
 import { formatDayMonth } from '@/v3/services/model';
 import { toneOf } from '@/v3/services/filter/tone';
 import { cx, EmptyValue } from '@/v3/ui';
-import type { SongSort, SongUsage } from './view';
+import { ARTISTS, type SongSort, type SongUsage } from './view';
 
 export interface SongListProps {
   songs: LibrarySong[];
@@ -69,7 +69,7 @@ const TableRow = memo(function TableRow({ song, summary, counted, selected, onOp
           <span className="sg-under">{song.artist ?? ''}</span>
         </div>
       </th>
-      <td className="sg-c-artist">{dash(song.artist, 'No artist')}</td>
+      <td className="sg-c-artist">{dash(song.artist, ARTISTS.none)}</td>
       <td>{dash(song.key, 'No original key')}</td>
       <td>{dash(song.bpm, 'No BPM')}</td>
       <td className="sg-c-x">{dash(song.time, 'No time signature')}</td>
@@ -178,7 +178,7 @@ export function SongList({ songs, usage, selected, sort, onSort, onOpen, canEdit
         <thead>
           <tr>
             {head('Title', 'az')}
-            {head('Artist', undefined, 'sg-c-artist')}
+            {head('Songwriter', undefined, 'sg-c-artist')}
             {head('Original key')}
             {head('BPM')}
             {head('Time', undefined, 'sg-c-x')}

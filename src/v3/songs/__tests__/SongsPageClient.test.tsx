@@ -30,6 +30,9 @@ jest.mock('@/v3/offline/store', () => ({
 jest.mock('@/server-actions/v3/songs/readSongsPage', () => ({
   readSongsPage: (query: object) => mockAnswer('page', () => mockData().fixturePage(mockCanEdit, query))(),
 }));
+jest.mock('@/server-actions/v3/songs/readArtistsPage', () => ({
+  readArtistsPage: (query: object) => mockAnswer('artists', () => mockData().fixtureArtists(query))(),
+}));
 jest.mock('@/server-actions/v3/songs/checkSongTitle', () => ({ checkSongTitle: async () => ({ ok: true }) }));
 jest.mock('@/server-actions/v3/songs/readSong', () => ({
   readSong: (id: number) => mockAnswer('song', () => ({ ok: true, canEdit: mockCanEdit, song: mockData().fixtureSong(id, mockCanEdit) }))(),
@@ -156,11 +159,11 @@ it('keeps the open song, its place and a playing video when the access changes, 
 it('keeps what was typed when the person may not edit any more, and the save says so', async () => {
   window.history.replaceState(null, '', '/songs?song=1001&edit=1');
   const next = await show(page('rina.all', 1));
-  fireEvent.change(screen.getByLabelText('Artist'), { target: { value: 'Someone' } });
+  fireEvent.change(screen.getByLabelText('Songwriter'), { target: { value: 'Someone' } });
   mockCanEdit = false;
   await next(page('rina.all', 1, { stamp: 'rina.less', read: 5 }));
   await next(page('rina.less', 6, { stamp: 'rina.less', read: 5 }));
-  expect(screen.getByLabelText('Artist')).toHaveValue('Someone');
+  expect(screen.getByLabelText('Songwriter')).toHaveValue('Someone');
   expect(screen.queryByRole('button', { name: 'New song' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await settle();
@@ -170,10 +173,10 @@ it('keeps what was typed when the person may not edit any more, and the save say
 it('closes an untouched form of a person who may not edit any more', async () => {
   window.history.replaceState(null, '', '/songs?song=1001&edit=1');
   const next = await show(page('rina.all', 1));
-  expect(screen.getByLabelText('Artist')).toBeInTheDocument();
+  expect(screen.getByLabelText('Songwriter')).toBeInTheDocument();
   mockCanEdit = false;
   await next(page('rina.less', 2));
-  expect(screen.queryByLabelText('Artist')).toBeNull();
+  expect(screen.queryByLabelText('Songwriter')).toBeNull();
   expect(document.querySelector('.sg-facts')).not.toBeNull();
 });
 
