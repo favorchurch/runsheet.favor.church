@@ -1,11 +1,13 @@
 'use client';
 
 import { ChevronDownIcon, ChevronUpIcon, MusicalNoteIcon } from '@heroicons/react/24/outline';
-import { memo, type ReactNode } from 'react';
+import { Fragment, memo, type ReactNode } from 'react';
+import { letterOf } from '@/lib/v3/songs/letters';
 import type { LibrarySong, SongUsageSummary } from '@/lib/v3/songs/types';
 import { formatDayMonth } from '@/v3/services/model';
 import { toneOf } from '@/v3/services/filter/tone';
 import { cx, EmptyValue } from '@/v3/ui';
+import { inBands } from './Letters';
 import { ARTISTS, type SongSort, type SongUsage } from './view';
 
 export interface SongListProps {
@@ -20,6 +22,10 @@ export interface SongListProps {
   canEdit: boolean;
   /** Under 600: two-line rows in place of the table. */
   narrow: boolean;
+  /** The list has letters beside it: each row says its own. */
+  letters?: boolean;
+  /** A heading over the rows of each letter. */
+  bands?: boolean;
   year: number;
 }
 
@@ -32,6 +38,7 @@ interface RowProps {
   onOpen: (songId: number) => void;
   canEdit: boolean;
   year: number;
+  letter: string | undefined;
 }
 
 /** "Archived", or the title is in the library more than once. */
@@ -43,14 +50,14 @@ function Mark({ song, canEdit }: { song: LibrarySong; canEdit: boolean }) {
 /** The note that a song's line has in a runsheet too (bulk/songs/SongLine). Rico, 2 January 2027: before every song. */
 const Note = <MusicalNoteIcon aria-hidden="true" className="sg-name-i" />;
 
-const TableRow = memo(function TableRow({ song, summary, counted, selected, onOpen, canEdit, year }: RowProps) {
+const TableRow = memo(function TableRow({ song, summary, counted, selected, onOpen, canEdit, year, letter }: RowProps) {
   const last = summary?.last;
   const dash = (value: string | undefined, label: string) => value ?? <EmptyValue label={label} />;
   return (
     // The title button is the keyboard's way in; the row is a larger target for the pointer. The second press of a
     // double click that closed a song's window lands here: it opens nothing (a key press has detail 0).
     // eslint-disable-next-line jsx-a11y/click-events-have-key-events
-    <tr className={cx(song.archived && 'sg-off')} aria-selected={selected || undefined} onClick={(event) => event.detail <= 1 && onOpen(song.id)}>
+    <tr className={cx(song.archived && 'sg-off')} data-letter={letter} aria-selected={selected || undefined} onClick={(event) => event.detail <= 1 && onOpen(song.id)}>
       <th scope="row">
         <div className="sg-name">
           {Note}
@@ -101,11 +108,11 @@ const TableRow = memo(function TableRow({ song, summary, counted, selected, onOp
   );
 });
 
-const PhoneRow = memo(function PhoneRow({ song, summary, counted, selected, onOpen, canEdit, year }: RowProps) {
+const PhoneRow = memo(function PhoneRow({ song, summary, counted, selected, onOpen, canEdit, year, letter }: RowProps) {
   const last = summary?.last;
   const meta = [song.artist, song.key ? 'original ' + song.key : null, song.bpm ? song.bpm + ' BPM' : null].filter(Boolean).join(' · ');
   return (
-    <li>
+    <li data-letter={letter}>
       <button type="button" className={cx('sg-row', song.archived && 'sg-off')} data-song-id={song.id} aria-current={selected || undefined} onClick={() => onOpen(song.id)}>
         <span className="sg-row-main sg-name">
           {Note}
@@ -131,7 +138,7 @@ const PhoneRow = memo(function PhoneRow({ song, summary, counted, selected, onOp
 });
 
 /** The library: a table from 600, two-line rows under it (issue 669, A1). */
-export function SongList({ songs, usage, selected, sort, onSort, onOpen, canEdit, narrow, year }: SongListProps) {
+export function SongList({ songs, usage, selected, sort, onSort, onOpen, canEdit, narrow, letters = false, bands = false, year }: SongListProps) {
   const row = (song: LibrarySong) => ({
     key: song.id,
     song,
@@ -141,16 +148,23 @@ export function SongList({ songs, usage, selected, sort, onSort, onOpen, canEdit
     onOpen,
     canEdit,
     year,
+    letter: letters ? letterOf(song.title) : undefined,
   });
+  const parts = bands ? inBands(songs, (song) => letterOf(song.title)) : [{ letter: undefined, rows: songs }];
 
   if (narrow) {
     return (
       <div className="sg-rows">
-        <ul className="v3-list">
-          {songs.map((song) => (
-            <PhoneRow {...row(song)} key={song.id} />
-          ))}
-        </ul>
+        {parts.map(({ letter, rows }) => (
+          <section className={cx(letter && 'sg-band')} key={letter ?? ''}>
+            {letter ? <h2 className="sg-band-h">{letter}</h2> : null}
+            <ul className={letter ? 'sg-band-rows' : 'v3-list'}>
+              {rows.map((song) => (
+                <PhoneRow {...row(song)} key={song.id} />
+              ))}
+            </ul>
+          </section>
+        ))}
       </div>
     );
   }
@@ -188,8 +202,19 @@ export function SongList({ songs, usage, selected, sort, onSort, onOpen, canEdit
           </tr>
         </thead>
         <tbody>
-          {songs.map((song) => (
-            <TableRow {...row(song)} key={song.id} />
+          {parts.map(({ letter, rows }) => (
+            <Fragment key={letter ?? ''}>
+              {letter ? (
+                <tr className="sg-band-tr">
+                  <th colSpan={8} scope="colgroup">
+                    {letter}
+                  </th>
+                </tr>
+              ) : null}
+              {rows.map((song) => (
+                <TableRow {...row(song)} key={song.id} />
+              ))}
+            </Fragment>
           ))}
         </tbody>
       </table>

@@ -84,12 +84,73 @@
 .v3 .sg-switch { margin-bottom: var(--s3); }
 .v3 .sg-artist { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s3); margin-top: var(--s2); }
 .v3 .sg-artist-n { margin: 0; font-size: var(--t-b); overflow-wrap: anywhere; }
-.v3 .sg-artists .sg-row { min-height: var(--touch); }
-@media (min-width: 600px) { .v3 .sg-artists { background: var(--surface); border: var(--hair) solid var(--rule); border-radius: var(--r2); overflow: hidden; } .v3 .sg-artists li:last-child { border-bottom: 0; } }
 @media (max-width: 599px) { .v3 .sg-switch .v3-seg { display: grid; grid-auto-columns: 1fr; } }
-@media (hover: hover) { .v3 .sg-artists .sg-row:hover { background: var(--sunk); } }
 
 .v3 .sg-artist .sg-artist-all { padding-left: 0; }
+
+/* ---------- A to Z (issue 800): look A under 900, look B from 900. Rico, 2 January 2027: "A mobile, B desktop" ---------- */
+/* --sg-line: where the list starts, under the bars that stay. A row gone to by its letter stops there (./Letters.tsx reads it). */
+.v3 .sg-page { --sg-strip: 0px; --sg-line: calc(var(--bar-h) + var(--sg-strip)); }
+@media (max-width: 899px) { .v3 .v3-main:has(> .v3-offline-strip) .sg-page { --sg-strip: calc(var(--s2) * 2 + var(--t-s) * 1.4); } }
+.v3 .sg-page:has(.sg-letters-row) { --sg-line: calc(var(--bar-h) + var(--sg-strip) + var(--touch) + var(--hair)); }
+.v3 .sg-letters ol { display: flex; margin: 0; padding: 0; list-style: none; }
+.v3 .sg-letters button { display: grid; place-items: center; width: 100%; height: 100%; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-weight: 700; line-height: 1; cursor: pointer; }
+.v3 .sg-letters button:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: calc(var(--ring) * -1); border-radius: var(--r1); }
+.v3 .sg-letters i { display: grid; place-items: center; font-style: normal; border-radius: var(--r1); }
+.v3 .sg-letters [aria-disabled] { color: var(--muted); font-weight: 400; cursor: default; }
+.v3 .sg-letters [aria-current] i { background: var(--nav-bg); color: var(--nav-ink); font-weight: 700; }
+@media (hover: hover) { .v3 .sg-letters button:hover:not([aria-disabled], [aria-current]) i { background: var(--sunk); } }
+
+/* the row: every letter shares the width, and where that is too little the row slides */
+.v3 .sg-letters-row { position: sticky; top: calc(var(--bar-h) + var(--sg-strip)); z-index: 3; margin-bottom: var(--s3); background: var(--bg); border-bottom: var(--hair) solid var(--rule); }
+.v3 .sg-letters-row ol { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; touch-action: pan-x; }
+.v3 .sg-letters-row ol::-webkit-scrollbar { display: none; }
+.v3 .sg-letters-row li { flex: 1 0 var(--s5); height: var(--touch); }
+.v3 .sg-letters-row button { font-size: var(--t-m); }
+.v3 .sg-letters-row i { width: min(100%, var(--s6)); height: var(--s6); }
+
+/* the tall bar: one thing to drag, on the page's own ground beside the list, so that no line runs through a letter */
+.v3 .sg-letters-tall { position: fixed; z-index: calc(var(--z-fab) - 2); right: env(safe-area-inset-right); top: calc(var(--bar-h) + var(--sg-strip) + var(--s7) + var(--s5)); bottom: calc(var(--tab-h) + env(safe-area-inset-bottom) + var(--s3)); width: var(--touch); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.v3 .sg-letters-tall ol { flex-direction: column; height: 100%; }
+.v3 .sg-letters-tall li { flex: 1 1 0; min-height: 0; padding-left: var(--s2); }
+.v3 .sg-letters-tall button { font-size: var(--t-s); }
+.v3 .sg-letters-tall i { width: calc(var(--s5) - var(--s1) / 2); height: min(calc(var(--s5) - var(--s1) / 2), 100%); }
+.v3 .sg-letters-big { position: absolute; right: calc(100% + var(--s3)); display: grid; place-items: center; width: var(--row-min); height: var(--row-min); transform: translateY(-50%); border-radius: var(--r2); background: var(--nav-bg); color: var(--nav-ink); box-shadow: var(--shadow); font-size: var(--t-3xl); font-weight: 700; line-height: 1; pointer-events: none; }
+.v3 .sg-letters-big.sg-letters-none { background: var(--sunk); color: var(--muted); }
+.v3 .sg-page:has(.sg-letters-tall) > :is(.sg-list, .sg-note, .v3-svcs-err) { margin-right: max(0px, var(--touch) - var(--s4) - var(--s2) - max(0px, (100vw - var(--page-max)) / 2)); }
+
+/* look A: a raised white band for each letter, its heading under the bar while its rows scroll */
+.v3 .sg-band { margin-left: calc(var(--s4) * -1); }
+.v3 .sg-band-h { position: sticky; top: var(--sg-line); z-index: 1; display: flex; align-items: center; height: var(--s5); margin: 0; padding: 0 var(--s4); background: var(--bg); font-size: var(--t-m); font-weight: 700; line-height: 1; }
+.v3 .sg-band-rows { margin: 0; padding: 0; list-style: none; background: var(--surface); border: var(--hair) solid var(--rule); border-left: 0; border-radius: 0 var(--r2) var(--r2) 0; box-shadow: var(--home-card-shadow); overflow: hidden; }
+.v3 .sg-band-rows > li { border-bottom: var(--hair) solid var(--rule); scroll-margin-top: calc(var(--sg-line) + var(--s5)); }
+.v3 .sg-band-rows > li:last-child { border-bottom: 0; }
+.v3 .sg-rows:has(.sg-band) { margin-top: 0; }
+@media (min-width: 600px) { .v3 .sg-band { margin-left: 0; } .v3 .sg-band-rows { border-left: var(--hair) solid var(--rule); border-radius: var(--r2); } }
+/* the songs of no one stand under no letter */
+.v3 .sg-band-rows:first-child { margin-top: var(--s5); }
+.v3 .sg-who { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--s3); align-content: center; align-items: baseline; width: 100%; min-height: calc(var(--s7) - var(--hair)); padding: var(--s1) var(--s3) var(--s1) var(--s4); border: 0; background: none; color: inherit; font: inherit; line-height: 1.3; text-align: left; cursor: pointer; }
+.v3 .sg-who:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: calc(var(--ring) * -1); }
+.v3 .sg-who-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-m); font-weight: 700; }
+.v3 .sg-who-c { font-size: var(--t-s); white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* whole titles on one line: one with no room goes to the next line, which is not shown, and one longer than the line is cut */
+.v3 .sg-who-s { grid-column: 1 / -1; display: flex; flex-wrap: wrap; height: 1.4em; overflow: hidden; color: var(--muted); font-size: var(--t-s); line-height: 1.4; }
+.v3 .sg-who-s > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v3 .sg-who-s > span + span::before { content: '·'; margin: 0 var(--s1); }
+@media (hover: hover) { .v3 .sg-who:hover { background: var(--sunk); } }
+
+/* look B: raised cards, each of three lines. A name of two lines takes the place of the second song. */
+.v3 .sg-cards { --sg-l: var(--t-l); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); margin: 0; padding: 0; list-style: none; }
+.v3 .sg-cards > li { scroll-margin-top: calc(var(--sg-line) + var(--s3)); }
+.v3 .sg-card { position: relative; display: block; width: 100%; padding: var(--s3) var(--s3) var(--s3) var(--s4); border: var(--hair) solid var(--rule); border-radius: var(--r2); background: var(--surface); box-shadow: var(--home-card-shadow); color: inherit; font: inherit; text-align: left; overflow: hidden; cursor: pointer; }
+.v3 .sg-card::before { content: ''; position: absolute; inset: 0 auto 0 0; width: var(--s1); background: var(--tone-ink, var(--rule-2)); }
+.v3 .sg-card:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: var(--ring-offset); }
+.v3 .sg-card-in { display: block; height: calc(var(--sg-l) * 3); overflow: hidden; }
+.v3 .sg-card-h { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s2); }
+.v3 .sg-card .sg-who-n { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; white-space: normal; line-height: var(--sg-l); }
+.v3 .sg-card .sg-who-c { flex: none; padding: 0 var(--s2); border-radius: var(--r-round); background: var(--tone-bg, var(--sunk)); color: var(--tone-ink, var(--ink)); font-size: var(--t-xs); font-weight: 700; line-height: var(--sg-l); }
+.v3 .sg-card-s { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-s); line-height: var(--sg-l); }
+@media (hover: hover) { .v3 .sg-card:hover { border-color: var(--home-card-rule-hover); box-shadow: var(--home-card-shadow-hover); } }
 
 /* ---------- two-line rows, under 600 ---------- */
 .v3 .sg-rows { margin-top: var(--s3); }
@@ -111,8 +172,12 @@
 .v3 .sg-tbl tbody tr:last-child > :first-child { border-bottom-left-radius: var(--r2); }
 .v3 .sg-tbl tbody tr:last-child > :last-child { border-bottom-right-radius: var(--r2); }
 /* the column header stays under the page bar, and under the offline strip where that stays too */
-.v3 .sg-tbl thead th { position: sticky; top: var(--bar-h); z-index: 2; background: var(--sg-head-bg); color: var(--muted); font-size: var(--t-xs); font-weight: 700; white-space: nowrap; border-bottom-color: var(--rule-2); }
-@media (max-width: 899px) { .v3 .v3-main:has(> .v3-offline-strip) .sg-tbl thead th { top: calc(var(--bar-h) + var(--s2) * 2 + var(--t-s) * 1.4); } }
+.v3 .sg-tbl thead th { position: sticky; top: var(--sg-line); z-index: 2; background: var(--sg-head-bg); color: var(--muted); font-size: var(--t-xs); font-weight: 700; white-space: nowrap; border-bottom-color: var(--rule-2); }
+.v3 .sg-tbl tr[data-letter] { scroll-margin-top: calc(var(--sg-line) + var(--s6) + var(--s1)); }
+.v3 .sg-tbl .sg-band-tr { height: var(--s6); cursor: default; }
+.v3 .sg-tbl .sg-band-tr > th, .v3 .sg-tbl .sg-band-tr:hover > th { height: var(--s6); padding-block: 0; background: var(--sunk); font-size: var(--t-m); font-weight: 700; }
+.v3 .sg-tbl .sg-band-tr + tr[data-letter] { scroll-margin-top: calc(var(--sg-line) + var(--s6) * 2 + var(--s1)); }
+.v3 .sg-page:has(.sg-letters-row) .sg-tbl-wrap { margin-top: 0; }
 /* a row that takes the focus stays clear of both */
 .v3 .sg-t, .v3 .sg-row { scroll-margin-top: calc(var(--bar-h) + var(--s7) * 2); scroll-margin-bottom: calc(var(--tab-h) + var(--s2)); }
 @media (max-width: 899px) { .v3 .sg-t, .v3 .sg-row { scroll-margin-bottom: calc(var(--tab-h) + env(safe-area-inset-bottom) + var(--touch) + var(--s5)); } }
@@ -150,6 +215,7 @@
   .v3 .sg-under { display: block; }
 }
 @media (min-width: 1180px) {
+  .v3 .sg-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .v3 .sg-tbl .sg-c-x { display: table-cell; }
   /* Artist and Themes share what the others leave */
   .v3 .sg-tbl thead th:nth-child(1) { width: 24%; }

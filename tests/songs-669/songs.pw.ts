@@ -28,7 +28,7 @@ async function open(page: Page, scene: string, size = DESKTOP, search = '') {
 }
 
 const ready = (page: Page) => expect(page.locator('.sg-t, .sg-row').first()).toBeVisible();
-const rows = (page: Page) => page.locator('.sg-tbl tbody tr, .sg-row');
+const rows = (page: Page) => page.locator('.sg-tbl tbody tr:not(.sg-band-tr), .sg-row');
 const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 const param = (page: Page, name: string) => new URL(page.url()).searchParams.get(name);
 const tabNames = (page: Page) => page.locator('.v3-tabbar .v3-tab .v3-lbl').allInnerTexts();
@@ -186,7 +186,7 @@ test.describe('the library', () => {
     await open(page, 'library');
     await ready(page);
     expect(await shownColumns(page)).toEqual(ALL);
-    const row = page.locator('.sg-tbl tbody tr', { hasText: 'Anchor Deep' });
+    const row = page.locator('.sg-tbl tbody tr:not(.sg-band-tr)', { hasText: 'Anchor Deep' });
     expect((await row.boundingBox())!.height).toBeLessThanOrEqual(41);
     expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(39);
     await expect(row.locator('td').nth(1)).toHaveCSS('font-size', '13px');
@@ -211,16 +211,23 @@ test.describe('the library', () => {
     }
   });
 
-  test('under 600, two-line rows of 52 px that touch the screen sides', async ({ page }) => {
+  test('under 600, two-line rows of 52 px from the side of the screen to the letters, and to the other side without them', async ({ page }) => {
     for (const size of [SMALL, PHONE, { width: 599, height: 900 }]) {
       await open(page, 'library', size);
       await ready(page);
       await expect(page.locator('.sg-tbl')).toHaveCount(0);
-      const box = (await page.locator('.sg-row').nth(1).boundingBox())!;
-      expect(box.x).toBe(0);
-      expect(box.width).toBe(size.width);
-      expect(box.height).toBeGreaterThanOrEqual(52);
-      expect(box.height).toBeLessThanOrEqual(56);
+      const letters = (await page.locator('.sg-letters i').first().boundingBox())!;
+      const row = (await page.locator('.sg-row').nth(1).boundingBox())!;
+      expect(row.x).toBe(0);
+      expect(row.x + row.width).toBeLessThan(letters.x);
+      expect(row.x + row.width).toBeGreaterThan(size.width - 44);
+      expect(row.height).toBeGreaterThanOrEqual(52);
+      expect(row.height).toBeLessThanOrEqual(56);
+
+      await open(page, 'library', size, 'sort=new');
+      await ready(page);
+      await expect(page.locator('.sg-letters')).toHaveCount(0);
+      expect(await page.locator('.sg-row').nth(1).boundingBox()).toMatchObject({ x: 0, width: size.width });
     }
   });
 
@@ -448,7 +455,7 @@ test.describe('pages on a phone', () => {
       await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
       await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
       await expect
-        .poll(async () => (await box(page, '.sg-pages')).top - (await page.locator('.sg-tbl tbody tr, .sg-row').last().evaluate((el) => el.getBoundingClientRect().bottom)))
+        .poll(async () => (await box(page, '.sg-pages')).top - (await page.locator('.sg-tbl tbody tr:not(.sg-band-tr), .sg-row').last().evaluate((el) => el.getBoundingClientRect().bottom)))
         .toBeGreaterThanOrEqual(0);
       expect(await sideways(page)).toBeLessThanOrEqual(0);
       await open(page, 'library-pages', size, 'page=3');
@@ -512,7 +519,7 @@ test.describe('pages on a phone', () => {
 
 /** The artists of the library (issue 793): 61 made-up people, and the songs with none. */
 test.describe('artists', () => {
-  const artistRows = (page: Page) => page.locator('.sg-artists .sg-row');
+  const artistRows = (page: Page) => page.locator('[data-artist]');
   const scrolled = (page: Page) => page.evaluate(() => window.scrollY);
   const top = (page: Page, y: number) => page.evaluate((to) => window.scrollTo(0, to), y);
 
@@ -570,6 +577,111 @@ test.describe('artists', () => {
   });
 });
 
+/** A to Z beside both lists (issue 800). */
+test.describe('letters', () => {
+  const letter = (page: Page, name: string) => page.locator(`.sg-letters [data-to="${name}"]`);
+  const marked = (page: Page) => page.locator('.sg-letters [aria-current]');
+  /** Presses where the letter is, with a finger or a mouse. */
+  const press = async (page: Page, name: string) => {
+    const at = (await letter(page, name).boundingBox())!;
+    await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+  };
+  /** How far the first entry of a letter is under what stays over the list: the letters, a table's heading or a band's. */
+  const under = (page: Page, name: string) =>
+    page.evaluate((wanted) => {
+      const bottom = (el: Element | null | undefined) => el?.getBoundingClientRect().bottom ?? 0;
+      const row = Array.from(document.querySelectorAll<HTMLElement>('[data-letter]')).find((candidate) => candidate.dataset.letter === wanted);
+      if (!row) return null;
+      const over = [
+        bottom(document.querySelector('.v3-top')),
+        bottom(document.querySelector('.sg-letters-row')),
+        bottom(document.querySelector('.sg-tbl thead th')),
+        bottom(row.closest('.sg-band')?.querySelector('.sg-band-h')),
+        row.previousElementSibling?.matches('.sg-band-tr') ? bottom(row.previousElementSibling) : 0,
+      ];
+      return row.getBoundingClientRect().top - Math.max(...over);
+    }, name);
+
+  for (const [scene, search, here, later] of [
+    ['library-pages', '', 'C', 'W'],
+    ['artists', 'view=songwriters', 'C', 'J'],
+  ]) {
+    for (const size of [SMALL, PHONE, TABLET, { width: 1000, height: 900 }, DESKTOP]) {
+      test(`${scene} at ${size.width}: a letter brings its first entry to the top, also from another page, and the mark follows the scroll`, async ({ page }) => {
+        await open(page, scene, size, search);
+        await expect(marked(page)).toHaveText('A');
+        expect(await sideways(page)).toBeLessThanOrEqual(0);
+        await press(page, here);
+        await expect(marked(page)).toHaveText(here);
+        await expect.poll(() => under(page, here)).toBeLessThanOrEqual(16);
+        expect(await under(page, here)).toBeGreaterThanOrEqual(-1);
+        expect(param(page, 'page')).toBeNull();
+
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await expect(marked(page)).toHaveText('A');
+
+        await press(page, later);
+        await expect.poll(() => under(page, later)).not.toBeNull();
+        expect(Number(param(page, 'page'))).toBeGreaterThan(1);
+        await expect(marked(page)).toHaveText(later);
+        expect(await under(page, later)).toBeGreaterThanOrEqual(-1);
+
+        // Quiet: no such entry.
+        const before = page.url();
+        await press(page, 'X');
+        await page.waitForTimeout(200);
+        expect(page.url()).toBe(before);
+        await expect(marked(page)).toHaveText(later);
+      });
+    }
+
+    for (const size of [SMALL, PHONE, TABLET]) {
+      test(`${scene} at ${size.width}: the bar is clear of the rows, the page buttons and the tab bar`, async ({ page }) => {
+        await open(page, scene, size, search);
+        await expect(marked(page)).toHaveText('A');
+        const bar = await box(page, '.sg-letters');
+        expect(bar.width).toBeGreaterThanOrEqual(44);
+        expect(bar.right).toBe(size.width);
+        expect(bar.bottom).toBeLessThanOrEqual((await box(page, '.v3-tabbar')).top);
+        expect(bar.top).toBeGreaterThanOrEqual((await box(page, '.sg-switch')).bottom);
+        expect((await box(page, '.sg-pages')).right).toBeLessThan(bar.left);
+        // No row and no line of one runs through a letter.
+        const ink = (await box(page, '.sg-letters i')).left;
+        expect((await box(page, '.sg-band-rows, .sg-tbl-wrap')).right).toBeLessThan(ink);
+      });
+    }
+  }
+
+  test('a drag shows the letter large and goes there when it ends, without turning the page', async ({ page }) => {
+    await open(page, 'artists', PHONE, 'view=songwriters');
+    await expect(marked(page)).toHaveText('A');
+    const from = (await letter(page, 'A').boundingBox())!;
+    const to = (await letter(page, 'D').boundingBox())!;
+    await page.mouse.move(from.x + 15, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + 15, to.y + to.height / 2, { steps: 5 });
+    await expect(page.locator('.sg-letters-big')).toHaveText('D');
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    await page.mouse.up();
+    await expect(page.locator('.sg-letters-big')).toHaveCount(0);
+    await expect(marked(page)).toHaveText('D');
+    await expect.poll(() => under(page, 'D')).toBeLessThanOrEqual(1);
+    expect(param(page, 'page')).toBeNull();
+  });
+
+  test('on a low screen the letters are a row, and the keyboard goes along them to an entry', async ({ page }) => {
+    await open(page, 'artists', { width: 844, height: 390 }, 'view=songwriters');
+    await expect(page.locator('.sg-letters-row')).toBeVisible();
+    await expect(marked(page)).toHaveText('A');
+    await letter(page, 'A').focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(letter(page, 'B')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('[data-letter="B"] button').first()).toBeFocused();
+    await expect.poll(() => under(page, 'B')).toBeLessThanOrEqual(1);
+  });
+});
+
 /** One width of each table layout: from 600, from 900 beside the side menu, and from 1180 with every column. */
 const TABLES = [TABLET, { width: 1000, height: 900 }, DESKTOP];
 
@@ -617,7 +729,7 @@ test.describe('the table', () => {
 
   /** The longest contents a row may have, put into the first one. */
   const lengthen = (page: Page) =>
-    page.locator('.sg-tbl tbody tr').first().evaluate((row) => {
+    page.locator('.sg-tbl tbody tr:not(.sg-band-tr)').first().evaluate((row) => {
       const long = 'Averyveryverylongwordwithoutasinglespaceinit'.repeat(2);
       row.querySelector('.sg-t')!.textContent = long;
       row.querySelector('.sg-under')!.textContent = long;
@@ -682,7 +794,7 @@ test.describe('the table', () => {
 
     test(`at ${size.width}: a mark on a line of its own starts where its title does`, async ({ page }) => {
       await open(page, 'library-pages', size, 'page=2');
-      const row = page.locator('.sg-tbl tbody tr', { hasText: 'Morning By Morning (Live) 2' });
+      const row = page.locator('.sg-tbl tbody tr:not(.sg-band-tr)', { hasText: 'Morning By Morning (Live) 2' });
       await expect(row.locator('.sg-mark')).toBeVisible();
       const { beside, under } = await row.evaluate((tr) => {
         const title = tr.querySelector('.sg-t')!;
@@ -774,7 +886,7 @@ test.describe('the header row', () => {
     test(`at ${size.width} it stays at the top, and Find and Filters move no row`, async ({ page }) => {
       await open(page, 'library-editor', size);
       await ready(page);
-      const first = '.sg-tbl tbody tr, .sg-row';
+      const first = '.sg-tbl tbody tr:not(.sg-band-tr), .sg-row';
       const bar = await box(page, '.v3-top');
       expect(bar.top).toBe(0);
       const at = await box(page, first);
@@ -795,7 +907,9 @@ test.describe('the header row', () => {
       await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(300);
       expect(await box(page, '.v3-top')).toEqual(bar);
       await expect(filters(page)).toBeInViewport({ ratio: 1 });
-      if (size.width >= 600) expect(Math.abs((await box(page, '.sg-tbl thead th')).top - bar.bottom)).toBeLessThanOrEqual(1);
+      // From 900 the row of letters stays too, between the two.
+      const over = size.width >= 900 ? (await box(page, '.sg-letters')).bottom : bar.bottom;
+      if (size.width >= 600) expect(Math.abs((await box(page, '.sg-tbl thead th')).top - over)).toBeLessThanOrEqual(1);
 
       // Another filter starts at its first row.
       await filters(page).click();

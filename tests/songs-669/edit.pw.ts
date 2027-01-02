@@ -27,7 +27,7 @@ async function open(page: Page, scene: string, size = DESKTOP, search = '') {
   await expect(page.locator('.v3-shell')).toBeVisible();
 }
 const param = (page: Page, name: string) => new URL(page.url()).searchParams.get(name);
-const rows = (page: Page) => page.locator('.sg-tbl tbody tr, .sg-row');
+const rows = (page: Page) => page.locator('.sg-tbl tbody tr:not(.sg-band-tr), .sg-row');
 const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const save = (page: Page) => page.locator('.sg-save').getByRole('button', { name: /^(Save|Saving|Try again)$/ });

@@ -2,10 +2,14 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from 'react';
 import { NO_ARTIST, type Artist } from '@/lib/v3/songs/artists';
+import { letterOf } from '@/lib/v3/songs/letters';
 import type { ArtistsPageAnswer, ArtistsQuery } from '@/lib/v3/songs/types';
+import { toneOf } from '@/v3/services/filter/tone';
+import { formatDayMonth } from '@/v3/services/model';
 import { useOnline } from '@/v3/services/useOnline';
-import { Button, MiniLoading, VisuallyHidden } from '@/v3/ui';
+import { Button, cx, MiniLoading, VisuallyHidden } from '@/v3/ui';
 import { clock, Frame, ListSwitch, NotRead, SUB, useListTop, useMedia, WINDOW } from './frame';
+import { inBands, Letters } from './Letters';
 import { SongPages } from './SongPages';
 import type { SongsScreenProps } from './SongsScreen';
 import { SongsTools } from './SongsTools';
@@ -17,6 +21,77 @@ import { ARTISTS, facetsOf, type SongsAddress } from './view';
 
 const NO_FACETS = facetsOf([]);
 const addressOf = ({ name }: Artist) => name ?? NO_ARTIST;
+const letterOfArtist = ({ name }: Artist) => (name === null ? undefined : letterOf(name));
+const countOf = ({ songs }: Artist) => `${songs} ${songs === 1 ? 'song' : 'songs'}`;
+
+interface RowsProps {
+  artists: Artist[];
+  onOpen: (artist: string) => void;
+}
+
+/** Under 900: a raised band for each letter, and one line of songs under each name. Rico, 2 January 2027: "A mobile, B desktop". */
+function ArtistBands({ artists, onOpen }: RowsProps) {
+  return (
+    <div className="sg-artists">
+      {inBands(artists, letterOfArtist).map(({ letter, rows }) => (
+        <section className="sg-band" key={letter ?? NO_ARTIST}>
+          {letter ? <h2 className="sg-band-h">{letter}</h2> : null}
+          <ul className="sg-band-rows">
+            {rows.map((artist) => (
+              <li key={addressOf(artist)} data-letter={letter}>
+                <button type="button" className="sg-who" data-artist={addressOf(artist)} onClick={() => onOpen(addressOf(artist))}>
+                  <span className="sg-who-n">{artist.name ?? ARTISTS.none}</span>
+                  <span className="sg-who-c">{countOf(artist)}</span>
+                  <span className="sg-who-s">
+                    {artist.recent.map((title) => (
+                      <span key={title}>{title}</span>
+                    ))}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+/** From 900: a raised card for each, with the colour of the theme of the song sung last. */
+function ArtistCards({ artists, onOpen, year, counted }: RowsProps & { year: number; /** When songs were sung is known. */ counted: boolean }) {
+  return (
+    <ul className="sg-artists sg-cards">
+      {artists.map((artist) => {
+        const { last, recent } = artist;
+        return (
+          <li key={addressOf(artist)} data-letter={letterOfArtist(artist)}>
+            <button
+              type="button"
+              className={cx('sg-card', artist.theme && `v3-tone-${toneOf(artist.theme)}`)}
+              data-artist={addressOf(artist)}
+              onClick={() => onOpen(addressOf(artist))}
+            >
+              <span className="sg-card-in">
+                <span className="sg-card-h">
+                  <span className="sg-who-n">{artist.name ?? ARTISTS.none}</span>
+                  <span className="sg-who-c">{countOf(artist)}</span>
+                </span>
+                {recent.slice(0, 2).map((title) => (
+                  <span className="sg-card-s" key={title}>
+                    {title}
+                  </span>
+                ))}
+                {recent.length === 1 && counted ? (
+                  <span className="sg-card-s v3-muted">{last ? ['Sung ' + formatDayMonth(last.date, year), last.campus].filter(Boolean).join(' · ') : 'Not sung yet'}</span>
+                ) : null}
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
 
 interface ArtistsViewProps extends Pick<SongsScreenProps, 'access' | 'online' | 'now'> {
   load: (query: ArtistsQuery) => Promise<ArtistsPageAnswer>;
@@ -83,19 +158,15 @@ export function ArtistsView({ load, at, onShow, onOpen, opened, access = '', onl
       </VisuallyHidden>
       {shown && listed ? (
         <>
+          {shown.letters.length > 1 ? (
+            <Letters places={shown.letters} list={list} page={shown.page} held={held} rows={shown} online={online} what={ARTISTS.many} onPage={turnTo} />
+          ) : null}
           <div className="sg-list" ref={list} aria-busy={loading || undefined}>
-            <ul className="v3-list sg-artists">
-              {shown.artists.map((artist) => (
-                <li key={addressOf(artist)}>
-                  <button type="button" className="sg-row" data-artist={addressOf(artist)} onClick={() => onOpen(addressOf(artist))}>
-                    <span className="v3-row-t">{artist.name ?? ARTISTS.none}</span>
-                    <span className="sg-row-end v3-muted">
-                      {artist.songs} {artist.songs === 1 ? 'song' : 'songs'}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+            {inWindow ? (
+              <ArtistCards artists={shown.artists} onOpen={onOpen} year={(now ?? new Date()).getFullYear()} counted={!shown.usageFailed} />
+            ) : (
+              <ArtistBands artists={shown.artists} onOpen={onOpen} />
+            )}
           </div>
           <SongPages shown={{ ...shown, count: shown.artists.length }} page={pageFrom} online={online} onPage={turnTo} />
         </>

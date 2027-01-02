@@ -7,6 +7,7 @@ import type { SheetMusicLink, SongSection } from '@/types/Song';
 import type { SongFacets, SongSort, SongsAddress } from '@/v3/songs/view';
 import type { Artist } from './artists';
 import type { EditableSong, SongChanges, SongErrors } from './edit';
+import type { LetterPlaces } from './letters';
 
 export type MissingDetail = 'artist' | 'original key' | 'BPM' | 'time' | 'CCLI' | 'themes' | 'lyrics';
 
@@ -72,6 +73,8 @@ export type SongsPageAnswer =
       facets: SongFacets;
       /** The order the rows are in: A to Z when usage was needed and could not be read. */
       sort: SongSort;
+      /** Where each letter starts, over every page. Only of a list in order of title. */
+      letters?: LetterPlaces;
       /** Of the songs of this page, when the list is sorted by usage. Otherwise ask `readPageUsage`. */
       usage?: Record<number, SongUsageSummary>;
       usageFailed?: true;
@@ -98,6 +101,10 @@ export type ArtistsPageAnswer =
       pages: number;
       /** How many names there are, whatever is asked for. */
       artistCount: number;
+      /** Where each letter starts, over every page. */
+      letters: LetterPlaces;
+      /** When songs were sung could not be read: the songs of each artist are by title. */
+      usageFailed?: true;
     }
   | SongRefusal;
 

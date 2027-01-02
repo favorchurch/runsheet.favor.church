@@ -17,7 +17,8 @@ import {
   visibleSongs,
   type SongUsage,
 } from '@/v3/songs/view';
-import { artistNorm, artistsOf } from './artists';
+import { artistNorm, artistRow, artistsOf } from './artists';
+import { letterPlaces } from './letters';
 import { doubleIds, titleNorm, type ParsedLibrary } from './library';
 import type { ArtistsQuery, LibrarySong, SongsQuery } from './types';
 
@@ -77,21 +78,32 @@ export function pageOfSongs({ songs, words }: ParsedLibrary, asked: Required<Son
   const address = allowedAddress({ ...EMPTY_ADDRESS, ...filters }, canEdit);
   const rows = visibleSongs(seen, address, searchIndex(seen, words), usage);
   const { rows: shown, ...of } = cut(rows, wanted);
+  const sort = appliedSort(address.sort, usage);
   return {
     songs: shown,
     ...of,
     songCount: seen.filter((song) => !song.archived).length,
     facets: facetsOf(seen),
-    sort: appliedSort(address.sort, usage),
+    sort,
+    ...(sort === 'az' ? { letters: letterPlaces(rows.map((song) => song.title)) } : {}),
   };
 }
 
-/** Archived songs are not counted for anyone, so it is the same list for every person. */
-export function pageOfArtists({ songs }: Pick<ParsedLibrary, 'songs'>, { find, page }: Required<ArtistsQuery>) {
+/**
+ * Archived songs are not counted for anyone, so it is the same list for every person. Which songs were sung last
+ * is of the services this person may see: `usage`.
+ */
+export function pageOfArtists({ songs }: Pick<ParsedLibrary, 'songs'>, { find, page }: Required<ArtistsQuery>, usage?: SongUsage) {
   const all = artistsOf(songs);
   const wanted = find.trim() ? artistNorm(find) : '';
-  const { rows, ...of } = cut(wanted ? all.filter(({ name }) => artistNorm(name ?? ARTISTS.none).includes(wanted)) : all, page);
-  return { artists: rows, ...of, artistCount: all.filter(({ name }) => name !== null).length };
+  const found = wanted ? all.filter(({ name }) => artistNorm(name ?? ARTISTS.none).includes(wanted)) : all;
+  const { rows, ...of } = cut(found, page);
+  return {
+    artists: rows.map((artist) => artistRow(artist, usage)),
+    ...of,
+    artistCount: all.filter(({ name }) => name !== null).length,
+    letters: letterPlaces(found.map(({ name }) => name)),
+  };
 }
 
 /** The numbers of these songs alone. A song that was never sung and is not coming has none. */

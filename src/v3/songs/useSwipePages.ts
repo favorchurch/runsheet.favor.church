@@ -27,7 +27,7 @@ const isBusy = () =>
   window.getSelection()?.isCollapsed === false;
 
 const isOnPage = (target: EventTarget | null) =>
-  target instanceof Element && target.closest('.v3-main') !== null && !target.closest('.v3-top, .v3-toast, input, textarea, select');
+  target instanceof Element && target.closest('.v3-main') !== null && !target.closest('.v3-top, .v3-toast, .sg-letters, input, textarea, select');
 
 /** A clear swipe to the left opens the next page of the list, one to the right the page before. The list gives a little under the finger. */
 export function useSwipePages(
