@@ -1,5 +1,6 @@
 'use client';
 
+import { loadActions } from '@/v3/recovery/loadActions';
 import { prepareSaveFieldInput } from '@/lib/v3/plan/clientSave';
 import type { PlanColumn } from '@/lib/v3/plan/types';
 import { addActivity, deleteActivity, duplicateActivity, moveActivity, restoreActivity } from '@/server-actions/v3/plan/activities';
@@ -23,7 +24,7 @@ export function createServerBindings({
     prepareSaveFieldInput({ columns: [...columns] }, { channelId, itemId: 1, field, baseValue: null, value }).value;
   return {
     saveField: async (request) => {
-      const { saveField } = await import('@/server-actions/v3/plan/saveField');
+      const { saveField } = await loadActions(() => import('@/server-actions/v3/plan/saveField'));
       return saveField(prepareSaveFieldInput({ columns: [...columns] }, { channelId, ...request }));
     },
     actions: {
@@ -33,17 +34,17 @@ export function createServerBindings({
       deleteActivity: (input) => deleteActivity({ channelId, ...input }),
       restoreActivity: (input) => restoreActivity({ channelId, ...input }),
       applySectionChange: async (input) => {
-        const { applySectionChange } = await import('@/server-actions/v3/plan/applySectionChange');
+        const { applySectionChange } = await loadActions(() => import('@/server-actions/v3/plan/applySectionChange'));
         return applySectionChange({ channelId, ...input });
       },
       refresh,
     },
     applyBatch: async (ops) => {
-      const { applyOfflineBatch } = await import('@/server-actions/v3/plan/applyOfflineBatch');
+      const { applyOfflineBatch } = await loadActions(() => import('@/server-actions/v3/plan/applyOfflineBatch'));
       return applyOfflineBatch({ channelId, ops });
     },
     loadPlan: async () => {
-      const { getServicePlan } = await import('@/server-actions/v3/plan/getServicePlan');
+      const { getServicePlan } = await loadActions(() => import('@/server-actions/v3/plan/getServicePlan'));
       const result = await getServicePlan(channelId);
       return result.success ? result.plan : null;
     },

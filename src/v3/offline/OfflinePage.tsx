@@ -2,6 +2,7 @@
 
 import { ArrowPathIcon } from '@heroicons/react/24/outline';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { loadActions } from '@/v3/recovery/loadActions';
 import { prepareDraftInput } from '@/v3/draft/prepare';
 import { UNDO_TOAST_MS } from '@/v3/draft/ui/DiscardedToast';
 import { serviceSchedule } from '@/v3/live-edit/lifecycle';
@@ -45,7 +46,7 @@ function CachedWorkspace({ cached, back, onDraftChange, onStored }: { cached: Ca
     () => ({
       identity: { personId: cached.personId, campus: cached.campus },
       send: async (input) => {
-        const { saveDraft } = await import('@/server-actions/v3/plan/saveDraft');
+        const { saveDraft } = await loadActions(() => import('@/server-actions/v3/plan/saveDraft'));
         return sendAsMine(() => saveDraft(prepareDraftInput({ columns: cached.plan.columns }, input)));
       },
     }),

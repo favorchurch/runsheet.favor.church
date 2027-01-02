@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 import { AUTH_REQUIRED_ERROR } from '@/lib/signedOut';
 import { isRosterOld, rosterReadAt } from '@/lib/v3/plan/rosterAge';
 import type { ServicePlan } from '@/lib/v3/plan/types';
+import { loadActions } from '@/v3/recovery/loadActions';
 import { formatConfirmed } from '@/v3/offline/time';
 import { OVERLAY_OPEN_EVENT } from '@/v3/ui/overlayHistory';
 import { subscribeAddress } from './compareReturn';
@@ -131,7 +132,7 @@ export function useCurrentRoster(
       askForPage();
       return leave;
     }
-    void import('@/server-actions/v3/plan/getServicePlan')
+    void loadActions(() => import('@/server-actions/v3/plan/getServicePlan'))
       .then(({ getServicePlan }) => getServicePlan(loaded.channelId))
       .then(
         (result) => {

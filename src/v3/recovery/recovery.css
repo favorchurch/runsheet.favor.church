@@ -30,3 +30,23 @@
     bottom: calc(var(--tab-h) + env(safe-area-inset-bottom) + var(--s3));
   }
 }
+/* The update notice stays until the reload, so another message stands above it, not under it (issue 806).
+   `transform`, as the toast's own motion uses translate and scale. --v3-update-h comes from UpdatePrompt. */
+.v3:has(.v3-update) .v3-toast {
+  transform: translateY(calc(-1 * (var(--v3-update-h, calc(var(--touch) + var(--s3) * 2)) + var(--s2))));
+}
+.v3 .v3-update .v3-toast.v3-toast {
+  transform: none;
+}
+/* Beside the open activity editor: its note about the Save and its buttons stay in sight. */
+@media (min-width: 900px) {
+  .v3:has(.v3-update):has(.v3-ws-editor > .v3-ed) .v3-toast {
+    right: calc(var(--side) + var(--s5));
+  }
+}
+/* There the editor is a drawer, wider than the column (workspace.css). */
+@media (min-width: 900px) and (max-width: 1179px) {
+  .v3:has(.v3-update):has(.v3-ws-editor > .v3-ed) .v3-toast {
+    right: calc(var(--side) + var(--s6) + var(--s2) + var(--s5));
+  }
+}

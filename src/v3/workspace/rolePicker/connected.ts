@@ -1,5 +1,6 @@
 'use client';
 
+import { loadActions } from '@/v3/recovery/loadActions';
 import { ROLE_UNCONFIRMED, type KeyRoleChangeOp } from '@/lib/v3/keyRoles';
 import { keyRolePhotoPath } from '@/lib/v3/roster/viewer/viewerRules';
 import { TYPED_ROLE_REFUSAL, applyTypedName, splitNames, type KeyRoleSource, type TypedRoleResult } from './source';
@@ -21,7 +22,7 @@ async function saveTypedRole(
   // For a failure that can follow a write: the runsheet may hold the name.
   const unconfirmed: TypedRoleResult = { status: 'failed', error: ROLE_UNCONFIRMED };
   const [{ rockGetRunsheetDetails }, { isPersonColumn }, { VITAL_ROLES }, { isRestrictedColumn }] = await Promise.all([
-    import('@/server-actions/rockGetRunsheetDetails'),
+    loadActions(() => import('@/server-actions/rockGetRunsheetDetails')),
     import('@/constants/runsheetColumns'),
     import('@/lib/eventTeamRoster'),
     import('@/lib/v3/plan/planModel'),
@@ -43,7 +44,7 @@ async function saveTypedRole(
   };
 
   if (row && typeof row.id === 'number') {
-    const { saveField } = await import('@/server-actions/v3/plan/saveField');
+    const { saveField } = await loadActions(() => import('@/server-actions/v3/plan/saveField'));
     // Rock's readable text of a person cell can lag the value just written, so a read that still shows what
     // this picker replaced is tried as that lag first. A conflict says another editor put the old value back.
     const mine = written.get(role);
@@ -67,7 +68,7 @@ async function saveTypedRole(
 
   const { names, done } = change(read);
   if (done) return { status: 'saved', names, unchanged: true };
-  const { rockBulkSaveRunsheetItems } = await import('@/server-actions/rockBulkSaveRunsheetItems');
+  const { rockBulkSaveRunsheetItems } = await loadActions(() => import('@/server-actions/rockBulkSaveRunsheetItems'));
   const result = await rockBulkSaveRunsheetItems(
     channelId,
     [
@@ -93,15 +94,15 @@ export function connectKeyRoleSource(channelId: number): KeyRoleSource {
   const written = new Map<string, { from: string; to: string }>();
   return {
     readTeam: async (role) => {
-      const { getKeyRoleTeam } = await import('@/server-actions/v3/keyRoles/getKeyRoleTeam');
+      const { getKeyRoleTeam } = await loadActions(() => import('@/server-actions/v3/keyRoles/getKeyRoleTeam'));
       return getKeyRoleTeam({ channelId, roleTitle: rosterTitle(role) });
     },
     change: async (role, op, person) => {
-      const { changeKeyRole } = await import('@/server-actions/v3/keyRoles/changeKeyRole');
+      const { changeKeyRole } = await loadActions(() => import('@/server-actions/v3/keyRoles/changeKeyRole'));
       return changeKeyRole({ channelId, roleTitle: rosterTitle(role), op, personId: person.personId });
     },
     searchPeople: async (query) => {
-      const { searchRockPeople } = await import('@/server-actions/searchRockPeople');
+      const { searchRockPeople } = await loadActions(() => import('@/server-actions/searchRockPeople'));
       return [...new Set((await searchRockPeople(query)).map((person) => person.name))];
     },
     saveTyped: (role, op, name) => saveTypedRole(channelId, written, role, op, name),
