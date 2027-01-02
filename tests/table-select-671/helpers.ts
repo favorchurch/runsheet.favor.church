@@ -142,6 +142,12 @@ export const holds = (page: Page, at: string) =>
 export const playedKey = (page: Page, at: string) => cell(page, at).locator('.v3-sk-pill');
 /** The table takes changes once the draft kept on the device has been read. */
 export const ready = (page: Page) => expect(page.getByRole('button', { name: /^Add (activity|row)$/ })).toBeEnabled();
+/** Where the foot stands on a wide screen: it comes in the scroller and moves under it once the page is live. */
+export async function footBelow(page: Page) {
+  const foot = page.locator('.v3-bk[data-foot-below] .v3-bk-foot');
+  await expect(foot).toBeVisible();
+  return (await foot.boundingBox())!;
+}
 /** Another service of the day, by its tab, once its table is up. */
 export async function toService(page: Page, name: '9AM' | '11AM' | '4PM') {
   const tab = page.locator('.v3-day-tab', { hasText: name });

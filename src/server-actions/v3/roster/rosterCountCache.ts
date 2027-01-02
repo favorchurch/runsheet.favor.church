@@ -62,8 +62,8 @@ export async function keepRosterCount(personId: number, version: string | null, 
 export async function dropRosterCount(personId: number): Promise<void> {
   const key = versionKey(personId);
   if (isRedisEnabled()) {
-    await redisCommand(['INCR', key]);
-    await redisCommand(['EXPIRE', key, VERSION_TTL_SECONDS]);
+    await redisCommand(['INCR', key], { mustArrive: true });
+    await redisCommand(['EXPIRE', key, VERSION_TTL_SECONDS], { mustArrive: true });
   } else {
     local.set(key, String(Number(local.get<string>(key) ?? '0') + 1), VERSION_TTL_SECONDS);
   }

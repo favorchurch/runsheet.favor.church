@@ -1,7 +1,9 @@
 'use client';
 
 import { CheckIcon, ExclamationTriangleIcon, SignalSlashIcon } from '@heroicons/react/24/outline';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import { flushSync } from 'react-dom';
+import { useKeyboardOpen, useTouchKeyboard } from '@/v3/cell-bar/useTouchKeyboard';
 import { Button, Dot, Spinner } from '@/v3/ui';
 import { barText, type DraftBarState } from './words';
 
@@ -31,6 +33,10 @@ export interface SaveBarProps {
  * The Table's one bar (issue 542, D3 and D4): the count, Cancel and Save. It is a plain flex child that the
  * host places at the end of the table, so no row can hide under it. The message is the live region, and it
  * changes only when the state or a count does, so typing in a changed cell says nothing.
+ *
+ * While the on-screen keyboard is open (issue 757) the bar has no buttons and takes no room: only its live region
+ * stays. On a touch keyboard device a press takes no focus from a field, which would move the bar from under the
+ * finger: the focus moves to the button at the click.
  */
 export function SaveBar({ state, onCancel, onSave, onReview, savedMs = SAVED_BAR_MS, onLeft }: SaveBarProps) {
   const saved = state?.kind === 'saved';
@@ -49,11 +55,29 @@ export function SaveBar({ state, onCancel, onSave, onReview, savedMs = SAVED_BAR
     };
   }, [saved, savedMs]);
 
+  const away = useKeyboardOpen();
+  const touch = useTouchKeyboard();
+  const actions = useRef({ onCancel, onSave, onReview });
+  actions.current = { onCancel, onSave, onReview };
+  /** The field's blur runs first, with what it was still composing, and the action reads the page after it. */
+  const press = (action: keyof typeof actions.current) => (event: ReactMouseEvent<HTMLButtonElement>) => {
+    const button = event.currentTarget;
+    if (touch) flushSync(() => button.focus({ preventScroll: true }));
+    actions.current[action]();
+  };
+  const holdFocus = touch ? (event: ReactMouseEvent) => event.preventDefault() : undefined;
+
   const shown = saved && left ? null : state;
   const kind = shown?.kind;
   const text = shown ? barText(shown) : null;
   return (
-    <div className="v3-dbar" data-tone={kind ?? 'none'} role={shown ? 'region' : undefined} aria-label={shown ? 'Unsaved changes' : undefined}>
+    <div
+      className="v3-dbar"
+      data-tone={kind ?? 'none'}
+      data-keyboard={away || undefined}
+      role={shown && !away ? 'region' : undefined}
+      aria-label={shown && !away ? 'Unsaved changes' : undefined}
+    >
       <p className="v3-dbar-msg" role="status">
         {kind ? <BarIcon kind={kind} /> : null}
         {text ? (
@@ -63,17 +87,17 @@ export function SaveBar({ state, onCancel, onSave, onReview, savedMs = SAVED_BAR
           </span>
         ) : null}
       </p>
-      {kind && kind !== 'saved' ? (
+      {kind && kind !== 'saved' && !away ? (
         <>
-          <Button disabled={kind === 'saving'} onClick={onCancel}>
+          <Button disabled={kind === 'saving'} onMouseDown={holdFocus} onClick={press('onCancel')}>
             Cancel
           </Button>
           {kind === 'review' ? (
-            <Button variant="primary" onClick={onReview}>
+            <Button variant="primary" onMouseDown={holdFocus} onClick={press('onReview')}>
               Review
             </Button>
           ) : (
-            <Button variant="primary" busy={kind === 'saving'} busyLabel="Saving" disabled={kind === 'offline'} onClick={onSave}>
+            <Button variant="primary" busy={kind === 'saving'} busyLabel="Saving" disabled={kind === 'offline'} onMouseDown={holdFocus} onClick={press('onSave')}>
               {kind === 'failed' || kind === 'partly' ? 'Try again' : 'Save'}
             </Button>
           )}

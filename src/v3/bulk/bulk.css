@@ -1127,37 +1127,6 @@
   z-index: 4;
 }
 
-/* Delete activity asks first (M6): a small dialog at every size. */
-.v3 .v3-bk-scrim {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-sheet);
-  display: grid;
-  place-items: center;
-  background: var(--scrim);
-}
-.v3 .v3-bk-confirm {
-  max-width: min(var(--side), 95vw);
-  padding: var(--s5);
-  background: var(--surface);
-  border-radius: var(--r2);
-  box-shadow: var(--shadow);
-}
-.v3 .v3-bk-confirm:focus {
-  outline: none;
-}
-.v3 .v3-bk-confirm h2 {
-  font-size: calc(var(--t-xl) + var(--nudge));
-  font-weight: 700;
-  line-height: 1.5;
-}
-.v3 .v3-bk-confirm p {
-  margin: var(--s4) 0;
-}
-.v3 .v3-bk-confirm-acts .v3-btn {
-  margin: var(--s1);
-}
-
 /*
  * Songs under the activity name (issue 351 R2, S3): sits below the title with its key. Editors tap it to change
  * or remove the song; viewers read it as plain text.

@@ -17,11 +17,11 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { RichTextContent } from '@/components/runsheet/RichTextContent';
-import { embedCellUrl, extractCellUrl } from '@/lib/richText';
+import { embedCellUrl, extractCellUrl, isRichTextEmpty } from '@/lib/richText';
 import { durationInputText } from '@/lib/v3/plan/duration';
 import { SECTION_FIELD_KEY, walkRows } from '@/lib/v3/plan/sections';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
-import { CellBar, draftCellLabel, useKeyboardInset, useTouchKeyboard, type CellBarMove } from '@/v3/cell-bar';
+import { CellBar, draftCellLabel, useKeyboardInset, useKeyboardOpen, useTouchKeyboard, type CellBarMove } from '@/v3/cell-bar';
 import type { DraftCellMark } from '@/v3/draft/model';
 import { CELL_MARK_CLASS, CellNote, ROW_MARK_CLASS, RowTag } from '@/v3/draft/ui/marks';
 import { SaveBar } from '@/v3/draft/ui/SaveBar';
@@ -70,6 +70,8 @@ import { useCellBlock } from './block/useCellBlock';
 import { writeClipboard } from './block/writeClipboard';
 import './block/styles';
 import { CellMenu, type RowAction } from './menu/CellMenu';
+import { DeleteQuestion } from './rows/DeleteQuestion';
+import { deleteLabel } from './rows/removal';
 import type { ClipAction } from './menu/MenuStrip';
 import { NOTHING_TO_PASTE, clipboardShortcut, pasteInto, shortcutLetter } from './menu/clipboard';
 import { pasteNote, planPaste } from './paste/plan';
@@ -236,12 +238,16 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
   const [menu, setMenu] = useState<(CellRef & { block?: boolean }) | null>(null);
   /** The open section sheet. */
   const [sheet, setSheet] = useState<TableSheetAsk | null>(null);
+  /** The rows a delete asks about (runsheet 756), by id, and the cell whose menu asked. */
+  const [asking, setAsking] = useState<{ ids: number[]; from: CellRef } | null>(null);
+  /** The cell that takes the focus back as the question closes. */
+  const askedFrom = useRef<HTMLElement | null>(null);
   /** The activity whose Song picker is open (R2). */
   const [songFor, setSongFor] = useState<number | null>(null);
   /** Whether the open text cell's link field ("Paste a link, then Enter") is open (R3). */
   const [linkOpen, setLinkOpen] = useState(false);
   /** The block of cells that starts from the selected one (issue 671 A), and the copied mark (M5). */
-  const cellBlock = useCellBlock({ rows, table, sel, editing, tableRef, wrapRef });
+  const cellBlock = useCellBlock({ rows, table, sel, editing, held: asking !== null, tableRef, wrapRef });
   const { setCopied } = cellBlock;
   /** What a block action left as it was (issue 671 C), said at the block. */
   const { note: blockNote, say } = useBlockNote();
@@ -326,6 +332,8 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     if (menu && !rows.some((row) => row.id === menu.id)) setMenu(null);
     if (songFor !== null && !rows.some((row) => row.id === songFor)) setSongFor(null);
     if (sheet && !rows.some((row) => row.id === sheet.id)) setSheet(null);
+    // Nothing it asks about is left to delete.
+    if (asking && askedRows(asking.ids).length === 0) setAsking(null);
     // Only a new set of rows can remove a cell.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows]);
@@ -336,6 +344,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     setMenu(null);
     setSongFor(null);
     setSheet(null);
+    setAsking(null);
     setLinkOpen(false);
   }, [readOnly]);
   // A Save on its way closes whatever could be typed in. The selection stays.
@@ -793,6 +802,17 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
   /** Everyone on the activity goes, from every person column, as one step for Undo. */
   const clearPeople = (activity: PlanActivity) => setValues(activity, activity.people.map((cell) => [cell.key, ''] as const));
 
+  /** Whether Clear contents has something to do: what Delete would empty on this cell, and only where it is filled. */
+  const canClear = (at: At) => {
+    const column = table[at.col];
+    const activity = rows[at.row];
+    if (locked || shut(at) || isDeleted(activity)) return false;
+    if (column.kind === 'rich') return !isRichTextEmpty(valueOf(activity, column.key));
+    if (column.kind === 'people') return activity.people.some((cell) => valueOf(activity, cell.key) !== '');
+    if (column.kind === 'title') return activity.titleText.trim() !== '';
+    return column.kind === 'minutes';
+  };
+
   /** Delete or Backspace on a selected cell empties it. */
   const clear = (at: At) => {
     const column = table[at.col];
@@ -1200,16 +1220,60 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     }
   };
 
+  // ---- deleting rows (runsheet 756): the menu asks, and the answer is one step of the draft -------
+  /** The rows of `ids` that can still be deleted, in table order. A new row a Save has made goes by its real id. */
+  const askedRows = (ids: readonly number[]) => {
+    const asked = new Set(ids.map((id) => draft?.resolve(id) ?? id));
+    return rows.filter((row) => asked.has(row.id) && !isDeleted(row));
+  };
+  /** The rows the block's menu would delete: every row it touches that is not deleted yet. */
+  const blockRows = menuRect ? rows.slice(menuRect.r0, menuRect.r1 + 1).filter((row) => !isDeleted(row)) : [];
+  const askDelete = (targets: readonly PlanActivity[]) => {
+    if (!menuAt) return;
+    askedFrom.current = cells.current.get(cellId(menuAt.row, menuAt.col)) ?? null;
+    closeMenu(false);
+    setAsking({ ids: targets.map((row) => row.id), from: { id: rows[menuAt.row].id, col: menuAt.col } });
+  };
+  /** Deletes what is still there to delete of the rows asked about, and never another. */
+  const deleteAsked = () => {
+    if (!asking) return;
+    setAsking(null);
+    const now = changing();
+    const targets = askedRows(asking.ids);
+    if (!now || targets.length === 0) return;
+    const gone = new Set(targets.map((row) => row.id));
+    const stays = (row: PlanActivity) => !gone.has(row.id) && !isDeleted(row);
+    /** A stored row is still in the table once deleted, struck through; a new one is not. */
+    const shown = (row: PlanActivity) => row.id > 0 || !gone.has(row.id);
+    const from = now.resolve(asking.from.id);
+    // A row that stays next to the deleted ones, else the one the menu was on, else any row still shown.
+    const next =
+      rows.slice(rows.indexOf(targets[targets.length - 1]) + 1).find(stays) ??
+      rows.slice(0, rows.indexOf(targets[0])).reverse().find(stays) ??
+      rows.find((row) => row.id === from && shown(row)) ??
+      rows.find(shown);
+    askedFrom.current = null;
+    cellBlock.end();
+    now.removeMany([...gone]);
+    if (next) setLanding({ id: next.id, col: asking.from.col });
+    else wrapRef.current?.focus();
+  };
+
   /** A row action from the menu. Delete asks first; an inserted row opens its title; a moved row stays selected. */
   const onRowAction = (action: RowAction) => {
     const activity = menuAt ? rows[menuAt.row] : undefined;
     if (!menuAt || !activity) return;
     if (action === 'delete') {
-      closeMenu(false);
-      // Nothing is stored yet, and Restore, Undo and Cancel bring it back: there is nothing to ask.
-      draft?.remove(activity.id);
-      const next = rows[menuAt.row + 1] ?? rows[menuAt.row - 1] ?? activity;
-      setLanding({ id: next.id, col: menuAt.col });
+      askDelete([activity]);
+      return;
+    }
+    if (action === 'clear') {
+      const { kind } = table[menuAt.col];
+      // A name or a duration is opened to be typed, which takes the focus itself.
+      closeMenu(kind !== 'title' && kind !== 'minutes');
+      clear(menuAt);
+      // A step of its own: what is typed next is another.
+      seal();
       return;
     }
     if (action === 'song') {
@@ -1529,8 +1593,9 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
     }
     const row = rows[at.row];
     if (editing || !row || event.target !== event.currentTarget) return;
-    // Focus a held finger puts on a cell of the block moves no selection: the block goes with the cell it starts from.
-    if (longPress.holds() && cellBlock.rect && holdsCell(cellBlock.rect, at)) return;
+    // Focus a held finger puts on a cell of the block moves no selection, and neither does focus a closing question
+    // hands back to it: the block goes with the cell it starts from.
+    if ((longPress.holds() || askedFrom.current === event.currentTarget) && cellBlock.rect && holdsCell(cellBlock.rect, at)) return;
     setSel((prev) => (prev && prev.id === row.id && prev.col === at.col ? prev : { id: row.id, col: at.col }));
   };
 
@@ -1592,12 +1657,13 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
   /** What the corner dots stand on: the block, else the selected cell. */
   const handleRect = cellBlock.rect ?? (selAt ? oneCell(selAt) : null);
   /** Where the picker, the menus, the note and Delete's question are drawn: inside the app's own styles, outside the table. */
-  const host = peopleOpen || songOpen || menu || sheet || blockNote ? (frameRef.current?.closest<HTMLElement>('.v3') ?? document.body) : null;
+  const host = peopleOpen || songOpen || menu || sheet || asking || blockNote ? (frameRef.current?.closest<HTMLElement>('.v3') ?? document.body) : null;
   /** The block the note stands at, else the selected cell. */
   const noteRect = cellBlock.rect ?? (selAt ? oneCell(selAt) : null);
   const peopleHost = peopleOpen ? host : null;
   const songRowIndex = songFor === null ? -1 : rows.findIndex((row) => row.id === songFor);
   const songActivity = songRowIndex >= 0 ? rows[songRowIndex] : undefined;
+  const askedAbout = asking ? askedRows(asking.ids) : [];
   /** Rows can be added, moved and deleted. */
   const rowsReady = !readOnly && !locked;
   const plannedEnd = draft ? draft.plannedEndMinutes : walkRows(rows, plan.serviceStartMinutes).plannedEndMinutes;
@@ -1684,7 +1750,10 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
   // From 900 the bar sits on top of the pinned foot, so with a draft the foot stands below the scroller.
   const { narrow } = useViewportFlags();
   const footBelow = Boolean(draft) && narrow === false;
-  const selDraft = draftCellLabel(draft && selColumn && selActivity ? draft.cellMarks.get(fieldKey(selActivity.id, selColumn.key)) : undefined);
+  const selMark = draft && selColumn && selActivity ? draft.cellMarks.get(fieldKey(selActivity.id, selColumn.key)) : undefined;
+  // With the Save bar in view, it says itself that a Save failed or cannot be sent.
+  const saveBarAway = useKeyboardOpen();
+  const selDraft = draftCellLabel(selMark, saveBarAway ? draft?.bar.state?.kind : undefined);
 
   const header = (column: TableColumn) => {
     const emphasis = teamEmphasis(column, view);
@@ -2190,7 +2259,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
       {blockNote && noteRect && host ? (
         <BlockNote text={blockNote.text} cell={() => cells.current.get(cellId(noteRect.r1, noteRect.c0)) ?? null} wrap={() => wrapRef.current} host={host} />
       ) : null}
-      {handleRect && !editing && !menu && !sheet && songFor === null ? (
+      {handleRect && !editing && !menu && !sheet && !asking && songFor === null ? (
         <BlockHandles
           rect={handleRect}
           cell={(row, col) => cells.current.get(cellId(row, col))}
@@ -2206,6 +2275,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
           key={menu.id + ':' + menu.col}
           label={readOnly ? 'Selected cells' : cellCount(menuRect) + ' selected cells'}
           cell={() => cells.current.get(cellId(menuAt.row, menuAt.col)) ?? null}
+          bottomEdge={roomEdge}
           host={host}
           onClip={(action) => {
             closeMenu(true);
@@ -2221,6 +2291,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
                     closeMenu(true);
                     emptyBlock(menuRect);
                   },
+                  delete: { label: deleteLabel(blockRows), disabled: locked || blockRows.length === 0, onDelete: () => askDelete(blockRows) },
                 }
           }
           onClose={closeMenu}
@@ -2232,10 +2303,12 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
           column={table[menuAt.col].label}
           activity={rows[menuAt.row].titleText || 'Untitled activity'}
           cell={() => cells.current.get(cellId(menuAt.row, menuAt.col)) ?? null}
+          bottomEdge={roomEdge}
           host={host}
           format={table[menuAt.col].kind === 'rich' && !shut(menuAt) ? { value: valueOf(rows[menuAt.row], table[menuAt.col].key), onChange: (next) => edit(rows[menuAt.row], table[menuAt.col].key, next) } : undefined}
           songLabel={songs?.[rows[menuAt.row].id]?.length || rows[menuAt.row].songItemId !== null ? 'Change song' : rows[menuAt.row].section ? null : 'Add song'}
           section={!sectionsOn ? undefined : rows[menuAt.row].section ? 'heading' : 'activity'}
+          deleteLabel={deleteLabel([rows[menuAt.row]])}
           can={{
             'insert-above': rowsReady,
             'insert-below': rowsReady,
@@ -2247,6 +2320,7 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
             'move-up': rowsReady && menuAt.row > 0,
             'move-down': rowsReady && menuAt.row < rows.length - 1,
             song: !readOnly && Boolean(onSong || searchSongs || songs?.[rows[menuAt.row].id]?.length || rows[menuAt.row].songItemId !== null),
+            clear: canClear(menuAt),
             delete: rowsReady,
           }}
           onClip={(action) => {
@@ -2259,6 +2333,20 @@ export function BulkGrid({ rows: stored, plan, readOnly: viewOnly = false, searc
       ) : null}
       {sheet && draft && host
         ? createPortal(<TableSectionSheet ask={sheet} draft={draft} serviceStart={plan.serviceStartMinutes + shift} onClose={() => setSheet(null)} />, host)
+        : null}
+      {asking && askedAbout.length > 0 && host
+        ? createPortal(
+            <DeleteQuestion
+              live={rows.filter((row) => !isDeleted(row))}
+              gone={askedAbout}
+              serviceStart={plan.serviceStartMinutes + shift}
+              returnFocusRef={askedFrom}
+              locked={locked}
+              onCancel={() => setAsking(null)}
+              onDelete={deleteAsked}
+            />,
+            host,
+          )
         : null}
       {peopleOpen && !readOnly && selActivity && peopleHost ? (
         <PeoplePicker

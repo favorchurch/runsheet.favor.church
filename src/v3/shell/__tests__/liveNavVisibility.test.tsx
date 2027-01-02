@@ -167,13 +167,13 @@ describe('the open service\'s own Runsheet link', () => {
 });
 
 describe('nothing selected', () => {
-  it('shows four destinations and no live cue while nothing is running', async () => {
+  it('shows three destinations and no live cue while nothing is running', async () => {
     const read = jest.fn().mockResolvedValue([evening]);
     render(show(read, <Scope path="/services" campus="MNL" />));
     await settle();
     expect(read).toHaveBeenCalledWith('MNL');
     expect(runsheet()).toEqual(['ordinary', 'none']);
-    expect(labels()).toEqual([['Home', 'Roster', 'Services', 'Songs', 'Runsheet'], ['Home', 'Roster', 'Services', 'Songs']]);
+    expect(labels()).toEqual([['Home', 'Roster', 'Services', 'Runsheet'], ['Home', 'Roster', 'Services']]);
     expect(document.querySelector('.v3-live-dot')).toBeNull();
     expect(document.querySelector('[data-runsheet-tab]')).toBeNull();
     expectRailTabLink();
@@ -231,12 +231,24 @@ describe('nothing selected', () => {
     expectCurrent('Runsheet');
   });
 
-  it('shows four destinations on a page that never set a scope while nothing runs, reading the home campus', async () => {
+  it('shows three destinations on a page that never set a scope while nothing runs, reading the home campus', async () => {
     const read = jest.fn().mockResolvedValue([evening]);
     render(show(read, <p>Current view</p>));
     await settle();
     expect(read).toHaveBeenCalledWith('MNL');
     expect(runsheet()).toEqual(['ordinary', 'none']);
+  });
+});
+
+describe('the Songs page', () => {
+  it('keeps the live Runsheet tab on a page with no tab current', async () => {
+    jest.setSystemTime(now);
+    mockPath = '/songs';
+    render(show(jest.fn().mockResolvedValue([manila]), <p>Songs</p>));
+    await settle();
+    expect(runsheet()).toEqual(['live', 'live']);
+    for (const nav of navs()) expect(within(nav).getByRole('link', { name: LIVE_NAME })).toBeInTheDocument();
+    expect(document.querySelectorAll('[aria-current]')).toHaveLength(0);
   });
 });
 
@@ -251,7 +263,7 @@ describe('a selected service', () => {
     await settle();
     expect(read).toHaveBeenCalledWith('MNL');
     expect(runsheet()).toEqual(['ordinary', 'ordinary']);
-    expect(labels()).toEqual([['Home', 'Roster', 'Services', 'Songs', 'Runsheet'], ['Home', 'Roster', 'Services', 'Songs', 'Runsheet']]);
+    expect(labels()).toEqual([['Home', 'Roster', 'Services', 'Runsheet'], ['Home', 'Roster', 'Services', 'Runsheet']]);
     for (const nav of navs()) expect(within(nav).getByRole('link', { name: 'Runsheet' })).toHaveAttribute('href', '/services/10');
     expect(document.querySelector('[data-runsheet-tab]')).toBeInTheDocument();
     expectCurrent('Runsheet');
@@ -278,7 +290,7 @@ describe('a selected service', () => {
     expect(marks).toHaveLength(2);
     for (const mark of marks) {
       expect(mark).not.toHaveAttribute('data-none');
-      expect(mark.style.getPropertyValue('--i')).toBe('4');
+      expect(mark.style.getPropertyValue('--i')).toBe('3');
     }
   });
 

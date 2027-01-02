@@ -10,7 +10,7 @@ import {
 } from '@/lib/runsheetChannelAccess';
 import { GROW_EDITOR_ROLE } from '@/lib/permissions';
 import { RUNSHEET_CAMPUS_CODES, isGlobalRunsheetTitle, type RunsheetCampusCode } from '@/lib/runsheetCampus';
-import { extractChannelTime, parseTimeToSortSignature } from '@/lib/runsheetDate';
+import { extractChannelTime, parseTimeToSortSignature, splitTrailingMonthDay } from '@/lib/runsheetDate';
 import { getRunsheetDateKey } from '@/lib/runsheetLiveProgress';
 import { isMasterTemplateName } from '@/lib/runsheetTemplate';
 import { descendantCategoryIds, globalScheduleCategoryIds } from '@/lib/scheduleCategoryTree';
@@ -219,7 +219,14 @@ function globalRows({ session, schedules, channels, now, clockCampus }: Awaiting
 /** The name in a campus runsheet's title, however it is spaced. */
 const nameIn = (title: string) => title.split('//')[0].replace(/\s+/g, ' ').trim().toLowerCase();
 /** What an event is known by when Rock has no start time for it: its name and date. */
-const dayOf = (title: string) => [nameIn(title), getRunsheetDateKey(title)].join('|');
+const dayOf = (title: string) => {
+  const date = getRunsheetDateKey(title);
+  const name = nameIn(title);
+  const monthDay = splitTrailingMonthDay(name);
+  const iso = name.match(/\s+\((\d{4}-\d{2}-\d{2})\)$/);
+  const compared = date && monthDay.monthDay === date.slice(5) ? monthDay.text : iso && iso[1] === date ? name.slice(0, iso.index).trim() : name;
+  return [compared, date].join('|');
+};
 /** What one runsheet of a campus is known by: its name, date and start. */
 const slotOf = (title: string) => [dayOf(title), parseTimeToSortSignature(extractChannelTime(title))].join('|');
 

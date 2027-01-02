@@ -107,7 +107,8 @@ it('stores six Table changes as one version, and offers them to the other servic
   typeCell(within(grid()).getByRole('textbox', { name: 'Duration, Message' }), '40');
   typeCell(titleCell('The Joy').querySelector('textarea')!, 'Joy');
   rowAction('Angels Medley', 'Move down');
-  rowAction('Slow one', 'Delete activity');
+  rowAction('Slow one', 'Delete row');
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete row' }));
   fireEvent.click(screen.getByRole('button', { name: 'Add row' }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Activity' }));
   await settle();

@@ -84,8 +84,7 @@ describe('the mark of the current destination (SPEC 14.3 C2, C5)', () => {
     ['/roster', 1, 1],
     ['/services', 2, 2],
     // The rail's Runsheet link (#280) is current on the Runsheet tab; the tab bar marks Services.
-    ['/runsheet', 4, 2],
-    ['/songs', 3, 3],
+    ['/runsheet', 3, 2],
     ['/services/9', 2, 2],
   ])('puts the mark in both bars at destination %p, rail %p, bar %p', (path, rail, bar) => {
     mockPathname.mockReturnValue(path);
@@ -98,6 +97,12 @@ describe('the mark of the current destination (SPEC 14.3 C2, C5)', () => {
       expect(mark).toHaveAttribute('aria-hidden', 'true');
       expect(mark).not.toHaveAttribute('data-none');
     });
+  });
+
+  it('hides the mark on the Songs page, which has no tab in either bar', () => {
+    mockPathname.mockReturnValue('/songs');
+    const { container } = render(shell(<Page title="Songs" />));
+    container.querySelectorAll('.v3-mark').forEach((mark) => expect(mark).toHaveAttribute('data-none'));
   });
 
   it('keeps one mark element across a change of destination, so it can slide', () => {
@@ -117,8 +122,8 @@ describe('the mark of the current destination (SPEC 14.3 C2, C5)', () => {
 
   it('leaves the bars as they were: the same links, no extra controls, plus the rail\'s Runsheet link', () => {
     render(shell(<Page title="Home" />));
-    expect(within(document.querySelector('.v3-tabbar') as HTMLElement).getAllByRole('link')).toHaveLength(4);
-    expect(within(document.querySelector('.v3-nav') as HTMLElement).getAllByRole('link')).toHaveLength(5);
+    expect(within(document.querySelector('.v3-tabbar') as HTMLElement).getAllByRole('link')).toHaveLength(3);
+    expect(within(document.querySelector('.v3-nav') as HTMLElement).getAllByRole('link')).toHaveLength(4);
   });
 });
 
