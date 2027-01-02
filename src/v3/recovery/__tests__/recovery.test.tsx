@@ -49,7 +49,7 @@ describe('reload prompt after a deploy', () => {
     rejectUnhandled(new UnrecognizedActionError('gone'));
     expect(screen.getByRole('status')).toHaveTextContent('Runsheet Studio was updated.');
     expect(screen.getByRole('status')).not.toHaveTextContent('kept');
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Runsheet Studio was updated. Save your changes before you reload.'));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Runsheet Studio was updated. Copy your unsaved changes before you reload.'));
     expect(screen.getByRole('status')).not.toHaveTextContent('kept');
     expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument();
   });
@@ -63,7 +63,7 @@ describe('reload prompt after a deploy', () => {
     await write();
     render(<UpdatePrompt />);
     rejectUnhandled(new UnrecognizedActionError('gone'));
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Save your changes before you reload.'));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Copy your unsaved changes before you reload.'));
 
     factory.failWrites = false;
     await act(async () => void (await write()));

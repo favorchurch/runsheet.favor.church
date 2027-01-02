@@ -26,6 +26,7 @@ describe('SaveBar (issue 542)', () => {
     [{ kind: 'saving', count: 6 }, 'Saving 6 changes', ['Cancel', 'Saving']],
     [{ kind: 'saved' }, 'Saved', []],
     [{ kind: 'failed', count: 6 }, 'Could not save · 6 changes are still here', ['Cancel', 'Try again']],
+    [{ kind: 'failed', count: 6, outdated: true }, 'Not saved, reload the page first', ['Cancel', 'Save']],
     [{ kind: 'partly', notSaved: 1, saved: 5 }, '1 not saved · 5 saved', ['Cancel', 'Try again']],
     [{ kind: 'review', review: 1, count: 6 }, '1 to review · 6 changes not saved', ['Cancel', 'Review']],
     [{ kind: 'offline', count: 6 }, '6 changes · offline, kept on this device', ['Cancel', 'Save']],

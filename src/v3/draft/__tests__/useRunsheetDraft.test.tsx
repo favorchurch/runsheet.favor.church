@@ -2,10 +2,12 @@
  * @jest-environment jsdom
  */
 import { act, renderHook, waitFor } from '@testing-library/react';
+import { UnrecognizedActionError } from 'next/dist/client/components/unrecognized-action-error';
 import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import { createFakeIndexedDb } from '@/v3/offline/__fixtures__/fakeIndexedDb';
 import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
 import { DRAFT_DB_NAME, openDraftDevice, type DraftDevice } from '../device/store';
+import { isAppOutdated, resetAppUpdateForTests } from '@/v3/recovery/appUpdate';
 import { createDraftController, useRunsheetDraft, type DraftControllerOptions } from '../useRunsheetDraft';
 import type { DraftOp } from '../model';
 
@@ -257,6 +259,24 @@ describe('the draft controller', () => {
     await world.controller.written();
     expect(world.controller.getSnapshot().outcome).toEqual({ status: 'failed', error: 'You can no longer edit this runsheet.' });
     expect((await world.kept())!.draft.edits.cells[`${ACT.mc1}|DURATION`]).not.toHaveProperty('sent');
+  });
+
+  it('takes a Save from a tab older than the app as not sent, and offers the draft again after the reload (issue 795)', async () => {
+    resetAppUpdateForTests();
+    const world = await ready();
+    world.send.mockRejectedValueOnce(new UnrecognizedActionError('gone'));
+    world.controller.apply(EDIT);
+    expect(await world.controller.save()).toBeNull();
+    await world.controller.written();
+    expect(isAppOutdated()).toBe(true);
+    resetAppUpdateForTests();
+    expect(world.controller.getSnapshot()).toMatchObject({ saving: false, outcome: { status: 'failed', outdated: true, error: 'Nothing was changed. Reload the page first.' } });
+    expect(world.controller.getSnapshot().draft.unanswered).toEqual([]);
+    expect((await world.kept())!.draft.edits.cells[`${ACT.mc1}|DURATION`]).not.toHaveProperty('sent');
+
+    const reloaded = world.make();
+    await reloaded.load();
+    expect(reloaded.getSnapshot().found?.draft.edits.cells[`${ACT.mc1}|DURATION`]).toMatchObject({ value: '4' });
   });
 
   it('sends nothing while something cannot be saved or waits for a pick', async () => {

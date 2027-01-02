@@ -3,6 +3,7 @@
  */
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { UnrecognizedActionError } from 'next/dist/client/components/unrecognized-action-error';
 import { useMemo } from 'react';
 import { DURATION_FIELD_KEY, type SaveFieldResult, type ServicePlan } from '@/lib/v3/plan/types';
 import { fixtureServiceApi, FIXTURE_NOW, STEADFAST } from '@/v3/actions/fixtures/data';
@@ -10,6 +11,7 @@ import { ServiceActionsHost } from '@/v3/actions/ServiceActions';
 import type { ServiceActionsApi } from '@/v3/actions/types';
 import { LONG_PRESS_MS } from '@/v3/bulk/menu/useLongPress';
 import { useActivityEditing } from '@/v3/editor/useActivityEditing';
+import { isAppOutdated, resetAppUpdateForTests } from '@/v3/recovery/appUpdate';
 import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
 import { editor, expand, openEditorOn } from '../__fixtures__/cardsDraft';
 import type { DraftHost } from '../cardsDraft/useCardsDraft';
@@ -320,4 +322,11 @@ it('Cards: a key changed in the list whose Save got no answer says it may have b
   await act(async () => void fireEvent.click(within(bar).getByRole('button', { name: 'Try again' })));
   expect(within(bar).getByRole('status')).toHaveTextContent('Could not save');
   expect(send.mock.calls[1][0].saveKey).toBe(send.mock.calls[0][0].saveKey);
+  // The tab is older than the app (issue 795).
+  send.mockRejectedValueOnce(new UnrecognizedActionError('gone'));
+  await act(async () => void fireEvent.click(within(bar).getByRole('button', { name: 'Try again' })));
+  expect(within(bar).getByRole('status')).toHaveTextContent('Not saved, reload the page first');
+  expect(within(bar).queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  expect(isAppOutdated()).toBe(true);
+  resetAppUpdateForTests();
 });

@@ -9,9 +9,13 @@ import type { ServicePlan } from '@/lib/v3/plan/types';
 import type { CopiedRows } from '@/v3/actions/ServiceActions';
 import type { HistoryStep, StepResult, TableHistory } from '@/v3/bulk/history/tableHistory';
 import { createCopyState, readStamp, redoAtOnce, undoAtOnce, walkInDraft, type CopyTable, type CopyUndoClient, type CopyWalk } from '@/v3/draft/copyUndo';
+import { reportActionError } from '@/v3/recovery/appUpdate';
 
 /** What the shared undo calls a copy. Rock numbers its activities from 1, and a draft's new rows count down from -1. */
 export const COPY_STEP = { id: Number.MIN_SAFE_INTEGER, title: 'Copied rows' } as const;
+
+/** A copy is taken back in several calls, and some may have run before the update. */
+const OUTDATED_COPY = 'It may not have finished. Reload the page first.';
 
 export interface CopyStepOptions {
   copied: CopiedRows | undefined;
@@ -74,7 +78,8 @@ export function useCopyStep(options: CopyStepOptions) {
         now.setBusy(true);
         try {
           walk = way === 'undo' ? await undoAtOnce(state, client, resolve) : await redoAtOnce(state, client, restored, resolve);
-        } catch {
+        } catch (error) {
+          if (reportActionError(error)) return refused(OUTDATED_COPY);
           return refused('It may not have finished. Reloading from Rock.');
         } finally {
           now.busyRef.current = false;

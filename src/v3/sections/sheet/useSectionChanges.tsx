@@ -10,6 +10,7 @@ import type { PlanActivity, ServicePlan } from '@/lib/v3/plan/types';
 import type { ApplySectionChangeResult, SectionChange } from '@/lib/v3/sections/change/types';
 import type { HistoryStep, StepResult, TableHistory } from '@/v3/bulk/history/tableHistory';
 import { newOpId } from '@/v3/offline/draft';
+import { OUTDATED_CHANGE, reportActionError } from '@/v3/recovery/appUpdate';
 import type { WorkspaceActions } from '@/v3/workspace/types';
 import { rowsAfter, type SheetMode, type SheetStart } from './model';
 import { SectionSheet, type SheetAnswer } from './SectionSheet';
@@ -71,7 +72,9 @@ export function useSectionChanges(options: SectionChangesOptions) {
       }
       latest.current.actions?.refresh?.();
       return result;
-    } catch {
+    } catch (error) {
+      // The reason is one that keeps the step of Undo, and is not shown.
+      if (reportActionError(error)) return { status: 'failed', reason: 'unauthorized', error: OUTDATED_CHANGE };
       if (channelRef.current === channel) latest.current.actions?.refresh?.();
       return null;
     } finally {
