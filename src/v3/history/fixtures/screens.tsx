@@ -45,7 +45,6 @@ export function D10VersionHistory({ raw = false, history, titles, initiallyOpen 
   // The result renders (`history`) start closed, see useOpenOnceRouted. D10, D10-raw and M40 start open.
   const [open, setOpen] = useState(!history || initiallyOpen);
   useOpenOnceRouted(history ? setOpen : null);
-  const [seen, setSeen] = useState(false);
   const moreItems = useMemo<MenuItem[]>(
     () => [{ id: 'history', label: 'Version history', icon: <ClockIcon aria-hidden="true" className="v3-ic" />, onSelect: () => setOpen(true) }],
     [],
@@ -61,7 +60,7 @@ export function D10VersionHistory({ raw = false, history, titles, initiallyOpen 
         savedAt="9:46 AM"
         songs={FIXTURE_SONGS}
         actions={actions}
-        changes={seen ? undefined : fixtureChanges(() => setSeen(true))}
+        changes={fixtureChanges()}
         moreItems={moreItems}
         roleOptions={ROLE_OPTIONS}
       />

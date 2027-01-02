@@ -20,7 +20,6 @@ export interface ServiceFixture {
   sub: string;
   savedAt: string;
   presence: Array<{ initials: string; name: string }>;
-  changes: { count: number; latest: string };
   viewer: { name: string; initials: string; campus: string };
   rosterCount: number;
   activities: FixtureActivity[];
@@ -35,7 +34,6 @@ export const SERVICE_FIXTURE: ServiceFixture = {
     { initials: 'PR', name: 'Paolo Reyes' },
     { initials: 'HL', name: 'Hannah Lim' },
   ],
-  changes: { count: 4, latest: '12 min ago' },
   viewer: { name: 'Mara Santos', initials: 'MS', campus: 'Manila' },
   rosterCount: 1,
   activities: [
