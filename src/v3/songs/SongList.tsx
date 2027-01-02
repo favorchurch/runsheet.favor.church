@@ -44,9 +44,10 @@ const TableRow = memo(function TableRow({ song, summary, counted, selected, onOp
   const last = summary?.last;
   const dash = (value: string | undefined, label: string) => value ?? <EmptyValue label={label} />;
   return (
-    // The title button is the keyboard's way in; the row is a larger target for the pointer.
+    // The title button is the keyboard's way in; the row is a larger target for the pointer. The second press of a
+    // double click that closed a song's window lands here: it opens nothing (a key press has detail 0).
     // eslint-disable-next-line jsx-a11y/click-events-have-key-events
-    <tr className={cx(song.archived && 'sg-off')} aria-selected={selected || undefined} onClick={() => onOpen(song.id)}>
+    <tr className={cx(song.archived && 'sg-off')} aria-selected={selected || undefined} onClick={(event) => event.detail <= 1 && onOpen(song.id)}>
       <th scope="row">
         <button
           type="button"
@@ -54,7 +55,7 @@ const TableRow = memo(function TableRow({ song, summary, counted, selected, onOp
           data-song-id={song.id}
           onClick={(event) => {
             event.stopPropagation();
-            onOpen(song.id);
+            if (event.detail <= 1) onOpen(song.id);
           }}
         >
           {song.title}

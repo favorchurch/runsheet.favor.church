@@ -137,7 +137,7 @@ it('shows no archived song of the earlier access while the library is read again
 it('keeps the open song, its place and a playing video when the access changes, also while the page is refused', async () => {
   window.history.replaceState(null, '', '/songs?song=1001');
   const next = await show(page('rina.all', 1));
-  fireEvent.click(screen.getByRole('button', { name: /^Play All My Days/ }));
+  await screen.findByTitle('All My Days on YouTube');
   const video = document.querySelector('.sg-pane iframe');
   const body = document.querySelector('.sg-pane .sg-body')!;
   body.scrollTop = 300;

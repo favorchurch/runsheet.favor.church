@@ -153,6 +153,32 @@ describe('dialog motion (600 and up, C9)', () => {
     expect(leaving.map((entry) => entry.keyframes)).toEqual([[{ scale: 1 }, { scale: 0.96 }], [{ opacity: 1 }, { opacity: 0 }]]);
   });
 
+  it('leaves with its frames empty, so a video is not loaded again for the exit', () => {
+    const dialog = (open: boolean) => (
+      <div>
+        <Dialog open={open} title="A song" onClose={() => undefined}>
+          <iframe title="Video" className="ground" src="https://video.example/embed/1" />
+          <iframe title="Note" srcDoc="<p>Note</p>" />
+        </Dialog>
+      </div>
+    );
+    const { rerender } = render(dialog(true));
+    expect(screen.getByTitle('Video')).toHaveAttribute('src');
+    // Read as each copy goes in: a frame starts to load at that moment.
+    const added: string[][] = [];
+    const append = jest.spyOn(Node.prototype, 'appendChild').mockImplementation(function appendChild<T extends Node>(this: Node, node: T): T {
+      if (node instanceof Element && node.hasAttribute('inert')) node.querySelectorAll('iframe').forEach((frame) => added.push(frame.getAttributeNames()));
+      return this.insertBefore(node, null);
+    });
+    try {
+      rerender(dialog(false));
+    } finally {
+      append.mockRestore();
+    }
+    expect(added.map((names) => names.sort())).toEqual([['class', 'title'], ['title']]);
+    expect(harness.on('.v3-sheet[inert]').length).toBeGreaterThan(0);
+  });
+
   it('reduced motion only fades', () => {
     setMotionMode('reduced');
     render(<Host />);

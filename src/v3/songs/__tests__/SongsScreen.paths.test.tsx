@@ -31,7 +31,13 @@ const type = (value: string) => fireEvent.change(find(), { target: { value } });
 const address = () => window.location.pathname + window.location.search;
 const pause = (ms: number) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 
+/** The filters are in the box under Filters. */
+function openFilters() {
+  if (!screen.queryByRole('group', { name: 'Show only' })) fireEvent.click(screen.getByRole('button', { name: /^Filters/ }));
+}
+
 function choose(chip: RegExp, option: RegExp) {
+  openFilters();
   fireEvent.click(screen.getByRole('button', { name: chip }));
   fireEvent.click(screen.getByRole('menuitemradio', { name: option }));
 }
@@ -100,6 +106,7 @@ it('follows a link to /songs pressed on a filtered list, which fires no popstate
   window.history.pushState(null, '', '/songs');
   rerender();
   await waitFor(() => expect(titles()).toHaveLength(35));
+  openFilters();
   expect(screen.getByRole('button', { name: 'Key' })).toBeInTheDocument();
 });
 
@@ -109,13 +116,13 @@ it('keeps the loading line, the error and Try again in view for a link to a song
   mount({
     library: async () => (answers.shift() ? { ok: true, canEdit: true, songs: data().fixtureLibrary(true) } : { ok: false, error: 'no' }),
   });
-  // Nothing stands over the list's place: under 1180 a pane would hide all of it.
-  expect(screen.queryByRole('complementary')).toBeNull();
+  // Nothing stands over the list's place: the song waits for the library.
+  expect(screen.queryByRole('dialog')).toBeNull();
   expect(await screen.findByText('Could not load the songs.')).toBeInTheDocument();
-  expect(screen.queryByRole('complementary')).toBeNull();
+  expect(screen.queryByRole('dialog')).toBeNull();
   answers.splice(0, answers.length, true);
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-  expect(await screen.findByRole('complementary', { name: 'All My Days' })).toBeInTheDocument();
+  expect(await screen.findByRole('dialog', { name: 'All My Days' })).toBeInTheDocument();
 });
 
 it('finds a title whichever apostrophe or quote was typed, and whichever Rock holds', async () => {
@@ -153,7 +160,7 @@ it('can close a song the library does not hold', async () => {
   window.history.replaceState(null, '', '/songs?song=999999');
   mount();
   await listed();
-  fireEvent.click(within(screen.getByRole('complementary', { name: 'Song' })).getByRole('button', { name: 'Close' }));
-  expect(address()).toBe('/songs');
-  expect(screen.queryByRole('complementary')).toBeNull();
+  fireEvent.click(within(screen.getByRole('dialog', { name: 'Song' })).getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(address()).toBe('/songs'));
+  expect(screen.queryByRole('dialog')).toBeNull();
 });

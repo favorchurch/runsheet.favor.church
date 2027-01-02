@@ -3,6 +3,8 @@ import type { ComponentType } from 'react';
 import { blockFixtures } from '@/v3/bulk/block/s671BlockIndex';
 import type { R6Options } from '@/v3/live-edit/fixtures/screens';
 import type { R7Scene } from './r7Screens';
+import { s671PhoneFixtures } from '@/v3/bulk/words/s671PhoneIndex';
+import { s671WordsFixtures } from '@/v3/bulk/words/s671WordsIndex';
 
 // Loaded on demand: the screens import stylesheets, which Jest cannot parse.
 const screens = () => import('@/v3/live-edit/fixtures/screens');
@@ -95,6 +97,9 @@ export const bulkFixtures: Record<string, ComponentType> = {
   'R7-saving': r7('saving'),
   'R7-failed-save': r7('failed-save'),
   'R7-conflict': r7('conflict'),
-  // Issue 671: a block of cells, /dev/v3/S671-*.
+  // Issue 671: a block of cells, and the tools for the selected words, /dev/v3/S671-*.
   ...blockFixtures,
+  // Each landing lists its scenes in its own index file.
+  ...s671PhoneFixtures,
+  ...s671WordsFixtures,
 };
