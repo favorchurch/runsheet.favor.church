@@ -212,7 +212,7 @@ export function useCardsDraft(options: CardsDraftOptions) {
   const dirty = on && count > 0 && found === null;
   /** The last Save got no answer (issue 786): the server may hold the changes. */
   const unanswered = outcome?.status === 'failed' && outcome.error === undefined;
-  /** The last Save came from a tab older than the app (issue 795): nothing was written, and only a reload helps. */
+  /** The last Save came from a tab older than the app (issue 795): it wrote nothing, and only a reload helps. */
   const outdated = outcome?.status === 'failed' && outcome.outdated === true;
   const conflicts = on ? draftState.conflicts : [];
 

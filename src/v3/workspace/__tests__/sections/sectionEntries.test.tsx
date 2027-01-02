@@ -436,6 +436,43 @@ describe('Convert to section and Section timing (M2)', () => {
     resetAppUpdateForTests();
   });
 
+  it.each([
+    ['no answer', async (): Promise<ApplySectionChangeResult> => Promise.reject(new Error('network'))],
+    ['a Rock error', async (): Promise<ApplySectionChangeResult> => ({ status: 'failed', reason: 'rock-error', error: 'Rock did not answer.' })],
+  ])('does not say nothing was changed on an older tab when the try before got %s (issue 806)', async (_what, first) => {
+    const w = world();
+    await show(w);
+    await openMenu('Slow Songs', 'Section timing');
+    fireEvent.click(inSheet().getByRole('button', { name: 'No set time' }));
+    w.applySection.mockImplementationOnce(first).mockImplementationOnce(async () => Promise.reject(new UnrecognizedActionError('gone')));
+    await pressSheet('Save');
+    await pressSheet('Try again');
+    expect(inSheet().getByText('An earlier try may have been saved. Reload the page first.')).toBeInTheDocument();
+    expect(inSheet().queryByRole('button', { name: 'Try again' })).toBeNull();
+    resetAppUpdateForTests();
+  });
+
+  it('still knows of an unanswered Save after the sheet was closed, opened again and refused for the sign-in (issue 806)', async () => {
+    const w = world();
+    await show(w);
+    w.applySection
+      .mockImplementationOnce(async () => Promise.reject(new Error('network')))
+      .mockImplementationOnce(async () => ({ status: 'failed', reason: 'unauthorized', error: 'Sign in again.' }))
+      .mockImplementationOnce(async () => Promise.reject(new UnrecognizedActionError('gone')));
+    for (const last of [false, false, true]) {
+      await openMenu('Slow Songs', 'Section timing');
+      fireEvent.click(inSheet().getByRole('button', { name: 'No set time' }));
+      await pressSheet('Save');
+      if (last) break;
+      await pressSheet('Cancel');
+      await act(async () => void fireEvent.click(screen.getByRole('button', { name: /^Discard/ })));
+      await settle();
+      expect(sheet()).toBeNull();
+    }
+    expect(inSheet().getByText('An earlier try may have been saved. Reload the page first.')).toBeInTheDocument();
+    resetAppUpdateForTests();
+  });
+
   it('keeps Try again on when the reload already shows the change that got no answer', async () => {
     const w = world();
     const screenOf = (plan: ServicePlan) => <Screen world={{ ...w, plan }} />;

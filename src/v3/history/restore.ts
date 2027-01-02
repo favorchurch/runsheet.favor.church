@@ -4,6 +4,7 @@
  */
 import { SONG_FIELD_KEY, type PlanFailureReason, type SaveFieldInput, type SaveFieldResult } from '@/lib/v3/plan/types';
 import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
+import { reportActionError } from '@/v3/recovery/appUpdate';
 
 /** After this many Rock errors in a row the rest is not tried: a dead connection must not wait on every field. */
 const ROCK_ERRORS_TO_STOP = 3;
@@ -45,7 +46,8 @@ export async function runWrites(writes: readonly SaveFieldInput[], save: (write:
         if (result.reason === 'unauthorized') run.stop = 'unauthorized';
         else if (rockErrors === ROCK_ERRORS_TO_STOP) run.stop = 'rock-errors';
       }
-    } catch {
+    } catch (error) {
+      reportActionError(error);
       run.unanswered = write;
       run.stop = 'no-answer';
     }

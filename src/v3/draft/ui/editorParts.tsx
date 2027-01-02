@@ -3,7 +3,7 @@
 import { ExclamationTriangleIcon } from '@heroicons/react/24/outline';
 import type { ReactNode } from 'react';
 import { Button, Dot, Note } from '@/v3/ui';
-import { NO_ANSWER, OUTDATED_SAVE } from './words';
+import { NO_ANSWER, OUTDATED_SAVE, OUTDATED_UNSURE_SAVE } from './words';
 
 /** What the activity editor shows for a draft (issue 542, D2 and D4). */
 
@@ -40,7 +40,7 @@ export function SaveFailedNote({ partly, unanswered, outdated }: { partly?: { no
           </>
         ) : outdated ? (
           <>
-            <b>{OUTDATED_SAVE.lead}</b>
+            <b>{(unanswered ? OUTDATED_UNSURE_SAVE : OUTDATED_SAVE).lead}</b>
             {OUTDATED_SAVE.rest}.
           </>
         ) : unanswered ? (

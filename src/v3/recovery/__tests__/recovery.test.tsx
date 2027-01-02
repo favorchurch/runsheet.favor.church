@@ -3,6 +3,8 @@
  */
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import fs from 'fs';
+import path from 'path';
 import { UnrecognizedActionError } from 'next/dist/client/components/unrecognized-action-error';
 import { getDraftDevice, openDraftDevice } from '@/v3/draft/device/store';
 import { createDraft } from '@/v3/draft/model';
@@ -11,7 +13,7 @@ import { fixturePlan } from '@/v3/workspace/fixtures/data';
 import { isAppOutdated, reportActionError, resetAppUpdateForTests } from '../appUpdate';
 import { AppErrorScreen, PageError } from '../ErrorScreens';
 import { NotFoundScreen } from '../StatusScreen';
-import { UpdatePrompt } from '../UpdatePrompt';
+import { UpdatePrompt, UpdateToast } from '../UpdatePrompt';
 
 const refresh = jest.fn();
 jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh }), usePathname: () => '/' }));
@@ -76,6 +78,33 @@ describe('reload prompt after a deploy', () => {
       expect(reportActionError(new UnrecognizedActionError('gone'))).toBe(true);
     });
     expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument();
+  });
+
+  it('gives its height to the other messages, which stand above it, and takes it back when it goes (issue 806)', () => {
+    const observers: Array<() => void> = [];
+    const disconnect = jest.fn();
+    const had = window.ResizeObserver;
+    window.ResizeObserver = class {
+      constructor(told: () => void) {
+        observers.push(told);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect = disconnect;
+    } as unknown as typeof ResizeObserver;
+    const height = jest.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(69);
+    const view = render(<UpdateToast onReload={jest.fn()} />);
+    observers.forEach((told) => told());
+    expect(document.documentElement.style.getPropertyValue('--v3-update-h')).toBe('69px');
+    view.unmount();
+    expect(disconnect).toHaveBeenCalled();
+    expect(document.documentElement.style.getPropertyValue('--v3-update-h')).toBe('');
+    height.mockRestore();
+    window.ResizeObserver = had;
+
+    const css = fs.readFileSync(path.resolve(__dirname, '../recovery.css'), 'utf8');
+    expect(css).toMatch(/\.v3:has\(\.v3-update\) \.v3-toast \{\s*transform: translateY\([^;]*var\(--v3-update-h,/);
+    expect(css).toMatch(/\.v3 \.v3-update \.v3-toast\.v3-toast \{\s*transform: none;/);
   });
 
   it('stays hidden for any other failure', () => {

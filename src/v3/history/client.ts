@@ -1,10 +1,11 @@
+import { loadActions } from '@/v3/recovery/loadActions';
 import { readAllChanges } from '@/v3/awareness/changeLogPages';
 import type { HistoryClient } from './types';
 
 // Loaded on first use (when history opens), so the workspace import stays free of server modules.
-const changeLog = () => import('@/server-actions/v3/store/changeLog');
-const plan = () => import('@/server-actions/v3/plan/saveField');
-const appliedDeletes = () => import('@/server-actions/v3/store/restoreAppliedDeletes');
+const changeLog = () => loadActions(() => import('@/server-actions/v3/store/changeLog'));
+const plan = () => loadActions(() => import('@/server-actions/v3/plan/saveField'));
+const appliedDeletes = () => loadActions(() => import('@/server-actions/v3/store/restoreAppliedDeletes'));
 
 /** The server actions behind version history on the real route. Each checks access on the server. */
 export const historyClient: HistoryClient = {

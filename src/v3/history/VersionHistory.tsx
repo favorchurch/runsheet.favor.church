@@ -7,6 +7,7 @@ import { prepareSaveFieldInput } from '@/lib/v3/plan/clientSave';
 import { SONG_FIELD_KEY, type SaveFieldInput, type ServicePlan } from '@/lib/v3/plan/types';
 import type { PutBackPreview } from '@/lib/v3/reset/types';
 import type { V3ChangeLogEntry } from '@/lib/v3/store/types';
+import { reportActionError } from '@/v3/recovery/appUpdate';
 import type { ResetController } from '@/v3/reset/controller';
 import { SinceList } from '@/v3/reset/SinceList';
 import { isUntouched, putBackLine } from '@/v3/reset/words';
@@ -121,7 +122,8 @@ export function VersionHistory({ open, onClose, plan, client, offline = false, o
       if (result.success && !result.available) apply({ status: 'unavailable' });
       else if (!result.success) apply({ status: 'error' });
       else apply({ status: 'ready', entries: result.entries ?? [] });
-    } catch {
+    } catch (error) {
+      reportActionError(error);
       apply({ status: 'error' });
     }
   }, [client, channelId]);
@@ -194,7 +196,8 @@ export function VersionHistory({ open, onClose, plan, client, offline = false, o
       return result.success
         ? { status: 'answered', came: result.came, failed: result.failed }
         : { status: 'answered', came: [], failed: titles.map((title) => ({ title, error: result.error })) };
-    } catch {
+    } catch (error) {
+      reportActionError(error);
       return { status: 'unanswered', titles };
     }
   };

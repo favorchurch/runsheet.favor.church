@@ -2,8 +2,11 @@
  * @jest-environment jsdom
  */
 import { waitFor } from '@testing-library/react';
+import { UnrecognizedActionError } from 'next/dist/client/components/unrecognized-action-error';
 import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import { createFakeIndexedDb } from '@/v3/offline/__fixtures__/fakeIndexedDb';
+import { offlineKey } from '@/v3/offline/store';
+import { resetAppUpdateForTests } from '@/v3/recovery/appUpdate';
 import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
 import { openDraftDevice } from '../device/store';
 import { readLostChanges } from '../lost';
@@ -83,6 +86,22 @@ it('is not written back by a tab that held it once someone who lost edit access 
   expect(await w.cells()).toEqual([]);
   await holder.save();
   expect(w.send).not.toHaveBeenCalled();
+});
+
+it('a draft another tab took during the Save does not come back when the tab is older than the app', async () => {
+  const w = await world();
+  const holder = await w.page('one');
+  holder.apply(EDIT);
+  await tick();
+  w.send.mockImplementationOnce(async () => {
+    w.tab('two').post(offlineKey(MARA, plan.channelId), 'taken');
+    await tick();
+    throw new UnrecognizedActionError('gone');
+  });
+  await holder.save();
+  resetAppUpdateForTests();
+  expect(holder.getSnapshot()).toMatchObject({ moved: true, saving: false });
+  expect(Object.keys(holder.getSnapshot().draft.edits.cells)).toEqual([]);
 });
 
 type Page = Awaited<ReturnType<Awaited<ReturnType<typeof world>>['page']>>;

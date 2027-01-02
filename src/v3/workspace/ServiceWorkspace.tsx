@@ -48,7 +48,7 @@ import { phaseWord, servicePhase, type ServiceWindow } from '@/v3/live-edit/life
 import { ServicePicker } from '@/v3/live-edit/ServicePicker';
 import { campusTimeLine, earlierSummary, elapsedCount } from '@/v3/live-edit/timeline';
 import type { LiveService } from '@/v3/live-edit/useLiveService';
-import { OUTDATED_CHANGE, reportActionError } from '@/v3/recovery/appUpdate';
+import { OUTDATED_CHANGE, OUTDATED_UNSURE, reportActionError } from '@/v3/recovery/appUpdate';
 import { SectionEditorContext } from '@/v3/sections/sheet/editorContext';
 import { removalMoves, rowsUnder } from '@/v3/sections/sheet/model';
 import { useSectionChanges, type SectionSheetAsk } from '@/v3/sections/sheet/useSectionChanges';
@@ -1330,19 +1330,23 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
    * have reached Rock, so the plan reloads before the planner tries again. A row change of Bulk edit
    * or of an undo step (`row`) reloads after a refusal too (issue 351), so the table shows what Rock holds.
    * `unconfirmed` runs when no answer came, for a restore or a move that can be settled later: its Undo stays. An answer for a service
-   * that is no longer open is dropped.
+   * that is no longer open is dropped. `change` names what is written: a later try of it knows that an earlier one may be stored.
    */
   const write = async (
     work: () => Promise<{ status: string; reason?: string; error?: string }>,
     failText: string,
-    { row = false, unconfirmed, conflict }: { row?: boolean; unconfirmed?: () => void; conflict?: () => void } = {},
+    { change, row = false, unconfirmed, conflict }: { change: string; row?: boolean; unconfirmed?: () => void; conflict?: () => void },
   ) => {
     if (!actions || busyRef.current) return null;
     busyRef.current = true;
     setBusy(true);
     const channel = channelRef.current;
+    const { unanswered } = visit;
     try {
       const result = await work();
+      if (result.reason === 'rock-error') unanswered.add(change);
+      // Refused for the sign-in, it says nothing of an earlier try.
+      else if (result.reason !== 'unauthorized') unanswered.delete(change);
       if (channelRef.current !== channel) return null;
       if (result.status !== 'saved') {
         // A caller that takes the conflict has its own words for it.
@@ -1357,9 +1361,10 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       return result;
     } catch (error) {
       const outdated = reportActionError(error);
+      if (!outdated) unanswered.add(change);
       if (channelRef.current !== channel) return null;
       if (outdated) {
-        fail(`${failText} ${OUTDATED_CHANGE}`);
+        fail(`${failText} ${unanswered.has(change) ? OUTDATED_UNSURE : OUTDATED_CHANGE}`);
         rowFailure();
         return null;
       }
@@ -1483,7 +1488,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const dropRow = async (id: number): Promise<ActivitySnapshot | null> => {
     const activity = rowsRef.current.find((row) => row.id === id);
     if (!activity) return null;
-    const result = await write(() => actions!.deleteActivity({ itemId: id, baseFields: asKnown(activity) }), `Could not take out "${label(activity)}".`, { row: true });
+    const result = await write(() => actions!.deleteActivity({ itemId: id, baseFields: asKnown(activity) }), `Could not take out "${label(activity)}".`, { change: `delete ${id}`, row: true });
     if (!result || !('restore' in result)) return null;
     draft.dropRow(id);
     const snapshot = result.restore as ActivitySnapshot;
@@ -1517,6 +1522,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       },
       `Could not bring back "${name}".`,
       {
+        change: `restore ${attempt.key}`,
         unconfirmed: () => {
           attempt.unanswered = true;
           hold();
@@ -1552,6 +1558,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     let changed = false;
     const result = await write(() => actions!.moveActivity({ itemId, direction, ...(passing && { passing, whole: true }) }), `Could not move "${label(activity)}".`, {
       row: true,
+      change: `move ${itemId}`,
       // No answer: it may be stored, so the step waits for the reload and reads Rock's order (issue 467).
       unconfirmed:
         passing &&
@@ -1803,6 +1810,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     const result = await write(
       () => actions!.deleteActivity({ itemId: activity.id, baseFields: asKnown(activity) }),
       `Could not delete "${label(activity)}".`,
+      { change: `delete ${activity.id}` },
     );
     if (!result || !('restore' in result)) return;
     draft.dropRow(activity.id);

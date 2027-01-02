@@ -338,8 +338,9 @@ it('a save and an Undo from a tab older than the app say nothing was changed and
   expect(within(sheet()).getByRole('alert').textContent).toBe('Could not save the prep start. Nothing was changed. Reload the page first.');
   expect(time()).toHaveValue('07:30');
   expect(isAppOutdated()).toBe(true);
+  expect(within(sheet()).queryByRole('button', { name: 'Try again' })).toBeNull();
   resetAppUpdateForTests();
-  await click(button('Try again'));
+  await click(button('Save'));
   noSheet();
   undo.mockRejectedValueOnce(new UnrecognizedActionError('gone'));
   await click(undoButton());
@@ -349,6 +350,35 @@ it('a save and an Undo from a tab older than the app say nothing was changed and
   // The step is still there.
   await click(undoButton());
   expect(rock.held()).toBeNull();
+});
+
+it('on a tab older than the app, a start that could not be read asks for a reload, not to try again (issue 806)', async () => {
+  const { rock } = show();
+  jest.spyOn(rock, 'read').mockRejectedValue(new UnrecognizedActionError('gone'));
+  await openSheet();
+  typeTime('07:30');
+  await click(button('Save'));
+  expect(within(sheet()).getByRole('alert').textContent).toContain('The runsheet could not be read. Reload the page first.');
+  expect(within(sheet()).queryByRole('button', { name: 'Try again' })).toBeNull();
+  resetAppUpdateForTests();
+});
+
+it('on a tab older than the app, a save or an Undo whose first try got no answer may have been stored (issue 806)', async () => {
+  const { save, undo } = show();
+  save.mockRejectedValueOnce(new Error('network')).mockRejectedValueOnce(new UnrecognizedActionError('gone'));
+  await openSheet();
+  typeTime('07:30');
+  await click(button('Save'));
+  await click(button('Try again'));
+  expect(within(sheet()).getByRole('alert').textContent).toBe('The prep start may have been saved. Reload the page first.');
+  resetAppUpdateForTests();
+  await click(button('Save'));
+  noSheet();
+  undo.mockRejectedValueOnce(new Error('network')).mockRejectedValueOnce(new UnrecognizedActionError('gone'));
+  await click(undoButton());
+  await click(undoButton());
+  expect(toast()).toContain('The prep start may have changed. Reload the page first.');
+  resetAppUpdateForTests();
 });
 
 describe('leaving after a save that may be in Rock', () => {

@@ -325,7 +325,7 @@ it('Cards: a key changed in the list whose Save got no answer says it may have b
   // The tab is older than the app (issue 795).
   send.mockRejectedValueOnce(new UnrecognizedActionError('gone'));
   await act(async () => void fireEvent.click(within(bar).getByRole('button', { name: 'Try again' })));
-  expect(within(bar).getByRole('status')).toHaveTextContent('Not saved, reload the page first');
+  expect(within(bar).getByRole('status')).toHaveTextContent('It may have been saved, reload the page first');
   expect(within(bar).queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   expect(isAppOutdated()).toBe(true);
   resetAppUpdateForTests();

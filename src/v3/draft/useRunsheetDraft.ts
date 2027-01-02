@@ -456,8 +456,12 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
         } catch (error) {
           if (reportActionError(error)) {
             // The server does not know this call, so none of it was written: the draft is as before it (issue 795).
-            set({ saving: false, outcome: { status: 'failed', error: OUTDATED_CHANGE, outdated: true }, draft: before });
-            if (!state.moved) persist(before);
+            // An earlier Save that got no answer may still have been. A draft another tab took stays there.
+            if (!state.moved) {
+              const unsure = before.unanswered.length > 0;
+              set({ saving: false, outcome: { status: 'failed', outdated: true, ...(unsure ? {} : { error: OUTDATED_CHANGE }) }, draft: before });
+              persist(before);
+            }
           } else set({ saving: false, outcome: { status: 'failed' } });
         }
         if (state.moved) {
