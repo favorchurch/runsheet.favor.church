@@ -337,7 +337,8 @@ export function createApplyController({ channelId, client }: { channelId: number
           }
         }),
       );
-    } catch {
+    } catch (error) {
+      reportActionError(error);
       return null;
     }
     return { fits, phases };

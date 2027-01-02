@@ -54,11 +54,14 @@ export function useSectionChanges(options: SectionChangesOptions) {
   latest.current = options;
   const [ask, setAsk] = useState<SectionSheetAsk | null>(options.initial ?? null);
 
-  /** The request keys of changes Rock may hold: sent, and not answered or not confirmed. */
+  /** What Rock may hold: changes sent, and not answered or not confirmed, by request key and by the sheet they came from. */
   const unsure = useRef(new Set<string>());
 
-  /** Sends one change and lays what was stored. Null when no answer came: Rock may hold it. */
-  const send = async (change: SectionChange, requestKey: string): Promise<ApplySectionChangeResult | null> => {
+  /**
+   * Sends one change and lays what was stored. Null when no answer came: Rock may hold it. `from` names the sheet, so
+   * a later try of it, opened again and under a new key, still knows of the earlier one.
+   */
+  const send = async (change: SectionChange, requestKey: string, from?: string): Promise<ApplySectionChangeResult | null> => {
     const { busyRef, setBusy, channelRef } = latest.current;
     while (busyRef.current) await sleep(30);
     const apply = latest.current.actions?.applySectionChange;
@@ -66,10 +69,13 @@ export function useSectionChanges(options: SectionChangesOptions) {
     busyRef.current = true;
     setBusy(true);
     const channel = channelRef.current;
+    const marks = from ? [requestKey, from] : [requestKey];
+    const unsettled = () => marks.forEach((mark) => unsure.current.add(mark));
     try {
       const result = await apply({ ...change, requestKey });
-      if (result.status === 'failed' && result.reason === 'rock-error') unsure.current.add(requestKey);
-      else unsure.current.delete(requestKey);
+      if (result.status === 'failed' && result.reason === 'rock-error') unsettled();
+      // Refused for the sign-in, it says nothing of an earlier try.
+      else if (result.status !== 'failed' || result.reason !== 'unauthorized') marks.forEach((mark) => unsure.current.delete(mark));
       // Another service is open now: the answer is not about what is on screen.
       if (channelRef.current !== channel) return null;
       if (result.status === 'saved') {
@@ -79,8 +85,8 @@ export function useSectionChanges(options: SectionChangesOptions) {
       return result;
     } catch (error) {
       // The reason is one that keeps the step of Undo, and is not shown.
-      if (reportActionError(error)) return { status: 'failed', reason: 'unauthorized', error: unsure.current.has(requestKey) ? OUTDATED_UNSURE : OUTDATED_CHANGE };
-      unsure.current.add(requestKey);
+      if (reportActionError(error)) return { status: 'failed', reason: 'unauthorized', error: marks.some((mark) => unsure.current.has(mark)) ? OUTDATED_UNSURE : OUTDATED_CHANGE };
+      unsettled();
       if (channelRef.current === channel) latest.current.actions?.refresh?.();
       return null;
     } finally {
@@ -155,7 +161,7 @@ export function useSectionChanges(options: SectionChangesOptions) {
   /** Sends what the sheet's Save holds, and on success closes it and offers Undo. */
   const save = async ({ id, mode }: SectionSheetAsk, change: SectionChange, key: string): Promise<SheetAnswer> => {
     const name = latest.current.titleOf(id);
-    const result = await send(change, key);
+    const result = await send(change, key, `${mode} ${id}`);
     if (!result) return { status: 'failed', unanswered: true };
     if (result.status === 'conflict') {
       return { status: 'failed', unanswered: false, message: `${result.by?.displayName ?? 'Someone else'} changed this since. Close this and open it again.` };

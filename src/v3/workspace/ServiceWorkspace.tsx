@@ -1330,7 +1330,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     try {
       const result = await work();
       if (result.reason === 'rock-error') unanswered.add(change);
-      else unanswered.delete(change);
+      // Refused for the sign-in, it says nothing of an earlier try.
+      else if (result.reason !== 'unauthorized') unanswered.delete(change);
       if (channelRef.current !== channel) return null;
       if (result.status !== 'saved') {
         // A caller that takes the conflict has its own words for it.
