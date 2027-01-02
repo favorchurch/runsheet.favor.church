@@ -19,6 +19,17 @@
 .v3 .sg-list[aria-busy='true'] { opacity: 0.6; transition: opacity 0.15s 0.2s; }
 .v3 .sg-pages { display: flex; align-items: center; justify-content: center; gap: var(--s3); padding: var(--s3) 0; font-size: var(--t-s); font-variant-numeric: tabular-nums; }
 .v3 .sg-pages .v3-btn-icon { min-height: var(--touch); }
+.v3 .sg-pages-n { display: none; }
+@media (max-width: 899px) {
+  /* It floats over the list, above the tab bar, and comes to rest under the last row. */
+  .v3 .sg-pages { position: sticky; bottom: calc(var(--tab-h) + env(safe-area-inset-bottom) + var(--s3)); z-index: calc(var(--z-fab) - 1); width: fit-content; margin: var(--s3) auto; padding: 0 var(--s1); gap: var(--s1); background: var(--surface); border: var(--hair) solid var(--rule-2); border-radius: var(--touch); box-shadow: var(--shadow); }
+  .v3 .sg-pages .v3-btn-icon { border-radius: 50%; }
+  .v3 .sg-pages-of { display: none; }
+  .v3 .sg-pages-n { display: inline; min-width: calc(var(--touch) + var(--s3)); font-weight: 700; text-align: center; }
+  /* A swipe sideways is ours (./useSwipePages); up, down and zoom stay the browser's. */
+  .v3 .sg-page:has(.sg-pages) { touch-action: pan-y pinch-zoom; }
+  .v3 .sg-page:has(.sg-pages) ~ .v3-toast { bottom: calc(var(--tab-h) + env(safe-area-inset-bottom) + var(--touch) + var(--s5)); }
+}
 /*
  * The stamped loading line is running text with the spinner before it. The mock drew MiniLoading without
  * its stylesheet, which another screen may have left loaded here, so its rules are undone.
@@ -92,7 +103,7 @@
 .v3 .sg-tbl thead th { position: sticky; top: var(--bar-h); z-index: 2; background: var(--sg-head-bg); color: var(--muted); font-size: var(--t-xs); font-weight: 700; white-space: nowrap; border-bottom-color: var(--rule-2); }
 @media (max-width: 899px) { .v3 .v3-main:has(> .v3-offline-strip) .sg-tbl thead th { top: calc(var(--bar-h) + var(--s2) * 2 + var(--t-s) * 1.4); } }
 /* a row that takes the focus stays clear of both */
-.v3 .sg-t, .v3 .sg-row { scroll-margin-top: calc(var(--bar-h) + var(--s7) * 2); scroll-margin-bottom: calc(var(--tab-h) + var(--s2)); }
+.v3 .sg-t, .v3 .sg-row { scroll-margin-top: calc(var(--bar-h) + var(--s7) * 2); scroll-margin-bottom: calc(var(--tab-h) + env(safe-area-inset-bottom) + var(--touch) + var(--s5)); }
 .v3 .sg-tbl thead th:first-child { border-top-left-radius: var(--r2); }
 .v3 .sg-tbl thead th:last-child { border-top-right-radius: var(--r2); }
 .v3 .sg-tbl thead button { display: inline-flex; align-items: center; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }

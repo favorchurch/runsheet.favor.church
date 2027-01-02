@@ -400,6 +400,114 @@ test.describe('pages', () => {
   }
 });
 
+/** Under 900 the page control floats, and a swipe turns the page (issue 792). */
+test.describe('pages on a phone', () => {
+  const nav = (page: Page) => page.getByRole('navigation', { name: 'Pages' });
+  const number = (page: Page) => page.locator('.sg-pages-n');
+  /** WebKit on a computer has no Touch to make, so the event carries plain ones. */
+  const swipe = (page: Page, points: [number, number][]) =>
+    page.evaluate(async (all) => {
+      const target = document.elementFromPoint(...all[0])!;
+      const fire = (type: string, [clientX, clientY]: [number, number], down = true) => {
+        const touch = { identifier: 1, clientX, clientY };
+        target.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { touches: down ? [touch] : [], changedTouches: [touch] }));
+      };
+      const frame = () => new Promise((next) => requestAnimationFrame(next));
+      fire('touchstart', all[0]);
+      for (const point of all.slice(1)) {
+        await frame();
+        fire('touchmove', point);
+      }
+      const moved = document.querySelector<HTMLElement>('.sg-list')!.style.translate;
+      fire('touchend', all.at(-1)!, false);
+      return moved;
+    }, points);
+  const LEFT: [number, number][] = [[300, 400], [260, 402], [150, 404]];
+  const RIGHT: [number, number][] = [[100, 400], [140, 402], [250, 404]];
+
+  for (const size of [SMALL, PHONE, { width: 844, height: 390 }, TABLET]) {
+    test(`at ${size.width}: the control stays above the tab bar, and rests under the last row`, async ({ page }) => {
+      await open(page, 'library-pages', size);
+      await ready(page);
+      await expect(number(page)).toHaveText('Page 1 of 3');
+      await expect(page.locator('.sg-pages-of')).toBeHidden();
+      const tabs = await box(page, '.v3-tabbar');
+      for (const y of [0, 600, 1200]) {
+        await page.evaluate((to) => window.scrollTo(0, to), y);
+        await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(y);
+        const at = await box(page, '.sg-pages');
+        expect(at.bottom, `${y}`).toBeLessThanOrEqual(tabs.top - 8);
+        expect(at.bottom, `${y}`).toBeGreaterThan(tabs.top - 24);
+        expect(Math.abs((at.left + at.right) / 2 - size.width / 2), `${y}`).toBeLessThanOrEqual(1);
+      }
+      // What the finger gets there is the button, not the row under it.
+      await button(page, 'Next page').click();
+      await expect(number(page)).toHaveText('Page 2 of 3');
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await expect
+        .poll(async () => (await box(page, '.sg-pages')).top - (await page.locator('.sg-tbl tbody tr, .sg-row').last().evaluate((el) => el.getBoundingClientRect().bottom)))
+        .toBeGreaterThanOrEqual(0);
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+      await open(page, 'library-pages', size, 'page=3');
+      await ready(page);
+      await expect(button(page, 'Next page')).toBeDisabled();
+      await expect(button(page, 'Previous page')).toBeEnabled();
+    });
+  }
+
+  test('a row that takes the focus is not under the control', async ({ page }) => {
+    await open(page, 'library-pages', PHONE);
+    await ready(page);
+    for (const n of [14, 15, 16, 17]) {
+      await rows(page).nth(n).focus();
+      const row = await rows(page).nth(n).evaluate((el) => el.getBoundingClientRect().bottom);
+      expect(row, String(n)).toBeLessThanOrEqual((await box(page, '.sg-pages')).top);
+    }
+  });
+
+  test('a swipe turns the page from its top, and Back and a closed song keep page and place', async ({ page }) => {
+    await open(page, 'library-pages', PHONE);
+    await ready(page);
+    await page.evaluate(() => window.scrollTo(0, 700));
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(700);
+    expect(await swipe(page, LEFT)).toMatch(/^-\d/);
+    await expect(number(page)).toHaveText('Page 2 of 3');
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+    await expect.poll(() => page.locator('.sg-list').evaluate((el) => el.style.translate)).toBe('');
+    expect(param(page, 'page')).toBe('2');
+    // Up and down is not a swipe.
+    await swipe(page, [[200, 500], [202, 440], [260, 300]]);
+    await page.evaluate(() => window.scrollTo(0, 700));
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(700);
+    await page.waitForTimeout(200);
+    await page.evaluate(() => document.querySelectorAll<HTMLElement>('.sg-row')[12].click());
+    await expect(page.locator('.sg-facts')).toBeVisible();
+    await expect(nav(page)).toBeHidden();
+    await page.goBack();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(700);
+    await expect(number(page)).toHaveText('Page 2 of 3');
+    await swipe(page, RIGHT);
+    await expect(number(page)).toHaveText('Page 1 of 3');
+  });
+
+  test('with less motion the list stays still under a swipe, which still turns the page', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await open(page, 'library-pages', PHONE);
+    await ready(page);
+    expect(await swipe(page, LEFT)).toBe('');
+    await expect(number(page)).toHaveText('Page 2 of 3');
+  });
+
+  test('on a computer the control stays under the list and says which songs', async ({ page }) => {
+    await open(page, 'library-pages', DESKTOP);
+    await ready(page);
+    await expect(number(page)).toBeHidden();
+    await expect(page.locator('.sg-pages-of')).toHaveText('1–50 of 120');
+    expect((await box(page, '.sg-pages')).top).toBeGreaterThan(DESKTOP.height);
+  });
+});
+
 /** One width of each table layout: from 600, from 900 beside the side menu, and from 1180 with every column. */
 const TABLES = [TABLET, { width: 1000, height: 900 }, DESKTOP];
 
