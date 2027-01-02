@@ -1,7 +1,7 @@
 'use client';
 
 import { ArrowDownTrayIcon, ClockIcon, ShareIcon } from '@heroicons/react/24/outline';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { DURATION_FIELD_KEY, type SaveFieldResult } from '@/lib/v3/plan/types';
 import { AppShell } from '@/v3/shell/AppShell';
 import '@/v3/shell/shell.css';
@@ -87,7 +87,6 @@ function EditingWorkspace({
   const plan = useMemo(() => fixturePlan({ canEdit: !viewer, entitled: !quiet }), [quiet, viewer]);
   const actions = useMemo(() => (viewer ? undefined : fixtureActions(plan)), [plan, viewer]);
   const save = useMemo(() => fixtureSave(mode), [mode]);
-  const [seen, setSeen] = useState(quiet);
   const editing = useActivityEditing({ plan, save, songs: FIXTURE_SONGS, savedAt: '9:46 AM', offline, services: SERVICES, initial });
   return (
     <AppShell user={MARA} rosterCount={1} current="services">
@@ -96,7 +95,7 @@ function EditingWorkspace({
         {...SUNDAY_9}
         savedAt="9:46 AM"
         songs={FIXTURE_SONGS}
-        changes={seen ? undefined : fixtureChanges(() => setSeen(true))}
+        changes={quiet ? undefined : fixtureChanges()}
         actions={actions}
         moreItems={MORE}
         roleOptions={ROLE_OPTIONS}

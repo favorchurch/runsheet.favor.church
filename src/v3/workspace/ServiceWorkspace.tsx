@@ -79,7 +79,7 @@ import { COLUMN_MIN_WIDTH } from '@/v3/editor/morph';
 import { ActivityBody } from './ActivityBody';
 import { BulkBarTools, usePhoneBar } from './BulkBarTools';
 import { ActivityItem, type ItemSwipe, type SwipeSide } from './ActivityItem';
-import { ChangeBar, RecentChangesSection } from './Changes';
+import { RecentChangesSection } from './Changes';
 import { formatFavorMinutes, type GlobalViewerTime } from './globalTime';
 import { GlobalMark } from '@/v3/global-mark/GlobalMark';
 import { KeyRolesDisclosure, KeyRolesSection } from './KeyRoles';
@@ -2259,14 +2259,13 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
             aside={rsvpRow}
             draftOpen={tableDraft !== undefined && draft.count > 0}
           />
-          {changes ? <ChangeBar changes={changes} /> : null}
         </>
       ),
     };
     return (
       <div className="v3-ws v3-ws-bulk" data-phase={phase} data-tiny={viewport.tiny || undefined} data-landscape={viewport.landscape || undefined}>
-        {/* Issue 520: the grid draws the header, Key roles and the unseen-change bar (T12) inside its own scroller,
-            above the table, so they scroll away with it. */}
+        {/* Issue 520: the grid draws the header and Key roles inside its own scroller, above the table, so they scroll
+            away with it. */}
         <BulkGridContext.Provider
           value={{
             ...gridContext,
@@ -2646,7 +2645,6 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
             ) : null}
             {props.saved?.notesSectionShown ? <PreacherNotesLoading failed={props.saved.notesFailed} open={disclosures.has('notes')} onToggle={() => toggleDisclosure('notes')} /> : null}
           </div>
-          {changes ? <ChangeBar changes={changes} /> : null}
           {showTip ? (
             <div className="v3-ws-tip" role="note" data-time={tipWithTime ? '' : undefined}>
               {tipWithTime ? <ClockIcon aria-hidden="true" className="v3-ic-s" /> : <ArrowsRightLeftIcon aria-hidden="true" className="v3-ic" />}

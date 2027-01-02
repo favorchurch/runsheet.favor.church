@@ -148,14 +148,13 @@ describe('timeline content', () => {
     expect(rowButton('MC1')).toHaveAttribute('aria-expanded', 'true');
   });
 
-  it('marks changed activities and counts unseen changes', () => {
-    const onMarkSeen = jest.fn();
-    setup({ changes: fixtureChanges(onMarkSeen) });
-    expect(screen.getByText('4 changes since you last opened. Latest 12 min ago.')).toBeInTheDocument();
+  it('marks changed activities in the row itself, so a screen reader reads them, with no strip above the rows', () => {
+    setup({ changes: fixtureChanges() });
+    expect(screen.queryByText(/since you last opened/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Mark as seen' })).not.toBeInTheDocument();
+    expect(rowButton('MC2')).toHaveAccessibleName(/Changed 29 min ago: Detail updated/);
     expect(rowButton('MC2')).toHaveTextContent('Changed 29 min ago: Detail updated');
     expect(rowButton('Ministry Time and Salvation Altar Call')).toHaveTextContent('Starts 10:29 AM, was 10:26 AM');
-    fireEvent.click(screen.getByRole('button', { name: 'Mark as seen' }));
-    expect(onMarkSeen).toHaveBeenCalled();
     const side = screen.getByRole('complementary', { name: 'Service context' });
     expect(within(side).getByRole('region', { name: 'Recent changes' })).toHaveTextContent('SermonDuration 42 min to 45 min · Paolo Reyes, 12 min ago');
   });
@@ -976,10 +975,10 @@ describe('change awareness (T12)', () => {
     expect(onEditingChange).toHaveBeenLastCalledWith(null);
   });
 
-  it('keeps the unseen-change bar above the bulk grid', () => {
+  it('draws no strip of unseen changes above the bulk grid', () => {
     setup({ changes: fixtureChanges(), layout: 'bulk', renderBulk: () => <StubGrid><p>Grid</p></StubGrid> });
     expect(screen.getByText('Grid')).toBeInTheDocument();
-    expect(screen.getByText(/changes? since you last opened/)).toBeInTheDocument();
+    expect(screen.queryByText(/since you last opened/)).not.toBeInTheDocument();
   });
 
   describe('reading position', () => {
