@@ -5,6 +5,7 @@
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import type { SheetMusicLink, SongSection } from '@/types/Song';
 import type { SongFacets, SongSort, SongsAddress } from '@/v3/songs/view';
+import type { Artist } from './artists';
 import type { EditableSong, SongChanges, SongErrors } from './edit';
 
 export type MissingDetail = 'artist' | 'original key' | 'BPM' | 'time' | 'CCLI' | 'themes' | 'lyrics';
@@ -48,7 +49,7 @@ export interface SongRefusal {
 export type LibraryAnswer = { ok: true; songs: LibrarySong[]; canEdit: boolean } | SongRefusal;
 
 /** What the Songs list asks the server for: the list part of its address, and which page. */
-export type SongsQuery = Partial<Pick<SongsAddress, 'find' | 'key' | 'tempo' | 'theme' | 'sort' | 'missing' | 'archived'>> & {
+export type SongsQuery = Partial<Pick<SongsAddress, 'artist' | 'find' | 'key' | 'tempo' | 'theme' | 'sort' | 'missing' | 'archived'>> & {
   /** From 1. Past the end gives the last page. */
   page?: number;
 };
@@ -74,6 +75,29 @@ export type SongsPageAnswer =
       /** Of the songs of this page, when the list is sorted by usage. Otherwise ask `readPageUsage`. */
       usage?: Record<number, SongUsageSummary>;
       usageFailed?: true;
+    }
+  | SongRefusal;
+
+/** What the list of artists asks the server for. */
+export interface ArtistsQuery {
+  find?: string;
+  /** From 1. Past the end gives the last page. */
+  page?: number;
+}
+
+/** One page of the artists of the songs in use. */
+export type ArtistsPageAnswer =
+  | {
+      ok: true;
+      /** The rows of this page, at most 50. */
+      artists: Artist[];
+      /** How many rows fit the query. */
+      total: number;
+      page: number;
+      /** At least 1. */
+      pages: number;
+      /** How many names there are, whatever is asked for. */
+      artistCount: number;
     }
   | SongRefusal;
 

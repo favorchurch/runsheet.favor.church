@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { STEP_KEY } from '@/v3/draft/leave/guard';
 import { ownState } from '@/v3/services/filter/FilterLine';
 import { isOverlayStep, withoutOverlay } from '@/v3/ui/overlayHistory';
+import { LIST_SHOWN } from './useListPlace';
 import { EMPTY_ADDRESS, readSongsAddress, sameAddress, sameList, writeSongsAddress, type SongsAddress } from './view';
 
 /** Safari refuses more than 100 history writes in 10 seconds, so fast typing is written in steps. */
@@ -50,9 +51,9 @@ export interface SongsAddressApi {
   ready: boolean;
   /**
    * Typing in Find rewrites the current history step. Anything else adds one, for Back. Another search, filter or
-   * sort starts at the first page.
+   * sort starts at the first page, unless the change names one. `returning`: to a list that was left, at its place.
    */
-  change: (patch: Partial<SongsAddress>) => void;
+  change: (patch: Partial<SongsAddress>, returning?: boolean) => void;
   /** Closes the open song, or the form of a new one. */
   closeSong: () => void;
   /** Out of the form, to the song or the list it was opened from. */
@@ -144,10 +145,10 @@ export function useSongsAddress(): SongsAddressApi {
   }, []);
 
   const change = useCallback(
-    (patch: Partial<SongsAddress>) => {
+    (patch: Partial<SongsAddress>, returning = false) => {
       const was = current();
       const next = { ...was, ...patch };
-      if (!sameList(was, { ...next, page: was.page })) next.page = 1;
+      if (!sameList(was, { ...next, page: was.page })) next.page = patch.page ?? 1;
       if (sameAddress(was, next)) return;
       if (next.find !== was.find && sameAddress(was, { ...next, find: was.find, page: was.page })) {
         drop();
@@ -179,6 +180,7 @@ export function useSongsAddress(): SongsAddressApi {
         } else {
           delete state[OPENED];
           delete state[EDITING];
+          if (was.view !== next.view || was.artist !== next.artist) state[LIST_SHOWN] = returning;
           if (!isOpen(was) && isOpen(next)) state[OPENED] = true;
           if (was.form !== 'edit' && next.form === 'edit') state[EDITING] = true;
           write('pushState', next, state);

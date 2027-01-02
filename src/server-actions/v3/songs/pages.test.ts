@@ -9,6 +9,7 @@ import { editorOf, viewerOf } from '@/lib/v3/services/testSessions';
 import { rockGetPublic } from '@/server-actions/internal/rockFetch';
 import { fakeDataCache } from '@/server-actions/v3/plan/__fixtures__/fakeDataCache';
 import { checkSongTitle } from './checkSongTitle';
+import { readArtistsPage } from './readArtistsPage';
 import { readSongsPage } from './readSongsPage';
 import { readPageUsage } from './readSongUsage';
 
@@ -45,6 +46,7 @@ const ACTIONS = {
   readSongsPage: () => readSongsPage({ sort: 'last' }),
   checkSongTitle: () => checkSongTitle('Harbor Light'),
   readPageUsage: () => readPageUsage([1]),
+  readArtistsPage: () => readArtistsPage({ page: 1 }),
 };
 
 describe.each(Object.entries(ACTIONS))('%s', (_name, act) => {

@@ -88,7 +88,7 @@ describe('who gets it, and where', () => {
     expect(button('New song')).toHaveAccessibleDescription('Songs need a connection.');
     cleanup();
     mount('?song=1001&edit=1', { props: { online: false } });
-    type(await field('Artist'), 'Someone');
+    type(await field('Songwriter'), 'Someone');
     expect(button('Save')).toBeDisabled();
     expect(document.querySelector('.sg-save-msg')).toHaveTextContent('Songs need a connection.');
   });
@@ -218,26 +218,26 @@ describe('saving', () => {
       { ok: false, error: 'Digits only.', fields: { ccli: 'Digits only.' } },
     ];
     mount('?song=1002&edit=1', { over: { save: async () => answers.shift()! } });
-    type(await field('Artist'), 'Someone');
+    type(await field('Songwriter'), 'Someone');
     await save();
     expect(await screen.findByRole('alert')).toHaveTextContent('Only runsheet editors can change songs. What you typed is kept.');
     await save();
     expect(await field('CCLI')).toHaveAccessibleDescription('Digits only.');
-    expect(await field('Artist')).toHaveValue('Someone');
+    expect(await field('Songwriter')).toHaveValue('Someone');
   });
 
   it('takes nothing typed while the save is on its way', async () => {
     let answer: (value: SongSaveAnswer) => void = () => undefined;
     const { editing } = mount('?song=1002&edit=1', { over: { save: () => new Promise((resolve) => (answer = resolve)) } });
-    type(await field('Artist'), 'Someone');
+    type(await field('Songwriter'), 'Someone');
     await save();
-    type(await field('Artist'), 'Someone else');
-    expect(await field('Artist')).toHaveValue('Someone');
+    type(await field('Songwriter'), 'Someone else');
+    expect(await field('Songwriter')).toHaveValue('Someone');
     fireEvent.click(button('Saving'));
     expect(editing.save).toHaveBeenCalledTimes(1);
     await act(async () => answer({ ok: false, error: 'no' }));
-    type(await field('Artist'), 'Someone else');
-    expect(await field('Artist')).toHaveValue('Someone else');
+    type(await field('Songwriter'), 'Someone else');
+    expect(await field('Songwriter')).toHaveValue('Someone else');
   });
 });
 
@@ -352,21 +352,21 @@ describe('leaving with changes', () => {
   it('asks on Back at once, Keep editing keeps it, Discard goes', async () => {
     mount('?song=1002');
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
-    type(await field('Artist'), 'Someone');
+    type(await field('Songwriter'), 'Someone');
     await goBack();
     expect(asked()).toHaveTextContent('Your changes to this song are not saved yet.');
     expect(params().get('edit')).toBe('1');
     fireEvent.click(button('Keep editing'));
-    expect(await field('Artist')).toHaveValue('Someone');
+    expect(await field('Songwriter')).toHaveValue('Someone');
     await goBack();
     await stepped(() => fireEvent.click(button('Discard')));
     await waitFor(() => expect(params().toString()).toBe('song=1002'));
-    expect(screen.queryByLabelText('Artist')).toBeNull();
+    expect(screen.queryByLabelText('Songwriter')).toBeNull();
   });
 
   it.each(['Cancel', 'Close', 'Bright Morning', 'New song'])('asks on %s', async (name) => {
     mount('?song=1002&edit=1');
-    type(await field('Artist'), 'Someone');
+    type(await field('Songwriter'), 'Someone');
     if (name === 'Cancel') cancel();
     else fireEvent.click(button(name));
     expect(asked()).not.toBeNull();
@@ -387,13 +387,13 @@ describe('leaving with changes', () => {
 
   it('does not ask when nothing changed, or for a filter of the list', async () => {
     mount('?song=1002&edit=1');
-    const artist = await field('Artist');
+    const artist = await field('Songwriter');
     type(artist, 'Someone');
     fireEvent.click(button('Filters'));
     fireEvent.click(button('Archived'));
     expect(asked()).toBeNull();
-    expect(await field('Artist')).toHaveValue('Someone');
-    type(await field('Artist'), 'Northfield Collective');
+    expect(await field('Songwriter')).toHaveValue('Someone');
+    type(await field('Songwriter'), 'Northfield Collective');
     cancel();
     expect(asked()).toBeNull();
   });
@@ -403,12 +403,12 @@ describe('leaving with changes', () => {
     await waitFor(() => expect(titles()).toHaveLength(35));
     fireEvent.click(button('Anchor Deep'));
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
-    type(await field('Artist'), 'Someone');
+    type(await field('Songwriter'), 'Someone');
     fireEvent.click(button('New song'));
     await stepped(() => fireEvent.click(button('Discard')));
     expect(params().toString()).toBe('new=1');
     expect(screen.getByRole('form', { name: 'New song' })).toBeInTheDocument();
-    expect(await field('Artist')).toHaveValue('');
+    expect(await field('Songwriter')).toHaveValue('');
     await goBack();
     expect(params().toString()).toBe('');
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -418,7 +418,7 @@ describe('leaving with changes', () => {
 
   it('Save there saves and goes on, with a theme not added yet', async () => {
     const { editing } = mount('?song=1002&edit=1');
-    type(await field('Artist'), 'Someone');
+    type(await field('Songwriter'), 'Someone');
     fireEvent.change(await field('Themes'), { target: { value: 'Brand new theme' } });
     fireEvent.click(button('Bright Morning'));
     expect(saveThere()).toBeEnabled();
@@ -443,10 +443,10 @@ describe('leaving with changes', () => {
 
   it.each([
     ['a wrong value', async () => type(await field('BPM'), '7200'), {}],
-    ['no connection', async () => type(await field('Artist'), 'Someone'), { online: false }],
+    ['no connection', async () => type(await field('Songwriter'), 'Someone'), { online: false }],
   ])('Save there is off with %s', async (_why, change, props) => {
     const { editing } = mount('?song=1002&edit=1', { props });
-    await field('Artist');
+    await field('Songwriter');
     await change();
     cancel();
     expect(saveThere()).toBeDisabled();
@@ -456,27 +456,27 @@ describe('leaving with changes', () => {
 
   it('a save there that fails keeps the form, what was typed, and says so', async () => {
     mount('?song=1002&edit=1', { over: fixtureEditing({ lost: 1 }) });
-    type(await field('Artist'), 'Someone');
+    type(await field('Songwriter'), 'Someone');
     fireEvent.click(button('Bright Morning'));
     await stepped(() => fireEvent.click(saveThere()));
     expect(asked()).toBeNull();
     expect(params().get('song')).toBe('1002');
     expect(await screen.findByRole('alert')).toHaveTextContent('Not saved. Check your connection and try again. What you typed is kept.');
-    expect(await field('Artist')).toHaveValue('Someone');
+    expect(await field('Songwriter')).toHaveValue('Someone');
   });
 
   it('a save there that the server finds wrong puts the focus on that field', async () => {
     mount('?song=1002&edit=1', { over: { save: async () => ({ ok: false, error: 'No.', fields: { artist: 'No.' } }) } });
-    type(await field('Artist'), 'Someone');
+    type(await field('Songwriter'), 'Someone');
     cancel();
     await stepped(() => fireEvent.click(saveThere()));
     expect(asked()).toBeNull();
-    expect(await field('Artist')).toHaveFocus();
+    expect(await field('Songwriter')).toHaveFocus();
   });
 
   it('a save there that meets a change of someone else gives the choice, and goes nowhere', async () => {
     mount('?song=1002&edit=1', { over: fixtureEditing({ other: { artist: 'Another Band' } }) });
-    type(await field('Artist'), 'Someone');
+    type(await field('Songwriter'), 'Someone');
     cancel();
     await stepped(() => fireEvent.click(saveThere()));
     expect(asked()).toBeNull();
@@ -487,14 +487,14 @@ describe('leaving with changes', () => {
   it('asked while a save was on its way, the question gives way to the choice that save came to', async () => {
     let answer: (value: SongSaveAnswer) => void = () => undefined;
     const { editing } = mount('?song=1002&edit=1', { over: { save: () => new Promise((resolve) => (answer = resolve)) } });
-    type(await field('Artist'), 'Someone');
+    type(await field('Songwriter'), 'Someone');
     await save();
     fireEvent.click(button('Bright Morning'));
     expect(asked()).not.toBeNull();
     await stepped(() => answer({ ok: false, error: 'Changed.', conflict: { artist: 'Another Band' } }));
     expect(asked()).toBeNull();
     // Rock gave no time: the card names no time.
-    expect(screen.getByRole('radio', { name: 'Someone else Artist Another Band' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Someone else Songwriter Another Band' })).toBeInTheDocument();
     expect(params().get('song')).toBe('1002');
     expect(editing.save).toHaveBeenCalledTimes(1);
   });
@@ -509,7 +509,7 @@ describe('leaving with changes', () => {
           fixturePage(true, query, { ...mockLibrary(), songs: mockLibrary().songs.map((song) => (song.id === 1002 && rock.artist ? { ...song, artist: rock.artist } : song)) }),
       },
     });
-    type(await field('Artist'), 'Someone');
+    type(await field('Songwriter'), 'Someone');
     await save();
     fireEvent.click(button('Bright Morning'));
     expect(button('Discard')).toBeDisabled();
@@ -588,7 +588,7 @@ it('a new song that was added after all, and then changed by someone else, keeps
   type(await field('Title'), 'Brand New Song');
   await save();
   await screen.findByRole('button', { name: 'Try again' });
-  type(await field('Artist'), 'Someone');
+  type(await field('Songwriter'), 'Someone');
   await save();
   await waitFor(() => expect(facts()).toContain('BPM72'));
   expect(editing.save).toHaveBeenCalledWith(2001, { artist: '' }, { artist: 'Someone' });
@@ -600,7 +600,7 @@ describe('the fields', () => {
     const { editing } = mount('?song=1002&edit=1', { over: { form: async (): Promise<SongFormAnswer> => ({ ok: true, form: odd }) } });
     expect(await field('Original key')).toHaveValue('H');
     expect(await field('Time')).toHaveValue('144');
-    type(await field('Artist'), 'Someone');
+    type(await field('Songwriter'), 'Someone');
     await save();
     expect(editing.save.mock.calls[0][2]).toEqual({ artist: 'Someone' });
   });

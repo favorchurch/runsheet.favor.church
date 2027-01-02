@@ -134,7 +134,7 @@ function SongReaderBody({
   // While the song is read again it stays as it was read last, with its place and a playing video.
   const page: SongPage | undefined = answered ?? (songAnswer ? undefined : pages?.get(songId));
   const title = page?.title ?? listSong?.title ?? 'Song';
-  const artist = page ? (page.artist ?? 'No artist yet') : listSong ? (listSong.artist ?? 'No artist yet') : undefined;
+  const artist = page ? (page.artist ?? 'No songwriter yet') : listSong ? (listSong.artist ?? 'No songwriter yet') : undefined;
 
   const toggleSung = () => {
     const next = !sungOpen;

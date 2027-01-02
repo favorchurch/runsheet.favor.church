@@ -155,7 +155,7 @@ describe('a reader', () => {
 });
 
 describe('asSongsQuery', () => {
-  const none = { find: '', key: '', tempo: '', theme: '', sort: 'az', missing: '', archived: false, page: 1 };
+  const none = { artist: '', find: '', key: '', tempo: '', theme: '', sort: 'az', missing: '', archived: false, page: 1 };
 
   it.each([undefined, null, 7, 'find=x', []])('reads %p as no query', (raw) => {
     expect(asSongsQuery(raw)).toEqual(none);

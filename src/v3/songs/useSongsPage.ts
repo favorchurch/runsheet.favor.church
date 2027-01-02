@@ -1,45 +1,51 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import type { SongRefusal, SongsPageAnswer, SongsQuery } from '@/lib/v3/songs/types';
+import type { SongRefusal, SongsPageAnswer } from '@/lib/v3/songs/types';
 
 /** A change of the text in Find is asked this long after the last key, so typing asks a few times a second at most. */
 export const FIND_WAIT_MS = 300;
 
 export type SongsPageRead = Extract<SongsPageAnswer, { ok: true }>;
 
-interface Got {
+/** A page as the server gave it. */
+interface Read {
+  ok: true;
+  page: number;
+}
+
+interface Got<A> {
   /** The requests this answers: the one sent, and the same one for the page the server gave. */
   keys: string[];
   /** With which access it was read. */
   access: string;
   /** How many saves had been made when it was asked for. */
   round: number;
-  answer: SongsPageRead;
+  answer: A;
 }
 
-const keyOf = (access: string, round: number, query: SongsQuery) => JSON.stringify([access, round, query]);
+const keyOf = (access: string, round: number, query: object) => JSON.stringify([access, round, query]);
 
 /**
  * The page of the list that is wanted. The last one read stays while the next is on its way, when that failed,
  * and without a connection. Only the answer to what is wanted now is taken, so a late one never replaces a newer
  * one. A read with another access than the last answer's that fails keeps nothing of it.
  */
-export function useSongsPage(
-  load: (query: SongsQuery) => Promise<SongsPageAnswer>,
+export function useSongsPage<Q extends { find?: string }, A extends Read>(
+  load: (query: Q) => Promise<A | SongRefusal>,
   /** Null until it is known what to ask for. */
-  query: SongsQuery | null,
+  query: Q | null,
   access: string,
   round: number,
   online: boolean,
 ) {
   const wanted = query ? keyOf(access, round, query) : null;
-  const [got, setGot] = useState<Got>();
+  const [got, setGot] = useState<Got<A>>();
   /** `refusal` is null when the call itself failed. */
   const [failed, setFailed] = useState<{ key: string; refusal: SongRefusal | null }>();
   const [attempt, setAttempt] = useState(0);
   /** The request on its way: React strict mode's second run of the effect takes the same promise. */
-  const asked = useRef<{ key: string; answer: Promise<SongsPageAnswer> } | null>(null);
+  const asked = useRef<{ key: string; answer: Promise<A | SongRefusal> } | null>(null);
   /** The text in Find of the last request. */
   const sentFind = useRef<string | undefined>(undefined);
 
@@ -59,7 +65,7 @@ export function useSongsPage(
       if (asked.current?.key !== wanted) asked.current = { key: wanted, answer: load(query) };
       sentFind.current = query.find;
       const mine = asked.current;
-      const take = (value: SongsPageAnswer | null) => {
+      const take = (value: A | SongRefusal | null) => {
         if (!value?.ok && asked.current === mine) asked.current = null;
         if (!live) return;
         if (value?.ok) {

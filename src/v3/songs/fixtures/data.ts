@@ -5,9 +5,9 @@
  */
 import { changedDetails, emptySong, sameDetail, type EditableSong, type SongChanges } from '@/lib/v3/songs/edit';
 import { doubleIds, lyricWords, toLibrarySong } from '@/lib/v3/songs/library';
-import { asSongsQuery, pageOfSongs, twinOf, usageOfSongs } from '@/lib/v3/songs/query';
+import { asArtistsQuery, pageOfArtists, asSongsQuery, pageOfSongs, twinOf, usageOfSongs } from '@/lib/v3/songs/query';
 import type { SongEditing } from '../edit/SongForm';
-import type { LibrarySong, MissingDetail, SongHistory, SongPage, SongsPageAnswer, SongsQuery, SongUsageSummary } from '@/lib/v3/songs/types';
+import type { ArtistsPageAnswer, ArtistsQuery, LibrarySong, MissingDetail, SongHistory, SongPage, SongsPageAnswer, SongsQuery, SongUsageSummary } from '@/lib/v3/songs/types';
 import { historyOf, type SongUse } from '@/lib/v3/songs/usage';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import type { SheetMusicLink, SongDetails, SongSection } from '@/types/Song';
@@ -424,6 +424,26 @@ export function manyLibrary(count: number): MadeLibrary {
 export function pagedLibrary(): MadeLibrary {
   const made = manyLibrary(119);
   return { ...made, songs: [...made.songs, LAST_SONG], words: { ...made.words, [LAST_SONG.id]: fixtureWords()[LAST_SONG.id] } };
+}
+
+const FIRST_NAMES = ['Ana', 'Ben', 'Carla', 'Dan', 'Ella', 'Felix', 'Grace', 'Hugo', 'Iris', 'Jonas'];
+const LAST_NAMES = ['Alcaraz', 'Bright', 'Castillo', 'Dune', 'Ekström', 'Ferrer'];
+const WRITERS = LAST_NAMES.flatMap((last) => FIRST_NAMES.map((first) => `${first} ${last}`));
+
+/** 120 songs by 61 made-up people, several in one song, as Rock holds them: two pages of artists, and two songs with none. */
+export function writtenLibrary(): MadeLibrary {
+  const made = pagedLibrary();
+  const line = (at: number) => {
+    if (at < 2) return undefined;
+    if (at < 6) return at % 2 ? 'Joe L. Barnes' : 'Joe L Barnes | Ana Alcaraz';
+    return [...new Set([WRITERS[at % WRITERS.length], WRITERS[(at * 7) % 12]])].join(', ');
+  };
+  return { ...made, songs: made.songs.map((song, at) => ({ ...song, artist: line(at) })) };
+}
+
+/** One page of artists as `readArtistsPage` answers it. */
+export function fixtureArtists(query: ArtistsQuery, made: MadeLibrary = mockLibrary()): Extract<ArtistsPageAnswer, { ok: true }> {
+  return { ok: true, ...pageOfArtists(made, asArtistsQuery(query)) };
 }
 
 /** One page as `readSongsPage` answers it: the server's own rules over the made-up songs. */

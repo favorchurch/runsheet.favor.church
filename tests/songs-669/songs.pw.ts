@@ -179,7 +179,7 @@ test.describe('who sees what', () => {
 test.describe('the library', () => {
   const shownColumns = (page: Page) =>
     page.locator('.sg-tbl thead th').evaluateAll((all) => all.filter((th) => getComputedStyle(th).display !== 'none').map((th) => th.textContent!.trim()));
-  const ALL = ['Title', 'Artist', 'Original key', 'BPM', 'Time', 'Themes', 'Last sung', 'Sung'];
+  const ALL = ['Title', 'Songwriter', 'Original key', 'BPM', 'Time', 'Themes', 'Last sung', 'Sung'];
   const SHORT = ['Title', 'Original key', 'BPM', 'Last sung', 'Sung'];
 
   test('from 1180 every column shows, in 40 px rows of 13 px cells', async ({ page }) => {
@@ -361,6 +361,8 @@ test.describe('pages', () => {
       await expect(range(page)).toHaveText('51–100 of 120');
       await page.evaluate(() => window.scrollTo(0, 700));
       await expect.poll(() => scrolled(page)).toBe(700);
+      // The page hears of the scroll in the next frame, and notes the place then.
+      await page.evaluate(() => new Promise((heard) => requestAnimationFrame(() => requestAnimationFrame(heard))));
 
       await page.reload();
       await expect(range(page)).toHaveText('51–100 of 120');
@@ -505,6 +507,66 @@ test.describe('pages on a phone', () => {
     await expect(number(page)).toBeHidden();
     await expect(page.locator('.sg-pages-of')).toHaveText('1–50 of 120');
     expect((await box(page, '.sg-pages')).top).toBeGreaterThan(DESKTOP.height);
+  });
+});
+
+/** The artists of the library (issue 793): 61 made-up people, and the songs with none. */
+test.describe('artists', () => {
+  const artistRows = (page: Page) => page.locator('.sg-artists .sg-row');
+  const scrolled = (page: Page) => page.evaluate(() => window.scrollY);
+  const top = (page: Page, y: number) => page.evaluate((to) => window.scrollTo(0, to), y);
+
+  for (const size of [SMALL, PHONE, TABLET, DESKTOP]) {
+    test(`at ${size.width}: the switch, an artist's songs, and the way back to the same place`, async ({ page }) => {
+      await open(page, 'library-pages', size);
+      await ready(page);
+      await button(page, 'Songwriters').click();
+      await expect(artistRows(page).first()).toBeVisible();
+      expect(param(page, 'view')).toBe('songwriters');
+
+      await open(page, 'artists', size);
+      await expect(artistRows(page)).toHaveCount(50);
+      await button(page, 'Next page').click();
+      await expect(artistRows(page)).toHaveCount(12);
+      await expect(artistRows(page).last()).toContainText('No songwriter');
+      await page.goBack();
+      await expect(artistRows(page)).toHaveCount(50);
+      await top(page, 700);
+      await expect.poll(() => scrolled(page)).toBe(700);
+      // The page hears of the scroll in the next frame.
+      await page.evaluate(() => new Promise((heard) => requestAnimationFrame(() => requestAnimationFrame(heard))));
+      const low = await artistRows(page).first().evaluate((el) => el.getBoundingClientRect().height);
+      expect(low).toBeGreaterThanOrEqual(44);
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+
+      for (const back of [() => button(page, 'All songwriters').click(), () => page.goBack()]) {
+        await page.evaluate(() => document.querySelectorAll<HTMLElement>('[data-artist]')[20].click());
+        await ready(page);
+        const name = param(page, 'songwriter')!;
+        await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+        // Both start where the page's own text does.
+        const edge = (await box(page, '.sg-switch')).left;
+        for (const part of ['.sg-switch .v3-seg', '.sg-artist-all svg']) expect(Math.abs((await box(page, part)).left - edge), part).toBeLessThanOrEqual(3);
+        if (size.width < 600) expect(edge).toBe(16);
+        await expect.poll(() => scrolled(page)).toBe(0);
+        expect(await sideways(page)).toBeLessThanOrEqual(0);
+        await back();
+        await expect(artistRows(page)).toHaveCount(50);
+        await expect.poll(() => scrolled(page)).toBe(700);
+        await expect(artistRows(page).nth(20)).toBeFocused();
+      }
+    });
+  }
+
+  test('a reload keeps the artists, their page and the place', async ({ page }) => {
+    await open(page, 'artists', PHONE, 'view=songwriters');
+    await expect(artistRows(page)).toHaveCount(50);
+    await top(page, 500);
+    await expect.poll(() => scrolled(page)).toBe(500);
+    await page.evaluate(() => new Promise((heard) => requestAnimationFrame(() => requestAnimationFrame(heard))));
+    await page.reload();
+    await expect(artistRows(page)).toHaveCount(50);
+    await expect.poll(() => scrolled(page)).toBe(500);
   });
 });
 
