@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, act, fireEvent, render, screen } from '@testing-library/react';
 import { DiscardedToast } from '../DiscardedToast';
 import { DraftConflictNote, EditorFoot, FieldChanged, SaveFailedNote } from '../editorParts';
 import { CellNote, RowTag, type RowTagProps } from '../marks';
@@ -76,6 +76,14 @@ describe('editor parts (issue 542)', () => {
   it('says a Save that got no answer may have been stored', () => {
     render(<SaveFailedNote unanswered />);
     expect(screen.getByRole('alert').textContent).toBe('No answer, so it may have been saved. Press Try again to check.');
+  });
+
+  it('says a Save from a tab older than the app was not stored, and does not say to try again', () => {
+    render(<SaveFailedNote outdated />);
+    expect(screen.getByRole('alert').textContent).toBe('Not saved, reload the page first.');
+    cleanup();
+    render(<SaveFailedNote outdated unanswered />);
+    expect(screen.getByRole('alert').textContent).toBe('It may have been saved, reload the page first.');
   });
 
   it('marks a changed field with the dot and the word', () => {

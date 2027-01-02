@@ -12,6 +12,8 @@ export interface PrepClient {
  * never called not saved then.
  */
 export const MAY_BE_SAVED = 'The prep start may have been saved. Try again to check.';
+/** The same on a tab older than the app, where trying again cannot work. */
+export const MAY_BE_SAVED_RELOAD = 'The prep start may have been saved. Reload the page first.';
 /** The server action says the second case in words alone. */
 export const isUnconfirmed = (error: string) => /\bmay have been saved\b/.test(error);
 

@@ -6,6 +6,7 @@ import { themeList } from '@/lib/v3/songs/library';
 interface EditableSong {
   title: string;
   artist: string;
+  performer: string;
   key: string;
   bpm: string;
   time: string;
@@ -103,6 +104,7 @@ function parsed(content: string) {
   const song = parseRockSongContent({ Id: 1, Title: 'Harbor Light', Content: content });
   return {
     artist: song.artist ?? '',
+    performer: song.performer ?? '',
     key: song.key ?? '',
     bpm: song.bpm ?? '',
     time: song.timeSignature ?? '',
@@ -119,7 +121,7 @@ function change<K extends SongDetail>(content: string, detail: K, value: Editabl
   return applySongEdit(content, { [detail]: read(content)[detail] }, { [detail]: value });
 }
 
-const NEW: Omit<Parsed, 'sheets'> = {
+const NEW: Omit<Parsed, 'sheets' | 'performer'> = {
   artist: 'Stone Valley Band',
   key: 'Bb',
   bpm: '96',
@@ -254,6 +256,43 @@ describe.each(Object.entries(SHAPES))('%s', (_shape, content) => {
     const ends = new Set(result.match(/\r?\n/g));
     expect([...ends]).toEqual([content.includes('\r\n') ? '\r\n' : '\n']);
     expect(result.endsWith('\n')).toBe(content.endsWith('\n'));
+  });
+});
+
+/* No song had a performer when the field came (issue 804): each shape above is without it. */
+describe.each(Object.entries(SHAPES))('the performer, %s', (_shape, content) => {
+  const NAME = 'Tidewater Worship';
+
+  it('is a line of its own under the songwriters, and clearing it gives the same string back', () => {
+    const added = change(content, 'performer', NAME);
+    expect(lineDiff(content, added)).toEqual({ removed: [], added: [`**Performer:** ${NAME}`] });
+    expect(linesOf(added).findIndex((line) => line.startsWith('**Performer:**'))).toBe(1);
+    expect(parsed(added)).toEqual({ ...parsed(content), performer: NAME });
+    expect(read(added)).toEqual({ ...read(content), performer: NAME });
+    expect(change(added, 'performer', '')).toBe(content);
+  });
+
+  it('stays on its line while the songwriters change, and is not written for a song without one', () => {
+    const added = change(content, 'performer', NAME);
+    const changed = change(added, 'artist', NEW.artist);
+    expect(lineDiff(added, changed)).toEqual({ removed: [FACTS.artist], added: [`**Artist:** ${NEW.artist}`] });
+    expect(parsed(changed)).toMatchObject({ artist: NEW.artist, performer: NAME });
+    expect(change(content, 'artist', NEW.artist)).not.toMatch(/performer/i);
+  });
+});
+
+describe.each([
+  ['no songwriters', USUAL.replace(`${FACTS.artist}\n`, '')],
+  ['an empty line for the songwriters', USUAL.replace(FACTS.artist, '**Artist:**')],
+  ['the songwriters last', USUAL.replace(facts, [...Object.values(FACTS).slice(1), FACTS.artist].join('\n'))],
+  ['no facts', `${lyrics}\n---\n${video}`],
+])('the performer where there is %s', (_shape, content) => {
+  it.each(['Tidewater Worship', "The $& Tide, Ana's **Friends**"])('%s is one new line, and clearing it gives the same string back', (name) => {
+    const added = change(content, 'performer', name);
+    expect(added).toContain(`**Performer:** ${name}`);
+    expect(lineDiff(content, added).removed).toEqual([]);
+    expect(read(added)).toEqual({ ...read(content), performer: name });
+    expect(change(added, 'performer', '')).toBe(content);
   });
 });
 

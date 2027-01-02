@@ -23,6 +23,8 @@ describe('draft words (issue 542)', () => {
     [{ kind: 'failed', count: 6 }, 'Could not save · 6 changes are still here'],
     [{ kind: 'failed', count: 1 }, 'Could not save · 1 change is still here'],
     [{ kind: 'failed', count: 6, unanswered: true }, 'No answer, so it may have been saved'],
+    [{ kind: 'failed', count: 6, outdated: true }, 'Not saved, reload the page first'],
+    [{ kind: 'failed', count: 6, outdated: true, unanswered: true }, 'It may have been saved, reload the page first'],
     [{ kind: 'partly', notSaved: 1, saved: 5 }, '1 not saved · 5 saved'],
     [{ kind: 'review', review: 1, count: 6 }, '1 to review · 6 changes not saved'],
     [{ kind: 'offline', count: 6 }, '6 changes · offline, kept on this device'],

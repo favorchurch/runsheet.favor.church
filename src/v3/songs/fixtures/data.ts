@@ -69,6 +69,13 @@ const SECTIONS: SongSection[] = [
   { title: 'Bridge', content: 'Made-up bridge, sung twice\nMade-up bridge, sung twice' },
 ];
 
+/** The few made-up songs with a band or performer: most have none. */
+const PERFORMERS: Record<string, string> = {
+  'All My Days': 'Tidewater Worship',
+  'Bright Morning': 'Tidewater Worship',
+  'Even in the Valley': 'The Night Watch Collective and Friends of the Harbor Choir',
+};
+
 /** Archived already, as three songs of the real library are. */
 const ARCHIVED = ['Come and See', 'The Long Way Home', 'Light of the City'];
 const NEVER_SUNG = ['Rest in This', 'Only You Remain', 'Morning By Morning (Live)'];
@@ -129,6 +136,7 @@ function seed(): Seed {
       id,
       title,
       artist,
+      ...(PERFORMERS[title] ? { performer: PERFORMERS[title] } : {}),
       key,
       bpm,
       time,
@@ -245,8 +253,8 @@ export function fixtureSong(songId: number, canEdit: boolean): SongPage | undefi
 export function fixtureForm(songId: number): EditableSong | undefined {
   const page = fixtureSong(songId, true);
   if (!page) return undefined;
-  const { title, artist = '', key = '', bpm = '', time = '', ccli = '', themes, sections, youtubeUrl = '', sheets } = page;
-  return { title, artist, key, bpm, time, ccli, themes, sections, youtubeUrl, sheets };
+  const { title, artist = '', performer = '', key = '', bpm = '', time = '', ccli = '', themes, sections, youtubeUrl = '', sheets } = page;
+  return { title, artist, performer, key, bpm, time, ccli, themes, sections, youtubeUrl, sheets };
 }
 
 function pageOf(id: number, form: EditableSong): SongPage {
@@ -255,6 +263,7 @@ function pageOf(id: number, form: EditableSong): SongPage {
     id,
     title: form.title,
     artist: filled(form.artist),
+    performer: filled(form.performer),
     key: filled(form.key),
     bpm: filled(form.bpm),
     time: filled(form.time),

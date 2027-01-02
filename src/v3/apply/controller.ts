@@ -9,6 +9,7 @@ import { SONG_FIELD_KEY, TITLE_FIELD_KEY, type ActivitySnapshot, type PlanFieldK
 import type { EditorServices } from '@/v3/editor/types';
 import type { HistoryClient } from '@/v3/history/types';
 import type { OfflineServer } from '@/v3/offline/OfflineWorkspace';
+import { reportActionError } from '@/v3/recovery/appUpdate';
 import type { FieldSaveTransport } from '@/v3/sync/fieldSync';
 import type { WorkspaceActions, WorkspaceSong } from '@/v3/workspace/types';
 import type { ApplyClient, TargetPhase } from './client';
@@ -103,7 +104,8 @@ export function createApplyController({ channelId, client }: { channelId: number
     try {
       const result = await client.list(channelId);
       if (result.success) targets = result.targets;
-    } catch {
+    } catch (error) {
+      reportActionError(error);
       // No line: the next confirmed save asks again.
     }
     listing = false;
@@ -335,7 +337,8 @@ export function createApplyController({ channelId, client }: { channelId: number
           }
         }),
       );
-    } catch {
+    } catch (error) {
+      reportActionError(error);
       return null;
     }
     return { fits, phases };
@@ -470,7 +473,8 @@ export function createApplyController({ channelId, client }: { channelId: number
                 }
               }
             }
-          } catch {
+          } catch (error) {
+            reportActionError(error);
             failed(`Could not reach ${targetName(target)}. Check it before you try again.`);
           }
         }

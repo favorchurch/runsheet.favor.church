@@ -9,6 +9,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } fro
 import type { DraftConflict, SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import type { CachedServicePlan, OfflineIdentity } from '@/v3/offline/types';
 import { offlineKey } from '@/v3/offline/store';
+import { OUTDATED_CHANGE, reportActionError } from '@/v3/recovery/appUpdate';
 import { retime } from '@/v3/workspace/model';
 import { DRAFT_MAX_AGE_MS, getDraftDevice, type DeviceResult, type DraftDevice, type DraftRecord, type DraftView, type ToldTime } from './device/store';
 import { keep as keepDraft, keptDraft, unkeep } from './kept';
@@ -44,8 +45,8 @@ export type SaveOutcome =
   | { status: 'saved' }
   | { status: 'review' }
   | { status: 'partial'; stored: number; notStored: number }
-  /** `error` is unset when no answer came: Rock may hold some of it. */
-  | { status: 'failed'; error?: string };
+  /** `error` is unset when no answer came: Rock may hold some of it. `outdated`: the tab must be reloaded first. */
+  | { status: 'failed'; error?: string; outdated?: boolean };
 
 export interface DraftSnapshot<P extends CachedServicePlan> {
   /** The plan the draft stands on: the server's, with what Saves have stored since. */
@@ -452,8 +453,16 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
         let result: SaveDraftResult | null = null;
         try {
           result = await send(input);
-        } catch {
-          set({ saving: false, outcome: { status: 'failed' } });
+        } catch (error) {
+          if (reportActionError(error)) {
+            // The server does not know this call, so none of it was written: the draft is as before it (issue 795).
+            // An earlier Save that got no answer may still have been. A draft another tab took stays there.
+            if (!state.moved) {
+              const unsure = before.unanswered.length > 0;
+              set({ saving: false, outcome: { status: 'failed', outdated: true, ...(unsure ? {} : { error: OUTDATED_CHANGE }) }, draft: before });
+              persist(before);
+            }
+          } else set({ saving: false, outcome: { status: 'failed' } });
         }
         if (state.moved) {
           set({ saving: false });

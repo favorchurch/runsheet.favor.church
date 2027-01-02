@@ -4,7 +4,9 @@
 import '@testing-library/jest-dom';
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import fs from 'fs';
+import { UnrecognizedActionError } from 'next/dist/client/components/unrecognized-action-error';
 import path from 'path';
+import { isAppOutdated, resetAppUpdateForTests } from '@/v3/recovery/appUpdate';
 import { fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
 import type { WorkspaceActions } from '@/v3/workspace/types';
 import { Harness, barText, clearMedia, draftSend, notStored, pressSave, saveBar } from '../__fixtures__/harness';
@@ -676,6 +678,22 @@ describe('row actions join the draft and are undoable', () => {
     expect(titles()[7]).toBe('New activity');
     expect(barText()).toContain('No answer');
     expect(within(saveBar()).getByRole('button', { name: 'Try again' })).toBeEnabled();
+  });
+
+  it('keeps an inserted row when the tab is older than the app, and does not offer Try again (issue 795)', async () => {
+    const send = draftSend();
+    send.mockImplementationOnce(() => Promise.reject(new UnrecognizedActionError('gone')));
+    render(<Harness send={send} />);
+    await openMenu(activityCell(7));
+    fireEvent.click(inMenu('Insert below'));
+    await waitFor(() => expect(titles()[7]).toBe('New activity'));
+    fireEvent.keyDown(titleBox(8), { key: 'Escape' });
+    await pressSave();
+    expect(titles()[7]).toBe('New activity');
+    expect(barText()).toBe('Not saved, reload the page first');
+    expect(within(saveBar()).queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(isAppOutdated()).toBe(true);
+    resetAppUpdateForTests();
   });
 });
 

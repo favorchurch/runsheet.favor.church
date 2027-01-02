@@ -98,7 +98,7 @@ export function SaveBar({ state, onCancel, onSave, onReview, savedMs = SAVED_BAR
             </Button>
           ) : (
             <Button variant="primary" busy={kind === 'saving'} busyLabel="Saving" disabled={kind === 'offline'} onMouseDown={holdFocus} onClick={press('onSave')}>
-              {kind === 'failed' || kind === 'partly' ? 'Try again' : 'Save'}
+              {(shown?.kind === 'failed' && !shown.outdated) || kind === 'partly' ? 'Try again' : 'Save'}
             </Button>
           )}
         </>

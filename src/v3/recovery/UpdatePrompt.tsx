@@ -1,15 +1,30 @@
 'use client';
 
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { getDraftDevice, type DraftDevice } from '@/v3/draft/device/store';
 import { Button, Toast } from '@/v3/ui';
 import { isAppOutdated, reportActionError, subscribeAppUpdate } from './appUpdate';
 
 /** `kept`: the draft is on the device. Null while that is not known, and then nothing is said of the changes. */
 export function UpdateToast({ onReload, kept = true }: { onReload: () => void; kept?: boolean | null }) {
-  const changes = kept ? 'Your unsaved changes are kept. Reload.' : 'Save your changes before you reload.';
+  const changes = kept ? 'Your unsaved changes are kept. Reload.' : 'Copy your unsaved changes before you reload.';
+  const ref = useRef<HTMLDivElement>(null);
+
+  // Any other message keeps above this one, which stays until the reload (recovery.css).
+  useLayoutEffect(() => {
+    const toast = ref.current?.querySelector<HTMLElement>('.v3-toast');
+    if (!toast || typeof ResizeObserver === 'undefined') return;
+    const root = document.documentElement;
+    const observer = new ResizeObserver(() => root.style.setProperty('--v3-update-h', `${toast.offsetHeight}px`));
+    observer.observe(toast);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty('--v3-update-h');
+    };
+  }, []);
+
   return (
-    <div className="v3-update">
+    <div ref={ref} className="v3-update">
       <Toast action={<Button onClick={onReload}>Reload</Button>}>
         Runsheet Studio was updated.{kept === null ? null : ` ${changes}`}
       </Toast>

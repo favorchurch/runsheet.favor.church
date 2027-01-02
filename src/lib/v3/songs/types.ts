@@ -15,7 +15,10 @@ export type MissingDetail = 'artist' | 'original key' | 'BPM' | 'time' | 'CCLI' 
 export interface LibrarySong {
   id: number;
   title: string;
+  /** The songwriters. */
   artist?: string;
+  /** The band or performer, "Artist" on screen. Most songs have none yet, so it is not a missing detail. */
+  performer?: string;
   /** The original key, as typed. */
   key?: string;
   bpm?: string;

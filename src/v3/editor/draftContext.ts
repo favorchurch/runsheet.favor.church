@@ -42,6 +42,8 @@ export interface EditorDraft {
   kept: boolean;
   /** The note after a Save that did not fully work. */
   failure: ReactNode;
+  /** That Save came from a tab older than the app: trying again cannot work. */
+  outdated?: boolean;
   /** A pick is waiting on a field: Save goes to it and sends nothing. */
   blocked: boolean;
   /** Set when something needs Review first: Save opens it. */

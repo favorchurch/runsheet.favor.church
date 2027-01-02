@@ -21,6 +21,7 @@ import type { CopyFromApplyResult, CopyFromPreview } from '@/v3/actions/copyFrom
 import type { PlanFieldValue } from '@/v3/actions/fieldModel';
 import { newOpId } from '@/v3/offline/draft';
 import { fieldName } from '@/v3/sync/fieldCells';
+import { reportActionError } from '@/v3/recovery/appUpdate';
 import { detailColumnKey, storedValue } from '@/v3/sync/overlay';
 import { fieldsOf, UNPICKED_SONG, type DraftOp } from './model';
 
@@ -115,7 +116,10 @@ export const readStamp = (client: CopyUndoClient) =>
   client
     .read()
     .then((plan) => plan?.loadedAt ?? null)
-    .catch(() => null);
+    .catch((error) => {
+      reportActionError(error);
+      return null;
+    });
 
 const titleOf = (row: PlanActivity | undefined) => row?.titleText || 'Untitled activity';
 const cellWords = (plan: Pick<ServicePlan, 'columns'>, row: PlanActivity | undefined, key: string) => `${titleOf(row)} (${fieldName(plan.columns, key)})`;

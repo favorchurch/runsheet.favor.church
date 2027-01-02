@@ -2,6 +2,8 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
+import { UnrecognizedActionError } from 'next/dist/client/components/unrecognized-action-error';
+import { resetAppUpdateForTests } from '@/v3/recovery/appUpdate';
 import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { Editor } from '@tiptap/react';
 import { useMemo, useState } from 'react';
@@ -279,6 +281,19 @@ describe('activity editor', () => {
     await closed();
     expect(chip()).toHaveTextContent('Saved');
     expect(row('Sermon')).toHaveTextContent('47 min');
+  });
+
+  it('says Not saved and offers no Try again after a Save from a tab older than the app (issue 795)', async () => {
+    const send = storing();
+    send.mockRejectedValueOnce(new UnrecognizedActionError('gone'));
+    render(<Harness send={send} initial={{ editingId: ACT.sermon }} />);
+    type('Title', 'Message');
+    save();
+    await waitFor(() => expect(within(editor()).getByRole('alert')).toHaveTextContent('Not saved, reload the page first.'));
+    expect(within(editor()).getByLabelText('Title')).toHaveValue('Message');
+    expect(within(editor()).getByRole('button', { name: 'Save' })).toBeInTheDocument();
+    expect(within(editor()).queryByRole('button', { name: 'Try again' })).toBeNull();
+    resetAppUpdateForTests();
   });
 
   it('marks a field a Save did not store Not saved, keeps the editor open and sends it again on Try again', async () => {

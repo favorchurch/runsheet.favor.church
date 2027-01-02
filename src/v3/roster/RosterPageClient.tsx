@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef } from 'react';
+import { loadActions } from '@/v3/recovery/loadActions';
 import { AccessGate, type PageRead } from '@/v3/arrival/AccessGate';
 import { respondToAssignment } from '@/server-actions/v3/roster/rosterActions';
 import { useShell } from '@/v3/shell/ShellContext';
@@ -21,7 +22,7 @@ const LEADER_LOADERS: LeaderLoaders = { grid: LIVE_EDIT_SERVICES.grid, people: L
  * every call. It is imported when first called, so a leader's page never loads it.
  */
 const VIEWER_LOADERS: ViewerLoaders = {
-  grid: async (input) => (await import('@/server-actions/v3/roster/viewer/viewerReadActions')).getViewerTeamGrid(input),
+  grid: async (input) => (await loadActions(() => import('@/server-actions/v3/roster/viewer/viewerReadActions'))).getViewerTeamGrid(input),
 };
 
 type RosterPageProps = Omit<RosterScreenProps, 'respond' | 'onReload' | 'leader' | 'viewer' | 'counted'> & {

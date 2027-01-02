@@ -3,6 +3,8 @@
  */
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { UnrecognizedActionError } from 'next/dist/client/components/unrecognized-action-error';
+import { resetAppUpdateForTests } from '@/v3/recovery/appUpdate';
 import { Harness, barText } from '@/v3/bulk/__fixtures__/harness';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
 import { startDrag } from '@/v3/workspace/reorderDrag';
@@ -119,6 +121,32 @@ describe('a co-editor\'s move that is in Rock but not on this screen', () => {
 
     await press('Undo');
     await waitFor(() => expect(titles()).toEqual(before));
+  });
+
+  it('does not say nothing was changed when a tab older than the app tries again after no answer (issue 806)', async () => {
+    const actions = spyActions(plan);
+    const view = render(<Harness initial={{ layout: 'timeline' }} plan={plan} actions={actions} />);
+    const before = titles();
+    menu('MC2', 'Move up');
+    await saveMoves();
+    const at = before.indexOf('MC2');
+    await waitFor(() => expect(place('MC2')).toBe(at - 1));
+    const move = actions.moveActivity as jest.Mock;
+    move.mockClear();
+    move.mockRejectedValueOnce(new Error('network')).mockRejectedValueOnce(new UnrecognizedActionError('gone'));
+    await press('Undo');
+    await pause();
+    // The reload still shows the order as it was before that Undo.
+    const rock = [...plan.activities];
+    const [moved] = rock.splice(at, 1);
+    rock.splice(at - 1, 0, moved!);
+    view.rerender(<Harness initial={{ layout: 'timeline' }} plan={{ ...plan, activities: rock }} actions={actions} />);
+    await pause();
+    await press('Undo');
+    await pause();
+    expect(move).toHaveBeenCalledTimes(2);
+    expect(toasts()).toEqual([expect.stringContaining('Could not move "MC2". An earlier try may have been saved. Reload the page first.')]);
+    resetAppUpdateForTests();
   });
 
   it('does not block Undo when it is elsewhere in the runsheet', async () => {

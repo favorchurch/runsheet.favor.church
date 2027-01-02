@@ -3,6 +3,8 @@
  */
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { UnrecognizedActionError } from 'next/dist/client/components/unrecognized-action-error';
+import { resetAppUpdateForTests } from '@/v3/recovery/appUpdate';
 import type { SaveFieldResult } from '@/lib/v3/plan/types';
 import { Harness, ok } from '@/v3/bulk/__fixtures__/harness';
 import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
@@ -159,6 +161,48 @@ describe('undoing a delete', () => {
     await press('Undo');
     await waitFor(() => expect(titles()).toEqual(before));
     expect(restore.mock.calls[2][0].requestKey).not.toBe(restore.mock.calls[0][0].requestKey);
+  });
+
+  it('does not say nothing was changed when a tab older than the app asks again after no answer (issue 806)', async () => {
+    const actions = spyActions();
+    (actions.restoreActivity as jest.Mock).mockRejectedValueOnce(new Error('network')).mockRejectedValueOnce(new UnrecognizedActionError('gone'));
+    timeline({ actions });
+    menuDelete('MC2');
+    await screen.findByText('"MC2" deleted.');
+    const now = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+    await press('Undo');
+    await screen.findByText('Could not bring back "MC2". It could not be confirmed. Reloading from Rock.');
+    clock.mockReturnValue(now + 11_000);
+    await press('Undo');
+    expect(await screen.findByText('Could not bring back "MC2". An earlier try may have been saved. Reload the page first.')).toBeInTheDocument();
+    resetAppUpdateForTests();
+  });
+
+  it('does not say a delete changed nothing when its first try got no answer, from the menu and from Redo (issue 806)', async () => {
+    const actions = spyActions();
+    const remove = actions.deleteActivity as jest.Mock;
+    const fail = () => remove.mockRejectedValueOnce(new Error('network')).mockRejectedValueOnce(new UnrecognizedActionError('gone'));
+    timeline({ actions });
+    const before = titles();
+    fail();
+    menuDelete('MC2');
+    await screen.findByText('Could not delete "MC2". It may not have saved. Reloading from Rock.');
+    menuDelete('MC2');
+    await screen.findByText('Could not delete "MC2". An earlier try may have been saved. Reload the page first.');
+    resetAppUpdateForTests();
+
+    // One that is answered settles it.
+    menuDelete('MC2');
+    await screen.findByText('"MC2" deleted.');
+    await press('Undo');
+    await waitFor(() => expect(titles()).toEqual(before));
+    fail();
+    await press('Redo');
+    await screen.findByText('Could not take out "MC2". It may not have saved. Reloading from Rock.');
+    await press('Redo');
+    await screen.findByText('Could not take out "MC2". An earlier try may have been saved. Reload the page first.');
+    resetAppUpdateForTests();
   });
 
   it('never makes a second copy once the activity an unanswered restore made has been deleted too', async () => {

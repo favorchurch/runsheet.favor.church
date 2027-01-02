@@ -17,6 +17,7 @@ import { LeaveDialog } from '@/v3/draft/ui/LeaveDialog';
 import { SaveFailedNote } from '@/v3/draft/ui/editorParts';
 import { getPending } from '@/v3/draft/leave/guard';
 import { newOpId } from '@/v3/offline/draft';
+import { isAppOutdated } from '@/v3/recovery/appUpdate';
 import { Button, Dialog, SegmentedSwitch, Stepper, TextField } from '@/v3/ui';
 import { formatClock } from '@/v3/workspace/model';
 import { editForm, evaluate, formValues, openForm, rowsUnder, shareHint, sheetTitle, type SheetForm, type SheetMode, type SheetStart, type TimingKind } from './model';
@@ -134,7 +135,7 @@ export function SectionSheet({ rows: liveRows, id, mode, serviceStart, start, of
   }, []);
 
   const blocked = offline || result.badRows || result.badEnd || result.badLength || result.badNext || !result.canSave;
-  const label = saving ? 'Saving' : phase === 'failed' ? 'Try again' : drafting ? 'Done' : mode === 'convert' ? 'Convert to section' : 'Save';
+  const label = saving ? 'Saving' : phase === 'failed' && !isAppOutdated() ? 'Try again' : drafting ? 'Done' : mode === 'convert' ? 'Convert to section' : 'Save';
   const lead: ReactNode = result.badRows || result.badEnd || result.badLength ? null : <b>{result.off}</b>;
   const footSay = offline ? 'You are offline. Save needs a connection.' : result.say;
 

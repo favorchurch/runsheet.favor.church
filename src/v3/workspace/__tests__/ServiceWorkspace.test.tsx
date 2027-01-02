@@ -3,11 +3,13 @@
  */
 import '@testing-library/jest-dom';
 import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { UnrecognizedActionError } from 'next/dist/client/components/unrecognized-action-error';
 import { useContext } from 'react';
 import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import { useBulkGridContext } from '@/v3/bulk/context';
 import { EditorDraftContext } from '@/v3/editor/draftContext';
 import { stored } from '../__fixtures__/cardsDraft';
+import { isAppOutdated, resetAppUpdateForTests } from '@/v3/recovery/appUpdate';
 import { detailColumnKey, storedValue } from '@/v3/sync/overlay';
 import { embedCellUrl } from '@/lib/richText';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type ServicePlan } from '@/lib/v3/plan/types';
@@ -451,6 +453,22 @@ describe('planner controls', () => {
     expect(screen.queryByText(/Nothing was changed/)).not.toBeInTheDocument();
     expect(actions.refresh).toHaveBeenCalledTimes(1);
     expect(titles()).toContain('MC1');
+  });
+
+  it('says nothing was changed when the tab is older than the app, asks for a reload and does not refresh (issue 806)', async () => {
+    resetAppUpdateForTests();
+    const plan = fixturePlan({ canEdit: true });
+    const actions = spyActions(plan);
+    (actions.deleteActivity as jest.Mock).mockRejectedValueOnce(new UnrecognizedActionError('gone'));
+    setup({ plan, actions });
+    fireEvent.click(rowButton('MC1'));
+    fireEvent.click(within(await openActivityMenu('MC1')).getByRole('menuitem', { name: 'Delete' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
+    expect(await screen.findByText('Could not delete "MC1". Nothing was changed. Reload the page first.')).toBeInTheDocument();
+    expect(isAppOutdated()).toBe(true);
+    expect(actions.refresh).not.toHaveBeenCalled();
+    expect(titles()).toContain('MC1');
+    resetAppUpdateForTests();
   });
 
   it('keeps Undo when bringing the activity back is cut off, and sends nothing more for a while', async () => {

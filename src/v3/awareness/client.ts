@@ -1,10 +1,11 @@
+import { loadActions } from '@/v3/recovery/loadActions';
 import { readAllChanges } from './changeLogPages';
 import type { AwarenessClient } from './types';
 
 // Loaded on first use, so importing the workspace does not pull the server modules into a
 // bundle or test that never polls. Each action checks access on the server.
-const awareness = () => import('@/server-actions/v3/store/awareness');
-const changeLog = () => import('@/server-actions/v3/store/changeLog');
+const awareness = () => loadActions(() => import('@/server-actions/v3/store/awareness'));
+const changeLog = () => loadActions(() => import('@/server-actions/v3/store/changeLog'));
 
 /** The V3 store server actions, bound for the real routes. */
 export const awarenessClient: AwarenessClient = {

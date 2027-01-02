@@ -6,6 +6,7 @@ import { APPLY_POINT_FIELD_KEY } from '@/lib/v3/apply/types';
 import { prepareSaveFieldInput } from '@/lib/v3/plan/clientSave';
 import { SONG_FIELD_KEY, type SaveFieldInput, type ServicePlan } from '@/lib/v3/plan/types';
 import type { V3ChangeLogEntry } from '@/lib/v3/store/types';
+import { reportActionError } from '@/v3/recovery/appUpdate';
 import { Button, Dialog, Note, Spinner, VisuallyHidden } from '@/v3/ui';
 import { fieldLabel, formatVersionTime, groupVersions, planRestore, type HistoryVersion } from './model';
 import { deletedActivities, reportOf, runWrites, type ActivitiesRun, type RestoreReport } from './restore';
@@ -106,7 +107,8 @@ export function VersionHistory({ open, onClose, plan, client, offline = false, o
       if (result.success && !result.available) apply({ status: 'unavailable' });
       else if (!result.success) apply({ status: 'error' });
       else apply({ status: 'ready', entries: result.entries ?? [] });
-    } catch {
+    } catch (error) {
+      reportActionError(error);
       apply({ status: 'error' });
     }
   }, [client, channelId]);
@@ -148,7 +150,8 @@ export function VersionHistory({ open, onClose, plan, client, offline = false, o
     try {
       const result = await client.previewAppliedDeletes(channelId, version.revision);
       answer(result.success ? { status: 'ready', deletes: result } : { status: 'error' });
-    } catch {
+    } catch (error) {
+      reportActionError(error);
       answer({ status: 'error' });
     }
   };
@@ -167,7 +170,8 @@ export function VersionHistory({ open, onClose, plan, client, offline = false, o
       return result.success
         ? { status: 'answered', came: result.came, failed: result.failed }
         : { status: 'answered', came: [], failed: titles.map((title) => ({ title, error: result.error })) };
-    } catch {
+    } catch (error) {
+      reportActionError(error);
       return { status: 'unanswered', titles };
     }
   };

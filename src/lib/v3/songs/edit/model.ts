@@ -15,7 +15,10 @@ export interface EditableSection {
 
 export interface EditableSong {
   title: string;
+  /** The songwriters. */
   artist: string;
+  /** The band or performer, "Artist" on screen. */
+  performer: string;
   /** The original key. */
   key: string;
   bpm: string;
@@ -34,6 +37,7 @@ export type SongChanges = Partial<EditableSong>;
 export const emptySong = (): EditableSong => ({
   title: '',
   artist: '',
+  performer: '',
   key: '',
   bpm: '',
   time: '',
@@ -53,6 +57,7 @@ export function editableSong(item: Pick<RockSongItem, 'Title' | 'Content'>): Edi
   return normalizeSong({
     title: item.Title ?? '',
     artist: fact(META_LABELS.artist),
+    performer: fact(META_LABELS.performer),
     key: fact(META_LABELS.key),
     bpm: fact(META_LABELS.bpm),
     time: fact(META_LABELS.time),
