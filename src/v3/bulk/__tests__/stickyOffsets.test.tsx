@@ -212,3 +212,18 @@ describe('what keeps clear of the top of the table counts all that sticks there 
     expect((screen.getByRole('group', { name: / cell and row actions for / }) as HTMLElement).style.top).toBe('292px');
   });
 });
+
+describe('what keeps clear of the foot of the table (runsheet 756)', () => {
+  it('holds the menu of a block above it too', async () => {
+    cell = { top: 340, bottom: 740 };
+    panelHeight = 300;
+    render(<Harness />);
+    const cells = grid().querySelectorAll<HTMLElement>('tbody tr[data-row] td');
+    act(() => cells[0].focus());
+    fireEvent.mouseDown(cells[1], { shiftKey: true, button: 0 });
+    fireEvent.contextMenu(cells[0]);
+    await settle();
+    // The frame's foot is at 600: the menu ends 8px above it.
+    expect((screen.getByRole('group', { name: /selected cells$/ }) as HTMLElement).style.top).toBe('292px');
+  });
+});
