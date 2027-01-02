@@ -740,6 +740,7 @@ export function useCardsDraft(options: CardsDraftOptions) {
         return apply({ kind: 'add', after: after === null ? null : resolve(after), values: latest.current.newRow() }) ? nextId : null;
       },
       remove: (itemId) => void apply({ kind: 'delete', id: resolve(itemId) }),
+      removeMany: (itemIds) => void apply({ kind: 'delete-rows', ids: itemIds.map(resolve) }),
       restore: (itemId) => void apply({ kind: 'restore', id: resolve(itemId) }),
       move: (itemId, after) => void apply({ kind: 'move', id: resolve(itemId), after: after === null ? null : resolve(after) }),
       addSection: (before) => {

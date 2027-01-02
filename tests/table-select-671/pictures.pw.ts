@@ -355,7 +355,7 @@ test('U10 820: a block, its menu and the cleared state on a tablet', async ({ br
   for (const end of ['start', 'end'] as const) await expect(dot(page, end)).toHaveCount(0);
   shots.push(['820x1180: press and hold. Rule: the menu of the block, dots hidden.', await shot(page)]);
   const name = await holds(page, '5:0');
-  await blockMenu(page).getByRole('button', { name: 'Clear', exact: true }).tap();
+  await blockMenu(page).getByRole('button', { name: 'Clear contents', exact: true }).tap();
   await expect(note(page)).toHaveText('Activity names stay.');
   await expect.poll(() => holds(page, '5:1')).toMatch(/^0 /);
   await expect(cell(page, '6:3')).not.toContainText('Welcome');
@@ -504,7 +504,8 @@ test('U11 1440: a deleted row is left alone by Clear and bold, and a new row in 
   await expect(cell(page, '8:3').locator('li').first()).toBeVisible();
   const original = await row(page, 6);
   await cell(page, '6:0').click({ button: 'right', position: { x: 8, y: 8 } });
-  await actions(page).getByRole('button', { name: 'Delete activity' }).click();
+  await actions(page).getByRole('button', { name: 'Delete row' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete row' }).click();
   await expect(page.locator('.v3-bk-grid tbody tr[data-row]').nth(6)).toHaveClass(/v3-dm-deleted/);
   const deleted = await row(page, 6);
   const boldIn = (at: number) => page.locator('.v3-bk-grid tbody tr[data-row]').nth(at).locator('strong').count();

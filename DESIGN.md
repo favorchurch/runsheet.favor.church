@@ -298,6 +298,8 @@ Rules that shape the components:
 8. Opening the app shows shapes and then the last saved screen, never a full-screen wait. Rico, 29 December 2026: "can you show instead skeleton view of signed in runsheet with a more subtle signing in with loading icon somewhere?"
 9. Align by eye: a title centres on the logo beside it (`--title-cap-shift`). Rico, 30 December 2026: "make sure the center of the H is aligned with the center of the logo."
 10. Icons are Heroicons 24 outline, drawn at 16, 20 or 24 px.
+11. In the Table's cell menus, "Clear contents" empties the selected cells and sits above the line. The red entry under the line, "Delete row", "Delete 3 rows" or "Delete section", asks first. The question names the rows and says what moves, and it opens on Cancel. Rico, 2 January 2027: "add a "Clear contents" (so that it's easy to remove contents of one cell) and change Delete Activity to Delete row (or x rows for multiple) with confirm."
+12. While the on-screen keyboard is open, the Save bar takes no room and shows no buttons. In the Table only the cell bar with Done stays above the keyboard. Cancel and Save come back when the keyboard closes. Rico, 2 January 2027: "When keyboard is open, can you only show the "Done" part and save/cancel only shows up when keyboard is out of focus".
 
 ### Rules kept from built feature designs
 

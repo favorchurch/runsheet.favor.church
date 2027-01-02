@@ -541,7 +541,8 @@ describe('Duplicate and Remove + Bring back keep SONGKEYS', () => {
     const table = screen.getByRole('table', { name: 'Table grid' });
     const morningCell = tableRowNamed(table, 'Morning Praise').querySelector('th')!;
     fireEvent.contextMenu(morningCell);
-    fireEvent.click(screen.getByRole('button', { name: 'Delete activity' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete row' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete row' }));
 
     // Deleted row has no interactive key button.
     const deletedRow = tableRowNamed(table, 'Morning Praise');
