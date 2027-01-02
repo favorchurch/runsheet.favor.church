@@ -7,6 +7,7 @@
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import type { ServicePlan } from '@/lib/v3/plan/types';
+import { loadActions } from '@/v3/recovery/loadActions';
 import { timeKey } from '@/v3/actions/CompareTable';
 import { useServiceUpdates } from '@/v3/awareness';
 import type { AwarenessClient } from '@/v3/awareness/types';
@@ -52,7 +53,7 @@ type Tracked = <A extends unknown[], R>(action: (...args: A) => Promise<R>) => (
 
 /** The route's Save, made with the columns of the service being saved. */
 const serverSend: NonNullable<OtherEditorDeps['send']> = async (input, columns) => {
-  const { saveDraft } = await import('@/server-actions/v3/plan/saveDraft');
+  const { saveDraft } = await loadActions(() => import('@/server-actions/v3/plan/saveDraft'));
   return sendAsMine(() => saveDraft(prepareDraftInput({ columns }, input)));
 };
 

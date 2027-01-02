@@ -5,6 +5,7 @@ import { PrefetchKind } from 'next/dist/client/components/router-reducer/router-
 import { useRouter } from 'next/navigation';
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import type { CampusClock } from '@/lib/runsheetLiveProgress';
+import { loadActions } from '@/v3/recovery/loadActions';
 import { sendAsMine } from '@/v3/offline/deviceTurn';
 import { prepareSaveFieldInput } from '@/lib/v3/plan/clientSave';
 import { htmlToPlainText } from '@/lib/richText';
@@ -88,11 +89,11 @@ function useLocalTime(iso: string): string | undefined {
 // editor's server actions load on first use, so the workspace loads without them until someone edits.
 const EDITOR_SERVICES: EditorServices = {
   searchPeople: async (query) => {
-    const { searchRockPeople } = await import('@/server-actions/searchRockPeople');
+    const { searchRockPeople } = await loadActions(() => import('@/server-actions/searchRockPeople'));
     return (await searchRockPeople(query)).map((person) => ({ id: person.id, name: person.name }));
   },
   searchSongs: async (query) => {
-    const { rockSearchSongs } = await import('@/server-actions/rockSearchSongs');
+    const { rockSearchSongs } = await loadActions(() => import('@/server-actions/rockSearchSongs'));
     const result = await rockSearchSongs(query);
     if (!result.success) throw new Error(result.error ?? 'Song search failed.');
     return result.songs.map((song) => ({ id: song.id, title: song.cleanTitle, ...(song.key ? { key: song.key } : {}) }));
@@ -235,7 +236,7 @@ function OpenWorkspace({ plan: loaded, current, rosterMark, title, time, date, s
   // Runsheet 255: a section change is one call; what it stored joins the Apply list like any save.
   const sectionChange = useMemo(() => {
     const send = apply.wrapSectionChange(async (input) => {
-      const { applySectionChange } = await import('@/server-actions/v3/plan/applySectionChange');
+      const { applySectionChange } = await loadActions(() => import('@/server-actions/v3/plan/applySectionChange'));
       return applySectionChange(input);
     });
     return (input: Parameters<NonNullable<WorkspaceActions['applySectionChange']>>[0]) => send({ channelId, ...input });
@@ -338,7 +339,7 @@ function OpenWorkspace({ plan: loaded, current, rosterMark, title, time, date, s
   const save = useMemo<FieldSaveTransport>(
     () =>
       apply.wrapSave(async (request) => {
-        const { saveField } = await import('@/server-actions/v3/plan/saveField');
+        const { saveField } = await loadActions(() => import('@/server-actions/v3/plan/saveField'));
         return saveField(prepareSaveFieldInput({ columns }, { channelId, ...request }));
       }),
     [channelId, columns, apply],
@@ -370,8 +371,8 @@ function OpenWorkspace({ plan: loaded, current, rosterMark, title, time, date, s
     void (async () => {
       try {
         const [{ listApplyTargets }, { getServicePlan }] = await Promise.all([
-          import('@/server-actions/v3/apply/listApplyTargets'),
-          import('@/server-actions/v3/plan/getServicePlan'),
+          loadActions(() => import('@/server-actions/v3/apply/listApplyTargets')),
+          loadActions(() => import('@/server-actions/v3/plan/getServicePlan')),
         ]);
         const listed = await listApplyTargets(requestedChannel);
         if (otherLoadStarted.current !== requestedChannel) return;
@@ -452,7 +453,7 @@ function OpenWorkspace({ plan: loaded, current, rosterMark, title, time, date, s
       if (rememberedTitle !== undefined || keyUnchanged) {
         let freshActivity: PlanActivity | undefined;
         try {
-          const { getServicePlan } = await import('@/server-actions/v3/plan/getServicePlan');
+          const { getServicePlan } = await loadActions(() => import('@/server-actions/v3/plan/getServicePlan'));
           const read = await getServicePlan(target.channelId);
           if (!read.success) return { ok: false, error: `Could not save key for ${target.time}.` };
           freshActivity = read.plan.activities.find((a) => a.id === target.itemId);
@@ -488,7 +489,7 @@ function OpenWorkspace({ plan: loaded, current, rosterMark, title, time, date, s
         if (currentTitle === rememberedTitle.value) pendingOtherTitlesRef.current.delete(pendingKey);
         else writes.push([TITLE_FIELD_KEY, rememberedTitle.value]);
       }
-      const { saveDraft } = await import('@/server-actions/v3/plan/saveDraft');
+      const { saveDraft } = await loadActions(() => import('@/server-actions/v3/plan/saveDraft'));
       const result = await sendAsMine(() =>
         saveDraft(
           prepareDraftInput(
@@ -612,7 +613,7 @@ function OpenWorkspace({ plan: loaded, current, rosterMark, title, time, date, s
       otherServiceKeyTargets,
       applyKeyToOtherService,
       send: apply.wrapDraft(async (input) => {
-        const { saveDraft } = await import('@/server-actions/v3/plan/saveDraft');
+        const { saveDraft } = await loadActions(() => import('@/server-actions/v3/plan/saveDraft'));
         return sendAsMine(() => saveDraft(prepareDraftInput({ columns }, input)));
       }),
     }),
@@ -642,12 +643,12 @@ function OpenWorkspace({ plan: loaded, current, rosterMark, title, time, date, s
   const copyUndo = useMemo<CopyUndoClient>(
     () => ({
       read: async () => {
-        const { getServicePlan } = await import('@/server-actions/v3/plan/getServicePlan');
+        const { getServicePlan } = await loadActions(() => import('@/server-actions/v3/plan/getServicePlan'));
         const result = await getServicePlan(channelId);
         return result.success ? result.plan : null;
       },
       save: async (request) => {
-        const { saveField } = await import('@/server-actions/v3/plan/saveField');
+        const { saveField } = await loadActions(() => import('@/server-actions/v3/plan/saveField'));
         return saveField(prepareSaveFieldInput({ columns }, { channelId, ...request }));
       },
       remove: (itemId, baseFields) => deleteActivity({ channelId, itemId, baseFields }),

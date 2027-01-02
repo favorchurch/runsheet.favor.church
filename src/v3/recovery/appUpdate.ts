@@ -6,8 +6,17 @@
 let outdated = false;
 const listeners = new Set<() => void>();
 
-/** Next's error for a server action this deployment does not have (it sets `name` explicitly, so minifying keeps it). */
+/** A file of this tab's build is no longer on the server, so the call it holds was never made (see loadActions). */
+export class OutdatedCodeError extends Error {
+  constructor() {
+    super('The code of this tab is no longer on the server.');
+    this.name = 'OutdatedCodeError';
+  }
+}
+
+/** Also Next's error for a server action this deployment does not have (it sets `name` explicitly, so minifying keeps it). */
 export function isOutdatedAppError(error: unknown): boolean {
+  if (error instanceof OutdatedCodeError) return true;
   return typeof error === 'object' && error !== null && (error as { name?: unknown }).name === 'UnrecognizedActionError';
 }
 

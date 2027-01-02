@@ -8,6 +8,7 @@ import type {
   ReadApplyTargetInput,
   ReadApplyTargetResult,
 } from '@/lib/v3/apply/types';
+import { loadActions } from '@/v3/recovery/loadActions';
 import { phaseWord, servicePhase, serviceSchedule, serviceWindow } from '@/v3/live-edit/lifecycle';
 
 export type TargetPhase = 'Live' | 'Ended' | null;
@@ -23,11 +24,11 @@ export interface ApplyClient {
 
 /** The real actions, each loaded on first use so a visit that saves nothing never loads them. */
 export const serverApplyClient: ApplyClient = {
-  list: async (sourceChannelId) => (await import('@/server-actions/v3/apply/listApplyTargets')).listApplyTargets(sourceChannelId),
-  read: async (input) => (await import('@/server-actions/v3/apply/readApplyTarget')).readApplyTarget(input),
-  apply: async (input) => (await import('@/server-actions/v3/apply/applyToTarget')).applyToTarget(input),
+  list: async (sourceChannelId) => (await loadActions(() => import('@/server-actions/v3/apply/listApplyTargets'))).listApplyTargets(sourceChannelId),
+  read: async (input) => (await loadActions(() => import('@/server-actions/v3/apply/readApplyTarget'))).readApplyTarget(input),
+  apply: async (input) => (await loadActions(() => import('@/server-actions/v3/apply/applyToTarget'))).applyToTarget(input),
   phase: async (target) => {
-    const { getServicePlan } = await import('@/server-actions/v3/plan/getServicePlan');
+    const { getServicePlan } = await loadActions(() => import('@/server-actions/v3/plan/getServicePlan'));
     const result = await getServicePlan(target.channelId);
     if (!result.success) return null;
     const schedule = serviceSchedule(target.name);
