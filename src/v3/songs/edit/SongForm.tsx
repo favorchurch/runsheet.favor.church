@@ -432,7 +432,7 @@ function Fields({ song, editing, themes: knownThemes, online, takeFocus, dirty, 
   const changed = Boolean(theme.trim()) || draftText(draft) !== opened;
   const mine = conflict ? fromDraft(draft) : base;
   const differing = conflict ? SONG_DETAILS.filter((detail) => detail in conflict.now) : [];
-  const text = (detail: 'title' | 'artist') => ({
+  const text = (detail: 'title' | 'artist' | 'performer') => ({
     label: DETAIL_LABEL[detail],
     value: draft[detail],
     error: errors.fields[detail],
@@ -480,6 +480,7 @@ function Fields({ song, editing, themes: knownThemes, online, takeFocus, dirty, 
           </Note>
         ) : null}
         <TextField {...text('artist')} />
+        <TextField {...text('performer')} hint="The band or performer" />
         <div className="sg-two">
           <div className="sg-sel">
             <Select label={DETAIL_LABEL.key} value={draft.key} error={errors.fields.key} onChange={(event) => update({ key: event.target.value })}>

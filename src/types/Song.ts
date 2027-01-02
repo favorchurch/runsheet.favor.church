@@ -15,7 +15,10 @@ export interface SongDetails {
   id: number;
   title: string;
   cleanTitle: string;
+  /** The songwriters. */
   artist?: string;
+  /** The band or performer, "Artist" on screen. */
+  performer?: string;
   /** The "Version" or "Arrangement" fact. */
   version?: string;
   /** A line in brackets under a fact, e.g. "(based on the recording by Harbor Street)". The first section's text holds it too. */

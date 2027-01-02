@@ -705,3 +705,37 @@ describe('the fields', () => {
     expect(await field('Title')).toHaveValue('Anchor Deep');
   });
 });
+
+describe('the Artist, the band or performer (issue 804)', () => {
+  const performers = () => Array.from(document.querySelectorAll('.sg-perf'), (el) => el.textContent);
+
+  it('stands under the title and in the song, only where a song has one, and Find finds it', async () => {
+    mount('');
+    await waitFor(() => expect(titles()).toHaveLength(35));
+    expect(performers()).toHaveLength(3);
+    cleanup();
+    mount('?find=tidewater');
+    await waitFor(() => expect(titles()).toEqual(['All My Days', 'Bright Morning']));
+    fireEvent.click(button('All My Days'));
+    await waitFor(() => expect(facts()).toContain('ArtistTidewater Worship'));
+    cleanup();
+    mount('?song=1002');
+    await waitFor(() => expect(facts()).toContain('Original keyD'));
+    expect(facts()).not.toContain('Artist');
+  });
+
+  it('is a field of its own beside Songwriter, empty at first, and is saved and cleared alone', async () => {
+    const { editing } = mount('?song=1002&edit=1');
+    const artist = await screen.findByLabelText<HTMLInputElement>(/^Artist/);
+    expect(artist).toHaveValue('');
+    expect(await field('Songwriter')).toHaveValue('Northfield Collective');
+    type(artist, 'Tidewater Worship');
+    await save();
+    expect(editing.save).toHaveBeenLastCalledWith(1002, { performer: '' }, { performer: 'Tidewater Worship' });
+    await waitFor(() => expect(facts()).toContain('ArtistTidewater Worship'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    type(await screen.findByLabelText(/^Artist/), '');
+    await save();
+    await waitFor(() => expect(facts()).not.toContain('Artist'));
+  });
+});

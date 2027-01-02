@@ -23,10 +23,11 @@ import {
 } from './document';
 import { changedDetails, normalizeSong, normalizeWords, type EditableSection, type SongChanges } from './model';
 
-type FactDetail = 'artist' | 'ccli' | 'key' | 'themes' | 'bpm' | 'time';
+type FactDetail = 'artist' | 'performer' | 'ccli' | 'key' | 'themes' | 'bpm' | 'time';
 /** The order the facts of a song are written in. */
 const FACTS: Array<[FactDetail, string]> = [
   ['artist', 'Artist'],
+  ['performer', 'Performer'],
   ['ccli', 'CCLI'],
   ['key', 'Key'],
   ['themes', 'Themes'],

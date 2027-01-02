@@ -201,6 +201,8 @@
 .v3 .sg-t { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; font-size: var(--t-m); text-align: left; cursor: pointer; }
 .v3 .sg-t:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: var(--ring-offset); border-radius: var(--tip-r); }
 .v3 .sg-under { display: none; color: var(--muted); font-size: var(--t-xs); }
+/* the band or performer, where a song has one */
+.v3 .sg-perf { display: block; font-size: var(--t-xs); }
 .v3 .sg-tbl .sg-num { text-align: right; }
 .v3 .sg-tbl td { font-variant-numeric: tabular-nums; }
 .v3 .sg-tbl td.sg-c-artist { color: var(--muted); }
@@ -239,6 +241,7 @@
 .v3 .sg-facts { display: grid; grid-template-columns: repeat(2, minmax(0, auto)); justify-content: start; gap: var(--s2) var(--s5); margin-top: var(--s4); }
 .v3 .sg-fact { display: flex; gap: var(--s3); align-items: baseline; }
 .v3 .sg-fact dd { margin: 0; font-weight: 700; }
+.v3 .sg-fact-w { grid-column: 1 / -1; }
 .v3 .sg-gap { margin-top: var(--s3); }
 .v3 .sg-files { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s4); }
 /* a long chart name wraps inside its button, so the key at its end stays readable (issue 724) */
