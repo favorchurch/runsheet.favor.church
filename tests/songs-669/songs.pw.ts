@@ -755,6 +755,8 @@ test.describe('closing a song', () => {
   test('a song far down the list, closed after its link, gets the focus without moving the list', async ({ page }) => {
     await open(page, 'library', DESKTOP, 'song=1038');
     await expect(page.getByRole('dialog', { name: 'Yours Forever' })).toBeVisible();
+    // The window is painted a few ms before it listens for keys. Its step in the history comes with the listeners.
+    await expect.poll(() => page.evaluate(() => Boolean(window.history.state?.songsOpened))).toBe(true);
     await page.keyboard.press('Escape');
     await expect(page.locator('.sg-pane:not([inert])')).toHaveCount(0);
     const row = page.locator('.sg-t', { hasText: 'Yours Forever' });
