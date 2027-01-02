@@ -9,6 +9,7 @@ import { sendAsMine } from '@/v3/offline/deviceTurn';
 import { prepareSaveFieldInput } from '@/lib/v3/plan/clientSave';
 import { htmlToPlainText } from '@/lib/richText';
 import type { PlanActivity, PlanKeyRole, ServicePlan } from '@/lib/v3/plan/types';
+import type { SaveDraftInput } from '@/lib/v3/plan/draft/types';
 import { TITLE_FIELD_KEY } from '@/lib/v3/plan/types';
 import { SONG_KEYS_FIELD_KEY } from '@/lib/v3/songs/serviceKey';
 import { currentServiceKeys, keyEditWrites, type OtherServiceKeyResult, type OtherServiceKeyTarget } from '@/v3/songs/key';
@@ -48,6 +49,7 @@ import type { OfflineIdentity } from '@/v3/offline/types';
 import type { FieldSaveTransport } from '@/v3/sync/fieldSync';
 import { CHANGE_AWARENESS_ON, ServiceWorkspace, type ServiceWorkspaceProps, type TodayChoice } from './ServiceWorkspace';
 import type { GlobalViewerTime } from './globalTime';
+import { OtherEditorMount } from './otherEditor/OtherEditorMount';
 import { connectKeyRoleSource } from './rolePicker/connected';
 import { KeyRoleSourceContext } from './rolePicker/source';
 import type { OnRoleSaved } from './rolePicker/useRolePicker';
@@ -203,6 +205,13 @@ function OpenWorkspace({ plan: loaded, current, rosterMark, title, time, date, s
     draftOpen.current = open;
     setHasDraft(open);
   }, []);
+  // The other service's editor over compare holds the day too.
+  const otherDraftOpen = useRef(false);
+  const [hasOtherDraft, setHasOtherDraft] = useState(false);
+  const onOtherDraftChange = useCallback((open: boolean) => {
+    otherDraftOpen.current = open;
+    setHasOtherDraft(open);
+  }, []);
   const reload = useCallback(() => {
     if (!dayHeld.current) router.refresh();
   }, [router]);
@@ -253,17 +262,17 @@ function OpenWorkspace({ plan: loaded, current, rosterMark, title, time, date, s
     router.replace('/runsheet', { scroll: false });
   }, [router]);
   const onNewDay = useCallback(() => {
-    if (!draftOpen.current) return goToNewDay();
+    if (!draftOpen.current && !otherDraftOpen.current) return goToNewDay();
     dayHeld.current = true;
     setDayDue(true);
   }, [goToNewDay]);
   // Saved or discarded: the tab moves on now.
   useEffect(() => {
-    if (!dayDue || hasDraft) return;
+    if (!dayDue || hasDraft || hasOtherDraft) return;
     dayHeld.current = false;
     setDayDue(false);
     goToNewDay();
-  }, [dayDue, hasDraft, goToNewDay]);
+  }, [dayDue, hasDraft, hasOtherDraft, goToNewDay]);
   const live = useLiveService({
     serviceId: channelId,
     canEdit: plan.canEdit,
@@ -579,6 +588,12 @@ function OpenWorkspace({ plan: loaded, current, rosterMark, title, time, date, s
     [],
   );
 
+  // Runsheet 542: a draft goes to the channel it names, its rich text prepared by that service's columns.
+  const sendDraft = useCallback(async (input: SaveDraftInput, draftColumns: ServicePlan['columns']) => {
+    const { saveDraft } = await import('@/server-actions/v3/plan/saveDraft');
+    return sendAsMine(() => saveDraft(prepareDraftInput({ columns: draftColumns }, input)));
+  }, []);
+
   // Runsheet 542: the one Save of a draft. Both routes have the person, so both keep the draft on the device.
   const personId = (identity ?? draftIdentity)?.personId;
   const campus = (identity ?? draftIdentity)?.campus;
@@ -591,12 +606,9 @@ function OpenWorkspace({ plan: loaded, current, rosterMark, title, time, date, s
       onKeySet: loadOtherServicePlans,
       otherServiceKeyTargets,
       applyKeyToOtherService,
-      send: apply.wrapDraft(async (input) => {
-        const { saveDraft } = await import('@/server-actions/v3/plan/saveDraft');
-        return sendAsMine(() => saveDraft(prepareDraftInput({ columns }, input)));
-      }),
+      send: apply.wrapDraft((input) => sendDraft(input, columns)),
     }),
-    [personId, campus, columns, apply, loadOtherServicePlans, otherServiceKeyTargets, applyKeyToOtherService],
+    [personId, campus, columns, apply, sendDraft, loadOtherServicePlans, otherServiceKeyTargets, applyKeyToOtherService],
   );
 
   // Issue 555: what someone who may no longer edit had not saved. It can be copied or deleted, never saved.
@@ -744,7 +756,6 @@ function OpenWorkspace({ plan: loaded, current, rosterMark, title, time, date, s
             changes: awareness.changes,
             flash: CHANGE_AWARENESS_ON,
             editing: awareness.editing,
-            onEditingChange: setEditingItemId,
             moreItems: parts.moreItems,
             compare: parts.compare,
             copied: parts.copied,
@@ -761,18 +772,42 @@ function OpenWorkspace({ plan: loaded, current, rosterMark, title, time, date, s
             prep,
             today,
           };
-          // T22 (A16): with the person's identity the workspace also works offline.
-          return identity && server ? (
-            <OfflineWorkspace
-              {...workspace}
-              todayServices={services}
-              services={editorServices}
-              identity={identity}
-              server={server}
-              flushRef={flushRef}
-            />
-          ) : (
-            <LiveEditingWorkspace workspace={workspace} options={{ plan, save, songs, savedAt, services: editorServices }} flushRef={flushRef} />
+          return (
+            <OtherEditorMount
+              compare={parts.compare}
+              identity={draftHost.identity}
+              // The other service's editor is its own: nothing of it joins this service's Apply list.
+              services={EDITOR_SERVICES}
+              api={api}
+              client={held ? HELD_AWARENESS : awarenessClient}
+              send={sendDraft}
+              onDraftChange={onOtherDraftChange}
+              running={live.phase === 'running'}
+            >
+              {(other) => {
+                const shown: ServiceWorkspaceProps = {
+                  ...workspace,
+                  editOther: other.editOther,
+                  onEditingChange: (id) => {
+                    if (id !== null) other.close();
+                    setEditingItemId(id);
+                  },
+                };
+                // T22 (A16): with the person's identity the workspace also works offline.
+                return identity && server ? (
+                  <OfflineWorkspace
+                    {...shown}
+                    todayServices={services}
+                    services={editorServices}
+                    identity={identity}
+                    server={server}
+                    flushRef={flushRef}
+                  />
+                ) : (
+                  <LiveEditingWorkspace workspace={shown} options={{ plan, save, songs, savedAt, services: editorServices }} flushRef={flushRef} />
+                );
+              }}
+            </OtherEditorMount>
           );
         }}
       </ServiceActionsHost>

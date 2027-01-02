@@ -1,7 +1,7 @@
 'use client';
 
 import { ChevronDownIcon, ClockIcon, SignalIcon } from '@heroicons/react/24/outline';
-import { useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useState } from 'react';
 import type { CampusClock } from '@/lib/runsheetLiveProgress';
 import type { PlanActivity, SaveFieldResult, ServicePlan } from '@/lib/v3/plan/types';
 import '@/v3/actions/actions.css';
@@ -11,7 +11,7 @@ import { PresenceAvatars } from '@/v3/awareness/PresenceAvatars';
 import '@/v3/bulk/bulk.css';
 import '@/v3/editor/editor.css';
 import '@/v3/songs/key/key.css';
-import { useActivityEditing } from '@/v3/editor/useActivityEditing';
+import { EditingFixtureContext, useActivityEditing } from '@/v3/editor/useActivityEditing';
 import type { EditorServices } from '@/v3/editor/types';
 import { VersionHistory } from '@/v3/history/VersionHistory';
 import { HISTORY_NOW, HISTORY_TIME_ZONE, fixtureHistoryClient } from '@/v3/history/fixtures/data';
@@ -35,6 +35,8 @@ import { moveTo, timeChanges } from '@/v3/workspace/reorder';
 import type { MoveRecord } from '@/v3/workspace/useReorder';
 import { ServiceWorkspace, type TodayChoice } from '@/v3/workspace/ServiceWorkspace';
 import type { WorkspaceSong } from '@/v3/workspace/types';
+import type { AwarenessClient } from '@/v3/awareness/types';
+import { OtherEditorMount } from '@/v3/workspace/otherEditor/OtherEditorMount';
 import { WorkspaceSkeleton } from '@/v3/workspace/states';
 import '@/v3/workspace/workspace.css';
 import { serviceWindow, type ServiceSchedule } from '../lifecycle';
@@ -80,6 +82,16 @@ const CLOCKS = {
   after: { dateKey: TODAY, minutes: 11 * 60 + 20 },
 } satisfies Record<string, CampusClock>;
 type ClockId = keyof typeof CLOCKS;
+
+/** No change awareness for the other service's editor: there is no store. */
+const NO_STORE = { success: true, available: false } as const;
+const NO_AWARENESS: AwarenessClient = {
+  getAwareness: async () => NO_STORE,
+  getChanges: async () => ({ ...NO_STORE, entries: [] }),
+  heartbeat: async () => NO_STORE,
+  markSeen: async () => NO_STORE,
+  leave: async () => NO_STORE,
+};
 
 const MARA = { name: 'Mara Santos', initials: 'MS', campus: 'Manila', email: 'mara.santos@example.org' };
 const BEA = { name: 'Bea Villanueva', initials: 'BV', campus: 'Manila', email: 'bea.villanueva@example.org' };
@@ -572,6 +584,7 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
 
   const historyClient = useMemo(() => fixtureHistoryClient(), []);
   const api = useMemo(() => fixtureServiceApi(), []);
+  const otherServices = useContext(EditingFixtureContext)?.services;
   const [historyOpen, setHistoryOpen] = useState(Boolean(options.history));
   const historyItems = useMemo<MenuItem[]>(
     () => [{ id: 'history', label: 'Version history', icon: <ClockIcon aria-hidden="true" className="v3-ic" />, onSelect: () => setHistoryOpen(true) }],
@@ -596,48 +609,55 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
         onAccount={tab ? shell?.openAccount : undefined}
       >
         {(parts) => (
-          <ServiceWorkspace
-            plan={{ ...plan, keyRoles: roles }}
-            title={options.sections && service.schedule.dateKey === null ? 'Sunday with sections' : service.title}
-            time={service.time}
-            date={service.date}
-            sub={service.sub}
-            savedAt="9:46 AM"
-            songs={options.sections ? NO_SONGS : options.songKeys ? MADE_UP_SONGS : (options.songs ?? FIXTURE_SONGS)}
-            compare={options.compare || (options.sections && service.schedule.dateKey !== null) ? parts.compare : undefined}
-            actions={actions}
-            offline={offline}
-            roleOptions={ROLE_OPTIONS}
-            onChangeRole={(name, value) => setRoles((prev) => prev.map((r) => (r.role === name ? { ...r, value } : r)))}
-            {...editing}
-            entry={tab ? 'tab' : 'link'}
-            live={live}
-            services={tab && role !== 'brisbane' ? TODAY_MANILA.map((id) => choice(SERVICES[id])) : undefined}
-            onPickService={onPick}
-            picked={picked}
-            presence={busy ? <PresenceAvatars people={PRESENCE} /> : undefined}
-            editing={busy && options.editorOpen !== ACT.sermon ? { [ACT.sermon]: 'Paolo Reyes' } : undefined}
-            // The R6 grid renders start with the changes already seen (the prototype's grid has no change bar).
-            changes={service.busy && !seen && !options.bulk ? fixtureChanges(() => setSeen(true)) : undefined}
-            headerTools={parts.headerTools}
-            moreItems={parts.moreItems}
-            initial={{
-              expanded: options.expanded,
-              view: options.view,
-              disclosures: options.disclosures,
-              hideEarlier: options.hideEarlier,
-              swiped: options.swiped,
-              confirmDelete: options.confirmDelete,
-              reorder: options.reorder ? { selected: options.reorder.selected, carry: options.reorder.carry, ...reorderStart } : undefined,
-              tip: options.tip,
-              sheet: options.sheet,
-            }}
-            motionPreference={options.motion}
-            draft={fixtureDraft}
-            serviceHref={options.tabs?.href}
-            navigate={options.tabs?.navigate}
-            prep={prep}
-          />
+          // Runsheet 542: the route's own host for another service's editor, over the made-up services.
+          <OtherEditorMount compare={parts.compare} identity={null} services={otherServices} api={api} client={NO_AWARENESS} send={(input) => fixtureDraft!.send(input)}>
+            {(other) => (
+              <ServiceWorkspace
+                editOther={other.editOther}
+                onEditingChange={(id) => (id === null ? undefined : other.close())}
+                plan={{ ...plan, keyRoles: roles }}
+                title={options.sections && service.schedule.dateKey === null ? 'Sunday with sections' : service.title}
+                time={service.time}
+                date={service.date}
+                sub={service.sub}
+                savedAt="9:46 AM"
+                songs={options.sections ? NO_SONGS : options.songKeys ? MADE_UP_SONGS : (options.songs ?? FIXTURE_SONGS)}
+                compare={options.compare || (options.sections && service.schedule.dateKey !== null) ? parts.compare : undefined}
+                actions={actions}
+                offline={offline}
+                roleOptions={ROLE_OPTIONS}
+                onChangeRole={(name, value) => setRoles((prev) => prev.map((r) => (r.role === name ? { ...r, value } : r)))}
+                {...editing}
+                entry={tab ? 'tab' : 'link'}
+                live={live}
+                services={tab && role !== 'brisbane' ? TODAY_MANILA.map((id) => choice(SERVICES[id])) : undefined}
+                onPickService={onPick}
+                picked={picked}
+                presence={busy ? <PresenceAvatars people={PRESENCE} /> : undefined}
+                editing={busy && options.editorOpen !== ACT.sermon ? { [ACT.sermon]: 'Paolo Reyes' } : undefined}
+                // The R6 grid renders start with the changes already seen (the prototype's grid has no change bar).
+                changes={service.busy && !seen && !options.bulk ? fixtureChanges(() => setSeen(true)) : undefined}
+                headerTools={parts.headerTools}
+                moreItems={parts.moreItems}
+                initial={{
+                  expanded: options.expanded,
+                  view: options.view,
+                  disclosures: options.disclosures,
+                  hideEarlier: options.hideEarlier,
+                  swiped: options.swiped,
+                  confirmDelete: options.confirmDelete,
+                  reorder: options.reorder ? { selected: options.reorder.selected, carry: options.reorder.carry, ...reorderStart } : undefined,
+                  tip: options.tip,
+                  sheet: options.sheet,
+                }}
+                motionPreference={options.motion}
+                draft={fixtureDraft}
+                serviceHref={options.tabs?.href}
+                navigate={options.tabs?.navigate}
+                prep={prep}
+              />
+            )}
+          </OtherEditorMount>
         )}
       </ServiceActionsHost>
       <VersionHistory

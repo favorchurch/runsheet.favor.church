@@ -1,0 +1,747 @@
+/**
+ * @jest-environment jsdom
+ */
+import '@testing-library/jest-dom';
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useRef, type ReactNode } from 'react';
+import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
+import { TITLE_FIELD_KEY, type ServicePlan } from '@/lib/v3/plan/types';
+import { saveDraft } from '@/server-actions/v3/plan/saveDraft';
+import { dayBar, pressCompare } from '@/v3/actions/__fixtures__/compareMenu';
+import { laterPlan, SERVICES, sourcePlan } from '@/v3/actions/fixtures/data';
+import { awarenessClient } from '@/v3/awareness/client';
+import type { ApplyController } from '@/v3/apply/controller';
+import { openDraftDevice, type DraftDevice } from '@/v3/draft/device/store';
+import { createDraftTabs, type DraftTabs, type TabChannel } from '@/v3/draft/tabs';
+import { createDraftController } from '@/v3/draft/useRunsheetDraft';
+import { offlineKey } from '@/v3/offline/store';
+import { rememberDay } from '@/v3/service-day/day';
+import { forgetKept, keep } from '@/v3/draft/kept';
+import { applyDraft, createDraft } from '@/v3/draft/model';
+import { createFakeIndexedDb } from '@/v3/offline/__fixtures__/fakeIndexedDb';
+import type { CardsDraftOptions, DraftScreen } from '../cardsDraft/useCardsDraft';
+import { usePageTransition } from '@/v3/shell/pageTransition';
+import { ConnectedWorkspace, type ConnectedWorkspaceProps } from '../ConnectedWorkspace';
+import { stored } from '../__fixtures__/cardsDraft';
+import { ACT } from '../fixtures/data';
+
+/* Runsheet 542: another service's activity is edited over Compare, as a draft of its own. */
+
+configure({ asyncUtilTimeout: 5000 });
+
+let mockDevice: DraftDevice;
+/** This service's own draft, as its screen hands it to fixtures. */
+let mockScreen: DraftScreen | undefined;
+jest.mock('@/v3/workspace/cardsDraft/useCardsDraft', () => {
+  const real = jest.requireActual('@/v3/workspace/cardsDraft/useCardsDraft');
+  const onReady = (screen: DraftScreen) => (mockScreen = screen);
+  return {
+    ...real,
+    useCardsDraft: (options: CardsDraftOptions) => real.useCardsDraft(!options.host || options.host.over ? options : { ...options, host: { ...options.host, onReady } }),
+  };
+});
+/** What Rock holds of each compared service, and when it was read. */
+let mockPlans: Record<number, ServicePlan>;
+const mockLoadPlan = jest.fn(async (channelId: number) => ({ success: true as const, plan: mockPlans[channelId] }));
+const mockPush = jest.fn();
+const mockReplace = jest.fn();
+/** This service's Apply list, and the Runsheet tab's new campus day. */
+let mockApply: ApplyController;
+let mockNewDay: () => void;
+/** The other tabs, where a test has some. */
+let mockTabs: DraftTabs | null = null;
+jest.mock('@/v3/apply/useApply', () => {
+  const real = jest.requireActual('@/v3/apply/useApply');
+  return { ...real, useApplyController: (...args: unknown[]) => (mockApply = real.useApplyController(...args)) };
+});
+jest.mock('@/v3/live-edit/useLiveService', () => {
+  const real = jest.requireActual('@/v3/live-edit/useLiveService');
+  return {
+    ...real,
+    useLiveService: (options: { onNewDay?: (dateKey: string) => void }) => {
+      mockNewDay = () => options.onNewDay?.('2026-12-14');
+      return real.useLiveService(options);
+    },
+  };
+});
+jest.mock('@/v3/draft/tabs', () => ({ ...jest.requireActual('@/v3/draft/tabs'), getDraftTabs: () => mockTabs }));
+
+jest.mock('@/v3/editor/styles', () => ({}));
+jest.mock('@/v3/draft/ui/styles', () => ({}));
+jest.mock('@/v3/offline/styles', () => ({}));
+jest.mock('@/v3/workspace/workspace.css', () => ({}));
+jest.mock('@/v3/actions/actions.css', () => ({}));
+jest.mock('@/v3/draft/device/store', () => ({
+  ...jest.requireActual('@/v3/draft/device/store'),
+  getDraftDevice: () => Promise.resolve(mockDevice),
+}));
+jest.mock('@/server-actions/v3/plan/saveDraft', () => ({ saveDraft: jest.fn() }));
+jest.mock('@/server-actions/v3/plan/saveField', () => ({ saveField: jest.fn() }));
+jest.mock('@/server-actions/v3/plan/activities', () => ({
+  addActivity: jest.fn(),
+  moveActivity: jest.fn(),
+  duplicateActivity: jest.fn(),
+  deleteActivity: jest.fn(),
+  restoreActivity: jest.fn(),
+}));
+jest.mock('@/v3/actions/connected', () => ({
+  connectServiceActions: () => ({
+    listServices: async () => ({ success: true, services: jest.requireActual('@/v3/actions/fixtures/data').SERVICES }),
+    loadPlan: (channelId: number) => mockLoadPlan(channelId),
+    loadSong: async () => ({ success: false, song: null }),
+  }),
+}));
+jest.mock('next/navigation', () => {
+  const router = { prefetch: jest.fn(), refresh: jest.fn(), replace: (href: string) => mockReplace(href), push: (href: string) => mockPush(href) };
+  return { useRouter: () => router, usePathname: () => '/services/2291' };
+});
+jest.mock('@/v3/awareness/client', () => {
+  const ok = { success: true, available: true } as const;
+  return {
+    awarenessClient: {
+      heartbeat: jest.fn(async () => ({ ...ok, entry: { personId: 7 }, activeUsers: [] })),
+      getAwareness: jest.fn(async () => ({ ...ok, awareness: { currentRevision: 0, seenMarker: null } })),
+      getChanges: jest.fn(async () => ({ ...ok, currentRevision: 0, entries: [] })),
+      markSeen: jest.fn(async () => ({ ...ok, seenMarker: null })),
+      leave: jest.fn(async () => ({ ...ok, entry: null })),
+    },
+  };
+});
+
+const PERSON = { personId: 7, campus: 'Manila' };
+const SELF = 2291;
+const OTHER = 2292;
+const READ_AT = '2026-12-13T00:00:00.000Z';
+const send = jest.mocked(saveDraft);
+
+const planOf = (channelId: number): ServicePlan => {
+  const base = channelId === SELF ? sourcePlan() : laterPlan(channelId, SERVICES.find((s) => s.channelId === channelId)!.name);
+  return { ...base, loadedAt: READ_AT };
+};
+const titleOf = (channelId: number, itemId: number) => planOf(channelId).activities.find((a) => a.id === itemId)!.fields[TITLE_FIELD_KEY];
+const order = (channelId: number) => planOf(channelId).activities.map((a) => a.id);
+/** The whole input a Save of one retitled activity sends. */
+const retitled = (channelId: number, value: string, itemId = ACT.mc2): SaveDraftInput => ({
+  channelId,
+  saveKey: expect.any(String) as unknown as string,
+  baseOrder: order(channelId),
+  fields: [{ itemId, field: TITLE_FIELD_KEY, baseValue: titleOf(channelId, itemId), value }],
+  newRows: [],
+  groups: [],
+  moves: [],
+  deletes: [],
+});
+
+beforeEach(async () => {
+  jest.clearAllMocks();
+  window.localStorage.clear();
+  window.sessionStorage.clear();
+  window.history.replaceState(null, '', '/services/2291');
+  jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+  mockDevice = await openDraftDevice(createFakeIndexedDb());
+  mockPlans = { 2292: planOf(2292), 2293: planOf(2293) };
+  send.mockImplementation(async (input) => stored(input));
+  online = true;
+  mockScreen = undefined;
+  mockTabs = null;
+  jest.spyOn(window.navigator, 'onLine', 'get').mockImplementation(() => online);
+  (globalThis as { indexedDB?: unknown }).indexedDB = createFakeIndexedDb();
+});
+afterEach(() => {
+  cleanup();
+  // This service's draft outlives its screen (issue 670): not into the next test.
+  forgetKept();
+  jest.restoreAllMocks();
+});
+
+/** The shell's page transition around the page, which a link to another path starts. */
+function Shell({ children }: { children: ReactNode }) {
+  const main = useRef<HTMLElement>(null);
+  const { leaving, onClick } = usePageTransition('/services/2291', main);
+  return (
+    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
+    <div onClick={onClick}>
+      <main ref={main} data-leaving={leaving ? '' : undefined}>
+        {children}
+      </main>
+    </div>
+  );
+}
+
+function show(props: Partial<ConnectedWorkspaceProps> = {}) {
+  return render(
+    <Shell>
+    <ConnectedWorkspace
+      plan={planOf(SELF)}
+      title="Sunday Service"
+      sub="Manila"
+      songs={{}}
+      schedule={{ dateKey: '2026-12-20', timeZone: 'Asia/Manila', campusName: 'Manila' }}
+      clock={{ dateKey: '2026-12-13', minutes: 587 }}
+      draftIdentity={PERSON}
+      {...props}
+    />
+    </Shell>,
+  );
+}
+
+/** From Cards (its toggles) or from the Table (its More menu). */
+async function compare(...times: string[]) {
+  await dayBar();
+  pressCompare(times.length > 0 ? times : ['11AM']);
+  await waitFor(() => expect(control()).not.toBeNull());
+}
+/** The 11AM time of MC2, by what it is called for Back: its label follows the title. */
+const control = () => document.querySelector<HTMLElement>(`[data-cmp-return="at:${OTHER}:${ACT.mc2}"]`);
+const timeLink = (time: string, title = 'MC2') => screen.getByRole('link', { name: new RegExp(`, open ${title} in ${time}$`) });
+const tap = (time: string, title?: string) => {
+  const link = timeLink(time, title);
+  act(() => link.focus());
+  fireEvent.click(link);
+  return link;
+};
+const editor = () => document.querySelector<HTMLElement>('.v3-ed');
+const heading = () => editor()?.querySelector('h2')?.textContent;
+const titleBox = () => within(editor()!).getByRole('textbox', { name: 'Title' }) as HTMLInputElement;
+const opened = async (name = 'Edit activity · 11AM') => {
+  await waitFor(() => expect(heading()).toBe(name));
+  await waitFor(() => expect(editor()!.querySelector('.v3-ed-b:not([inert])')).not.toBeNull());
+};
+const type = (value: string) => fireEvent.change(titleBox(), { target: { value } });
+const press = (name: string) => fireEvent.click(within(editor()!).getByRole('button', { name }));
+const saveEditor = async () => {
+  press('Save');
+  await waitFor(() => expect(editor()).toBeNull());
+};
+const leaveDialog = () => screen.queryByRole('dialog', { name: /save/i });
+const settle = (ms = 60) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
+
+// ---- this service's Table draft -------------------------------------------------------------
+let online = true;
+const connect = (now: boolean) =>
+  act(() => {
+    online = now;
+    window.dispatchEvent(new Event(now ? 'online' : 'offline'));
+  });
+const grid = () => screen.getByRole('table', { name: 'Table grid' });
+/** Compare opened from the Table, with this service's draft then holding one unsaved title. */
+async function tableDraftUnderCompare(value = 'MINE') {
+  show();
+  fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+  await screen.findByRole('table', { name: 'Table grid' });
+  await compare();
+  await change(value);
+}
+/** A change of this service's draft as its Table makes it, with no view changed around it. */
+async function change(value: string) {
+  await waitFor(() => expect(mockScreen).toBeDefined());
+  act(() => {
+    mockScreen!.controller.apply({ kind: 'set', id: ACT.mc2, field: TITLE_FIELD_KEY, value });
+  });
+  await waitFor(async () => expect(await mine()).toEqual([value]));
+}
+/** What this service's draft holds, unsaved. */
+const mine = async () => Object.values((await mockDevice.load(PERSON, SELF))?.draft.edits.cells ?? {}).map((cell) => cell.value);
+
+describe('each service is saved to its own channel (runsheet 542)', () => {
+  it("keeps this service's unsaved Table draft while the other is edited and saved, and saves it to its own channel", async () => {
+    await tableDraftUnderCompare();
+    tap('11AM');
+    // This service's Table draft is not left, so nothing is asked.
+    expect(leaveDialog()).toBeNull();
+    await opened();
+    expect(titleBox()).toHaveValue(titleOf(OTHER, ACT.mc2));
+    type('THEIRS');
+    await saveEditor();
+    expect(send.mock.calls).toEqual([[retitled(OTHER, 'THEIRS')]]);
+    await expect(mine()).resolves.toEqual(['MINE']);
+    // The other service's device copy goes with its Save.
+    await waitFor(async () => expect(await mockDevice.load(PERSON, OTHER)).toBeNull());
+    fireEvent.keyDown(document.body, { key: 's', ctrlKey: true });
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    expect(send.mock.calls[1]).toEqual([retitled(SELF, 'MINE')]);
+  });
+
+  it("sends only the edited service on Ctrl+S, though this service's Table draft listens too", async () => {
+    await tableDraftUnderCompare();
+    tap('11AM');
+    await opened();
+    type('THEIRS');
+    fireEvent.keyDown(titleBox(), { key: 's', ctrlKey: true });
+    await waitFor(() => expect(editor()).toBeNull());
+    await settle();
+    expect(send.mock.calls).toEqual([[retitled(OTHER, 'THEIRS')]]);
+    await expect(mine()).resolves.toEqual(['MINE']);
+  });
+
+  it("saves this service's draft while the other holds its own, neither taking the other's", async () => {
+    show();
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+    await screen.findByRole('table', { name: 'Table grid' });
+    await compare();
+    tap('11AM');
+    await opened();
+    // The other holds its draft first; then this one is changed and saved.
+    type('THEIRS');
+    await change('MINE');
+    await act(async () => void (await mockScreen!.save()));
+    expect(send.mock.calls).toEqual([[retitled(SELF, 'MINE')]]);
+    expect(titleBox()).toHaveValue('THEIRS');
+    await expect(mockDevice.load(PERSON, OTHER)).resolves.toEqual(expect.objectContaining({ channelId: OTHER }));
+    await saveEditor();
+    expect(send.mock.calls[1]).toEqual([retitled(OTHER, 'THEIRS')]);
+  });
+
+  it('opens the other while a Save of this service is on its way, and neither answer lands on the other', async () => {
+    let answer!: (result: SaveDraftResult) => void;
+    send.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    await tableDraftUnderCompare();
+    fireEvent.keyDown(document.body, { key: 's', ctrlKey: true });
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    tap('11AM');
+    await opened();
+    // The other service's values, not the ones on their way here.
+    expect(titleBox()).toHaveValue(titleOf(OTHER, ACT.mc2));
+    type('THEIRS');
+    await saveEditor();
+    await act(async () => answer(stored(send.mock.calls[0][0])));
+    expect(send.mock.calls).toEqual([[retitled(SELF, 'MINE')], [retitled(OTHER, 'THEIRS')]]);
+    await waitFor(async () => expect(await mine()).toEqual([]));
+  });
+});
+
+describe('ways out and keys while the other editor is open (runsheet 542)', () => {
+  it.each([
+    ['Done', () => press('Close editor')],
+    ['Escape', () => fireEvent.keyDown(titleBox(), { key: 'Escape' })],
+    ['Back', () => act(() => window.history.back())],
+  ])('asks about the edited service only on %s', async (_name, leave) => {
+    await tableDraftUnderCompare();
+    tap('11AM');
+    await opened();
+    type('THEIRS');
+    await leave();
+    await waitFor(() => expect(leaveDialog()).toBeInTheDocument());
+    fireEvent.click(within(leaveDialog()!).getByRole('button', { name: /discard/i }));
+    await waitFor(() => expect(editor()).toBeNull());
+    await settle();
+    // Not asked about this service's changes next.
+    expect(leaveDialog()).toBeNull();
+    expect(send).not.toHaveBeenCalled();
+    await expect(mine()).resolves.toEqual(['MINE']);
+  });
+
+  it('asks about both, one after the other, when the page is left', async () => {
+    await tableDraftUnderCompare();
+    tap('11AM');
+    await opened();
+    type('THEIRS');
+    const away = document.body.appendChild(Object.assign(document.createElement('a'), { href: '/roster', textContent: 'Roster' }));
+    fireEvent.click(away);
+    await waitFor(() => expect(leaveDialog()).toBeInTheDocument());
+    fireEvent.click(within(leaveDialog()!).getByRole('button', { name: /discard/i }));
+    // The second question, about this service.
+    await waitFor(() => expect(leaveDialog()).toBeInTheDocument());
+    expect(editor()).not.toBeNull();
+    fireEvent.click(within(leaveDialog()!).getByRole('button', { name: /keep/i }));
+    await expect(mine()).resolves.toEqual(['MINE']);
+    away.remove();
+  });
+
+  it("never steps this service's draft on Ctrl+Z", async () => {
+    show({ identity: PERSON, draftIdentity: undefined });
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+    await screen.findByRole('table', { name: 'Table grid' });
+    await compare();
+    tap('11AM');
+    await opened();
+    // The connection drops: Compare leaves the screen, the editor stays over this service's Table and its keys.
+    connect(false);
+    await waitFor(() => expect(grid()).toBeInTheDocument());
+    expect(heading()).toBe('Edit activity · 11AM');
+    await change('MINE');
+    // Focus outside the editor, as after a press beside it: the keys are this page's.
+    act(() => (document.activeElement as HTMLElement).blur());
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
+    await settle();
+    await expect(mine()).resolves.toEqual(['MINE']);
+    // The control: with the editor closed the same key takes the change back.
+    press('Close editor');
+    await waitFor(() => expect(editor()).toBeNull());
+    fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
+    await waitFor(async () => expect(await mine()).toEqual([]));
+  });
+
+  it('asks about the open editor before another time in the other column', async () => {
+    show();
+    await compare('11AM', '4PM');
+    tap('11AM');
+    await opened();
+    type('THEIRS');
+    tap('4PM');
+    await waitFor(() => expect(leaveDialog()).toBeInTheDocument());
+    expect(heading()).toBe('Edit activity · 11AM');
+    fireEvent.click(within(leaveDialog()!).getByRole('button', { name: /^save/i }));
+    await opened('Edit activity · 4PM');
+    expect(send.mock.calls).toEqual([[retitled(OTHER, 'THEIRS')]]);
+    expect(document.querySelectorAll('.v3-ed')).toHaveLength(1);
+    type('FOUR');
+    await saveEditor();
+    expect(send.mock.calls[1]).toEqual([retitled(2293, 'FOUR')]);
+  });
+
+  it("closes the other editor for this service's own, which names its service", async () => {
+    show();
+    await compare();
+    tap('11AM');
+    await opened();
+    tap('9AM');
+    await opened('Edit activity · 9AM');
+    expect(document.querySelectorAll('.v3-ed')).toHaveLength(1);
+    expect(titleBox()).toHaveValue(titleOf(SELF, ACT.mc2));
+  });
+});
+
+describe('what Compare shows, and where the person is left (runsheet 542)', () => {
+  it("keeps the page on screen: the shell does not fade it out for the link's address", async () => {
+    show();
+    await compare();
+    tap('11AM');
+    await opened();
+    expect(document.querySelector('main')).not.toHaveAttribute('data-leaving');
+  });
+
+  const columnHas = (text: string) => within(screen.getByRole('table')).queryAllByText(text, { exact: false }).length > 0;
+
+  it.each([
+    ['Save', async () => { type('THEIRS'); await saveEditor(); }],
+    ['Cancel', async () => { press('Cancel'); }],
+    ['Close', async () => { press('Close editor'); }],
+    ['Escape', async () => { fireEvent.keyDown(titleBox(), { key: 'Escape' }); }],
+    ['Back', async () => { await act(async () => window.history.back()); }],
+  ])('returns to the tapped time, its table unmoved, after %s; the next Back leaves Compare', async (_name, leave) => {
+    show();
+    await compare();
+    const box = document.querySelector<HTMLElement>('.v3-cmp-xs')!;
+    box.scrollLeft = 37;
+    tap('11AM');
+    await opened();
+    box.scrollLeft = 0;
+    await leave();
+    await waitFor(() => expect(editor()).toBeNull());
+    await settle();
+    expect(control()).toHaveFocus();
+    expect(box.scrollLeft).toBe(37);
+    expect(window.scrollTo).not.toHaveBeenCalled();
+    expect(window.location.search).toContain('view=compare');
+    await act(async () => window.history.back());
+    await waitFor(() => expect(screen.getByRole('list', { name: 'Service flow' })).toBeInTheDocument());
+  });
+
+  it('shows the saved value at once with no loading state, and no older read puts the old one back', async () => {
+    show();
+    await compare();
+    mockLoadPlan.mockClear();
+    tap('11AM');
+    await opened();
+    type('THEIRS SAVED');
+    press('Save');
+    await waitFor(() => expect(columnHas('THEIRS SAVED')).toBe(true));
+    expect(screen.queryByText('Reading this service')).toBeNull();
+    expect(mockLoadPlan).not.toHaveBeenCalled();
+    await waitFor(() => expect(editor()).toBeNull());
+    // Read again, Rock's cache still holding what it held before the Save.
+    pressCompare('11AM', false);
+    await compare();
+    await waitFor(() => expect(mockLoadPlan).toHaveBeenCalledWith(OTHER));
+    await settle();
+    expect(columnHas('THEIRS SAVED')).toBe(true);
+  });
+
+  it("keeps the typed words and says so when the server refuses the Save", async () => {
+    send.mockResolvedValue({ status: 'failed', reason: 'unauthorized', error: 'You may not edit this runsheet.' });
+    show();
+    await compare();
+    tap('11AM');
+    await opened();
+    type('THEIRS');
+    press('Save');
+    await waitFor(() => expect(editor()!.querySelector('[role="alert"]')).toHaveTextContent(/not saved|could not|couldn/i));
+    expect(titleBox()).toHaveValue('THEIRS');
+  });
+
+  it("shows someone else's change as a conflict, is announced as editing, and never writes that service's seen marker", async () => {
+    const client = jest.mocked(awarenessClient);
+    const { unmount } = show();
+    await compare();
+    tap('11AM');
+    await opened();
+    await waitFor(() => expect(client.heartbeat).toHaveBeenCalledWith({ channelId: OTHER, mode: 'editing', editingItemId: ACT.mc2 }));
+    await waitFor(() => expect(client.getAwareness).toHaveBeenCalledWith(OTHER));
+    await settle();
+    type('THEIRS');
+    const other = planOf(OTHER);
+    mockPlans[OTHER] = {
+      ...other,
+      loadedAt: '2026-12-13T00:05:00.000Z',
+      activities: other.activities.map((a) => (a.id === ACT.mc2 ? { ...a, title: 'ZZSOMEONE', titleText: 'ZZSOMEONE', fields: { ...a.fields, [TITLE_FIELD_KEY]: 'ZZSOMEONE' } } : a)),
+    };
+    client.getChanges.mockImplementation(async (channelId: number) => ({
+      success: true,
+      available: true,
+      currentRevision: 1,
+      entries: channelId === OTHER ? [{ channelId, revision: 1, itemId: ACT.mc2, personId: 2, displayName: 'Paolo Reyes', changedAt: '2026-12-13T00:04:00.000Z', kind: 'updated', field: TITLE_FIELD_KEY } as never] : [],
+    }));
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await waitFor(() => expect(editor()!.querySelector('.v3-conflict')).toHaveTextContent('ZZSOMEONE'));
+    expect(titleBox()).toHaveValue('THEIRS');
+    expect(columnHas('ZZSOMEONE')).toBe(true);
+    press('Cancel');
+    await waitFor(() => expect(client.leave).toHaveBeenCalledWith(OTHER));
+    unmount();
+    expect(client.markSeen.mock.calls.filter(([input]) => input.channelId === OTHER)).toEqual([]);
+    client.getChanges.mockImplementation(async () => ({ success: true, available: true, currentRevision: 0, entries: [] }) as never);
+  });
+
+  it("goes to that service's page when its draft is waiting on the device, and touches nothing of it", async () => {
+    const plan = planOf(OTHER);
+    const draft = applyDraft(plan, createDraft(plan), { kind: 'set', id: ACT.mc2, field: TITLE_FIELD_KEY, value: 'WAITING' });
+    await mockDevice.save(PERSON, draft, 'cards', undefined, 'another-tab');
+    const before = await mockDevice.load(PERSON, OTHER);
+    show();
+    await compare();
+    tap('11AM');
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith(expect.stringMatching(/^\/services\/2292\?activity=9&back=/)));
+    expect(editor()).toBeNull();
+    expect(send).not.toHaveBeenCalled();
+    await expect(mockDevice.load(PERSON, OTHER)).resolves.toEqual(before);
+  });
+
+  it("goes to that service's page when the person may not edit it", async () => {
+    mockPlans[OTHER] = { ...planOf(OTHER), canEdit: false };
+    show();
+    await compare();
+    tap('11AM');
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith(expect.stringMatching(/^\/services\/2292\?activity=9&back=/)));
+    expect(editor()).toBeNull();
+  });
+
+});
+
+describe('unsaved words are asked about, whichever way the other editor is left (runsheet 542)', () => {
+  const dialogButton = (name: RegExp) => fireEvent.click(within(leaveDialog()!).getByRole('button', { name }));
+
+  it("asks before this service's own time closes the other editor", async () => {
+    show();
+    await compare();
+    tap('11AM');
+    await opened();
+    type('THEIRS');
+    tap('9AM');
+    await waitFor(() => expect(leaveDialog()).toBeInTheDocument());
+    dialogButton(/keep/i);
+    await waitFor(() => expect(leaveDialog()).toBeNull());
+    expect(heading()).toBe('Edit activity · 11AM');
+    expect(titleBox()).toHaveValue('THEIRS');
+    tap('9AM');
+    await waitFor(() => expect(leaveDialog()).toBeInTheDocument());
+    dialogButton(/^save/i);
+    await opened('Edit activity · 9AM');
+    expect(send.mock.calls).toEqual([[retitled(OTHER, 'THEIRS')]]);
+    expect(document.querySelectorAll('.v3-ed')).toHaveLength(1);
+  });
+
+  it("asks before the other column's time leaves this service's dirty editor", async () => {
+    show();
+    await compare();
+    tap('9AM');
+    await opened('Edit activity · 9AM');
+    type('MINE');
+    tap('11AM');
+    await waitFor(() => expect(leaveDialog()).toBeInTheDocument());
+    expect(heading()).toBe('Edit activity · 9AM');
+    dialogButton(/^save/i);
+    await opened();
+    expect(send.mock.calls).toEqual([[retitled(SELF, 'MINE')]]);
+    expect(document.querySelectorAll('.v3-ed')).toHaveLength(1);
+  });
+
+  it('asks a person who may only view this service before a tap takes them to a third one', async () => {
+    mockPlans[2293] = { ...planOf(2293), canEdit: false };
+    show({ plan: { ...planOf(SELF), canEdit: false } });
+    await compare('11AM', '4PM');
+    tap('11AM');
+    await opened();
+    type('THEIRS');
+    tap('4PM');
+    await waitFor(() => expect(leaveDialog()).toBeInTheDocument());
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(titleBox()).toHaveValue('THEIRS');
+    dialogButton(/discard/i);
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith(expect.stringMatching(/^\/services\/2293\?activity=9/)));
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("holds the Runsheet tab on its day while the other service's words are unsaved", async () => {
+    // The campus clock is today's, so the only new day is the one the test brings.
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date());
+    show({ entry: 'tab', explicitSelection: true, clock: { dateKey: today, minutes: 587 } });
+    await compare();
+    tap('11AM');
+    await opened();
+    type('THEIRS');
+    expect(mockReplace).not.toHaveBeenCalled();
+    act(() => mockNewDay());
+    await settle();
+    expect(mockReplace).not.toHaveBeenCalled();
+    press('Close editor');
+    await waitFor(() => expect(leaveDialog()).toBeInTheDocument());
+    dialogButton(/discard/i);
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/runsheet'));
+  });
+});
+
+describe('what stays apart, and what comes back (runsheet 542)', () => {
+  const columnHas = (text: string) => within(screen.getByRole('table')).queryAllByText(text, { exact: false }).length > 0;
+  const titled = (title: string, loadedAt: string): ServicePlan => {
+    const other = planOf(OTHER);
+    return {
+      ...other,
+      loadedAt,
+      activities: other.activities.map((a) => (a.id === ACT.mc2 ? { ...a, title, titleText: title, fields: { ...a.fields, [TITLE_FIELD_KEY]: title } } : a)),
+    };
+  };
+
+  it("keeps a Save of the other service out of this service's Apply list", async () => {
+    send.mockImplementation(async (input) => ({
+      ...(stored(input) as Extract<SaveDraftResult, { items: unknown }>),
+      status: 'saved' as const,
+      changes: input.fields.map((f) => ({ kind: 'field' as const, itemId: f.itemId, field: f.field, fieldKind: 'title' as const, before: f.baseValue ?? '', after: f.value, title: '' })),
+    }));
+    show();
+    await compare();
+    tap('11AM');
+    await opened();
+    type('THEIRS');
+    await saveEditor();
+    expect(mockApply.getSnapshot().rows).toEqual([]);
+    // The control: this service's own Save is listed.
+    tap('9AM');
+    await opened('Edit activity · 9AM');
+    type('MINE');
+    await saveEditor();
+    expect(mockApply.getSnapshot().rows).toHaveLength(1);
+  });
+
+  it('comes back to the tapped time and page position where the tap gave the link no focus, as on Safari', async () => {
+    let y = 400;
+    const own = Object.getOwnPropertyDescriptor(window, 'scrollY');
+    Object.defineProperty(window, 'scrollY', { configurable: true, get: () => y });
+    show();
+    await compare();
+    const box = document.querySelector<HTMLElement>('.v3-cmp-xs')!;
+    box.scrollLeft = 37;
+    act(() => (document.activeElement as HTMLElement | null)?.blur());
+    fireEvent.click(timeLink('11AM'));
+    await opened();
+    box.scrollLeft = 0;
+    y = 0;
+    press('Close editor');
+    await waitFor(() => expect(editor()).toBeNull());
+    expect(control()).toHaveFocus();
+    expect(box.scrollLeft).toBe(37);
+    expect(window.scrollTo).toHaveBeenCalledWith(0, 400);
+    if (own) Object.defineProperty(window, 'scrollY', own);
+  });
+
+  it('shows a newer read of a service after its Save, and drops a read asked before the Save', async () => {
+    show();
+    await compare();
+    tap('11AM');
+    await opened();
+    // Read again while the editor is open; the answer comes after the Save, stamped later but holding old values.
+    let answer!: () => void;
+    mockLoadPlan.mockImplementationOnce(
+      () => new Promise((resolve) => (answer = () => resolve({ success: true, plan: titled('BEFORE THE SAVE', '2026-12-13T00:01:00.000Z') }))),
+    );
+    pressCompare('11AM', false);
+    pressCompare('11AM');
+    await waitFor(() => expect(answer).toBeDefined());
+    type('THEIRS SAVED');
+    await saveEditor();
+    await act(async () => answer());
+    expect(columnHas('THEIRS SAVED')).toBe(true);
+    expect(columnHas('BEFORE THE SAVE')).toBe(false);
+    // A read made afterwards is newer, and is shown.
+    mockPlans[OTHER] = titled('ZZNEW', '2026-12-13T00:09:00.000Z');
+    pressCompare('11AM', false);
+    await compare();
+    await waitFor(() => expect(columnHas('ZZNEW')).toBe(true));
+  });
+
+  it('takes nothing from a read older than what the editor holds', async () => {
+    const client = jest.mocked(awarenessClient);
+    show();
+    await compare();
+    tap('11AM');
+    await opened();
+    await settle();
+    mockPlans[OTHER] = titled('ZZOLD', '2026-12-12T00:00:00.000Z');
+    mockLoadPlan.mockClear();
+    client.getChanges.mockImplementation(async (channelId: number) => ({
+      success: true,
+      available: true,
+      currentRevision: 1,
+      entries: channelId === OTHER ? [{ channelId, revision: 1, itemId: ACT.mc2, personId: 2, displayName: 'Paolo Reyes', changedAt: '2026-12-13T00:04:00.000Z', kind: 'updated', field: TITLE_FIELD_KEY } as never] : [],
+    }));
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await waitFor(() => expect(mockLoadPlan).toHaveBeenCalledWith(OTHER));
+    await settle();
+    expect(titleBox()).toHaveValue(titleOf(OTHER, ACT.mc2));
+    expect(columnHas('ZZOLD')).toBe(false);
+    client.getChanges.mockImplementation(async () => ({ success: true, available: true, currentRevision: 0, entries: [] }) as never);
+  });
+
+  it("goes to that service's page when its draft is kept from its screen", async () => {
+    const plan = planOf(OTHER);
+    const controller = createDraftController({ plan, identity: null, view: 'cards', send: async (input) => stored(input), device: null });
+    controller.apply({ kind: 'set', id: ACT.mc2, field: TITLE_FIELD_KEY, value: 'KEPT' });
+    show();
+    await compare();
+    // A draft is kept while its day has other services to be on.
+    rememberDay(OTHER, [{ channelId: SELF, text: '9AM' }, { channelId: OTHER, text: '11AM' }] as never);
+    act(() => keep(offlineKey(PERSON, OTHER), OTHER, controller));
+    tap('11AM');
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith(expect.stringMatching(/^\/services\/2292\?activity=9&back=/)));
+    expect(editor()).toBeNull();
+    expect(send).not.toHaveBeenCalled();
+    expect(controller.getSnapshot().draft.edits.cells).not.toEqual({});
+  });
+
+  it('closes, asking nothing over Compare, when another tab writes a draft of that service', async () => {
+    const listeners = new Set<(event: unknown) => void>();
+    const channel = {
+      postMessage: (data: unknown) => listeners.forEach((hear) => hear({ data })),
+      addEventListener: (_type: string, hear: (event: unknown) => void) => void listeners.add(hear),
+      removeEventListener: (_type: string, hear: (event: unknown) => void) => void listeners.delete(hear),
+    } as unknown as TabChannel;
+    mockTabs = createDraftTabs(channel, undefined, 'this-tab');
+    show();
+    await compare();
+    tap('11AM');
+    await opened();
+    const plan = planOf(OTHER);
+    await mockDevice.save(PERSON, applyDraft(plan, createDraft(plan), { kind: 'set', id: ACT.mc2, field: TITLE_FIELD_KEY, value: 'THERE' }), 'cards', undefined, 'other-tab');
+    const before = await mockDevice.load(PERSON, OTHER);
+    act(() => createDraftTabs(channel, undefined, 'other-tab').post(offlineKey(PERSON, OTHER), 'written'));
+    await waitFor(() => expect(editor()).toBeNull());
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(mockPush).not.toHaveBeenCalled();
+    await expect(mockDevice.load(PERSON, OTHER)).resolves.toEqual(before);
+  });
+});
